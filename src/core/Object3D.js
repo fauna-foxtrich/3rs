@@ -9,7 +9,7 @@ import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, 
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { Matrix3 } from '../math/Matrix3.js';
-import { mvDefaultHooks } from '../wasm/mv.js';
+import { mvDefaultHooks, kMV, kNM, mvHand, nmHand } from '../wasm/mv.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
 
@@ -117,6 +117,17 @@ function _installSlabAccessors() {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; },
 			set( v ) { setFlag( this, F_NEEDS, v ); }
+		},
+		// 3rs S4: modelViewMatrix / normalMatrix are mirrors as matrixWorld is (src/wasm/mv.js): made on first need,
+		// filled from the `mv` column when a kernel computed the last value. Not enumerable and without a setter, like
+		// stock's non-writable own properties.
+		modelViewMatrix: {
+			configurable: true, enumerable: false,
+			get() { return mvHand( this ); }
+		},
+		normalMatrix: {
+			configurable: true, enumerable: false,
+			get() { return nmHand( this ); }
 		},
 		pivot: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -331,7 +342,11 @@ class Object3D extends EventDispatcher {
 				configurable: true,
 				enumerable: true,
 				value: scale
-			},
+			}
+		} );
+
+		// 3rs S4: on a slab-backed object these two are accessors on the prototype, made on first need (src/wasm/mv.js)
+		if ( _slot !== null ) { this[ kMV ] = null; this[ kNM ] = null; } else Object.defineProperties( this, {
 			/**
 			 * Represents the object's model-view matrix.
 			 *

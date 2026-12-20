@@ -1,0 +1,32 @@
+# LAB NOTES: render seam S4 (modelViewMatrix / normalMatrix mirrors)
+
+Branch `render/s4-mv-mirrors`, worktree /home/giblfiz/hearth/3rs-wt/s4, off trunk 8bc567a. Ports 8530..8539.
+S2 (cull.js, WebGLRenderLists, DrawItem table) runs in parallel: those files are not touched here.
+
+- 2026-12-20 01:20 Read RENDER-SEAM.md, SEAM.md, reports mv / shadow / render-s1, mv.js, shadow.js, mv.rs,
+  shadow.rs, Object3D, slab mirrors. Findings before coding:
+  - RENDER-SEAM §2.2 reserves `render`+28 for the hand-out bits, but on trunk that column is still cull's `cull`
+    column and +28 is cull's AFF (u32). S2 is rewriting it. Use the seam's Meta.spare byte (meta +15, flags
+    address + 3; zeroed by seam_reset and seam_init_block) instead: same cache line as the matrixWorld hand-out
+    byte, no file of S2's touched.
+  - Exactness hazard: both Rust writers (mv runs, shadow walk) compute AHEAD of the draws, and three can run
+    user code inside a draw (getProgram, upload callbacks). A column overwritten ahead would show a later
+    object's future value to such code. Design: the column is the truth only while a "column current" bit is
+    set; Rust writes ahead into the column only where that bit is clear (the JS Matrix4 holds the public value),
+    else into the run scratch (flag); publication at the stock moment sets the bit (one byte) or, if handed
+    out, copies into the Matrix4.
+- 01:40 Kernel: Meta.spare -> Meta.mv (state byte); mv.rs writes the column `mv` (f64 x25) through `target()`
+  (column if the parts are not current there, else the run scratch with ALT in the list word); shadow.rs's
+  caster modelView goes through mv::model_view (same column; E_MVS = scratch). JS: mv.js accessors mvHand /
+  nmHand (public), mvW / nmW (three's own writes), mvR / nmR (setProgram's upload), publishColumn / publishCopy.
+  Object3D: accessors on the prototype (not enumerable, no setter), kMV / kNM null until first need.
+  slab.js takeOver keeps byte +3. Renderer: renderObject's stock math, setProgram's two uploads; shadow map:
+  the three modelView multiplies (renderCasters x2, stock renderObject); shadow.js: stockOne + publication.
+- 01:50 3rs/test/mv harness: the bundle it loads must embed the wasm (the fetched form runs every page stock:
+  "crossings 0"). Added 3rs/bench/rollup.sync.config.js. Full run: 14/14 IDENTICAL.
+  Added --dump-last (the per-frame dump of every matrix hands everything out after frame 0, so only frame 0
+  tested the column path): 14/14 IDENTICAL; raw NaN sign bit differs in one normal-matrix upload (element 0,
+  0x7ff8 vs 0xfff8) in flat:10000, vsm, shadows. Same class as the mv report's NaN note: V8 canonicalizes a NaN
+  stored into a double array on its unoptimized path; my copy happens at the first upload instead of at
+  publication. Trunk with --dump-last: no raw difference. Tried restoring the pre-S4 Rust arithmetic verbatim
+  (in case LLVM commuted NaN operands): no change, so it is the JS copy. ECMAScript leaves NaN bits open; noted.

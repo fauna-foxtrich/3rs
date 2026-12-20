@@ -70,7 +70,9 @@ export function build( THREE, name, n, renderer, R ) {
 
 	const ix = o => o.userData.ix | 0; // position in `meshes` (object.id would differ between two builds in one page)
 	const read = ( tag, o ) => { R.add( tag, o.modelViewMatrix.elements ); R.add( tag + 1, o.normalMatrix.elements ); };
-	function dump() { scene.traverse( o => read( 30, o ) ); read( 30, camera ); }
+	// R.dumpNow === false (page.html?dump=last, every frame but the last): no dump, so objects are not handed out by it
+	// and later frames run the mirrors' column path (RENDER-SEAM S4) rather than the copy into a held Matrix4
+	function dump() { if ( R.dumpNow === false ) return; scene.traverse( o => read( 30, o ) ); read( 30, camera ); }
 	function moveSome( f, frac = 10 ) {
 
 		for ( let i = f % frac; i < meshes.length; i += frac ) { const m = meshes[ i ]; m.position.z += Math.sin( f + i ); m.rotation.x += 0.1; }

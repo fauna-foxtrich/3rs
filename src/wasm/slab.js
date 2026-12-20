@@ -12,7 +12,8 @@
 // index stays valid when the slab grows. Core columns (owned by this file and 3rs/kernel/src/lib.rs):
 //   XF    Float64 x42  position 3, quaternion 4, scale 3, local matrix 16, world matrix 16
 //         writers: JS views (TRS), kernel (matrices), JS (matrices written by hand). readers: everyone.
-//   META  16 bytes     parent slot i32, world version u32, parent version u32, flags u8, exposed u8, local version u8
+//   META  16 bytes     parent slot i32, world version u32, parent version u32, flags u8, exposed u8, local version u8,
+//                      mv state u8 (modelViewMatrix / normalMatrix: handed out, column current; src/wasm/mv.js)
 //         writers: JS (parent, flags, exposed), kernel (versions, flags). readers: kernel, organs (parent, flags).
 // Organs add their own columns with slab.addColumn( name, ArrayType, width ); see the `slab` export.
 
@@ -1069,7 +1070,7 @@ function takeOver( k ) {
 		slab.crossings ++;
 		k.seam_init_block( b, F_WAUTO );
 		F64.set( xs, x0 ); // TRS, and the never-used slab matrices, which are written below
-		for ( let j = 0; j < used; j ++ ) { U8[ m0 + j * 16 ] = ms[ j * 16 ]; U8[ m0 + j * 16 + 1 ] = ms[ j * 16 + 1 ]; }
+		for ( let j = 0; j < used; j ++ ) { U8[ m0 + j * 16 ] = ms[ j * 16 ]; U8[ m0 + j * 16 + 1 ] = ms[ j * 16 + 1 ]; U8[ m0 + j * 16 + 3 ] = ms[ j * 16 + 3 ]; } // flags, handed-out matrices, modelView / normal state (mv.js)
 
 	}
 
