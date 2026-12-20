@@ -59,7 +59,11 @@ export function shapeOn() {
 // stays valid until it is freed.
 
 let _k = null;
-function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'shape', SHAPE_WASM_BASE64 ) ); }
+function K() {
+
+	return _k !== null ? _k : ( _k = slab.loadOrgan( 'shape', SHAPE_WASM_BASE64 ) );
+
+}
 
 // Whole-memory views. slab replaces them whenever the memory grows, so they are re-read in every
 // alloc(); between an alloc() and the next nothing in this module can grow the memory.
@@ -127,10 +131,13 @@ function free( p ) {
 
 // Every door runs through this: when the shared memory cannot hold the scratch a call needs, the
 // call gives back what it took and answers null, and three's own JS runs instead.
+let _hooked = false; // see hookCurves()
+
 function door( fn ) {
 
 	return function ( a, b, c, d, e ) {
 
+		if ( _hooked === false ) hookCurves();
 		const mark = _n < 0 ? - 1 : top;
 
 		try {
@@ -150,12 +157,24 @@ function door( fn ) {
 
 }
 
-// A kernel call threw (the engine's stack ran out; the kernel itself bails out long before that,
-// see MAX_DEPTH in shape.rs). The input goes to stock JS.
+// A kernel call threw (a trap, or the engine's stack ran out; the kernel itself bails out long before
+// that, see MAX_DEPTH in shape.rs). A trap leaves this module's shadow stack pointer and statics
+// mid-flight, so the next call gets a fresh instance of the module on the same memory (its stack and
+// statics live in its own window; the scratch contents are dead by then). Returns the kernel's error
+// code (1: node buffer too small) or 0.
 function recover() {
 
 	shapeStats.traps ++;
-	return 0;
+	let err = 0;
+	try {
+
+		err = _k.shape_err();
+
+	} catch ( e ) { /* instance unusable */ }
+
+	_k = null;
+	shapeStats.resets ++;
+	return err;
 
 }
 
@@ -400,18 +419,30 @@ function triangulateRings_( contour, holes ) {
 // Stock methods, captured at load before user code can patch them. A curve takes the kernel path
 // only while every method the stock algorithm would call on it is one of these very functions;
 // a subclass override, a patched prototype or an own-property method sends it to stock.
-const CP = Curve.prototype;
-const C_getPoints = CP.getPoints, C_getLengths = CP.getLengths, C_getPointAt = CP.getPointAt,
-	C_getUtoTmapping = CP.getUtoTmapping, C_getTangent = CP.getTangent, C_getTangentAt = CP.getTangentAt;
-const GP_LINE2 = LineCurve.prototype.getPoint, GP_LINE3 = LineCurve3.prototype.getPoint,
-	GP_QUAD2 = QuadraticBezierCurve.prototype.getPoint, GP_QUAD3 = QuadraticBezierCurve3.prototype.getPoint,
-	GP_CUBIC2 = CubicBezierCurve.prototype.getPoint, GP_CUBIC3 = CubicBezierCurve3.prototype.getPoint,
-	GP_SPLINE2 = SplineCurve.prototype.getPoint, GP_CATMULL3 = CatmullRomCurve3.prototype.getPoint,
-	GP_ELLIPSE = EllipseCurve.prototype.getPoint;
-const L2_getPointAt = LineCurve.prototype.getPointAt, L3_getPointAt = LineCurve3.prototype.getPointAt,
-	L3_getTangent = LineCurve3.prototype.getTangent, L3_getTangentAt = LineCurve3.prototype.getTangentAt;
-const PATH_getPoints = CurvePath.prototype.getPoints;
-const SHAPE_extractPoints = Shape.prototype.extractPoints, SHAPE_getPointsHoles = Shape.prototype.getPointsHoles;
+// (each read wrapped in a pure-annotated call: a bare property read is a side effect to a bundler)
+const C_getPoints = /*@__PURE__*/ ( () => Curve.prototype.getPoints )();
+const C_getLengths = /*@__PURE__*/ ( () => Curve.prototype.getLengths )();
+const C_getPointAt = /*@__PURE__*/ ( () => Curve.prototype.getPointAt )();
+const C_getUtoTmapping = /*@__PURE__*/ ( () => Curve.prototype.getUtoTmapping )();
+const C_getTangent = /*@__PURE__*/ ( () => Curve.prototype.getTangent )();
+const C_getTangentAt = /*@__PURE__*/ ( () => Curve.prototype.getTangentAt )();
+const C_computeFrenetFrames = /*@__PURE__*/ ( () => Curve.prototype.computeFrenetFrames )();
+const GP_LINE2 = /*@__PURE__*/ ( () => LineCurve.prototype.getPoint )();
+const GP_LINE3 = /*@__PURE__*/ ( () => LineCurve3.prototype.getPoint )();
+const GP_QUAD2 = /*@__PURE__*/ ( () => QuadraticBezierCurve.prototype.getPoint )();
+const GP_QUAD3 = /*@__PURE__*/ ( () => QuadraticBezierCurve3.prototype.getPoint )();
+const GP_CUBIC2 = /*@__PURE__*/ ( () => CubicBezierCurve.prototype.getPoint )();
+const GP_CUBIC3 = /*@__PURE__*/ ( () => CubicBezierCurve3.prototype.getPoint )();
+const GP_SPLINE2 = /*@__PURE__*/ ( () => SplineCurve.prototype.getPoint )();
+const GP_CATMULL3 = /*@__PURE__*/ ( () => CatmullRomCurve3.prototype.getPoint )();
+const GP_ELLIPSE = /*@__PURE__*/ ( () => EllipseCurve.prototype.getPoint )();
+const L2_getPointAt = /*@__PURE__*/ ( () => LineCurve.prototype.getPointAt )();
+const L3_getPointAt = /*@__PURE__*/ ( () => LineCurve3.prototype.getPointAt )();
+const L3_getTangent = /*@__PURE__*/ ( () => LineCurve3.prototype.getTangent )();
+const L3_getTangentAt = /*@__PURE__*/ ( () => LineCurve3.prototype.getTangentAt )();
+const PATH_getPoints = /*@__PURE__*/ ( () => CurvePath.prototype.getPoints )();
+const SHAPE_extractPoints = /*@__PURE__*/ ( () => Shape.prototype.extractPoints )();
+const SHAPE_getPointsHoles = /*@__PURE__*/ ( () => Shape.prototype.getPointsHoles )();
 
 // kinds, as in shape.rs
 const K_LINE2 = 1, K_QUAD2 = 2, K_CUBIC2 = 3, K_SPLINE2 = 4, K_ELLIPSE2 = 6,
@@ -462,14 +493,17 @@ function isNum3( v ) {
 
 // Staging buffer: curve descriptors and path programs are written here first (plain JS memory,
 // so nothing in wasm moves while user getters run), then copied into scratch in one set().
-let S = new Float64Array( 2048 ), sn = 0;
+// Made on first use (nothing is allocated on import).
+let S = null, sn = 0;
 
 function sneed( n ) {
 
-	if ( sn + n > S.length ) {
+	const len = S === null ? 0 : S.length;
 
-		const t = new Float64Array( Math.max( S.length * 2, sn + n ) );
-		t.set( S.subarray( 0, sn ) );
+	if ( sn + n > len ) {
+
+		const t = new Float64Array( Math.max( len * 2, 2048, sn + n ) );
+		if ( S !== null ) t.set( S.subarray( 0, sn ) );
 		S = t;
 
 	}
@@ -1347,7 +1381,7 @@ const MIN_TUBE = ALWAYS ? 0 : 0;
  */
 function tubeBuffers_( path, tubularSegments, radius, radialSegments, closed ) {
 
-	if ( path === null || path === undefined || path.computeFrenetFrames !== CP.computeFrenetFrames ) return null;
+	if ( path === null || path === undefined || path.computeFrenetFrames !== C_computeFrenetFrames ) return null;
 	if ( validDiv( tubularSegments ) === false || validDiv( radialSegments ) === false || typeof radius !== 'number' ) return null;
 	if ( typeof closed !== 'boolean' ) return null;
 	const rows = tubularSegments + 1, cols = radialSegments + 1;
@@ -1499,21 +1533,29 @@ export function _shapeKernel() {
 
 // ---- doors ---------------------------------------------------------------------------------------
 
-export const earcutFlat = door( earcutFlat_ );
-export const triangulateRings = door( triangulateRings_ );
-export const shapeGeometryBuffers = door( shapeGeometryBuffers_ );
-export const extrudeBuffers = door( extrudeBuffers_ );
-export const tubeBuffers = door( tubeBuffers_ );
-export const classifySubPaths = door( classifySubPaths_ );
-export const _areaKernel = door( _areaKernel_ );
-const curvePoints = door( curvePoints_ );
-const curveLengths = door( curveLengths_ );
-const curveSpaced = door( curveSpaced_ );
-const curveFrames = door( curveFrames_ );
-const pathPoints = door( pathPoints_ );
+export const earcutFlat = /*@__PURE__*/ door( earcutFlat_ );
+export const triangulateRings = /*@__PURE__*/ door( triangulateRings_ );
+export const shapeGeometryBuffers = /*@__PURE__*/ door( shapeGeometryBuffers_ );
+export const extrudeBuffers = /*@__PURE__*/ door( extrudeBuffers_ );
+export const tubeBuffers = /*@__PURE__*/ door( tubeBuffers_ );
+export const classifySubPaths = /*@__PURE__*/ door( classifySubPaths_ );
+export const _areaKernel = /*@__PURE__*/ door( _areaKernel_ );
+const curvePoints = /*@__PURE__*/ door( curvePoints_ );
+const curveLengths = /*@__PURE__*/ door( curveLengths_ );
+const curveSpaced = /*@__PURE__*/ door( curveSpaced_ );
+const curveFrames = /*@__PURE__*/ door( curveFrames_ );
+const pathPoints = /*@__PURE__*/ door( pathPoints_ );
 
-_3rs.getPoints = curvePoints;
-_3rs.getLengths = curveLengths;
-_3rs.getSpacedPoints = curveSpaced;
-_3rs.frames = curveFrames;
-_3rs.pathPoints = pathPoints;
+// Curve.js cannot import this module (it imports the curve classes), so the curve samplers are handed to it
+// through its `_3rs` slots: on the first call through any door of this organ, never on import (SEAM.md bundle
+// rules). Until then a lone curve samples on stock JS; results are the same either way, only the clock differs.
+function hookCurves() {
+
+	_hooked = true;
+	_3rs.getPoints = curvePoints;
+	_3rs.getLengths = curveLengths;
+	_3rs.getSpacedPoints = curveSpaced;
+	_3rs.frames = curveFrames;
+	_3rs.pathPoints = pathPoints;
+
+}

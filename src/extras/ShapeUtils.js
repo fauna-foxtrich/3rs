@@ -122,6 +122,6 @@ function addContour( vertices, contour ) {
 
 }
 
-const _triangulate = Earcut.triangulate;
+const _triangulate = /*@__PURE__*/ ( () => Earcut.triangulate )(); // 3rs: the stock triangulator, to tell when the user swapped it
 
 export { ShapeUtils };
