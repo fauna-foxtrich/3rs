@@ -176,7 +176,7 @@ export function diffScene( T, renderer, o ) {
 
 		} else if ( r < 0.07 ) m = new T.Line( lineGeom, lineMat );
 		else if ( r < 0.09 ) m = new T.Points( lineGeom, pointsMat );
-		else if ( r < 0.12 ) m = new T.Mesh( grouped, [ mats[ 0 ], mats[ 1 ], null, mats[ 7 ], mats[ 6 ], mats[ 2 ] ] );
+		else if ( r < 0.12 ) m = new T.Mesh( grouped, [ mats[ 0 ], mats[ 1 ], o.type === 'pcf' && ! o.typeFlip ? null : mats[ 3 ], mats[ 7 ], mats[ 6 ], mats[ 2 ] ] );
 		else if ( r < 0.13 ) {
 
 			m = new T.InstancedMesh( pick( geoms ), pick( mats ), 3 );
@@ -225,8 +225,8 @@ export function diffScene( T, renderer, o ) {
 
 	for ( let i = 0; i < n; i ++ ) {
 
-		const m = make();
-		( R() < 0.25 ? pick( groups ) : scene ).add( m );
+		const parent = R() < 0.25 ? pick( groups ) : scene;
+		parent.add( make() );
 
 	}
 
