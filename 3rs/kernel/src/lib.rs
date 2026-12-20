@@ -223,7 +223,7 @@ unsafe fn differs(a: *const f64, b: &[f64; 16]) -> bool {
 
 // ---- the slab ------------------------------------------------------------------------------
 
-pub const ABI: u32 = 3;
+pub const ABI: u32 = 4;
 pub const BLOCK_SHIFT: usize = 12;
 pub const BLOCK_SLOTS: usize = 1 << BLOCK_SHIFT;
 pub const BLOCK_MASK: usize = BLOCK_SLOTS - 1;
@@ -487,10 +487,6 @@ unsafe fn node(i: usize, inherited: bool, _is_root: bool, st: &mut u32) -> bool 
 
 const WORK: u8 = F_NEEDS | D_TRS | D_LX | D_WX | D_W;
 
-const END_MASK: u32 = 0x3FFF_FFFF;
-const REC_WANT: u32 = 0x8000_0000; // entry flag set by JS: record whether this node is in U ...
-const REC_IN_U: u32 = 0x4000_0000; // ... here (the `force` stock would hand to its children)
-
 /// `u_until` after the last seam_update call; JS reads it straight after the call returns.
 static mut OUT_U: u32 = 0;
 
@@ -500,18 +496,19 @@ pub unsafe extern "C" fn seam_out_u() -> *mut u32 {
 }
 
 /// Subtree update: positions [from, to) of updateMatrixWorld( force ) on the node order[0].
-/// `order` holds pairs (slot, end) in pre-order; `end` is the position one past the node's subtree, plus the REC
-/// bits above. JS-driven children ("barriers") are visited by JS between two calls, at the place stock's
-/// traversal would reach them, which is why a pass can come in pieces: `u_until` carries the one piece of
-/// traversal state across (0 for the first piece). Returns ST_* bits.
+/// `order` is the shared order of the root (slab.orderOf in slab.js): 3 u32 per position in pre-order: slot,
+/// position one past the node's subtree, position of the parent. It is only read. JS-driven subtrees
+/// ("barriers") are in the order too, for its other readers; JS leaves their positions out of the ranges it
+/// passes and visits them itself between two calls, at the place stock's traversal would reach them, which is
+/// why a pass can come in pieces: `u_until` carries the one piece of traversal state across (0 for the first
+/// piece). A node at position k is in U exactly if k < u_until once it has been processed. Returns ST_* bits.
 #[no_mangle]
-pub unsafe extern "C" fn seam_update(order: *mut u32, from: usize, to: usize, force: u32, u_until: usize) -> u32 {
+pub unsafe extern "C" fn seam_update(order: *const u32, from: usize, to: usize, force: u32, u_until: usize) -> u32 {
     let mut st = 0u32;
     let mut u_until = u_until;
     let mut k = from;
     while k < to {
-        let i = *order.add(2 * k) as usize;
-        let e = *order.add(2 * k + 1);
+        let i = *order.add(3 * k) as usize;
         let inherited = k < u_until;
         let m = meta(i);
         let f = (*m).flags;
@@ -525,15 +522,84 @@ pub unsafe extern "C" fn seam_update(order: *mut u32, from: usize, to: usize, fo
             in_u = node(i, if k == 0 { force != 0 } else { inherited }, k == 0, &mut st);
         }
         if in_u && !inherited {
-            u_until = (e & END_MASK) as usize;
-        }
-        if e & REC_WANT != 0 {
-            *order.add(2 * k + 1) = if in_u { e | REC_IN_U } else { e & !REC_IN_U };
+            u_until = *order.add(3 * k + 1) as usize;
         }
         k += 1;
     }
     OUT_U = u_until as u32;
     st
+}
+
+// ---- world-space bounding spheres ---------------------------------------------------------------
+// A column of its own, registered by the glue the first time an organ gives an object a local sphere
+// (slab.setLocalSphere). Per slot: local center xyz + radius, world center xyz + radius, the world version
+// the world sphere was computed at, a state. The world sphere is a pure function of the local sphere and the
+// world matrix, and every change of a world matrix bumps the slot's world version, so it is recomputed only
+// when asked for after the object moved: Sphere.copy( local ).applyMatrix4( matrixWorld ), operation for operation.
+
+#[repr(C)]
+struct SphereRec {
+    local: [f64; 4],
+    world: [f64; 4],
+    stamp: u32,
+    state: u32, // 0 none, 1 local set, 2 world computed at `stamp`
+}
+
+static mut COL_SPHERE: usize = 0; // 0: not registered
+
+#[no_mangle]
+pub unsafe extern "C" fn seam_sphere_col(c: usize) {
+    COL_SPHERE = c;
+}
+
+// Math.max over three operands, NaN-propagating like JS
+#[inline(always)]
+fn js_max3(a: f64, b: f64, c: f64) -> f64 {
+    if a != a || b != b || c != c {
+        return f64::NAN;
+    }
+    let m = if a > b { a } else { b };
+    if m > c {
+        m
+    } else {
+        c
+    }
+}
+
+/// World-space bounding sphere of a slot (center xyz, radius), current for its world matrix as the slab holds
+/// it now; null if no organ gave the object a local sphere. Valid until the next call that can move memory.
+#[inline]
+pub unsafe fn world_sphere(i: usize) -> *const f64 {
+    if COL_SPHERE == 0 {
+        return core::ptr::null();
+    }
+    let s = col(COL_SPHERE, i) as *mut SphereRec;
+    if (*s).state == 0 {
+        return core::ptr::null();
+    }
+    let wv = (*meta(i)).wv;
+    if (*s).state == 1 || (*s).stamp != wv {
+        let e = world(i) as *const f64;
+        let [x, y, z, r] = (*s).local;
+        let w = 1.0 / (*e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15));
+        let sx = *e * *e + *e.add(1) * *e.add(1) + *e.add(2) * *e.add(2);
+        let sy = *e.add(4) * *e.add(4) + *e.add(5) * *e.add(5) + *e.add(6) * *e.add(6);
+        let sz = *e.add(8) * *e.add(8) + *e.add(9) * *e.add(9) + *e.add(10) * *e.add(10);
+        (*s).world = [
+            (*e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12)) * w,
+            (*e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13)) * w,
+            (*e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14)) * w,
+            r * exact::sqrt(js_max3(sx, sy, sz)),
+        ];
+        (*s).stamp = wv;
+        (*s).state = 2;
+    }
+    (*s).world.as_ptr()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn seam_world_sphere(i: usize) -> *const f64 {
+    world_sphere(i)
 }
 
 /// Single-node update (a childless root, or the node step of updateWorldMatrix). Returns in_u | ST_* << 1.

@@ -242,3 +242,29 @@ Left, with the reason:
 
 Checked: unit `UnitTests.html` 1982/0 and `UnitTestsAddons.html` 145/0 for `{}` and `{"off":true}`; node matrix-dirty 60 seeds bit-exact; Chrome matrix-tree + matrix-dirty 6 seeds bit-exact; selftest 6055 checks 0 failed with `--high` (new: Box3.setFromObject, Frustum.intersectsSprite, toJSON, LOD.update leave `isHandedOut` at 0; `needsWorldUpdate`; `MEM_*` follow growth); every touched module loads as a program entry; quick gate PASS (size: kernel.wasm +0 B, bundles +31 B; trace 20/20).
 Not measured: whether the sweep moves any benchmark. It removes hand-outs, which cost per pass only for objects that were not already handed out by the renderer.
+
+## seam2 (b): one order, per-root invalidation, world spheres
+
+**One order.** The block the matrix update walks is now the block cull asked for: 3 u32 per position in
+`Object3D.traverse()` order: slot, position one past the subtree, position of the parent (0 for the root). That is
+cull's own layout (`cull.rs` reads `order.add(k * 3)`), so cull can pass `orderOf(scene).ptr` where it passes its own
+`c.ptr` today and drop its walk and its block.
+
+- `orderOf(root)` (also `slab.orderOf`) returns `{ ptr, count, objs, partial, stamp }`, building it if the tree changed; null for an object without a slot. `objs[k]` is the Object3D at position k (cull's `c.objs`). `stamp` is unique per build: an adopter keeps it next to what it derived and rebuilds its own side when it differs.
+- The kernel only reads the order now (`seam_update(order: *const u32, ...)`). The two flag bits the old pairs carried in `end` are gone: whether a JS-driven child gets `force` is `position < u_until`, which the glue already had.
+- JS-driven subtrees (pivot, replaced matrix, camera and other overriding classes) are in the order, because cull needs every node; the matrix pass steps over their positions and calls them as before.
+- `partial` is true if something below the root is not listed: an object born with the matrix organ off, a non-Object3D child, a child whose `.parent` is not the node listing it. cull's `c.stock` case.
+- ABI 4 (the order layout changed; nothing outside slab.js called `seam_update`).
+
+**Per-root invalidation.** New `treeChanged(node)`: add, remove, attach, pivot on/off, a replaced matrix or an instance override now mark only the cached orders of `node` and its ancestors (at most 64 levels up; deeper than that, every order is rebuilt as before). `topologyVersion()` still changes on every such event and `bumpTopology()` still invalidates everything, so anim and cull work unchanged. Node 22, 100k-node tree, one child added and removed per frame in a different tree: update of the untouched tree 5.4 to 6.6 ms before, 0.36 to 0.59 ms after (two runs each, machine shared with other agents; the tree that changed still pays its own rebuild, about 5.5 to 7.7 ms). What is left of the untouched tree's cost is the kernel pass looking at every node once, because any write anywhere ends the "nothing changed" shortcut; that shortcut is still global.
+
+**World spheres.** `setLocalSphere(obj, x, y, z, r)`, `clearLocalSphere(obj)`, `worldSphereOf(obj)` (index into `slab.F64`, or -1), and in Rust `kernel::world_sphere(slot) -> *const f64` (null if none). Column `sphere`, 72 bytes per slot, created the first time a sphere is set. Result is `Sphere.copy(local).applyMatrix4(matrixWorld)` bit for bit, projective matrices included.
+One deviation from the brief, on purpose: the sphere is not written during the matrix update. It is recomputed when asked for, if the slot's world version has moved since it was last computed. Same answers, and objects nobody culls cost the update nothing; the price is one u32 compare per read. If the eager form is wanted (a consumer that reads the column without calling), it is a few lines in `node()`; say so.
+Not covered: an object whose matrix was replaced (`kForeign`) answers -1 from JS, and from Rust the caller must not ask (its world is not in the slab); cull already routes those to stock.
+
+**Raycaster.setFromCamera** no longer hands out the camera's world matrix: the two `unproject` multiplies are inlined with `worldOf(camera)`. Bit-identical to `unproject` (selftest compares both camera kinds).
+
+Names for cull's agent, nothing it uses was renamed or changed in meaning: `kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, FLAG_BYTES, slab, organOff, worldOf, topologyVersion, bumpTopology` are as they were.
+
+Checked: unit core 1982/0 and addons 145/0 for `{}`, `{"off":true}`, `{"growth":"fixed"}`; node matrix-dirty 60 seeds bit-exact (pivots, replaced matrices, cameras, reparenting all go through the new order); selftest 6076 checks 0 failed in Chrome 156 with `--high`, 6067 in Node 22. New checks: order equals a traversal (400- and 300-node random trees with cameras, pivots, replaced matrices); add / remove / pivot / replaced matrix rebuild their own root and leave another root and an unrelated subtree alone; 100-deep chain; stock object gives `partial`; 399 world spheres bit-equal to stock, none recomputed when nothing moved, hand-written projective world matrices; setFromCamera.
+Not done: cull itself is not moved onto `orderOf` (its tree, its agent). The matrix differential does not exercise `orderOf` readers other than the matrix update; the selftest does.

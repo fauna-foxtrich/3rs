@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, bumpTopology, updateTree, updateOne, registerObject3D, localOf } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf } from '../wasm/slab.js';
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
@@ -83,7 +83,7 @@ function _installSlabAccessors() {
 		Object.defineProperty( Object3D.prototype, name, {
 			configurable: true,
 			get() { return method; },
-			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); bumpTopology(); }
+			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); treeChanged( this ); }
 		} );
 
 	}
@@ -119,7 +119,7 @@ function _installSlabAccessors() {
 			get() { return this[ kPivot ]; },
 			set( v ) {
 
-				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { bumpTopology(); mark( this, D_TRS | D_W ); }
+				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { treeChanged( this ); mark( this, D_TRS | D_W ); }
 				this[ kPivot ] = v;
 
 			}
@@ -887,7 +887,7 @@ class Object3D extends EventDispatcher {
 			object.removeFromParent();
 			object.parent = this;
 			this.children.push( object );
-			bumpTopology();
+			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _addedEvent );
@@ -935,7 +935,7 @@ class Object3D extends EventDispatcher {
 
 			object.parent = null;
 			this.children.splice( index, 1 );
-			bumpTopology();
+			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _removedEvent );
@@ -1016,7 +1016,7 @@ class Object3D extends EventDispatcher {
 		object.removeFromParent();
 		object.parent = this;
 		this.children.push( object );
-		bumpTopology();
+		treeChanged( this );
 		if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 		object.updateWorldMatrix( false, true );
