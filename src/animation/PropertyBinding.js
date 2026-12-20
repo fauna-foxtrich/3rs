@@ -118,6 +118,8 @@ class PropertyBinding {
 	 */
 	constructor( rootNode, path, parsedPath ) {
 
+		if ( _organBound === false ) { _organBound = true; registerPropertyBinding( PropertyBinding.prototype, _organStock ); } // 3rs
+
 		/**
 		 * The object path to the animated property.
 		 *
@@ -796,6 +798,14 @@ PropertyBinding.prototype.SetterByBindingTypeAndVersioning = [
 ];
 
 
-registerPropertyBinding( PropertyBinding.prototype ); // 3rs
+// 3rs: the stock setters the mixer organ compares against, taken at load (a pure expression) and handed over with
+// the prototype on the first construction, so that a bundle without PropertyBinding does not keep it
+const _organStock = /*@__PURE__*/ ( () => {
+
+	const p = PropertyBinding.prototype;
+	return { _setValue_fromArray_setMatrixWorldNeedsUpdate: p._setValue_fromArray_setMatrixWorldNeedsUpdate, _setValue_unbound: p._setValue_unbound };
+
+} )();
+let _organBound = false;
 
 export { PropertyBinding };

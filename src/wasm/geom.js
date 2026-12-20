@@ -30,13 +30,20 @@ import { GEOM_WASM_BASE64 } from './geom.wasm.js';
 let _k = null;
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'geom', GEOM_WASM_BASE64 ) ); }
 
-const CFG = globalThis.__3RS || {};
-const ALWAYS = CFG.alwaysWasm === true;
+// The switches are read when this module loads, inside pure-annotated expressions so that a bundle that never
+// reaches the organ drops them (a bare read of globalThis.__3RS is a side effect to a bundler). The one warning
+// goes with GEOM_ARENA: it is printed at load whenever this organ is part of the program.
+const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
+const ALWAYS = /*@__PURE__*/ ( () => CFG.alwaysWasm === true )();
 const ex = slab.kernel; // null if the kernel could not be instantiated; organOff() is then true
 
-export const GEOM_ARENA = CFG.geomArena === true && ex !== null && slab.growth !== 'grow';
+export const GEOM_ARENA = /*@__PURE__*/ ( () => {
 
-if ( CFG.geomArena === true && GEOM_ARENA === false && ex !== null ) console.warn( "3rs geom: geomArena needs __3RS.growth = 'fixed' or 'resizable'; staying in copy mode." );
+	const arena = CFG.geomArena === true && ex !== null && slab.growth !== 'grow';
+	if ( CFG.geomArena === true && arena === false && ex !== null ) console.warn( "3rs geom: geomArena needs __3RS.growth = 'fixed' or 'resizable'; staying in copy mode." );
+	return arena;
+
+} )();
 
 // Minimum element counts below which stock JS is at least as fast (measured, see
 // 3rs/reports/geom.md). Results are bit-identical on both sides of every threshold.
@@ -209,7 +216,7 @@ function arenaAlloc( Ctor, length ) {
 
 }
 
-const arenaRegistry = GEOM_ARENA ? new FinalizationRegistry( p => slab.free( p ) ) : null;
+const arenaRegistry = GEOM_ARENA ? /*@__PURE__*/ new FinalizationRegistry( p => slab.free( p ) ) : null;
 
 /**
  * `new Ctor( arg )` for the typed arrays three creates itself. In arena mode the array is
@@ -280,14 +287,16 @@ function outTake( Ctor, p, length, arenaArray ) {
 // They reach the organ through this symbol on BufferAttribute.prototype (non-enumerable): the
 // BufferAttribute an addon imports belongs to the same copy of three as the organ it finds there,
 // so two copies of three on one page each keep their own.
-const kGeom = Symbol.for( '3rs.geom' );
+export const kGeom = Symbol.for( '3rs.geom' );
 
-let BAp = null; // BufferAttribute.prototype, set by BufferAttribute.js (avoids an import cycle)
+// BufferAttribute.prototype, handed over by the first BufferAttribute constructed (avoids an import cycle, and a
+// module-level call that would keep BufferAttribute and this file in every bundle). Until then there is no
+// attribute to test, and every test below says no.
+let BAp = null;
 
 export function geomBind( bufferAttributePrototype ) {
 
 	BAp = bufferAttributePrototype;
-	Object.defineProperty( BAp, kGeom, { value: _hooks, enumerable: false, writable: false, configurable: true } );
 
 }
 
@@ -303,7 +312,7 @@ function f32Attribute( a, minItemSize ) {
 
 	return a !== undefined && a !== null && a.isBufferAttribute === true && a.normalized === false &&
 		a.array !== null && a.array !== undefined && a.array.constructor === Float32Array && a.itemSize >= minItemSize &&
-		a.getX === BAp.getX && a.getY === BAp.getY && a.getZ === BAp.getZ &&
+		BAp !== null && a.getX === BAp.getX && a.getY === BAp.getY && a.getZ === BAp.getZ &&
 		a.setXY === BAp.setXY && a.setXYZ === BAp.setXYZ && a.setXYZW === BAp.setXYZW &&
 		validCount( a );
 
@@ -320,7 +329,7 @@ function overlap( a, b ) {
 // index attribute: 2 = Uint16, 4 = Uint32, 0 = not handled
 function indexKind( a ) {
 
-	if ( a === undefined || a === null || a.isBufferAttribute !== true || a.normalized !== false || a.itemSize !== 1 || a.getX !== BAp.getX ) return 0;
+	if ( a === undefined || a === null || a.isBufferAttribute !== true || a.normalized !== false || a.itemSize !== 1 || BAp === null || a.getX !== BAp.getX ) return 0;
 	const c = a.array.constructor;
 	const kind = c === Uint16Array ? 2 : ( c === Uint32Array ? 4 : 0 );
 	if ( kind === 0 || validCount( a ) === false ) return 0;
@@ -547,9 +556,14 @@ export function geomTangents( index, position, normal, uv, tangent, groups ) {
 
 // ---- gather: toNonIndexed, remapAttribute -------------------------------------------------------
 
-const GATHER_TYPES = new Set( [ Float32Array, Float64Array, Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array ] );
-if ( typeof Float16Array !== 'undefined' ) GATHER_TYPES.add( Float16Array );
-if ( typeof BigInt64Array !== 'undefined' ) GATHER_TYPES.add( BigInt64Array ).add( BigUint64Array );
+const GATHER_TYPES = /*@__PURE__*/ ( () => {
+
+	const types = new Set( [ Float32Array, Float64Array, Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array ] );
+	if ( typeof Float16Array !== 'undefined' ) types.add( Float16Array );
+	if ( typeof BigInt64Array !== 'undefined' ) types.add( BigInt64Array ).add( BigUint64Array );
+	return types;
+
+} )();
 
 let gIndex = 0, gKind = 0, gCount = 0, gMax = - 1, gOpen = false;
 
@@ -758,7 +772,7 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 		const a = geometry.attributes[ names[ j ] ];
 
 		if ( a === undefined || a === null || a.isBufferAttribute !== true || a.normalized !== false || NUM_TYPE.has( a.array.constructor ) === false ||
-			a.getX !== BAp.getX || a.getY !== BAp.getY || a.getZ !== BAp.getZ || a.getW !== BAp.getW ||
+			BAp === null || a.getX !== BAp.getX || a.getY !== BAp.getY || a.getZ !== BAp.getZ || a.getW !== BAp.getW ||
 			a.itemSize > 4 || validCount( a ) === false ) return null;
 
 		components += a.itemSize;
@@ -912,7 +926,8 @@ export function geomSphereBuffers( radius, ws, hs, phiStart, phiLength, thetaSta
 
 // ---- addons and tests ---------------------------------------------------------------------------
 
-const _hooks = {
+// Installed on BufferAttribute.prototype under kGeom by BufferAttribute.js when it loads.
+export const geomHooks = {
 	on: geomOn, typed: geomTyped, stats: geomStats, MIN, arena: GEOM_ARENA,
 	gatherBegin: geomGatherBegin, gather: geomGather, gatherEnd: geomGatherEnd,
 	mergeIndex: geomMergeIndex, triMode: geomTriMode, mergeVertices: geomMergeVertices, end: geomEnd

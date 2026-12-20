@@ -52,6 +52,8 @@ class Line extends Object3D {
 
 		super();
 
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+
 		/**
 		 * This flag can be used for type testing.
 		 *
@@ -368,6 +370,9 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 
 }
 
-markStockFrustumTest( Line.prototype.intersectsFrustum );
+// 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
+// so that a bundle without Line does not keep it
+const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Line.prototype.intersectsFrustum )();
+let _stockMarked = false;
 
 export { Line };

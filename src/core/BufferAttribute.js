@@ -4,7 +4,7 @@ import { denormalize, normalize, getNormalizationScale } from '../math/MathUtils
 import { StaticDrawUsage, FloatType } from '../constants.js';
 import { fromHalfFloat, toHalfFloat } from '../extras/DataUtils.js';
 import { EventDispatcher } from './EventDispatcher.js';
-import { geomOn, geomApply, geomBind, geomTyped, geomAdopt, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
+import { geomOn, geomApply, geomBind, geomTyped, geomAdopt, geomHooks, kGeom, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _vector2 = /*@__PURE__*/ new Vector2();
@@ -31,6 +31,8 @@ class BufferAttribute extends EventDispatcher {
 	constructor( array, itemSize, normalized = false ) {
 
 		super();
+
+		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); } // 3rs geom
 
 		if ( Array.isArray( array ) ) {
 
@@ -1088,7 +1090,11 @@ class Float32BufferAttribute extends BufferAttribute {
 
 //
 
-geomBind( BufferAttribute.prototype );
+// 3rs geom: addons (examples/jsm) find the organ under Symbol.for( '3rs.geom' ) on this prototype, from the time
+// this module loads. A write to the class's own prototype, which a bundler drops with the class; the glue gets the
+// prototype itself on the first construction.
+Object.defineProperty( BufferAttribute.prototype, kGeom, { value: geomHooks, enumerable: false, writable: false, configurable: true } );
+let _geomBound = false;
 
 export {
 	Float32BufferAttribute,

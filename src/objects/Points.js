@@ -30,6 +30,8 @@ class Points extends Object3D {
 
 		super();
 
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+
 		/**
 		 * This flag can be used for type testing.
 		 *
@@ -267,6 +269,9 @@ function testPoint( point, index, localThresholdSq, matrixWorld, raycaster, inte
 
 }
 
-markStockFrustumTest( Points.prototype.intersectsFrustum );
+// 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
+// so that a bundle without Points does not keep it
+const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Points.prototype.intersectsFrustum )();
+let _stockMarked = false;
 
 export { Points };

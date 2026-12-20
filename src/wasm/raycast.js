@@ -38,11 +38,12 @@ function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm
 
 const kCache = Symbol( '3rs_raycast' );
 
-const CFG = globalThis.__3RS || {};
+// (read at load through pure expressions, so that a bundle without the organ drops them)
+const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
 
 // Below this many triangles stock's loop is cheaper than a crossing.
-let minTriangles = CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16;
-const defaultTrust = CFG.raycastTrust;
+let minTriangles = /*@__PURE__*/ ( () => CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16 )();
+const defaultTrust = /*@__PURE__*/ ( () => CFG.raycastTrust )();
 
 const RAY_MAX = 1e50, DIR_MIN = 1e-50; // no intermediate of intersectTriangle can overflow inside these
 const W_SAFE = 2 ** - 45; // BVH triangles must be wider than this times ( |origin| + |mesh| )
@@ -106,7 +107,7 @@ function freeBlock( c ) {
 
 // Not slab.mallocFor: its finalizer frees the address it was given, and a block freed here on rebuild may by
 // then belong to another geometry. This registry frees whatever the record holds when its geometry dies.
-const registry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationRegistry( freeBlock ) : null;
+const registry = typeof FinalizationRegistry !== 'undefined' ? /*@__PURE__*/ new FinalizationRegistry( freeBlock ) : null;
 
 // The microtask checkpoint is the earliest moment code outside the current synchronous run can execute.
 let epoch = 1, epochQueued = false;
