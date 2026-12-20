@@ -5,6 +5,7 @@ import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree } from '../wasm/slab.js';
+import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D } from '../wasm/cull.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
@@ -1194,6 +1195,14 @@ class Object3D extends EventDispatcher {
 	get layers() { return this[ kLayers ]; }
 	set layers( v ) { setLayers( this, v ); }
 
+	// 3rs shadow: read by the kernel's shadow walk
+
+	get castShadow() { return this[ kCastShadow ]; }
+	set castShadow( v ) { setCastShadow( this, v ); }
+
+	get receiveShadow() { return this[ kReceiveShadow ]; }
+	set receiveShadow( v ) { setReceiveShadow( this, v ); }
+
 	get pivot() { return this[ kPivot ]; }
 	set pivot( v ) { if ( ( v === null ) !== ( this[ kPivot ] === null ) ) bumpTopology(); this[ kPivot ] = v; }
 
@@ -1776,5 +1785,6 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
 registerObject3D( Object3D.prototype );
+shadowRegister( Object3D.prototype );
 
 export { Object3D };

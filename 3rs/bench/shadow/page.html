@@ -1,0 +1,144 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><script src="./gl-recorder.js"></script></head><body>
+<script type="module">
+// one document, several independent module graphs of three (one per URL prefix), so stock and organ run A/B in one page
+import * as S from './scenes.js';
+const G = globalThis.__3RS = {};
+const OFF = { base: true, stock: true, cull: [ 'shadow' ], rust: false };
+const graphs = {};
+const use = v => { G.off = OFF[ v ]; };
+
+async function load( v ) {
+
+	use( v );
+	if ( ! graphs[ v ] ) {
+
+		const T = await import( `/${v}/src/Three.js` );
+		let stats = null, cstats = null;
+		try { stats = ( await import( `/${v}/src/wasm/shadow.js` ) ).shadowStats; cstats = ( await import( `/${v}/src/wasm/cull.js` ) ).cullStats; } catch ( e ) {}
+		graphs[ v ] = { T, stats, cstats };
+
+	}
+
+	return graphs[ v ];
+
+}
+
+const TR = globalThis.__glTrace;
+const free = rec => { rec.ids.length = 0; rec.hashes.length = 0; rec.texts.length = 0; };
+
+// the GL call stream of `frames` frames of one seeded scene, per variant; compared against the first variant
+globalThis.runDiff = async function ( cfg, frames, variants ) {
+
+	const out = { cfg, variants: {}, differences: {} }, recs = {};
+
+	for ( const v of variants ) {
+
+		const { T, stats, cstats } = await load( v );
+		const canvas = document.createElement( 'canvas' ); canvas.width = 320; canvas.height = 180;
+		const first = TR.contexts.length;
+		const renderer = new T.WebGLRenderer( { canvas, antialias: false } );
+		const rec = TR.contexts[ first ];
+		const s = S.diffScene( T, renderer, cfg );
+		const before = stats ? { ...stats } : null, cb = cstats ? { ...cstats } : null;
+		let draws = 0;
+
+		for ( let f = 0; f < frames; f ++ ) {
+
+			use( v );
+			if ( f > 0 ) s.mutate();
+			renderer.render( s.scene, s.camera );
+			draws += renderer.info.render.calls;
+			TR.mark( rec );
+
+		}
+
+		const sum = TR.summary( rec );
+		out.variants[ v ] = { calls: sum.calls, hash: sum.hash, draws, log: s.log.length, objects: s.objects.length };
+		if ( before && v === 'rust' ) {
+
+			out.stats = Object.fromEntries( Object.keys( before ).map( k => [ k, stats[ k ] - before[ k ] ] ) );
+			out.cullStock = cstats.stock - cb.stock;
+
+		}
+
+		recs[ v ] = { rec, log: s.log.join( ',' ) };
+		renderer.dispose();
+		renderer.forceContextLoss();
+
+	}
+
+	const a = recs[ variants[ 0 ] ];
+
+	for ( const v of variants.slice( 1 ) ) {
+
+		const d = TR.firstDifference( a.rec, recs[ v ].rec );
+		if ( d !== null ) out.differences[ v ] = d;
+		else if ( a.log !== recs[ v ].log ) out.differences[ v ] = { hookLog: true };
+
+	}
+
+	for ( const v of variants ) free( recs[ v ].rec );
+	return out;
+
+};
+
+// CPU ms of render() and of the shadow pass, variants alternating round by round on their own renderers
+const speed = {};
+globalThis.speedSetup = async function ( cfg, variants ) {
+
+	for ( const v of variants ) {
+
+		const { T, stats } = await load( v );
+		const canvas = document.createElement( 'canvas' ); canvas.width = 512; canvas.height = 512;
+		const renderer = new T.WebGLRenderer( { canvas, antialias: false } );
+		const s = S.speedScene( T, renderer, cfg );
+		const st = { renderer, s, shadow: 0, stats, gl: renderer.getContext() };
+		const render = renderer.shadowMap.render;
+		renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); render.call( this, a, b, c ); st.shadow += performance.now() - t; };
+		speed[ v ] = st;
+
+	}
+
+};
+
+const med = a => { const s = Float64Array.from( a ).sort(); return ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2; };
+
+globalThis.speedRound = function ( v, frames ) {
+
+	const st = speed[ v ], total = [], shadow = [];
+	const c0 = st.stats ? st.stats.crossings : 0;
+
+	for ( let f = 0; f < frames; f ++ ) {
+
+		use( v );
+		st.s.mutate();
+		st.shadow = 0;
+		const t = performance.now();
+		st.renderer.render( st.s.scene, st.s.camera );
+		total.push( performance.now() - t );
+		shadow.push( st.shadow );
+		st.gl.finish(); // drain the GPU outside the timed span
+
+	}
+
+	return { render: med( total ), shadow: med( shadow ), draws: st.renderer.info.render.calls, crossings: st.stats ? ( st.stats.crossings - c0 ) / frames : 0 };
+
+};
+
+globalThis.speedTeardown = function () {
+
+	for ( const v in speed ) { speed[ v ].renderer.dispose(); speed[ v ].renderer.forceContextLoss(); delete speed[ v ]; }
+
+};
+
+globalThis.glInfo = function () {
+
+	const gl = document.createElement( 'canvas' ).getContext( 'webgl2' );
+	const e = gl.getExtension( 'WEBGL_debug_renderer_info' );
+	return e ? gl.getParameter( e.UNMASKED_RENDERER_WEBGL ) : gl.getParameter( gl.RENDERER );
+
+};
+
+globalThis.ready = true;
+</script></body></html>

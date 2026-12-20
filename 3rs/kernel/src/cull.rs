@@ -8,13 +8,13 @@
 use super::A_WORLD;
 
 // per-object flags (column CFLAGS, written by the JS accessors)
-const CF_VISIBLE: u8 = 1; // object.visible !== false
-const CF_FRUSTUM: u8 = 2; // object.frustumCulled is truthy
+pub(super) const CF_VISIBLE: u8 = 1; // object.visible !== false
+pub(super) const CF_FRUSTUM: u8 = 2; // object.frustumCulled is truthy
 
 // object kind (column KIND, written when the order is built)
 const K_GROUP: u8 = 1;
-const K_FAST: u8 = 2; // Mesh / Line / Points with a geometry sphere and a single material
-const K_ESC: u8 = 3; // decided by stock JS (lights, sprites, skinned/instanced/batched, overrides)
+pub(super) const K_FAST: u8 = 2; // Mesh / Line / Points with a geometry sphere and a single material
+pub(super) const K_ESC: u8 = 3; // decided by stock JS (lights, sprites, skinned/instanced/batched, overrides)
 
 // entry flags, in the top byte of a VIS entry
 const E_ESC: u32 = 1 << 24;
@@ -35,30 +35,30 @@ const R_REVERSED: u32 = 4; // camera.reversedDepth
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Cols {
-    cflags: *const u8,
-    kind: *const u8,
-    layers: *const i32,
-    rorder: *const f64,
-    oid: *const u32,
-    geom: *const u32,
-    mat: *const u32,
-    gsphere: *const f64, // 4 per geometry slot: center xyz, radius
-    gstamp: *const u32,
-    mid: *const u32,
-    mflags: *const u8,
-    mstamp: *const u32,
-    gos: *mut f64,      // scratch: groupOrder per order position
+pub(super) struct Cols {
+    pub(super) cflags: *const u8,
+    pub(super) kind: *const u8,
+    pub(super) layers: *const i32,
+    pub(super) rorder: *const f64,
+    pub(super) oid: *const u32,
+    pub(super) geom: *const u32,
+    pub(super) mat: *const u32,
+    pub(super) gsphere: *const f64, // 4 per geometry slot: center xyz, radius
+    pub(super) gstamp: *const u32,
+    pub(super) mid: *const u32,
+    pub(super) mflags: *const u8,
+    pub(super) mstamp: *const u32,
+    pub(super) gos: *mut f64,      // scratch: groupOrder per order position
     // SCAFFOLD: remove when the draw organ lands (vis, vz, vgo, sorted exist to hand the lists to JS)
-    vis: *mut u32,      // out: order position | entry flags, in traversal order
-    vz: *mut f64,       // out: z per entry
-    vgo: *mut f64,      // out: groupOrder per entry
-    sorted: *mut u32,   // out: entry indices, opaque then transmissive then transparent
-    keys: *mut u8,      // scratch for the sort: 52 bytes per position, 16-aligned
-    gseen: *mut u32,    // per geometry slot: stamp of the render that last flagged it E_UPDATE
+    pub(super) vis: *mut u32,      // out: order position | entry flags, in traversal order
+    pub(super) vz: *mut f64,       // out: z per entry
+    pub(super) vgo: *mut f64,      // out: groupOrder per entry
+    pub(super) sorted: *mut u32,   // out: entry indices, opaque then transmissive then transparent
+    pub(super) keys: *mut u8,      // scratch for the sort: 52 bytes per position, 16-aligned
+    pub(super) gseen: *mut u32,    // per geometry slot: stamp of the render that last flagged it E_UPDATE
 }
 
-static mut C: Cols = Cols {
+pub(super) static mut C: Cols = Cols {
     cflags: core::ptr::null(),
     kind: core::ptr::null(),
     layers: core::ptr::null(),
@@ -114,7 +114,7 @@ pub struct Params {
 
 // Math.max over three operands, NaN-propagating like JS
 #[inline(always)]
-fn js_max3(a: f64, b: f64, c: f64) -> f64 {
+pub(super) fn js_max3(a: f64, b: f64, c: f64) -> f64 {
     if a != a || b != b || c != c {
         return f64::NAN;
     }
@@ -135,7 +135,7 @@ fn js_max3(a: f64, b: f64, c: f64) -> f64 {
 /// with room. Inside the band (or with subnormal, infinite or NaN operands) the verdict is 2 and
 /// the object is tested by stock JS. `d` itself is computed exactly as stock computes it.
 #[inline(always)]
-fn sphere_verdict(pl: &[f64; 24], cx: f64, cy: f64, cz: f64, r: f64, m: f64) -> u32 {
+pub(super) fn sphere_verdict(pl: &[f64; 24], cx: f64, cy: f64, cz: f64, r: f64, m: f64) -> u32 {
     const BIG: f64 = 1.0e300;
     const TINY: f64 = 1.0e-280;
     const HI: f64 = 1.0 + 1.0e-14;

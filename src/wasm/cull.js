@@ -638,6 +638,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	U32[ P_U32 + 3 ] = ( sortObjects ? R_Z : 0 ) | ( byRust ? R_SORT : 0 ) | ( camera.reversedDepth === true ? R_REVERSED : 0 );
 	U32[ P_U32 + 4 ] = stamp;
 
+	c.stamp = stamp; c.scene = scene; _last = c; // SCAFFOLD: remove at fusion (shadow organ)
+
 	const t1 = prof ? performance.now() : 0;
 	ex.cull_run( bPARAMS );
 	cullStats.crossings ++;
@@ -648,6 +650,30 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
+
+}
+
+// SCAFFOLD: remove at fusion. What the shadow organ (src/wasm/shadow.js) shares with this one: the
+// order, object and binding caches of the scene cullProject last ran on (with the stamp its geometry
+// spheres were synced at), and the offsets of the columns it reads.
+let _last = null;
+
+export const cullShared = { bORD, bVIS, ORD, VIS, kStock };
+
+// the cache of the last cullProject that reached the kernel, once
+export function cullTake() {
+
+	const c = _last;
+	_last = null;
+	return c;
+
+}
+
+// true while that cache still describes the scene
+export function cullValid( c, scene ) {
+
+	return c.scene === scene && scene[ kCull ] === c && c.version === topologyVersion() && c.gen === arenaGen &&
+		c.children === scene.children && c.childCount === scene.children.length && c.bindVersion === bindVersion;
 
 }
 

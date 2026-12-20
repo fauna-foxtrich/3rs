@@ -4,6 +4,7 @@
 #![no_std]
 
 mod cull;
+mod shadow;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
