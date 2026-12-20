@@ -136,14 +136,14 @@ Plus, at stage S4, column `mv` (f64×25: modelView 16, normal 9), written by Rus
 
 One table per `WebGLRenderList` object (and one per shadow (light, viewport) pass), SoA inside. As built at S2
 (`src/wasm/render.js` class `DrawItems`, `kernel/src/render.rs` struct `DrawItems`): a fixed 96-byte header block
-(address stable for the table's life: cap, n, nk, stamp, epoch, depth, len[3], flags, then the 13 column addresses)
-and one column block of 55 bytes per row, grown by doubling, shrunk when a 128-render window used under a quarter
+(address stable for the table's life: cap, n, nk, stamp, epoch, depth, len[3], flags, then the 12 column addresses)
+and one column block of 54 bytes per row, grown by doubling, shrunk when a 128-render window used under a quarter
 of it; both `slab.mallocFor` the owner (the list, or the `LightShadow`).
 
 **Rows are entries, not draw order** (changed at S2; the draft said "written in push order"). The cull kernel
-writes one row per entry of its walk, in traversal order: items, and entries that are not items (`LIST` 3: a
+writes one row per entry of its walk, in traversal order: items, and entries that are not items (list 3: a
 position stock code decides, `FL_STOCKPOS`, or an invisible material). The glue appends a row for every item stock
-code pushed (`FL_ESC`). Rows with `LIST` < 3 are exactly the lists' items; `PERM` is the order. When the table
+code pushed (`FL_ESC`). Rows with list < 3 are exactly the lists' items; `PERM` is the order. When the table
 is full the kernel returns with the order position it stopped at and the glue grows it and calls again, so the
 table is sized by rows (what is visible), not by scene positions.
 
@@ -153,7 +153,7 @@ table is sized by rows (what is visible), not by scene positions.
 | `OPOS` | u32 | position in the scene order (`orderOf( scene ).objs[ pos ]` is the JS object; 0xffffffff not known) | same |
 | `GEO`, `MAT` | u32 | resource slots (0: resolve from the JS side array; always 0 on `FL_ESC` rows) | same |
 | `GROUP` | i32 | index into `geometry.groups`, −1 none | same |
-| `LIST`, `FL` | u8, u8 | 0 opaque, 1 transmissive, 2 transparent, 3 not an item; `ESC` (1: stock-built, its RenderItem is the list's JS side array at the same row), `TWO_PASS` (2: reserved, written from S5 when `M_FLAGS` gains `side`), `STOCKPOS` (4), `UPDATE` (8: first user of its geometry this render) | same |
+| `LF` | u8 | list in bits 0–1 (0 opaque, 1 transmissive, 2 transparent, 3 not an item) and flags: `ESC` (4: stock-built, its RenderItem is the list's JS side array at the same row), `TWO_PASS` (8: reserved, written from S5 when `M_FLAGS` gains `side`), `STOCKPOS` (16: a position stock code decides), `UPDATE` (32: first user of its geometry this render). One byte, not the draft's two columns: a second u8 read per item cost the cull glue measurably in Chrome (S2 report) | same |
 | `GO`, `RO`, `Z` | f64 ×3 | groupOrder, renderOrder, z (sign already flipped for reversed depth) | same |
 | `OID`, `VAR` | u32, u8 | `object.id`, `materialVariant` | same |
 | `PERM` | u32 | rows in draw order: list 0 at [0, len0), list 1 next, list 2 after | kernel sort; the glue from the lists after a JS sort (a `sort` wrapper) or when unsorted; background's `unshift` (wrapper) inserts |
