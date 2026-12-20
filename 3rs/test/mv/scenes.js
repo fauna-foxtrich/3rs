@@ -68,6 +68,7 @@ export function build( THREE, name, n, renderer, R ) {
 
 	}
 
+	const ix = o => o.userData.ix | 0; // position in `meshes` (object.id would differ between two builds in one page)
 	const read = ( tag, o ) => { R.add( tag, o.modelViewMatrix.elements ); R.add( tag + 1, o.normalMatrix.elements ); };
 	function dump() { scene.traverse( o => read( 30, o ) ); read( 30, camera ); }
 	function moveSome( f, frac = 10 ) {
@@ -152,7 +153,7 @@ export function build( THREE, name, n, renderer, R ) {
 
 		const hm = new THREE.MeshStandardMaterial( { color: 0x336699 } );
 		populate( n, mats.concat( [ hm ] ) );
-		hm.onBeforeRender = function ( r, s, c, g, object ) { read( 70, object ); read( 71, meshes[ ( object.id * 31 ) % n ] ); const o = meshes[ ( object.id * 7 + 3 ) % n ]; read( 73, o ); o.position.z += 0.125; o.updateMatrixWorld(); }; // reads, and moves another object
+		hm.onBeforeRender = function ( r, s, c, g, object ) { read( 70, object ); read( 71, meshes[ ( ix( object ) * 31 ) % n ] ); const o = meshes[ ( ix( object ) * 7 + 3 ) % n ]; read( 73, o ); o.position.z += 0.125; o.updateMatrixWorld(); }; // reads, and moves another object
 		meshes.forEach( ( m, i ) => {
 
 			const k = i % 40, next = meshes[ ( i + 1 ) % n ], prev = meshes[ ( i + n - 1 ) % n ], far = meshes[ ( i * 31 + 17 ) % n ];
@@ -199,7 +200,7 @@ export function build( THREE, name, n, renderer, R ) {
 		const rt = new THREE.WebGLRenderTarget( 128, 128 );
 		const cam2 = new THREE.OrthographicCamera( - side, side, side, - side, 0.1, 5000 ); cam2.position.set( 0, 40, side * 2 ); cam2.lookAt( 0, 0, 0 ); cam2.layers.enable( 1 );
 		const override = new THREE.MeshNormalMaterial();
-		override.onBeforeRender = function ( r, s, c, g, object ) { read( 116, object ); const o = meshes[ ( object.id * 31 ) % n ]; read( 118, o ); if ( object.id % 50 === 0 ) { o.position.z += 0.125; o.updateMatrixWorld(); } };
+		override.onBeforeRender = function ( r, s, c, g, object ) { read( 116, object ); const o = meshes[ ( ix( object ) * 31 ) % n ]; read( 118, o ); if ( ix( object ) % 50 === 0 ) { o.position.z += 0.125; o.updateMatrixWorld(); } };
 		frame = f => {
 
 			moveSome( f );
@@ -380,6 +381,8 @@ export function build( THREE, name, n, renderer, R ) {
 		frames = 5;
 
 	} else throw new Error( 'unknown scene ' + name );
+
+	meshes.forEach( ( m, i ) => { m.userData.ix = i; } );
 
 	return { frames, frame, scene, camera };
 

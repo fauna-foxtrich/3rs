@@ -52,9 +52,10 @@ try {
 			const page = await browser.newPage();
 			page.on( 'pageerror', e => console.error( 'PAGEERROR', scene, name, e.message ) );
 			page.on( 'console', m => { if ( m.type() === 'error' && ! /404/.test( m.text() ) ) console.error( 'CONSOLE', scene, name, m.text() ); } );
-			await page.goto( `http://localhost:${ PORT }/t/page.html?lib=${ lib }&off=${ off }&scene=${ scene }&n=${ n }&chunk=${ opt( 'chunk', '' ) }${ LOG ? '&log=1' : '' }`, { waitUntil: 'load' } );
+			await page.goto( `http://localhost:${ PORT }/t/page.html?lib=${ lib }&off=${ off }&scene=${ scene }&n=${ n }&chunk=${ opt( 'chunk', '' ) }${ LOG ? '&log=1' : '' }${ args.includes( '--probe' ) ? '&probe=1' : '' }`, { waitUntil: 'load' } );
 			await page.waitForFunction( () => window.ready === true, { timeout: 120000 } );
 			res[ name ] = await page.evaluate( () => window.runDiff() );
+			if ( res[ name ].probe.length ) console.log( 'PROBE', name, res[ name ].probe.join( ' | ' ) );
 			await page.close();
 
 		}
@@ -66,16 +67,18 @@ try {
 		if ( ! ok && ! expected ) bad ++;
 		const row = { scene, n: + n, frames: s.frames, draws: s.draws, uploads: s.uploads, hookReads: s.hookReads, values: s.values, nan: s.nan,
 			identical: ok, rawBitsIdentical: rawOk, expectedToDiffer: expected, crossings: res.on.stats.crossings, shadowResumes: res.on.stats.resumes, batched: res.on.stats.batched, crossingsOff: res.off.stats.crossings,
-			hashes: { stock: s.hash, off: res.off.hash, on: res.on.hash }, gl: s.glRenderer };
+			hashes: { stock: s.hash, off: res.off.hash, on: res.on.hash }, raw: { stock: s.raw, off: res.off.raw, on: res.on.raw }, gl: s.glRenderer };
 		out.push( row );
-		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : ( expected ? 'differs (expected)' : 'DIFFERENT' ) }${ ok && ! rawOk ? ' (NaN payload bits differ)' : '' }  draws ${ s.draws } uploads ${ s.uploads } hook reads ${ s.hookReads } values ${ s.values } (NaN ${ s.nan })  crossings ${ res.on.stats.crossings } (shadow resumes ${ res.on.stats.resumes }) for ${ res.on.stats.batched } objects  [${ s.hash } ${ res.off.hash } ${ res.on.hash }]` );
+		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : ( expected ? 'differs (expected)' : 'DIFFERENT' ) }${ ok && ! rawOk ? ` (NaN payload bits differ: stock ${ s.raw } off ${ res.off.raw } on ${ res.on.raw })` : '' }  draws ${ s.draws } uploads ${ s.uploads } hook reads ${ s.hookReads } values ${ s.values } (NaN ${ s.nan })  crossings ${ res.on.stats.crossings } (shadow resumes ${ res.on.stats.resumes }) for ${ res.on.stats.batched } objects  [${ s.hash } ${ res.off.hash } ${ res.on.hash }]` );
 
-		if ( ! ok && LOG ) {
+		if ( ( ! ok || ! rawOk ) && LOG ) {
 
 			for ( const k of [ 'off', 'on' ] ) {
 
 				const a = s.log, b = res[ k ].log;
 				let i = 0; while ( i < a.length && i < b.length && a[ i ] === b[ i ] ) i ++;
+				let nd = 0; const tags = {}; for ( let q = 0; q < a.length; q ++ ) if ( a[ q ] !== b[ q ] ) { if ( a[ q ].startsWith( '31:' ) && ! tags[ 31 ] ) console.log( 'MV ' + a[ q - 1 ] + '\nstock ' + a[ q ] + '\nmine ' + b[ q ] ); nd ++; const t = a[ q ].split( ':' )[ 0 ]; tags[ t ] = ( tags[ t ] || 0 ) + 1; }
+				console.log( `  ${ nd } records differ in raw bits, stock vs ${ k }, by tag ${ JSON.stringify( tags ) }` );
 				if ( i < a.length || i < b.length ) console.log( `  first difference stock vs ${ k } at record ${ i } of ${ a.length }/${ b.length }\n   stock ${ a[ i ] }\n   ${ k.padEnd( 5 ) } ${ b[ i ] }\n   prev  ${ a[ i - 1 ] }` );
 
 			}

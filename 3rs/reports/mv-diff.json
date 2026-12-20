@@ -101,7 +101,7 @@
   "values": 1669524,
   "nan": 16161,
   "identical": true,
-  "rawBitsIdentical": true,
+  "rawBitsIdentical": false,
   "expectedToDiffer": false,
   "crossings": 2303,
   "shadowResumes": 0,
@@ -295,6 +295,29 @@
    "stock": "f24dfadba4b79af3",
    "off": "f24dfadba4b79af3",
    "on": "f24dfadba4b79af3"
+  },
+  "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
+ },
+ {
+  "scene": "exposed",
+  "n": 2000,
+  "frames": 3,
+  "draws": 12000,
+  "uploads": 16240,
+  "hookReads": 12826,
+  "values": 402511,
+  "nan": 0,
+  "identical": true,
+  "rawBitsIdentical": true,
+  "expectedToDiffer": false,
+  "crossings": 216,
+  "shadowResumes": 0,
+  "batched": 1536,
+  "crossingsOff": 0,
+  "hashes": {
+   "stock": "b97376466a917977",
+   "off": "b97376466a917977",
+   "on": "b97376466a917977"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  }
