@@ -268,3 +268,33 @@ Names for cull's agent, nothing it uses was renamed or changed in meaning: `kI, 
 
 Checked: unit core 1982/0 and addons 145/0 for `{}`, `{"off":true}`, `{"growth":"fixed"}`; node matrix-dirty 60 seeds bit-exact (pivots, replaced matrices, cameras, reparenting all go through the new order); selftest 6076 checks 0 failed in Chrome 156 with `--high`, 6067 in Node 22. New checks: order equals a traversal (400- and 300-node random trees with cameras, pivots, replaced matrices); add / remove / pivot / replaced matrix rebuild their own root and leave another root and an unrelated subtree alone; 100-deep chain; stock object gives `partial`; 399 world spheres bit-equal to stock, none recomputed when nothing moved, hand-written projective world matrices; setFromCamera.
 Not done: cull itself is not moved onto `orderOf` (its tree, its agent). The matrix differential does not exercise `orderOf` readers other than the matrix update; the selftest does.
+
+## seam2 (c1): bytes, measured; custom sections stripped; why the optimisation level stays
+
+Tool: `node 3rs/size-report.mjs [tree ...]` (new). It builds with the tree's own rollup configuration through the gate's build worker, minifies with terser (`--module --compress --mangle`), and reads every `src/wasm/*.wasm.js`.
+
+three.core.js (three.module.js is byte-identical to stock in all three: 658,900 raw / 374,551 min / 87,827 min+gzip):
+
+| | raw | gzip | minified | minified + gzip |
+|---|---|---|---|---|
+| stock r187 | 1,474,799 | 290,444 | 395,485 | 103,477 |
+| trunk f2e2bdc + seam2 (b) | 1,771,079 | 393,088 | 566,464 | 173,657 |
+| this commit | 1,767,743 | 391,477 | 563,128 | 172,310 |
+| over stock, this commit | +292,944 | +101,033 | +167,643 | +68,833 |
+
+Kernel: 78,129 B -> 75,627 B (gzip 32,840 -> 31,725); as embedded base64 104,280 -> 100,944 B (gzip 44,773 -> 43,349). The change is `strip = true` in the release profile: the name, producers and target_features sections go; code is untouched.
+
+Where the +168 kB minified is: the embedded kernel is 101 kB of it (base64 costs a third over the binary and compresses worse: 43 kB gzipped against 32 kB for the binary). The rest, about 67 kB minified, is glue JS of five organs and the seam.
+
+Size-conscious flags, whole crate, measured before choosing (Node 22, three rounds interleaved, min / median ms; machine shared with other agents, so read differences under about 5% as noise):
+
+| opt-level | kernel bytes | matrix update, 100k nodes all moved, flat | same, fan-out 8 | BatchedMesh cull 200k, unsorted | sorted |
+|---|---|---|---|---|---|
+| 3 (kept) | 78,129 | 3.67 to 4.14 / 3.96 to 4.61 | 3.64 to 3.82 / 3.86 to 4.40 | 5.46 to 5.54 | 8.47 to 8.72 |
+| 2 | 69,846 | 4.33 to 4.37 / 4.51 to 4.84 | 4.40 to 4.57 / 4.56 to 5.12 | 5.38 to 5.43 | 8.53 to 8.75 |
+| s | 55,837 | 5.34 to 5.46 / 5.69 to 5.75 | 5.39 to 5.54 / 5.85 to 5.97 | 7.88 to 7.94 | 9.17 to 9.26 |
+| z | 58,137 | not measured | | | |
+
+So opt-level 2 costs the matrix update about 15% and `s` about 40%; neither is allowed. BatchedMesh's cull is unchanged at 2 and 45% slower at `s`. A flag is per crate, so nothing more is free while everything is one crate. After the split (c2) each module has its own profile, and each off-frame organ can take 2 or `s` if its own benchmark holds; that is where the remaining kernel bytes are.
+
+Not done, offered: embedding the kernel deflated (base64 of a raw-deflate stream plus a small synchronous inflater in JS, about 1.5 kB minified). Estimated from the numbers above: about 57 kB less raw and about 10 kB less gzipped for the whole kernel, for roughly a millisecond at load. Browsers have no synchronous built-in inflate, so it means shipping one. Not measured; say if wanted.
