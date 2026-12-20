@@ -5,6 +5,7 @@ import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree } from '../wasm/slab.js';
+import { kQuatChange, registerObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
@@ -166,6 +167,7 @@ class Object3D extends EventDispatcher {
 
 		rotation._onChange( onRotationChange );
 		quaternion._onChange( onQuaternionChange );
+		this[ kQuatChange ] = onQuaternionChange; // 3rs: lets the anim organ defer this callback (lazy Euler)
 
 		Object.defineProperties( this, {
 			/**
@@ -1758,5 +1760,7 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
  * @default true
  */
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
+
+registerObject3D( Object3D.prototype ); // 3rs
 
 export { Object3D };

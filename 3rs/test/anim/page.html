@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8"><title>3rs organ/anim</title>
 <script>
 	const q = new URLSearchParams( location.search );
-	window.__3RS = {};
+	window.__3RS = {}; if ( q.get( "trust" ) ) window.__3RS.skeletonTrust = true;
 	if ( q.get( 'organHeapMB' ) ) window.__3RS.organHeapMB = Number( q.get( 'organHeapMB' ) );
 </script>
 <script type="importmap">{ "imports": { "three": "../../../src/Three.js", "three/addons/": "../../../examples/jsm/" } }</script>

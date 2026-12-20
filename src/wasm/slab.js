@@ -35,8 +35,9 @@ const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) + ORGAN_HEAP_BYTES ) / 6553
 const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
 
 const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
-// organ/anim: the kernel calls the host's own Math.sin / Math.acos (slerp), so results match the host bit for bit
-const ex = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory, sin: Math.sin, acos: Math.acos } } ).exports;
+// organ/anim: slerp needs sin and acos that match the host's JS bit for bit (engines differ in the last bit),
+// so the kernel imports the host's.
+const ex = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory, js_sin: Math.sin, js_acos: Math.acos } } ).exports;
 
 const F64 = new Float64Array( memory.buffer );
 const I32 = new Int32Array( memory.buffer );
@@ -150,6 +151,7 @@ let topoVersion = 1;
 let arenaTop = ARENA;
 
 export function bumpTopology() { topoVersion ++; }
+export function topologyVersion() { return topoVersion; } // organ/anim: cheap "nothing was reparented or made foreign" test
 
 const OVERFLOW = {};
 let _base, _n, _end, _barriers;

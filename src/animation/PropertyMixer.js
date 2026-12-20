@@ -1,4 +1,5 @@
 import { Quaternion } from '../math/Quaternion.js';
+import { mixerBuffer, kPMA, kPMW } from '../wasm/anim.js';
 
 /**
  * Buffered scene graph property that allows weighted accumulation; used internally.
@@ -55,7 +56,7 @@ class PropertyMixer {
 				mixFunctionAdditive = this._slerpAdditive;
 				setIdentity = this._setAdditiveIdentityQuaternion;
 
-				this.buffer = new Float64Array( valueSize * 6 );
+				this.buffer = mixerBuffer( this, typeName, valueSize * 6 ); // 3rs: a Float64Array view onto wasm linear memory
 				this._workIndex = 5;
 				break;
 
@@ -69,7 +70,7 @@ class PropertyMixer {
 
 				setIdentity = this._setAdditiveIdentityOther;
 
-				this.buffer = new Array( valueSize * 5 );
+				this.buffer = mixerBuffer( this, typeName, valueSize * 5 ); // 3rs: still a plain Array
 				break;
 
 			default:
@@ -77,7 +78,7 @@ class PropertyMixer {
 				mixFunctionAdditive = this._lerpAdditive;
 				setIdentity = this._setAdditiveIdentityNumeric;
 
-				this.buffer = new Float64Array( valueSize * 5 );
+				this.buffer = mixerBuffer( this, typeName, valueSize * 5 ); // 3rs: a Float64Array view onto wasm linear memory
 
 		}
 
@@ -120,6 +121,14 @@ class PropertyMixer {
 		this.referenceCount = 0;
 
 	}
+
+	// 3rs: the cumulative weights live next to the buffer in linear memory, where the kernel reads and resets them
+
+	get cumulativeWeight() { return this[ kPMA ][ this[ kPMW ] ]; }
+	set cumulativeWeight( v ) { this[ kPMA ][ this[ kPMW ] ] = v; }
+
+	get cumulativeWeightAdditive() { return this[ kPMA ][ this[ kPMW ] + 1 ]; }
+	set cumulativeWeightAdditive( v ) { this[ kPMA ][ this[ kPMW ] + 1 ] = v; }
 
 	/**
 	 * Accumulates data in the `incoming` region into `accu<i>`.
