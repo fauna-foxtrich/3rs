@@ -23,6 +23,20 @@
 //   __3RS.shapeKeepMB = N                 scratch memory kept between calls (default 64)
 
 import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
+import { Vector2 } from '../math/Vector2.js';
+import { Vector3 } from '../math/Vector3.js';
+import { Curve, _3rs } from '../extras/core/Curve.js';
+import { CurvePath } from '../extras/core/CurvePath.js';
+import { Shape } from '../extras/core/Shape.js';
+import { LineCurve } from '../extras/curves/LineCurve.js';
+import { LineCurve3 } from '../extras/curves/LineCurve3.js';
+import { QuadraticBezierCurve } from '../extras/curves/QuadraticBezierCurve.js';
+import { QuadraticBezierCurve3 } from '../extras/curves/QuadraticBezierCurve3.js';
+import { CubicBezierCurve } from '../extras/curves/CubicBezierCurve.js';
+import { CubicBezierCurve3 } from '../extras/curves/CubicBezierCurve3.js';
+import { SplineCurve } from '../extras/curves/SplineCurve.js';
+import { CatmullRomCurve3 } from '../extras/curves/CatmullRomCurve3.js';
+import { EllipseCurve } from '../extras/curves/EllipseCurve.js';
 
 const CFG = globalThis.__3RS || {};
 const ALWAYS = CFG.alwaysWasm === true;
@@ -345,6 +359,1094 @@ export function triangulateRings( contour, holes ) {
 
 	free( _base );
 	return faces;
+
+}
+
+// ---- curves ------------------------------------------------------------------------------------
+
+// Stock methods, captured at load before user code can patch them. A curve takes the kernel path
+// only while every method the stock algorithm would call on it is one of these very functions;
+// a subclass override, a patched prototype or an own-property method sends it to stock.
+const CP = Curve.prototype;
+const C_getPoints = CP.getPoints, C_getLengths = CP.getLengths, C_getPointAt = CP.getPointAt,
+	C_getUtoTmapping = CP.getUtoTmapping, C_getTangent = CP.getTangent, C_getTangentAt = CP.getTangentAt;
+const GP_LINE2 = LineCurve.prototype.getPoint, GP_LINE3 = LineCurve3.prototype.getPoint,
+	GP_QUAD2 = QuadraticBezierCurve.prototype.getPoint, GP_QUAD3 = QuadraticBezierCurve3.prototype.getPoint,
+	GP_CUBIC2 = CubicBezierCurve.prototype.getPoint, GP_CUBIC3 = CubicBezierCurve3.prototype.getPoint,
+	GP_SPLINE2 = SplineCurve.prototype.getPoint, GP_CATMULL3 = CatmullRomCurve3.prototype.getPoint,
+	GP_ELLIPSE = EllipseCurve.prototype.getPoint;
+const L2_getPointAt = LineCurve.prototype.getPointAt, L3_getPointAt = LineCurve3.prototype.getPointAt,
+	L3_getTangent = LineCurve3.prototype.getTangent, L3_getTangentAt = LineCurve3.prototype.getTangentAt;
+const PATH_getPoints = CurvePath.prototype.getPoints;
+const SHAPE_extractPoints = Shape.prototype.extractPoints, SHAPE_getPointsHoles = Shape.prototype.getPointsHoles;
+
+// kinds, as in shape.rs
+const K_LINE2 = 1, K_QUAD2 = 2, K_CUBIC2 = 3, K_SPLINE2 = 4, K_LITERAL2 = 5,
+	K_LINE3 = 11, K_QUAD3 = 12, K_CUBIC3 = 13, K_CATMULL3 = 14;
+
+function kindOf( curve ) {
+
+	const gp = curve.getPoint;
+	if ( gp === GP_LINE2 ) return K_LINE2;
+	if ( gp === GP_QUAD2 ) return K_QUAD2;
+	if ( gp === GP_CUBIC2 ) return K_CUBIC2;
+	if ( gp === GP_CATMULL3 ) return K_CATMULL3;
+	if ( gp === GP_SPLINE2 ) return K_SPLINE2;
+	if ( gp === GP_LINE3 ) return K_LINE3;
+	if ( gp === GP_QUAD3 ) return K_QUAD3;
+	if ( gp === GP_CUBIC3 ) return K_CUBIC3;
+	return 0;
+
+}
+
+// Minimum sample counts below which stock JS is at least as fast (measured, 3rs/reports/shape.md).
+const MIN_POINTS = ALWAYS ? 0 : 0;
+const MIN_LENGTHS = ALWAYS ? 0 : 0;
+const MIN_SPACED = ALWAYS ? 0 : 0;
+const MIN_FRAMES = ALWAYS ? 0 : 0;
+const MIN_PATH = ALWAYS ? 0 : 0;
+
+function validDiv( d ) {
+
+	return typeof d === 'number' && ( d | 0 ) === d && d >= 1 && d <= 4194304;
+
+}
+
+function isNum2( v ) {
+
+	return v !== null && v !== undefined && typeof v.x === 'number' && typeof v.y === 'number';
+
+}
+
+function isNum3( v ) {
+
+	return v !== null && v !== undefined && typeof v.x === 'number' && typeof v.y === 'number' && typeof v.z === 'number';
+
+}
+
+// Staging buffer: curve descriptors and path programs are written here first (plain JS memory,
+// so nothing in wasm moves while user getters run), then copied into scratch in one set().
+let S = new Float64Array( 2048 ), sn = 0;
+
+function sneed( n ) {
+
+	if ( sn + n > S.length ) {
+
+		const t = new Float64Array( Math.max( S.length * 2, sn + n ) );
+		t.set( S.subarray( 0, sn ) );
+		S = t;
+
+	}
+
+}
+
+// Appends [ kind, (resolution,) params... ] for a curve of a kernel kind. `res` < 0: single-curve
+// descriptor (no resolution word). Returns false when the curve's data is not plain numbers.
+function stageCurve( curve, kind, res ) {
+
+	const start = sn;
+	sneed( 16 );
+	S[ sn ++ ] = kind;
+	if ( res >= 0 ) S[ sn ++ ] = res;
+
+	switch ( kind ) {
+
+		case K_LINE2: {
+
+			const a = curve.v1, b = curve.v2;
+			if ( ! isNum2( a ) || ! isNum2( b ) ) break;
+			S[ sn ] = a.x; S[ sn + 1 ] = a.y; S[ sn + 2 ] = b.x; S[ sn + 3 ] = b.y;
+			sn += 4;
+			return true;
+
+		}
+
+		case K_QUAD2: {
+
+			const a = curve.v0, b = curve.v1, c = curve.v2;
+			if ( ! isNum2( a ) || ! isNum2( b ) || ! isNum2( c ) ) break;
+			S[ sn ] = a.x; S[ sn + 1 ] = a.y; S[ sn + 2 ] = b.x; S[ sn + 3 ] = b.y; S[ sn + 4 ] = c.x; S[ sn + 5 ] = c.y;
+			sn += 6;
+			return true;
+
+		}
+
+		case K_CUBIC2: {
+
+			const a = curve.v0, b = curve.v1, c = curve.v2, d = curve.v3;
+			if ( ! isNum2( a ) || ! isNum2( b ) || ! isNum2( c ) || ! isNum2( d ) ) break;
+			S[ sn ] = a.x; S[ sn + 1 ] = a.y; S[ sn + 2 ] = b.x; S[ sn + 3 ] = b.y;
+			S[ sn + 4 ] = c.x; S[ sn + 5 ] = c.y; S[ sn + 6 ] = d.x; S[ sn + 7 ] = d.y;
+			sn += 8;
+			return true;
+
+		}
+
+		case K_SPLINE2: {
+
+			const points = curve.points;
+			if ( ! Array.isArray( points ) || points.length < 1 ) break;
+			const l = points.length;
+			sneed( 1 + l * 2 );
+			S[ sn ++ ] = l;
+			let ok = true;
+
+			for ( let i = 0; i < l; i ++ ) {
+
+				const p = points[ i ];
+				if ( ! isNum2( p ) ) { ok = false; break; }
+				S[ sn ] = p.x; S[ sn + 1 ] = p.y;
+				sn += 2;
+
+			}
+
+			if ( ok ) return true;
+			break;
+
+		}
+
+		case K_LINE3: {
+
+			const a = curve.v1, b = curve.v2;
+			if ( ! isNum3( a ) || ! isNum3( b ) ) break;
+			S[ sn ] = a.x; S[ sn + 1 ] = a.y; S[ sn + 2 ] = a.z; S[ sn + 3 ] = b.x; S[ sn + 4 ] = b.y; S[ sn + 5 ] = b.z;
+			sn += 6;
+			return true;
+
+		}
+
+		case K_QUAD3: {
+
+			const a = curve.v0, b = curve.v1, c = curve.v2;
+			if ( ! isNum3( a ) || ! isNum3( b ) || ! isNum3( c ) ) break;
+			S[ sn ] = a.x; S[ sn + 1 ] = a.y; S[ sn + 2 ] = a.z; S[ sn + 3 ] = b.x; S[ sn + 4 ] = b.y; S[ sn + 5 ] = b.z;
+			S[ sn + 6 ] = c.x; S[ sn + 7 ] = c.y; S[ sn + 8 ] = c.z;
+			sn += 9;
+			return true;
+
+		}
+
+		case K_CUBIC3: {
+
+			const a = curve.v0, b = curve.v1, c = curve.v2, d = curve.v3;
+			if ( ! isNum3( a ) || ! isNum3( b ) || ! isNum3( c ) || ! isNum3( d ) ) break;
+			S[ sn ] = a.x; S[ sn + 1 ] = a.y; S[ sn + 2 ] = a.z; S[ sn + 3 ] = b.x; S[ sn + 4 ] = b.y; S[ sn + 5 ] = b.z;
+			S[ sn + 6 ] = c.x; S[ sn + 7 ] = c.y; S[ sn + 8 ] = c.z; S[ sn + 9 ] = d.x; S[ sn + 10 ] = d.y; S[ sn + 11 ] = d.z;
+			sn += 12;
+			return true;
+
+		}
+
+		case K_CATMULL3: {
+
+			// [ closed, uniform, tension, l, points..., dt... ]. Open curves store the two
+			// extrapolated end points as well (l + 2 points). dt[ k ] = pow( |p[k] - p[k+1]|^2, e )
+			// between consecutive stored points: Math.pow must be the host's, so it happens here.
+			const points = curve.points;
+			if ( ! Array.isArray( points ) ) break;
+			const l = points.length;
+			if ( l < 2 ) break;
+			const type = curve.curveType;
+			const uniform = type === 'catmullrom';
+			if ( ! uniform && type !== 'centripetal' && type !== 'chordal' ) break; // stock reuses stale coefficients: its problem
+			const tension = curve.tension;
+			if ( uniform && typeof tension !== 'number' ) break;
+			const closed = curve.closed ? true : false;
+			const stored = closed ? l : l + 2;
+			const nd = uniform ? 0 : ( closed ? l : l + 1 );
+			sneed( 4 + stored * 3 + nd );
+			S[ sn ] = closed ? 1 : 0; S[ sn + 1 ] = uniform ? 1 : 0; S[ sn + 2 ] = uniform ? tension : 0; S[ sn + 3 ] = l;
+			const b = sn + 4;
+			let o = closed ? b : b + 3;
+			let ok = true;
+
+			for ( let i = 0; i < l; i ++ ) {
+
+				const p = points[ i ];
+				if ( ! isNum3( p ) ) { ok = false; break; }
+				S[ o ] = p.x; S[ o + 1 ] = p.y; S[ o + 2 ] = p.z;
+				o += 3;
+
+			}
+
+			if ( ! ok ) break;
+
+			if ( ! closed ) {
+
+				// extrapolate first point: tmp2.subVectors( points[ 0 ], points[ 1 ] ).add( points[ 0 ] )
+				S[ b ] = ( S[ b + 3 ] - S[ b + 6 ] ) + S[ b + 3 ];
+				S[ b + 1 ] = ( S[ b + 4 ] - S[ b + 7 ] ) + S[ b + 4 ];
+				S[ b + 2 ] = ( S[ b + 5 ] - S[ b + 8 ] ) + S[ b + 5 ];
+				// extrapolate last point: tmp.subVectors( points[ l - 1 ], points[ l - 2 ] ).add( points[ l - 1 ] )
+				S[ o ] = ( S[ o - 3 ] - S[ o - 6 ] ) + S[ o - 3 ];
+				S[ o + 1 ] = ( S[ o - 2 ] - S[ o - 5 ] ) + S[ o - 2 ];
+				S[ o + 2 ] = ( S[ o - 1 ] - S[ o - 4 ] ) + S[ o - 1 ];
+				o += 3;
+
+			}
+
+			if ( ! uniform ) {
+
+				const pow = type === 'chordal' ? 0.5 : 0.25;
+
+				for ( let k = 0; k < nd; k ++ ) {
+
+					const i0 = b + 3 * k;
+					const i1 = closed ? b + 3 * ( ( k + 1 ) % l ) : i0 + 3;
+					const dx = S[ i0 ] - S[ i1 ], dy = S[ i0 + 1 ] - S[ i1 + 1 ], dz = S[ i0 + 2 ] - S[ i1 + 2 ];
+					S[ o + k ] = Math.pow( dx * dx + dy * dy + dz * dz, pow ); // p0.distanceToSquared( p1 )
+
+				}
+
+			}
+
+			sn = o + nd;
+			return true;
+
+		}
+
+	}
+
+	sn = start;
+	return false;
+
+}
+
+// Copies the staging buffer into fresh scratch; returns the byte offset.
+function commitStage() {
+
+	const ptr = alloc( sn * 8 );
+	F64.set( S.subarray( 0, sn ), ptr >> 3 );
+	return ptr;
+
+}
+
+// curve.getLengths() as the stock arc-length mapping would see it, copied into scratch.
+// Returns the byte offset, or - 1 (a table stock should interpret itself). Sets _il.
+let _il = 0;
+
+function commitLengths( lengths ) {
+
+	if ( Array.isArray( lengths ) === false ) return - 1;
+	const il = lengths.length;
+	if ( il < 2 ) return - 1;
+	const ptr = alloc( il * 8 );
+	const o = ptr >> 3;
+
+	for ( let i = 0; i < il; i ++ ) {
+
+		const v = lengths[ i ];
+		if ( typeof v !== 'number' ) return - 1;
+		F64[ o + i ] = v;
+
+	}
+
+	const total = F64[ o + il - 1 ];
+	if ( total - total !== 0 ) return - 1;
+	_il = il;
+	return ptr;
+
+}
+
+/** Curve.prototype.getPoints. Returns an Array of Vector2 / Vector3, or null for stock. */
+function curvePoints( curve, divisions ) {
+
+	if ( validDiv( divisions ) === false || divisions < MIN_POINTS || shapeOn() === false ) return null;
+	const kind = kindOf( curve );
+	if ( kind === 0 ) return null;
+	sn = 0;
+	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		const desc = commitStage();
+		const out = alloc( ( divisions + 1 ) * 24 );
+		shapeStats.crossings ++;
+		ex.shape_curve_points( desc, divisions, out );
+		return readPoints( out, divisions + 1, kind < 10 );
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+function readPoints( ptr, n, flat ) {
+
+	const points = new Array( n );
+	let o = ptr >> 3;
+
+	if ( flat ) {
+
+		for ( let d = 0; d < n; d ++, o += 3 ) points[ d ] = new Vector2( F64[ o ], F64[ o + 1 ] );
+
+	} else {
+
+		for ( let d = 0; d < n; d ++, o += 3 ) points[ d ] = new Vector3( F64[ o ], F64[ o + 1 ], F64[ o + 2 ] );
+
+	}
+
+	return points;
+
+}
+
+/** The computation in Curve.prototype.getLengths (after its cache check). Array or null. */
+function curveLengths( curve, divisions ) {
+
+	if ( validDiv( divisions ) === false || divisions < MIN_LENGTHS || shapeOn() === false ) return null;
+	const kind = kindOf( curve );
+	if ( kind === 0 ) return null;
+	sn = 0;
+	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		const desc = commitStage();
+		const out = alloc( ( divisions + 1 ) * 8 );
+		shapeStats.crossings ++;
+		ex.shape_curve_lengths( desc, divisions, out );
+		const cache = new Array( divisions + 1 );
+		const o = out >> 3;
+		for ( let i = 0; i <= divisions; i ++ ) cache[ i ] = F64[ o + i ];
+		return cache;
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+// Whether getPointAt( u ) on this curve is the stock arc-length mapping (2), the LineCurve
+// shortcut (1), or something else (0).
+function spacedMode( curve, kind ) {
+
+	if ( kind === K_LINE2 ) return curve.getPointAt === L2_getPointAt ? 1 : 0;
+	if ( kind === K_LINE3 ) return curve.getPointAt === L3_getPointAt ? 1 : 0;
+	return ( curve.getPointAt === C_getPointAt && curve.getUtoTmapping === C_getUtoTmapping && curve.getLengths === C_getLengths ) ? 2 : 0;
+
+}
+
+/** Curve.prototype.getSpacedPoints. Array of Vector2 / Vector3, or null for stock. */
+function curveSpaced( curve, divisions ) {
+
+	if ( validDiv( divisions ) === false || divisions < MIN_SPACED || shapeOn() === false ) return null;
+	const kind = kindOf( curve );
+	if ( kind === 0 ) return null;
+	const mode = spacedMode( curve, kind );
+	if ( mode === 0 ) return null;
+
+	const lengths = mode === 2 ? curve.getLengths() : null; // as getUtoTmapping does; fills the cache
+
+	sn = 0;
+	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		const desc = commitStage();
+		let lp = 0;
+		if ( mode === 2 && ( lp = commitLengths( lengths ) ) < 0 ) return null;
+		const out = alloc( ( divisions + 1 ) * 24 );
+		shapeStats.crossings ++;
+		ex.shape_curve_spaced( desc, lp, _il, divisions, out );
+		return readPoints( out, divisions + 1, kind < 10 );
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+// Frames for a 3D kernel-kind curve, left in scratch: _tan, _nrm, _bin are byte offsets of
+// ( segments + 1 ) * 3 f64. Returns false for stock. The caller owns the scratch stack.
+let _tan = 0, _nrm = 0, _bin = 0;
+
+function framesInScratch( curve, kind, segments, closed ) {
+
+	let mode;
+
+	if ( kind === K_LINE3 ) {
+
+		mode = ( curve.getTangentAt === L3_getTangentAt && curve.getTangent === L3_getTangent ) ? 1 : 0;
+
+	} else {
+
+		mode = ( curve.getTangentAt === C_getTangentAt && curve.getTangent === C_getTangent &&
+			curve.getUtoTmapping === C_getUtoTmapping && curve.getLengths === C_getLengths ) ? 2 : 0;
+
+	}
+
+	if ( mode === 0 ) return false;
+
+	const lengths = mode === 2 ? curve.getLengths() : null;
+
+	sn = 0;
+	if ( stageCurve( curve, kind, - 1 ) === false ) return false;
+
+	const desc = commitStage();
+	let lp = 0;
+	if ( mode === 2 && ( lp = commitLengths( lengths ) ) < 0 ) return false;
+
+	const rows = segments + 1;
+	_tan = alloc( rows * 24 );
+	_nrm = alloc( rows * 24 );
+	_bin = alloc( rows * 24 );
+	const aux = alloc( rows * 56 );
+
+	shapeStats.crossings ++;
+	ex.shape_frames_a( desc, lp, _il, segments, _tan, aux );
+
+	// the angle between consecutive tangents: acos, cos and sin are the host's
+	for ( let i = 1, o = ( aux >> 3 ) + 7; i <= segments; i ++, o += 7 ) {
+
+		if ( F64[ o + 4 ] !== 0 ) {
+
+			const theta = Math.acos( F64[ o + 3 ] );
+			F64[ o + 5 ] = Math.cos( theta );
+			F64[ o + 6 ] = Math.sin( theta );
+
+		}
+
+	}
+
+	shapeStats.crossings ++;
+	ex.shape_frames_b( segments, _tan, aux, _nrm, _bin );
+
+	// if the curve is closed, postprocess the vectors so the first and last normal vectors are the same
+	if ( closed === true ) {
+
+		const n0 = _nrm >> 3, ns = n0 + segments * 3, t0 = _tan >> 3;
+		const ax = F64[ n0 ], ay = F64[ n0 + 1 ], az = F64[ n0 + 2 ];
+		const bx = F64[ ns ], by = F64[ ns + 1 ], bz = F64[ ns + 2 ];
+
+		let theta = Math.acos( Math.max( - 1, Math.min( 1, ax * bx + ay * by + az * bz ) ) );
+		theta /= segments;
+
+		// tangents[ 0 ].dot( vec.crossVectors( normals[ 0 ], normals[ segments ] ) ) > 0
+		const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+		if ( F64[ t0 ] * cx + F64[ t0 + 1 ] * cy + F64[ t0 + 2 ] * cz > 0 ) theta = - theta;
+
+		const cs = aux >> 3; // reuse: 2 f64 per row
+
+		for ( let i = 1; i <= segments; i ++ ) {
+
+			const angle = theta * i;
+			F64[ cs + i * 2 ] = Math.cos( angle );
+			F64[ cs + i * 2 + 1 ] = Math.sin( angle );
+
+		}
+
+		shapeStats.crossings ++;
+		ex.shape_frames_c( segments, _tan, aux, _nrm, _bin );
+
+	}
+
+	return true;
+
+}
+
+/** Curve.prototype.computeFrenetFrames. { tangents, normals, binormals } or null for stock. */
+function curveFrames( curve, segments, closed ) {
+
+	if ( validDiv( segments ) === false || segments < MIN_FRAMES || shapeOn() === false ) return null;
+	const kind = kindOf( curve );
+	if ( kind < 10 ) return null; // 2D curves give NaN z in stock: leave them there
+
+	const base = alloc( 0 );
+
+	try {
+
+		if ( framesInScratch( curve, kind, segments, closed ) === false ) return null;
+
+		return {
+			tangents: readPoints( _tan, segments + 1, false ),
+			normals: readPoints( _nrm, segments + 1, false ),
+			binormals: readPoints( _bin, segments + 1, false )
+		};
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+// ---- path programs -------------------------------------------------------------------------------
+
+// Appends one ring = CurvePath.getPoints( divisions ) of `path` to the staging buffer:
+// [ ncurves, autoClose, [ kind, resolution, params... ]* ]. Returns an upper bound on the number
+// of points, or - 1 when some curve is not the stock implementation with plain numeric data.
+// `ownObjects`: the caller returns the sampled points as objects (public getPoints), so curves
+// sampled by JS (ellipses) are not acceptable: stock returns those very objects.
+function stageRing( path, divisions, ownObjects ) {
+
+	const curves = path.curves;
+	if ( Array.isArray( curves ) === false ) return - 1;
+	const nc = curves.length;
+	sneed( 2 );
+	S[ sn ] = nc; S[ sn + 1 ] = path.autoClose ? 1 : 0;
+	sn += 2;
+	let bound = 1;
+
+	for ( let i = 0; i < nc; i ++ ) {
+
+		const curve = curves[ i ];
+		if ( curve === null || curve === undefined ) return - 1;
+
+		const resolution = curve.isEllipseCurve ? divisions * 2
+			: ( curve.isLineCurve || curve.isLineCurve3 ) ? 1
+				: curve.isSplineCurve ? divisions * curve.points.length
+					: divisions;
+
+		if ( validDiv( resolution ) === false || curve.getPoints !== C_getPoints ) return - 1;
+
+		const kind = kindOf( curve );
+
+		if ( kind >= K_LINE2 && kind <= K_SPLINE2 ) {
+
+			if ( stageCurve( curve, kind, resolution ) === false ) return - 1;
+			bound += resolution + 1;
+
+		} else if ( curve.getPoint === GP_ELLIPSE && ownObjects === false ) {
+
+			// trig is the host's: sample in JS (the kernel declines ellipses, so this is stock's loop)
+			const mark = sn;
+			const pts = curve.getPoints( resolution );
+			sn = mark;
+			const n = pts.length;
+			sneed( 2 + n * 2 );
+			S[ sn ] = K_LITERAL2; S[ sn + 1 ] = n;
+			sn += 2;
+
+			for ( let j = 0; j < n; j ++ ) {
+
+				const p = pts[ j ];
+				if ( ! isNum2( p ) ) return - 1;
+				S[ sn ] = p.x; S[ sn + 1 ] = p.y;
+				sn += 2;
+
+			}
+
+			bound += n;
+
+		} else {
+
+			return - 1;
+
+		}
+
+	}
+
+	return bound;
+
+}
+
+/** CurvePath.prototype.getPoints. Array of Vector2 or null for stock. */
+function pathPoints( path, divisions ) {
+
+	if ( shapeOn() === false ) return null;
+	sn = 0;
+	sneed( 1 );
+	S[ sn ++ ] = 1;
+	const bound = stageRing( path, divisions, true );
+	if ( bound < 0 || bound < MIN_PATH ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		const prog = commitStage();
+		const out = alloc( bound * 16 );
+		shapeStats.crossings ++;
+		const r = ex.shape_path_points( prog, out );
+		const n = r & 0x3fffffff;
+		const points = new Array( n );
+		let o = out >> 3;
+		for ( let i = 0; i < n; i ++, o += 2 ) points[ i ] = new Vector2( F64[ o ], F64[ o + 1 ] );
+		if ( ( r & 0x40000000 ) !== 0 ) points[ n - 1 ] = points[ 0 ]; // autoClose pushes the first point itself
+		return points;
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+_3rs.getPoints = curvePoints;
+_3rs.getLengths = curveLengths;
+_3rs.getSpacedPoints = curveSpaced;
+_3rs.frames = curveFrames;
+_3rs.pathPoints = pathPoints;
+
+// Appends a shape's program [ nrings, contour ring, hole rings... ] (= shape.extractPoints(
+// divisions )). Returns the point bound or - 1; _nh = number of holes.
+let _nh = 0;
+
+function stageShape( shape, divisions ) {
+
+	if ( shape === null || shape === undefined ) return - 1;
+	if ( shape.extractPoints !== SHAPE_extractPoints || shape.getPoints !== PATH_getPoints || shape.getPointsHoles !== SHAPE_getPointsHoles ) return - 1;
+	const holes = shape.holes;
+	if ( Array.isArray( holes ) === false ) return - 1;
+	const nh = holes.length;
+	sneed( 1 );
+	S[ sn ++ ] = nh + 1;
+	let bound = stageRing( shape, divisions, false );
+	if ( bound < 0 ) return - 1;
+
+	for ( let h = 0; h < nh; h ++ ) {
+
+		const hole = holes[ h ];
+		if ( hole === null || hole === undefined || hole.getPoints !== PATH_getPoints ) return - 1;
+		const b = stageRing( hole, divisions, false );
+		if ( b < 0 ) return - 1;
+		bound += b;
+
+	}
+
+	_nh = nh;
+	return bound;
+
+}
+
+const MAX_SCRATCH = 1 << 30;
+
+// Stages every shape; fills _offs (word offset of each program), and the maxima / sums the
+// callers size their scratch with. Returns false for stock.
+let _offs = [], _maxPts = 0, _maxHoles = 0, _sumPts = 0, _sumHoles = 0;
+
+function stageShapes( shapes, divisions ) {
+
+	sn = 0;
+	_offs.length = 0;
+	_maxPts = 0; _maxHoles = 0; _sumPts = 0; _sumHoles = 0;
+
+	for ( let i = 0, l = shapes.length; i < l; i ++ ) {
+
+		_offs.push( sn );
+		const bound = stageShape( shapes[ i ], divisions );
+		if ( bound < 0 ) return false;
+		if ( bound > _maxPts ) _maxPts = bound;
+		if ( _nh > _maxHoles ) _maxHoles = _nh;
+		_sumPts += bound;
+		_sumHoles += _nh;
+
+	}
+
+	return true;
+
+}
+
+// Lays out the scratch every shape of one geometry shares and fills params 0..9.
+// Returns the params word index. `extra` words of per-vertex f64 scratch follow at _extra.
+function shapeScratch( ncapWorst ) {
+
+	const total = _maxPts + 2 * _maxHoles;
+	const params = alloc( 40 * 8 );
+	const pts = alloc( _maxPts * 16 );
+	const rings = alloc( ( _maxHoles + 1 ) * 8 );
+	const ed = alloc( _maxPts * 16 );
+	const hidx = alloc( _maxHoles * 4 );
+	const queue = alloc( _maxHoles * 8 );
+	const tcap = total * 3;
+	const tris = alloc( tcap * 4 );
+	const ncap = ncapWorst ? total * 3 + 4 : ( TIGHT ? total + 1 : total + ( total >> 3 ) + 18 );
+	const nodes = alloc( ncap * 48 );
+	const P = params >> 3;
+	F64[ P + 1 ] = pts; F64[ P + 2 ] = rings; F64[ P + 3 ] = ed; F64[ P + 4 ] = hidx; F64[ P + 5 ] = queue;
+	F64[ P + 6 ] = tris; F64[ P + 7 ] = tcap; F64[ P + 8 ] = nodes; F64[ P + 9 ] = ncap;
+	return params;
+
+}
+
+// ---- ShapeGeometry ---------------------------------------------------------------------------------
+
+/**
+ * The buffers of ShapeGeometry for an Array of shapes.
+ * Returns { index (Uint16Array | Uint32Array), position, normal, uv (Float32Array), counts
+ * (index count per shape) } or null for stock.
+ */
+export function shapeGeometryBuffers( shapes, curveSegments ) {
+
+	const ns = shapes.length;
+	if ( ns === 0 ) return null;
+	const divisions = curveSegments === undefined ? 12 : curveSegments; // getPoints( divisions = 12 )
+	if ( stageShapes( shapes, divisions ) === false ) return null;
+	if ( _sumPts < MIN_SHAPE || _sumPts * 80 > MAX_SCRATCH ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		for ( let attempt = 0; ; attempt ++ ) {
+
+			const mark = top;
+			const prog = commitStage();
+			const progs = alloc( ns * 4 );
+			const results = alloc( ns * 8 );
+			const pos = alloc( _sumPts * 12 ), nrm = alloc( _sumPts * 12 ), uv = alloc( _sumPts * 8 );
+			const idx = alloc( ( _sumPts + 2 * _sumHoles ) * 12 );
+			const params = shapeScratch( attempt > 0 );
+			const P = params >> 3;
+			F64[ P + 10 ] = pos; F64[ P + 11 ] = uv; F64[ P + 12 ] = nrm; F64[ P + 13 ] = idx;
+			for ( let i = 0; i < ns; i ++ ) U32[ ( progs >> 2 ) + i ] = prog + _offs[ i ] * 8;
+
+			let r;
+
+			try {
+
+				shapeStats.crossings ++;
+				r = ex.shape_flat_all( params, progs, ns, results );
+
+			} catch ( e ) {
+
+				const err = recover();
+				top = mark;
+				if ( err === 1 && attempt === 0 ) continue;
+				shapeStats.stock ++;
+				return null;
+
+			}
+
+			if ( r < 0 ) { shapeStats.stock ++; return null; }
+
+			const nv = F64[ P + 30 ], ni = F64[ P + 31 ];
+			const i0 = idx >> 2;
+			let need32 = false;
+			for ( let i = i0 + ni - 1; i >= i0; i -- ) if ( U32[ i ] >= 65535 ) { need32 = true; break; } // arrayNeedsUint32
+
+			const counts = new Array( ns );
+			for ( let i = 0; i < ns; i ++ ) counts[ i ] = U32[ ( results >> 2 ) + i * 2 + 1 ];
+
+			return {
+				index: need32 ? U32.slice( i0, i0 + ni ) : new Uint16Array( U32.subarray( i0, i0 + ni ) ),
+				position: F32.slice( pos >> 2, ( pos >> 2 ) + nv * 3 ),
+				normal: F32.slice( nrm >> 2, ( nrm >> 2 ) + nv * 3 ),
+				uv: F32.slice( uv >> 2, ( uv >> 2 ) + nv * 2 ),
+				counts
+			};
+
+		}
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+const MIN_SHAPE = ALWAYS ? 0 : 0;
+const MIN_EXTRUDE = ALWAYS ? 0 : 0;
+
+// ---- ExtrudeGeometry -------------------------------------------------------------------------------
+
+/**
+ * The buffers of ExtrudeGeometry for an Array of shapes and stock's default UV generator.
+ * Returns { position, uv (Float32Array), groups: [ lid count, side count ] per shape } or null
+ * for stock. Calls options.extrudePath's getSpacedPoints / computeFrenetFrames as stock does.
+ */
+export function extrudeBuffers( shapes, options ) {
+
+	const ns = shapes.length;
+	if ( ns === 0 ) return null;
+
+	// options, as in addShape
+	const curveSegments = options.curveSegments !== undefined ? options.curveSegments : 12;
+	const steps = options.steps !== undefined ? options.steps : 1;
+	const depth = options.depth !== undefined ? options.depth : 1;
+	let bevelEnabled = options.bevelEnabled !== undefined ? options.bevelEnabled : true;
+	let bevelThickness = options.bevelThickness !== undefined ? options.bevelThickness : 0.2;
+	let bevelSize = options.bevelSize !== undefined ? options.bevelSize : bevelThickness - 0.1;
+	let bevelOffset = options.bevelOffset !== undefined ? options.bevelOffset : 0;
+	let bevelSegments = options.bevelSegments !== undefined ? options.bevelSegments : 3;
+	const extrudePath = options.extrudePath;
+
+	if ( validDiv( steps ) === false || steps > 65536 || typeof depth !== 'number' ) return null;
+
+	if ( extrudePath ) bevelEnabled = false; // bevels not supported for path extrusion
+
+	if ( ! bevelEnabled ) {
+
+		bevelSegments = 0;
+		bevelThickness = 0;
+		bevelSize = 0;
+		bevelOffset = 0;
+
+	}
+
+	if ( typeof bevelThickness !== 'number' || typeof bevelSize !== 'number' || typeof bevelOffset !== 'number' ) return null;
+	if ( typeof bevelSegments !== 'number' || ( bevelSegments | 0 ) !== bevelSegments || bevelSegments < 0 || bevelSegments > 4096 ) return null;
+
+	let extrudePts = null, splineTube = null;
+
+	if ( extrudePath ) {
+
+		// stock makes these two calls per shape, before it touches the shape; once gives the same result
+		extrudePts = extrudePath.getSpacedPoints( steps );
+		const isClosed = extrudePath.isCatmullRomCurve3 ? extrudePath.closed : false;
+		splineTube = extrudePath.computeFrenetFrames( steps, isClosed );
+		if ( Array.isArray( extrudePts ) === false || splineTube === null || splineTube === undefined ) return null;
+		if ( Array.isArray( splineTube.normals ) === false || Array.isArray( splineTube.binormals ) === false ) return null;
+
+	}
+
+	if ( stageShapes( shapes, curveSegments ) === false ) return null;
+	if ( _sumPts < MIN_EXTRUDE ) return null;
+
+	const layers = steps + 1 + 2 * bevelSegments;
+	const sl = steps + bevelSegments * 2;
+	const maxVerts = 6 * ( _sumPts + 2 * _sumHoles ) + 6 * _sumPts * sl;
+	if ( maxVerts * 20 + _maxPts * layers * 24 > MAX_SCRATCH ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		for ( let attempt = 0; ; attempt ++ ) {
+
+			const mark = top;
+			const prog = commitStage();
+			const progs = alloc( ns * 4 );
+			const results = alloc( ns * 12 );
+			const pos = alloc( maxVerts * 12 ), uv = alloc( maxVerts * 8 );
+			const mov = alloc( _maxPts * 16 ), tmp = alloc( _maxPts * 16 );
+			const ph = alloc( _maxPts * layers * 24 );
+			const ztab = alloc( bevelSegments * 8 ), bstab = alloc( bevelSegments * 8 );
+			const rows = steps + 1;
+			const pp = alloc( extrudePath ? rows * 72 : 0 );
+			const params = shapeScratch( attempt > 0 );
+			const P = params >> 3;
+
+			F64[ P + 10 ] = pos; F64[ P + 11 ] = uv; F64[ P + 12 ] = mov; F64[ P + 13 ] = ph;
+			F64[ P + 14 ] = steps; F64[ P + 15 ] = depth; F64[ P + 16 ] = bevelEnabled ? 1 : 0;
+			F64[ P + 17 ] = bevelSize; F64[ P + 18 ] = bevelOffset; F64[ P + 19 ] = bevelSegments;
+			F64[ P + 20 ] = ztab; F64[ P + 21 ] = bstab; F64[ P + 22 ] = extrudePath ? 1 : 0;
+			F64[ P + 23 ] = pp; F64[ P + 24 ] = pp + rows * 24; F64[ P + 25 ] = pp + rows * 48; F64[ P + 26 ] = tmp;
+
+			for ( let i = 0; i < ns; i ++ ) U32[ ( progs >> 2 ) + i ] = prog + _offs[ i ] * 8;
+
+			for ( let b = 0; b < bevelSegments; b ++ ) {
+
+				const t = b / bevelSegments;
+				F64[ ( ztab >> 3 ) + b ] = bevelThickness * Math.cos( t * Math.PI / 2 );
+				F64[ ( bstab >> 3 ) + b ] = bevelSize * Math.sin( t * Math.PI / 2 ) + bevelOffset;
+
+			}
+
+			if ( extrudePath ) {
+
+				const normals = splineTube.normals, binormals = splineTube.binormals;
+				let o = pp >> 3;
+
+				for ( let k = 0; k < 3; k ++ ) {
+
+					const src = k === 0 ? extrudePts : ( k === 1 ? normals : binormals );
+
+					for ( let s = 0; s < rows; s ++, o += 3 ) {
+
+						const v = src[ s ];
+						if ( ! isNum3( v ) ) return null;
+						F64[ o ] = v.x; F64[ o + 1 ] = v.y; F64[ o + 2 ] = v.z;
+
+					}
+
+				}
+
+			}
+
+			let nv;
+
+			try {
+
+				shapeStats.crossings ++;
+				nv = ex.shape_extrude_all( params, progs, ns, results );
+
+			} catch ( e ) {
+
+				const err = recover();
+				top = mark;
+				if ( err === 1 && attempt === 0 ) continue;
+				shapeStats.stock ++;
+				return null;
+
+			}
+
+			if ( nv < 0 ) { shapeStats.stock ++; return null; }
+
+			const groups = new Array( ns * 2 );
+
+			for ( let i = 0, r = results >> 2; i < ns; i ++, r += 3 ) {
+
+				groups[ i * 2 ] = U32[ r + 1 ];
+				groups[ i * 2 + 1 ] = U32[ r + 2 ];
+
+			}
+
+			return {
+				position: F32.slice( pos >> 2, ( pos >> 2 ) + nv * 3 ),
+				uv: F32.slice( uv >> 2, ( uv >> 2 ) + nv * 2 ),
+				groups
+			};
+
+		}
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+// ---- TubeGeometry ----------------------------------------------------------------------------------
+
+const MIN_TUBE = ALWAYS ? 0 : 0;
+
+/**
+ * TubeGeometry for a stock 3D curve: frames and buffers.
+ * Returns { tangents, normals, binormals (Arrays of Vector3), index, position, normal, uv } or null.
+ */
+export function tubeBuffers( path, tubularSegments, radius, radialSegments, closed ) {
+
+	if ( path === null || path === undefined || path.computeFrenetFrames !== CP.computeFrenetFrames ) return null;
+	if ( validDiv( tubularSegments ) === false || validDiv( radialSegments ) === false || typeof radius !== 'number' ) return null;
+	if ( typeof closed !== 'boolean' ) return null;
+	const rows = tubularSegments + 1, cols = radialSegments + 1;
+	const nv = rows * cols;
+	if ( nv < MIN_TUBE || nv * 56 > MAX_SCRATCH ) return null;
+
+	const kind = kindOf( path );
+	if ( kind < 10 ) return null;
+	const mode = spacedMode( path, kind );
+	if ( mode === 0 ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		// path.computeFrenetFrames( tubularSegments, closed )
+		if ( framesInScratch( path, kind, tubularSegments, closed ) === false ) return null;
+		const tan = _tan, nrm = _nrm, bin = _bin;
+
+		// P = path.getPointAt( i / tubularSegments ): the arc-length table is the one the frames just used
+		const desc = commitStage(); // staged by framesInScratch
+		let lp = 0;
+		if ( mode === 2 && ( lp = commitLengths( path.getLengths() ) ) < 0 ) return null;
+		const pts = alloc( rows * 24 );
+		const sin = alloc( cols * 8 ), cos = alloc( cols * 8 );
+		const pos = alloc( nv * 12 ), onrm = alloc( nv * 12 ), uv = alloc( nv * 8 );
+		const ni = tubularSegments * radialSegments * 6;
+		const idx = alloc( ni * 4 );
+
+		shapeStats.crossings ++;
+		ex.shape_curve_spaced( desc, lp, _il, tubularSegments, pts );
+
+		for ( let j = 0; j <= radialSegments; j ++ ) {
+
+			const v = j / radialSegments * Math.PI * 2;
+			F64[ ( sin >> 3 ) + j ] = Math.sin( v );
+			F64[ ( cos >> 3 ) + j ] = - Math.cos( v );
+
+		}
+
+		shapeStats.crossings ++;
+		ex.shape_tube( pts, nrm, bin, sin, cos, radius, tubularSegments, radialSegments, closed ? 1 : 0, pos, onrm, uv, idx );
+
+		const i0 = idx >> 2;
+
+		return {
+			tangents: readPoints( tan, rows, false ),
+			normals: readPoints( nrm, rows, false ),
+			binormals: readPoints( bin, rows, false ),
+			index: nv - 1 >= 65535 ? U32.slice( i0, i0 + ni ) : new Uint16Array( U32.subarray( i0, i0 + ni ) ),
+			position: F32.slice( pos >> 2, ( pos >> 2 ) + nv * 3 ),
+			normal: F32.slice( onrm >> 2, ( onrm >> 2 ) + nv * 3 ),
+			uv: F32.slice( uv >> 2, ( uv >> 2 ) + nv * 2 )
+		};
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+// ---- ShapePath.toShapes ----------------------------------------------------------------------------
+
+const MIN_CLASSIFY = ALWAYS ? 0 : 0;
+
+/**
+ * The subpath analysis of ShapePath.toShapes (sampling, areas, containment, fill rule).
+ * Returns an Int32Array of [ subPath index, role (0 excluded, 1 outer, 2 hole), container
+ * (position in this list or - 1) ] per retained entry, largest area first, or null for stock.
+ */
+export function classifySubPaths( subPaths, evenodd ) {
+
+	if ( Array.isArray( subPaths ) === false ) return null;
+	const n = subPaths.length;
+	if ( n === 0 ) return null;
+
+	sn = 0;
+	sneed( 1 );
+	S[ sn ++ ] = n;
+	let bound = 0;
+
+	for ( let i = 0; i < n; i ++ ) {
+
+		const sp = subPaths[ i ];
+		if ( sp === null || sp === undefined || sp.getPoints !== PATH_getPoints ) return null;
+		const b = stageRing( sp, 12, false ); // subPath.getPoints(): divisions = 12
+		if ( b < 0 ) return null;
+		bound += b;
+
+	}
+
+	if ( bound < MIN_CLASSIFY || bound * 16 > MAX_SCRATCH ) return null;
+
+	const base = alloc( 0 );
+
+	try {
+
+		const prog = commitStage();
+		const pts = alloc( bound * 16 );
+		const entries = alloc( n * 88 );
+		const order = alloc( n * 8 );
+		const out = alloc( n * 12 );
+		shapeStats.crossings ++;
+		const ne = ex.shape_classify( prog, evenodd ? 1 : 0, pts, entries, order, out );
+		if ( ne < 0 ) { shapeStats.stock ++; return null; }
+		return new Int32Array( buf, out, ne * 3 ).slice();
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
+/** Hands a typed array the kernel produced to a freshly made (empty) BufferAttribute, without the copy its constructor would make. */
+export function adoptArray( attribute, array ) {
+
+	attribute.array = array;
+	attribute.count = array.length / attribute.itemSize;
+	return attribute;
 
 }
 

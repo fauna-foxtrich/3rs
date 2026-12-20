@@ -10,6 +10,20 @@
 
 use core::arch::wasm32::unreachable;
 
+/// Math.sqrt. `core` has no sqrt on stable; a one-lane SIMD sqrt compiles to the correctly rounded
+/// instruction. SCAFFOLD: replace with `crate::exact::sqrt` when the seam's kernel lands (same body).
+#[inline]
+#[target_feature(enable = "simd128")]
+unsafe fn sqrt_simd(x: f64) -> f64 {
+    use core::arch::wasm32::{f64x2_extract_lane, f64x2_splat, f64x2_sqrt};
+    f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
+}
+
+#[inline(always)]
+fn sqrt(x: f64) -> f64 {
+    unsafe { sqrt_simd(x) }
+}
+
 // ---- earcut (mapbox/earcut 3.0.2 as vendored in src/extras/lib/earcut.js) ---------------------
 
 /// 48 bytes. Index 0 is the null node.
@@ -944,4 +958,1363 @@ pub unsafe extern "C" fn shape_earcut(
 #[no_mangle]
 pub unsafe extern "C" fn shape_err() -> u32 {
     ERR
+}
+
+// ---- small JS-semantics helpers ------------------------------------------------------------------
+
+/// Math.min for two numbers (NaN-propagating, -0 < +0)
+#[inline(always)]
+fn js_min(a: f64, b: f64) -> f64 {
+    if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a == b {
+        if a.is_sign_negative() {
+            a
+        } else {
+            b
+        }
+    } else {
+        f64::NAN
+    }
+}
+
+/// Math.max for two numbers
+#[inline(always)]
+fn js_max(a: f64, b: f64) -> f64 {
+    if a > b {
+        a
+    } else if b > a {
+        b
+    } else if a == b {
+        if a.is_sign_negative() {
+            b
+        } else {
+            a
+        }
+    } else {
+        f64::NAN
+    }
+}
+
+#[inline(always)]
+fn finite(v: f64) -> bool {
+    v - v == 0.0
+}
+
+/// Stable bottom-up merge sort of `len` u32 keys in `buf` (which has room for 2*len). `gt(a, b)`
+/// is "comparator( a, b ) > 0". Returns the half of `buf` holding the result.
+unsafe fn merge_sort<F: Fn(u32, u32) -> bool>(buf: *mut u32, len: usize, gt: F) -> *mut u32 {
+    let mut src = buf;
+    let mut dst = buf.add(len);
+    let mut width = 1usize;
+    while width < len {
+        let mut lo = 0usize;
+        while lo < len {
+            let mid = if lo + width < len { lo + width } else { len };
+            let hi = if lo + 2 * width < len { lo + 2 * width } else { len };
+            let (mut i, mut j, mut k) = (lo, mid, lo);
+            while i < mid && j < hi {
+                if gt(*src.add(i), *src.add(j)) {
+                    *dst.add(k) = *src.add(j);
+                    j += 1;
+                } else {
+                    *dst.add(k) = *src.add(i);
+                    i += 1;
+                }
+                k += 1;
+            }
+            while i < mid {
+                *dst.add(k) = *src.add(i);
+                i += 1;
+                k += 1;
+            }
+            while j < hi {
+                *dst.add(k) = *src.add(j);
+                j += 1;
+                k += 1;
+            }
+            lo = hi;
+        }
+        core::mem::swap(&mut src, &mut dst);
+        width *= 2;
+    }
+    src
+}
+
+// ---- curve evaluation (src/extras/core/Interpolations.js, src/extras/curves/*.js) -----------------
+
+pub const K_LINE2: u32 = 1;
+pub const K_QUAD2: u32 = 2;
+pub const K_CUBIC2: u32 = 3;
+pub const K_SPLINE2: u32 = 4; // [ n, x0, y0, ... ]
+pub const K_LITERAL2: u32 = 5; // path programs only: points sampled by JS
+pub const K_LINE3: u32 = 11;
+pub const K_QUAD3: u32 = 12;
+pub const K_CUBIC3: u32 = 13;
+pub const K_CATMULL3: u32 = 14; // [ closed, uniform, tension, l, points..., dt table... ] (see shape.js)
+
+#[inline(always)]
+fn catmull_rom(t: f64, p0: f64, p1: f64, p2: f64, p3: f64) -> f64 {
+    let v0 = (p2 - p0) * 0.5;
+    let v1 = (p3 - p1) * 0.5;
+    let t2 = t * t;
+    let t3 = t * t2;
+    (2.0 * p1 - 2.0 * p2 + v0 + v1) * t3 + (-3.0 * p1 + 3.0 * p2 - 2.0 * v0 - v1) * t2 + v0 * t + p1
+}
+
+#[inline(always)]
+fn quadratic_bezier(t: f64, p0: f64, p1: f64, p2: f64) -> f64 {
+    let k = 1.0 - t;
+    k * k * p0 + 2.0 * (1.0 - t) * t * p1 + t * t * p2
+}
+
+#[inline(always)]
+fn cubic_bezier(t: f64, p0: f64, p1: f64, p2: f64, p3: f64) -> f64 {
+    let k = 1.0 - t;
+    k * k * k * p0 + 3.0 * k * k * t * p1 + 3.0 * (1.0 - t) * t * t * p2 + t * t * t * p3
+}
+
+#[inline(always)]
+fn line(t: f64, v1: f64, v2: f64) -> f64 {
+    if t == 1.0 {
+        v2
+    } else {
+        (v2 - v1) * t + v1
+    }
+}
+
+/// CubicPoly.initNonuniformCatmullRom + calc
+#[inline(always)]
+fn nonuniform(x0: f64, x1: f64, x2: f64, x3: f64, dt0: f64, dt1: f64, dt2: f64, t: f64) -> f64 {
+    // compute tangents when parameterized in [t1,t2]
+    let mut t1 = (x1 - x0) / dt0 - (x2 - x0) / (dt0 + dt1) + (x2 - x1) / dt1;
+    let mut t2 = (x2 - x1) / dt1 - (x3 - x1) / (dt1 + dt2) + (x3 - x2) / dt2;
+    // rescale tangents for parametrization in [0,1]
+    t1 *= dt1;
+    t2 *= dt1;
+    cubic_poly(x1, x2, t1, t2, t)
+}
+
+/// CubicPoly.init + calc
+#[inline(always)]
+fn cubic_poly(x0: f64, x1: f64, t0: f64, t1: f64, t: f64) -> f64 {
+    let c0 = x0;
+    let c1 = t0;
+    let c2 = -3.0 * x0 + 3.0 * x1 - 2.0 * t0 - t1;
+    let c3 = 2.0 * x0 - 2.0 * x1 + t0 + t1;
+    let t2 = t * t;
+    let t3 = t2 * t;
+    c0 + c1 * t + c2 * t2 + c3 * t3
+}
+
+/// curve.getPoint( t ) for 0 <= t <= 1. `p` points at the parameters after the kind word.
+#[inline(always)]
+unsafe fn eval(kind: u32, p: *const f64, t: f64) -> (f64, f64, f64) {
+    let a = |i: usize| *p.add(i);
+    match kind {
+        K_LINE2 => (line(t, a(0), a(2)), line(t, a(1), a(3)), 0.0),
+        K_QUAD2 => (quadratic_bezier(t, a(0), a(2), a(4)), quadratic_bezier(t, a(1), a(3), a(5)), 0.0),
+        K_CUBIC2 => (cubic_bezier(t, a(0), a(2), a(4), a(6)), cubic_bezier(t, a(1), a(3), a(5), a(7)), 0.0),
+        K_SPLINE2 => {
+            let len = a(0) as usize;
+            let pt = p.add(1);
+            let pp = (len - 1) as f64 * t;
+            let ip = pp as usize; // Math.floor of a non-negative number
+            let w = pp - ip as f64;
+            let i0 = if ip == 0 { ip } else { ip - 1 };
+            let i2 = if ip + 2 > len { len - 1 } else { ip + 1 }; // intPoint > len - 2
+            let i3 = if ip + 3 > len { len - 1 } else { ip + 2 }; // intPoint > len - 3
+            let q = |i: usize, c: usize| *pt.add(i * 2 + c);
+            (catmull_rom(w, q(i0, 0), q(ip, 0), q(i2, 0), q(i3, 0)), catmull_rom(w, q(i0, 1), q(ip, 1), q(i2, 1), q(i3, 1)), 0.0)
+        }
+        K_LINE3 => (line(t, a(0), a(3)), line(t, a(1), a(4)), line(t, a(2), a(5))),
+        K_QUAD3 => (
+            quadratic_bezier(t, a(0), a(3), a(6)),
+            quadratic_bezier(t, a(1), a(4), a(7)),
+            quadratic_bezier(t, a(2), a(5), a(8)),
+        ),
+        K_CUBIC3 => (
+            cubic_bezier(t, a(0), a(3), a(6), a(9)),
+            cubic_bezier(t, a(1), a(4), a(7), a(10)),
+            cubic_bezier(t, a(2), a(5), a(8), a(11)),
+        ),
+        K_CATMULL3 => {
+            let closed = a(0) != 0.0;
+            let uniform = a(1) != 0.0;
+            let tension = a(2);
+            let l = a(3) as usize;
+            let pt = p.add(4);
+            let (i0, i1, i2, i3, d0, d1, d2, w);
+            if closed {
+                // stored: the l points, then dt[k] between point k and point (k+1) % l
+                let pp = l as f64 * t;
+                let mut ip = pp as usize;
+                w = pp - ip as f64;
+                if ip == 0 {
+                    ip = l; // intPoint += ( Math.floor( Math.abs( intPoint ) / l ) + 1 ) * l
+                }
+                i0 = (ip - 1) % l;
+                i1 = ip % l;
+                i2 = (ip + 1) % l;
+                i3 = (ip + 2) % l;
+                d0 = i0;
+                d1 = i1;
+                d2 = i2;
+            } else {
+                // stored: extrapolated first point, the l points, extrapolated last point (l + 2),
+                // then dt[k] between stored point k and k + 1
+                let pp = (l - 1) as f64 * t;
+                let mut ip = pp as usize;
+                let mut ww = pp - ip as f64;
+                if ww == 0.0 && ip == l - 1 {
+                    ip = l - 2;
+                    ww = 1.0;
+                }
+                w = ww;
+                i0 = ip;
+                i1 = ip + 1;
+                i2 = ip + 2;
+                i3 = ip + 3;
+                d0 = ip;
+                d1 = ip + 1;
+                d2 = ip + 2;
+            }
+            let q = |i: usize, c: usize| *pt.add(i * 3 + c);
+            if uniform {
+                let f = |c: usize| cubic_poly(q(i1, c), q(i2, c), tension * (q(i2, c) - q(i0, c)), tension * (q(i3, c) - q(i1, c)), w);
+                (f(0), f(1), f(2))
+            } else {
+                let dt = pt.add(3 * if closed { l } else { l + 2 });
+                let mut dt0 = *dt.add(d0);
+                let mut dt1 = *dt.add(d1);
+                let mut dt2 = *dt.add(d2);
+                // safety check for repeated points
+                if dt1 < 1e-4 {
+                    dt1 = 1.0;
+                }
+                if dt0 < 1e-4 {
+                    dt0 = dt1;
+                }
+                if dt2 < 1e-4 {
+                    dt2 = dt1;
+                }
+                let f = |c: usize| nonuniform(q(i0, c), q(i1, c), q(i2, c), q(i3, c), dt0, dt1, dt2, w);
+                (f(0), f(1), f(2))
+            }
+        }
+        _ => (f64::NAN, f64::NAN, f64::NAN),
+    }
+}
+
+/// Curve.getPoints( divisions ): out[ d ] = getPoint( d / divisions ), 3 f64 per point.
+#[no_mangle]
+pub unsafe extern "C" fn shape_curve_points(desc: *const f64, divisions: u32, out: *mut f64) {
+    let kind = *desc as u32;
+    let p = desc.add(1);
+    for d in 0..=divisions {
+        let (x, y, z) = eval(kind, p, d as f64 / divisions as f64);
+        let o = out.add(d as usize * 3);
+        *o = x;
+        *o.add(1) = y;
+        *o.add(2) = z;
+    }
+}
+
+/// Curve.getLengths( divisions ): cumulative chord lengths, divisions + 1 values.
+#[no_mangle]
+pub unsafe extern "C" fn shape_curve_lengths(desc: *const f64, divisions: u32, out: *mut f64) {
+    let kind = *desc as u32;
+    let p = desc.add(1);
+    let mut last = eval(kind, p, 0.0);
+    let mut sum = 0.0f64;
+    *out = 0.0;
+    for d in 1..=divisions {
+        let cur = eval(kind, p, d as f64 / divisions as f64);
+        let (dx, dy, dz) = (cur.0 - last.0, cur.1 - last.1, cur.2 - last.2);
+        sum += sqrt(dx * dx + dy * dy + dz * dz);
+        *out.add(d as usize) = sum;
+        last = cur;
+    }
+}
+
+/// Curve.getUtoTmapping( u ) over a cached arc-length table of `il` entries.
+#[inline(always)]
+unsafe fn u_to_t(lengths: *const f64, il: usize, u: f64) -> f64 {
+    let get = |i: i32| if i >= 0 && (i as usize) < il { *lengths.add(i as usize) } else { f64::NAN }; // undefined in arithmetic
+    let target = u * *lengths.add(il - 1);
+    // binary search for the index with largest value smaller than target u distance
+    let (mut low, mut high) = (0i32, il as i32 - 1);
+    while low <= high {
+        let i = low + (high - low) / 2;
+        let comparison = *lengths.add(i as usize) - target;
+        if comparison < 0.0 {
+            low = i + 1;
+        } else if comparison > 0.0 {
+            high = i - 1;
+        } else {
+            high = i;
+            break;
+        }
+    }
+    let i = high;
+    if get(i) == target {
+        return i as f64 / (il - 1) as f64;
+    }
+    // we could get finer grain at lengths, or use simple interpolation between two points
+    let length_before = get(i);
+    let length_after = get(i + 1);
+    let segment_length = length_after - length_before;
+    // determine where we are between the 'before' and 'after' points
+    let segment_fraction = (target - length_before) / segment_length;
+    // add that fractional amount to t
+    (i as f64 + segment_fraction) / (il - 1) as f64
+}
+
+#[inline(always)]
+fn is_line(kind: u32) -> bool {
+    kind == K_LINE2 || kind == K_LINE3
+}
+
+/// Curve.getSpacedPoints( divisions ): out[ d ] = getPointAt( d / divisions ).
+/// LineCurve / LineCurve3 override getPointAt to getPoint (no arc-length mapping).
+#[no_mangle]
+pub unsafe extern "C" fn shape_curve_spaced(desc: *const f64, lengths: *const f64, il: u32, divisions: u32, out: *mut f64) {
+    let kind = *desc as u32;
+    let p = desc.add(1);
+    for d in 0..=divisions {
+        let u = d as f64 / divisions as f64;
+        let t = if is_line(kind) { u } else { u_to_t(lengths, il as usize, u) };
+        let (x, y, z) = eval(kind, p, t);
+        let o = out.add(d as usize * 3);
+        *o = x;
+        *o.add(1) = y;
+        *o.add(2) = z;
+    }
+}
+
+// ---- Frenet frames (Curve.computeFrenetFrames) ----------------------------------------------------
+
+#[inline(always)]
+fn cross(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) {
+    (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0)
+}
+
+#[inline(always)]
+fn dot(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+    a.0 * b.0 + a.1 * b.1 + a.2 * b.2
+}
+
+#[inline(always)]
+fn length(a: (f64, f64, f64)) -> f64 {
+    sqrt(a.0 * a.0 + a.1 * a.1 + a.2 * a.2)
+}
+
+/// Vector3.normalize: divideScalar( length() || 1 ) = multiplyScalar( 1 / ... )
+#[inline(always)]
+fn normalize(a: (f64, f64, f64)) -> (f64, f64, f64) {
+    let len = length(a);
+    let s = 1.0 / if truthy(len) { len } else { 1.0 };
+    (a.0 * s, a.1 * s, a.2 * s)
+}
+
+#[inline(always)]
+unsafe fn rd3(p: *const f64, i: usize) -> (f64, f64, f64) {
+    (*p.add(i * 3), *p.add(i * 3 + 1), *p.add(i * 3 + 2))
+}
+
+#[inline(always)]
+unsafe fn wr3(p: *mut f64, i: usize, v: (f64, f64, f64)) {
+    *p.add(i * 3) = v.0;
+    *p.add(i * 3 + 1) = v.1;
+    *p.add(i * 3 + 2) = v.2;
+}
+
+/// v.applyMatrix4( mat.makeRotationAxis( axis, angle ) ) given c = cos( angle ), s = sin( angle )
+#[inline(always)]
+fn rotate(v: (f64, f64, f64), axis: (f64, f64, f64), c: f64, s: f64) -> (f64, f64, f64) {
+    let t = 1.0 - c;
+    let (x, y, z) = axis;
+    let (tx, ty) = (t * x, t * y);
+    let (e0, e4, e8) = (tx * x + c, tx * y - s * z, tx * z + s * y);
+    let (e1, e5, e9) = (tx * y + s * z, ty * y + c, ty * z - s * x);
+    let (e2, e6, e10) = (tx * z - s * y, ty * z + s * x, t * z * z + c);
+    let (vx, vy, vz) = v;
+    let w = 1.0 / (0.0 * vx + 0.0 * vy + 0.0 * vz + 1.0);
+    ((e0 * vx + e4 * vy + e8 * vz + 0.0) * w, (e1 * vx + e5 * vy + e9 * vz + 0.0) * w, (e2 * vx + e6 * vy + e10 * vz + 0.0) * w)
+}
+
+/// Pass A. tangents[ i ] = getTangentAt( i / segments ) for i in 0..=segments (3 f64 each), and for
+/// i in 1..=segments aux[ i ] = [ axis.x, axis.y, axis.z, clamp( t[i-1] . t[i] ), rotates?, -, - ]
+/// (7 f64 each; the glue fills the last two with cos and sin of acos( aux[3] ) when aux[4] != 0).
+#[no_mangle]
+pub unsafe extern "C" fn shape_frames_a(desc: *const f64, lengths: *const f64, il: u32, segments: u32, tangents: *mut f64, aux: *mut f64) {
+    let kind = *desc as u32;
+    let p = desc.add(1);
+    for i in 0..=segments as usize {
+        let tan = if kind == K_LINE3 {
+            // LineCurve3.getTangent: subVectors( v2, v1 ).normalize()
+            normalize((*p.add(3) - *p, *p.add(4) - *p.add(1), *p.add(5) - *p.add(2)))
+        } else {
+            let t = u_to_t(lengths, il as usize, i as f64 / segments as f64);
+            let delta = 0.0001;
+            let mut t1 = t - delta;
+            let mut t2 = t + delta;
+            // Capping in case of danger
+            if t1 < 0.0 {
+                t1 = 0.0;
+            }
+            if t2 > 1.0 {
+                t2 = 1.0;
+            }
+            let pt1 = eval(kind, p, t1);
+            let pt2 = eval(kind, p, t2);
+            normalize((pt2.0 - pt1.0, pt2.1 - pt1.1, pt2.2 - pt1.2))
+        };
+        wr3(tangents, i, tan);
+    }
+    for i in 1..=segments as usize {
+        let (a, b) = (rd3(tangents, i - 1), rd3(tangents, i));
+        let mut vec = cross(a, b);
+        let o = aux.add(i * 7);
+        let rotates = length(vec) > f64::EPSILON;
+        let mut d = 0.0;
+        if rotates {
+            vec = normalize(vec);
+            d = dot(a, b);
+            // clamp( d, - 1, 1 ) = Math.max( - 1, Math.min( 1, d ) )
+            d = js_max(-1.0, js_min(1.0, d));
+        }
+        *o = vec.0;
+        *o.add(1) = vec.1;
+        *o.add(2) = vec.2;
+        *o.add(3) = d;
+        *o.add(4) = if rotates { 1.0 } else { 0.0 };
+    }
+}
+
+/// Pass B: normals and binormals from the tangents and the per-segment rotations.
+#[no_mangle]
+pub unsafe extern "C" fn shape_frames_b(segments: u32, tangents: *const f64, aux: *const f64, normals: *mut f64, binormals: *mut f64) {
+    // select an initial normal vector perpendicular to the first tangent vector,
+    // and in the direction of the minimum tangent xyz component
+    let t0 = rd3(tangents, 0);
+    let mut normal = (0.0, 0.0, 0.0);
+    let mut min = f64::MAX;
+    let (tx, ty, tz) = (t0.0.abs(), t0.1.abs(), t0.2.abs());
+    if tx <= min {
+        min = tx;
+        normal = (1.0, 0.0, 0.0);
+    }
+    if ty <= min {
+        min = ty;
+        normal = (0.0, 1.0, 0.0);
+    }
+    if tz <= min {
+        normal = (0.0, 0.0, 1.0);
+    }
+    let vec = normalize(cross(t0, normal));
+    let n0 = cross(t0, vec);
+    wr3(normals, 0, n0);
+    wr3(binormals, 0, cross(t0, n0));
+
+    // compute the slowly-varying normal and binormal vectors for each segment on the curve
+    for i in 1..=segments as usize {
+        let mut nrm = rd3(normals, i - 1);
+        let o = aux.add(i * 7);
+        if *o.add(4) != 0.0 {
+            nrm = rotate(nrm, (*o, *o.add(1), *o.add(2)), *o.add(5), *o.add(6));
+        }
+        wr3(normals, i, nrm);
+        wr3(binormals, i, cross(rd3(tangents, i), nrm));
+    }
+}
+
+/// Pass C (closed curves): twist normals[ i ] about tangents[ i ] by theta * i; cs = [ cos, sin ] per i.
+#[no_mangle]
+pub unsafe extern "C" fn shape_frames_c(segments: u32, tangents: *const f64, cs: *const f64, normals: *mut f64, binormals: *mut f64) {
+    for i in 1..=segments as usize {
+        let t = rd3(tangents, i);
+        let nrm = rotate(rd3(normals, i), t, *cs.add(i * 2), *cs.add(i * 2 + 1));
+        wr3(normals, i, nrm);
+        wr3(binormals, i, cross(t, nrm));
+    }
+}
+
+/// TubeGeometry buffers. `pts`, `normals`, `binormals`: tubular + 1 rows of 3 f64 (path.getPointAt
+/// and the frames); `sin`, `cos`: radial + 1 values of Math.sin( v ) and - Math.cos( v ).
+#[no_mangle]
+pub unsafe extern "C" fn shape_tube(
+    pts: *const f64,
+    normals: *const f64,
+    binormals: *const f64,
+    sin: *const f64,
+    cos: *const f64,
+    radius: f64,
+    tubular: u32,
+    radial: u32,
+    closed: u32,
+    out_pos: *mut f32,
+    out_nrm: *mut f32,
+    out_uv: *mut f32,
+    out_idx: *mut u32,
+) {
+    let (ts, rs) = (tubular as usize, radial as usize);
+    let mut o = 0usize;
+    for row in 0..=ts {
+        // the last row repeats segment 0 on a closed tube
+        let i = if row == ts && closed != 0 { 0 } else { row };
+        let pp = rd3(pts, i);
+        let nn = rd3(normals, i);
+        let bb = rd3(binormals, i);
+        for j in 0..=rs {
+            let (s, c) = (*sin.add(j), *cos.add(j));
+            let nrm = normalize((c * nn.0 + s * bb.0, c * nn.1 + s * bb.1, c * nn.2 + s * bb.2));
+            *out_nrm.add(o) = nrm.0 as f32;
+            *out_nrm.add(o + 1) = nrm.1 as f32;
+            *out_nrm.add(o + 2) = nrm.2 as f32;
+            *out_pos.add(o) = (pp.0 + radius * nrm.0) as f32;
+            *out_pos.add(o + 1) = (pp.1 + radius * nrm.1) as f32;
+            *out_pos.add(o + 2) = (pp.2 + radius * nrm.2) as f32;
+            o += 3;
+        }
+    }
+    let mut u = 0usize;
+    for i in 0..=ts {
+        for j in 0..=rs {
+            *out_uv.add(u) = (i as f64 / ts as f64) as f32;
+            *out_uv.add(u + 1) = (j as f64 / rs as f64) as f32;
+            u += 2;
+        }
+    }
+    let mut k = 0usize;
+    let r1 = radial + 1;
+    for j in 1..=tubular {
+        for i in 1..=radial {
+            let a = r1 * (j - 1) + (i - 1);
+            let b = r1 * j + (i - 1);
+            let c = r1 * j + i;
+            let d = r1 * (j - 1) + i;
+            *out_idx.add(k) = a;
+            *out_idx.add(k + 1) = b;
+            *out_idx.add(k + 2) = d;
+            *out_idx.add(k + 3) = b;
+            *out_idx.add(k + 4) = c;
+            *out_idx.add(k + 5) = d;
+            k += 6;
+        }
+    }
+}
+
+// ---- path programs: CurvePath.getPoints for every ring of a shape ---------------------------------
+// prog = [ nrings, ring* ]; ring = [ ncurves, autoClose, curve* ];
+// curve = [ kind, resolution, params... ] (K_LITERAL2: resolution is the point count).
+
+#[inline(always)]
+unsafe fn curve_params(kind: u32, res: u32, p: *const f64) -> usize {
+    match kind {
+        K_LINE2 => 4,
+        K_QUAD2 => 6,
+        K_CUBIC2 => 8,
+        K_SPLINE2 => 1 + 2 * (*p as usize),
+        _ => 2 * res as usize,
+    }
+}
+
+static mut LAST_AUTO_CLOSED: bool = false;
+
+/// CurvePath.getPoints for one ring into `out` (x,y pairs). Returns the next ring; `len` gets the
+/// point count.
+unsafe fn sample_ring(mut d: *const f64, out: *mut f64, len: &mut usize) -> *const f64 {
+    let ncurves = *d as usize;
+    let auto_close = *d.add(1) != 0.0;
+    d = d.add(2);
+    let mut n = 0usize;
+    let (mut lx, mut ly) = (0.0f64, 0.0f64);
+    for _ in 0..ncurves {
+        let kind = *d as u32;
+        let res = *d.add(1) as u32;
+        let p = d.add(2);
+        let count = if kind == K_LITERAL2 { res } else { res + 1 };
+        for j in 0..count {
+            let (x, y) = if kind == K_LITERAL2 {
+                (*p.add(j as usize * 2), *p.add(j as usize * 2 + 1))
+            } else {
+                let (x, y, _) = eval(kind, p, j as f64 / res as f64);
+                (x, y)
+            };
+            if n > 0 && lx == x && ly == y {
+                continue; // ensures no consecutive points are duplicates
+            }
+            *out.add(n * 2) = x;
+            *out.add(n * 2 + 1) = y;
+            lx = x;
+            ly = y;
+            n += 1;
+        }
+        d = p.add(curve_params(kind, res, p));
+    }
+    LAST_AUTO_CLOSED = false;
+    if auto_close && n > 1 && !(lx == *out && ly == *out.add(1)) {
+        *out.add(n * 2) = *out;
+        *out.add(n * 2 + 1) = *out.add(1);
+        n += 1;
+        LAST_AUTO_CLOSED = true;
+    }
+    *len = n;
+    d
+}
+
+unsafe fn all_finite(p: *const f64, words: usize) -> bool {
+    for k in 0..words {
+        if !finite(*p.add(k)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// ShapeUtils.area
+unsafe fn ring_area(pts: *const f64, n: usize) -> f64 {
+    let mut a = 0.0f64;
+    if n == 0 {
+        return a * 0.5;
+    }
+    let mut p = n - 1;
+    for q in 0..n {
+        a += *pts.add(p * 2) * *pts.add(q * 2 + 1) - *pts.add(q * 2) * *pts.add(p * 2 + 1);
+        p = q;
+    }
+    a * 0.5
+}
+
+/// ShapeUtils.area over x,y pairs already in scratch memory.
+#[no_mangle]
+pub unsafe extern "C" fn shape_area(pts: *const f64, n: u32) -> f64 {
+    ring_area(pts, n as usize)
+}
+
+unsafe fn ring_reverse(pts: *mut f64, n: usize) {
+    if n < 2 {
+        return;
+    }
+    let (mut i, mut j) = (0usize, n - 1);
+    while i < j {
+        let (ax, ay) = (*pts.add(i * 2), *pts.add(i * 2 + 1));
+        *pts.add(i * 2) = *pts.add(j * 2);
+        *pts.add(i * 2 + 1) = *pts.add(j * 2 + 1);
+        *pts.add(j * 2) = ax;
+        *pts.add(j * 2 + 1) = ay;
+        i += 1;
+        j -= 1;
+    }
+}
+
+pub const R_DEGENERATE: i32 = -3; // a ring too short for the port to mirror stock's corner cases
+pub const R_NAN: i32 = -4;
+
+/// Samples every ring of `prog` into `pts`; ring r occupies rings[2r] (first point) .. + rings[2r+1].
+unsafe fn sample_rings(prog: *const f64, pts: *mut f64, rings: *mut u32) -> usize {
+    let nrings = *prog as usize;
+    let mut d = prog.add(1);
+    let mut at = 0usize;
+    for r in 0..nrings {
+        let mut len = 0usize;
+        d = sample_ring(d, pts.add(at * 2), &mut len);
+        *rings.add(r * 2) = at as u32;
+        *rings.add(r * 2 + 1) = len as u32;
+        at += len;
+    }
+    at
+}
+
+/// ShapeUtils.triangulateShape( rings[0], rings[1..] ) on x,y pairs at `src`: removeDupEndPts on
+/// each ring, then earcut. Indices are positions in the de-duplicated concatenation, as in stock.
+unsafe fn triangulate_rings(src: *const f64, rings: *const u32, nrings: usize, p: *const f64) -> i32 {
+    let ed = *p.add(3) as u32 as *mut f64;
+    let hidx = *p.add(4) as u32 as *mut u32;
+    let mut n = 0usize;
+    for r in 0..nrings {
+        let start = *rings.add(r * 2) as usize;
+        let mut len = *rings.add(r * 2 + 1) as usize;
+        let s = src.add(start * 2);
+        if len > 2 && *s.add((len - 1) * 2) == *s && *s.add((len - 1) * 2 + 1) == *s.add(1) {
+            len -= 1; // removeDupEndPts
+        }
+        if r > 0 {
+            *hidx.add(r - 1) = n as u32;
+        }
+        core::ptr::copy_nonoverlapping(s, ed.add(n * 2), len * 2);
+        n += len;
+    }
+    earcut(
+        ed,
+        n as u32,
+        hidx,
+        (nrings - 1) as u32,
+        *p.add(8) as u32 as *mut Node,
+        *p.add(9) as u32,
+        *p.add(6) as u32 as *mut u32,
+        *p.add(7) as u32,
+        *p.add(5) as u32 as *mut u32,
+    )
+}
+
+// ---- ShapePath.toShapes classification ------------------------------------------------------------
+
+#[repr(C)]
+pub struct Entry {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+    ix: f64,
+    iy: f64,
+    abs_area: f64,
+    start: u32,
+    len: u32,
+    sub: u32,
+    winding: i32,
+    container: i32,
+    exclude: u32,
+    role: u32,
+    _pad: u32,
+}
+
+unsafe fn point_in_polygon(px: f64, py: f64, poly: *const f64, n: usize) -> bool {
+    let mut inside = false;
+    if n == 0 {
+        return inside;
+    }
+    let mut j = n - 1;
+    for i in 0..n {
+        let (ax, ay) = (*poly.add(i * 2), *poly.add(i * 2 + 1));
+        let (bx, by) = (*poly.add(j * 2), *poly.add(j * 2 + 1));
+        if (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// The subpath analysis of ShapePath.toShapes. `prog` holds one ring per subpath. Writes, per
+/// retained entry in area-descending order, out = [ subpath index, role (0 excluded, 1 outer,
+/// 2 hole), container (position in this list, - 1 none) ] and returns the entry count, or a
+/// negative R_* code for stock. `entries`: one per subpath; `order`: 2 u32 per subpath.
+#[no_mangle]
+pub unsafe extern "C" fn shape_classify(prog: *const f64, evenodd: u32, pts: *mut f64, entries: *mut Entry, order: *mut u32, out: *mut i32) -> i32 {
+    let nsub = *prog as usize;
+    let mut d = prog.add(1);
+    let mut at = 0usize;
+    let mut ne = 0usize;
+
+    for sub in 0..nsub {
+        let mut len = 0usize;
+        let ring = pts.add(at * 2);
+        d = sample_ring(d, ring, &mut len);
+        if !all_finite(ring, len * 2) {
+            return R_NAN;
+        }
+        if len < 3 {
+            continue;
+        }
+        let area = ring_area(ring, len);
+        if !finite(area) {
+            return R_NAN;
+        }
+        if area == 0.0 {
+            continue;
+        }
+        // Box2.expandByPoint over the points, then getCenter
+        let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
+        let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for i in 0..len {
+            let (x, y) = (*ring.add(i * 2), *ring.add(i * 2 + 1));
+            min_x = js_min(min_x, x);
+            min_y = js_min(min_y, y);
+            max_x = js_max(max_x, x);
+            max_y = js_max(max_y, y);
+        }
+        // getInteriorPoint
+        let mut ix = (min_x + max_x) * 0.5;
+        let iy = (min_y + max_y) * 0.5;
+        if !point_in_polygon(ix, iy, ring, len) {
+            // intercepts.sort( ( a, b ) => a - b ) then the first two: a stable two-smallest scan
+            let (mut m0, mut m1) = (0.0f64, 0.0f64);
+            let mut count = 0usize;
+            for i in 0..len {
+                let k = (i + 1) % len;
+                let (ax, ay) = (*ring.add(i * 2), *ring.add(i * 2 + 1));
+                let (bx, by) = (*ring.add(k * 2), *ring.add(k * 2 + 1));
+                // Half-open crossing rule
+                if (ay > iy) != (by > iy) {
+                    let x = ax + (iy - ay) * (bx - ax) / (by - ay);
+                    if x != x {
+                        return R_NAN; // a NaN in the sort: host-dependent order
+                    }
+                    if count == 0 {
+                        m0 = x;
+                    } else if x < m0 {
+                        m1 = m0;
+                        m0 = x;
+                    } else if count == 1 || x < m1 {
+                        m1 = x;
+                    }
+                    count += 1;
+                }
+            }
+            if count > 1 {
+                ix = (m0 + m1) / 2.0;
+            }
+        }
+        *entries.add(ne) = Entry {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+            ix,
+            iy,
+            abs_area: area.abs(),
+            start: at as u32,
+            len: len as u32,
+            sub: sub as u32,
+            winding: if area < 0.0 { -1 } else { 1 },
+            container: -1,
+            exclude: 0,
+            role: 0,
+            _pad: 0,
+        };
+        *order.add(ne) = ne as u32;
+        ne += 1;
+        at += len;
+    }
+
+    // entries.sort( ( a, b ) => b.absArea - a.absArea ), stable
+    let ord = merge_sort(order, ne, |a, b| (*entries.add(b as usize)).abs_area - (*entries.add(a as usize)).abs_area > 0.0);
+
+    let inside = |w: i32| if evenodd != 0 { (w & 1) != 0 } else { w != 0 };
+
+    for i in 0..ne {
+        let e = entries.add(*ord.add(i) as usize);
+        let mut container_winding = 0i32;
+        let mut j = i;
+        while j > 0 {
+            j -= 1;
+            let c = entries.add(*ord.add(j) as usize);
+            // candidate.boundingBox.containsBox( entry.boundingBox )
+            if !((*c).min_x <= (*e).min_x && (*e).max_x <= (*c).max_x && (*c).min_y <= (*e).min_y && (*e).max_y <= (*c).max_y) {
+                continue;
+            }
+            if !point_in_polygon((*e).ix, (*e).iy, pts.add((*c).start as usize * 2), (*c).len as usize) {
+                continue;
+            }
+            (*e).container = if (*c).exclude != 0 { (*c).container } else { j as i32 };
+            container_winding = (*c).winding;
+            (*e).winding += container_winding;
+            break;
+        }
+        if inside((*e).winding) == inside(container_winding) {
+            (*e).exclude = 1;
+        }
+    }
+
+    for i in 0..ne {
+        let e = entries.add(*ord.add(i) as usize);
+        if (*e).exclude == 0 {
+            let c = (*e).container;
+            (*e).role = if c < 0 || (*entries.add(*ord.add(c as usize) as usize)).role == 2 { 1 } else { 2 };
+        }
+        *out.add(i * 3) = (*e).sub as i32;
+        *out.add(i * 3 + 1) = (*e).role as i32;
+        *out.add(i * 3 + 2) = (*e).container;
+    }
+    ne as i32
+}
+
+// ---- ShapeGeometry ---------------------------------------------------------------------------------
+// Parameter block: f64 words (pointers are byte offsets).
+//  0 prog   1 pts (x,y f64)   2 rings (u32 start,len)   3 earcut data   4 hole starts (u32)
+//  5 queue (2 u32 per hole)   6 tris (u32)   7 tris capacity   8 nodes   9 node capacity
+// 10 out position (f32)   11 out uv (f32)
+
+const P_VLEN: usize = 30;
+
+/// One shape of ShapeGeometry.addShape. In: 12 out normal (f32), 13 out index (u32), 14 index
+/// offset. Out: 30 vertex count, 31 index count. Returns 0, or a negative R_* code for stock.
+#[no_mangle]
+pub unsafe extern "C" fn shape_flat(p: *mut f64) -> i32 {
+    let a = |i: usize| *p.add(i);
+    let prog = a(0) as u32 as *const f64;
+    let pts = a(1) as u32 as *mut f64;
+    let rings = a(2) as u32 as *mut u32;
+    let nrings = *prog as usize;
+
+    let total = sample_rings(prog, pts, rings);
+    if !all_finite(pts, total * 2) {
+        return R_NAN;
+    }
+    for r in 0..nrings {
+        let ring = pts.add(*rings.add(r * 2) as usize * 2);
+        let len = *rings.add(r * 2 + 1) as usize;
+        if len < if r == 0 { 3 } else { 1 } {
+            return R_DEGENERATE;
+        }
+        // check direction of vertices: the contour is made clockwise, holes counter-clockwise
+        let cw = ring_area(ring, len) < 0.0;
+        if (r == 0 && !cw) || (r > 0 && cw) {
+            ring_reverse(ring, len);
+        }
+    }
+
+    let count = triangulate_rings(pts, rings, nrings, p);
+    if count < 0 {
+        return count;
+    }
+
+    // vertices, normals, uvs: the de-duplicated concatenation triangulate_rings left in `ed`
+    let ed = a(3) as u32 as *const f64;
+    let vlen = {
+        let mut n = 0usize;
+        for r in 0..nrings {
+            let start = *rings.add(r * 2) as usize;
+            let mut len = *rings.add(r * 2 + 1) as usize;
+            let s = pts.add(start * 2);
+            if len > 2 && *s.add((len - 1) * 2) == *s && *s.add((len - 1) * 2 + 1) == *s.add(1) {
+                len -= 1;
+            }
+            n += len;
+        }
+        n
+    };
+    let pos = a(10) as u32 as *mut f32;
+    let uv = a(11) as u32 as *mut f32;
+    let nrm = a(12) as u32 as *mut f32;
+    for i in 0..vlen {
+        let (x, y) = (*ed.add(i * 2) as f32, *ed.add(i * 2 + 1) as f32);
+        *pos.add(i * 3) = x;
+        *pos.add(i * 3 + 1) = y;
+        *pos.add(i * 3 + 2) = 0.0;
+        *nrm.add(i * 3) = 0.0;
+        *nrm.add(i * 3 + 1) = 0.0;
+        *nrm.add(i * 3 + 2) = 1.0;
+        *uv.add(i * 2) = x;
+        *uv.add(i * 2 + 1) = y;
+    }
+    let idx = a(13) as u32 as *mut u32;
+    let off = a(14) as u32;
+    let tris = a(6) as u32 as *const u32;
+    for i in 0..count as usize {
+        *idx.add(i) = *tris.add(i) + off;
+    }
+    *p.add(P_VLEN) = vlen as f64;
+    *p.add(P_VLEN + 1) = count as f64;
+    0
+}
+
+// ---- ExtrudeGeometry -------------------------------------------------------------------------------
+
+/// mergeOverlappingPoints: drops points within a relative 1e-10 of their predecessor, the first
+/// point(s) included when they close onto the last. Returns the new (start, len) inside `pts`.
+unsafe fn merge_overlapping(pts: *mut f64, len: usize) -> (usize, usize) {
+    if len == 0 {
+        return (0, 0);
+    }
+    const THRESHOLD: f64 = 1e-10;
+    const THRESHOLD_SQ: f64 = THRESHOLD * THRESHOLD;
+    #[inline(always)]
+    fn close(cx: f64, cy: f64, px: f64, py: f64) -> bool {
+        let dx = cx - px;
+        let dy = cy - py;
+        let dist_sq = dx * dx + dy * dy;
+        let scale = js_max(js_max(js_max(cx.abs(), cy.abs()), px.abs()), py.abs());
+        let threshold_sq_scaled = THRESHOLD_SQ * scale * scale;
+        dist_sq <= threshold_sq_scaled
+    }
+    let (mut px, mut py) = (*pts, *pts.add(1));
+    let mut w = 1usize;
+    for r in 1..len {
+        let (cx, cy) = (*pts.add(r * 2), *pts.add(r * 2 + 1));
+        if close(cx, cy, px, py) {
+            continue;
+        }
+        *pts.add(w * 2) = cx;
+        *pts.add(w * 2 + 1) = cy;
+        w += 1;
+        px = cx;
+        py = cy;
+    }
+    // the wrap-around step: index 0 against the last kept point, repeatedly
+    let mut head = 0usize;
+    while head < w {
+        if close(*pts.add(head * 2), *pts.add(head * 2 + 1), px, py) {
+            head += 1;
+        } else {
+            break;
+        }
+    }
+    (head, w - head)
+}
+
+#[inline(always)]
+fn sign_eq(a: f64, b: f64) -> bool {
+    // Math.sign( a ) === Math.sign( b )
+    (a > 0.0 && b > 0.0) || (a < 0.0 && b < 0.0) || (a == 0.0 && b == 0.0)
+}
+
+/// getBevelVec
+#[inline(always)]
+fn bevel_vec(pt: (f64, f64), prev: (f64, f64), next: (f64, f64)) -> (f64, f64) {
+    let (v_trans_x, v_trans_y, shrink_by);
+    let (v_prev_x, v_prev_y) = (pt.0 - prev.0, pt.1 - prev.1);
+    let (v_next_x, v_next_y) = (next.0 - pt.0, next.1 - pt.1);
+    let v_prev_lensq = v_prev_x * v_prev_x + v_prev_y * v_prev_y;
+    // check for collinear edges
+    let collinear0 = v_prev_x * v_next_y - v_prev_y * v_next_x;
+    if collinear0.abs() > f64::EPSILON {
+        // not collinear: length of vectors for normalizing
+        let v_prev_len = sqrt(v_prev_lensq);
+        let v_next_len = sqrt(v_next_x * v_next_x + v_next_y * v_next_y);
+        // shift adjacent points by unit vectors to the left
+        let pt_prev_shift_x = prev.0 - v_prev_y / v_prev_len;
+        let pt_prev_shift_y = prev.1 + v_prev_x / v_prev_len;
+        let pt_next_shift_x = next.0 - v_next_y / v_next_len;
+        let pt_next_shift_y = next.1 + v_next_x / v_next_len;
+        // scaling factor for v_prev to intersection point
+        let sf = ((pt_next_shift_x - pt_prev_shift_x) * v_next_y - (pt_next_shift_y - pt_prev_shift_y) * v_next_x)
+            / (v_prev_x * v_next_y - v_prev_y * v_next_x);
+        // vector from inPt to intersection point
+        v_trans_x = pt_prev_shift_x + v_prev_x * sf - pt.0;
+        v_trans_y = pt_prev_shift_y + v_prev_y * sf - pt.1;
+        // Don't normalize!, otherwise sharp corners become ugly but prevent crazy spikes
+        let v_trans_lensq = v_trans_x * v_trans_x + v_trans_y * v_trans_y;
+        if v_trans_lensq <= 2.0 {
+            return (v_trans_x, v_trans_y);
+        } else {
+            shrink_by = sqrt(v_trans_lensq / 2.0);
+        }
+    } else {
+        // handle special case of collinear edges
+        let mut direction_eq = false; // assumes: opposite
+        if v_prev_x > f64::EPSILON {
+            if v_next_x > f64::EPSILON {
+                direction_eq = true;
+            }
+        } else if v_prev_x < -f64::EPSILON {
+            if v_next_x < -f64::EPSILON {
+                direction_eq = true;
+            }
+        } else if sign_eq(v_prev_y, v_next_y) {
+            direction_eq = true;
+        }
+        if direction_eq {
+            v_trans_x = -v_prev_y;
+            v_trans_y = v_prev_x;
+            shrink_by = sqrt(v_prev_lensq);
+        } else {
+            v_trans_x = v_prev_x;
+            v_trans_y = v_prev_y;
+            shrink_by = sqrt(v_prev_lensq / 2.0);
+        }
+    }
+    (v_trans_x / shrink_by, v_trans_y / shrink_by)
+}
+
+/// One shape of ExtrudeGeometry.addShape with the default (world) UV generator.
+/// In (beyond the common block): 12 movements (2 f64 per vertex), 13 placeholder (3 f64 per layer
+/// vertex), 14 steps, 15 depth, 16 bevelEnabled, 17 bevelSize, 18 bevelOffset, 19 bevelSegments,
+/// 20 z table, 21 bs table (bevelSegments f64 each: bevelThickness * cos( t pi/2 ),
+/// bevelSize * sin( t pi/2 ) + bevelOffset), 22 extrudeByPath, 23 path points, 24 path normals,
+/// 25 path binormals (steps + 1 rows of 3 f64), 26 tmp (2 f64 per vertex).
+/// Out: 30 vertices per layer, 31 lid vertex count, 32 side vertex count.
+/// Returns 0, or a negative R_* code for stock.
+#[no_mangle]
+pub unsafe extern "C" fn shape_extrude(p: *mut f64) -> i32 {
+    let a = |i: usize| *p.add(i);
+    let prog = a(0) as u32 as *const f64;
+    let pts = a(1) as u32 as *mut f64;
+    let rings = a(2) as u32 as *mut u32;
+    let mov = a(12) as u32 as *mut f64;
+    let ph = a(13) as u32 as *mut f64;
+    let steps = a(14) as usize;
+    let depth = a(15);
+    let bevel_enabled = a(16) != 0.0;
+    let bevel_size = a(17);
+    let bevel_offset = a(18);
+    let bevel_segments = a(19) as usize;
+    let ztab = a(20) as u32 as *const f64;
+    let bstab = a(21) as u32 as *const f64;
+    let by_path = a(22) != 0.0;
+    let path_pts = a(23) as u32 as *const f64;
+    let path_nrm = a(24) as u32 as *const f64;
+    let path_bin = a(25) as u32 as *const f64;
+    let nrings = *prog as usize;
+
+    let total = sample_rings(prog, pts, rings);
+    if !all_finite(pts, total * 2) {
+        return R_NAN;
+    }
+
+    // orientation
+    let ring_ptr = |r: usize| pts.add(*rings.add(r * 2) as usize * 2);
+    let ring_len = |r: usize| *rings.add(r * 2 + 1) as usize;
+    let reverse = !(ring_area(ring_ptr(0), ring_len(0)) < 0.0);
+    if reverse {
+        ring_reverse(ring_ptr(0), ring_len(0));
+        // Maybe we should also check if holes are in the opposite direction, just to be safe ...
+        for h in 1..nrings {
+            if ring_area(ring_ptr(h), ring_len(h)) < 0.0 {
+                ring_reverse(ring_ptr(h), ring_len(h));
+            }
+        }
+    }
+
+    // mergeOverlappingPoints, then pack the rings: `pts` becomes `vertices` (contour, then holes)
+    let mut vlen = 0usize;
+    for r in 0..nrings {
+        let src = ring_ptr(r);
+        let (head, len) = merge_overlapping(src, ring_len(r));
+        if len < 3 {
+            return R_DEGENERATE;
+        }
+        core::ptr::copy(src.add(head * 2), pts.add(vlen * 2), len * 2);
+        *rings.add(r * 2) = vlen as u32;
+        *rings.add(r * 2 + 1) = len as u32;
+        vlen += len;
+    }
+    let pt = |i: usize| (*pts.add(i * 2), *pts.add(i * 2 + 1));
+
+    // Find directions for point movement
+    for r in 0..nrings {
+        let (start, il) = (*rings.add(r * 2) as usize, *rings.add(r * 2 + 1) as usize);
+        for i in 0..il {
+            let j = if i == 0 { il - 1 } else { i - 1 };
+            let k = if i + 1 == il { 0 } else { i + 1 };
+            let m = bevel_vec(pt(start + i), pt(start + j), pt(start + k));
+            *mov.add((start + i) * 2) = m.0;
+            *mov.add((start + i) * 2 + 1) = m.1;
+        }
+    }
+    // scalePt2
+    let scaled = |i: usize, size: f64| {
+        let (x, y) = pt(i);
+        (x + *mov.add(i * 2) * size, y + *mov.add(i * 2 + 1) * size)
+    };
+
+    let mut nph = 0usize; // placeholder vertices written
+    macro_rules! v {
+        ($x:expr, $y:expr, $z:expr) => {{
+            *ph.add(nph * 3) = $x;
+            *ph.add(nph * 3 + 1) = $y;
+            *ph.add(nph * 3 + 2) = $z;
+            nph += 1;
+        }};
+    }
+
+    let flen;
+    if bevel_segments == 0 {
+        let count = triangulate_rings(pts, rings, nrings, p);
+        if count < 0 {
+            return count;
+        }
+        flen = count as usize / 3;
+    } else {
+        // Loop bevelSegments, 1 for the front, 1 for the back
+        for b in 0..bevel_segments {
+            let z = *ztab.add(b);
+            let bs = *bstab.add(b);
+            // contract shape, expand holes: the same walk over `vertices`
+            for i in 0..vlen {
+                let vert = scaled(i, bs);
+                v!(vert.0, vert.1, -z);
+            }
+        }
+        // t === 0: the contracted contour and expanded holes are the first layer just written.
+        // Gather their x,y into `tmp` (param 26, 2 f64 per vertex) and triangulate.
+        let tmp = a(26) as u32 as *mut f64;
+        for i in 0..vlen {
+            *tmp.add(i * 2) = *ph.add(i * 3);
+            *tmp.add(i * 2 + 1) = *ph.add(i * 3 + 1);
+        }
+        let count = triangulate_rings(tmp, rings, nrings, p);
+        if count < 0 {
+            return count;
+        }
+        flen = count as usize / 3;
+    }
+
+    let bs = bevel_size + bevel_offset;
+
+    // Back facing vertices, then the stepped vertices including the front facing ones
+    for s in 0..=steps {
+        for i in 0..vlen {
+            let vert = if bevel_enabled { scaled(i, bs) } else { pt(i) };
+            if !by_path {
+                v!(vert.0, vert.1, if s == 0 { 0.0 } else { depth / steps as f64 * s as f64 });
+            } else {
+                let (n, bn, pp) = (rd3(path_nrm, s), rd3(path_bin, s), rd3(path_pts, s));
+                let normal = (n.0 * vert.0, n.1 * vert.0, n.2 * vert.0);
+                let binormal = (bn.0 * vert.1, bn.1 * vert.1, bn.2 * vert.1);
+                v!(pp.0 + normal.0 + binormal.0, pp.1 + normal.1 + binormal.1, pp.2 + normal.2 + binormal.2);
+            }
+        }
+    }
+
+    // Add bevel segments planes
+    let mut b = bevel_segments;
+    while b > 0 {
+        b -= 1;
+        let z = *ztab.add(b);
+        let bs = *bstab.add(b);
+        for i in 0..vlen {
+            let vert = scaled(i, bs);
+            v!(vert.0, vert.1, depth + z);
+        }
+    }
+
+    /* Faces */
+    let pos = a(10) as u32 as *mut f32;
+    let uv = a(11) as u32 as *mut f32;
+    let tris = a(6) as u32 as *const u32;
+    let mut nv = 0usize;
+    // placeholder[ index * 3 + c ]; undefined (NaN once in a Float32Array) past the end
+    let get = |index: usize| {
+        if index < nph {
+            (*ph.add(index * 3), *ph.add(index * 3 + 1), *ph.add(index * 3 + 2))
+        } else {
+            (f64::NAN, f64::NAN, f64::NAN)
+        }
+    };
+    macro_rules! out {
+        ($v:expr, $u:expr, $w:expr) => {{
+            *pos.add(nv * 3) = $v.0 as f32;
+            *pos.add(nv * 3 + 1) = $v.1 as f32;
+            *pos.add(nv * 3 + 2) = $v.2 as f32;
+            *uv.add(nv * 2) = $u as f32;
+            *uv.add(nv * 2 + 1) = $w as f32;
+            nv += 1;
+        }};
+    }
+    macro_rules! f3 {
+        ($a:expr, $b:expr, $c:expr) => {{
+            let (va, vb, vc) = (get($a), get($b), get($c));
+            // generateTopUV
+            out!(va, va.0, va.1);
+            out!(vb, vb.0, vb.1);
+            out!(vc, vc.0, vc.1);
+        }};
+    }
+
+    // Top and bottom faces
+    let offset = vlen * (steps + bevel_segments * 2);
+    for i in 0..flen {
+        let f = (*tris.add(i * 3) as usize, *tris.add(i * 3 + 1) as usize, *tris.add(i * 3 + 2) as usize);
+        f3!(f.2, f.1, f.0);
+    }
+    for i in 0..flen {
+        let f = (*tris.add(i * 3) as usize, *tris.add(i * 3 + 1) as usize, *tris.add(i * 3 + 2) as usize);
+        f3!(f.0 + offset, f.1 + offset, f.2 + offset);
+    }
+    let lid = nv;
+
+    // Sides faces
+    let sl = steps + bevel_segments * 2;
+    for r in 0..nrings {
+        let (layeroffset, len) = (*rings.add(r * 2) as usize, *rings.add(r * 2 + 1) as usize);
+        let mut i = len;
+        while i > 0 {
+            i -= 1;
+            let j = i;
+            let k = if i == 0 { len - 1 } else { i - 1 };
+            for s in 0..sl {
+                let slen1 = vlen * s;
+                let slen2 = vlen * (s + 1);
+                let (va, vb, vc, vd) = (get(layeroffset + j + slen1), get(layeroffset + k + slen1), get(layeroffset + k + slen2), get(layeroffset + j + slen2));
+                // generateSideWallUV
+                if (va.1 - vb.1).abs() < (va.0 - vb.0).abs() {
+                    out!(va, va.0, 1.0 - va.2);
+                    out!(vb, vb.0, 1.0 - vb.2);
+                    out!(vd, vd.0, 1.0 - vd.2);
+                    out!(vb, vb.0, 1.0 - vb.2);
+                    out!(vc, vc.0, 1.0 - vc.2);
+                    out!(vd, vd.0, 1.0 - vd.2);
+                } else {
+                    out!(va, va.1, 1.0 - va.2);
+                    out!(vb, vb.1, 1.0 - vb.2);
+                    out!(vd, vd.1, 1.0 - vd.2);
+                    out!(vb, vb.1, 1.0 - vb.2);
+                    out!(vc, vc.1, 1.0 - vc.2);
+                    out!(vd, vd.1, 1.0 - vd.2);
+                }
+            }
+        }
+    }
+
+    *p.add(P_VLEN) = vlen as f64;
+    *p.add(P_VLEN + 1) = lid as f64;
+    *p.add(P_VLEN + 2) = (nv - lid) as f64;
+    0
+}
+
+/// ExtrudeGeometry for a list of shapes: `progs` = byte offsets of their path programs. Outputs are
+/// appended (param 10 / 11 are the start of the position / uv buffers). `results` gets
+/// [ vertices per layer, lid vertices, side vertices ] per shape. Returns the total vertex count or a
+/// negative R_* code (then nothing is usable and the whole geometry goes to stock).
+#[no_mangle]
+pub unsafe extern "C" fn shape_extrude_all(p: *mut f64, progs: *const u32, nshapes: u32, results: *mut u32) -> i32 {
+    let (pos0, uv0) = (*p.add(10), *p.add(11));
+    let mut nv = 0usize;
+    for s in 0..nshapes as usize {
+        *p = *progs.add(s) as f64;
+        *p.add(10) = pos0 + (nv * 12) as f64;
+        *p.add(11) = uv0 + (nv * 8) as f64;
+        let r = shape_extrude(p);
+        if r < 0 {
+            return r;
+        }
+        let (lid, side) = (*p.add(P_VLEN + 1) as usize, *p.add(P_VLEN + 2) as usize);
+        *results.add(s * 3) = *p.add(P_VLEN) as u32;
+        *results.add(s * 3 + 1) = lid as u32;
+        *results.add(s * 3 + 2) = side as u32;
+        nv += lid + side;
+    }
+    nv as i32
+}
+
+/// ShapeGeometry for a list of shapes. `results` gets [ vertices, indices ] per shape; params 30 /
+/// 31 get the totals. Returns 0 or a negative R_* code.
+#[no_mangle]
+pub unsafe extern "C" fn shape_flat_all(p: *mut f64, progs: *const u32, nshapes: u32, results: *mut u32) -> i32 {
+    let (pos0, uv0, nrm0, idx0) = (*p.add(10), *p.add(11), *p.add(12), *p.add(13));
+    let (mut nv, mut ni) = (0usize, 0usize);
+    for s in 0..nshapes as usize {
+        *p = *progs.add(s) as f64;
+        *p.add(10) = pos0 + (nv * 12) as f64;
+        *p.add(11) = uv0 + (nv * 8) as f64;
+        *p.add(12) = nrm0 + (nv * 12) as f64;
+        *p.add(13) = idx0 + (ni * 4) as f64;
+        *p.add(14) = nv as f64;
+        let r = shape_flat(p);
+        if r < 0 {
+            return r;
+        }
+        let (v, c) = (*p.add(P_VLEN) as usize, *p.add(P_VLEN + 1) as usize);
+        *results.add(s * 2) = v as u32;
+        *results.add(s * 2 + 1) = c as u32;
+        nv += v;
+        ni += c;
+    }
+    *p.add(P_VLEN) = nv as f64;
+    *p.add(P_VLEN + 1) = ni as f64;
+    0
+}
+
+/// CurvePath.getPoints for a one-ring program. Returns the point count, with bit 30 set when the
+/// last point is the auto-close repeat of the first (stock pushes the same object again).
+#[no_mangle]
+pub unsafe extern "C" fn shape_path_points(prog: *const f64, pts: *mut f64) -> u32 {
+    let mut len = 0usize;
+    sample_ring(prog.add(1), pts, &mut len);
+    (len as u32) | if LAST_AUTO_CLOSED { 1 << 30 } else { 0 }
 }
