@@ -29,7 +29,7 @@
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
 import { kI, MEM_U8, MEM_U32, slab, organOff, worldOf } from './slab.js';
-import { cullShared, cullLast, cullValid, cullStats } from './cull.js';
+import { cullShared, cullLast, cullValid } from './cull.js';
 import { mvEpoch } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
@@ -155,7 +155,7 @@ function check( c ) {
 // ---- per render ------------------------------------------------------------------------------
 
 let _hookStamp = 0; // stamp of the render in which user code ran inside the shadow walk
-let _cullResumes = 0; // cullStats.resumes when the last shadow pass began
+let _epochSeen = 0; // mvEpoch when the last shadow pass began
 
 // first statement of WebGLShadowMap.render: the cull organ's cache of its last render, or null.
 // shadowWalk refuses it unless it was made in this render of this renderer for this scene.
@@ -163,10 +163,12 @@ export function shadowBegin() {
 
 	if ( ex === null ) return null;
 
-	// cull's main pass can hand a render to stock midway when user code changes something it can see (its
-	// resume); the verdicts and syncs of that render are then not to be reused here
-	const r = cullStats.resumes;
-	if ( r !== _cullResumes ) { _cullResumes = r; return null; }
+	// three called user code since the last shadow pass began (an attribute's upload callback inside the main
+	// pass's objects.update, onBeforeCompile, ...: organ/mv's sites bump mvEpoch). It may have changed what cull
+	// synced at the start of this render (a geometry's bounding sphere, a handed-out matrix): this render is stock's.
+	// (A cull resume alone is not a reason: the columns the kernel reads here are written live by the accessors,
+	// LOD.update's `visible` flips included, and the order is validated by its stamp.)
+	if ( mvEpoch !== _epochSeen ) { _epochSeen = mvEpoch; return null; }
 	return cullLast();
 
 }
