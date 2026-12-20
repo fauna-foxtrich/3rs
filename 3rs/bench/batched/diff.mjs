@@ -711,7 +711,7 @@ export function precisionCases( impls, log ) {
 	// that the culling comparison `distance < -radius` sits on the boundary for one frustum plane:
 	// exactly equal, or one step to either side. One bit of difference anywhere in the centre
 	// transform, the scale, the radius or the plane distance flips a third of them.
-	run( 'spheres within one step of a frustum plane', ( T, out ) => {
+	for ( const apex of [ false, true ] ) run( 'spheres within one step of a frustum plane' + ( apex ? ', untranslated instances around the frustum apex' : '' ), ( T, out ) => {
 
 		const rnd = mulberry32( 808 );
 		const n = 1500;
@@ -721,7 +721,11 @@ export function precisionCases( impls, log ) {
 		const mesh = new T.BatchedMesh( n, 24 * n, 36 * n, material );
 		mesh.position.set( - 2, 1, 0.5 ); mesh.rotation.set( 0.2, - 0.3, 0.1 ); mesh.scale.setScalar( 1.25 ); mesh.updateMatrixWorld( true );
 		const cam = new T.PerspectiveCamera( 55, 1.4, 2, 300 );
-		cam.position.set( 3, 4, 50 ); cam.lookAt( 1, 0, 0 ); cam.updateMatrixWorld( true );
+		cam.position.set( 3, 4, 50 ); cam.lookAt( 1, 0, 0 );
+		// apex: the four side planes pass through the mesh origin, where the untranslated instances sit
+		// (a translation of tens of units would absorb most one-bit differences of the rotated centre)
+		if ( apex ) { cam.position.copy( mesh.position ); cam.near = 0.01; cam.updateProjectionMatrix(); }
+		cam.updateMatrixWorld( true );
 		const frustum = new T.Frustum().setFromProjectionMatrix( new T.Matrix4().multiplyMatrices( cam.projectionMatrix, cam.matrixWorldInverse ).multiply( mesh.matrixWorld ), cam.coordinateSystem, cam.reversedDepth );
 		const m = new T.Matrix4(), p = new T.Vector3(), q = new T.Quaternion(), sc = new T.Vector3(), sphere = new T.Sphere(), c = new T.Vector3();
 		const toLocal = new T.Matrix4().copy( mesh.matrixWorld ).invert();
@@ -729,14 +733,17 @@ export function precisionCases( impls, log ) {
 
 		for ( let i = 0; i < n; i ++ ) {
 
-			const plane = frustum.planes[ i % 6 ];
+			const plane = frustum.planes[ apex ? i % 4 : i % 6 ];
 			// a point inside the frustum (camera space, then mesh space), pushed out through one plane
 			p.set( ( rnd() - 0.5 ) * 20, ( rnd() - 0.5 ) * 14, - 20 - rnd() * 200 ).applyMatrix4( cam.matrixWorld ).applyMatrix4( toLocal );
 			p.addScaledVector( plane.normal, - plane.distanceToPoint( p ) - 0.3 - rnd() * 2 );
 			q.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 ).normalize();
 			sc.set( 0.3 + rnd() * 2, 0.3 + rnd() * 2, 0.3 + rnd() * 2 );
+			if ( apex ) p.set( 0, 0, 0 );
 			m.compose( p, q, sc );
+			if ( i % 7 === 3 ) { const e = m.elements; e[ 3 ] = ( rnd() - 0.5 ) * 0.02; e[ 7 ] = ( rnd() - 0.5 ) * 0.02; e[ 11 ] = ( rnd() - 0.5 ) * 0.02; e[ 15 ] = 0.8 + rnd() * 0.4; } // projective row: w is not 1
 			c.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 );
+			if ( apex && plane.distanceToPoint( sphere.set( c, 1 ).applyMatrix4( new T.Matrix4().copy( m ).setPosition( 0, 0, 0 ) ).center ) > 0 ) c.negate();
 			const g = new T.BoxGeometry( 0.1, 0.1, 0.1 );
 			const id = mesh.addInstance( mesh.addGeometry( g ) ); // bounds are filled in below, through the cached geometry info
 			mesh.setMatrixAt( id, m );
