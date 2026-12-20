@@ -247,6 +247,8 @@ export async function run( arg ) {
 		QuadraticBezierCurve: new THREE.QuadraticBezierCurve( V2(), V2(), V2() ),
 		CubicBezierCurve: new THREE.CubicBezierCurve( V2(), V2(), V2(), V2() ),
 		SplineCurve: new THREE.SplineCurve( [ V2(), V2(), V2(), V2(), V2(), V2() ] ),
+		EllipseCurve: new THREE.EllipseCurve( 1, 2, 5, 3, 0.3, 4.1, false, 0 ),
+		'EllipseCurve rotated': new THREE.EllipseCurve( 1, 2, 5, 3, 0.3, 4.1, true, 0.7 ),
 		CubicBezierCurve3: new THREE.CubicBezierCurve3( cps[ 0 ], cps[ 1 ], cps[ 2 ], cps[ 3 ] ),
 		CatmullRomCurve3: cat,
 	};

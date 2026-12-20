@@ -21,8 +21,15 @@ function glyphPath( THREE, g, scale ) {
 		const a = o[ i ++ ];
 		if ( a === 'm' ) path.moveTo( o[ i ++ ] * scale, o[ i ++ ] * scale );
 		else if ( a === 'l' ) path.lineTo( o[ i ++ ] * scale, o[ i ++ ] * scale );
-		else if ( a === 'q' ) { const x = o[ i ++ ] * scale, y = o[ i ++ ] * scale; path.quadraticCurveTo( o[ i ++ ] * scale, o[ i ++ ] * scale, x, y ); }
-		else if ( a === 'b' ) { const x = o[ i ++ ] * scale, y = o[ i ++ ] * scale; path.bezierCurveTo( o[ i ++ ] * scale, o[ i ++ ] * scale, o[ i ++ ] * scale, o[ i ++ ] * scale, x, y ); }
+		else if ( a === 'q' ) {
+
+			const x = o[ i ++ ] * scale, y = o[ i ++ ] * scale; path.quadraticCurveTo( o[ i ++ ] * scale, o[ i ++ ] * scale, x, y );
+
+		} else if ( a === 'b' ) {
+
+			const x = o[ i ++ ] * scale, y = o[ i ++ ] * scale; path.bezierCurveTo( o[ i ++ ] * scale, o[ i ++ ] * scale, o[ i ++ ] * scale, o[ i ++ ] * scale, x, y );
+
+		}
 
 	}
 
@@ -37,7 +44,15 @@ export async function run( { THREE, rng, record, int, seed } ) {
 	// records fn's result, or the error it threw: a throw on both sides must be the same throw
 	const guard = ( label, fn ) => {
 
-		try { fn(); } catch ( e ) { record( label + ' threw', String( e && e.name ) ); }
+		try {
+
+			fn();
+
+		} catch ( e ) {
+
+			record( label + ' threw', String( e && e.name ) );
+
+		}
 
 	};
 
