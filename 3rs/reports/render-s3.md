@@ -168,7 +168,7 @@ WebGLRenderer.js alone).
   - bundle +27 B
   - churn 19.3 = 19.3 MB
 
-  The final gate on the report commit is in the lab notes.
+  **Final gate on 1124ed5** (the report commit; code identical to 7fee598): **PASS**, 455 s, all components as above (churn 30.3 = 30.3 MB; that page's reclaim varies run to run, as S1/S2 saw).
 - Speed: S3 is neutral (shadow pass ±0.1 ms on both bases, M1, pristine r187 in its own page, with draws). It
   does not close the shadow gap; trunk's own gap widened at S4 (shadow pass 1.10x → 1.46x of stock).
 - Left: S7 (draws through the replay; the tables are ready), `PERM` for shadow tables (not needed while rows are
