@@ -366,6 +366,7 @@ class Object3D extends EventDispatcher {
 				value: new Matrix3()
 			}
 		} );
+		if ( _slot === null ) { this[ kMV ] = this.modelViewMatrix; this[ kNM ] = this.normalMatrix; } // 3rs S4: the renderer reads kMV / kNM
 
 		/**
 		 * Represents the object's transformation matrix in local space.

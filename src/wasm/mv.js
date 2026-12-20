@@ -156,8 +156,10 @@ function out9( e, b ) {
 
 }
 
-function newMV( o ) { return o[ kMV ] = new Matrix4(); }
-function newNM( o ) { return o[ kNM ] = new Matrix3(); }
+// Both are made together, so that `o[ kMV ] !== null` implies `o[ kNM ] !== null` (the renderer reads `object[ kNM ]`
+// right after mvBoth / mvSync, which make only what is missing through kMV).
+function newMV( o ) { if ( o[ kNM ] === null ) o[ kNM ] = new Matrix3(); return o[ kMV ] = new Matrix4(); }
+function newNM( o ) { if ( o[ kMV ] === null ) o[ kMV ] = new Matrix4(); return o[ kNM ] = new Matrix3(); }
 
 /** `object.modelViewMatrix` of a slab-backed object (the accessor): from now on user code holds the Matrix4. */
 export function mvHand( o ) {
@@ -251,41 +253,38 @@ export function nmR( o ) {
 
 /**
  * The draw loop's JS path (WebGLRenderer.renderObject): both matrices are about to be overwritten whole by three's own
- * math. Returns the modelViewMatrix; the normalMatrix is left in `mvNormal` (one state read for both, no hand-out).
+ * math. Clears both column bits with one state read and returns the modelViewMatrix; the normalMatrix is then
+ * `object[ kNM ]` (made with it). No hand-out. Objects without a slot carry their own matrices under kMV / kNM too.
+ * (Measured, s4pair: a module `let` for the second matrix, or the `f === undefined` early return with the own
+ * properties, cost the JS path some 7 to 15 % per draw against reading the two properties.)
  */
-export let mvNormal = null;
 export function mvBoth( o ) {
 
 	const f = o[ kF ];
-	if ( f === undefined ) { mvNormal = o.normalMatrix; return o.modelViewMatrix; }
-	const s = MEM_U8[ f + 3 ];
-	if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
-	mvNormal = o[ kNM ] || newNM( o );
+	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM ); }
 	return o[ kMV ] || newMV( o );
 
 }
 
 /**
  * setProgram's upload of both: brings the two matrices up to date (from the column where a kernel published the last
- * value) and leaves them in `mvCurrent` / `nmCurrent`. No hand-out.
+ * value) and returns the modelViewMatrix; the normalMatrix is then `object[ kNM ]`. No hand-out. The column copy is
+ * out of line so that the usual case (nothing published since three's own math, or already synced) stays small.
  */
-export let mvCurrent = null, nmCurrent = null;
 export function mvSync( o ) {
 
 	const f = o[ kF ];
-	if ( f === undefined ) { mvCurrent = o.modelViewMatrix; nmCurrent = o.normalMatrix; return; }
-	const m = o[ kMV ] || newMV( o ), n = o[ kNM ] || newNM( o ), s = MEM_U8[ f + 3 ];
+	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s ); }
+	return o[ kMV ] || newMV( o );
 
-	if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) {
+}
 
-		const b = MVCOL.at( o[ kI ] );
-		if ( ( s & S_CMV ) !== 0 ) out16( m.elements, b );
-		if ( ( s & S_CNM ) !== 0 ) out9( n.elements, b + 16 );
-		MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
+function syncSlow( o, f, s ) {
 
-	}
-
-	mvCurrent = m; nmCurrent = n;
+	const b = MVCOL.at( o[ kI ] );
+	if ( ( s & S_CMV ) !== 0 ) out16( ( o[ kMV ] || newMV( o ) ).elements, b );
+	if ( ( s & S_CNM ) !== 0 ) out9( ( o[ kNM ] || newNM( o ) ).elements, b + 16 );
+	MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
 
 }
 
@@ -578,3 +577,4 @@ export function mvPublishShadow( object ) {
 	if ( ( U32[ LIST + k ] & ALT ) === 0 ) publishColumn( object, false ); else publishCopy( object, OUT + k * 25, false );
 
 }
+

@@ -76,8 +76,8 @@ ok( ( state( objs[ 7 ] ) & 4 ) === 0, 'handed out: column bit stays clear' );
 ok( ( state( objs[ 5 ] ) & 12 ) === 12, 'not handed out: column current after publication' );
 ok( same( MV.mvR( objs[ 6 ] ).elements, e1[ 6 ].mv ) && same( MV.nmR( objs[ 6 ] ).elements, e1[ 6 ].nm ), 'internal read fills from the column' );
 ok( ( state( objs[ 6 ] ) & 12 ) === 0 && ( state( objs[ 6 ] ) & 3 ) === 0, 'internal read: column bits cleared, nothing handed out' );
-MV.mvSync( objs[ 8 ] );
-ok( same( MV.mvCurrent.elements, e1[ 8 ].mv ) && same( MV.nmCurrent.elements, e1[ 8 ].nm ) && ( state( objs[ 8 ] ) & 15 ) === 0, 'mvSync (setProgram): both from the column, bits cleared, nothing handed out' );
+const synced = MV.mvSync( objs[ 8 ] );
+ok( same( synced.elements, e1[ 8 ].mv ) && same( objs[ 8 ][ MV.kNM ].elements, e1[ 8 ].nm ) && ( state( objs[ 8 ] ) & 15 ) === 0, 'mvSync (setProgram): both from the column, bits cleared, nothing handed out' );
 
 // ---- frame 2: most columns are current (published, never read): the kernel must write the scratch ----
 const e2 = frame( 2 );
@@ -127,7 +127,7 @@ MV.mvW( w ).copy( wanted );
 ok( same( w.modelViewMatrix.elements, wanted.elements ), 'mvW: JS write is what the accessor returns' );
 const both = fresh[ 3 ];
 MV.mvRun( flist, 0, fresh.length, camera, null ); for ( const o of fresh ) MV.mvPublish( o ); // columns current (fresh[ 0 ]: normal held)
-const mb = MV.mvBoth( both ); mb.copy( wanted ); MV.mvNormal.identity();
+const mb = MV.mvBoth( both ); mb.copy( wanted ); both[ MV.kNM ].identity();
 ok( ( state( both ) & 12 ) === 0 && same( both.modelViewMatrix.elements, wanted.elements ) && same( both.normalMatrix.elements, new T.Matrix3().elements ), 'mvBoth (renderObject): clears both column bits' );
 const u = fresh[ 5 ];
 MV.mvRun( flist, 0, fresh.length, camera, null ); for ( const o of fresh ) MV.mvPublish( o ); // u's column current
@@ -139,7 +139,12 @@ globalThis.__3RS.off = true;
 const s = new T.Mesh();
 const d = Object.getOwnPropertyDescriptor( s, 'modelViewMatrix' );
 ok( d !== undefined && d.writable === false && d.enumerable === false && MV.mvR( s ) === s.modelViewMatrix && MV.nmW( s ) === s.normalMatrix, 'no slot: stock own properties, read by mvR / nmW' );
+ok( MV.mvBoth( s ) === s.modelViewMatrix && MV.mvSync( s ) === s.modelViewMatrix && s[ MV.kNM ] === s.normalMatrix, 'no slot: mvBoth / mvSync / kNM are the own matrices' );
 globalThis.__3RS.off = false;
+const g = new T.Mesh();
+ok( g[ MV.kMV ] === null && MV.mvSync( g ).isMatrix4 && g[ MV.kNM ] !== null && g[ MV.kNM ].isMatrix3, 'never drawn: nothing made at construction; mvSync makes both' );
+const g2 = new T.Mesh(); g2.normalMatrix;
+ok( MV.mvBoth( g2 ).isMatrix4 && g2[ MV.kNM ] === g2.normalMatrix, 'normalMatrix read first: mvBoth keeps it and makes the modelView' );
 
 // ---- accessors as stock's properties look from outside ----
 const p = objs[ 0 ];

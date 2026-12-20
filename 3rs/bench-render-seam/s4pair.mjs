@@ -18,21 +18,21 @@ const tmp = fs.mkdtempSync( path.join( os.tmpdir(), 's4pair-' ) );
 function loopModule( root, s4 ) {
 
 	const src = s4 ? `
-import { mvBoth, mvNormal, mvSync, mvCurrent, nmCurrent, mvPublish, mvPublishShadow, mvRun, mvShadowFlush } from '${ root }/src/wasm/mv.js';
+import { mvBoth, kNM, mvSync, mvPublish, mvPublishShadow, mvRun, mvShadowFlush } from '${ root }/src/wasm/mv.js';
 import { worldOf } from '${ root }/src/wasm/slab.js';
 export function drawJS( objs, n, camera, up, c16, f16, c9, f9 ) {
 	for ( let i = 0; i < n; i ++ ) {
 		const object = objs[ i ];
 		const modelViewMatrix = mvBoth( object );
 		modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOf( object ) );
-		mvNormal.getNormalMatrix( modelViewMatrix );
-		mvSync( object ); up( mvCurrent, c16, f16 ); up( nmCurrent, c9, f9 );
+		object[ kNM ].getNormalMatrix( modelViewMatrix );
+		up( mvSync( object ), c16, f16 ); up( object[ kNM ], c9, f9 );
 	}
 }
 export function drawRust( objs, list, n, camera, up, c16, f16, c9, f9 ) {
 	for ( let i = 0; i < n; ) {
 		const end = mvRun( list, i, n, camera, null );
-		for ( let k = i; k < end; k ++ ) { const object = objs[ k ]; mvPublish( object ); mvSync( object ); up( mvCurrent, c16, f16 ); up( nmCurrent, c9, f9 ); }
+		for ( let k = i; k < end; k ++ ) { const object = objs[ k ]; mvPublish( object ); up( mvSync( object ), c16, f16 ); up( object[ kNM ], c9, f9 ); }
 		i = end;
 	}
 }
@@ -40,7 +40,7 @@ export function drawShadow( objs, n, light, cap, up, c16, f16, c9, f9 ) {
 	for ( let i = 0; i < n; i += cap ) {
 		const c = Math.min( cap, n - i ), q = objs.slice( i, i + c );
 		mvShadowFlush( q, c, light );
-		for ( let k = 0; k < c; k ++ ) { const object = q[ k ]; mvPublishShadow( object ); mvSync( object ); up( mvCurrent, c16, f16 ); up( nmCurrent, c9, f9 ); }
+		for ( let k = 0; k < c; k ++ ) { const object = q[ k ]; mvPublishShadow( object ); up( mvSync( object ), c16, f16 ); up( object[ kNM ], c9, f9 ); }
 	}
 }` : `
 import { mvPublish, mvPublishShadow, mvRun, mvShadowFlush } from '${ root }/src/wasm/mv.js';

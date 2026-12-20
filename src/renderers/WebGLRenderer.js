@@ -1,5 +1,5 @@
 import { cullProject } from '../wasm/cull.js';
-import { worldOf } from '../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
+import { worldOf, worldOfDraw } from '../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import {
 	REVISION,
 	BackSide,
@@ -57,7 +57,7 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvNormal, mvSync, mvCurrent, nmCurrent } from '../wasm/mv.js';
+import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvSync, kNM } from '../wasm/mv.js';
 import { renderBegin, hookProgram } from '../wasm/render.js';
 
 /**
@@ -1206,7 +1206,7 @@ class WebGLRenderer {
 
 			if ( scene === null ) scene = _emptyScene; // renderBufferDirect second parameter used to be fog (could be null)
 
-			const frontFaceCW = ( object.isMesh && worldOf( object ).determinantAffine() < 0 );
+			const frontFaceCW = ( object.isMesh && worldOfDraw( object ).determinantAffine() < 0 );
 
 			const program = setProgram( camera, scene, geometry, material, object );
 
@@ -2212,8 +2212,8 @@ class WebGLRenderer {
 			} else {
 
 				const modelViewMatrix = mvBoth( object ); // 3rs S4: the two matrices without handing them out (mv.js)
-				modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOf( object ) );
-				mvNormal.getNormalMatrix( modelViewMatrix );
+				modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOfDraw( object ) );
+				object[ kNM ].getNormalMatrix( modelViewMatrix );
 
 			}
 
@@ -2879,10 +2879,9 @@ class WebGLRenderer {
 
 			// common matrices
 
-			mvSync( object ); // 3rs S4: both up to date, not handed out (mv.js)
-			p_uniforms.setValue( _gl, 'modelViewMatrix', mvCurrent );
-			p_uniforms.setValue( _gl, 'normalMatrix', nmCurrent );
-			p_uniforms.setValue( _gl, 'modelMatrix', worldOf( object ) );
+			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object ) ); // 3rs S4: both up to date, not handed out (mv.js)
+			p_uniforms.setValue( _gl, 'normalMatrix', object[ kNM ] );
+			p_uniforms.setValue( _gl, 'modelMatrix', worldOfDraw( object ) );
 
 			// UBOs
 

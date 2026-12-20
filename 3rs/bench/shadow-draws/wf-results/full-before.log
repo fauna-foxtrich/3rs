@@ -1,0 +1,93 @@
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.738 ms load 2.30810546875
+  page warn THREE.WARNING: Multiple instances of Three.js being imported.
+09:56:28 [bench] static:10000 built
+09:56:29 [bench] static:10000 warm
+09:56:32 [bench] static:10000 cpu done
+09:56:35 [bench] static:10000 block 4/12
+09:56:38 [bench] static:10000 block 8/12
+09:56:40 [bench] static:10000 block 12/12
+09:56:41 [bench] static:50000 built
+09:56:45 [bench] static:50000 warm
+09:57:10 [bench] static:50000 cpu done
+09:57:26 [bench] static:50000 block 4/12
+09:57:43 [bench] static:50000 block 8/12
+09:57:59 [bench] static:50000 block 12/12
+09:57:59 [bench] moving:10000 built
+09:58:00 [bench] moving:10000 warm
+09:58:06 [bench] moving:10000 cpu done
+09:58:10 [bench] moving:10000 block 4/12
+09:58:14 [bench] moving:10000 block 8/12
+09:58:19 [bench] moving:10000 block 12/12
+09:58:19 [bench] moving:50000 built
+09:58:25 [bench] moving:50000 warm
+09:58:58 [bench] moving:50000 cpu done
+09:59:19 [bench] moving:50000 block 4/12
+09:59:40 [bench] moving:50000 block 8/12
+10:00:02 [bench] moving:50000 block 12/12
+10:00:02 [bench] unique:10000 built
+10:00:06 [bench] unique:10000 warm
+10:00:26 [bench] unique:10000 cpu done
+10:00:40 [bench] unique:10000 block 4/12
+10:00:55 [bench] unique:10000 block 8/12
+10:01:09 [bench] unique:10000 block 12/12
+10:01:09 [bench] unique-moving:10000 built
+10:01:14 [bench] unique-moving:10000 warm
+10:01:35 [bench] unique-moving:10000 cpu done
+10:01:49 [bench] unique-moving:10000 block 4/12
+10:02:04 [bench] unique-moving:10000 block 8/12
+10:02:18 [bench] unique-moving:10000 block 12/12
+10:02:20 [bench] unique-moving:50000 built
+10:02:48 [bench] unique-moving:50000 warm
+10:04:55 [bench] unique-moving:50000 cpu done
+10:06:23 [bench] unique-moving:50000 block 4/12
+10:07:45 [bench] unique-moving:50000 block 8/12
+10:09:10 [bench] unique-moving:50000 block 12/12
+10:09:15 [bench] static:10000+shadow built
+10:09:18 [bench] static:10000+shadow warm
+10:09:30 [bench] static:10000+shadow cpu done
+10:09:38 [bench] static:10000+shadow block 4/12
+10:09:46 [bench] static:10000+shadow block 8/12
+10:09:55 [bench] static:10000+shadow block 12/12
+10:09:55 [bench] moving:10000+shadow built
+10:09:57 [bench] moving:10000+shadow warm
+10:10:10 [bench] moving:10000+shadow cpu done
+10:10:19 [bench] moving:10000+shadow block 4/12
+10:10:27 [bench] moving:10000+shadow block 8/12
+10:10:36 [bench] moving:10000+shadow block 12/12
+10:10:36 [bench] moving:50000+shadow built
+10:10:48 [bench] moving:50000+shadow warm
+10:11:53 [bench] moving:50000+shadow cpu done
+10:12:34 [bench] moving:50000+shadow block 4/12
+10:13:15 [bench] moving:50000+shadow block 8/12
+10:13:55 [bench] moving:50000+shadow block 12/12
+10:13:56 [bench] unique-moving:10000+shadow built
+10:14:03 [bench] unique-moving:10000+shadow warm
+10:14:40 [bench] unique-moving:10000+shadow cpu done
+10:15:05 [bench] unique-moving:10000+shadow block 4/12
+10:15:29 [bench] unique-moving:10000+shadow block 8/12
+10:15:53 [bench] unique-moving:10000+shadow block 12/12
+10:15:54 [bench] multi:10000 built
+10:15:57 [bench] multi:10000 warm
+10:16:15 [bench] multi:10000 cpu done
+10:16:26 [bench] multi:10000 block 4/12
+10:16:37 [bench] multi:10000 block 8/12
+10:16:49 [bench] multi:10000 block 12/12
+10:16:49 [bench] mixed:10000 built
+10:16:51 [bench] mixed:10000 warm
+10:17:00 [bench] mixed:10000 cpu done
+10:17:06 [bench] mixed:10000 block 4/12
+10:17:13 [bench] mixed:10000 block 8/12
+10:17:18 [bench] mixed:10000 block 12/12
+10:17:19 [bench] mixed:50000 built
+10:17:31 [bench] mixed:50000 warm
+10:18:23 [bench] mixed:50000 cpu done
+10:18:54 [bench] mixed:50000 block 4/12
+10:19:33 [bench] mixed:50000 block 8/12
+10:19:59 [bench] mixed:50000 block 12/12
+10:20:00 [bench] gltf:1 built
+10:20:00 [bench] gltf:1 warm
+10:20:01 [bench] gltf:1 cpu done
+10:20:01 [bench] gltf:1 block 4/12
+10:20:02 [bench] gltf:1 block 8/12
+10:20:03 [bench] gltf:1 block 12/12
