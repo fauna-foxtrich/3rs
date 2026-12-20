@@ -302,3 +302,275 @@ export function stlParse( data, linearize, build ) {
 	}
 
 }
+
+// ---- PLY ---------------------------------------------------------------------------------------------
+
+const PLY_TYPES = {
+	int8: 0, char: 0, uint8: 1, uchar: 1, int16: 2, short: 2, uint16: 3, ushort: 3,
+	int32: 4, int: 4, uint32: 5, uint: 5, float32: 6, float: 6, float64: 7, double: 7
+};
+const PLY_ARRAYS = [ Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array ];
+const PLY_RANGE = [ [ - 128, 127 ], [ 0, 255 ], [ - 32768, 32767 ], [ 0, 65535 ] ];
+const PLY_BUFFER_KEYS = [ 'indices', 'vertices', 'normals', 'uvs', 'faceVertexUvs', 'colors', 'faceVertexColors', 'descriptors' ];
+const NONE = 0xFFFFFFFF;
+
+const plyType = name => ( typeof name === 'string' && Object.prototype.hasOwnProperty.call( PLY_TYPES, name ) ) ? PLY_TYPES[ name ] : - 1;
+
+// data: ArrayBuffer; header: PLYLoader's parsed header; describe: its getAttributeDescriptor;
+// color: { linearize( r, g, b ), scale( type ) } (the loader's Color.setRGB and getColorScale);
+// build( buffer ): the loader's post-processing, fed typed-array views that die when it returns.
+export function plyParse( data, header, customPropertyMapping, describe, color, build ) {
+
+	const prog = [ header.format === 'ascii' ? 0 : ( header.format === 'binary_little_endian' ? 1 : 2 ), header.headerLength, header.elements.length, 0 ];
+	const customNames = Object.keys( customPropertyMapping );
+	if ( customNames.length > 16 ) return null;
+	for ( const name of customNames ) if ( PLY_BUFFER_KEYS.includes( name ) ) return null;
+
+	const descriptors = [];
+	const streamTypes = [ 5, 6, 6, 6, 1, 6, 1 ];
+	for ( let i = 0; i < customNames.length; i ++ ) streamTypes.push( 6 );
+	prog[ 3 ] = streamTypes.length;
+	for ( let i = 0; i < streamTypes.length; i ++ ) prog.push( 0 ); // filled below
+
+	const tables = []; // { at: index into prog of the table pointer, array }
+	let seenVertex = false, seenFace = false;
+
+	try {
+
+		for ( const element of header.elements ) {
+
+			const properties = element.properties;
+			const kind = element.name === 'vertex' ? 1 : ( element.name === 'face' ? 2 : 0 );
+			let count = element.count;
+			if ( ! ( count > 0 ) ) count = 0; // NaN and negative counts run no iterations
+			if ( count > 0xFFFFFFFF || ( count > 0 && properties.length === 0 ) ) return null;
+
+			const index = new Map();
+
+			for ( let i = 0; i < properties.length; i ++ ) {
+
+				const p = properties[ i ];
+				if ( typeof p.name !== 'string' || p.name in Object.prototype || index.has( p.name ) ) return null; // stock keys a plain object by these
+				index.set( p.name, i );
+
+			}
+
+			prog.push( kind, count, properties.length );
+
+			for ( const p of properties ) {
+
+				if ( p.type === 'list' ) {
+
+					const item = plyType( p.itemType ), counter = plyType( p.countType );
+					if ( item < 0 || counter < 0 || counter > 5 ) return null; // unknown types throw in stock; float counts are left to it
+					prog.push( 1, item, counter );
+
+				} else {
+
+					const type = plyType( p.type );
+					if ( type < 0 ) return null;
+					prog.push( 0, type, 0 );
+
+				}
+
+			}
+
+			if ( kind === 0 ) { descriptors.push( null ); continue; }
+
+			const descriptor = describe( properties );
+			descriptors.push( descriptor );
+
+			// a named property that must be a plain number
+			const scalar = name => {
+
+				// a list would be pushed as an array, a missing property as undefined (whose NaN bits
+				// in the final typed array are the engine's business): both are left to stock
+				const i = index.get( name );
+				if ( i === undefined || properties[ i ].type === 'list' ) throw PLY_STOCK;
+				return i;
+
+			};
+
+			let colorProps = null, colorTable = null;
+
+			if ( descriptor.color.usage ) {
+
+				// colours go through a table, so the three properties must share one 8 or 16 bit integer type
+				const type = plyType( descriptor.color.type );
+				colorProps = descriptor.color.names.map( scalar );
+				if ( type < 0 || type > 3 ) return null;
+				for ( const i of colorProps ) if ( plyType( properties[ i ].type ) !== type ) return null;
+				colorTable = plyColorTable( color, descriptor.color.type, type, kind === 1 );
+				if ( colorTable === null ) return null;
+
+			}
+
+			if ( kind === 1 ) {
+
+				if ( seenVertex ) return null; // a second vertex element would be typed by the last descriptor
+				seenVertex = true;
+
+				const pushes = [];
+				const group = ( stream, usage, names, type ) => {
+
+					if ( usage ) for ( const name of names ) pushes.push( stream, scalar( name ) );
+					if ( plyType( type ) < 0 ) throw PLY_STOCK;
+					streamTypes[ stream ] = plyType( type );
+
+				};
+
+				group( 1, descriptor.position.usage, descriptor.position.names, descriptor.position.type );
+				group( 2, descriptor.normal.usage, descriptor.normal.names, descriptor.normal.type );
+				group( 3, descriptor.uv.usage, descriptor.uv.names, descriptor.uv.type );
+
+				for ( let i = 0; i < customNames.length; i ++ ) {
+
+					const names = customPropertyMapping[ customNames[ i ] ];
+					if ( ! Array.isArray( names ) ) return null;
+					group( 7 + i, true, names, descriptor.custom[ customNames[ i ] ].type );
+
+				}
+
+				prog.push( pushes.length / 2, ...pushes );
+
+			} else {
+
+				if ( seenFace ) return null;
+				seenFace = true;
+
+				// stock: element.vertex_indices || element.vertex_index, then .length
+				let list = index.get( 'vertex_indices' );
+				if ( list === undefined ) list = index.get( 'vertex_index' );
+				if ( list === undefined || properties[ list ].type !== 'list' ) return null;
+
+				let texcoord = index.get( 'texcoord' );
+				if ( texcoord === undefined || properties[ texcoord ].type !== 'list' ) texcoord = NONE;
+				else streamTypes[ 5 ] = plyType( properties[ texcoord ].itemType );
+
+				prog.push( list, texcoord );
+
+			}
+
+			if ( colorProps !== null ) {
+
+				streamTypes[ kind === 1 ? 4 : 6 ] = plyType( descriptor.color.type );
+				prog.push( 1, colorProps[ 0 ], colorProps[ 1 ], colorProps[ 2 ] );
+				tables.push( { at: prog.length, array: colorTable } );
+				prog.push( 0, colorTable.length / 3 );
+
+			} else {
+
+				prog.push( 0, 0, 0, 0, 0, 0 );
+
+			}
+
+		}
+
+	} catch ( e ) {
+
+		if ( e === PLY_STOCK ) return null;
+		throw e;
+
+	}
+
+	for ( let i = 0; i < streamTypes.length; i ++ ) prog[ 4 + i ] = streamTypes[ i ];
+
+	try {
+
+		const u8 = new Uint8Array( data );
+		const inp = copyIn( u8 );
+		if ( inp === 0 && u8.length > 0 ) return null;
+
+		for ( const t of tables ) {
+
+			const p = copyIn( new Uint8Array( t.array.buffer ) );
+			if ( p === 0 ) return null;
+			prog[ t.at ] = p;
+
+		}
+
+		const progPtr = scratchAlloc( prog.length * 4 );
+		if ( progPtr === 0 ) return null;
+		new Uint32Array( memory.buffer, progPtr, prog.length ).set( prog );
+
+		parseStats.crossings ++;
+		if ( ex.parse_ply( inp, u8.length, progPtr, prog.length ) !== 0 ) return null;
+
+		const buffer = memory.buffer;
+		const r = new Uint32Array( buffer, RES << 2, 64 );
+		const view = k => new PLY_ARRAYS[ streamTypes[ k ] ]( buffer, r[ k * 2 ], r[ k * 2 + 1 ] );
+		const reached = r[ 60 ];
+
+		const out = {
+			indices: view( 0 ),
+			indicesNeedUint32: r[ 61 ] !== 0,
+			vertices: view( 1 ),
+			normals: view( 2 ),
+			uvs: view( 3 ),
+			colors: view( 4 ),
+			faceVertexUvs: view( 5 ),
+			faceVertexColors: view( 6 ),
+			custom: {},
+			descriptors: {}
+		};
+
+		for ( let i = 0; i < customNames.length; i ++ ) out.custom[ customNames[ i ] ] = view( 7 + i );
+
+		// stock records an element's descriptor when its turn comes; an ASCII file that runs out of
+		// tokens never gets to the later ones
+		for ( let i = 0; i < reached; i ++ ) out.descriptors[ header.elements[ i ].name ] = descriptors[ i ] === null ? describe( header.elements[ i ].properties ) : descriptors[ i ];
+
+		parseStats.files ++;
+		return build( out );
+
+	} finally {
+
+		scratchReset();
+
+	}
+
+}
+
+const PLY_STOCK = { stock: true };
+
+// table[ c * size + ( v & ( size - 1 ) ) ] = what stock stores for raw channel value v, c = 0 r, 1 g, 2 b
+function plyColorTable( color, typeName, type, vertex ) {
+
+	let c = color.linearize( 1, 0, 0 );
+	let separable = c.g === 0 && c.b === 0;
+	c = color.linearize( 0, 1, 0 );
+	separable = separable && c.r === 0 && c.b === 0;
+	c = color.linearize( 0, 0, 1 );
+	separable = separable && c.r === 0 && c.g === 0;
+	if ( ! separable ) return null;
+
+	const [ lo, hi ] = PLY_RANGE[ type ];
+	const size = hi - lo + 1;
+	const table = new PLY_ARRAYS[ type ]( size * 3 );
+	const scale = color.scale( typeName );
+	const invScale = 1 / scale;
+
+	for ( let v = lo; v <= hi; v ++ ) {
+
+		c = color.linearize( v * scale, v * scale, v * scale );
+		const i = v & ( size - 1 );
+
+		if ( vertex ) {
+
+			table[ i ] = Math.round( c.r * invScale );
+			table[ size + i ] = Math.round( c.g * invScale );
+			table[ 2 * size + i ] = Math.round( c.b * invScale );
+
+		} else {
+
+			table[ i ] = c.r * invScale;
+			table[ size + i ] = c.g * invScale;
+			table[ 2 * size + i ] = c.b * invScale;
+
+		}
+
+	}
+
+	return table;
+
+}

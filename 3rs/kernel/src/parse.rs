@@ -1022,3 +1022,462 @@ pub unsafe extern "C" fn parse_stl_ascii(inp: *const u8, len: usize) -> u32 {
     res(4, ng);
     0
 }
+
+// ---- PLY --------------------------------------------------------------------------------------
+
+/// True when any byte of `data` has its top bit set.
+#[target_feature(enable = "simd128")]
+unsafe fn has_non_ascii(data: &[u8]) -> bool {
+    use core::arch::wasm32::*;
+    let n = data.len();
+    let ptr = data.as_ptr();
+    let mut acc = u8x16_splat(0);
+    let mut i = 0;
+    while i + 16 <= n {
+        acc = v128_or(acc, v128_load(ptr.add(i) as *const v128));
+        i += 16;
+    }
+    let mut tail = 0u8;
+    while i < n {
+        tail |= data[i];
+        i += 1;
+    }
+    v128_any_true(v128_and(acc, u8x16_splat(0x80))) || tail >= 0x80
+}
+
+/// JS ToUint32.
+#[inline(always)]
+fn js_to_u32(x: f64) -> u32 {
+    if x > -9.0e18 && x < 9.0e18 {
+        return (x as i64) as u32; // truncates toward zero, then wraps
+    }
+    let bits = x.to_bits();
+    let ef = ((bits >> 52) & 0x7FF) as i32;
+    if ef == 0x7FF {
+        return 0; // NaN, infinities
+    }
+    // |x| >= 2^62: an integer m * 2^e with e >= 10
+    let e = ef - 1075;
+    if e >= 32 {
+        return 0;
+    }
+    let m = (bits & ((1u64 << 52) - 1)) | (1u64 << 52);
+    let v = (m << e) as u32;
+    if bits >> 63 != 0 {
+        v.wrapping_neg()
+    } else {
+        v
+    }
+}
+
+// element types, as PLYLoader names them: 0 int8, 1 uint8, 2 int16, 3 uint16, 4 int32, 5 uint32,
+// 6 float32, 7 float64
+static TYPE_SIZE: [usize; 8] = [1, 1, 2, 2, 4, 4, 4, 8];
+static TYPE_MIN: [f64; 6] = [-128.0, 0.0, -32768.0, 0.0, -2147483648.0, 0.0];
+static TYPE_MAX: [f64; 6] = [127.0, 255.0, 32767.0, 65535.0, 2147483647.0, 4294967295.0];
+
+/// An output array being filled: what the JS array-then-typed-array conversion would hold.
+#[derive(Clone, Copy)]
+struct Stream {
+    p: *mut u8,
+    n: usize,
+    ty: u32,
+}
+
+impl Stream {
+    /// Appends `v` with the conversion a JS typed array of this element type applies on store.
+    #[inline(always)]
+    unsafe fn push(&mut self, v: f64) {
+        match self.ty {
+            0 | 1 => *self.p.add(self.n) = js_to_u32(v) as u8,
+            2 | 3 => *(self.p as *mut u16).add(self.n) = js_to_u32(v) as u16,
+            4 | 5 => *(self.p as *mut u32).add(self.n) = js_to_u32(v),
+            6 => *(self.p as *mut f32).add(self.n) = v as f32,
+            _ => *(self.p as *mut f64).add(self.n) = v,
+        }
+        self.n += 1;
+    }
+    /// Appends element `i` of a table with this stream's element type.
+    #[inline(always)]
+    unsafe fn push_from(&mut self, table: *const u8, i: usize) {
+        let size = TYPE_SIZE[self.ty as usize];
+        core::ptr::copy_nonoverlapping(table.add(i * size), self.p.add(self.n * size), size);
+        self.n += 1;
+    }
+}
+
+#[inline(always)]
+unsafe fn ply_read(p: *const u8, ty: u32, big: bool) -> f64 {
+    match ty {
+        0 => *(p as *const i8) as f64,
+        1 => *p as f64,
+        2 => {
+            let b = [*p, *p.add(1)];
+            (if big { i16::from_be_bytes(b) } else { i16::from_le_bytes(b) }) as f64
+        }
+        3 => {
+            let b = [*p, *p.add(1)];
+            (if big { u16::from_be_bytes(b) } else { u16::from_le_bytes(b) }) as f64
+        }
+        4 => {
+            let b = core::ptr::read_unaligned(p as *const [u8; 4]);
+            (if big { i32::from_be_bytes(b) } else { i32::from_le_bytes(b) }) as f64
+        }
+        5 => {
+            let b = core::ptr::read_unaligned(p as *const [u8; 4]);
+            (if big { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }) as f64
+        }
+        6 => {
+            let b = core::ptr::read_unaligned(p as *const [u8; 4]);
+            (if big { f32::from_be_bytes(b) } else { f32::from_le_bytes(b) }) as f64
+        }
+        _ => {
+            let b = core::ptr::read_unaligned(p as *const [u8; 8]);
+            if big {
+                f64::from_be_bytes(b)
+            } else {
+                f64::from_le_bytes(b)
+            }
+        }
+    }
+}
+
+const PLY_MAX_PROPS: usize = 256;
+const PLY_MAX_STREAMS: usize = 24;
+const NONE: u32 = 0xFFFF_FFFF;
+
+struct Tokens<'a> {
+    t: &'a [u8],
+    i: usize,
+}
+
+impl<'a> Tokens<'a> {
+    /// The next run of non-whitespace bytes (the body split on /\s+/), or None when exhausted.
+    #[inline(always)]
+    fn next(&mut self) -> Option<&'a [u8]> {
+        let n = self.t.len();
+        let mut i = self.i;
+        while i < n && is_ws(self.t[i]) {
+            i += 1;
+        }
+        if i >= n {
+            self.i = i;
+            return None;
+        }
+        let s = i;
+        while i < n && !is_ws(self.t[i]) {
+            i += 1;
+        }
+        self.i = i;
+        Some(&self.t[s..i])
+    }
+}
+
+#[inline(always)]
+fn ply_number(tok: &[u8], ty: u32) -> f64 {
+    if ty >= 6 {
+        parse_float(tok)
+    } else {
+        parse_int(tok)
+    }
+}
+
+/// PLY body (PLYLoader.parseASCII / parseBinary plus handleElement). The header stays in JS and
+/// arrives compiled into `prog` (u32 words):
+///   [0] format: 0 ascii, 1 binary little endian, 2 binary big endian
+///   [1] header length in bytes (binary body starts there)
+///   [2] element count   [3] stream count
+///   per stream: element type. Stream 0 is the index (always u32 here; RES[61] says whether any
+///     value needs 32 bits), 1 positions, 2 normals, 3 uvs, 4 colours, 5 face-vertex uvs,
+///     6 face-vertex colours, 7.. custom attributes.
+///   per element: kind (0 skipped, 1 vertex, 2 face), count, property count, then
+///     per property: is list, type (item type for lists), count type
+///     kind 1: push count, then (stream, property or NONE) pairs; colour flag, r, g, b properties,
+///             table pointer, table size
+///     kind 2: index list property, texcoord list property or NONE; colour flag, r, g, b
+///             properties, table pointer, table size
+/// A colour table holds 3 * size entries of the colour stream's element type (r, g, b), indexed
+/// by the raw value modulo size.
+/// Returns 0 on success, 1 when the stock path must be taken.
+/// RES: [2k] pointer and [2k+1] element count of stream k; [60] elements reached; [61] index
+/// needs 32 bits.
+#[no_mangle]
+pub unsafe extern "C" fn parse_ply(inp: *const u8, len: usize, prog: *const u32, prog_len: usize) -> u32 {
+    let data = from_raw_parts(inp, len);
+    let prog = from_raw_parts(prog, prog_len);
+    let format = prog[0];
+    let header_len = prog[1] as usize;
+    let n_elements = prog[2] as usize;
+    let n_streams = prog[3] as usize;
+    if n_streams > PLY_MAX_STREAMS || n_streams < 7 {
+        return 1;
+    }
+    let big = format == 2;
+
+    // locate the body
+    let (body_start, mut tokens) = if format == 0 {
+        if has_non_ascii(data) {
+            return 1;
+        }
+        // /end_header\s+(\S[\s\S]*\S|\S)\s*$/ : the first "end_header" followed by whitespace and
+        // then by anything that is not whitespace
+        let mut start = len;
+        let mut i = 0;
+        while i + 10 <= len {
+            if data[i] == b'e' && &data[i..i + 10] == b"end_header" {
+                let mut j = i + 10;
+                while j < len && is_ws(data[j]) {
+                    j += 1;
+                }
+                if j > i + 10 && j < len {
+                    start = j;
+                    break;
+                }
+            }
+            i += 1;
+        }
+        (start, Tokens { t: data, i: start })
+    } else {
+        if header_len > len {
+            return 1; // stock: new DataView( data, headerLength ) throws
+        }
+        (header_len, Tokens { t: &[], i: 0 })
+    };
+
+    // pass 1 over the program: size the streams from the declared counts, capped by what the
+    // input can possibly hold (pages never written are never committed)
+    let mut cap = [0usize; PLY_MAX_STREAMS];
+    let avail = len - body_start;
+    {
+        let mut pc = 4 + n_streams;
+        for _ in 0..n_elements {
+            let kind = prog[pc];
+            let count = prog[pc + 1] as usize;
+            let np = prog[pc + 2] as usize;
+            if np > PLY_MAX_PROPS {
+                return 1;
+            }
+            pc += 3;
+            // least input one element can occupy
+            let mut least = 0usize;
+            for k in 0..np {
+                let is_list = prog[pc + k * 3] != 0;
+                let ty = prog[pc + k * 3 + 1] as usize;
+                let cty = prog[pc + k * 3 + 2] as usize;
+                least += if format == 0 { 2 } else if is_list { TYPE_SIZE[cty] } else { TYPE_SIZE[ty] };
+            }
+            pc += np * 3;
+            let possible = if least == 0 { count } else { core::cmp::min(count, avail / least + 1) };
+            if kind == 1 {
+                let npush = prog[pc] as usize;
+                for k in 0..npush {
+                    cap[prog[pc + 1 + k * 2] as usize] += possible;
+                }
+                pc += 1 + npush * 2;
+                if prog[pc] != 0 {
+                    cap[4] += possible * 3;
+                }
+                pc += 6;
+            } else if kind == 2 {
+                cap[0] += possible * 6;
+                if prog[pc + 1] != NONE {
+                    cap[5] += possible * 12;
+                }
+                if prog[pc + 2] != 0 {
+                    cap[6] += possible * 18;
+                }
+                pc += 8;
+            }
+        }
+    }
+    let mut streams = [Stream { p: core::ptr::null_mut(), n: 0, ty: 0 }; PLY_MAX_STREAMS];
+    for k in 0..n_streams {
+        let ty = prog[4 + k];
+        let bytes = match cap[k].checked_mul(TYPE_SIZE[ty as usize]) {
+            Some(b) => b,
+            None => return 1,
+        };
+        let p = parse_alloc(bytes);
+        if p.is_null() {
+            return 1;
+        }
+        streams[k] = Stream { p, n: 0, ty };
+    }
+
+    let mut vals = [0.0f64; PLY_MAX_PROPS];
+    let mut needs32 = false;
+    let mut reached = 0usize;
+    let mut at = body_start; // binary read position
+    let mut pc = 4 + n_streams;
+
+    'elements: for _ in 0..n_elements {
+        reached += 1;
+        let kind = prog[pc];
+        let count = prog[pc + 1] as usize;
+        let np = prog[pc + 2] as usize;
+        let props = &prog[pc + 3..pc + 3 + np * 3];
+        pc += 3 + np * 3;
+        let tail = pc; // start of the kind-specific words
+        let (idx_prop, tex_prop) = if kind == 2 { (prog[tail], prog[tail + 1]) } else { (NONE, NONE) };
+        pc += match kind {
+            1 => 1 + prog[tail] as usize * 2 + 6,
+            2 => 8,
+            _ => 0,
+        };
+
+        for _ in 0..count {
+            let mut idx = [0.0f64; 4];
+            let mut tex = [0.0f64; 8];
+            let mut idx_len = usize::MAX;
+            let mut tex_len = usize::MAX;
+
+            // read one element
+            for k in 0..np {
+                let is_list = props[k * 3] != 0;
+                let ty = props[k * 3 + 1];
+                let cty = props[k * 3 + 2];
+                if format == 0 {
+                    let tok = match tokens.next() {
+                        Some(t) => t,
+                        None => break 'elements, // stock: element dropped, parsing stops
+                    };
+                    if !is_list {
+                        vals[k] = ply_number(tok, ty);
+                    } else {
+                        let n = ply_number(tok, cty);
+                        let mut j = 0usize;
+                        while (j as f64) < n {
+                            let item = match tokens.next() {
+                                Some(t) => t,
+                                None => break 'elements,
+                            };
+                            if k as u32 == idx_prop && j < 4 {
+                                idx[j] = ply_number(item, ty);
+                            } else if k as u32 == tex_prop && j < 8 {
+                                tex[j] = ply_number(item, ty);
+                            }
+                            j += 1;
+                        }
+                        if k as u32 == idx_prop {
+                            idx_len = j;
+                        } else if k as u32 == tex_prop {
+                            tex_len = j;
+                        }
+                    }
+                } else {
+                    let size = TYPE_SIZE[ty as usize];
+                    if !is_list {
+                        if len - at < size {
+                            return 1; // stock throws a RangeError
+                        }
+                        vals[k] = ply_read(inp.add(at), ty, big);
+                        at += size;
+                    } else {
+                        let csize = TYPE_SIZE[cty as usize];
+                        if len - at < csize {
+                            return 1;
+                        }
+                        let nf = ply_read(inp.add(at), cty, big);
+                        at += csize;
+                        let n = if nf > 0.0 { nf as usize } else { 0 };
+                        if (len - at) / size < n {
+                            return 1;
+                        }
+                        if k as u32 == idx_prop {
+                            idx_len = n;
+                            if n <= 4 {
+                                for j in 0..n {
+                                    idx[j] = ply_read(inp.add(at + j * size), ty, big);
+                                }
+                            }
+                        } else if k as u32 == tex_prop {
+                            tex_len = n;
+                            if n <= 8 {
+                                for j in 0..n {
+                                    tex[j] = ply_read(inp.add(at + j * size), ty, big);
+                                }
+                            }
+                        }
+                        at += n * size;
+                    }
+                }
+            }
+
+            // handleElement
+            if kind == 1 {
+                let npush = prog[tail] as usize;
+                for k in 0..npush {
+                    let s = prog[tail + 1 + k * 2] as usize;
+                    let p = prog[tail + 2 + k * 2];
+                    streams[s].push(if p == NONE { f64::NAN } else { vals[p as usize] });
+                }
+                let c = tail + 1 + npush * 2;
+                if prog[c] != 0 {
+                    let table = prog[c + 4] as usize as *const u8;
+                    let size = prog[c + 5] as usize;
+                    for ch in 0..3 {
+                        let p = prog[c + 1 + ch] as usize;
+                        let v = vals[p];
+                        let ty = props[p * 3 + 1] as usize;
+                        // ASCII values are not confined to the declared type
+                        if !(v >= TYPE_MIN[ty] && v <= TYPE_MAX[ty]) {
+                            return 1;
+                        }
+                        streams[4].push_from(table, ch * size + ((v as i32 as usize) & (size - 1)));
+                    }
+                }
+            } else if kind == 2 {
+                if idx_len == 3 {
+                    for &j in &[0usize, 1, 2] {
+                        needs32 |= idx[j] >= 65535.0;
+                        streams[0].push(idx[j]);
+                    }
+                    if tex_len == 6 {
+                        for j in 0..6 {
+                            streams[5].push(tex[j]);
+                        }
+                    }
+                } else if idx_len == 4 {
+                    for &j in &[0usize, 1, 2, 0, 2, 3] {
+                        needs32 |= idx[j] >= 65535.0;
+                        streams[0].push(idx[j]);
+                    }
+                    if tex_len == 8 {
+                        for &j in &[0usize, 1, 2, 3, 4, 5, 0, 1, 4, 5, 6, 7] {
+                            streams[5].push(tex[j]);
+                        }
+                    }
+                }
+                let c = tail + 2;
+                if prog[c] != 0 {
+                    let table = prog[c + 4] as usize as *const u8;
+                    let size = prog[c + 5] as usize;
+                    let mut at_table = [0usize; 3];
+                    for ch in 0..3 {
+                        let p = prog[c + 1 + ch] as usize;
+                        let v = vals[p];
+                        let ty = props[p * 3 + 1] as usize;
+                        if !(v >= TYPE_MIN[ty] && v <= TYPE_MAX[ty]) {
+                            return 1;
+                        }
+                        at_table[ch] = ch * size + ((v as i32 as usize) & (size - 1));
+                    }
+                    let corners = if idx_len == 4 { 6 } else { 3 };
+                    for _ in 0..corners {
+                        streams[6].push_from(table, at_table[0]);
+                        streams[6].push_from(table, at_table[1]);
+                        streams[6].push_from(table, at_table[2]);
+                    }
+                }
+            }
+        }
+    }
+
+    for k in 0..n_streams {
+        res(k * 2, streams[k].p as usize);
+        res(k * 2 + 1, streams[k].n);
+    }
+    res(60, reached);
+    res(61, needs32 as usize);
+    0
+}

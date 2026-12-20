@@ -51,7 +51,8 @@ function differ( a, b, path = '' ) {
 		for ( let i = 0; i < x.length; i ++ ) if ( x[ i ] !== y[ i ] ) {
 
 			const e = Math.floor( i / a.BYTES_PER_ELEMENT );
-			return `${path}[${e}]: ${a[ e ]} vs ${b[ e ]} (byte ${i})`;
+			const hex = u => Array.from( u.subarray( e * a.BYTES_PER_ELEMENT, ( e + 1 ) * a.BYTES_PER_ELEMENT ) ).reverse().map( v => v.toString( 16 ).padStart( 2, '0' ) ).join( '' );
+			return `${path}[${e}]: ${a[ e ]} (${hex( x )}) vs ${b[ e ]} (${hex( y )})`;
 
 		}
 
@@ -96,7 +97,7 @@ function outcome( parse, data, on ) {
 	for ( const m of [ 'log', 'warn', 'error', 'info' ] ) {
 
 		saved[ m ] = console[ m ];
-		console[ m ] = ( ...args ) => logs.push( m + ': ' + args.map( x => typeof x === 'object' ? JSON.stringify( x ) : String( x ) ).join( ' ' ) );
+		console[ m ] = ( ...args ) => logs.push( m + ': ' + args.map( x => x !== null && typeof x === 'object' ? '[' + ( x.constructor ? x.constructor.name : 'object' ) + ']' : String( x ) ).join( ' ' ) );
 
 	}
 
