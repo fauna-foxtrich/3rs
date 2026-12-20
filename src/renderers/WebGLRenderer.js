@@ -2893,7 +2893,7 @@ class WebGLRenderer {
 
 			// common matrices
 
-			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object ) ); // 3rs S4: both up to date, not handed out (mv.js)
+			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object, p_uniforms.map.normalMatrix !== undefined ) ); // 3rs S4: up to date, not handed out; the normal matrix only where uploaded (mv.js)
 			p_uniforms.setValue( _gl, 'normalMatrix', object[ kNM ] );
 			p_uniforms.setValue( _gl, 'modelMatrix', worldOfDraw( object ) );
 

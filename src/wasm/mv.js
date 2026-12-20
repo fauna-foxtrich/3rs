@@ -270,21 +270,24 @@ export function mvBoth( o ) {
  * setProgram's upload of both: brings the two matrices up to date (from the column where a kernel published the last
  * value) and returns the modelViewMatrix; the normalMatrix is then `object[ kNM ]`. No hand-out. The column copy is
  * out of line so that the usual case (nothing published since three's own math, or already synced) stays small.
+ * `nm === false`: the program has no normalMatrix uniform (the shadow pass's depth / distance materials), so the
+ * normal matrix is left where it is current (render seam S5: after a FAST draw it is the column, and the shadow
+ * pass's publication by copy clears only S_CMV; syncing it there cost a column read per caster).
  */
-export function mvSync( o ) {
+export function mvSync( o, nm ) {
 
 	const f = o[ kF ];
-	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s ); }
+	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( nm === false ? S_CMV : S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s, nm !== false ); }
 	return o[ kMV ] || newMV( o );
 
 }
 
-function syncSlow( o, f, s ) {
+function syncSlow( o, f, s, nm ) {
 
 	const b = MVCOL.at( o[ kI ] );
 	if ( ( s & S_CMV ) !== 0 ) out16( ( o[ kMV ] || newMV( o ) ).elements, b );
-	if ( ( s & S_CNM ) !== 0 ) out9( ( o[ kNM ] || newNM( o ) ).elements, b + 16 );
-	MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
+	if ( nm && ( s & S_CNM ) !== 0 ) out9( ( o[ kNM ] || newNM( o ) ).elements, b + 16 );
+	MEM_U8[ f + 3 ] = s & ~ ( nm ? S_CMV | S_CNM : S_CMV );
 
 }
 

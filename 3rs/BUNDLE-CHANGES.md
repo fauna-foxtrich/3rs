@@ -1,2 +1,7 @@
 WebGLRenderer app: +4 KB the shadow organ is on the render path: its glue (src/wasm/shadow.js) and shadow_run in the core kernel ship with every renderer that can draw shadows (measured +3,218 B min+gzip at organ/shadow e0e0106)
 WebGLRenderer app: +3 KB the render seam's DrawItem table (RENDER-SEAM §5, stage S2): the DrawItems class in src/wasm/render.js, cull's row / PERM bookkeeping and the WebGLRenderList sort / unshift wrappers, plus the kernel's growth (measured +2,875 B min+gzip at render/s2-drawitems ab2f759, of which ~400 B is the embedded kernel)
+WebGLRenderer app: +7 KB the submit organ (RENDER-SEAM §6, stage S5): its glue (src/wasm/submit.js), the facts in render.js / cull.js and submit_plan in the core kernel (kernel.wasm 18.5 -> 24.4 KB raw; measured +6,454 B min+gzip at render/s5-submit against 5d1e133)
+Object3D only: +4 KB the submit organ's kernel code (submit_plan, 5.7 KB raw) rides in the core kernel, embedded in every entry (measured +3,689 B min+gzip at render/s5-submit against 5d1e133; proposal in 3rs/reports/render-s5.md: a render-path wasm module loaded on first render)
+Scene+Mesh+BoxGeometry+camera: +4 KB as above, the core kernel's growth (measured +3,619 B)
++Raycaster: +4 KB as above, the core kernel's growth (measured +3,269 B)
++AnimationMixer: +4 KB as above, the core kernel's growth (measured +3,957 B)

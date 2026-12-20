@@ -59,3 +59,28 @@ Scratch: `scratch/` in this worktree (not committed).
   bundled-build run of organ/mv's differential (lab note 04:30) ran nothing because its fetched kernel 404'd in my
   scratch build; it was not used as evidence.
 - 05:50 Full bench restarted against trunk 1e7f397 (out/full2.json).
+- 06:30 Coordinator: fix/s4-shadow-cost merged (matrices made in the constructor, shadow publication by copy, the
+  shadow walk never writes the `mv` column). Stopped full2 (10 of 14 scenes done; stale trunk). Merged 5d1e133:
+  conflicts mv.rs (kept submit_write, took trunk's removal of model_view), shadow.js imports. Tests PASS (mirrors
+  35/35), submit differential 14/14 IDENTICAL both dump modes, trace 25/25, coverage PASS. Commit 44659aa.
+  static:10000+shadow, full parameters, load 2.7: render() stock 27.05 / trunk 25.78 / s5 15.95 ms; shadow pass
+  stock 9.61 / trunk 10.20 / s5 10.11 ms (S5 neither adds to nor removes the S4 shadow residue, now +0.5 ms on
+  hearth, was +3). Full bench restarted (out/full3.json).
+  full2 (trunk 1e7f397, load 5-7) kept for the record: static/moving 10k/50k s5 x0.32-0.47 of pristine render();
+  unique x1.00-1.01 render(), frame x1.06-1.09 (to check against block spread).
+- 07:40 full3 (trunk 5d1e133, load 1.4-3): static/moving 10k/50k s5 x0.30-0.39 of pristine render(), x0.30-0.58
+  frame; shadowed x0.56-0.58; multi x0.59; mixed x0.85-0.86; unique x0.96-1.01 (vs trunk x1.01-1.04 render(),
+  consistent across rounds: a real ~2 % when every list declines; not cull's collect, which is cached).
+  Shadow pass s5 > trunk in shadowed scenes (15.7 vs 14.7 ms at 10k). Cause: FAST publication leaves S_CNM set; the
+  shadow pass's publication by copy (mvW) clears only S_CMV; setProgram's mvSync then took syncSlow for the normal
+  matrix on every caster (a column read). The depth programs have no normalMatrix uniform: mvSync( o, nm ) now
+  syncs the normal part only when setProgram passes `p_uniforms.map.normalMatrix !== undefined`. After: static 10k
+  +shadow shadow pass s5 9.75 / trunk 10.06 (per round 0.92-1.04); moving 10k +shadow still 14.15 / 13.73 (every
+  round 1.00-1.09): open.
+  Submit differential 14/14 in all three modes, trace 25/25.
+  organ/mv's differential on the sync build: flat:1000 DIFFERENT, because its recorder hashes `v` whole and FAST
+  uploads pass ( MEM_F32, offset, 16 ). A scratch copy that hashes the selected slice (only change): 14/14
+  IDENTICAL (multicam: raw NaN bits differ, canonical equal, the class S4 accepted).
+  Bundle: every entry +3.3-3.9 KB, WebGLRenderer app +6.5 KB (submit_plan 5.7 KB raw in the core kernel).
+  Outlining helpers + rolled loops did not shrink the code (23,337 vs 23,268 B): reverted. Declared in
+  BUNDLE-CHANGES.md; bundle PASS.
