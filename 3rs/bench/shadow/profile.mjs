@@ -9,7 +9,7 @@ const here = path.dirname( fileURLToPath( import.meta.url ) );
 const tree = path.resolve( here, '../../..' );
 const port = Number( process.env.PORT || 8332 );
 const [ v = 'rust', n = '10000', lights = 'dir' ] = process.argv.slice( 2 );
-const server = await serve( { stock: tree, cull: tree, rust: tree, bench: here }, port );
+const server = await serve( { stock: tree, cull: tree, rust: tree, seam: tree, bench: here }, port );
 const browser = await puppeteer.launch( { headless: true, args: [ '--mute-audio', '--js-flags=--expose-gc' ], protocolTimeout: 0 } );
 try {
 	const page = await browser.newPage();

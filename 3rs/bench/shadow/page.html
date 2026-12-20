@@ -5,7 +5,7 @@
 import * as S from './scenes.js';
 const G = globalThis.__3RS = {};
 const OFF = { base: true, stock: true, cull: [ 'shadow' ], rust: false, trunk: false,
-	seam: [ 'cull', 'shadow', 'anim', 'mixer', 'skeleton', 'skinning', 'geom', 'raycast', 'batched' ] }; // seam: slab + matrix organ only (the slab cannot be on without the matrix organ) // trunk: another checkout, every organ on
+	seam: [ 'cull', 'shadow', 'mv', 'anim', 'mixer', 'skeleton', 'skinning', 'geom', 'raycast', 'batched' ] }; // seam: slab + matrix organ only (the slab cannot be on without the matrix organ) // trunk: another checkout, every organ on
 const graphs = {};
 const use = v => { G.off = OFF[ v ]; };
 

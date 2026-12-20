@@ -17,7 +17,7 @@ const nodraw = !! process.env.NODRAW; // renderBufferDirect stubbed: the pass wi
 const variants = process.env.VARIANTS ? process.env.VARIANTS.split( ',' ) : process.env.TRUNK ? [ 'stock', 'cull', 'rust', 'trunk' ] : [ 'stock', 'cull', 'rust' ];
 const med = a => a.slice().sort( ( x, y ) => x - y )[ a.length >> 1 ];
 
-const server = await serve( { stock: tree, cull: tree, rust: tree, ...( process.env.TRUNK ? { trunk: path.resolve( process.env.TRUNK ) } : {} ), bench: here }, port );
+const server = await serve( { stock: tree, cull: tree, rust: tree, seam: tree, ...( process.env.TRUNK ? { trunk: path.resolve( process.env.TRUNK ) } : {} ), bench: here }, port );
 // GPU_ICD=/usr/share/vulkan/icd.d/nvidia_icd.json: Linux (hearth) on the real GPU through ANGLE/Vulkan, as the gate does
 const icd = process.env.GPU_ICD;
 const browser = await puppeteer.launch( { headless: true, protocolTimeout: 0,
@@ -86,7 +86,7 @@ try {
 
 	}
 
-	writeFileSync( path.resolve( here, process.env.OUT || ( ( first ? 'results-first' : 'results-speed' ) + ( nodraw ? '-nodraw' : '' ) + '.json' ) ), JSON.stringify( { gpu, rounds, nodraw, results }, null, 1 ) );
+	writeFileSync( process.env.OUT ? path.resolve( process.env.OUT ) : path.resolve( here, ( ( first ? 'results-first' : 'results-speed' ) + ( nodraw ? '-nodraw' : '' ) + '.json' ) ), JSON.stringify( { gpu, rounds, nodraw, results }, null, 1 ) );
 
 } finally {
 
