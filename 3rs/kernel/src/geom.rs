@@ -1,0 +1,771 @@
+//! 3rs organ `geom`: bulk geometry processing (whole-vertex-buffer loops of BufferGeometry,
+//! BufferAttribute, Box3.setFromBufferAttribute and BufferGeometryUtils).
+//!
+//! Every function mirrors the three.js r187 routine operation-for-operation: attribute values are
+//! f32, widened to f64, combined in three's order, and rounded to f32 exactly where three stores
+//! into a Float32Array. No allocation: every buffer (inputs, outputs, scratch) is handed in by
+//! src/wasm/geom.js. A function that meets an input three defines only through JS out-of-bounds
+//! semantics (index past the end) returns a "use the stock path" status instead of guessing.
+
+extern "C" {
+    fn sqrt(x: f64) -> f64;
+}
+#[inline(always)]
+fn f64_sqrt(x: f64) -> f64 {
+    unsafe { sqrt(x) }
+}
+
+/// Math.trunc, up to the sign of a zero result (callers canonicalise zero).
+#[inline(always)]
+fn f64_trunc(x: f64) -> f64 {
+    // every double at or above 2^52 in magnitude is already an integer; NaN falls through
+    if x > -4503599627370496.0 && x < 4503599627370496.0 {
+        (x as i64) as f64
+    } else {
+        x
+    }
+}
+
+const STOCK: u32 = 1; // status: caller must run three's JS
+const OK: u32 = 0;
+
+// ---- JS number semantics -------------------------------------------------------------------
+
+/// Math.min for two doubles: NaN if either is NaN, -0 below +0.
+#[inline(always)]
+fn jmin(a: f64, b: f64) -> f64 {
+    if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a == b {
+        f64::from_bits(a.to_bits() | b.to_bits())
+    } else {
+        f64::NAN
+    }
+}
+
+/// Math.max for two doubles: NaN if either is NaN, +0 above -0.
+#[inline(always)]
+fn jmax(a: f64, b: f64) -> f64 {
+    if a > b {
+        a
+    } else if b > a {
+        b
+    } else if a == b {
+        f64::from_bits(a.to_bits() & b.to_bits())
+    } else {
+        f64::NAN
+    }
+}
+
+/// `1 / ( length || 1 )`: Vector3.normalize()'s scale factor.
+#[inline(always)]
+fn inv_len(x: f64, y: f64, z: f64) -> f64 {
+    let l = f64_sqrt(x * x + y * y + z * z);
+    // `l || 1`: 0 and NaN are falsy (l is never -0)
+    let l = if l > 0.0 { l } else { 1.0 };
+    1.0 / l
+}
+
+#[inline(always)]
+unsafe fn v3(p: *const f32) -> (f64, f64, f64) {
+    (*p as f64, *p.add(1) as f64, *p.add(2) as f64)
+}
+
+#[inline(always)]
+unsafe fn idx_at(p: *const u8, kind: u32, i: usize) -> usize {
+    if kind == 2 {
+        *(p as *const u16).add(i) as usize
+    } else {
+        *(p as *const u32).add(i) as usize
+    }
+}
+
+/// Largest index (0 for an empty list).
+#[no_mangle]
+pub unsafe extern "C" fn geom_index_max(p: *const u8, kind: u32, n: usize) -> u32 {
+    let mut m = 0u32;
+    if kind == 2 {
+        let p = p as *const u16;
+        for i in 0..n {
+            let v = *p.add(i) as u32;
+            if v > m {
+                m = v;
+            }
+        }
+    } else {
+        let p = p as *const u32;
+        for i in 0..n {
+            let v = *p.add(i);
+            if v > m {
+                m = v;
+            }
+        }
+    }
+    m
+}
+
+// ---- bounds ---------------------------------------------------------------------------------
+
+struct B3 {
+    min: [f64; 3],
+    max: [f64; 3],
+}
+
+/// Box3.setFromBufferAttribute: a Math.min / Math.max fold from the empty box. The fold is
+/// order-independent (NaN is sticky, -0 sorts below +0), so it runs in f32 with the NaN and
+/// zero-sign cases resolved after the loop.
+#[inline(always)]
+unsafe fn box_of(p: *const f32, count: usize, stride: usize) -> B3 {
+    let mut mn = [f32::INFINITY; 3];
+    let mut mx = [f32::NEG_INFINITY; 3];
+    let mut nan = [false; 3];
+    let mut q = p;
+    for _ in 0..count {
+        for c in 0..3 {
+            let v = *q.add(c);
+            if v < mn[c] {
+                mn[c] = v;
+            }
+            if v > mx[c] {
+                mx[c] = v;
+            }
+            nan[c] |= v != v;
+        }
+        q = q.add(stride);
+    }
+    let mut b = B3 { min: [0.0; 3], max: [0.0; 3] };
+    for c in 0..3 {
+        if nan[c] {
+            b.min[c] = f64::NAN;
+            b.max[c] = f64::NAN;
+            continue;
+        }
+        // a zero extreme takes the sign Math.min / Math.max would have left: min is -0 if any -0
+        // was seen, max is +0 if any +0 was seen
+        if mn[c] == 0.0 || mx[c] == 0.0 {
+            let (mut neg, mut pos) = (false, false);
+            let mut q = p.add(c);
+            for _ in 0..count {
+                let bits = (*q).to_bits();
+                neg |= bits == 0x8000_0000;
+                pos |= bits == 0;
+                q = q.add(stride);
+            }
+            if mn[c] == 0.0 {
+                mn[c] = if neg { -0.0 } else { 0.0 };
+            }
+            if mx[c] == 0.0 {
+                mx[c] = if pos { 0.0 } else { -0.0 };
+            }
+        }
+        b.min[c] = mn[c] as f64;
+        b.max[c] = mx[c] as f64;
+    }
+    b
+}
+
+#[inline(always)]
+fn expand(b: &mut B3, p: [f64; 3]) {
+    for c in 0..3 {
+        b.min[c] = jmin(b.min[c], p[c]);
+        b.max[c] = jmax(b.max[c], p[c]);
+    }
+}
+
+/// computeBoundingBox (mode 0) / computeBoundingSphere (mode 1) / Box3.setFromBufferAttribute
+/// (mode 0, no morphs). `morphs` is `nmorph` triples (ptr, count, stride) of u32.
+/// out[0..3] = min, out[3..6] = max, and for mode 1 out[6..9] = centre, out[9] = radius.
+#[no_mangle]
+pub unsafe extern "C" fn geom_bounds(
+    p: *const f32,
+    count: usize,
+    stride: usize,
+    morphs: *const u32,
+    nmorph: usize,
+    relative: u32,
+    mode: u32,
+    out: *mut f64,
+) {
+    let mut b = box_of(p, count, stride);
+    for m in 0..nmorph {
+        let mp = *morphs.add(m * 3) as *const f32;
+        let mb = box_of(mp, *morphs.add(m * 3 + 1) as usize, *morphs.add(m * 3 + 2) as usize);
+        if relative != 0 {
+            let v = [b.min[0] + mb.min[0], b.min[1] + mb.min[1], b.min[2] + mb.min[2]];
+            expand(&mut b, v);
+            let v = [b.max[0] + mb.max[0], b.max[1] + mb.max[1], b.max[2] + mb.max[2]];
+            expand(&mut b, v);
+        } else {
+            expand(&mut b, mb.min);
+            expand(&mut b, mb.max);
+        }
+    }
+    for c in 0..3 {
+        *out.add(c) = b.min[c];
+        *out.add(3 + c) = b.max[c];
+    }
+    if mode == 0 {
+        return;
+    }
+
+    // Box3.getCenter
+    let empty = b.max[0] < b.min[0] || b.max[1] < b.min[1] || b.max[2] < b.min[2];
+    let (cx, cy, cz) = if empty {
+        (0.0, 0.0, 0.0)
+    } else {
+        ((b.min[0] + b.max[0]) * 0.5, (b.min[1] + b.max[1]) * 0.5, (b.min[2] + b.max[2]) * 0.5)
+    };
+
+    // maxRadiusSq = Math.max( maxRadiusSq, d ): d is never -0, NaN is sticky
+    let mut r = 0.0f64;
+    let mut nan = false;
+    let mut q = p;
+    for _ in 0..count {
+        let (x, y, z) = v3(q);
+        let (dx, dy, dz) = (cx - x, cy - y, cz - z);
+        let d = dx * dx + dy * dy + dz * dz;
+        if d > r {
+            r = d;
+        }
+        nan |= d != d;
+        q = q.add(stride);
+    }
+    for m in 0..nmorph {
+        let mut mp = *morphs.add(m * 3) as *const f32;
+        let mc = *morphs.add(m * 3 + 1) as usize;
+        let ms = *morphs.add(m * 3 + 2) as usize;
+        let mut q = p;
+        for _ in 0..mc {
+            let (mut x, mut y, mut z) = v3(mp);
+            if relative != 0 {
+                let (ox, oy, oz) = v3(q);
+                x += ox;
+                y += oy;
+                z += oz;
+                q = q.add(stride);
+            }
+            let (dx, dy, dz) = (cx - x, cy - y, cz - z);
+            let d = dx * dx + dy * dy + dz * dz;
+            if d > r {
+                r = d;
+            }
+            nan |= d != d;
+            mp = mp.add(ms);
+        }
+    }
+    *out.add(6) = cx;
+    *out.add(7) = cy;
+    *out.add(8) = cz;
+    *out.add(9) = if nan { f64::NAN } else { f64_sqrt(r) };
+}
+
+// ---- normals --------------------------------------------------------------------------------
+
+#[inline(always)]
+unsafe fn normalize_run(n: *mut f32, count: usize, stride: usize) {
+    let mut q = n;
+    for _ in 0..count {
+        let (x, y, z) = v3(q);
+        let s = inv_len(x, y, z);
+        *q = (x * s) as f32;
+        *q.add(1) = (y * s) as f32;
+        *q.add(2) = (z * s) as f32;
+        q = q.add(stride);
+    }
+}
+
+/// BufferGeometry.normalizeNormals.
+#[no_mangle]
+pub unsafe extern "C" fn geom_normalize(n: *mut f32, count: usize, stride: usize) {
+    normalize_run(n, count, stride);
+}
+
+/// BufferGeometry.computeVertexNormals. `kind`: 0 non-indexed, 2 Uint16 index, 4 Uint32 index.
+/// `nor` is itemSize 3 and is zeroed here. Returns STOCK if an index is out of range.
+#[no_mangle]
+pub unsafe extern "C" fn geom_normals(
+    pos: *const f32,
+    nv: usize,
+    ps: usize,
+    idx: *const u8,
+    ni: usize,
+    kind: u32,
+    nor: *mut f32,
+    normalize: u32,
+) -> u32 {
+    if kind != 0 {
+        if ni > 0 && geom_index_max(idx, kind, ni) as usize >= nv {
+            return STOCK;
+        }
+        core::ptr::write_bytes(nor, 0, nv * 3);
+        let mut i = 0;
+        while i + 2 < ni {
+            let a = idx_at(idx, kind, i);
+            let b = idx_at(idx, kind, i + 1);
+            let c = idx_at(idx, kind, i + 2);
+            let (ax, ay, az) = v3(pos.add(a * ps));
+            let (bx, by, bz) = v3(pos.add(b * ps));
+            let (cx, cy, cz) = v3(pos.add(c * ps));
+            let (cbx, cby, cbz) = (cx - bx, cy - by, cz - bz);
+            let (abx, aby, abz) = (ax - bx, ay - by, az - bz);
+            let nx = cby * abz - cbz * aby;
+            let ny = cbz * abx - cbx * abz;
+            let nz = cbx * aby - cby * abx;
+            // three reads all three normals before writing any (matters when two indices coincide)
+            let (na, nb, nc) = (nor.add(a * 3), nor.add(b * 3), nor.add(c * 3));
+            let va = v3(na);
+            let vb = v3(nb);
+            let vc = v3(nc);
+            *na = (va.0 + nx) as f32;
+            *na.add(1) = (va.1 + ny) as f32;
+            *na.add(2) = (va.2 + nz) as f32;
+            *nb = (vb.0 + nx) as f32;
+            *nb.add(1) = (vb.1 + ny) as f32;
+            *nb.add(2) = (vb.2 + nz) as f32;
+            *nc = (vc.0 + nx) as f32;
+            *nc.add(1) = (vc.1 + ny) as f32;
+            *nc.add(2) = (vc.2 + nz) as f32;
+            i += 3;
+        }
+    } else {
+        let mut i = 0;
+        while i + 2 < nv {
+            let (ax, ay, az) = v3(pos.add(i * ps));
+            let (bx, by, bz) = v3(pos.add((i + 1) * ps));
+            let (cx, cy, cz) = v3(pos.add((i + 2) * ps));
+            let (cbx, cby, cbz) = (cx - bx, cy - by, cz - bz);
+            let (abx, aby, abz) = (ax - bx, ay - by, az - bz);
+            let nx = (cby * abz - cbz * aby) as f32;
+            let ny = (cbz * abx - cbx * abz) as f32;
+            let nz = (cbx * aby - cby * abx) as f32;
+            let n = nor.add(i * 3);
+            for k in 0..3 {
+                *n.add(k * 3) = nx;
+                *n.add(k * 3 + 1) = ny;
+                *n.add(k * 3 + 2) = nz;
+            }
+            i += 3;
+        }
+    }
+    if normalize != 0 {
+        normalize_run(nor, nv, 3);
+    }
+    OK
+}
+
+// ---- attribute transforms -------------------------------------------------------------------
+
+/// BufferAttribute.applyMatrix4 (Vector3.applyMatrix4, with its perspective divide).
+#[no_mangle]
+pub unsafe extern "C" fn geom_apply_m4(p: *mut f32, count: usize, stride: usize, m: *const f64) {
+    let e = core::ptr::read(m as *const [f64; 16]);
+    let mut q = p;
+    for _ in 0..count {
+        let (x, y, z) = v3(q);
+        let w = 1.0 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+        *q = ((e[0] * x + e[4] * y + e[8] * z + e[12]) * w) as f32;
+        *q.add(1) = ((e[1] * x + e[5] * y + e[9] * z + e[13]) * w) as f32;
+        *q.add(2) = ((e[2] * x + e[6] * y + e[10] * z + e[14]) * w) as f32;
+        q = q.add(stride);
+    }
+}
+
+/// BufferAttribute.applyMatrix3 for itemSize 3 (`normalize` = 0) and applyNormalMatrix (= 1).
+#[no_mangle]
+pub unsafe extern "C" fn geom_apply_m3(p: *mut f32, count: usize, stride: usize, m: *const f64, normalize: u32) {
+    let e = core::ptr::read(m as *const [f64; 9]);
+    let mut q = p;
+    for _ in 0..count {
+        let (x, y, z) = v3(q);
+        let mut rx = e[0] * x + e[3] * y + e[6] * z;
+        let mut ry = e[1] * x + e[4] * y + e[7] * z;
+        let mut rz = e[2] * x + e[5] * y + e[8] * z;
+        if normalize != 0 {
+            let s = inv_len(rx, ry, rz);
+            rx *= s;
+            ry *= s;
+            rz *= s;
+        }
+        *q = rx as f32;
+        *q.add(1) = ry as f32;
+        *q.add(2) = rz as f32;
+        q = q.add(stride);
+    }
+}
+
+/// BufferAttribute.applyMatrix3 for itemSize 2 (Vector2.applyMatrix3).
+#[no_mangle]
+pub unsafe extern "C" fn geom_apply_m3_v2(p: *mut f32, count: usize, m: *const f64) {
+    let e = core::ptr::read(m as *const [f64; 9]);
+    let mut q = p;
+    for _ in 0..count {
+        let (x, y) = (*q as f64, *q.add(1) as f64);
+        *q = (e[0] * x + e[3] * y + e[6]) as f32;
+        *q.add(1) = (e[1] * x + e[4] * y + e[7]) as f32;
+        q = q.add(2);
+    }
+}
+
+/// BufferAttribute.transformDirection.
+#[no_mangle]
+pub unsafe extern "C" fn geom_transform_dir(p: *mut f32, count: usize, stride: usize, m: *const f64) {
+    let e = core::ptr::read(m as *const [f64; 16]);
+    let mut q = p;
+    for _ in 0..count {
+        let (x, y, z) = v3(q);
+        let rx = e[0] * x + e[4] * y + e[8] * z;
+        let ry = e[1] * x + e[5] * y + e[9] * z;
+        let rz = e[2] * x + e[6] * y + e[10] * z;
+        let s = inv_len(rx, ry, rz);
+        *q = (rx * s) as f32;
+        *q.add(1) = (ry * s) as f32;
+        *q.add(2) = (rz * s) as f32;
+        q = q.add(stride);
+    }
+}
+
+// ---- tangents -------------------------------------------------------------------------------
+
+/// BufferGeometry.computeTangents. `groups` = `ngroups` pairs (start, count), validated by the
+/// caller to lie inside the index with count a multiple of 3. `tan` = 6 f64 per vertex scratch
+/// (tan1 xyz, tan2 xyz), `used` = 1 byte per vertex; both are zeroed here. `out` is itemSize 4.
+/// Returns STOCK if an index is out of range.
+#[no_mangle]
+pub unsafe extern "C" fn geom_tangents(
+    pos: *const f32,
+    ps: usize,
+    nor: *const f32,
+    ns: usize,
+    uv: *const f32,
+    us: usize,
+    nv: usize,
+    idx: *const u8,
+    ni: usize,
+    kind: u32,
+    groups: *const u32,
+    ngroups: usize,
+    tan: *mut f64,
+    used: *mut u8,
+    out: *mut f32,
+) -> u32 {
+    if ni > 0 && geom_index_max(idx, kind, ni) as usize >= nv {
+        return STOCK;
+    }
+    core::ptr::write_bytes(tan, 0, nv * 6);
+    core::ptr::write_bytes(used, 0, nv);
+
+    for g in 0..ngroups {
+        let start = *groups.add(g * 2) as usize;
+        let end = start + *groups.add(g * 2 + 1) as usize;
+        let mut j = start;
+        while j < end {
+            let a = idx_at(idx, kind, j);
+            let b = idx_at(idx, kind, j + 1);
+            let c = idx_at(idx, kind, j + 2);
+            j += 3;
+            *used.add(a) = 1;
+            *used.add(b) = 1;
+            *used.add(c) = 1;
+
+            let (ax, ay, az) = v3(pos.add(a * ps));
+            let (mut bx, mut by, mut bz) = v3(pos.add(b * ps));
+            let (mut cx, mut cy, mut cz) = v3(pos.add(c * ps));
+            let (uax, uay) = (*uv.add(a * us) as f64, *uv.add(a * us + 1) as f64);
+            let (mut ubx, mut uby) = (*uv.add(b * us) as f64, *uv.add(b * us + 1) as f64);
+            let (mut ucx, mut ucy) = (*uv.add(c * us) as f64, *uv.add(c * us + 1) as f64);
+
+            bx -= ax;
+            by -= ay;
+            bz -= az;
+            cx -= ax;
+            cy -= ay;
+            cz -= az;
+            ubx -= uax;
+            uby -= uay;
+            ucx -= uax;
+            ucy -= uay;
+
+            let r = 1.0 / (ubx * ucy - ucx * uby);
+            // ! isFinite( r )
+            if !(r - r == 0.0) {
+                continue;
+            }
+
+            let nuby = -uby;
+            let nucx = -ucx;
+            let sx = (bx * ucy + cx * nuby) * r;
+            let sy = (by * ucy + cy * nuby) * r;
+            let sz = (bz * ucy + cz * nuby) * r;
+            let tx = (cx * ubx + bx * nucx) * r;
+            let ty = (cy * ubx + by * nucx) * r;
+            let tz = (cz * ubx + bz * nucx) * r;
+
+            // sequential adds: a repeated index accumulates twice, as in three
+            for v in [a, b, c] {
+                let t = tan.add(v * 6);
+                *t += sx;
+                *t.add(1) += sy;
+                *t.add(2) += sz;
+                *t.add(3) += tx;
+                *t.add(4) += ty;
+                *t.add(5) += tz;
+            }
+        }
+    }
+
+    for v in 0..nv {
+        if *used.add(v) == 0 {
+            continue;
+        }
+        let (nx, ny, nz) = v3(nor.add(v * ns));
+        let t = tan.add(v * 6);
+        let (tx, ty, tz) = (*t, *t.add(1), *t.add(2));
+
+        // Gram-Schmidt: tmp = t - n * dot( n, t ), normalized
+        let d = nx * tx + ny * ty + nz * tz;
+        let x = tx - nx * d;
+        let y = ty - ny * d;
+        let z = tz - nz * d;
+        let s = inv_len(x, y, z);
+
+        // handedness
+        let c0 = ny * tz - nz * ty;
+        let c1 = nz * tx - nx * tz;
+        let c2 = nx * ty - ny * tx;
+        let test = c0 * *t.add(3) + c1 * *t.add(4) + c2 * *t.add(5);
+        let w: f32 = if test < 0.0 { -1.0 } else { 1.0 };
+
+        let o = out.add(v * 4);
+        *o = (x * s) as f32;
+        *o.add(1) = (y * s) as f32;
+        *o.add(2) = (z * s) as f32;
+        *o.add(3) = w;
+    }
+    OK
+}
+
+// ---- gather (toNonIndexed, remapAttribute) --------------------------------------------------
+
+/// dst[i] = src[idx[i]] for items of `item` bytes. Indices are validated by the caller
+/// (geom_index_max). Typed-array element type does not matter: items move as bytes.
+#[no_mangle]
+pub unsafe extern "C" fn geom_gather(src: *const u8, item: usize, idx: *const u8, kind: u32, n: usize, dst: *mut u8) {
+    match item {
+        12 => {
+            let (s, d) = (src as *const [u32; 3], dst as *mut [u32; 3]);
+            for i in 0..n {
+                core::ptr::write_unaligned(d.add(i), core::ptr::read_unaligned(s.add(idx_at(idx, kind, i))));
+            }
+        }
+        8 => {
+            let (s, d) = (src as *const u64, dst as *mut u64);
+            for i in 0..n {
+                core::ptr::write_unaligned(d.add(i), core::ptr::read_unaligned(s.add(idx_at(idx, kind, i))));
+            }
+        }
+        16 => {
+            let (s, d) = (src as *const [u64; 2], dst as *mut [u64; 2]);
+            for i in 0..n {
+                core::ptr::write_unaligned(d.add(i), core::ptr::read_unaligned(s.add(idx_at(idx, kind, i))));
+            }
+        }
+        4 => {
+            let (s, d) = (src as *const u32, dst as *mut u32);
+            for i in 0..n {
+                core::ptr::write_unaligned(d.add(i), core::ptr::read_unaligned(s.add(idx_at(idx, kind, i))));
+            }
+        }
+        _ => {
+            for i in 0..n {
+                core::ptr::copy_nonoverlapping(src.add(idx_at(idx, kind, i) * item), dst.add(i * item), item);
+            }
+        }
+    }
+}
+
+// ---- index builders (mergeGeometries, toTrianglesDrawMode) ----------------------------------
+
+/// mergeGeometries: `buf` holds every geometry's indices back to back as u32; `table` = `ngeo`
+/// pairs (count, offset). Adds each geometry's vertex offset in place, returns the largest value.
+#[no_mangle]
+pub unsafe extern "C" fn geom_merge_index(buf: *mut u32, table: *const u32, ngeo: usize) -> u32 {
+    let mut m = 0u32;
+    let mut q = buf;
+    for g in 0..ngeo {
+        let n = *table.add(g * 2) as usize;
+        let off = *table.add(g * 2 + 1);
+        for _ in 0..n {
+            let v = (*q).wrapping_add(off);
+            *q = v;
+            if v > m {
+                m = v;
+            }
+            q = q.add(1);
+        }
+    }
+    m
+}
+
+/// toTrianglesDrawMode: `mode` 1 = fan, 2 = strip; `count` >= 3. Writes 3 * (count - 2) u32,
+/// returns the largest index written.
+#[no_mangle]
+pub unsafe extern "C" fn geom_tri_mode(idx: *const u8, kind: u32, count: usize, mode: u32, out: *mut u32) -> u32 {
+    let tris = count - 2;
+    let mut m = 0u32;
+    let mut o = out;
+    if mode == 1 {
+        let first = idx_at(idx, kind, 0) as u32;
+        for i in 1..=tris {
+            let (b, c) = (idx_at(idx, kind, i) as u32, idx_at(idx, kind, i + 1) as u32);
+            *o = first;
+            *o.add(1) = b;
+            *o.add(2) = c;
+            o = o.add(3);
+            if b > m {
+                m = b;
+            }
+            if c > m {
+                m = c;
+            }
+        }
+        if first > m {
+            m = first;
+        }
+    } else {
+        for i in 0..tris {
+            let a = idx_at(idx, kind, i) as u32;
+            let b = idx_at(idx, kind, i + 1) as u32;
+            let c = idx_at(idx, kind, i + 2) as u32;
+            if i % 2 == 0 {
+                *o = a;
+                *o.add(1) = b;
+                *o.add(2) = c;
+            } else {
+                *o = c;
+                *o.add(1) = b;
+                *o.add(2) = a;
+            }
+            o = o.add(3);
+            if a > m {
+                m = a;
+            }
+            if b > m {
+                m = b;
+            }
+            if c > m {
+                m = c;
+            }
+        }
+    }
+    m
+}
+
+// ---- mergeVertices --------------------------------------------------------------------------
+
+const MAX_COMPONENTS: usize = 64;
+
+#[inline(always)]
+unsafe fn read_num(p: *const u8, ty: u32, i: usize) -> f64 {
+    match ty {
+        0 => *(p as *const f32).add(i) as f64,
+        1 => *(p as *const f64).add(i),
+        2 => *(p as *const i8).add(i) as f64,
+        3 => *p.add(i) as f64,
+        4 => *(p as *const i16).add(i) as f64,
+        5 => *(p as *const u16).add(i) as f64,
+        6 => *(p as *const i32).add(i) as f64,
+        _ => *(p as *const u32).add(i) as f64,
+    }
+}
+
+/// The vertex's hash key: one u64 per component, equal exactly when three's string keys
+/// (`${ Math.trunc( v * mult + add ) },`) are equal. String() prints every NaN as "NaN" and
+/// -0 as "0", and is otherwise injective on doubles.
+#[inline(always)]
+unsafe fn vertex_key(desc: *const u32, nattr: usize, index: usize, mult: f64, add: f64, key: &mut [u64; MAX_COMPONENTS]) -> u32 {
+    let mut k = 0;
+    let mut h: u64 = 0x9E37_79B9_7F4A_7C15;
+    for a in 0..nattr {
+        let p = *desc.add(a * 3) as *const u8;
+        let item = *desc.add(a * 3 + 1) as usize;
+        let ty = *desc.add(a * 3 + 2);
+        for c in 0..item {
+            let t = f64_trunc(read_num(p, ty, index * item + c) * mult + add);
+            let bits = if t != t {
+                0x7FF8_0000_0000_0000
+            } else if t == 0.0 {
+                0
+            } else {
+                t.to_bits()
+            };
+            key[k] = bits;
+            k += 1;
+            h = (h ^ bits).wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+            h ^= h >> 32;
+        }
+    }
+    h as u32
+}
+
+/// BufferGeometryUtils.mergeVertices, the hashing loop. `desc` = `nattr` triples (ptr, itemSize,
+/// type) with at most 64 components in total; `kind` 0 = non-indexed. `table` has `cap` (a power
+/// of two >= 2 * vcount) u32 slots, `hashes`, `new_idx` and `src_idx` have `vcount` u32 each.
+/// Returns the number of unique vertices; new_idx[i] is vertex i's merged index and
+/// src_idx[k] the source vertex of merged vertex k, in first-seen order like three.
+#[no_mangle]
+pub unsafe extern "C" fn geom_merge_vertices(
+    desc: *const u32,
+    nattr: usize,
+    idx: *const u8,
+    kind: u32,
+    vcount: usize,
+    mult: f64,
+    add: f64,
+    table: *mut u32,
+    cap: usize,
+    hashes: *mut u32,
+    new_idx: *mut u32,
+    src_idx: *mut u32,
+) -> u32 {
+    core::ptr::write_bytes(table, 0, cap);
+    let mask = cap - 1;
+    let mut key = [0u64; MAX_COMPONENTS];
+    let mut other = [0u64; MAX_COMPONENTS];
+    let mut ncomp = 0;
+    for a in 0..nattr {
+        ncomp += *desc.add(a * 3 + 1) as usize;
+    }
+    let mut next = 0u32;
+    for i in 0..vcount {
+        let index = if kind == 0 { i } else { idx_at(idx, kind, i) };
+        let h = vertex_key(desc, nattr, index, mult, add, &mut key);
+        let mut slot = h as usize & mask;
+        loop {
+            let e = *table.add(slot);
+            if e == 0 {
+                *table.add(slot) = next + 1;
+                *hashes.add(next as usize) = h;
+                *src_idx.add(next as usize) = index as u32;
+                *new_idx.add(i) = next;
+                next += 1;
+                break;
+            }
+            let cand = (e - 1) as usize;
+            if *hashes.add(cand) == h {
+                vertex_key(desc, nattr, *src_idx.add(cand) as usize, mult, add, &mut other);
+                let mut same = true;
+                for k in 0..ncomp {
+                    same &= key[k] == other[k];
+                }
+                if same {
+                    *new_idx.add(i) = cand as u32;
+                    break;
+                }
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+    next
+}

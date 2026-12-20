@@ -9,8 +9,25 @@ import {
 	TriangleFanDrawMode,
 	TriangleStripDrawMode,
 	TrianglesDrawMode,
+	Uint16BufferAttribute,
+	Uint32BufferAttribute,
 	Vector3,
 } from 'three';
+
+// 3rs: the geom organ (src/wasm/geom.js), reached through a registered symbol because addons
+// import only the public 'three' entry point. Undefined on stock three.
+const _geom = globalThis[ Symbol.for( '3rs.geom' ) ];
+
+let _gatherOpen = false; // a geom gather over mergeVertices' source indices is open
+
+function _geomIndex( r ) {
+
+	// what BufferGeometry.setIndex( Array ) would have built
+	const index = r.needsUint32 ? new Uint32BufferAttribute( r.array, 1 ) : new Uint16BufferAttribute( r.array, 1 );
+	_geom.end();
+	return index;
+
+}
 
 /**
  * @module BufferGeometryUtils
@@ -289,6 +306,14 @@ function mergeGeometries( geometries, useGroups = false ) {
 		let indexOffset = 0;
 		const mergedIndex = [];
 
+		const merged = ( _geom !== undefined && _geom.on() ) ? _geom.mergeIndex( geometries ) : null;
+
+		if ( merged !== null ) {
+
+			mergedGeometry.setIndex( _geomIndex( merged ) );
+
+		} else {
+
 		for ( let i = 0; i < geometries.length; ++ i ) {
 
 			const index = geometries[ i ].index;
@@ -304,6 +329,8 @@ function mergeGeometries( geometries, useGroups = false ) {
 		}
 
 		mergedGeometry.setIndex( mergedIndex );
+
+		}
 
 	}
 
@@ -715,6 +742,41 @@ function mergeVertices( geometry, tolerance = 1e-4 ) {
 	const exponent = Math.log10( 1 / tolerance );
 	const hashMultiplier = Math.pow( 10, exponent );
 	const hashAdditive = halfTolerance * hashMultiplier;
+
+	const fast = ( _geom !== undefined && _geom.on() ) ? _geom.mergeVertices( geometry, hashMultiplier, hashAdditive ) : null;
+
+	if ( fast !== null ) {
+
+		const sources = fast.sourceIndices.slice();
+		const newIndices = fast.needsUint32 ? new Uint32Array( fast.newIndices ) : new Uint16Array( fast.newIndices );
+		_geom.end();
+
+		const result = geometry.clone();
+
+		_gatherOpen = _geom.gatherBegin( sources );
+
+		for ( const name in geometry.attributes ) {
+
+			result.setAttribute( name, remapAttribute( geometry.attributes[ name ], sources, buffers ) );
+
+		}
+
+		for ( const name in geometry.morphAttributes ) {
+
+			result.morphAttributes[ name ] = geometry.morphAttributes[ name ].map( attribute => remapAttribute( attribute, sources, buffers ) );
+
+		}
+
+		if ( _gatherOpen ) _geom.gatherEnd();
+
+		_gatherOpen = false;
+
+		result.setIndex( fast.needsUint32 ? new Uint32BufferAttribute( newIndices, 1 ) : new Uint16BufferAttribute( newIndices, 1 ) );
+
+		return result;
+
+	}
+
 	for ( let i = 0; i < vertexCount; i ++ ) {
 
 		const index = indices ? indices.getX( i ) : i;
@@ -800,11 +862,25 @@ function toTrianglesDrawMode( geometry, drawMode ) {
 
 		// generate index if not present
 
+		const organ = _geom !== undefined && _geom.on();
+
 		if ( index === null ) {
 
 			const indices = [];
 
 			const position = geometry.getAttribute( 'position' );
+
+			const fast = ( organ && position !== undefined ) ? _geom.triMode( null, position.count, drawMode === TriangleFanDrawMode ) : null;
+
+			if ( fast !== null ) {
+
+				// stock builds the trivial index, sets it, and replaces it at once: only the result differs from before
+				geometry.setIndex( _geomIndex( fast ) );
+				geometry.clearGroups();
+
+				return geometry;
+
+			}
 
 			if ( position !== undefined ) {
 
@@ -827,6 +903,17 @@ function toTrianglesDrawMode( geometry, drawMode ) {
 		}
 
 		//
+
+		const fast = organ ? _geom.triMode( index, index.count, drawMode === TriangleFanDrawMode ) : null;
+
+		if ( fast !== null ) {
+
+			geometry.setIndex( _geomIndex( fast ) );
+			geometry.clearGroups();
+
+			return geometry;
+
+		}
 
 		const numberOfTriangles = index.count - 2;
 		const newIndices = [];
@@ -1483,10 +1570,16 @@ function remapAttribute( attribute, sourceIndices, buffers = new Map() ) {
 
 	if ( data === undefined ) {
 
-		const array = new source.array.constructor( sourceIndices.length * stride );
-		for ( let i = 0; i < sourceIndices.length; i ++ ) {
+		let array = _gatherOpen ? _geom.gather( source.array, stride ) : null;
 
-			for ( let j = 0; j < stride; j ++ ) array[ i * stride + j ] = source.array[ sourceIndices[ i ] * stride + j ];
+		if ( array === null ) {
+
+			array = new source.array.constructor( sourceIndices.length * stride );
+			for ( let i = 0; i < sourceIndices.length; i ++ ) {
+
+				for ( let j = 0; j < stride; j ++ ) array[ i * stride + j ] = source.array[ sourceIndices[ i ] * stride + j ];
+
+			}
 
 		}
 
