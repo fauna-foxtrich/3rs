@@ -1,5 +1,6 @@
 import { Vector3 } from '../math/Vector3.js';
 import { Object3D } from '../core/Object3D.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _v1 = /*@__PURE__*/ new Vector3();
 const _v2 = /*@__PURE__*/ new Vector3();
@@ -231,7 +232,7 @@ class LOD extends Object3D {
 
 		if ( levels.length > 0 ) {
 
-			_v1.setFromMatrixPosition( this.matrixWorld );
+			_v1.setFromMatrixPosition( worldOf( this ) );
 
 			const distance = raycaster.ray.origin.distanceTo( _v1 );
 
@@ -253,8 +254,8 @@ class LOD extends Object3D {
 
 		if ( levels.length > 1 ) {
 
-			_v1.setFromMatrixPosition( camera.matrixWorld );
-			_v2.setFromMatrixPosition( this.matrixWorld );
+			_v1.setFromMatrixPosition( worldOf( camera ) );
+			_v2.setFromMatrixPosition( worldOf( this ) );
 
 			const distance = _v1.distanceTo( _v2 ) / camera.zoom;
 

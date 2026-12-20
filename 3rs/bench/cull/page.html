@@ -1,0 +1,13 @@
+<!doctype html>
+<html><body><canvas id="c" width="256" height="256"></canvas>
+<script type="module">
+const q = new URLSearchParams( location.search );
+const tree = q.get( 'tree' );
+if ( q.get( 'cfg' ) ) globalThis.__3RS = JSON.parse( q.get( 'cfg' ) );
+const T = await import( `/${tree}/src/Three.js` );
+const S = await import( './scenes.js' );
+let cull = null;
+try { cull = await import( `/${tree}/src/wasm/cull.js` ); } catch ( e ) {}
+globalThis.T = T; globalThis.S = S; globalThis.cullStats = cull ? cull.cullStats : null;
+globalThis.ready = true;
+</script></body></html>

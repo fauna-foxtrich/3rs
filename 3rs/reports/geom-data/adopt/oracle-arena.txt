@@ -1,0 +1,67 @@
+ok   math/Vector2.json: 433 cases, 0 kernel calls
+ok   math/Vector3.json: 623 cases, 0 kernel calls
+ok   math/Vector4.json: 393 cases, 0 kernel calls
+MISMATCH math/Matrix3/setUvTransform#004: $[1]
+FAIL math/Matrix3.json: 171 cases, 0 kernel calls
+ok   math/Matrix4.json: 359 cases, 0 kernel calls
+MISMATCH math/Quaternion/setFromEuler#002: $[0]
+FAIL math/Quaternion.json: 259 cases, 0 kernel calls
+MISMATCH math/Euler/reorder#007: $[0]
+FAIL math/Euler.json: 91 cases, 0 kernel calls
+ok   math/Color.json: 295 cases, 0 kernel calls
+ok   math/Box2.json: 181 cases, 0 kernel calls
+ok   math/Box3.json: 255 cases, 0 kernel calls
+ok   math/Sphere.json: 164 cases, 0 kernel calls
+ok   math/Plane.json: 167 cases, 0 kernel calls
+ok   math/Ray.json: 247 cases, 0 kernel calls
+ok   math/Frustum.json: 57 cases, 0 kernel calls
+ok   math/Triangle.json: 140 cases, 0 kernel calls
+ok   math/Spherical.json: 40 cases, 0 kernel calls
+ok   math/Cylindrical.json: 30 cases, 0 kernel calls
+ok   math/Line3.json: 91 cases, 0 kernel calls
+MISMATCH math/MathUtils/setQuaternionFromProperEuler#009: $[0][2]
+FAIL math/MathUtils.json: 185 cases, 0 kernel calls
+ok   geometry/BoxGeometry.json: 6 cases, 18 kernel calls
+ok   geometry/CapsuleGeometry.json: 4 cases, 8 kernel calls
+ok   geometry/CircleGeometry.json: 5 cases, 10 kernel calls
+ok   geometry/ConeGeometry.json: 4 cases, 8 kernel calls
+ok   geometry/CylinderGeometry.json: 5 cases, 10 kernel calls
+ok   geometry/DodecahedronGeometry.json: 3 cases, 9 kernel calls
+ok   geometry/IcosahedronGeometry.json: 3 cases, 9 kernel calls
+ok   geometry/OctahedronGeometry.json: 4 cases, 12 kernel calls
+ok   geometry/TetrahedronGeometry.json: 4 cases, 12 kernel calls
+ok   geometry/PolyhedronGeometry.json: 4 cases, 12 kernel calls
+ok   geometry/PlaneGeometry.json: 4 cases, 12 kernel calls
+ok   geometry/RingGeometry.json: 4 cases, 8 kernel calls
+ok   geometry/SphereGeometry.json: 5 cases, 15 kernel calls
+ok   geometry/TorusGeometry.json: 4 cases, 8 kernel calls
+ok   geometry/TorusKnotGeometry.json: 4 cases, 8 kernel calls
+ok   geometry/LatheGeometry.json: 4 cases, 8 kernel calls
+ok   geometry/TubeGeometry.json: 6 cases, 12 kernel calls
+ok   geometry/ShapeGeometry.json: 7 cases, 14 kernel calls
+ok   geometry/ExtrudeGeometry.json: 6 cases, 18 kernel calls
+ok   geometry/EdgesGeometry.json: 4 cases, 11 kernel calls
+ok   geometry/WireframeGeometry.json: 4 cases, 12 kernel calls
+MISMATCH scene/SceneGraph/updateMatrixWorld#006: $.matrix[5][1]
+MISMATCH scene/SceneGraph/worldTransforms#006: $[5].scale[2]
+MISMATCH scene/SceneGraph/attach#007: $.child.quaternion[0]
+MISMATCH scene/SceneGraph/add#004: $.matrixWorld[5][0]
+MISMATCH scene/SceneGraph/attach#008: $.matrixWorld[5][0]
+MISMATCH scene/SceneGraph/updateMatrixWorld#007: $.matrix[3][0]
+MISMATCH scene/SceneGraph/worldTransforms#007: $[3].quaternion[0]
+MISMATCH scene/SceneGraph/attach#009: $.child.quaternion[2]
+MISMATCH scene/SceneGraph/add#005: $.matrixWorld[3][0]
+MISMATCH scene/SceneGraph/attach#010: $.child.position[0]
+FAIL scene/SceneGraph.json: 267 cases, 0 kernel calls
+MISMATCH scene/Object3D/transformOps#011: $.rotation[2]
+MISMATCH scene/Object3D/transformOps#020: $.rotation[0]
+FAIL scene/Object3D.json: 65 cases, 0 kernel calls
+ok   raycasting/Mesh.json: 126 cases, 181 kernel calls
+ok   raycasting/Line.json: 31 cases, 33 kernel calls
+ok   raycasting/Points.json: 24 cases, 25 kernel calls
+ok   raycasting/Scene.json: 19 cases, 91 kernel calls
+ok   raycasting/Raycaster.json: 24 cases, 0 kernel calls
+ok   cameras/PerspectiveCamera.json: 45 cases, 0 kernel calls
+ok   cameras/OrthographicCamera.json: 27 cases, 0 kernel calls
+ok   cameras/Camera.json: 82 cases, 0 kernel calls
+4985 cases, 16 mismatches, organ on

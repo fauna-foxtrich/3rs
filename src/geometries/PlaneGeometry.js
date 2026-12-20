@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
-import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from '../core/BufferAttribute.js';
+import { geomOn, geomPlane } from '../wasm/geom.js';
 
 /**
  * A geometry class for representing a plane.
@@ -57,6 +58,19 @@ class PlaneGeometry extends BufferGeometry {
 		const segment_height = height / gridY;
 
 		//
+
+		const built = geomOn() ? geomPlane( width, height, gridX, gridY ) : null;
+
+		if ( built !== null ) {
+
+			this.setIndex( new ( built.index.constructor === Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute )( built.index, 1 ) );
+			this.setAttribute( 'position', new Float32BufferAttribute( built.position, 3 ) );
+			this.setAttribute( 'normal', new Float32BufferAttribute( built.normal, 3 ) );
+			this.setAttribute( 'uv', new Float32BufferAttribute( built.uv, 2 ) );
+
+			return;
+
+		}
 
 		const indices = [];
 		const vertices = [];

@@ -4,6 +4,7 @@ import { LineSegments } from '../objects/LineSegments.js';
 import { LineBasicMaterial } from '../materials/LineBasicMaterial.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 
@@ -117,13 +118,13 @@ class SpotLightHelper extends Object3D {
 			this.parent.updateWorldMatrix( true );
 
 			this.matrix
-				.copy( this.parent.matrixWorld )
+				.copy( worldOf( this.parent ) )
 				.invert()
-				.multiply( this.light.matrixWorld );
+				.multiply( worldOf( this.light ) );
 
 		} else {
 
-			this.matrix.copy( this.light.matrixWorld );
+			this.matrix.copy( worldOf( this.light ) );
 
 		}
 
@@ -134,7 +135,7 @@ class SpotLightHelper extends Object3D {
 
 		this.cone.scale.set( coneWidth, coneWidth, coneLength );
 
-		_vector.setFromMatrixPosition( this.light.target.matrixWorld );
+		_vector.setFromMatrixPosition( worldOf( this.light.target ) );
 
 		this.cone.lookAt( _vector );
 

@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
-import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from '../core/BufferAttribute.js';
+import { geomOn, geomBoxBuffers } from '../wasm/geom.js';
 import { Vector3 } from '../math/Vector3.js';
 
 /**
@@ -58,6 +59,30 @@ class BoxGeometry extends BufferGeometry {
 		widthSegments = Math.floor( widthSegments );
 		heightSegments = Math.floor( heightSegments );
 		depthSegments = Math.floor( depthSegments );
+
+		const built = geomOn() ? geomBoxBuffers( width, height, depth, widthSegments, heightSegments, depthSegments ) : null;
+
+		if ( built !== null ) {
+
+			this.setIndex( new ( built.index.constructor === Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute )( built.index, 1 ) );
+			this.setAttribute( 'position', new Float32BufferAttribute( built.position, 3 ) );
+			this.setAttribute( 'normal', new Float32BufferAttribute( built.normal, 3 ) );
+			this.setAttribute( 'uv', new Float32BufferAttribute( built.uv, 2 ) );
+
+			// the groups buildPlane() adds, one per side
+
+			const counts = [ depthSegments * heightSegments, depthSegments * heightSegments, widthSegments * depthSegments, widthSegments * depthSegments, widthSegments * heightSegments, widthSegments * heightSegments ];
+
+			for ( let i = 0, start = 0; i < 6; i ++ ) {
+
+				this.addGroup( start, counts[ i ] * 6, i );
+				start += counts[ i ] * 6;
+
+			}
+
+			return;
+
+		}
 
 		// buffers
 

@@ -1,3 +1,4 @@
+import { actionEvaluate } from '../wasm/anim.js';
 import { WrapAroundEnding, ZeroCurvatureEnding, ZeroSlopeEnding, LoopPingPong, LoopOnce, LoopRepeat, NormalAnimationBlendMode, AdditiveAnimationBlendMode } from '../constants.js';
 
 /**
@@ -601,7 +602,8 @@ class AnimationAction {
 
 		const weight = this._updateWeight( time );
 
-		if ( weight > 0 ) {
+		// 3rs: on a kernel-run update this only records ( clipTime, weight ) for the kernel
+		if ( weight > 0 && actionEvaluate( this, clipTime, weight, accuIndex ) === false ) {
 
 			const interpolants = this._interpolants;
 			const propertyMixers = this._propertyBindings;

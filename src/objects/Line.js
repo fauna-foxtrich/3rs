@@ -1,3 +1,4 @@
+import { kGeometry, kMaterial, bindGeometry, bindMaterial, markStockFrustumTest } from '../wasm/cull.js';
 import { Sphere } from '../math/Sphere.js';
 import { Ray } from '../math/Ray.js';
 import { Matrix4 } from '../math/Matrix4.js';
@@ -7,6 +8,7 @@ import { LineBasicMaterial } from '../materials/LineBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
 const _vEnd = /*@__PURE__*/ new Vector3();
@@ -49,6 +51,8 @@ class Line extends Object3D {
 	constructor( geometry = new BufferGeometry(), material = new LineBasicMaterial() ) {
 
 		super();
+
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -183,6 +187,14 @@ class Line extends Object3D {
 
 	}
 
+	// 3rs cull: the kernel reads the geometry's bounding sphere and the material's class by slot
+
+	get geometry() { return this[ kGeometry ]; }
+	set geometry( v ) { bindGeometry( this, v ); }
+
+	get material() { return this[ kMaterial ]; }
+	set material( v ) { bindMaterial( this, v ); }
+
 	/**
 	 * Computes intersection points between a casted ray and this line.
 	 *
@@ -192,7 +204,7 @@ class Line extends Object3D {
 	raycast( raycaster, intersects ) {
 
 		const geometry = this.geometry;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read-only
 		const threshold = raycaster.params.Line.threshold;
 		const drawRange = geometry.drawRange;
 
@@ -336,7 +348,7 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 
 	if ( distSq > thresholdSq ) return;
 
-	_intersectPointOnRay.applyMatrix4( object.matrixWorld ); // Move back to world space for distance calculation
+	_intersectPointOnRay.applyMatrix4( worldOf( object ) ); // Move back to world space for distance calculation
 
 	const distance = raycaster.ray.origin.distanceTo( _intersectPointOnRay );
 
@@ -347,7 +359,7 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 		distance: distance,
 		// What do we want? intersection point on the ray or on the segment??
 		// point: raycaster.ray.at( distance ),
-		point: _intersectPointOnSegment.clone().applyMatrix4( object.matrixWorld ),
+		point: _intersectPointOnSegment.clone().applyMatrix4( worldOf( object ) ),
 		index: i,
 		face: null,
 		faceIndex: null,
@@ -357,5 +369,10 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 	};
 
 }
+
+// 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
+// so that a bundle without Line does not keep it
+const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Line.prototype.intersectsFrustum )();
+let _stockMarked = false;
 
 export { Line };

@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.120270269948083,
+   "organ": 0.038257575847885826,
+   "stockMin": 0.11621621653840349,
+   "organMin": 0.03674242419726921,
+   "ratio": 3.143698137756664,
+   "crossings": 1,
+   "samples": [
+    1850,
+    6600
+   ],
+   "resets": 0
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 1000000,
+   "born": "three",
+   "stock": 14.599999994039536,
+   "organ": 3.5499999970197678,
+   "stockMin": 12.599999994039536,
+   "organMin": 2.9249999970197678,
+   "ratio": 4.112676058111624,
+   "crossings": 1,
+   "samples": [
+    25,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 5000000,
+   "born": "three",
+   "stock": 72.80000001192093,
+   "organ": 14.700000017881393,
+   "stockMin": 65.5,
+   "organMin": 14.599999994039536,
+   "ratio": 4.952380947167718,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.14264705908649108,
+   "organ": 0.0370786517077171,
+   "stockMin": 0.13676470561939127,
+   "organMin": 0.036704119783215756,
+   "ratio": 3.847147954864882,
+   "crossings": 1,
+   "samples": [
+    1700,
+    6675
+   ],
+   "resets": 0
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 12.699999988079071,
+   "organ": 2.9500000029802322,
+   "stockMin": 11.899999976158142,
+   "organMin": 2.899999998509884,
+   "ratio": 4.305084737372515,
+   "crossings": 1,
+   "samples": [
+    25,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 76.19999998807907,
+   "organ": 14.699999988079071,
+   "stockMin": 67.60000002384186,
+   "organMin": 14.599999994039536,
+   "ratio": 5.1836734727804945,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 15318,
+  "copiedIn": 0,
+  "copiedOut": 0,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

@@ -5,6 +5,9 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { Sphere } from '../math/Sphere.js';
 import { DataTexture } from '../textures/DataTexture.js';
 import { FloatType, RedFormat } from '../constants.js';
+import { instancedComputeBoundingBox, instancedComputeBoundingSphere, instancedRaycastCandidates, worldOf } from '../wasm/batched.js';
+import { batchedWasm } from '../wasm/batched.js';
+import { BATCHED_WASM_BASE64 } from '../wasm/batched.wasm.js';
 
 const _instanceLocalMatrix = /*@__PURE__*/ new Matrix4();
 const _instanceWorldMatrix = /*@__PURE__*/ new Matrix4();
@@ -37,6 +40,8 @@ class InstancedMesh extends Mesh {
 	constructor( geometry, material, count ) {
 
 		super( geometry, material );
+
+		batchedWasm( BATCHED_WASM_BASE64, undefined, _stockGetMatrixAt ); // 3rs: the batched organ's module comes with this class, so a bundle without it leaves the module out
 
 		/**
 		 * This flag can be used for type testing.
@@ -129,6 +134,8 @@ class InstancedMesh extends Mesh {
 
 		}
 
+		if ( instancedComputeBoundingBox( this ) ) return; // 3rs: all instances in one wasm call
+
 		this.boundingBox.makeEmpty();
 
 		for ( let i = 0; i < count; i ++ ) {
@@ -164,6 +171,8 @@ class InstancedMesh extends Mesh {
 			geometry.computeBoundingSphere();
 
 		}
+
+		if ( instancedComputeBoundingSphere( this ) ) return; // 3rs: all instances in one wasm call
 
 		this.boundingSphere.makeEmpty();
 
@@ -257,7 +266,7 @@ class InstancedMesh extends Mesh {
 
 	raycast( raycaster, intersects ) {
 
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read without handing the matrix out
 		const raycastTimes = this.count;
 
 		_mesh.geometry = this.geometry;
@@ -276,7 +285,13 @@ class InstancedMesh extends Mesh {
 
 		// now test each instance
 
-		for ( let instanceId = 0; instanceId < raycastTimes; instanceId ++ ) {
+		// 3rs: one wasm call finds the instances that pass Mesh.raycast's bounding sphere gate;
+		// null means test every instance, as stock does
+		const candidates = instancedRaycastCandidates( this, raycaster, _mesh );
+
+		for ( let k = 0, l = candidates !== null ? candidates.length : raycastTimes; k < l; k ++ ) {
+
+			const instanceId = candidates !== null ? candidates[ k ] : k;
 
 			// calculate the world matrix for each instance
 
@@ -415,5 +430,8 @@ class InstancedMesh extends Mesh {
 	}
 
 }
+
+// 3rs: the stock method as it is when this module loads; the constructor hands it to the batched organ
+const _stockGetMatrixAt = /*@__PURE__*/ ( () => InstancedMesh.prototype.getMatrixAt )();
 
 export { InstancedMesh };

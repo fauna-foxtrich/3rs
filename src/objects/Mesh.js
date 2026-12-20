@@ -1,3 +1,4 @@
+import { kGeometry, kMaterial, bindGeometry, bindMaterial, markStockFrustumTest } from '../wasm/cull.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Sphere } from '../math/Sphere.js';
@@ -8,6 +9,8 @@ import { Triangle } from '../math/Triangle.js';
 import { BackSide, FrontSide } from '../constants.js';
 import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
+import { raycastMesh } from '../wasm/raycast.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -47,6 +50,8 @@ class Mesh extends Object3D {
 	constructor( geometry = new BufferGeometry(), material = new MeshBasicMaterial() ) {
 
 		super();
+
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -237,6 +242,14 @@ class Mesh extends Object3D {
 
 	}
 
+	// 3rs cull: the kernel reads the geometry's bounding sphere and the material's class by slot
+
+	get geometry() { return this[ kGeometry ]; }
+	set geometry( v ) { bindGeometry( this, v ); }
+
+	get material() { return this[ kMaterial ]; }
+	set material( v ) { bindMaterial( this, v ); }
+
 	/**
 	 * Computes intersection points between a casted ray and this line.
 	 *
@@ -247,7 +260,7 @@ class Mesh extends Object3D {
 
 		const geometry = this.geometry;
 		const material = this.material;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read without handing the matrix out
 
 		if ( material === undefined ) return;
 
@@ -290,6 +303,9 @@ class Mesh extends Object3D {
 	}
 
 	_computeIntersections( raycaster, intersects, rayLocalSpace ) {
+
+		// 3rs organ "raycast": Rust picks the triangles, checkGeometryIntersection still builds each hit
+		if ( this.getVertexPosition === Mesh.prototype.getVertexPosition && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		let intersection;
 
@@ -443,7 +459,7 @@ function checkIntersection( object, material, raycaster, ray, pA, pB, pC, point 
 	if ( intersect === null ) return null;
 
 	_intersectionPointWorld.copy( point );
-	_intersectionPointWorld.applyMatrix4( object.matrixWorld );
+	_intersectionPointWorld.applyMatrix4( worldOf( object ) );
 
 	const distance = raycaster.ray.origin.distanceTo( _intersectionPointWorld );
 
@@ -512,5 +528,10 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 	return intersection;
 
 }
+
+// 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
+// so that a bundle without Mesh does not keep it
+const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Mesh.prototype.intersectsFrustum )();
+let _stockMarked = false;
 
 export { Mesh };

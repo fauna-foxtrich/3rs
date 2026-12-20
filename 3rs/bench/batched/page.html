@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>3rs batched bench</title></head>
+<body><pre id="log"></pre>
+<script>window.__3RS = {}; { const g = new URLSearchParams( location.search ).get( 'growth' ); if ( g ) window.__3RS.growth = g; }</script>
+<script type="module">
+	// ?run=diff|growth|speed|render|many [&growth=grow|resizable|fixed] &tree=/wt-batched &pristine=/three-r187 [&quick=1]
+	const q = new URLSearchParams( location.search );
+	const log = ( s ) => { document.getElementById( 'log' ).textContent += s + '\n'; console.log( s ); };
+	try {
+
+		const tree = q.get( 'tree' ), pristine = q.get( 'pristine' );
+		const W = await import( tree + '/src/Three.Core.js' );
+		const { batchedStats } = await import( tree + '/src/wasm/batched.js' );
+		const P = pristine ? await import( pristine + '/src/Three.Core.js' ) : null;
+		const impls = [];
+		if ( P ) impls.push( { name: 'pristine', T: P, off: false } );
+		impls.push( { name: 'off', T: W, off: true }, { name: 'wasm', T: W, off: false } );
+
+		if ( q.get( 'run' ) === 'diff' ) {
+
+			const { runAll } = await import( './diff.mjs' );
+			const fails = runAll( impls, log, { quick: q.get( 'quick' ) === '1', afterSeeded: () => log( `seeded cases: kernel calls ${batchedStats.crossings}, adopts ${batchedStats.adopts}, fallbacks to stock ${batchedStats.fallbacks}` ) } );
+			log( `kernel calls ${batchedStats.crossings}, adopts ${batchedStats.adopts}, fallbacks to stock ${batchedStats.fallbacks}` );
+			window.__result = { fails: fails.length, ua: navigator.userAgent };
+
+		} else if ( q.get( 'run' ) === 'growth' ) {
+
+			const { growthCase, runAll } = await import( './diff.mjs' );
+			const fails = growthCase( impls, log, { slab: await import( tree + '/src/wasm/slab.js' ) } );
+			const lines = [];
+			fails.push( ...runAll( impls, s => lines.push( s ), { sizes: [ 1000, 3000 ] } ) );
+			log( lines[ lines.length - 1 ] + ' (after the growth)' );
+			window.__result = { fails: fails.length, ua: navigator.userAgent };
+
+		} else if ( q.get( 'run' ) === 'render' ) {
+
+			const { runRender } = await import( './render.mjs' );
+			const W3 = await import( tree + '/src/Three.js' ), P3 = pristine ? await import( pristine + '/src/Three.js' ) : null;
+			for ( const impl of impls ) impl.T3 = impl.name === 'pristine' ? P3 : W3;
+			window.__result = { ua: navigator.userAgent, ...( await runRender( impls, log ) ) };
+
+		} else if ( q.get( 'run' ) === 'many' ) {
+
+			const { runMany } = await import( './speed.mjs' );
+			window.__result = { ua: navigator.userAgent, ...( await runMany( impls, log, batchedStats, q ) ) };
+
+		} else {
+
+			const { runSpeed } = await import( './speed.mjs' );
+			window.__result = { ua: navigator.userAgent, ...( await runSpeed( impls, log, batchedStats, q ) ) };
+
+		}
+
+	} catch ( e ) {
+
+		log( 'ERROR ' + ( e && e.stack || e ) );
+		window.__result = { error: String( e ) };
+
+	}
+</script>
+</body></html>

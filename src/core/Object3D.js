@@ -4,7 +4,9 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, bumpTopology, updateTree, updateOne, registerObject3D } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf } from '../wasm/slab.js';
+import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D as cullRegisterObject3D } from '../wasm/cull.js';
+import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { mvDefaultHooks } from '../wasm/mv.js';
 import { generateUUID } from '../math/MathUtils.js';
@@ -69,6 +71,7 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 //   to the JS path, as does a pivot
 
 let _slabInstalled = false;
+let _organsBound = false;
 
 function _installSlabAccessors() {
 
@@ -83,7 +86,7 @@ function _installSlabAccessors() {
 		Object.defineProperty( Object3D.prototype, name, {
 			configurable: true,
 			get() { return method; },
-			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); bumpTopology(); }
+			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); treeChanged( this ); }
 		} );
 
 	}
@@ -119,7 +122,7 @@ function _installSlabAccessors() {
 			get() { return this[ kPivot ]; },
 			set( v ) {
 
-				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { bumpTopology(); mark( this, D_TRS | D_W ); }
+				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { treeChanged( this ); mark( this, D_TRS | D_W ); }
 				this[ kPivot ] = v;
 
 			}
@@ -165,6 +168,7 @@ class Object3D extends EventDispatcher {
 
 		// 3rs: transform storage for this object lives in the wasm slab, unless the matrix organ is
 		// switched off (globalThis.__3RS.off), in which case this is a stock Object3D in every respect.
+		if ( _organsBound === false ) _bindOrgans();
 		const _slot = matrixOff() ? null : allocSlot( F_WAUTO );
 
 		if ( _slot !== null ) {
@@ -177,6 +181,7 @@ class Object3D extends EventDispatcher {
 			this[ kForeign ] = false;
 			this[ kPivot ] = null;
 			initMirrors( this );
+			cullInit( this, _slot ); // 3rs cull: visible, frustumCulled, renderOrder and layers.mask live in the slab too
 
 		}
 
@@ -248,7 +253,7 @@ class Object3D extends EventDispatcher {
 		this.up = Object3D.DEFAULT_UP.clone();
 
 		const position = _slot !== null ? positionView( _slot ) : new Vector3();
-		const rotation = new Euler();
+		const rotation = _slot !== null ? objectEuler( _slot.i ) : new Euler(); // 3rs organ/anim: an Euler that can be recomputed lazily from the quaternion
 		const quaternion = _slot !== null ? quaternionView( _slot ) : new Quaternion();
 		const scale = _slot !== null ? scaleView( _slot ) : new Vector3( 1, 1, 1 );
 
@@ -266,6 +271,7 @@ class Object3D extends EventDispatcher {
 
 		rotation._onChange( onRotationChange );
 		quaternion._onChange( onQuaternionChange );
+		if ( _slot !== null ) objectEulerBind( this, rotation, onQuaternionChange );
 
 		Object.defineProperties( this, {
 			/**
@@ -390,7 +396,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Layers}
 		 */
-		this.layers = new Layers();
+		if ( _slot !== null ) this[ kLayers ] = layersView( this ); else this.layers = new Layers();
 
 		/**
 		 * When set to `true`, the 3D object gets rendered.
@@ -886,7 +892,7 @@ class Object3D extends EventDispatcher {
 			object.removeFromParent();
 			object.parent = this;
 			this.children.push( object );
-			bumpTopology();
+			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _addedEvent );
@@ -934,7 +940,7 @@ class Object3D extends EventDispatcher {
 
 			object.parent = null;
 			this.children.splice( index, 1 );
-			bumpTopology();
+			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _removedEvent );
@@ -1015,7 +1021,7 @@ class Object3D extends EventDispatcher {
 		object.removeFromParent();
 		object.parent = this;
 		this.children.push( object );
-		bumpTopology();
+		treeChanged( this );
 		if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 		object.updateWorldMatrix( false, true );
@@ -1263,6 +1269,21 @@ class Object3D extends EventDispatcher {
 
 	}
 
+	// 3rs cull: read by the kernel's visibility pass. On an object without a slot (matrix organ off) the
+	// setters define the plain own property stock has.
+
+	get visible() { return this[ kVisible ]; }
+	set visible( v ) { setVisible( this, v ); }
+
+	get frustumCulled() { return this[ kFrustumCulled ]; }
+	set frustumCulled( v ) { setFrustumCulled( this, v ); }
+
+	get renderOrder() { return this[ kRenderOrder ]; }
+	set renderOrder( v ) { setRenderOrder( this, v ); }
+
+	get layers() { return this[ kLayers ]; }
+	set layers( v ) { setLayers( this, v ); }
+
 	/**
 	 * Updates the transformation matrix in local space by computing it from the current
 	 * position, rotation and scale values.
@@ -1488,7 +1509,7 @@ class Object3D extends EventDispatcher {
 		if ( Object.keys( this.userData ).length > 0 ) object.userData = this.userData;
 
 		object.layers = this.layers.mask;
-		object.matrix = this.matrix.toArray();
+		object.matrix = localOf( this ).toArray();
 		object.up = this.up.toArray();
 
 		if ( this.pivot !== null ) object.pivot = this.pivot.toArray();
@@ -1521,7 +1542,8 @@ class Object3D extends EventDispatcher {
 				boundingBox: info.boundingBox ? info.boundingBox.toJSON() : undefined,
 				boundingSphere: info.boundingSphere ? info.boundingSphere.toJSON() : undefined
 			} ) );
-			object.instanceInfo = this._instanceInfo.map( info => ( { ...info } ) );
+			// 3rs: instance infos may be views onto wasm columns (src/wasm/batched.js), which have no own data fields to spread
+			object.instanceInfo = this._instanceInfo.map( info => ( info.constructor === Object ? { ...info } : { visible: info.visible, active: info.active, geometryIndex: info.geometryIndex } ) );
 
 			object.availableInstanceIds = this._availableInstanceIds.slice();
 			object.availableGeometryIds = this._availableGeometryIds.slice();
@@ -1871,7 +1893,25 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
  */
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
-registerObject3D( Object3D.prototype );
+// 3rs: the stock members the organs compare against (a node or class that overrides one is driven from JS),
+// taken when this module loads, as before, but through a pure expression and handed over on the first
+// construction: a module-level registration call would keep Object3D in every bundle.
+const _organStock = /*@__PURE__*/ ( () => {
+
+	const p = Object3D.prototype, o = {};
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
+	return o;
+
+} )();
+
+function _bindOrgans() {
+
+	_organsBound = true;
+	registerObject3D( _organStock );
+	cullRegisterObject3D( _organStock );
+	animRegisterObject3D( Object3D.prototype );
+
+}
 
 mvDefaultHooks( Object3D.prototype ); // 3rs organ mv: three's own empty hooks, before user code can patch them
 

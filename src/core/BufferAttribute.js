@@ -4,6 +4,7 @@ import { denormalize, normalize, getNormalizationScale } from '../math/MathUtils
 import { StaticDrawUsage, FloatType } from '../constants.js';
 import { fromHalfFloat, toHalfFloat } from '../extras/DataUtils.js';
 import { EventDispatcher } from './EventDispatcher.js';
+import { geomOn, geomApply, geomBind, geomTyped, geomAdopt, geomHooks, kGeom, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _vector2 = /*@__PURE__*/ new Vector2();
@@ -30,6 +31,8 @@ class BufferAttribute extends EventDispatcher {
 	constructor( array, itemSize, normalized = false ) {
 
 		super();
+
+		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); } // 3rs geom
 
 		if ( Array.isArray( array ) ) {
 
@@ -272,6 +275,8 @@ class BufferAttribute extends EventDispatcher {
 	 */
 	applyMatrix3( m ) {
 
+		if ( geomOn() && geomApply( this, APPLY_M3, m ) ) return this;
+
 		if ( this.itemSize === 2 ) {
 
 			for ( let i = 0, l = this.count; i < l; i ++ ) {
@@ -309,6 +314,8 @@ class BufferAttribute extends EventDispatcher {
 	 */
 	applyMatrix4( m ) {
 
+		if ( geomOn() && geomApply( this, APPLY_M4, m ) ) return this;
+
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
 			_vector.fromBufferAttribute( this, i );
@@ -332,6 +339,8 @@ class BufferAttribute extends EventDispatcher {
 	 */
 	applyNormalMatrix( m ) {
 
+		if ( geomOn() && geomApply( this, APPLY_NORMAL, m ) ) return this;
+
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
 			_vector.fromBufferAttribute( this, i );
@@ -354,6 +363,8 @@ class BufferAttribute extends EventDispatcher {
 	 * @return {BufferAttribute} A reference to this instance.
 	 */
 	transformDirection( m ) {
+
+		if ( geomOn() && geomApply( this, APPLY_DIR, m ) ) return this;
 
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
@@ -834,7 +845,7 @@ class Uint16BufferAttribute extends BufferAttribute {
 	 */
 	constructor( array, itemSize, normalized ) {
 
-		super( new Uint16Array( array ), itemSize, normalized );
+		super( geomAdopt( array ) ? array : ( GEOM_ARENA ? geomTyped( Uint16Array, array ) : new Uint16Array( array ) ), itemSize, normalized );
 
 	}
 
@@ -880,7 +891,7 @@ class Uint32BufferAttribute extends BufferAttribute {
 	 */
 	constructor( array, itemSize, normalized ) {
 
-		super( new Uint32Array( array ), itemSize, normalized );
+		super( geomAdopt( array ) ? array : ( GEOM_ARENA ? geomTyped( Uint32Array, array ) : new Uint32Array( array ) ), itemSize, normalized );
 
 	}
 
@@ -1071,13 +1082,19 @@ class Float32BufferAttribute extends BufferAttribute {
 	 */
 	constructor( array, itemSize, normalized ) {
 
-		super( new Float32Array( array ), itemSize, normalized );
+		super( geomAdopt( array ) ? array : ( GEOM_ARENA ? geomTyped( Float32Array, array ) : new Float32Array( array ) ), itemSize, normalized );
 
 	}
 
 }
 
 //
+
+// 3rs geom: addons (examples/jsm) find the organ under Symbol.for( '3rs.geom' ) on this prototype, from the time
+// this module loads. A write to the class's own prototype, which a bundler drops with the class; the glue gets the
+// prototype itself on the first construction.
+Object.defineProperty( BufferAttribute.prototype, kGeom, { value: geomHooks, enumerable: false, writable: false, configurable: true } );
+let _geomBound = false;
 
 export {
 	Float32BufferAttribute,

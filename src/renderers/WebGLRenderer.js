@@ -1,3 +1,5 @@
+import { cullProject } from '../wasm/cull.js';
+import { worldOf } from '../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import {
 	REVISION,
 	BackSide,
@@ -55,7 +57,6 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { worldOf } from '../wasm/slab.js';
 import { mvRun, mvComputed, mvPublish, mvEpoch, mvCompile, mvOff, mvDisable, mvRegisterRenderer } from '../wasm/mv.js';
 
 /**
@@ -1726,12 +1727,15 @@ class WebGLRenderer {
 
 			}
 
-			projectObject( scene, camera, 0, _this.sortObjects );
+			// 3rs: visibility pass and sort in the kernel; 0 = not taken, 1 = projected, 2 = projected and sorted
+			const culled = camera.isArrayCamera ? 0 : cullProject( scene, camera, _this.sortObjects, !! ( _opaqueSort || _transparentSort ), currentRenderList, currentRenderState, objects, _frustum, _projScreenMatrix );
+
+			if ( culled === 0 ) projectObject( scene, camera, 0, _this.sortObjects );
 
 			currentRenderList.finish();
 			if ( _nodesHandler !== null ) _nodesHandler.updateLights( currentRenderState.state.lightsArray );
 
-			if ( _this.sortObjects === true ) {
+			if ( _this.sortObjects === true && culled !== 2 ) {
 
 				currentRenderList.sort( _opaqueSort, _transparentSort );
 
