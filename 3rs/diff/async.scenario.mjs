@@ -3,7 +3,7 @@
 // src/wasm/*.wasm.js at *.wasm.url.js, see async-run.js) with __3RS.deferKernel, the held-back modules installed part-way
 // (slab.arrive) at several points, and everything recorded compared bit for bit (Object.is; as per-record hashes, see async-run.js) with a stock run
 // (__3RS.off = true) of the same seed. Arrival plans, per scenario:
-//   never        the kernel never comes: the seam's JS twin drives the slab, every organ stays on its stock path
+//   never        the kernel never comes: every Object3D stays pending (three's own code drives its matrices), every organ stays on its stock path
 //   all@1/4      everything arrives a quarter of the way through the records, all@2/3 two thirds of the way
 //                (these two not for the 'heavy' scenarios below)
 //   core-first   the core kernel at 1/4, the off-frame organ modules at 2/3

@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
@@ -95,12 +95,12 @@ function _installSlabAccessors() {
 		matrix: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) === 0 ) exposeLocal( this ); return this[ kMatrix ]; },
-			set( v ) { if ( this[ kForeign ] === false ) goForeign( this ); this[ kMatrix ] = v; }
+			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; }
 		},
 		matrixWorld: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 2 ) === 0 ) exposeWorld( this ); return this[ kMatrixWorld ]; },
-			set( v ) { if ( this[ kForeign ] === false ) goForeign( this ); this[ kMatrixWorld ] = v; }
+			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrixWorld ] = v; }
 		},
 		matrixAutoUpdate: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -142,6 +142,16 @@ function _stock( object, name, value ) {
 
 }
 
+// 3rs: world step of a pending object (born before the kernel arrived): stock's arithmetic on its own matrices,
+// read without handing them out, so that the kernel can take it over cleanly (slab.js, takeOver)
+function _pendingWorld( object ) {
+
+	const parent = object.parent;
+	if ( parent === null ) object[ kMatrixWorld ].copy( object[ kMatrix ] );
+	else object[ kMatrixWorld ].multiplyMatrices( worldOf( parent ), object[ kMatrix ] );
+
+}
+
 // can this slab-backed object's matrices be computed by the kernel?
 function _kernelDriven( object ) {
 
@@ -178,7 +188,7 @@ class Object3D extends EventDispatcher {
 			this[ kF ] = _slot.f;
 			this[ kSlot ] = _slot;
 			this[ kOrder ] = undefined;
-			this[ kForeign ] = false;
+			this[ kForeign ] = bornState( this ); // false, or null while the kernel is still on its way (slab.js, "loading")
 			this[ kPivot ] = null;
 			initMirrors( this );
 			cullInit( this, _slot ); // 3rs cull: visible, frustumCulled, renderOrder and layers.mask live in the slab too
@@ -1295,7 +1305,7 @@ class Object3D extends EventDispatcher {
 
 		// with a pivot: into its own Matrix4, without handing it out
 		const slabbed = this[ kForeign ] === false;
-		const matrix = slabbed ? this[ kMatrix ] : this.matrix;
+		const matrix = slabbed || this[ kForeign ] === null ? this[ kMatrix ] : this.matrix; // pending: without handing it out
 
 		matrix.compose( this.position, this.quaternion, this.scale );
 
@@ -1344,7 +1354,11 @@ class Object3D extends EventDispatcher {
 
 			if ( this.matrixWorldAutoUpdate === true ) {
 
-				if ( this.parent === null ) {
+				if ( this[ kForeign ] === null ) {
+
+					_pendingWorld( this );
+
+				} else if ( this.parent === null ) {
 
 					this.matrixWorld.copy( this.matrix );
 
@@ -1412,7 +1426,11 @@ class Object3D extends EventDispatcher {
 
 			if ( this.matrixWorldAutoUpdate === true ) {
 
-				if ( this.parent === null ) {
+				if ( this[ kForeign ] === null ) {
+
+					_pendingWorld( this );
+
+				} else if ( this.parent === null ) {
 
 					this.matrixWorld.copy( this.matrix );
 
@@ -1797,6 +1815,11 @@ class Object3D extends EventDispatcher {
 
 			// 3rs: copy without handing out either object's matrices
 			copyMatrices( this, source );
+
+		} else if ( this[ kForeign ] === null ) {
+
+			this[ kMatrix ].copy( localOf( source ) ); // pending: as below, without handing anything out
+			this[ kMatrixWorld ].copy( worldOf( source ) );
 
 		} else {
 

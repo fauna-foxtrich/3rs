@@ -6,7 +6,7 @@
 // <stem>.wasm next to the output chunks under that same name, so the URL stays right in the built files and the
 // standard `new URL( './x.wasm', import.meta.url )` asset pattern is what downstream bundlers (Vite, webpack 5,
 // Parcel, Rollup with an asset plugin) see when they bundle the built three. slab.js then creates the memory
-// synchronously, runs the seam's JS twin and the stock organ paths, and installs the kernel when it arrives
+// synchronously, runs three's stock code paths over the slab, and installs the kernel when it arrives
 // (src/wasm/slab.js, "loading the kernel"). Built by 3rs/build.sh; see 3rs/reports/async.md.
 //
 //   import wasmAsync from './3rs/build/wasm-async.mjs';   plugins: [ wasmAsync() ]

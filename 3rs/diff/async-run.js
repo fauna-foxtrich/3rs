@@ -1,7 +1,7 @@
 // In-page half of 3rs/diff/async.scenario.mjs: runs one differential scenario module (3rs/diff/scenarios/*.js)
 // once in this document's own module graph, recording as 3rs/diff/lib.js does. With `fetched`, an import map first
 // points every src/wasm/<stem>.wasm.js at <stem>.wasm.url.js, so three loads its wasm the way an async bundle does
-// (fetch, compile in the background, the seam's JS twin meanwhile); with __3RS.deferKernel the compiled modules are
+// (fetch, compile in the background, stock code paths meanwhile, then takeOver); with __3RS.deferKernel the compiled modules are
 // held back and arrive (slab.arrive) at given record counts. An arrival
 // happens only at a record made outside WebGLRenderer.render, i.e. between two calls into three's draw: the
 // same kind of moment at which a fetched module is installed (between two tasks).
