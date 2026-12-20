@@ -234,7 +234,7 @@ unit numbers are replaced).
   flags u8, kind u8). The geometry and material slot tables are gone: each geometry (40 bytes) and material
   (16 bytes) gets one `slab.mallocFor` record, and the object's record holds its address. Each scene's cached
   order is a `mallocFor` block of its own. Scratch and output are one `slab.malloc` block, 84 bytes per position
-  of the largest order seen. Memory use now follows the scene: about 6 MB at 50k objects, where the old
+  of the largest order seen. Memory use now follows the scene: about 6 MB at 50k objects (by arithmetic, not measured), where the old
   layout would have reserved 704 MB at the new MAX_NODES.
 - **No cached typed arrays.** Accessors use the seam's live bindings (`MEM_U8` ...); per-render code fetches
   `slab.F64` etc. after its last allocation and re-fetches when `slab.generation` moves across a call into
@@ -357,8 +357,8 @@ for this organ; not started.
 
 ## Files touched in three's tree, against trunk `fe575eb`
 
-`src/wasm/cull.js` new, 860 lines; `3rs/kernel/src/cull.rs` new, 468 lines; `lib.rs` +1; `Object3D.js` +20 −0
-net of the import line; `Mesh.js`, `Line.js`, `Points.js` +11 each; `WebGLRenderer.js` +19 −10 (the cull call,
+`src/wasm/cull.js` new, 860 lines; `3rs/kernel/src/cull.rs` new, 468 lines; `lib.rs` +1; `Object3D.js` +19 −1;
+`Mesh.js`, `Line.js`, `Points.js` +11 each; `WebGLRenderer.js` +12 −7 (the cull call,
 the sort condition, five `worldOf` reads); `WebGLRenderLists.js` +45 (`pushItem`, SCAFFOLD);
 `kernel.wasm.js` regenerated. Nothing under `test/`. New for the gate: `3rs/diff/cull.scenario.mjs`,
 `3rs/diff/scenarios/cull-lists.js`.
