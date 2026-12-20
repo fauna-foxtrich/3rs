@@ -43,8 +43,8 @@ version; bounding box and sphere components; every field of every raycast hit.
 |---|---|---|
 | Seeded BatchedMesh, 1k / 3k / 10k / 30k / 100k / 200k instances, 8 variants each (sort x cull x transparent, one wireframe, one identity world): 3 to 8 geometries with and without precomputed bounds, random transforms incl. zero scale, projective rows, exact duplicates, off-frustum; perspective / orthographic / WebGPU-coordinate / reversed-depth cameras; rounds of delete, hide, move, re-add, `setGeometryIdAt`, `deleteGeometry`, `optimize`, `addGeometry`, switch flips, `'merged'` format, `onBeforeShadow`; bounds and raycasts between | 48 | identical, max abs diff 0 |
 | Seeded InstancedMesh at the same six sizes: bounds, raycasts, `count` lowered, lazy geometry bounds | 6 | identical, max abs diff 0 |
-| Precision cases (below) | 13 | identical |
-| Edge and lifecycle cases (below) | 13 | identical |
+| Precision cases (below) | 14 | identical |
+| Edge and lifecycle cases (below) | 12 | identical |
 
 Node and Chrome agree: 80 of 80 groups identical, 0 differences. In the 54 seeded cases the organ
 never fell back to the stock path (2506 kernel calls, 0 fallbacks). Logs: `3rs/bench/batched/results/`.
