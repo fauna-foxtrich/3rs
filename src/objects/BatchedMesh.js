@@ -1859,7 +1859,7 @@ class BatchedMesh extends Mesh {
 const _stock = /*@__PURE__*/ ( () => {
 
 	const p = BatchedMesh.prototype;
-	return { getMatrixAt: p.getMatrixAt, getBoundingSphereAt: p.getBoundingSphereAt, getBoundingBoxAt: p.getBoundingBoxAt, validateInstanceId: p.validateInstanceId };
+	return { getMatrixAt: p.getMatrixAt, getBoundingSphereAt: p.getBoundingSphereAt, getBoundingBoxAt: p.getBoundingBoxAt, validateInstanceId: p.validateInstanceId, updateDrawParameters: p._updateDrawParameters };
 
 } )();
 
