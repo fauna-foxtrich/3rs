@@ -1418,7 +1418,8 @@ class Object3D extends EventDispatcher {
 				boundingBox: info.boundingBox ? info.boundingBox.toJSON() : undefined,
 				boundingSphere: info.boundingSphere ? info.boundingSphere.toJSON() : undefined
 			} ) );
-			object.instanceInfo = this._instanceInfo.map( info => ( { ...info } ) );
+			// 3rs: instance infos may be views onto wasm columns (src/wasm/batched.js), which have no own data fields to spread
+			object.instanceInfo = this._instanceInfo.map( info => ( info.constructor === Object ? { ...info } : { visible: info.visible, active: info.active, geometryIndex: info.geometryIndex } ) );
 
 			object.availableInstanceIds = this._availableInstanceIds.slice();
 			object.availableGeometryIds = this._availableGeometryIds.slice();

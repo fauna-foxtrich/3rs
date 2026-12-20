@@ -1,0 +1,527 @@
+// 3rs organ "batched": differential test, stock three against the wasm path, seeded.
+// Runs in node (node-diff.mjs) and in a page (diff.html). `impls` is a list of
+// { name, T, off } where T is a Three.Core namespace and `off` says whether __3RS.off must be
+// set while that implementation is driven (the trunk tree with the organ switched off).
+
+export function mulberry32( a ) {
+
+	return function () {
+
+		a |= 0; a = a + 0x6D2B79F5 | 0;
+		let t = Math.imul( a ^ a >>> 15, 1 | a );
+		t = t + Math.imul( t ^ t >>> 7, 61 | t ) ^ t;
+		return ( ( t ^ t >>> 14 ) >>> 0 ) / 4294967296;
+
+	};
+
+}
+
+function use( impl ) {
+
+	const c = globalThis.__3RS || ( globalThis.__3RS = {} );
+	c.off = impl.off ? [ 'batched' ] : false;
+
+}
+
+const same = ( a, b ) => Object.is( a, b ) || ( a !== a && b !== b );
+
+function cmpArray( what, a, b, fails ) {
+
+	if ( a.length !== b.length ) { fails.push( `${what}: length ${a.length} vs ${b.length}` ); return; }
+	for ( let i = 0; i < a.length; i ++ ) if ( ! same( a[ i ], b[ i ] ) ) { fails.push( `${what}[${i}]: ${a[ i ]} vs ${b[ i ]}` ); return; }
+
+}
+
+// ---- scene recipes: every random draw comes from `rnd`, so each implementation builds the same thing
+
+function makeGeometries( T, rnd, k ) {
+
+	const out = [];
+
+	for ( let i = 0; i < k; i ++ ) {
+
+		const kind = Math.floor( rnd() * 5 );
+		let g;
+		if ( kind === 0 ) g = new T.BoxGeometry( 0.5 + rnd(), 0.5 + rnd(), 0.5 + rnd() );
+		else if ( kind === 1 ) g = new T.SphereGeometry( 0.3 + rnd(), 5 + Math.floor( rnd() * 4 ), 4 + Math.floor( rnd() * 3 ) );
+		else if ( kind === 2 ) g = new T.ConeGeometry( 0.3 + rnd(), 0.5 + rnd(), 5 + Math.floor( rnd() * 4 ) );
+		else if ( kind === 3 ) g = new T.TorusGeometry( 0.5 + rnd(), 0.1 + rnd() * 0.2, 4, 6 );
+		else g = new T.PlaneGeometry( 0.5 + rnd(), 0.5 + rnd(), 1 + Math.floor( rnd() * 2 ), 1 );
+		// off-centre so that bounding sphere centres are not the origin
+		g.translate( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 );
+		const b = rnd();
+		if ( b < 0.3 ) { g.computeBoundingBox(); g.computeBoundingSphere(); } else if ( b < 0.45 ) g.computeBoundingSphere(); else if ( b < 0.6 ) g.computeBoundingBox();
+		out.push( g );
+
+	}
+
+	return out;
+
+}
+
+function randomMatrix( T, rnd, m, spread, cluster ) {
+
+	const r = rnd();
+	const p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3();
+
+	if ( r < 0.08 && cluster.length > 0 ) {
+
+		// exact duplicate of an earlier transform: equal depth, tests the sort's tie order
+		return m.copy( cluster[ Math.floor( rnd() * cluster.length ) ] );
+
+	}
+
+	p.set( ( rnd() - 0.5 ) * spread, ( rnd() - 0.5 ) * spread, ( rnd() - 0.5 ) * spread );
+	if ( r < 0.12 ) p.z = 0; // many instances on one plane: equal or +0 / -0 depths for axis-aligned cameras
+	q.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 ).normalize();
+	if ( r > 0.9 ) q.identity();
+	const u = rnd();
+	if ( u < 0.6 ) s.setScalar( 0.2 + rnd() * 3 ); else s.set( 0.2 + rnd() * 3, 0.2 + rnd() * 3, 0.2 + rnd() * 3 );
+	if ( u > 0.995 ) s.set( 0, 0, 0 ); // degenerate
+	m.compose( p, q, s );
+	if ( r > 0.97 && r < 0.985 ) { m.elements[ 3 ] = ( rnd() - 0.5 ) * 0.01; m.elements[ 15 ] = 0.5 + rnd(); } // projective row
+	if ( cluster.length < 64 ) cluster.push( m.clone() );
+	return m;
+
+}
+
+function buildBatched( impl, seed, o ) {
+
+	use( impl );
+	const T = impl.T, rnd = mulberry32( seed );
+	const geos = makeGeometries( T, rnd, o.geometries );
+	let vc = 0, ic = 0;
+	for ( const g of geos ) { vc += g.attributes.position.count; ic += g.index.count; }
+	const material = new T.MeshBasicMaterial( { transparent: o.transparent, wireframe: o.wireframe } );
+	const mesh = new T.BatchedMesh( o.max, vc * 2 + 64, ic * 2 + 64, material );
+	mesh.sortObjects = o.sort; mesh.perObjectFrustumCulled = o.cull;
+	const gids = geos.map( g => mesh.addGeometry( g, rnd() < 0.3 ? g.attributes.position.count + 8 : - 1, rnd() < 0.3 ? g.index.count + 12 : - 1 ) );
+	const m = new T.Matrix4(), cluster = [];
+	const ids = [];
+
+	for ( let i = 0; i < o.instances; i ++ ) {
+
+		const id = mesh.addInstance( gids[ Math.floor( rnd() * gids.length ) ] );
+		mesh.setMatrixAt( id, randomMatrix( T, rnd, m, o.spread, cluster ) );
+		ids.push( id );
+
+	}
+
+	// the mesh itself is transformed too
+	mesh.position.set( rnd() * 4 - 2, rnd() * 4 - 2, rnd() * 4 - 2 );
+	mesh.quaternion.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 ).normalize();
+	mesh.scale.setScalar( 0.5 + rnd() );
+	if ( o.identityWorld ) { mesh.position.set( 0, 0, 0 ); mesh.quaternion.identity(); mesh.scale.set( 1, 1, 1 ); }
+	mesh.updateMatrixWorld( true );
+
+	return { impl, mesh, geos, gids, material, rnd, live: new Set( ids ), m, cluster, o };
+
+}
+
+// a round of edits between frames; identical on every implementation because it only draws from s.rnd
+function mutate( s, heavy ) {
+
+	use( s.impl );
+	const { mesh, rnd, live, gids, m, cluster, o } = s, T = s.impl.T;
+	const arr = () => Array.from( live );
+	let a = arr();
+	const pick = () => a[ Math.floor( rnd() * a.length ) ];
+	const nDel = Math.floor( a.length * ( heavy ? 0.07 : 0.01 ) );
+	for ( let k = 0; k < nDel; k ++ ) { const id = pick(); if ( live.has( id ) ) { mesh.deleteInstance( id ); live.delete( id ); } }
+	a = arr();
+	const nHide = Math.floor( a.length * ( heavy ? 0.12 : 0.02 ) );
+	for ( let k = 0; k < nHide; k ++ ) mesh.setVisibleAt( pick(), rnd() < 0.7 ? false : true );
+	const nMove = Math.floor( a.length * 0.05 );
+	for ( let k = 0; k < nMove; k ++ ) mesh.setMatrixAt( pick(), randomMatrix( T, rnd, m, o.spread, cluster ) );
+	const nGeo = Math.floor( a.length * 0.02 );
+	for ( let k = 0; k < nGeo; k ++ ) mesh.setGeometryIdAt( pick(), gids[ Math.floor( rnd() * gids.length ) ] );
+	const nAdd = Math.floor( nDel * rnd() * 1.2 );
+
+	for ( let k = 0; k < nAdd && mesh.instanceCount < mesh.maxInstanceCount; k ++ ) {
+
+		const id = mesh.addInstance( gids[ Math.floor( rnd() * gids.length ) ] );
+		mesh.setMatrixAt( id, randomMatrix( T, rnd, m, o.spread, cluster ) );
+		live.add( id );
+
+	}
+
+}
+
+function makeCamera( T, rnd, spread, k ) {
+
+	let cam;
+	if ( k % 4 === 3 ) cam = new T.OrthographicCamera( - spread * 0.2, spread * 0.2, spread * 0.15, - spread * 0.15, 0.1, spread * ( 0.3 + rnd() ) );
+	else cam = new T.PerspectiveCamera( 20 + rnd() * 70, 1 + rnd(), 0.1 + rnd(), spread * ( 0.2 + rnd() * 2 ) );
+	cam.position.set( ( rnd() - 0.5 ) * spread, ( rnd() - 0.5 ) * spread, ( rnd() - 0.5 ) * spread );
+	if ( k % 5 === 1 ) { cam.position.set( 0, 0, spread ); cam.quaternion.identity(); } // axis aligned: ties and signed zeros
+	else if ( k % 5 === 2 ) { cam.position.set( 0, 0, 0 ); cam.lookAt( 0, 0, - 1 ); }
+	else cam.lookAt( ( rnd() - 0.5 ) * spread * 0.3, ( rnd() - 0.5 ) * spread * 0.3, ( rnd() - 0.5 ) * spread * 0.3 );
+	if ( k % 7 === 5 ) cam.coordinateSystem = T.WebGPUCoordinateSystem;
+	if ( k % 9 === 8 ) cam._reversedDepth = true;
+	cam.updateProjectionMatrix();
+	cam.updateMatrixWorld( true );
+	return cam;
+
+}
+
+function snapshotDraw( s ) {
+
+	const mesh = s.mesh;
+	return {
+		multiDrawCount: mesh._multiDrawCount, mergedDrawCount: mesh._mergedDrawCount, bytes: mesh._multiDrawBytesPerElement,
+		visibilityChanged: mesh._visibilityChanged, indirectVersion: mesh._indirectTexture.version,
+		starts: mesh._multiDrawStarts, counts: mesh._multiDrawCounts,
+		gstarts: mesh._mergedDrawStarts, gcounts: mesh._mergedDrawCounts, ginst: mesh._mergedDrawInstanceCounts,
+		indirect: mesh._indirectTexture.image.data, matrices: mesh._matricesTexture.image.data
+	};
+
+}
+
+function cmpDraw( tag, a, b, fails ) {
+
+	for ( const k of [ 'multiDrawCount', 'mergedDrawCount', 'bytes', 'visibilityChanged', 'indirectVersion' ] ) if ( ! same( a[ k ], b[ k ] ) ) fails.push( `${tag} ${k}: ${a[ k ]} vs ${b[ k ]}` );
+	for ( const k of [ 'starts', 'counts', 'gstarts', 'gcounts', 'ginst', 'indirect', 'matrices' ] ) cmpArray( `${tag} ${k}`, a[ k ], b[ k ], fails );
+
+}
+
+function boundsOf( s ) {
+
+	use( s.impl );
+	const mesh = s.mesh;
+	mesh.computeBoundingBox(); mesh.computeBoundingSphere();
+	const b = mesh.boundingBox, sp = mesh.boundingSphere;
+	return [ b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, sp.center.x, sp.center.y, sp.center.z, sp.radius ];
+
+}
+
+function flattenHits( hits, idKey ) {
+
+	const out = [];
+
+	for ( const h of hits ) {
+
+		out.push( h.distance, h.point.x, h.point.y, h.point.z, h[ idKey ], h.faceIndex, h.face.a, h.face.b, h.face.c, h.face.normal.x, h.face.normal.y, h.face.normal.z );
+		if ( h.uv ) out.push( h.uv.x, h.uv.y );
+
+	}
+
+	return out;
+
+}
+
+function rays( T, rnd, spread, n, target ) {
+
+	const out = [];
+
+	for ( let k = 0; k < n; k ++ ) {
+
+		const rc = new T.Raycaster();
+		const o = new T.Vector3( ( rnd() - 0.5 ) * spread, ( rnd() - 0.5 ) * spread, ( rnd() - 0.5 ) * spread );
+		const d = new T.Vector3( ( rnd() - 0.5 ) * spread * 0.6, ( rnd() - 0.5 ) * spread * 0.6, ( rnd() - 0.5 ) * spread * 0.6 ).sub( o ).normalize();
+		if ( k % 4 === 0 && target ) { o.copy( target ); d.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 ).normalize(); } // starts inside the cloud
+		rc.set( o, d );
+		if ( k % 3 === 1 ) { rc.near = rnd() * spread * 0.2; rc.far = rc.near + rnd() * spread; }
+		out.push( rc );
+
+	}
+
+	return out;
+
+}
+
+// ---- cases ----------------------------------------------------------------------------------------
+
+export function batchedCase( impls, seed, o, log ) {
+
+	const fails = [];
+	const S = impls.map( impl => buildBatched( impl, seed, o ) );
+	const T0 = impls[ 0 ].T;
+	const crnd = mulberry32( seed ^ 0x9e3779b9 );
+	let frames = 0, maxCount = 0;
+
+	const frame = ( tag, format ) => {
+
+		const k = frames ++;
+		const camSeed = Math.floor( crnd() * 1e9 );
+		const snaps = S.map( s => {
+
+			use( s.impl );
+			const cam = makeCamera( s.impl.T, mulberry32( camSeed ), o.spread, k );
+			if ( format === 'merged' ) s.mesh._updateDrawParameters( cam, s.mesh.geometry, s.material, 'merged' );
+			else if ( k % 6 === 4 ) s.mesh.onBeforeShadow( {}, s.mesh, null, cam, s.mesh.geometry, s.material );
+			else s.mesh.onBeforeRender( {}, null, cam, s.mesh.geometry, s.material );
+			return snapshotDraw( s );
+
+		} );
+		maxCount = Math.max( maxCount, snaps[ 0 ].multiDrawCount );
+		for ( let i = 1; i < S.length; i ++ ) cmpDraw( `${tag} frame ${k} ${impls[ 0 ].name}/${impls[ i ].name}`, snaps[ 0 ], snaps[ i ], fails );
+
+	};
+
+	const bounds = ( tag ) => {
+
+		const b = S.map( boundsOf );
+		for ( let i = 1; i < S.length; i ++ ) cmpArray( `${tag} bounds ${impls[ 0 ].name}/${impls[ i ].name}`, b[ 0 ], b[ i ], fails );
+
+	};
+
+	let nHits = 0;
+
+	const raycast = ( tag ) => {
+
+		const rseed = Math.floor( crnd() * 1e9 );
+		const res = S.map( s => {
+
+			use( s.impl );
+			const rnd = mulberry32( rseed ), T = s.impl.T;
+			const out = [];
+			for ( const rc of rays( T, rnd, o.spread, o.rays, s.mesh.position ) ) { const hits = []; s.mesh.raycast( rc, hits ); out.push( hits.length, ...flattenHits( hits, 'batchId' ) ); nHits += hits.length; }
+			return out;
+
+		} );
+		for ( let i = 1; i < S.length; i ++ ) cmpArray( `${tag} raycast ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], fails );
+
+	};
+
+	for ( let k = 0; k < o.frames; k ++ ) frame( 'initial' );
+	bounds( 'initial' ); raycast( 'initial' );
+
+	S.forEach( s => mutate( s, true ) );
+	for ( let k = 0; k < o.frames; k ++ ) frame( 'mutated' );
+	frame( 'merged', 'merged' ); frame( 'after merged' );
+	bounds( 'mutated' );
+
+	// delete a whole geometry (takes its instances), repack, add a new one, flip the switches
+	S.forEach( s => {
+
+		use( s.impl );
+		const T = s.impl.T, mesh = s.mesh, rnd = s.rnd;
+		const victim = s.gids[ Math.floor( rnd() * s.gids.length ) ];
+		for ( const id of Array.from( s.live ) ) if ( mesh.getGeometryIdAt( id ) === victim ) s.live.delete( id );
+		mesh.deleteGeometry( victim );
+		s.gids = s.gids.filter( g => g !== victim );
+		mesh.optimize();
+		const g = new T.BoxGeometry( 1, 2, 3 );
+		s.gids.push( mesh.addGeometry( g ) );
+		mesh.sortObjects = ! mesh.sortObjects;
+		mutate( s, false );
+		s.material.wireframe = ! s.material.wireframe;
+
+	} );
+	frame( 'optimized' );
+	S.forEach( s => { use( s.impl ); s.mesh.perObjectFrustumCulled = ! s.mesh.perObjectFrustumCulled; s.material.transparent = ! s.material.transparent; s.mesh.sortObjects = ! s.mesh.sortObjects; } );
+	frame( 'flipped' ); frame( 'flipped' );
+	bounds( 'optimized' ); raycast( 'optimized' );
+
+	// no cull, no sort: the list is only rebuilt when visibility changed
+	S.forEach( s => { use( s.impl ); s.mesh.perObjectFrustumCulled = false; s.mesh.sortObjects = false; } );
+	frame( 'static' ); frame( 'static (skipped)' );
+	S.forEach( s => mutate( s, false ) );
+	frame( 'static after edit' );
+
+	log( `  batched seed ${seed} n=${o.instances}/${o.max} geos=${o.geometries} sort=${o.sort} cull=${o.cull} transparent=${o.transparent} wireframe=${o.wireframe}: ${frames} frames, max drawn ${maxCount}, ${nHits} ray hits, ${fails.length === 0 ? 'identical' : 'DIFFERENT'}` );
+	return fails;
+
+}
+
+export function instancedCase( impls, seed, o, log ) {
+
+	const fails = [];
+	let nHits = 0;
+
+	const res = impls.map( impl => {
+
+		use( impl );
+		const T = impl.T, rnd = mulberry32( seed );
+		const geo = makeGeometries( T, rnd, 1 )[ 0 ];
+		const mesh = new T.InstancedMesh( geo, new T.MeshBasicMaterial(), o.instances );
+		const m = new T.Matrix4(), cluster = [];
+		for ( let i = 0; i < o.instances; i ++ ) mesh.setMatrixAt( i, randomMatrix( T, rnd, m, o.spread, cluster ) );
+		mesh.position.set( rnd() * 4 - 2, rnd() * 4 - 2, rnd() * 4 - 2 );
+		mesh.quaternion.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 ).normalize();
+		mesh.scale.setScalar( 0.5 + rnd() );
+		mesh.updateMatrixWorld( true );
+		const out = [];
+
+		const pass = () => {
+
+			mesh.computeBoundingBox(); mesh.computeBoundingSphere();
+			const b = mesh.boundingBox, sp = mesh.boundingSphere;
+			out.push( b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, sp.center.x, sp.center.y, sp.center.z, sp.radius );
+			for ( const rc of rays( T, rnd, o.spread, o.rays, mesh.position ) ) { const hits = []; mesh.raycast( rc, hits ); out.push( hits.length, ...flattenHits( hits, 'instanceId' ) ); nHits += hits.length; }
+
+		};
+
+		pass();
+		mesh.count = Math.floor( o.instances * 0.6 ); // fewer drawn than allocated
+		pass();
+		mesh.boundingSphere = null; geo.boundingSphere = null; geo.boundingBox = null; // lazy paths inside raycast
+		pass();
+		return out;
+
+	} );
+
+	for ( let i = 1; i < impls.length; i ++ ) cmpArray( `instanced ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], fails );
+	log( `  instanced seed ${seed} n=${o.instances}: ${res[ 0 ].length} values, ${nHits / impls.length} ray hits, ${fails.length === 0 ? 'identical' : 'DIFFERENT'}` );
+	return fails;
+
+}
+
+// Things the fast path hands back to stock, and lifecycle paths (resize, clone, JSON round trip).
+export function edgeCases( impls, log ) {
+
+	const fails = [];
+	const o = { max: 600, instances: 500, geometries: 4, spread: 60, sort: true, cull: true, transparent: false, wireframe: false, frames: 1, rays: 6 };
+
+	const run = ( name, fn ) => {
+
+		const res = impls.map( impl => {
+
+			const s = buildBatched( impl, 4242, o );
+			use( impl );
+			const out = [];
+			const draw = ( k = 0 ) => {
+
+				use( impl );
+				const cam = makeCamera( impl.T, mulberry32( 77 + k ), o.spread, k );
+				s.mesh.onBeforeRender( {}, null, cam, s.mesh.geometry, s.material );
+				const d = snapshotDraw( s );
+				out.push( d.multiDrawCount, d.mergedDrawCount, d.bytes, ...d.starts, ...d.counts, ...d.indirect );
+
+			};
+
+			let threw = null;
+			try { fn( s, draw, out, impl.T ); } catch ( e ) { threw = String( e && e.message ); }
+			out.push( threw );
+			return out;
+
+		} );
+		let ok = true;
+		for ( let i = 1; i < impls.length; i ++ ) { const f = []; cmpArray( `edge "${name}" ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], f ); if ( f.length ) { ok = false; fails.push( ...f ); } }
+		log( `  edge: ${name}: ${res[ 0 ].length} values${ res[ 0 ][ res[ 0 ].length - 1 ] !== null ? ' (throws: ' + res[ 0 ][ res[ 0 ].length - 1 ] + ')' : '' }, ${ok ? 'identical' : 'DIFFERENT'}` );
+
+	};
+
+	const info = ( s ) => JSON.stringify( s.mesh._instanceInfo.map( i => [ i.visible, i.active, i.geometryIndex ] ) );
+
+	run( 'custom sort callback', ( s, draw ) => { s.mesh.setCustomSort( ( list ) => list.sort( ( a, b ) => ( a.index % 7 ) - ( b.index % 7 ) || b.z - a.z ) ); draw(); draw( 1 ); } );
+	run( 'NaN in a matrix (depth NaN)', ( s, draw, out, T ) => { const m = new T.Matrix4(); m.elements[ 12 ] = NaN; s.mesh.setMatrixAt( 17, m ); s.mesh.setMatrixAt( 311, m ); draw(); draw( 2 ); } );
+	run( 'Infinity in a matrix', ( s, draw, out, T ) => { const m = new T.Matrix4(); m.elements[ 14 ] = Infinity; s.mesh.setMatrixAt( 5, m ); m.elements[ 14 ] = - Infinity; s.mesh.setMatrixAt( 6, m ); s.mesh.setMatrixAt( 7, m ); draw(); s.mesh.perObjectFrustumCulled = false; draw( 1 ); draw( 2 ); } );
+	run( 'non-boolean visibility', ( s, draw, out ) => { s.mesh.setVisibleAt( 3, 0 ); s.mesh.setVisibleAt( 4, 'yes' ); s.mesh.setVisibleAt( 9, null ); draw(); out.push( s.mesh.getVisibleAt( 3 ), s.mesh.getVisibleAt( 4 ), s.mesh.getVisibleAt( 9 ) ); s.mesh.setVisibleAt( 3, true ); s.mesh.setVisibleAt( 4, false ); s.mesh.setVisibleAt( 9, true ); draw( 1 ); out.push( info( s ) ); } );
+	run( 'setInstanceCount grow, shrink, refill', ( s, draw, out, T ) => {
+
+		const mesh = s.mesh;
+		draw(); mesh.setInstanceCount( 900 ); draw( 1 );
+		const m = new T.Matrix4();
+		for ( let i = 0; i < 380; i ++ ) mesh.setMatrixAt( mesh.addInstance( s.gids[ i % s.gids.length ] ), m.makeTranslation( i % 13, i % 7, - i ) );
+		draw( 2 );
+		for ( let i = 879; i >= 520; i -- ) mesh.deleteInstance( i );
+		mesh.setInstanceCount( 520 ); draw( 3 );
+		out.push( mesh.instanceCount, mesh.maxInstanceCount, info( s ), ...boundsOf( s ) );
+		try { mesh.setInstanceCount( 100 ); } catch ( e ) { out.push( e.message ); }
+		try { mesh.addInstance( s.gids[ 0 ] ); mesh.addInstance( s.gids[ 0 ] ); } catch ( e ) { out.push( e.message ); }
+		draw( 4 );
+
+	} );
+	run( 'setGeometrySize, setGeometryAt, many geometries', ( s, draw, out, T ) => {
+
+		const mesh = s.mesh;
+		mesh.setGeometrySize( 40000, 80000 ); draw();
+		for ( let k = 0; k < 150; k ++ ) { const g = mesh.addGeometry( new T.BoxGeometry( 1 + k % 3, 1, 1 ) ); mesh.setGeometryIdAt( k * 3, g ); }
+		draw( 1 );
+		mesh.setGeometryAt( s.gids[ 0 ], new T.BoxGeometry( 0.1, 0.1, 0.1 ) ); draw( 2 );
+		out.push( ...boundsOf( s ) );
+
+	} );
+	run( 'clone and copy', ( s, draw, out, T ) => {
+
+		const mesh = s.mesh;
+		draw();
+		const c = mesh.clone();
+		const cam = makeCamera( T, mulberry32( 5 ), o.spread, 0 );
+		const m = new T.Matrix4().makeTranslation( 1, 2, 3 );
+		mesh.setMatrixAt( 10, m ); // stock: a clone shares its matrices with the source
+		c.setVisibleAt( 11, false );
+		c.onBeforeRender( {}, null, cam, c.geometry, c.material );
+		out.push( c._multiDrawCount, ...c._multiDrawStarts, ...c._indirectTexture.image.data, ...c._matricesTexture.image.data.subarray( 160, 176 ) );
+		draw( 1 );
+		c.onBeforeRender( {}, null, cam, c.geometry, c.material );
+		c.computeBoundingBox(); c.computeBoundingSphere();
+		out.push( c._multiDrawCount, ...c._multiDrawStarts, c.boundingBox.min.x, c.boundingBox.max.z, c.boundingSphere.radius, c.getVisibleAt( 11 ), mesh.getVisibleAt( 11 ) );
+		out.push( JSON.stringify( c._instanceInfo.map( i => [ i.visible, i.active, i.geometryIndex ] ) ) );
+
+	} );
+	run( 'toJSON and ObjectLoader round trip', ( s, draw, out, T ) => {
+
+		const mesh = s.mesh;
+		mesh.deleteInstance( 20 ); mesh.setVisibleAt( 21, false );
+		draw();
+		mesh.computeBoundingSphere();
+		const json = mesh.toJSON();
+		out.push( JSON.stringify( json.object.instanceInfo ), JSON.stringify( json.object.geometryInfo ), json.object.maxInstanceCount );
+		const loaded = new T.ObjectLoader().parse( JSON.parse( JSON.stringify( json ) ) );
+		loaded.updateMatrixWorld( true );
+		const cam = makeCamera( T, mulberry32( 6 ), o.spread, 0 );
+		loaded.onBeforeRender( {}, null, cam, loaded.geometry, loaded.material );
+		loaded.computeBoundingBox();
+		out.push( loaded._multiDrawCount, ...loaded._multiDrawStarts, ...loaded._multiDrawCounts, ...loaded._indirectTexture.image.data, loaded.boundingBox.min.x, loaded.boundingBox.max.y );
+		const id = loaded.addInstance( 0 ); loaded.setVisibleAt( 0, false );
+		loaded.onBeforeRender( {}, null, cam, loaded.geometry, loaded.material );
+		out.push( id, loaded._multiDrawCount, ...loaded._indirectTexture.image.data );
+
+	} );
+	run( 'subclass overriding getBoundingSphereAt', ( s, draw ) => { s.mesh.getBoundingSphereAt = function ( id, target ) { return Object.getPrototypeOf( this ).getBoundingSphereAt.call( this, id, target ).set( target.center, target.radius * 0.01 ); }; draw(); draw( 1 ); } );
+	run( 'empty mesh and single instance', ( s, draw, out, T ) => {
+
+		const e = new T.BatchedMesh( 10, 100, 100, s.material );
+		const cam = makeCamera( T, mulberry32( 8 ), 10, 1 );
+		e.onBeforeRender( {}, null, cam, e.geometry, s.material ); e.computeBoundingBox(); e.computeBoundingSphere();
+		out.push( e._multiDrawCount, e.boundingBox.min.x, e.boundingBox.max.x, e.boundingSphere.radius );
+		const g = e.addGeometry( new T.BoxGeometry( 1, 1, 1 ) ); const id = e.addInstance( g );
+		e.onBeforeRender( {}, null, cam, e.geometry, s.material ); e.computeBoundingBox(); e.computeBoundingSphere();
+		out.push( id, e._multiDrawCount, e._multiDrawStarts[ 0 ], e._multiDrawCounts[ 0 ], e.boundingBox.min.x, e.boundingSphere.radius );
+		const hits = []; const rc = new T.Raycaster( new T.Vector3( 0, 0, 5 ), new T.Vector3( 0, 0, - 1 ) ); e.raycast( rc, hits ); out.push( hits.length, hits[ 0 ].distance, hits[ 0 ].batchId );
+		e.dispose();
+		e.onBeforeRender( {}, null, cam, e.geometry, s.material ); // stock throws on a disposed mesh
+
+	} );
+	run( 'validateInstanceId errors', ( s, draw, out ) => { const mesh = s.mesh; mesh.deleteInstance( 3 ); for ( const f of [ () => mesh.setVisibleAt( 3, true ), () => mesh.getMatrixAt( 9999, null ), () => mesh.deleteInstance( - 1 ), () => mesh.setGeometryIdAt( 4, 99 ) ] ) { try { f(); out.push( 'no throw' ); } catch ( e ) { out.push( e.message ); } } draw(); } );
+
+	return fails;
+
+}
+
+export const SIZES = [ 1000, 3000, 10000, 30000, 100000, 200000 ];
+
+export function runAll( impls, log, opts = {} ) {
+
+	const fails = [];
+	const sizes = opts.sizes || SIZES;
+	let cases = 0, seed = opts.seed || 1;
+
+	for ( const n of sizes ) {
+
+		for ( let v = 0; v < 8; v ++ ) {
+
+			if ( n >= 100000 && opts.quick && v > 1 ) continue;
+			const o = {
+				max: Math.floor( n * 1.1 ) + 8, instances: n, geometries: 3 + ( v % 6 ), spread: 40 + n ** ( 1 / 3 ) * 4,
+				sort: ( v & 1 ) === 0, cull: ( v & 2 ) === 0, transparent: ( v & 4 ) !== 0, wireframe: v === 5,
+				identityWorld: v === 6, frames: n >= 100000 ? 2 : 4, rays: n >= 100000 ? 6 : 16
+			};
+			fails.push( ...batchedCase( impls, seed ++, o, log ) );
+			cases ++;
+
+		}
+
+		fails.push( ...instancedCase( impls, seed ++, { instances: n, spread: 40 + n ** ( 1 / 3 ) * 4, rays: n >= 100000 ? 8 : 24 }, log ) );
+		cases ++;
+
+	}
+
+	fails.push( ...edgeCases( impls, log ) );
+	log( `${cases} seeded cases + edge cases; ${fails.length} differences` );
+	for ( const f of fails.slice( 0, 40 ) ) log( '  FAIL ' + f );
+	return fails;
+
+}
