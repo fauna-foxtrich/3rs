@@ -1,8 +1,8 @@
 // Speed: three's JS (`__3RS.off = true`) against the kernel path, same page, same inputs, JIT warm,
-// medians. Every organ number includes its copies in and out and, in the default mode, the cost
-// of fresh scratch memory after a reset. See page.html for the modes.
+// medians. Every organ number includes its copies in and out and the seam's malloc / free of the
+// scratch blocks. See page.html for the modes.
 
-const organ = () => globalThis[ Symbol.for( '3rs.geom' ) ];
+const organ = () => globalThis.__geomTest;
 const cfg = () => globalThis.__3RS;
 const tick = () => new Promise( r => setTimeout( r, 0 ) );
 
@@ -213,7 +213,7 @@ export async function speed( THREE, BGU, sizes, only, log ) {
 				const crossings = organ().stats.crossings - c0;
 				const mine = await time( () => b.run( state ), o );
 
-				const row = { op: name, n, born, stock: stock.ms, organ: mine.ms, stockMin: stock.min, organMin: mine.min, ratio: stock.ms / mine.ms, crossings, samples: [ stock.samples * stock.batch, mine.samples * mine.batch ], resets: organ().stats.resets - before.resets };
+				const row = { op: name, n, born, stock: stock.ms, organ: mine.ms, stockMin: stock.min, organMin: mine.min, ratio: stock.ms / mine.ms, crossings, samples: [ stock.samples * stock.batch, mine.samples * mine.batch ] };
 				rows.push( row );
 				log( `${name} | n=${n} | ${born} | stock ${stock.ms.toFixed( 3 )} ms | organ ${mine.ms.toFixed( 3 )} ms | x${row.ratio.toFixed( 2 )} | ${crossings} crossings` );
 				await tick();

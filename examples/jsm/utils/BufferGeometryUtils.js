@@ -14,9 +14,9 @@ import {
 	Vector3,
 } from 'three';
 
-// 3rs: the geom organ (src/wasm/geom.js), reached through a registered symbol because addons
+// 3rs: the geom organ (src/wasm/geom.js), reached through a symbol on this copy of three's BufferAttribute.prototype because addons
 // import only the public 'three' entry point. Undefined on stock three.
-const _geom = globalThis[ Symbol.for( '3rs.geom' ) ];
+const _geom = BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
 
 let _gatherOpen = false; // a geom gather over mergeVertices' source indices is open
 

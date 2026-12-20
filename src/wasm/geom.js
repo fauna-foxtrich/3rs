@@ -3,12 +3,17 @@
 // operation (3rs/kernel/src/geom.rs). Every entry point here returns false / null when the Rust
 // path cannot honour the input exactly; the caller then runs three's own JS, untouched.
 //
-// Data. Attribute arrays are ordinary typed arrays in JS memory, so by default an operation
-// copies its inputs into wasm scratch memory and copies results back ("copy mode"). With
-// `__3RS.geomArenaMB = N` the organ instead owns a fixed N MB arena, and the typed arrays that
-// three itself creates (Float32/Uint16/Uint32BufferAttribute, and this organ's own outputs) are
-// allocated inside it: they are views from birth and need no copy ("arena mode"). User-supplied
-// arrays are never moved; they are copied in either mode.
+// Data. Attribute arrays are ordinary typed arrays in JS memory, so an operation copies its inputs
+// into scratch blocks of the seam's shared memory (slab.malloc), runs, copies results back and
+// frees the blocks ("copy mode", the default and the only mode for user-supplied arrays).
+// Opt-in "arena mode" (`__3RS.geomArena = true`): the typed arrays three itself creates
+// (Float32/Uint16/Uint32BufferAttribute and this organ's own outputs) are born as views into the
+// shared memory and need no copy. Their `.buffer` is then the whole wasm memory, which user code
+// can see; and the views must outlive memory growth, so the mode only switches on when the seam
+// runs with `growth: 'fixed'` or `'resizable'` (in the default 'grow' mode it is ignored).
+//
+// Typed arrays over the shared memory are replaced when it grows. This module re-reads them
+// (sync()) at every entry point and after every allocation of its own, and holds none across calls.
 //
 // Columns: none. This organ keeps no per-object state.
 //
@@ -16,18 +21,17 @@
 //   __3RS.off = true | [ 'geom', ... ]   stock JS path
 // Read once at load:
 //   __3RS.alwaysWasm = true              no minimum size (tests)
-//   __3RS.geomArenaMB = N                arena mode, fixed N MB memory
-//   __3RS.geomKeepMB = N                 copy mode: scratch kept between operations (default 64)
+//   __3RS.geomArena = true               arena mode (needs growth 'fixed' or 'resizable')
 
-import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
+import { slab, organOff } from './slab.js';
 
 const CFG = globalThis.__3RS || {};
 const ALWAYS = CFG.alwaysWasm === true;
-const ARENA_BYTES = ( CFG.geomArenaMB > 0 ) ? Math.min( CFG.geomArenaMB, 4095 ) * 1048576 : 0;
-const KEEP_BYTES = ( CFG.geomKeepMB !== undefined ? CFG.geomKeepMB : 64 ) * 1048576;
-const MAX_BYTES = 4095 * 1048576;
+const ex = slab.kernel; // null if the kernel could not be instantiated; organOff() is then true
 
-export const GEOM_ARENA = ARENA_BYTES > 0;
+export const GEOM_ARENA = CFG.geomArena === true && ex !== null && slab.growth !== 'grow';
+
+if ( CFG.geomArena === true && GEOM_ARENA === false && ex !== null ) console.warn( "3rs geom: geomArena needs __3RS.growth = 'fixed' or 'resizable'; staying in copy mode." );
 
 // Minimum element counts below which stock JS is at least as fast (measured, see
 // 3rs/reports/geom.md). Results are bit-identical on both sides of every threshold.
@@ -35,215 +39,116 @@ export const MIN = ALWAYS
 	? { bounds: 0, normals: 0, apply: 0, tangents: 0, gather: 0, index: 0, triMode: 0, mergeVertices: 0, generate: 0 }
 	: { bounds: 64, normals: 12, apply: 96, tangents: 12, gather: 256, index: 192, triMode: 16, mergeVertices: 64, generate: 24 };
 
-// crossings: wasm calls; copiedIn / copiedOut: bytes moved between JS and wasm memory; resets: scratch releases
-export const geomStats = { crossings: 0, copiedIn: 0, copiedOut: 0, resets: 0 };
+// crossings: wasm calls (also added to slab.crossings); copiedIn / copiedOut: bytes moved between JS and wasm memory
+export const geomStats = { crossings: 0, copiedIn: 0, copiedOut: 0 };
 
 export function geomOn() {
 
-	const c = globalThis.__3RS;
-	if ( c === undefined ) return true;
-	const off = c.off;
-	if ( off === undefined ) return true;
-	return ! ( off === true || ( Array.isArray( off ) && off.includes( 'geom' ) ) );
+	return organOff( 'geom' ) === false;
 
 }
 
-// ---- instance and memory ------------------------------------------------------------------------
-// SCAFFOLD: remove when the seam owns one memory for every organ. slab.js fixes its memory at the
-// size of the Object3D slab, so this organ instantiates the same kernel module a second time on
-// its own memory.
+// ---- memory -------------------------------------------------------------------------------------
+// One kernel instance, one memory, both the seam's. Addresses are plain non-negative numbers and
+// can exceed 2^31: index typed arrays with `>>>`, never `>>`, and read u32 results from the kernel
+// with `>>> 0`.
 
-const _module = new WebAssembly.Module( Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) ) );
+let buf = null, U8, U32, F64;
 
-let memory, ex, buf, U8, U16, U32, F32, F64, heapBase;
+function sync() {
 
-// free list, sorted by address
-let freeP, freeS, memEnd, dirtyTop;
-
-function views() {
-
-	buf = memory.buffer;
-	U8 = new Uint8Array( buf );
-	U16 = new Uint16Array( buf );
-	U32 = new Uint32Array( buf );
-	F32 = new Float32Array( buf );
-	F64 = new Float64Array( buf );
-
-}
-
-function instantiate() {
-
-	memory = GEOM_ARENA
-		? new WebAssembly.Memory( { initial: ARENA_BYTES >>> 16, maximum: ARENA_BYTES >>> 16 } )
-		: new WebAssembly.Memory( { initial: 32, maximum: MAX_BYTES >>> 16 } );
-	ex = new WebAssembly.Instance( _module, { env: { memory } } ).exports;
-	views();
-	heapBase = ( ex.__heap_base.value + 15 ) & ~ 15;
-	memEnd = buf.byteLength;
-	freeP = [ heapBase ];
-	freeS = [ memEnd - heapBase ];
-	dirtyTop = heapBase;
-
-}
-
-instantiate();
-
-function grow( size ) {
-
-	if ( GEOM_ARENA ) return false;
-
-	const want = Math.max( size + 65536, memEnd >>> 1 );
-	const pages = Math.min( Math.ceil( want / 65536 ), ( MAX_BYTES - memEnd ) >>> 16 );
-	if ( pages * 65536 < size ) return false;
-
-	try {
-
-		memory.grow( pages );
-
-	} catch ( e ) {
-
-		return false;
-
-	}
-
-	views();
-	release( memEnd, pages * 65536 );
-	memEnd = buf.byteLength;
-	return true;
-
-}
-
-function alloc( size ) {
-
-	size = size < 16 ? 16 : Math.ceil( size / 16 ) * 16; // no bitwise ops: sizes and addresses pass 2^31
-
-	for ( let pass = 0; pass < 2; pass ++ ) {
-
-		for ( let i = 0, l = freeP.length; i < l; i ++ ) {
-
-			const s = freeS[ i ];
-
-			if ( s >= size ) {
-
-				const p = freeP[ i ];
-
-				if ( s === size ) {
-
-					freeP.splice( i, 1 );
-					freeS.splice( i, 1 );
-
-				} else {
-
-					freeP[ i ] = p + size;
-					freeS[ i ] = s - size;
-
-				}
-
-				return p;
-
-			}
-
-		}
-
-		if ( pass === 1 || grow( size ) === false ) return 0;
-
-	}
-
-	return 0;
-
-}
-
-function release( p, size ) {
-
-	size = size < 16 ? 16 : Math.ceil( size / 16 ) * 16; // no bitwise ops: sizes and addresses pass 2^31
-
-	// binary search for the first free block after p
-	let lo = 0, hi = freeP.length;
-
-	while ( lo < hi ) {
-
-		const mid = ( lo + hi ) >>> 1;
-		if ( freeP[ mid ] < p ) lo = mid + 1; else hi = mid;
-
-	}
-
-	const joinsPrev = lo > 0 && freeP[ lo - 1 ] + freeS[ lo - 1 ] === p;
-	const joinsNext = lo < freeP.length && p + size === freeP[ lo ];
-
-	if ( joinsPrev && joinsNext ) {
-
-		freeS[ lo - 1 ] += size + freeS[ lo ];
-		freeP.splice( lo, 1 );
-		freeS.splice( lo, 1 );
-
-	} else if ( joinsPrev ) {
-
-		freeS[ lo - 1 ] += size;
-
-	} else if ( joinsNext ) {
-
-		freeP[ lo ] = p;
-		freeS[ lo ] += size;
-
-	} else {
-
-		freeP.splice( lo, 0, p );
-		freeS.splice( lo, 0, size );
-
-	}
+	buf = slab.buffer; U8 = slab.U8; U32 = slab.U32; F64 = slab.F64;
 
 }
 
 // ---- transient (per operation) allocations ------------------------------------------------------
+// Small requests are bumped out of one block this organ keeps; a request that does not fit gets a
+// block of its own from slab.malloc and is freed when the operation ends (the seam reuses it for
+// the next request of that size class). The contents of scratch are not zero.
 
-const tP = [], tS = [];
+const BUMP_BYTES = 262144;
+let bumpBase = 0, bump = 0;
+
+const tP = []; // own blocks of the running operation
 let failed = false;
 
 function talloc( size ) {
 
-	const p = alloc( size );
-	if ( p === 0 ) { failed = true; return 0; }
-	if ( p + size > dirtyTop ) dirtyTop = p + size;
-	tP.push( p );
-	tS.push( size );
-	return p;
+	size = size < 16 ? 16 : Math.ceil( size / 16 ) * 16; // no bitwise ops: sizes and addresses pass 2^31
+
+	try {
+
+		if ( bumpBase === 0 ) { bumpBase = slab.malloc( BUMP_BYTES ); sync(); }
+
+		if ( bump + size <= BUMP_BYTES ) {
+
+			const p = bumpBase + bump;
+			bump += size;
+			return p;
+
+		}
+
+		const p = slab.malloc( size ); // throws above 1 GiB or when the memory is exhausted
+		sync();
+		tP.push( p );
+		return p;
+
+	} catch ( e ) {
+
+		sync();
+		failed = true;
+		return 0;
+
+	}
 
 }
 
 // Starts an operation. Anything still held is from an operation that threw part-way: drop it.
 function begin() {
 
-	if ( tP.length > 0 || failed ) end();
+	if ( tP.length > 0 || bump > 0 || failed ) end();
 	gOpen = false;
+	sync();
 
 }
 
 function end() {
 
-	for ( let i = tP.length - 1; i >= 0; i -- ) release( tP[ i ], tS[ i ] );
+	for ( let i = tP.length - 1; i >= 0; i -- ) slab.free( tP[ i ] );
 	tP.length = 0;
-	tS.length = 0;
+	bump = 0;
 	failed = false;
-
-	// copy mode holds nothing between operations, so a big operation's scratch can be handed back
-	// (wasm memory cannot shrink; a fresh instance can)
-	if ( GEOM_ARENA === false && memEnd > KEEP_BYTES && memEnd > 32 * 65536 ) {
-
-		instantiate();
-		geomStats.resets ++;
-
-	}
 
 }
 
-// Addresses are plain non-negative numbers and can exceed 2^31: index typed arrays with `>>>`,
-// never `>>`, and read u32 results from the kernel with `>>> 0`.
+// Partial release inside an operation: everything allocated after `mark()`.
+let markBump = 0;
+
+function mark() {
+
+	markBump = bump;
+	return tP.length;
+
+}
+
+function rewind( n ) {
+
+	while ( tP.length > n ) slab.free( tP.pop() );
+	bump = markBump;
+
+}
+
+function inArena( array ) {
+
+	return GEOM_ARENA && array.buffer === buf;
+
+}
 
 // Returns the wasm address of `array`'s bytes: its own address when it lives in the arena,
 // otherwise a scratch copy.
 function stage( array ) {
 
-	if ( array.buffer === buf ) return array.byteOffset;
+	if ( inArena( array ) ) return array.byteOffset;
 
 	const n = array.byteLength;
 	const p = talloc( n );
@@ -257,14 +162,14 @@ function stage( array ) {
 // Like stage() for an array the kernel only writes.
 function stageOut( array ) {
 
-	if ( array.buffer === buf ) return array.byteOffset;
+	if ( inArena( array ) ) return array.byteOffset;
 	return talloc( array.byteLength );
 
 }
 
 function unstage( array, p ) {
 
-	if ( array.buffer === buf ) return;
+	if ( inArena( array ) ) return;
 
 	const n = array.byteLength;
 	new Uint8Array( array.buffer, array.byteOffset, n ).set( U8.subarray( p, p + n ) );
@@ -272,21 +177,34 @@ function unstage( array, p ) {
 
 }
 
-// ---- arena --------------------------------------------------------------------------------------
-
-const registry = GEOM_ARENA ? new FinalizationRegistry( h => release( h.p, h.s ) ) : null;
+// ---- arena (opt-in) -----------------------------------------------------------------------------
 
 function arenaAlloc( Ctor, length ) {
 
 	const bytes = length * Ctor.BYTES_PER_ELEMENT;
-	const p = alloc( bytes );
-	if ( p === 0 ) return null;
-	if ( p + bytes > dirtyTop ) dirtyTop = p + bytes;
+	let p;
+
+	try {
+
+		p = slab.malloc( bytes < 8 ? 8 : bytes ); // zeroed
+
+	} catch ( e ) {
+
+		return null; // exhausted, or over the seam's 1 GiB block limit: an ordinary array instead
+
+	} finally {
+
+		sync();
+
+	}
+
 	const array = new Ctor( buf, p, length );
-	registry.register( array, { p, s: bytes } );
+	arenaRegistry.register( array, p );
 	return array;
 
 }
+
+const arenaRegistry = GEOM_ARENA ? new FinalizationRegistry( p => slab.free( p ) ) : null;
 
 /**
  * `new Ctor( arg )` for the typed arrays three creates itself. In arena mode the array is
@@ -300,12 +218,8 @@ export function geomTyped( Ctor, arg ) {
 	if ( typeof arg === 'number' ) {
 
 		if ( ! ( arg >= 0 ) || arg !== Math.floor( arg ) ) return new Ctor( arg );
-		const dirty = dirtyTop;
 		const array = arenaAlloc( Ctor, arg );
-		if ( array === null ) return new Ctor( arg );
-		const p = array.byteOffset, e = p + array.byteLength;
-		if ( p < dirty ) U8.fill( 0, p, Math.min( e, dirty ) ); // recycled memory; above `dirty` it is still zero
-		return array;
+		return array === null ? new Ctor( arg ) : array;
 
 	}
 
@@ -357,11 +271,18 @@ function outTake( Ctor, p, length, arenaArray ) {
 
 // ---- eligibility --------------------------------------------------------------------------------
 
+// Addons (examples/jsm) import only the public 'three' entry point and cannot import this module.
+// They reach the organ through this symbol on BufferAttribute.prototype (non-enumerable): the
+// BufferAttribute an addon imports belongs to the same copy of three as the organ it finds there,
+// so two copies of three on one page each keep their own.
+const kGeom = Symbol.for( '3rs.geom' );
+
 let BAp = null; // BufferAttribute.prototype, set by BufferAttribute.js (avoids an import cycle)
 
 export function geomBind( bufferAttributePrototype ) {
 
 	BAp = bufferAttributePrototype;
+	Object.defineProperty( BAp, kGeom, { value: _hooks, enumerable: false, writable: false, configurable: true } );
 
 }
 
@@ -415,7 +336,7 @@ export function geomBox( box, attribute ) {
 	if ( failed ) { end(); return false; }
 
 	ex.geom_bounds( p, attribute.count, attribute.itemSize, 0, 0, 0, 0, out );
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	const o = out >>> 3, min = box.min, max = box.max;
 	min.x = F64[ o ]; min.y = F64[ o + 1 ]; min.z = F64[ o + 2 ];
@@ -461,7 +382,7 @@ export function geomSphere( sphere, position, morphs, relative ) {
 	if ( failed ) { end(); return false; }
 
 	ex.geom_bounds( p, position.count, position.itemSize, table, nmorph, relative ? 1 : 0, 1, out );
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	const o = out >>> 3, center = sphere.center;
 	center.x = F64[ o + 6 ]; center.y = F64[ o + 7 ]; center.z = F64[ o + 8 ];
@@ -503,7 +424,7 @@ export function geomNormals( index, position, normal, normalize ) {
 	if ( failed ) { end(); return false; }
 
 	const status = ex.geom_normals( pp, nv, position.itemSize, ip, ni, kind, np, normalize ? 1 : 0 );
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	if ( status === 0 ) unstage( normal.array, np );
 
@@ -522,7 +443,7 @@ export function geomNormalize( normal ) {
 	if ( failed ) { end(); return false; }
 
 	ex.geom_normalize( p, normal.count, normal.itemSize );
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	unstage( normal.array, p );
 	end();
@@ -561,7 +482,7 @@ export function geomApply( attribute, op, m ) {
 	else if ( v2 ) ex.geom_apply_m3_v2( p, count, mp );
 	else ex.geom_apply_m3( p, count, itemSize, mp, op === APPLY_NORMAL ? 1 : 0 );
 
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	unstage( attribute.array, p );
 	end();
@@ -610,7 +531,7 @@ export function geomTangents( index, position, normal, uv, tangent, groups ) {
 	}
 
 	const status = ex.geom_tangents( pp, position.itemSize, np, normal.itemSize, up, uv.itemSize, nv, ip, ni, kind, gp, ng, scratch, used, tp );
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	if ( status === 0 ) unstage( tangent.array, tp );
 
@@ -644,7 +565,7 @@ export function geomGatherBegin( indices ) {
 	if ( failed ) { end(); return false; }
 
 	gMax = gCount > 0 ? ex.geom_index_max( gIndex, gKind, gCount ) >>> 0 : - 1;
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 	gOpen = true;
 	return true;
 
@@ -661,24 +582,25 @@ export function geomGather( array, stride ) {
 
 	if ( GATHER_TYPES.has( Ctor ) === false ) return null;
 
-	const mark = tP.length;
+	sync();
+	const m = mark();
 	const src = stage( array );
 	const dst = outAlloc( Ctor, n ), arenaArray = _out;
 
 	if ( src === 0 || dst === 0 ) {
 
 		// out of memory for this array only: let stock handle it, keep the gather open
-		while ( tP.length > mark ) release( tP.pop(), tS.pop() );
+		rewind( m );
 		failed = false;
 		return null;
 
 	}
 
 	ex.geom_gather( src, item, gIndex, gKind, gCount, dst );
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	const result = outTake( Ctor, dst, n, arenaArray );
-	while ( tP.length > mark ) release( tP.pop(), tS.pop() );
+	rewind( m );
 	return result;
 
 }
@@ -743,7 +665,7 @@ export function geomMergeIndex( geometries ) {
 	geomStats.copiedIn += total * 4;
 
 	const max = ex.geom_merge_index( p, table, ng ) >>> 0;
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	return indexResult( p, total, max );
 
@@ -780,7 +702,7 @@ export function geomTriMode( index, count, fan ) {
 	if ( failed ) { end(); return null; }
 
 	const max = ex.geom_tri_mode( ip, kind, count, fan ? 1 : 2, out ) >>> 0;
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	return indexResult( out, n, max );
 
@@ -854,7 +776,7 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 	if ( kind !== 0 && vertexCount > 0 ) {
 
 		const max = ex.geom_index_max( ip, kind, vertexCount ) >>> 0;
-		geomStats.crossings ++;
+		geomStats.crossings ++; slab.crossings ++;
 		if ( max >= minCount ) { end(); return null; } // stock hashes undefined
 
 	}
@@ -872,7 +794,7 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 	if ( failed ) { end(); return null; }
 
 	const unique = ex.geom_merge_vertices( desc, names.length, ip, kind, vertexCount, hashMultiplier, hashAdditive, table, cap, hashes, newIdx, srcIdx ) >>> 0;
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	return {
 		newIndices: U32.subarray( newIdx >>> 2, ( newIdx >>> 2 ) + vertexCount ),
@@ -920,7 +842,7 @@ function genBegin( nv, ni ) {
 
 function genEnd( nv, ni ) {
 
-	geomStats.crossings ++;
+	geomStats.crossings ++; slab.crossings ++;
 
 	const r = {
 		index: outTake( oKind === 4 ? Uint32Array : Uint16Array, oIdx, ni, aIdx ),
@@ -978,41 +900,15 @@ export function geomSphereBuffers( radius, ws, hs, phiStart, phiLength, thetaSta
 	const rows = talloc( ( hs + 1 ) * 32 ), cols = talloc( ( ws + 1 ) * 24 );
 	if ( failed ) { end(); return null; }
 
-	// the trigonometry, exactly as three writes it, once per row and once per column
-	for ( let iy = 0, o = rows >>> 3; iy <= hs; iy ++, o += 4 ) {
-
-		const v = iy / hs;
-		const theta = thetaStart + v * thetaLength;
-		const y = radius * Math.cos( theta );
-
-		let uOffset = 0;
-		if ( iy === 0 && thetaStart === 0 ) uOffset = 0.5 / ws;
-		else if ( iy === hs && thetaEnd === Math.PI ) uOffset = - 0.5 / ws;
-
-		F64[ o ] = y; F64[ o + 1 ] = Math.sqrt( radius * radius - y * y ); F64[ o + 2 ] = uOffset; F64[ o + 3 ] = 1 - v;
-
-	}
-
-	for ( let ix = 0, o = cols >>> 3; ix <= ws; ix ++, o += 3 ) {
-
-		const u = ix / ws;
-		const phi = phiStart + u * phiLength;
-		F64[ o ] = Math.cos( phi ); F64[ o + 1 ] = Math.sin( phi ); F64[ o + 2 ] = u;
-
-	}
-
-	ex.geom_gen_sphere( rows, cols, ws, hs, top ? 1 : 0, bottom ? 1 : 0, oPos, oNor, oUv, oIdx, oKind );
+	ex.geom_gen_sphere( radius, phiStart, phiLength, thetaStart, thetaLength, thetaEnd, rows, cols, ws, hs, top ? 1 : 0, bottom ? 1 : 0, oPos, oNor, oUv, oIdx, oKind );
 	return genEnd( nv, ni );
 
 }
 
 // ---- addons and tests ---------------------------------------------------------------------------
 
-// examples/jsm addons import from 'three' and cannot reach this module without a new public
-// export, so the organ is published under a registered symbol instead.
-globalThis[ Symbol.for( '3rs.geom' ) ] = {
+const _hooks = {
 	on: geomOn, typed: geomTyped, stats: geomStats, MIN, arena: GEOM_ARENA,
 	gatherBegin: geomGatherBegin, gather: geomGather, gatherEnd: geomGatherEnd,
-	mergeIndex: geomMergeIndex, triMode: geomTriMode, mergeVertices: geomMergeVertices, end: geomEnd,
-	_memory: () => memory, _free: () => ( { blocks: freeP.length, bytes: freeS.reduce( ( a, b ) => a + b, 0 ), total: memEnd - heapBase } )
+	mergeIndex: geomMergeIndex, triMode: geomTriMode, mergeVertices: geomMergeVertices, end: geomEnd
 };

@@ -7,24 +7,8 @@
 //! src/wasm/geom.js. A function that meets an input three defines only through JS out-of-bounds
 //! semantics (index past the end) returns a "use the stock path" status instead of guessing.
 
-extern "C" {
-    fn sqrt(x: f64) -> f64;
-}
-#[inline(always)]
-fn f64_sqrt(x: f64) -> f64 {
-    unsafe { sqrt(x) }
-}
-
-/// Math.trunc, up to the sign of a zero result (callers canonicalise zero).
-#[inline(always)]
-fn f64_trunc(x: f64) -> f64 {
-    // every double at or above 2^52 in magnitude is already an integer; NaN falls through
-    if x > -4503599627370496.0 && x < 4503599627370496.0 {
-        (x as i64) as f64
-    } else {
-        x
-    }
-}
+use crate::exact::{sqrt as f64_sqrt, trunc as f64_trunc};
+use crate::host::{js_cos, js_sin};
 
 const STOCK: u32 = 1; // status: caller must run three's JS
 const OK: u32 = 0;
@@ -923,13 +907,21 @@ pub unsafe extern "C" fn geom_gen_box(
     }
 }
 
-/// SphereGeometry. `rows` = (hs + 1) quadruples (y, ringRadius, uOffset, 1 - v); `cols` =
-/// (ws + 1) triples (cos phi, sin phi, u), all computed in JS. `top` / `bottom` say whether the
-/// first / last row of cells keeps its first / second triangle.
+/// SphereGeometry. `rows` ((hs + 1) quadruples: y, ringRadius, uOffset, 1 - v) and `cols`
+/// ((ws + 1) triples: cos phi, sin phi, u) are scratch, filled here first: the trigonometry is the
+/// host's (one call per row, two per column), written as three writes it. `theta_end` is three's
+/// `Math.min( thetaStart + thetaLength, Math.PI )`; `top` / `bottom` say whether the first / last
+/// row of cells keeps its first / second triangle.
 #[no_mangle]
 pub unsafe extern "C" fn geom_gen_sphere(
-    rows: *const f64,
-    cols: *const f64,
+    radius: f64,
+    phi_start: f64,
+    phi_length: f64,
+    theta_start: f64,
+    theta_length: f64,
+    theta_end: f64,
+    rows: *mut f64,
+    cols: *mut f64,
     ws: usize,
     hs: usize,
     top: u32,
@@ -940,6 +932,32 @@ pub unsafe extern "C" fn geom_gen_sphere(
     idx: *mut u8,
     kind: u32,
 ) {
+    let (wsf, hsf) = (ws as f64, hs as f64);
+    for iy in 0..=hs {
+        let v = iy as f64 / hsf;
+        let theta = theta_start + v * theta_length;
+        let y = radius * js_cos(theta);
+        let u_offset = if iy == 0 && theta_start == 0.0 {
+            0.5 / wsf
+        } else if iy == hs && theta_end == core::f64::consts::PI {
+            -0.5 / wsf
+        } else {
+            0.0
+        };
+        let r = rows.add(iy * 4);
+        *r = y;
+        *r.add(1) = f64_sqrt(radius * radius - y * y);
+        *r.add(2) = u_offset;
+        *r.add(3) = 1.0 - v;
+    }
+    for ix in 0..=ws {
+        let u = ix as f64 / wsf;
+        let phi = phi_start + u * phi_length;
+        let c = cols.add(ix * 3);
+        *c = js_cos(phi);
+        *c.add(1) = js_sin(phi);
+        *c.add(2) = u;
+    }
     let (mut p, mut n, mut t) = (pos, nor, uv);
     for iy in 0..=hs {
         let r = rows.add(iy * 4);

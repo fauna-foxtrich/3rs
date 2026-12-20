@@ -23,13 +23,13 @@ console.log( '|---|' + sizes.map( () => '---:|---:|---:' ).join( '|' ) + '|---:|
 for ( const op of ops ) console.log( `| ${op} | ` + sizes.map( n => { const r = find( copy, op, n ); return r ? `${ms( bestStock( op, n ) )} | ${ms( r.organ )} | ${( bestStock( op, n ) / r.organ ).toFixed( 1 )}` : '- | - | -'; } ).join( ' | ' ) + ` | ${find( copy, op, sizes[ 0 ] ).crossings} |` );
 
 console.log( '\n### The data question: organ ms per mode (stock for reference)\n' );
-console.log( '| operation | n | stock JS | copy, scratch released (default) | copy, scratch kept | arena, three-born arrays | arena, user arrays | stock JS over arena arrays |' );
-console.log( '|---|---:|---:|---:|---:|---:|---:|---:|' );
+console.log( '| operation | n | stock JS | copy (default) | arena, three-born arrays | arena, user arrays | stock JS over arena arrays |' );
+console.log( '|---|---:|---:|---:|---:|---:|---:|' );
 for ( const op of ops ) for ( const n of sizes ) {
 
 	const c = find( copy, op, n ), k = find( keep, op, n ), a = find( arena, op, n, 'three' ), u = find( arena, op, n, 'user' );
 	const f = r => r ? ms( r.organ ) : '-';
-	console.log( `| ${op} | ${K( n )} | ${c ? ms( bestStock( op, n ) ) : '-'} | ${f( c )} | ${f( k )} | ${f( a )} | ${f( u )} | ${a ? ms( a.stock ) : '-'} |` );
+	console.log( `| ${op} | ${K( n )} | ${c ? ms( bestStock( op, n ) ) : '-'} | ${f( c )} | ${f( a )} | ${f( u )} | ${a ? ms( a.stock ) : '-'} |` );
 
 }
 
@@ -46,9 +46,9 @@ for ( const op of ops ) {
 }
 
 console.log( '\n### Stock at 5M across the fresh pages (ms)\n' );
-console.log( '| operation | copy page | keep page | arena page (user arrays) |' );
-console.log( '|---|---:|---:|---:|' );
-for ( const op of ops ) { const n = sizes[ 2 ], x = [ find( copy, op, n ), find( keep, op, n ), find( arena, op, n, 'user' ) ]; console.log( `| ${op} | ${x.map( r => r ? ms( r.stock ) : '-' ).join( ' | ' )} |` ); }
+console.log( '| operation | copy page | arena page (user arrays) |' );
+console.log( '|---|---:|---:|' );
+for ( const op of ops ) { const n = sizes[ 2 ], x = [ find( copy, op, n ), find( arena, op, n, 'user' ) ]; console.log( `| ${op} | ${x.map( r => r ? ms( r.stock ) : '-' ).join( ' | ' )} |` ); }
 
 console.log( '\n### Crossover (copy mode, fresh page per operation): microseconds per call, stock / organ\n' );
 for ( const [ title, cross ] of [ [ 'copy', iso( 'iso-cross-copy' ) ], [ 'arena', iso( 'iso-cross-arena' ) ] ] ) if ( cross.length ) {

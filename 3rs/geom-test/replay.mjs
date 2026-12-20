@@ -16,12 +16,11 @@ register( 'data:text/javascript,' + encodeURIComponent(
 
 globalThis.__3RS = { alwaysWasm: true };
 if ( process.env.GEOM_OFF ) globalThis.__3RS.off = [ 'geom' ];
-if ( process.env.GEOM_ARENA_MB ) globalThis.__3RS.geomArenaMB = Number( process.env.GEOM_ARENA_MB );
+if ( process.env.GEOM_ARENA_MB ) Object.assign( globalThis.__3RS, { geomArena: true, growth: 'fixed', organHeapMB: Number( process.env.GEOM_ARENA_MB ) } );
 
 const { ops } = await import( '../oracle/ops/index.mjs' );
 const { parse, wire, firstDiff } = await import( '../oracle/lib/codec.mjs' );
-await import( three );
-const organ = globalThis[ Symbol.for( '3rs.geom' ) ];
+const organ = ( await import( three ) ).BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
 
 for ( const k of [ 'warn', 'error' ] ) console[ k ] = () => {};
 

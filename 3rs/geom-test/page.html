@@ -8,12 +8,11 @@
 	<body>
 		<pre id="log"></pre>
 		<script>
-			// ?job=diff|speed|cross|micro  &mode=copy|keep|arena  &sizes=..  &ops=..
+			// ?job=diff|speed|cross|micro  &mode=copy|arena  &sizes=..  &ops=..
 			const q = new URLSearchParams( location.search );
 			const mode = q.get( 'mode' ) || 'copy';
 			window.__3RS = { alwaysWasm: true };
-			if ( mode === 'keep' ) window.__3RS.geomKeepMB = 4095;
-			if ( mode === 'arena' ) window.__3RS.geomArenaMB = Number( q.get( 'arenaMB' ) || 3072 );
+			if ( mode === 'arena' ) Object.assign( window.__3RS, { geomArena: true, growth: 'fixed', organHeapMB: Number( q.get( 'arenaMB' ) || 3072 ) } );
 		</script>
 		<script type="importmap">
 			{ "imports": { "three": "../../src/Three.js" } }
@@ -24,6 +23,7 @@
 			import { runAll } from './diff.js';
 			import { speed, crossover, micro } from './bench.js';
 
+			globalThis.__geomTest = THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
 			const log = line => { document.getElementById( 'log' ).textContent += line + '\n'; console.log( line ); };
 			const sizes = ( q.get( 'sizes' ) || '' ).split( ',' ).filter( Boolean ).map( Number );
 			const ops = ( q.get( 'ops' ) || '' ).split( ',' ).filter( Boolean );
@@ -38,7 +38,7 @@
 				else if ( job === 'micro' ) result = await micro( THREE, log );
 				result.mode = mode;
 				result.userAgent = navigator.userAgent;
-				result.stats = globalThis[ Symbol.for( '3rs.geom' ) ].stats;
+				result.stats = globalThis.__geomTest.stats;
 				window._result = result;
 
 			} catch ( e ) {

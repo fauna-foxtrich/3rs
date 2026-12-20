@@ -1,16 +1,15 @@
 #!/bin/sh
 # Runs every Chrome job in sequence (one browser at a time). Usage: PORT=8322 sh 3rs/geom-test/all.sh <outdir> [jobs...]
-# Jobs: micro cross-copy cross-arena speed-copy speed-keep speed-arena diff diff-arena diff-big
+# Jobs: micro cross-copy cross-arena speed-copy speed-arena diff diff-arena diff-big
 out=$1; shift
 mkdir -p "$out"
-[ $# -eq 0 ] && set -- micro cross-copy cross-arena speed-copy speed-keep speed-arena diff diff-arena diff-big
+[ $# -eq 0 ] && set -- micro cross-copy cross-arena speed-copy speed-arena diff diff-arena diff-big
 for job in "$@"; do
 	case $job in
 		micro) q="job=micro" ;;
 		cross-copy) q="job=cross&mode=copy" ;;
 		cross-arena) q="job=cross&mode=arena" ;;
 		speed-copy) q="job=speed&mode=copy" ;;
-		speed-keep) q="job=speed&mode=keep" ;;
 		speed-arena) q="job=speed&mode=arena" ;;
 		diff) q="job=diff&mode=copy&sizes=3,1000,70000" ;;
 		diff-arena) q="job=diff&mode=arena&sizes=3,1000,70000" ;;

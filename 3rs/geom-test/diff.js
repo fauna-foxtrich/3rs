@@ -402,7 +402,7 @@ export function runCase( THREE, ops, opName, opts, seed ) {
 	const op = ops[ opName ];
 	const arrays = makeArrays( opts, seed );
 	const arrays2 = op.two ? makeArrays( Object.assign( {}, opts, { n: Math.max( 3, Math.floor( opts.n / 2 ) ), tris: undefined } ), seed + 1 ) : null;
-	const organ = globalThis[ Symbol.for( '3rs.geom' ) ];
+	const organ = globalThis.__geomTest;
 	const cfg = globalThis.__3RS || ( globalThis.__3RS = {} );
 	const quiet = console.error, quietW = console.warn;
 
@@ -539,7 +539,7 @@ export function generatorCases( big ) {
 
 export function runGenerators( THREE, big, log = () => {} ) {
 
-	const organ = globalThis[ Symbol.for( '3rs.geom' ) ];
+	const organ = globalThis.__geomTest;
 	const cfg = globalThis.__3RS || ( globalThis.__3RS = {} );
 	const rows = {};
 	let cases = 0, failures = 0;
