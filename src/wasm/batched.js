@@ -383,7 +383,7 @@ function adopt( mesh, st, minGcap ) {
 
 	}
 
-	const gcap = Math.max( 64, minGcap, st.gcap, geos.length * 2 );
+	const gcap = Math.max( 8, minGcap, st.gcap, geos.length * 2 ); // 100 bytes per geometry; grows by re-adopting
 
 	// layout, as offsets into the block
 	let o = 0;
