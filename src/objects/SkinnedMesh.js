@@ -7,6 +7,8 @@ import { Vector4 } from '../math/Vector4.js';
 import { Ray } from '../math/Ray.js';
 import { AttachedBindMode, DetachedBindMode } from '../constants.js';
 import { warn } from '../utils.js';
+import { skinnedBounds } from '../wasm/anim.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _baseVector = /*@__PURE__*/ new Vector4();
 
@@ -118,6 +120,9 @@ class SkinnedMesh extends Mesh {
 
 		this.boundingBox.makeEmpty();
 
+		// 3rs: the whole mesh in one wasm call
+		if ( skinnedBounds( this, 0, SkinnedMesh.prototype.getVertexPosition, SkinnedMesh.prototype.applyBoneTransform ) ) return;
+
 		const positionAttribute = geometry.getAttribute( 'position' );
 
 		for ( let i = 0; i < positionAttribute.count; i ++ ) {
@@ -146,6 +151,9 @@ class SkinnedMesh extends Mesh {
 		}
 
 		this.boundingSphere.makeEmpty();
+
+		// 3rs: the whole mesh in one wasm call
+		if ( skinnedBounds( this, 1, SkinnedMesh.prototype.getVertexPosition, SkinnedMesh.prototype.applyBoneTransform ) ) return;
 
 		const positionAttribute = geometry.getAttribute( 'position' );
 
@@ -178,7 +186,7 @@ class SkinnedMesh extends Mesh {
 	raycast( raycaster, intersects ) {
 
 		const material = this.material;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: a read that does not hand the matrix out (here and below)
 
 		if ( material === undefined ) return;
 
@@ -237,7 +245,7 @@ class SkinnedMesh extends Mesh {
 
 			this.skeleton.calculateInverses();
 
-			bindMatrix = this.matrixWorld;
+			bindMatrix = worldOf( this );
 
 		}
 
@@ -293,7 +301,7 @@ class SkinnedMesh extends Mesh {
 
 		if ( this.bindMode === AttachedBindMode ) {
 
-			this.bindMatrixInverse.copy( this.matrixWorld ).invert();
+			this.bindMatrixInverse.copy( worldOf( this ) ).invert();
 
 		} else if ( this.bindMode === DetachedBindMode ) {
 
@@ -346,7 +354,7 @@ class SkinnedMesh extends Mesh {
 
 				const boneIndex = _skinIndex.getComponent( i );
 
-				_matrix4.multiplyMatrices( skeleton.bones[ boneIndex ].matrixWorld, skeleton.boneInverses[ boneIndex ] );
+				_matrix4.multiplyMatrices( worldOf( skeleton.bones[ boneIndex ] ), skeleton.boneInverses[ boneIndex ] );
 
 				target.addScaledVector( _vector4.copy( _baseVector ).applyMatrix4( _matrix4 ), weight );
 

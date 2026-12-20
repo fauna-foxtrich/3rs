@@ -1,4 +1,5 @@
 import { warn, error } from '../utils.js';
+import { bindingChanged, registerPropertyBinding } from '../wasm/anim.js';
 // Characters [].:/ are reserved for track binding syntax.
 const _RESERVED_CHARS_RE = '\\[\\]\\.:\\/';
 const _reservedRe = new RegExp( '[' + _RESERVED_CHARS_RE + ']', 'g' );
@@ -486,6 +487,8 @@ class PropertyBinding {
 	 */
 	bind() {
 
+		bindingChanged( this ); // 3rs
+
 		let targetObject = this.node;
 		const parsedPath = this.parsedPath;
 
@@ -721,6 +724,8 @@ class PropertyBinding {
 	 */
 	unbind() {
 
+		bindingChanged( this ); // 3rs
+
 		this.node = null;
 
 		// back to the prototype version of getValue / setValue
@@ -790,5 +795,7 @@ PropertyBinding.prototype.SetterByBindingTypeAndVersioning = [
 
 ];
 
+
+registerPropertyBinding( PropertyBinding.prototype ); // 3rs
 
 export { PropertyBinding };

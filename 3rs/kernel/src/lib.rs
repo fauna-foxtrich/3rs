@@ -25,6 +25,8 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
+mod anim; // organ/anim: Skeleton.update, skinning bounds, AnimationMixer evaluation
+
 /// The host's (JavaScript's) own transcendental functions, imported from src/wasm/slab.js.
 /// Use these, never libm, wherever a result must match stock three bit for bit: they are not correctly
 /// rounded, so engines and libm disagree in the last bit. (Declaring `extern "C" fn sin` does NOT import:
