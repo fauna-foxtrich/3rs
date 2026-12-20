@@ -1,7 +1,7 @@
 cycle 0: 349 blocks, 46.9 MB in use, kernel memory 59.2 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 59.2 MB
 cycle 3: 351 blocks, 46.6 MB in use, kernel memory 74.0 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 74.0 MB
-cycle 6: 370 blocks, 50.3 MB in use, kernel memory 92.5 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 92.5 MB
-cycle 9: 362 blocks, 51.3 MB in use, kernel memory 92.5 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 92.5 MB
-cycle 11: 358 blocks, 50.0 MB in use, kernel memory 92.5 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 92.5 MB
+cycle 6: 370 blocks, 50.3 MB in use, kernel memory 74.0 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 74.0 MB
+cycle 9: 362 blocks, 51.3 MB in use, kernel memory 74.0 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 74.0 MB
+cycle 11: 358 blocks, 50.0 MB in use, kernel memory 74.0 MB; after gc: 0 blocks, 0.0 MB in use, kernel memory 74.0 MB
 18 seeded cases + edge cases; 0 differences (on reused blocks)
 at exit: 78 blocks, 34.5 MB in use, kernel memory 115.6 MB, arrays replaced 17 times; kernel calls 8374

@@ -308,8 +308,12 @@ Parts that stay JS inside the fast path:
 # Adoption (2026-12-19, second round)
 
 Everything above this line describes the branch before the seam landed and is kept as the record of
-that round. Where the two disagree, this section is current. Branch now contains trunk `9623630`
-(seam, gate, and the raycast organ, which landed while this round ran and was merged in too).
+that round. Where the two disagree, this section is current. The branch now contains trunk
+`ae143df`: the seam and gate I was asked to merge (`770f938`), and the raycast, geom and anim organs
+and the seam's second step, which landed on trunk while this round ran and were merged in as well
+(three merges; the only conflicts were the generated `kernel.wasm.js` and the `mod` lines in `lib.rs`).
+The checks below were rerun on the Mac after the last merge; the speed tables are from the merge before
+it (one confirming speed run after the last merge gave the same ratios).
 
 ## What changed
 
@@ -338,7 +342,10 @@ that round. Where the two disagree, this section is current. Branch now contains
 - `slab.crossings` is incremented at every kernel call (`batchedStats.crossings` kept for the bench).
 - three's files against trunk: `BatchedMesh.js` 40 / 11, `InstancedMesh.js` 15 / 2, `Object3D.js`
   2 / 1, `lib.rs` 1 / 0. `batched.js` is 940 lines (was 1033), `batched.rs` 712 (was 741). The
-  kernel wasm is 38,515 bytes with all three organs in it, 13,356 of them this organ's.
+  kernel wasm is 77,503 bytes with every organ in it, 13,348 of them this organ's.
+- **Out of memory** (`slab.tryMalloc` returns 0, added by the seam's second step): the mesh stays on
+  the stock path with the arrays it has; InstancedMesh takes the stock loop. Checked with a 1 MB
+  organ heap in `'fixed'` mode: 317 fallbacks, results identical.
 
 ## Grades
 
@@ -349,7 +356,7 @@ that round. Where the two disagree, this section is current. Branch now contains
 | differential, pristine r187 / off / wasm, 54 seeded cases + 14 precision + 12 edge | Mac, node 22 and Chrome 159 | 80 of 80 groups identical, max abs diff 0; seeded cases 2506 kernel calls, 0 fallbacks |
 | growth (below) | Mac, node 22 and Chrome 159, `growth: 'grow'`, `'resizable'` (Chrome), `'fixed'` | identical in all |
 | WebGL framebuffer, 10 frames, ANGLE Metal on the M1 Max | Mac, Chrome 159 | 0 bytes differ, pristine / wasm and pristine / off |
-| create / drop cycles, 12 x 300 meshes, `--expose-gc` | Mac and hearth, node | 0 blocks and 0 MB in use after gc each cycle; kernel memory settles at 92.5 MB for about 50 MB live; differential identical on reused blocks |
+| create / drop cycles, 12 x 300 meshes, `--expose-gc` | Mac and hearth, node | 0 blocks and 0 MB in use after gc each cycle; kernel memory settles at 74 MB for about 50 MB live; differential identical on reused blocks |
 | gate, `--quick --base trunk` | hearth, Chrome 156 | PASS (lines below) |
 
 **Growth test** (`growthCase` in `3rs/bench/batched/diff.mjs`, `node-growth.mjs`, `page.html?run=growth`).
@@ -358,14 +365,14 @@ third frame a new BatchedMesh of 1500 to 2400 instances, now and then a `setInst
 times a mesh outgrows its geometry table with the memory filled to within 64 bytes first, so the
 allocation that moves the mesh's own arrays is the one that grows the memory. Every draw list of
 every mesh every frame (756 mesh frames), plus bounds and raycasts of BatchedMesh and InstancedMesh,
-compared with pristine r187 and with the organ off. Memory went 2.0 to 92.5 MB and the arrays were
+compared with pristine r187 and with the organ off. Memory went 2.0 to 93.7 MB and the arrays were
 replaced 16 times; all identical. The test also asserts that an array taken before the loop is
 detached afterwards, that what each mesh holds at the end is whole and over the current buffer,
 and that the memory really grew. Teeth: with the `onGrow` listener disabled the test fails at once
 (reading a detached array throws); with the re-read after `malloc` removed it fails in `adopt`.
 The ordinary differential is then run in the grown memory: identical.
 
-**Gate scoreboard** (hearth, head `7b409d3`, base trunk `9623630`):
+**Gate scoreboard** (hearth, head `4c1901c`, base trunk `ae143df`):
 
     PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
       tests: +0 −0
@@ -373,11 +380,13 @@ The ordinary differential is then run in the grown memory: identical.
       render: GL call trace equality: pass
     unit tests     PASS  +0 −0   (core 1982 / 0 / 1, addons 145 / 0 / 0, base and head)
     oracle         PASS  4985 cases × 3 configurations, all bit-exact
-    differential   PASS  3 scenarios, 154701986 cases, 0 mismatches, max abs diff 0
+    differential   PASS  6 scenarios, 437887090 cases, 0 mismatches, max abs diff 0
                    batched 118,178,392 cases, 0 mismatches, 2 runs bit-exact
     GL call trace  PASS  20/20 call streams identical to base (7 scenes × 6 frames, 13 examples, 54,363 GL calls)
     deviations     PASS  no file under test/ differs from base
-    size           PASS  kernel.wasm 38,515 B (+13,356); three.core.js + three.module.js +51,426 B
+    size           PASS  kernel.wasm 77,503 B (+13,348); three.core.js + three.module.js +51,757 B
+
+The same gate passed at the two earlier merge points (base `770f938`: 2 scenarios; base `9623630`: 3).
 
 `3rs/diff/batched.scenario.mjs` is the three-line adapter form; its scenario
 `3rs/diff/scenarios/batched.js` runs this report's cases (sizes 1k, 3k, 10k, the precision and edge
@@ -460,8 +469,11 @@ What got slower with adoption:
    `slab.viewFor( owner, key, Type, ptr, length )` that keeps one weak list and re-makes them in one
    place. `growth: 'resizable'` makes the problem vanish (tested: arrays replaced 0 times,
    identical), at the access cost the seam measured.
-2. **`slab.mallocFor( owner, bytes )` plus an explicit `slab.free` of the same block is a trap.** The
-   finalizer frees the pointer it was registered with. If the organ freed that block itself earlier
+2. **`slab.mallocFor( owner, bytes )` plus an explicit `slab.free` of the same block was a trap**
+   (fixed on trunk by the seam's second step while I wrote this: `free` now cancels the
+   registration. I have not moved back to `mallocFor`; my token scheme also keeps a block alive
+   while an old array of it is still held by outside code, which `mallocFor( mesh )` would not.)
+   As it was: the finalizer frees the pointer it was registered with. If the organ freed that block itself earlier
    and the arena handed the address to someone else, the finalizer later frees the stranger's live
    block ("double free is harmless" holds only until the address is reused). There is no way to
    unregister. I need re-allocation while the owner lives (`setInstanceCount`), so I use
@@ -476,8 +488,8 @@ What got slower with adoption:
    wins, -0 < +0), reachable on stable through `f64x2_max` / `f64x2_min` the same way `sqrt` is, and
    branch-free, which matters in a hot loop (the hand-written form mispredicts; measured in the first
    round). Proposed: add both to `crate::exact`. My two shims are in `batched.rs` meanwhile.
-5. **Size classes without coalescing**: after churn the kernel memory sits at about 1.85x the live
-   BatchedMesh bytes (92.5 MB for 50 MB) and stays there. Bounded, so acceptable; a mesh that
+5. **Size classes without coalescing**: after churn the kernel memory sits at about 1.5x the live
+   BatchedMesh bytes (74 MB for 50 MB; 92.5 MB before the seam's second step) and stays there. Bounded, so acceptable; a mesh that
    grows through many `setInstanceCount` steps leaves one dead block per size class behind until
    something of that class is asked for again.
 6. **`worldOf` costs what `obj.matrixWorld` costs** on the M1 (above); its value is not handing the

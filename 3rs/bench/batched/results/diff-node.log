@@ -80,4 +80,4 @@ seeded cases: kernel calls 2506, adopts 48, fallbacks to stock 0
   edge: lazy bounds caching (which geometries get bounds, and when): 41 values, identical
   edge: validateInstanceId errors: 1833 values, identical
 54 seeded cases + edge cases; 0 differences
-kernel calls 2693, adopts 111, fallbacks to stock 12; 97.4 s
+kernel calls 2693, adopts 111, fallbacks to stock 12; 113.9 s
