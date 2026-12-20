@@ -165,4 +165,20 @@ Gate bundle: +85 B min+gzip at most, no new wasm.
   redo the setup if it moved.
 
 ## State
-- Merge-ready: (filled after the final gate)
+- **Merge-ready: yes.** Branch `fix/robust` contains trunk dcc5e35; working tree clean.
+- **Gate:** `--quick --base 7e89746` PASS on 2b51e5c.
+  - deviations: PASS
+  - oracle: PASS, 4985 × 3, all bit-exact
+  - size: PASS
+  - bundle: PASS, +85 B max (+AnimationMixer)
+  - unit: PASS, +0 −0
+  - diff: PASS, 13 scenarios, 1,226,078,161 cases, 0 mismatches (growth: 3,039,292 numbers, bit-exact)
+  - trace: PASS, 25/25
+  - coverage: PASS, unchanged
+  - churn: PASS, heap 13.2 MB after warm-up and forced (bound 13.5 MB), 40 slots live at the end
+- **Churn:** 32/32 passes on the final check, every number identical across runs. It still fails three leaks:
+  the two mutants and cull's real retention, which is fixed here.
+- **Speed:** no per-frame path changed except cull's two WeakRefs per render (about 80 ns). Not measured on the
+  frame clock.
+- **Left undone:** H3–H7 and H9. Each needs a user getter or override that allocates (re-entrancy for H9).
+  Proposals are above. cull's `fill()` generation refresh is not exercised by growth-stress.
