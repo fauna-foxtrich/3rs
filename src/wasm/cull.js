@@ -449,11 +449,11 @@ function collect( c, ord ) {
 
 	}
 
-	// Where nearly every drawable object goes to three's per-object code anyway (sprites, material arrays,
-	// instanced / skinned meshes ...) the walk, the entries and the extra pass cost more than they save: measured
-	// at 50k, all of them stock per object is 0.8x of the stock path, three quarters is 1.1x to 1.5x.
-	// Above seven eighths the scene takes the stock path.
-	c.mostlyStock = esc * 8 > ( c.escKinds + fastPos.length ) * 7;
+	// Where most drawable objects go to three's per-object code anyway (sprites, material arrays, instanced /
+	// skinned meshes ...) the walk, the entries and the extra pass cost more than they save. Measured at 50k
+	// against this tree's own stock path (off: ['cull']): all of them 0.75x to 0.85x, three quarters 0.96x to
+	// 1.6x (parity within the noise), half 1.15x to 1.45x. From three quarters on the scene takes the stock path.
+	c.mostlyStock = esc * 4 >= ( c.escKinds + fastPos.length ) * 3 && esc > 0;
 	c.bindVersion = bindVersion;
 	cullStats.collects ++;
 

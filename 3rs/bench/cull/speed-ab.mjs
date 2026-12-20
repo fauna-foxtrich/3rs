@@ -112,7 +112,7 @@ try {
 		const s0 = row.ms[ names[ 0 ] ];
 		console.log( `${cfg.label.padEnd( 26 )} n=${String( cfg.n ).padStart( 5 )} in=${String( cfg.inside * 100 ).padStart( 3 )}%  ` +
 			names.map( n => `${n} ${row.ms[ n ].toFixed( 3 )}` + ( n === names[ 0 ] ? '' : ` (x${( s0 / row.ms[ n ] ).toFixed( 2 )})` ) ).join( '  ' ) +
-			names.filter( n => stats[ n ] ).map( n => `  [${n}: stock ${stats[ n ].stock}/${stats[ n ].calls}]` ).join( '' ) );
+			names.filter( n => stats[ n ] ).map( n => `  [${n}: stock ${stats[ n ].stock}/${stats[ n ].calls}` + ( stats[ n ].resumes !== undefined ? ` resumes ${stats[ n ].resumes}` : "" ) + "]" ).join( '' ) );
 
 	}
 
