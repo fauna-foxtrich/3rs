@@ -118,7 +118,7 @@ function _installSlabAccessors() {
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; },
 			set( v ) { setFlag( this, F_NEEDS, v ); }
 		},
-		// 3rs S4: modelViewMatrix / normalMatrix are mirrors as matrixWorld is (src/wasm/mv.js): made on first need,
+		// 3rs S4: modelViewMatrix / normalMatrix are mirrors as matrixWorld is (src/wasm/mv.js): made with the object,
 		// filled from the `mv` column when a kernel computed the last value. Not enumerable and without a setter, like
 		// stock's non-writable own properties.
 		modelViewMatrix: {
@@ -345,8 +345,10 @@ class Object3D extends EventDispatcher {
 			}
 		} );
 
-		// 3rs S4: on a slab-backed object these two are accessors on the prototype, made on first need (src/wasm/mv.js)
-		if ( _slot !== null ) { this[ kMV ] = null; this[ kNM ] = null; } else Object.defineProperties( this, {
+		// 3rs S4: on a slab-backed object these two are accessors on the prototype (src/wasm/mv.js), backed by these.
+		// Made here, as stock makes them, not on first need: made lazily at the first draw they land away from the object
+		// in memory, and on the M1 that cost the shadow pass 1.2 ms a frame at 10k casters (3rs/reports/s4-shadow-cost.md).
+		if ( _slot !== null ) { this[ kMV ] = new Matrix4(); this[ kNM ] = new Matrix3(); } else Object.defineProperties( this, {
 			/**
 			 * Represents the object's model-view matrix.
 			 *

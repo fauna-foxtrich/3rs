@@ -117,6 +117,7 @@ ok( MV.mvOff( 'mv-shadow' ) === false, 'shadow pass on' );
 MV.mvShadowFlush( fresh, fresh.length, light );
 ok( same( fresh[ 3 ].modelViewMatrix.elements, e4[ 3 ].mv ), 'shadow run, unpublished: main-pass value' );
 for ( const o of fresh ) MV.mvPublishShadow( o );
+ok( fresh.every( ( o, k ) => same( o[ MV.kMV ].elements, sh[ k ].mv ) && ( state( o ) & 4 ) === 0 ), 'shadow pass: published by copy into the backing Matrix4, no column bit (s4-shadow-cost)' );
 ok( fresh.every( ( o, k ) => same( o.modelViewMatrix.elements, sh[ k ].mv ) ), 'shadow pass: modelView published' );
 ok( fresh.every( ( o, k ) => same( o.normalMatrix.elements, e4[ k ].nm ) ), 'shadow pass: normalMatrix keeps the main pass value' );
 
@@ -142,7 +143,7 @@ ok( d !== undefined && d.writable === false && d.enumerable === false && MV.mvR(
 ok( MV.mvBoth( s ) === s.modelViewMatrix && MV.mvSync( s ) === s.modelViewMatrix && s[ MV.kNM ] === s.normalMatrix, 'no slot: mvBoth / mvSync / kNM are the own matrices' );
 globalThis.__3RS.off = false;
 const g = new T.Mesh();
-ok( g[ MV.kMV ] === null && MV.mvSync( g ).isMatrix4 && g[ MV.kNM ] !== null && g[ MV.kNM ].isMatrix3, 'never drawn: nothing made at construction; mvSync makes both' );
+ok( g[ MV.kMV ] !== null && g[ MV.kMV ].isMatrix4 && g[ MV.kNM ].isMatrix3 && MV.mvSync( g ) === g[ MV.kMV ] && ( state( g ) & 3 ) === 0, 'made at construction, as stock (s4-shadow-cost); mvSync returns it without handing out' );
 const g2 = new T.Mesh(); g2.normalMatrix;
 ok( MV.mvBoth( g2 ).isMatrix4 && g2[ MV.kNM ] === g2.normalMatrix, 'normalMatrix read first: mvBoth keeps it and makes the modelView' );
 
