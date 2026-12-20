@@ -375,9 +375,9 @@
   "identical": true,
   "rawBitsIdentical": true,
   "expectedToDiffer": false,
-  "crossings": 1063,
+  "crossings": 3533,
   "shadowResumes": 0,
-  "batched": 7242,
+  "batched": 8232,
   "crossingsOff": 0,
   "hashes": {
    "stock": "8da5ce2f389c6308",
