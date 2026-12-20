@@ -59,7 +59,7 @@ export async function churn( ctx ) {
 	if ( hi( forced, 'slots' ) > limits.forcedSlots ) problems.push( `with forced collections, slots ever handed out grew from ${num( w.slots )} after warm-up to ${num( hi( forced, 'slots' ) )}` );
 	if ( hi( forced, 'memory' ) > limits.forcedMemory ) problems.push( `with forced collections, the slab memory grew from ${mb( w.memory )} after warm-up to ${mb( hi( forced, 'memory' ) )}` );
 	const notes = [];
-	if ( hi( natural, 'slots' ) > limits.naturalSlots ) notes.push( `with V8 collecting on its own, slots ever handed out reached ${num( hi( natural, 'slots' ) )} (limit ${num( limits.naturalSlots )}: ${NATURAL_CAP} of never reclaiming)` );
+	if ( hi( natural, 'slots' ) > limits.naturalSlots ) notes.push( `with V8 collecting on its own, slots ever handed out reached ${num( hi( natural, 'slots' ) )} (more than ${NATURAL_CAP} of never reclaiming; reported, not graded)` );
 	const live = r.final.slots - r.final.free;
 	if ( live > limits.liveSlots ) problems.push( `after the last collection ${num( live )} slots are still live, ${num( w.slots - w.free )} were after warm-up: ${num( live - ( w.slots - w.free ) )} never came back` );
 	if ( r.final.arena > limits.liveArena ) problems.push( `after the last collection ${mb( r.final.arena )} of arena is still live, ${mb( w.arena )} was after warm-up` );

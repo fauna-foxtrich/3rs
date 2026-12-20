@@ -7,3 +7,6 @@ Worktree /home/giblfiz/hearth/3rs-wt/gate2, branch gate2 off trunk 9823f08. Port
 - 23:05 coverage counters in slab(matrix)/raycast/geom/anim/batched/shape/parse; bundle (rollup+terser+gzip, 5 entries) 10 s; coverage workload 3 s.
 - 23:20 churn: forced gc steady (slots 42,166 flat, 24 MB). Natural gc: high water follows V8 major-GC interval: 115-282 MB slab vs 24 MB forced, slots 0.31-0.79 of never-reclaiming; never shrinks. Not a leak (final forced gc: live slots back to survivors'). Natural phase made report-only; leak check is live-after-final-gc.
 - 23:25 coordinator added S0 of RENDER-SEAM (recorder slices + trace scenes).
+- 23:40 S0 done: recorder slices + selftest; scenes mixed/unique/lensflare/reflector/hooks all identical.
+- 23:55 mutations: recorder, bundle x2, coverage x2, churn x3 all caught (report section 6).
+- 00:08 full quick gate --base 7e89746: PASS 170 s. Report written.

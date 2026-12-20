@@ -16,7 +16,7 @@ export function markdown( b ) {
 	L.push( `Renderer: **${b.env.renderer}**${b.env.softwareRenderer ? ' — SOFTWARE RENDERER, this is not a GPU run' : ''}. ${b.env.chrome}, node ${b.env.node}, ${b.env.cpu}.`, '' );
 
 	L.push( '| component | result | summary | s |', '|---|---|---|---:|' );
-	const order = [ [ 'unit', 'unit tests' ], [ 'oracle', 'oracle' ], [ 'diff', 'differential' ], [ 'trace', 'GL call trace' ], [ 'pixels', 'pixel A/B' ], [ 'deviations', 'deviations' ], [ 'speed', 'speed' ], [ 'size', 'size' ] ];
+	const order = [ [ 'unit', 'unit tests' ], [ 'oracle', 'oracle' ], [ 'diff', 'differential' ], [ 'trace', 'GL call trace' ], [ 'pixels', 'pixel A/B' ], [ 'deviations', 'deviations' ], [ 'speed', 'speed' ], [ 'size', 'size' ], [ 'bundle', 'bundle' ], [ 'coverage', 'escape-hatch coverage' ], [ 'churn', 'burst churn' ] ];
 	for ( const [ key, label ] of order ) {
 
 		if ( c[ key ] ) L.push( `| ${label} | ${ICON[ c[ key ].status ] || c[ key ].status} | ${cell( c[ key ].summary || '' )} | ${( b.timings[ key ] || 0 ).toFixed( 1 )} |` );
@@ -118,6 +118,39 @@ export function markdown( b ) {
 		L.push( '## Size', '', '| file | base bytes | head bytes | Δ | head gzip |', '|---|---:|---:|---:|---:|' );
 		for ( const r of c.size.rows ) L.push( `| ${r.file} | ${r.base ? n( r.base.bytes ) : '—'} | ${r.head ? n( r.head.bytes ) : '—'} | ${r.delta === null ? ( r.head && ! r.base ? 'new' : 'n/a' ) : ( r.delta >= 0 ? '+' : '−' ) + n( Math.abs( r.delta ) )} | ${r.head ? n( r.head.gzip ) : '—'} |` );
 		L.push( '' );
+
+	}
+
+	if ( c.bundle && c.bundle.rows ) {
+
+		const bd = c.bundle;
+		L.push( '## Bundle', '', `What a bundler keeps for a few small apps (rollup, tree-shaking, terser, gzip), against the organ reference \`${bd.ref.sha.slice( 0, 9 )}\` (${bd.ref.label}). Budget ${bd.budget.toLocaleString( 'en-US' )} B min+gzip per entry and no new wasm module, unless declared in 3rs/BUNDLE-CHANGES.md.`, '',
+			'| entry | reference min+gzip | head min+gzip | Δ | wasm modules | problem |', '|---|---:|---:|---:|---|---|' );
+		for ( const r of bd.rows ) L.push( `| ${cell( r.entry )} | ${r.ref && ! r.ref.error ? n( r.ref.gzip ) : 'n/a'} | ${r.head && ! r.head.error ? n( r.head.gzip ) : 'n/a'} | ${r.delta === null ? 'n/a' : ( r.delta >= 0 ? '+' : '−' ) + n( Math.abs( r.delta ) )} | ${r.head && r.head.wasm ? r.head.wasm.join( ' ' ) || 'none' : ''}${r.newWasm.length ? ' (new: ' + r.newWasm.join( ' ' ) + ')' : ''} | ${cell( [ ...r.problems, ...r.declared.map( d => 'declared ' + d ) ].join( '; ' ) )} |` );
+		L.push( '' );
+
+	}
+
+	if ( c.coverage && c.coverage.rows ) {
+
+		const cv = c.coverage, pct = x => x === null ? 'n/a' : ( x * 100 ).toFixed( 1 ) + '%';
+		L.push( '## Escape-hatch coverage', '', `Share of the gate's workload each organ did in wasm (handled / (handled + declined)), against the organ reference \`${cv.ref.sha.slice( 0, 9 )}\` (${cv.ref.label}). Fails on a drop of more than ${( cv.tolerance * 100 ).toFixed( 0 )} points.`, '',
+			'| organ | reference handled / declined | head handled / declined | reference share | head share | problem |', '|---|---:|---:|---:|---:|---|' );
+		for ( const r of cv.rows ) L.push( `| ${r.organ} | ${r.ref ? n( r.ref.handled ) + ' / ' + n( r.ref.declined ) : 'no counter'} | ${r.head ? n( r.head.handled ) + ' / ' + n( r.head.declined ) : 'no counter'} | ${pct( r.refShare )} | ${pct( r.headShare )} | ${cell( r.problem || '' )} |` );
+		if ( cv.errors.length ) L.push( '', 'The workload threw: ' + cv.errors.map( e => '`' + cell( e ) + '`' ).join( ', ' ) );
+		L.push( '' );
+
+	}
+
+	if ( c.churn && c.churn.cycles ) {
+
+		const ch = c.churn, mb = b => ( b / 1048576 ).toFixed( 1 );
+		L.push( '## Burst churn', '', `Bursts of ${n( ch.info.burst.meshes )} meshes, ${n( ch.info.burst.groups )} groups, ${n( ch.info.burst.geometries )} geometries and ${n( ch.info.burst.materials )} materials, every organ exercised, then dropped. Slab growth mode \`${ch.info.growth}\`.`, '' );
+		if ( ch.problems.length ) { L.push( '**Problems:**', '' ); for ( const p of ch.problems ) L.push( '- ' + cell( p ) ); L.push( '' ); }
+		if ( ch.notes && ch.notes.length ) { L.push( 'Not graded: ' + ch.notes.map( cell ).join( '; ' ), '' ); }
+		L.push( '| cycle | collection | slab MB | slots ever used | free slots | arena live MB | ms |', '|---:|---|---:|---:|---:|---:|---:|' );
+		ch.cycles.forEach( ( x, i ) => { if ( i < 10 || i % 8 === 0 || i === ch.cycles.length - 1 ) L.push( `| ${i} | ${x.phase} | ${mb( x.memory )} | ${n( x.slots )} | ${n( x.free )} | ${mb( x.arena )} | ${x.ms} |` ); } );
+		L.push( `| end | forced | ${mb( ch.final.memory )} | ${n( ch.final.slots )} | ${n( ch.final.free )} | ${mb( ch.final.arena )} | |`, '' );
 
 	}
 
