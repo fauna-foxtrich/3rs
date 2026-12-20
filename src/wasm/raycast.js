@@ -59,6 +59,9 @@ const READY = 1, UNSUPPORTED = 2, COOLING = 3;
 let rayPtr = 0, outPtr = 0, outCap = 0, modesPtr = 0, modesCap = 0;
 let scratchPtr = 0, scratchSize = 0;
 
+/** Escape-hatch coverage (3rs/gate/README.md): Mesh raycasts answered by the kernel / handed to stock's loops. */
+export const coverage = { handled: 0, declined: 0 };
+
 const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0, verifies: 0, stale: 0, scratchBytes: 0, noMemory: 0 };
 
 function boot() {
@@ -508,6 +511,14 @@ function build( c, geometry ) {
  * @return {boolean}
  */
 export function raycastMesh( object, raycaster, intersects, ray, check ) {
+
+	if ( raycastMesh_( object, raycaster, intersects, ray, check ) === true ) { coverage.handled ++; return true; }
+	coverage.declined ++;
+	return false;
+
+}
+
+function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 	const geometry = object.geometry, material = object.material;
 

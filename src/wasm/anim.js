@@ -58,6 +58,13 @@ slab.onGrow( takeViews );
 
 export { organOff };
 
+/**
+ * Escape-hatch coverage (3rs/gate/README.md). Units: one skeleton update, one skinned-bounds computation, one
+ * track evaluation of a running action, one binding applied by AnimationMixer.update. `handled` were done by the
+ * kernel, `declined` by three's JS (organ off for that phase, unsupported track or binding, override).
+ */
+export const coverage = { handled: 0, declined: 0 };
+
 export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, skinningWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapFailed: 0 };
 
 // ---- memory -----------------------------------------------------------------------------------
@@ -257,7 +264,7 @@ export function skeletonUpdate( skeleton ) {
 
 	if ( st === null ) {
 
-		stats.skeletonJS ++; return false;
+		stats.skeletonJS ++; coverage.declined ++; return false;
 
 	}
 
@@ -267,7 +274,7 @@ export function skeletonUpdate( skeleton ) {
 	K().anim_skel_update( st.ptr, count, out );
 	slab.crossings ++;
 	stats.crossings ++;
-	stats.skeletonWasm ++;
+	stats.skeletonWasm ++; coverage.handled ++;
 
 	if ( st.outGen !== memGen || st.outLen !== count ) {
 
@@ -349,6 +356,14 @@ function copyIn( array, offset, length, to ) {
 // mode 0: box (target = mesh.boundingBox, already made empty), mode 1: sphere. Returns false when the
 // caller must run the stock per-vertex loop. `getVertexPosition` / `applyBoneTransform` are SkinnedMesh's own.
 export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform ) {
+
+	if ( skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) === true ) { coverage.handled ++; return true; }
+	coverage.declined ++;
+	return false;
+
+}
+
+function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
 	if ( organOff( 'skinning' ) ) return false;
 	if ( mesh.getVertexPosition !== getVertexPosition || mesh.applyBoneTransform !== applyBoneTransform ) return false;
@@ -1044,6 +1059,7 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 	if ( ms === null || ms.mixer !== action._mixer ) {
 
 		if ( at !== undefined && at.live ) writeBack( action, at ); // the JS interpolants take over
+		coverage.declined += action._interpolants.length;
 		return false;
 
 	}
@@ -1073,9 +1089,11 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 	}
 
 	const js = at.js;
+	coverage.handled += at.n;
 
 	if ( js !== null ) {
 
+		coverage.declined += js.length;
 		// a JS track accumulating into a buffer the kernel also accumulates into: catch up first, to keep stock's order
 		if ( at.jsShared && nCmd > 0 ) flush();
 
@@ -1200,6 +1218,7 @@ export function mixerEnd( ms, accuIndex ) {
 		// stock order, stock setters; the kernel only catches up on accumulation
 		if ( nCmd > 0 ) flush();
 		const bindings = ms.mixer._bindings, nBindings = ms.mixer._nActiveBindings;
+		coverage.declined += nBindings;
 		for ( let i = 0; i !== nBindings; ++ i ) bindings[ i ].apply( accuIndex );
 
 	} else {
@@ -1214,6 +1233,7 @@ export function mixerEnd( ms, accuIndex ) {
 		}
 
 		const js = ms.js;
+		coverage.handled += ms.nApply; coverage.declined += js.length;
 		for ( let i = 0, l = js.length; i !== l; ++ i ) js[ i ].apply( accuIndex );
 
 	}

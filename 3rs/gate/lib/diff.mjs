@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, serve, GATE_DIR } from './common.mjs';
+import { launch, serve, GATE_DIR, portAt } from './common.mjs';
 
 export async function differential( ctx ) {
 
@@ -24,7 +24,7 @@ export async function differential( ctx ) {
 	const files = fs.existsSync( dir ) ? fs.readdirSync( dir ).filter( f => f.endsWith( '.scenario.mjs' ) ).sort() : [];
 	if ( files.length === 0 ) return { status: 'skip', scenarios: [], summary: 'no 3rs/diff/*.scenario.mjs in this tree' };
 
-	const srv = await serve( [ [ '/', ctx.tree ], [ '/@rust/', ctx.tree ], [ '/@stock/', ctx.tree ], [ '/@gate/', path.join( GATE_DIR, 'pages' ) ] ], ctx.port + 4, { isolate: true } );
+	const srv = await serve( [ [ '/', ctx.tree ], [ '/@rust/', ctx.tree ], [ '/@stock/', ctx.tree ], [ '/@gate/', path.join( GATE_DIR, 'pages' ) ] ], portAt( ctx, 4 ), { isolate: true } );
 	const browser = await launch( ctx, 'swiftshader' );
 	const res = { status: 'pass', scenarios: [], cases: 0, mismatches: 0, maxAbsDiff: 0 };
 	try {

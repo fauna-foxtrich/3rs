@@ -28,7 +28,11 @@ network service, apart from the QUnit script three's own test pages load from a 
 - The gate grades the working tree, uncommitted changes included, and says so on the scoreboard.
 - Base results are cached per commit in `3rs/gate/.cache/` (`--no-cache` to ignore). When the base is needed
   on disk it is checked out as a temporary git worktree there and removed afterwards.
-- It uses ten ports starting at `GATE_PORT` (default 8310).
+- It uses ten ports starting at `GATE_PORT` (default 8310). Where those ten are not free in a row, give them
+  explicitly: `GATE_PORTS=8470,8471,8472,8473,8475,8476,8478,8478,8478,8478` (ports 6 to 9 are used one at a time
+  after the trace, so they may repeat).
+- `--organ-base <ref>` is what the bundle and coverage checks compare against (default: the merge-base with trunk,
+  else `--base`). See "The organ reference" below.
 - Chrome: `GATE_CHROME=/path/to/chrome`, else `PUPPETEER_EXECUTABLE_PATH`, else the one puppeteer downloaded,
   else a system Chrome.
 - `--only unit,trace` runs a subset. A subset can fail a change; it cannot approve one.
@@ -69,13 +73,29 @@ both the stock path and the Rust path (the convention is written out at the top 
 any mismatch, on a thrown error, or on zero cases. *Rust and stock disagree on the scenario's inputs.*
 
 **GL call trace** — the primary rendering check; needs no GPU. Every WebGL call three makes (method,
-arguments, contents of typed arrays by hash) is recorded for 6 frames of 7 synthetic scenes and for one frame
+arguments, contents of typed arrays by hash) is recorded for 6 frames of 12 synthetic scenes and for one frame
 of 13 of three's examples, on base, on the working tree, and on the working tree with the stock switch. The
 streams must be identical, call for call. If they are, the GPU received the same commands and the pixels are
 the same by construction, on any GPU. Base is also traced twice: if base differs from itself in a scene, that
 is an error in the harness; if it differs in an example, the example is listed as not deterministic and not
 judged. *Your change altered what is sent to the GPU: a different draw order, a matrix that differs in its
 last bit, a missing or extra state change. The scoreboard shows the first differing call on both sides.*
+
+The scenes (`pages/scenes.js`): `static`, `moving`, `hierarchy`, `multi`, `culled` (the benchmark scenes),
+`transparent`, `churn` (reparenting, add/remove, replaced matrices, overridden methods), `mixed` (sprites, an
+instanced mesh, lines, points, a multi-material mesh, an LOD that switches), `unique` (every mesh its own geometry
+and material), `lensflare` (three's Lensflare: `renderBufferDirect` from a hook), `reflector` (three's Reflector:
+a nested `render` from `onBeforeRender`) and `hooks` (`texture.onUpdate`, an attribute's `onUploadCallback`,
+`setDrawRange` and a colour change inside `onBeforeRender`, `onAfterRender`). Addon scenes load the addon from
+each variant's own tree.
+
+The recorder (`pages/gl-recorder.js`) records what the GL reads. For WebGL2's `( data, srcOffset, srcLength )`
+overloads (`uniform*v`, `uniformMatrix*fv`, `bufferData`, `bufferSubData`, `clearBuffer*v`, `compressedTex*`,
+and `texImage*` / `texSubImage*` / `readPixels` with an offset) it records the selected slice in place of the view
+and drops the offset and length, so `uniformMatrix4fv( l, false, slab.F32, offset, 16 )` straight from wasm
+memory records exactly as stock's `uniformMatrix4fv( l, false, sixteenFloats )`. (`texImage*` and `readPixels` take
+no length: their slice runs to the end of the view.) A selftest runs before the scenes on every trace; a
+recorder that records the whole view again fails the component with `recorder selftest: …`.
 
 **pixel A/B** (`--full`) — three's own screenshot script (`test/e2e/puppeteer.js --make`) renders every
 example three screenshots, twice on base and once on the working tree, on this machine's GPU. Base against
@@ -98,6 +118,78 @@ on a quiet machine.
 
 **size** — bytes of the kernel `.wasm` embedded in `src/wasm/kernel.wasm.js` and of three's build outputs
 (the repository's own rollup config, built in memory), against base. Reported; never a failure.
+
+**bundle** — tree-shaking budget (`lib/bundle.mjs`, `lib/bundle-entries.mjs`). Five small apps (`Object3D only`,
+`Scene+Mesh+BoxGeometry+camera`, `+Raycaster`, `+AnimationMixer`, `WebGLRenderer app`) are bundled with rollup
+(tree-shaking on), minified with terser and gzipped, from the working tree and from the organ reference. This is
+the gate's own copy of `3rs/shake-report.mjs`: a change cannot grade itself by editing that script. Fails when an
+entry contains an embedded wasm module (`<NAME>_WASM_BASE64`) it did not contain at the reference, or is more than
+**2,048 B min+gzip** larger. A change that grows a bundle on purpose declares it the way a draw-stream change does,
+with a line added to `3rs/BUNDLE-CHANGES.md`:
+
+    Object3D only: +6 KB the seam now carries the render table            (raises that entry's budget to 6 KB)
+    +Raycaster: +GEOM raycasting builds its BVH with the geometry module  (allows that module in that entry)
+    *: +3 KB ...                                                           (every entry)
+
+or with `--bundle-grows` (for a pull-request label), which excuses every entry and says so on the scoreboard.
+*Your change makes a page that does not use your organ ship it anyway: something runs on import (SEAM.md bundle
+rules), or a static import reaches a wasm module that should be loaded on first use.*
+
+**coverage** — escape-hatch coverage (`lib/coverage.mjs`, `pages/coverage.js`). An organ may decline any input to
+the stock JS path (SEAM.md §6), so a change can pass every equality check by declining the hard cases. Every organ
+glue module exports one counter object,
+
+    export const coverage = { handled: 0, declined: 0 };
+
+and increments it where it decides: `handled` for a unit of work its wasm path did, `declined` for one it handed
+to three's JS (escape hatch, size floor, unsupported input, out of memory). Plain integer increments; nothing else
+reads them. The gate runs its own fixed workload (a scene graph with every kind of barrier, geometry operations,
+raycasts, animation with skinning, batched and instanced meshes, shapes and curves, the three loaders, a few
+rendered frames with shadows) on the working tree and on the organ reference, then reads `coverage` from every
+`src/wasm/<organ>.js` and `examples/jsm/wasm/<organ>.js` (`slab.js` is reported as `matrix`). Fails when an organ's
+handled share drops by more than **3 points**, when an organ that counted at the reference no longer exports a
+counter or is no longer reached, or when the workload throws where it did not. An organ without a counter at the
+reference is reported, not judged. The units, per organ: matrix, a node visited by an update pass (the kernel's
+traversal positions are handled; a slab-backed node three's own code drives is declined, counted in Object3D.js);
+raycast, a `Mesh` raycast; geom, a whole-attribute or whole-geometry operation; anim, a skeleton update, a
+skinned-bounds computation, a track evaluation, a binding applied; batched, a draw-list update, bounds or
+candidate search; shape, a call through a door (earcut, shape / extrude / tube buffers, curve sampling) including
+the size checks in front of it; parse, a `parse()` of the STL, PLY or OBJ loader.
+*Your change does less of the workload in wasm than the reference did.*
+
+*Adding a counter to an organ (cull, mv, shadow, submit):* export the object above from the organ's glue module,
+pick one unit (a draw, an object culled, a list sorted), and count it once at the point where the wasm path is
+taken or refused, including the cheap checks in front of it. Count nothing when the organ is switched off by
+`__3RS.off`, if that is easy; it is never measured that way. Say in the module's header what the unit is. The gate
+finds the module by its path; the first change that adds a counter is reported, the ones after it are judged.
+
+**churn** — burst churn (`lib/churn.mjs`, `pages/churn.js`), on the working tree alone. Wasm memory never shrinks,
+and slots and arena blocks come back only through FinalizationRegistry callbacks. 56 bursts of 12,000 meshes,
+2,000 groups, 2,000 geometries and 1,000 materials (8 with `gc()` forced, via `--js-flags=--expose-gc`, the rest
+left to V8), rendering and running every organ in between (raycast with a BVH rebuild, normals, two animation
+tables, a skeleton rebuilt, extrude and shape, curve sampling, a BatchedMesh, an InstancedMesh), half the
+geometries disposed by hand. After every burst: survivors made before the churn (a matrix chain, raycasts on a
+large mesh, an animation mixer, a skeleton, instanced bounds, 64 `slab.mallocFor` canary blocks) must give the same
+results; every live burst mesh's slab-backed position must equal the tag written into it, and no two live objects
+may share a slot (the signature of a double free or a late finalizer that recycled a slot still in use); 64 new
+objects (most in recycled slots) must start as stock's do; no typed array a survivor holds may be detached. Fails
+also if, with forced collections, the slab memory or the slots ever handed out grow after 3 warm-up bursts (10% of
+memory, 5% of a burst's slots), or if, after a last forced collection, more than 256 slots or 1 MB of arena are
+still live beyond what was live after warm-up (a leak). About 8 s.
+With V8 collecting on its own the high water follows V8's major-collection interval, which a page cannot steer:
+measured on hearth, 115 to 282 MB of slab against 24 MB with forced collections, 0.31 to 0.79 of what never
+reclaiming would need. That is reported, not graded, and the slab never gives it back (see the report gate2.md).
+*Your change leaks slots or blocks, frees something twice, or lets a finalizer reach a slot or block that has been
+handed to someone else.*
+
+## The organ reference
+
+`--base 7e89746` (stock r187) has no organs: it cannot say how large 3rs's bundles were or how much an organ
+handled. The bundle and coverage checks therefore compare against the change's merge-base with trunk (`trunk`,
+else `origin/trunk`), or `--organ-base <ref>`, or, when neither exists, `--base`. In CI `--base` is the pull
+request's base commit on trunk, so the two agree; the maintainer's `--base 7e89746` run gets 3rs-against-3rs for
+these two checks and stock-against-3rs for the rest. The scoreboard names the reference it used. Results for a
+clean reference commit are cached like the base's.
 
 ## Changes to the draw stream
 
@@ -162,6 +254,8 @@ software renderer a GPU. On hearth it reads
     lib/common.mjs        git, cache, static server, browser launch and clean-up
     lib/unit.mjs  oracle.mjs  diff.mjs  trace.mjs  pixels.mjs  deviations.mjs  speed.mjs  size.mjs
     lib/declare.mjs       the changes-draw-stream declaration
+    lib/bundle.mjs  bundle-worker.mjs  bundle-entries.mjs    tree-shaking budget
+    lib/coverage.mjs  churn.mjs                               escape-hatch coverage, burst churn (pages/coverage.js, churn.js, organ.html)
     lib/scoreboard.mjs    scoreboard.json -> scoreboard.md
     pages/                gl-recorder.js (the WebGL call recorder), scenes.js, harness.js, trace.html, speed.html
     chrome-gpu.sh         Chrome launcher for the real GPU

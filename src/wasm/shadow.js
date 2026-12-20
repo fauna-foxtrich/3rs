@@ -51,6 +51,11 @@ const { kStock, R_CF, CF_STALE } = cullShared;
 const SF_CAST = 1, SF_RECEIVE = 2;
 const E_ESC = 1 << 24, E_UPDATE = 16 << 24, E_POS = 0xffffff;
 
+// escape-hatch coverage (3rs/gate/README.md): the unit is one shadow walk, a (light, viewport) of a shadow pass.
+// handled: the kernel walked it; declined: it went to three's JS (cull not taken, user code ran since the last
+// pass, a shadowed castShadow, an unusual frustum, memory full). Not counted while the organ is switched off.
+export const coverage = { handled: 0, declined: 0 };
+
 export const shadowStats = { walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0 };
 
 // ---- Object3D state --------------------------------------------------------------------------
@@ -272,7 +277,8 @@ function resume( c, k, camera, shadowCamera, light, layers, type, ctx ) {
  */
 export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
-	if ( c === null || COL === null || organOff( 'shadow' ) ) return false;
+	if ( organOff( 'shadow' ) ) return false;
+	if ( c === null || COL === null ) { coverage.declined ++; return false; }
 
 	shadowStats.walks ++;
 
@@ -283,6 +289,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 		Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
 
 		shadowStats.stock ++;
+		coverage.declined ++;
 		return false;
 
 	}
@@ -290,7 +297,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 	if ( bPARAMS === 0 ) {
 
 		bPARAMS = slab.tryMalloc( 352 );
-		if ( bPARAMS === 0 ) { shadowStats.stock ++; return false; }
+		if ( bPARAMS === 0 ) { shadowStats.stock ++; coverage.declined ++; return false; }
 		P_F64 = bPARAMS / 8; P_U32 = ( bPARAMS + 192 ) / 4; P_MVI = ( bPARAMS + 224 ) / 8;
 
 	}
@@ -298,7 +305,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 	if ( mvCap < c.count ) {
 
 		const cap = Math.ceil( c.count * 1.25 ), b = slab.tryMalloc( cap * 128 );
-		if ( b === 0 ) { shadowStats.stock ++; return false; } // memory full: this walk is stock's
+		if ( b === 0 ) { shadowStats.stock ++; coverage.declined ++; return false; } // memory full: this walk is stock's
 		if ( bMV !== 0 ) slab.free( bMV );
 		bMV = b; mvCap = cap;
 
@@ -336,6 +343,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 	ex.shadow_run( bPARAMS );
 	shadowStats.crossings ++;
 	slab.crossings ++;
+	coverage.handled ++;
 
 	if ( stale !== null ) for ( let j = 0, l = stale.length; j < l; j ++ ) U8[ rec[ stale[ j ] ] + R_CF ] &= ~ CF_STALE;
 

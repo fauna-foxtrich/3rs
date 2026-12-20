@@ -3,7 +3,7 @@
 // puppeteer.unit.js prints failures and a count, the gate needs every test's name and status.
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, serve, baseTree, cacheGet, cacheSet, slug } from './common.mjs';
+import { launch, serve, baseTree, cacheGet, cacheSet, slug, portAt } from './common.mjs';
 
 const PAGES = [ [ 'core', 'UnitTests.html' ], [ 'addons', 'UnitTestsAddons.html' ] ];
 
@@ -56,7 +56,7 @@ async function runTree( ctx, root, portBase ) {
 
 		const [ suite, pageName ] = PAGES[ i ];
 		if ( ! fs.existsSync( path.join( root, 'test/unit', pageName ) ) ) { out[ suite ] = { missing: true, tests: {}, messages: {}, counts: null, ms: 0 }; continue; }
-		out[ suite ] = await runPage( ctx, root, pageName, portBase + i );
+		out[ suite ] = await runPage( ctx, root, pageName, portAt( ctx, portBase + i ) );
 
 	}
 
@@ -71,11 +71,11 @@ export async function unit( ctx ) {
 	const basePromise = ( async () => {
 
 		let r = cacheGet( ctx, ctx.base.sha, key );
-		if ( ! r ) { baseCached = false; r = await runTree( ctx, await baseTree( ctx ), ctx.port + 2 ); cacheSet( ctx, ctx.base.sha, key, r ); }
+		if ( ! r ) { baseCached = false; r = await runTree( ctx, await baseTree( ctx ), 2 ); cacheSet( ctx, ctx.base.sha, key, r ); }
 		return r;
 
 	} )();
-	const [ head, base ] = await Promise.all( [ runTree( ctx, ctx.tree, ctx.port ), basePromise ] );
+	const [ head, base ] = await Promise.all( [ runTree( ctx, ctx.tree, 0 ), basePromise ] );
 
 	const res = { status: 'pass', baseCached, suites: {}, regressions: [], flaky: [], fixed: [], added: [], newFailing: [], removed: [], msHead: 0, msBase: 0 };
 	const suspects = {};
@@ -108,7 +108,7 @@ export async function unit( ctx ) {
 
 		const list = suspects[ suite ];
 		if ( ! list ) continue;
-		const again = list.some( s => s.head === 'failed' ) ? await runPage( ctx, ctx.tree, pageName, ctx.port ) : null;
+		const again = list.some( s => s.head === 'failed' ) ? await runPage( ctx, ctx.tree, pageName, portAt( ctx, 0 ) ) : null;
 		for ( const s of list ) {
 
 			if ( again && again.tests[ s.test ] === 'passed' ) res.flaky.push( s ); else res.regressions.push( s );
