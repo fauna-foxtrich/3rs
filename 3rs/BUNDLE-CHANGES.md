@@ -1,1 +1,2 @@
 WebGLRenderer app: +4 KB the shadow organ is on the render path: its glue (src/wasm/shadow.js) and shadow_run in the core kernel ship with every renderer that can draw shadows (measured +3,218 B min+gzip at organ/shadow e0e0106)
+WebGLRenderer app: +3 KB the render seam's DrawItem table (RENDER-SEAM §5, stage S2): the DrawItems class in src/wasm/render.js, cull's row / PERM bookkeeping and the WebGLRenderList sort / unshift wrappers, plus the kernel's growth (measured +2,875 B min+gzip at render/s2-drawitems ab2f759, of which ~400 B is the embedded kernel)

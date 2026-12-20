@@ -31,8 +31,16 @@
 //     the scene's fast objects, at the stamp renderSync gives (render stamp of this depth). The kernel reads them
 //     and G_SEEN (written by the kernel: first E_UPDATE of the geometry in this render), and M_ID (sort).
 //     Own columns there: geometry.cull_mark, material.cull_mark, u32 collect mark (glue only).
-//   one scratch / output block, slab.malloc, 84 bytes per position of the largest order seen:
-//     GOS f64, VIS u32, VZ f64, VGO f64, SORTED u32, KEYS 52 bytes
+//   the render list's DrawItem table (render seam, RENDER-SEAM §5; class DrawItems in render.js), one per
+//     WebGLRenderList object, `list[ kDrawItems ]`: the kernel writes a row per entry of its walk (traversal
+//     order) and the three lists' sorted order into PERM; this glue appends a row (FL_ESC) for every item stock
+//     code pushes, and writes PERM itself when the order is not the kernel's (a JS sort: the `sort` wrapper in
+//     WebGLRenderLists.js calls cullSorted; unsorted: push order). Sized by rows, not by order positions: when
+//     the table (or the sort scratch) is full the kernel returns with the position it stopped at, the glue
+//     grows it and calls again (one crossing per render once sizes have settled).
+//   scratch, slab.malloc, sized for the largest order seen: GOS f64 per position (groupOrder; dead once
+//     cullProject returns, so the shadow organ's walk writes its output there, cullShared.vis)
+//   sort scratch, slab.malloc: KEY_BYTES per row of the largest sorted table
 //
 //   read from the seam: the order block (orderOf), the "sphere" column through kernel world_sphere (the glue
 //   registers the column if nobody has yet), the world matrix (crate::world) only for z of a moved or
@@ -43,7 +51,7 @@
 // that render.
 
 import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
-import { renderSync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT } from './render.js';
+import { renderSync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -88,7 +96,6 @@ const R_LAY = 8, R_OID = 12, R_GEOM = 16, R_MAT = 20, R_CF = 24, R_KIND = 25, R_
 const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16, CF_STALE = 32, CF_LOD = 64, CF_SHADOW = 128;
 const CF2_RETAINED = 1;
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
-const E_ESC = 1 << 24, E_TRANSMISSIVE = 2 << 24, E_TRANSPARENT = 4 << 24, E_NOITEM = 8 << 24, E_UPDATE = 16 << 24, E_POS = 0xffffff;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
 
 /**
@@ -99,7 +106,7 @@ const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
  */
 export const coverage = { handled: 0, declined: 0 };
 
-export const cullStats = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
+export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
 
 // ---- Object3D state --------------------------------------------------------------------------
@@ -443,10 +450,8 @@ function collect( c, ord ) {
 
 }
 
-// one block for the kernel's scratch and output, sized for the largest order seen
-let scratchCap = 0, bScratch = 0;
-let bGOS = 0, bVIS = 0, bVZ = 0, bVGO = 0, bSORTED = 0, bKEYS = 0;
-let VIS = 0, VZ = 0, VGO = 0, SORTED = 0;
+// the kernel's per-position scratch (GOS), sized for the largest order seen
+let scratchCap = 0, bScratch = 0, bGOS = 0;
 
 function ensureScratch( count ) {
 
@@ -454,16 +459,28 @@ function ensureScratch( count ) {
 
 	if ( bScratch !== 0 ) slab.free( bScratch );
 	const n = Math.max( count, 1024, scratchCap + ( scratchCap >> 1 ) );
-	bScratch = slab.tryMalloc( n * 84 + 16 );
+	bScratch = slab.tryMalloc( n * 8 );
 	if ( bScratch === 0 ) { scratchCap = 0; return false; } // memory full
 	scratchCap = n;
-	bKEYS = ( ( bScratch + 15 ) & ~ 15 ) >>> 0; // 52 n, rounded up to 8 below
-	bGOS = bKEYS + ( ( n * 52 + 7 ) & ~ 7 );
-	bVZ = bGOS + n * 8;
-	bVGO = bVZ + n * 8;
-	bVIS = bVGO + n * 8;
-	bSORTED = bVIS + n * 4;
-	VIS = bVIS >>> 2; VZ = bVZ >>> 3; VGO = bVGO >>> 3; SORTED = bSORTED >>> 2;
+	bGOS = bScratch;
+	return true;
+
+}
+
+// the sort's scratch: KEY_BYTES per row (cull.rs), 16-aligned, sized for the largest table sorted
+const KEY_BYTES = 36;
+let keysCap = 0, bKeysBlock = 0, bKEYS = 0;
+
+function ensureKeys( rows ) {
+
+	if ( rows <= keysCap ) return true;
+
+	if ( bKeysBlock !== 0 ) slab.free( bKeysBlock );
+	const n = Math.max( rows, 256, keysCap * 2 );
+	bKeysBlock = slab.tryMalloc( n * KEY_BYTES + 16 );
+	if ( bKeysBlock === 0 ) { keysCap = 0; bKEYS = 0; return false; }
+	keysCap = n;
+	bKEYS = ( ( bKeysBlock + 15 ) & ~ 15 ) >>> 0;
 	return true;
 
 }
@@ -588,6 +605,11 @@ function reachable( o, root ) {
  */
 export function cullProject( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth ) {
 
+	// the list's DrawItem table is not valid for this render unless the kernel path below finishes it
+	const tbl = list[ kDrawItems ];
+	if ( tbl !== undefined ) tbl.drop();
+	_pending = null;
+
 	if ( organOff( 'cull' ) || ex === null ) return 0;
 
 	cullStats.calls ++;
@@ -634,6 +656,12 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( ! ( depth >= 0 && depth < RENDER_MAX_DEPTH ) ) { cullStats.stock ++; coverage.declined ++; return 0; } // no frame context at this depth
 
 	if ( ensureScratch( ord.count ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	let t = tbl;
+	if ( t === undefined ) t = list[ kDrawItems ] = new DrawItems( list );
+	// rows: what the last render used (the kernel asks for more if it runs out); the lists' items so far (XR's
+	// depth-sensing mesh, pushed before this pass) get rows after the kernel's
+	if ( t.begin() === false || t.reserve( Math.min( ord.count + 1, 256 ) ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	if ( sphereColumn === false ) {
 
@@ -767,18 +795,34 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	I32[ P_U32 + 2 ] = camera.layers.mask;
 	U32[ P_U32 + 3 ] = ( sortObjects ? R_Z : 0 ) | ( byRust ? R_SORT : 0 ) | ( camera.reversedDepth === true ? R_REVERSED : 0 );
 	U32[ P_U32 + 4 ] = stamp;
-	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = bVIS; U32[ P_U32 + 12 ] = bVZ; U32[ P_U32 + 13 ] = bVGO;
-	U32[ P_U32 + 14 ] = bSORTED; U32[ P_U32 + 15 ] = bKEYS;
+	U32[ P_U32 + 5 ] = 0; U32[ P_U32 + 6 ] = 0; U32[ P_U32 + 7 ] = 0; U32[ P_U32 + 8 ] = 0; // rows, list counts
+	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = t.h; U32[ P_U32 + 12 ] = bKEYS; U32[ P_U32 + 13 ] = keysCap;
+	U32[ P_U32 + 14 ] = 0; U32[ P_U32 + 16 ] = 1; // walk from the root; sortable until a NaN key
 
 	// SCAFFOLD: remove at fusion (the handover to the shadow organ, see cullLast)
 	c.stamp = stamp; c.scene = scene; c.objects = objects; c.frame = frame; c.lastStale = stale.length > 0 ? stale.slice() : null;
 	c.ptr = ord.ptr; c.count = ord.count; c.objs = ord.objs; _last = c;
 
 	const t1 = prof ? performance.now() : 0;
-	ex.cull_run( bPARAMS );
-	coverage.handled ++;
-	cullStats.crossings ++;
-	slab.crossings ++;
+	let room = true;
+
+	for ( ; ; ) {
+
+		ex.cull_run( bPARAMS );
+		cullStats.crossings ++;
+		slab.crossings ++;
+		const status = slab.U32[ P_U32 + 15 ];
+		if ( status === 0 ) break;
+		// the table (1) or the sort scratch (2) is full: grow it, the kernel goes on where it stopped
+		t.kernelRows();
+		room = status === 1 ? t.reserve( t.cap * 2 ) : ensureKeys( slab.U32[ P_U32 + 5 ] );
+		if ( room === false ) break;
+		cullStats.grows ++;
+		const U = slab.U32;
+		U[ P_U32 + 12 ] = bKEYS; U[ P_U32 + 13 ] = keysCap;
+
+	}
+
 	const t2 = prof ? performance.now() : 0;
 
 	if ( stale.length > 0 ) {
@@ -789,8 +833,18 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	}
 
-	const nvis = U32[ P_U32 + 5 ];
-	const r = fill( c, ord, nvis, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix );
+	if ( room === false ) {
+
+		// memory full: this render is stock's; nothing was pushed yet, and shadow may not take this pass's cache
+		_last = null; t.drop();
+		cullStats.stock ++; coverage.declined ++;
+		return 0;
+
+	}
+
+	coverage.handled ++;
+	t.kernelRows();
+	const r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth );
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
@@ -810,7 +864,9 @@ let _last = null;
 
 export const cullShared = {
 	kStock, R_CF, CF_STALE,
-	vis: () => bVIS,
+	// SCAFFOLD (until S3): shadow's walk writes its output into cull's per-position scratch (GOS: count f64, dead
+	// once cullProject has returned), not into the render list's DrawItem table, which submit still needs
+	vis: () => bGOS,
 	geometryAt: ( c, k ) => SG[ MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ],
 	materialAt: ( c, k ) => SM[ MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ],
 	// render seam (S1): the position's geometry / material slot in the resource spaces (0 none); columns in render.js G / M
@@ -966,44 +1022,252 @@ function resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, f
 
 }
 
-// SCAFFOLD: remove when the draw organ lands (render items exist because renderObjects is still JS)
-function fill( c, ord, nvis, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix ) {
+// Rows of the items stock code pushed. Push appends, so they are each list's tail beyond its length before the
+// stock call (b0, b1, b2): FL_ESC rows, `opos` the order position they came from (NO_SLOT: not known). Where they
+// fall among the kernel's items of the same list is kept for the push order (_before: kernel items pushed onto
+// that list before it), so the kernel's own items cost nothing here.
+let _before = new Uint32Array( 256 );
+const _stockN = [ 0, 0, 0 ]; // stock items given rows so far, per list
+const _lists = [ null, null, null ];
 
-	const objs = ord.objs, rec = c.rec, at = ord.ptr >>> 2;
+function account( t, list, opos, b0, b1, b2 ) {
+
+	const lists = _lists;
+	lists[ 0 ] = list.opaque; lists[ 1 ] = list.transmissive; lists[ 2 ] = list.transparent;
+
+	for ( let l = 0; l < 3; l ++ ) {
+
+		const items = lists[ l ], jl = items.length;
+
+		for ( let j = l === 0 ? b0 : ( l === 1 ? b1 : b2 ); j < jl; j ++ ) {
+
+			const s = t.n - t.nk;
+			if ( s >= _before.length ) { const a = new Uint32Array( _before.length * 2 ); a.set( _before ); _before = a; }
+			_before[ s ] = j - _stockN[ l ];
+			_stockN[ l ] ++;
+			if ( t.addStock( items[ j ], l, opos ) === false ) return false;
+
+		}
+
+	}
+
+	return true;
+
+}
+
+// The rows of the three lists in push order, into _order (list 0, then 1, then 2; `len` items each): the kernel's
+// items in row order, with the stock rows of the same list merged in where they were pushed.
+let _order = new Uint32Array( 0 );
+const _cursor = [ 0, 0, 0 ], _stockRow = [ 0, 0, 0 ], _kseen = [ 0, 0, 0 ];
+
+function pushOrder( t, len ) {
+
+	const total = len[ 0 ] + len[ 1 ] + len[ 2 ];
+	if ( _order.length < total ) _order = new Uint32Array( Math.max( total, _order.length * 2 ) );
+	const out = _order, U8 = slab.U8, LF = t.LF, nk = t.nk, n = t.n;
+	_cursor[ 0 ] = 0; _cursor[ 1 ] = len[ 0 ]; _cursor[ 2 ] = len[ 0 ] + len[ 1 ];
+	_kseen[ 0 ] = _kseen[ 1 ] = _kseen[ 2 ] = 0;
+
+	// the first stock row of each list
+	for ( let l = 0; l < 3; l ++ ) { let s = nk; while ( s < n && ( U8[ LF + s ] & LF_LIST ) !== l ) s ++; _stockRow[ l ] = s; }
+
+	const emitStock = ( l, upTo ) => {
+
+		let s = _stockRow[ l ];
+		while ( s < n && _before[ s - nk ] <= upTo ) {
+
+			out[ _cursor[ l ] ++ ] = s;
+			s ++;
+			while ( s < n && ( U8[ LF + s ] & LF_LIST ) !== l ) s ++;
+
+		}
+
+		_stockRow[ l ] = s;
+
+	};
+
+	for ( let r = 0; r < nk; r ++ ) {
+
+		const l = U8[ LF + r ] & LF_LIST;
+		if ( l === LIST_NONE ) continue;
+		if ( _stockRow[ l ] < n ) emitStock( l, _kseen[ l ] );
+		out[ _cursor[ l ] ++ ] = r;
+		_kseen[ l ] ++;
+
+	}
+
+	for ( let l = 0; l < 3; l ++ ) emitStock( l, 0xffffffff );
+	return out;
+
+}
+
+// a JS sort follows: each item carries its row (the lists are in push order here)
+function markRows( t, list ) {
+
+	const lists = _lists;
+	lists[ 0 ] = list.opaque; lists[ 1 ] = list.transmissive; lists[ 2 ] = list.transparent;
+	const len = _len3;
+	len[ 0 ] = lists[ 0 ].length; len[ 1 ] = lists[ 1 ].length; len[ 2 ] = lists[ 2 ].length;
+	const rows = pushOrder( t, len );
+	let w = 0;
+
+	for ( let l = 0; l < 3; l ++ ) {
+
+		const items = lists[ l ];
+		for ( let j = 0, jl = items.length; j < jl; j ++ ) items[ j ][ kRow ] = rows[ w ++ ];
+
+	}
+
+}
+
+const _len3 = [ 0, 0, 0 ];
+
+// PERM from the push order: unsorted lists, or (kernel !== null) lists that are each either the kernel's items
+// in the kernel's sorted order (PERM's segment, kernel[ l ] long) or a single stock item
+function permFromRows( t, list, kernel ) {
+
+	const len = t.len;
+	len[ 0 ] = list.opaque.length; len[ 1 ] = list.transmissive.length; len[ 2 ] = list.transparent.length;
+	const rows = pushOrder( t, len );
+	const U32 = slab.U32;
+
+	if ( kernel !== null ) {
+
+		// the kernel's segments (at its own offsets) move to the lists' offsets; the rest is push order
+		let kb = t.PERM, w = 0;
+		for ( let l = 0; l < 3; l ++ ) {
+
+			if ( kernel[ l ] > 0 ) rows.set( U32.subarray( kb, kb + len[ l ] ), w );
+			w += len[ l ]; kb += kernel[ l ];
+
+		}
+
+	}
+
+	U32.set( rows.subarray( 0, len[ 0 ] + len[ 1 ] + len[ 2 ] ), t.PERM );
+	t.perm = true;
+
+}
+
+// The table is complete for this render: PERM from the kernel when the lists hold only the kernel's items in the
+// kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
+let _pending = null, _pendingOpaque = null; // a table whose PERM waits for the JS sort of its list
+let _shifted = null, _shiftedOpaque = null; // the last table finished (background may unshift into its list)
+const _kernelLen = [ 0, 0, 0 ];
+
+function finishTable( t, ok, r, list, sortObjects, stamp, depth, marked ) {
+
+	if ( ok === false ) { _lists[ 0 ] = _lists[ 1 ] = _lists[ 2 ] = null; t.drop(); return r; } // memory full while giving stock's items rows
+	if ( r === 1 && sortObjects === true && marked !== true ) markRows( t, list ); // the lists are still in push order
+	_lists[ 0 ] = _lists[ 1 ] = _lists[ 2 ] = null;
+
+	if ( r === 2 ) {
+
+		const U32 = slab.U32;
+		_kernelLen[ 0 ] = U32[ P_U32 + 6 ]; _kernelLen[ 1 ] = U32[ P_U32 + 7 ]; _kernelLen[ 2 ] = U32[ P_U32 + 8 ];
+
+		if ( t.n === t.nk ) {
+
+			t.len[ 0 ] = _kernelLen[ 0 ]; t.len[ 1 ] = _kernelLen[ 1 ]; t.len[ 2 ] = _kernelLen[ 2 ];
+			t.perm = true;
+			cullStats.permKernel ++;
+
+		} else { permFromRows( t, list, _kernelLen ); cullStats.permPush ++; }
+
+	} else if ( sortObjects !== true ) {
+
+		permFromRows( t, list, null );
+		cullStats.permPush ++;
+
+	} else {
+
+		_pending = t; _pendingOpaque = list.opaque; // the caller sorts next (the items carry their rows)
+
+	}
+
+	t.finish( stamp, depth );
+	_shifted = t; _shiftedOpaque = list.opaque;
+	return r;
+
+}
+
+/** 3RS-HOOK (WebGLRenderList.sort wrapper): the list was sorted by three's code; its table's PERM follows. */
+export function cullSorted( opaque, transmissive, transparent ) {
+
+	if ( _pending !== null && _pendingOpaque === opaque ) { _pending.permFrom( opaque, transmissive, transparent ); cullStats.permSort ++; }
+	_pending = null; _pendingOpaque = null;
+
+}
+
+/** 3RS-HOOK (WebGLRenderList.unshift wrapper): background.addToRenderList put an item at the front of a list. */
+export function cullUnshifted( opaque, transmissive, transparent ) {
+
+	const t = _shifted;
+	if ( t === null || _shiftedOpaque !== opaque || t.live !== true ) return;
+	const len = t.len;
+	const l = opaque.length === len[ 0 ] + 1 ? 0 : ( transmissive.length === len[ 1 ] + 1 ? 1 : ( transparent.length === len[ 2 ] + 1 ? 2 : - 1 ) );
+	if ( l < 0 ) { t.drop(); return; }
+	t.unshifted( l, ( l === 0 ? opaque : ( l === 1 ? transmissive : transparent ) )[ 0 ] );
+
+}
+
+// SCAFFOLD: remove when the draw organ lands (render items exist because renderObjects is still JS)
+function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth ) {
+
+	const objs = ord.objs;
 	const opaque = list.opaque, transmissive = list.transmissive, transparent = list.transparent;
-	const reversed = camera.reversedDepth === true; // as WebGLRenderList.push: the projected z is inverted
+	const nvis = t.n; // the kernel's rows
 
 	// three's own code runs inside this loop (objects.update, the stock path of an escape) and may allocate
-	// slab memory, which replaces the arrays: they are fetched again whenever slab.generation has moved
-	let F64 = slab.F64, U32 = slab.U32, gen = slab.generation;
+	// slab memory, which replaces the arrays: they are fetched again whenever slab.generation has moved.
+	// Giving stock-built items rows may move the table's columns: their indices are fetched again after that.
+	let F64 = slab.F64, U32 = slab.U32, U8m = slab.U8, gen = slab.generation;
+	let OPOS = t.OPOS, LF = t.LF, GO = t.GO, RO = t.RO, Z = t.Z, OID = t.OID, OSLOT = t.OSLOT, blk = t.block;
 	const sorted = U32[ P_U32 + 9 ] !== 0;
 
 	if ( sorted && _pos.length < nvis ) _pos = new Uint32Array( Math.max( nvis, _pos.length * 2 ) );
+
+	// items already in the lists (pushed before this pass: XR's depth-sensing mesh) get the first stock rows
+	_stockN[ 0 ] = _stockN[ 1 ] = _stockN[ 2 ] = 0;
+	let ok = account( t, list, NO_SLOT, 0, 0, 0 );
+	if ( t.block !== blk ) { OPOS = t.OPOS; LF = t.LF; GO = t.GO; RO = t.RO; Z = t.Z; OID = t.OID; OSLOT = t.OSLOT; blk = t.block; }
 
 	// one pass in traversal order, exactly the pushes stock makes: render items are created while
 	// the objects are still hot in the cache; _pos remembers where each of the kernel's entries landed.
 	// After each call into three's code: if it changed anything the kernel had read (user code fired from inside,
 	// an attribute's onUpload for one), the kernel's verdicts for the objects after this one are void, and the
-	// rest of the traversal is three's own, from here (resume).
+	// rest of the traversal is three's own, from here (resume). Those rows stop being items (LIST_NONE).
 
 	const w0 = writes, x0 = slab.crossings, a0 = U8[ bANY ], stamp0 = ord.stamp;
 
 	for ( let e = 0; e < nvis; e ++ ) {
 
-		const v = U32[ VIS + e ];
-		const k = v & E_POS;
+		const k = U32[ OPOS + e ], lf = U8m[ LF + e ];
 
-		if ( ( v & E_ESC ) !== 0 ) {
+		if ( ( lf & FL_STOCKPOS ) !== 0 ) {
 
 			cullStats.escapes ++;
 			const o = objs[ k ];
-			projectStock( o, camera, F64[ VGO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
-			if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 ) return resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
-			if ( slab.generation !== gen ) { F64 = slab.F64; U32 = slab.U32; gen = slab.generation; }
+			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
+			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
+			if ( ok ) ok = account( t, list, k, b0, b1, b2 );
+
+			if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 ) {
+
+				if ( ok ) noItems( t, e + 1, nvis );
+				const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
+				const r = resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+				if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
+				return finishTable( t, ok, r, list, sortObjects, stamp, depth );
+
+			}
+
+			if ( slab.generation !== gen ) { F64 = slab.F64; U32 = slab.U32; U8m = slab.U8; gen = slab.generation; }
+			if ( t.block !== blk ) { OPOS = t.OPOS; LF = t.LF; GO = t.GO; RO = t.RO; Z = t.Z; OID = t.OID; OSLOT = t.OSLOT; blk = t.block; }
 
 		} else {
 
-			if ( ( v & E_UPDATE ) !== 0 ) {
+			if ( ( lf & FL_UPDATE ) !== 0 ) {
 
 				const o = objs[ k ];
 				const geometry = objects.update( o ); // a no-op for every later user of the same geometry
@@ -1011,23 +1275,29 @@ function fill( c, ord, nvis, camera, sortObjects, byRust, list, state, objects, 
 				if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 ) {
 
 					// what stock does after objects.update, then three's own code for the rest
-					finishStock( o, geometry, camera, slab.F64[ VGO + e ], sortObjects, list, projScreenMatrix );
-					return resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+					noItems( t, e, nvis );
+					const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
+					finishStock( o, geometry, camera, slab.F64[ t.GO + e ], sortObjects, list, projScreenMatrix );
+					if ( ok ) ok = account( t, list, k, b0, b1, b2 );
+					const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
+					const r = resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+					if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
+					return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 
 				}
 
-				if ( slab.generation !== gen ) { F64 = slab.F64; U32 = slab.U32; gen = slab.generation; }
+				if ( slab.generation !== gen ) { F64 = slab.F64; U32 = slab.U32; U8m = slab.U8; gen = slab.generation; }
 
 			}
 
-			if ( ( v & E_NOITEM ) === 0 ) {
+			const cls = lf & LF_LIST;
 
-				// everything a render item holds is in the columns or cached by position: the object is not touched
-				const cls = ( v & E_TRANSMISSIVE ) !== 0 ? 1 : ( ( v & E_TRANSPARENT ) !== 0 ? 2 : 0 );
-				const p = rec[ k ], slot = U32[ at + 3 * k ];
-				const z = F64[ VZ + e ];
+			if ( cls !== LIST_NONE ) {
+
+				// everything a render item holds is in the row or cached by slot: the object is not touched
+				const slot = U32[ OSLOT + e ];
 				if ( sorted ) _pos[ e ] = ( cls === 0 ? opaque : ( cls === 1 ? transmissive : transparent ) ).length;
-				list.pushItem( U32[ ( p + R_OID ) >>> 2 ], objs[ k ], SG[ slot ], SM[ slot ], F64[ VGO + e ], F64[ p >>> 3 ], reversed ? - z : z, cls );
+				list.pushItem( U32[ OID + e ], objs[ k ], SG[ slot ], SM[ slot ], F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls );
 
 			}
 
@@ -1039,7 +1309,7 @@ function fill( c, ord, nvis, camera, sortObjects, byRust, list, state, objects, 
 
 		// the caller sorts (custom sort function, NaN keys) or does not (sortObjects = false)
 		if ( byRust ) cullStats.jsSorts ++;
-		return 1;
+		return finishTable( t, ok, 1, list, sortObjects, stamp, depth );
 
 	}
 
@@ -1051,16 +1321,28 @@ function fill( c, ord, nvis, camera, sortObjects, byRust, list, state, objects, 
 
 	// Items pushed by stock code are merged in by the stock sort, and stock's comparator gives an engine-defined
 	// order as soon as one key is NaN: then its input must be stock's, traversal order, which it is right now.
-	if ( nanKey( opaque, nOpaque ) || nanKey( transmissive, nTransmissive ) || nanKey( transparent, nTransparent ) ) { cullStats.jsSorts ++; return 1; }
+	if ( nanKey( opaque, nOpaque ) || nanKey( transmissive, nTransmissive ) || nanKey( transparent, nTransparent ) ) { cullStats.jsSorts ++; return finishTable( t, ok, 1, list, sortObjects, stamp, depth ); }
 
-	const a = arrange( opaque, SORTED, nOpaque );
-	const b = arrange( transmissive, SORTED + nOpaque, nTransmissive );
-	const d = arrange( transparent, SORTED + nOpaque + nTransmissive, nTransparent );
+	// a JS sort will follow if a list holds stock's items too: the items get their rows before arrange moves them
+	const js = jsAfter( opaque, nOpaque ) || jsAfter( transmissive, nTransmissive ) || jsAfter( transparent, nTransparent );
+	if ( js && ok ) markRows( t, list );
+	const PERM = t.PERM;
+	const a = arrange( opaque, PERM, nOpaque );
+	const b = arrange( transmissive, PERM + nOpaque, nTransmissive );
+	const d = arrange( transparent, PERM + nOpaque + nTransmissive, nTransparent );
 
 	if ( _prof ) cullStats.msArrange += performance.now() - tA;
-	if ( a || b || d ) { cullStats.jsSorts ++; return 1; }
+	if ( a || b || d ) { cullStats.jsSorts ++; return finishTable( t, ok, 1, list, sortObjects, stamp, depth, true ); }
 	cullStats.kernelSorts ++;
-	return 2;
+	return finishTable( t, ok, 2, list, sortObjects, stamp, depth );
+
+}
+
+// rows [ from, to ) of the kernel's stop being items: user code ran, the rest of the traversal is stock's
+function noItems( t, from, to ) {
+
+	const U8 = slab.U8, LF = t.LF;
+	for ( let r = from; r < to; r ++ ) U8[ LF + r ] |= LIST_NONE;
 
 }
 
@@ -1079,6 +1361,9 @@ function nanKey( items, m ) {
 	return false;
 
 }
+
+// what arrange( items, sorted, m ) will return, without doing it
+function jsAfter( items, m ) { return m === 0 ? items.length > 1 : items.length !== m; }
 
 let _pos = new Uint32Array( 1024 );
 const _tmp = [];
