@@ -161,8 +161,7 @@ struct Rows {
     group: *mut i32,
     oid: *mut u32,
     perm: *mut u32,
-    list: *mut u8,
-    fl: *mut u8,
+    lf: *mut u8,
     var: *mut u8,
 }
 
@@ -180,21 +179,19 @@ impl Rows {
             group: t.group,
             oid: t.oid,
             perm: t.perm,
-            list: t.list,
-            fl: t.fl,
+            lf: t.lf,
             var: t.var,
         }
     }
 
     /// A row for an entry that is not an item: stock code decides position `k` (FL_STOCKPOS), or the material is
-    /// invisible (fl 0 or FL_UPDATE).
+    /// invisible (flags 0 or FL_UPDATE).
     #[inline(always)]
     unsafe fn entry(self, n: usize, slot: u32, k: u32, go: f64, fl: u8) {
         *self.oslot.add(n) = slot;
         *self.opos.add(n) = k;
         *self.go.add(n) = go;
-        *self.list.add(n) = LIST_NONE;
-        *self.fl.add(n) = fl;
+        *self.lf.add(n) = LIST_NONE | fl;
     }
 }
 
@@ -358,8 +355,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                         *rw.oslot.add(n) = i as u32;
                         *rw.opos.add(n) = k as u32;
                         *rw.go.add(n) = go;
-                        *rw.list.add(n) = li;
-                        *rw.fl.add(n) = fl;
+                        *rw.lf.add(n) = li | fl;
                         *rw.geo.add(n) = g as u32;
                         *rw.mat.add(n) = m as u32;
                         *rw.group.add(n) = -1;
@@ -423,7 +419,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let mut lastmid = 0u32;
     let mut e = 0usize;
     while e < n {
-        let l = *rw.list.add(e) as usize;
+        let l = (*rw.lf.add(e) & LIST_NONE) as usize;
         if l < 3 {
             // z is stored with push's sign flip for a reversed depth buffer: the key stock compares
             let zs = *rw.z.add(e);

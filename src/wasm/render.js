@@ -219,8 +219,8 @@ export function materialSpace() {
 //   header  a 96-byte block (address stable for the table's life; this.h):
 //     u32 cap, n (rows written), nk (rows [0, nk) written by the cull kernel), stamp (render stamp the table was
 //     built at; 0 not valid), epoch (user epoch when it was finished), depth, len[3] (items per list = perm
-//     segment lengths), flags (DI_LIVE rows complete, DI_PERM perm is final), then 13 column addresses
-//   columns one SoA block of 55 bytes per row, grown by doubling (copied), shrunk when a 128-render window
+//     segment lengths), flags (DI_LIVE rows complete, DI_PERM perm is final), then 12 column addresses
+//   columns one SoA block of 54 bytes per row, grown by doubling (copied), shrunk when a 128-render window
 //     never used a quarter of it; both blocks belong to the owner (slab.mallocFor: freed when it is collected).
 //
 //   column  type  content                                                     written by
@@ -234,17 +234,18 @@ export function materialSpace() {
 //   GROUP   i32   index into geometry.groups, -1 none                        same
 //   OID     u32   object.id                                                   same
 //   PERM    u32   rows in draw order: list 0 at [0, len0), 1, then 2        kernel sort; glue after a JS sort
-//   LIST    u8    0 opaque, 1 transmissive, 2 transparent, 3 not an item     kernel; glue
-//   FL      u8    FL_ESC (built by stock code: this.side[ row ] is its RenderItem), FL_TWO_PASS (reserved, S5),
+//   LF      u8    list in bits 0-1 (LF_LIST: 0 opaque, 1 transmissive, 2 transparent, 3 not an item), and flags:
+//                 FL_ESC (built by stock code: this.side[ row ] is its RenderItem), FL_TWO_PASS (reserved, S5),
 //                 FL_STOCKPOS (kernel entry decided by stock code), FL_UPDATE (kernel: first user of its geometry)
+//                                                                               kernel; glue
 //   VAR     u8    materialVariant                                             same as GO
 //
 // Rows are entries, not draw order: the kernel writes one per entry of its walk (items, and entries that are not
 // items), the glue appends a row for each item stock code built. PERM is the order. SCAFFOLD (§9 item 9): the
 // side array holds RenderItems because three still builds them; it becomes object / geometry / material / group.
 
-export const LIST_NONE = 3;
-export const FL_ESC = 1, FL_TWO_PASS = 2, FL_STOCKPOS = 4, FL_UPDATE = 8;
+export const LF_LIST = 3, LIST_NONE = 3;
+export const FL_ESC = 4, FL_TWO_PASS = 8, FL_STOCKPOS = 16, FL_UPDATE = 32;
 export const DI_LIVE = 1, DI_PERM = 2;
 export const NO_SLOT = 0xffffffff;
 /** The row a RenderItem was given in its list's table this render (set on every item of a table that is built). */
@@ -252,7 +253,7 @@ export const kRow = Symbol( '3rs_row' );
 export const kDrawItems = Symbol( '3rs_drawItems' );
 const kShadowItems = Symbol( '3rs_shadowItems' );
 
-const H_BYTES = 96, ROW_BYTES = 55, MIN_ROWS = 64, WINDOW = 128;
+const H_BYTES = 96, ROW_BYTES = 54, MIN_ROWS = 64, WINDOW = 128;
 const H_CAP = 0, H_N = 1, H_NK = 2, H_STAMP = 3, H_EPOCH = 4, H_DEPTH = 5, H_LEN = 6, H_FLAGS = 9, H_COLS = 10;
 
 export class DrawItems {
@@ -264,14 +265,15 @@ export class DrawItems {
 		this.block = 0;
 		this.cap = 0;
 		this.n = 0;
+		this.nk = 0; // rows [ 0, nk ) are the cull kernel's
 		this.len = [ 0, 0, 0 ];
 		this.live = false; // rows complete for this render
 		this.perm = false; // PERM final
 		this.side = [];
 		this.peak = 0; this.renders = 0;
-		// element indices of the columns (F64 for GO, RO, Z; U32 / I32; byte address for LIST, FL, VAR)
+		// element indices of the columns (F64 for GO, RO, Z; U32 / I32; byte address for LF, VAR)
 		this.GO = 0; this.RO = 0; this.Z = 0; this.OSLOT = 0; this.OPOS = 0; this.GEO = 0; this.MAT = 0; this.GROUP = 0;
-		this.OID = 0; this.PERM = 0; this.LIST = 0; this.FL = 0; this.VAR = 0;
+		this.OID = 0; this.PERM = 0; this.LF = 0; this.VAR = 0;
 
 	}
 
@@ -294,7 +296,7 @@ export class DrawItems {
 
 		}
 
-		this.n = 0; this.live = false; this.perm = false;
+		this.n = 0; this.nk = 0; this.live = false; this.perm = false;
 		this.len[ 0 ] = this.len[ 1 ] = this.len[ 2 ] = 0;
 		const U32 = slab.U32, h = this.h >>> 2;
 		U32[ h + H_N ] = 0; U32[ h + H_NK ] = 0; U32[ h + H_STAMP ] = 0; U32[ h + H_FLAGS ] = 0;
@@ -329,10 +331,10 @@ export class DrawItems {
 
 		if ( o !== 0 ) {
 
-			// columns of 8, 4 and 1 bytes: f64 x3, u32 x7 (PERM included: unshift may grow a finished table), u8 x3
+			// columns of 8, 4 and 1 bytes: f64 x3, u32 x7 (PERM included: unshift may grow a finished table), u8 x2
 			for ( let c = 0; c < 3; c ++ ) U8.copyWithin( b + c * 8 * cap, o + c * 8 * oc, o + c * 8 * oc + n * 8 );
 			for ( let c = 0; c < 7; c ++ ) U8.copyWithin( b + 24 * cap + c * 4 * cap, o + 24 * oc + c * 4 * oc, o + 24 * oc + c * 4 * oc + n * 4 );
-			for ( let c = 0; c < 3; c ++ ) U8.copyWithin( b + 52 * cap + c * cap, o + 52 * oc + c * oc, o + 52 * oc + c * oc + n );
+			for ( let c = 0; c < 2; c ++ ) U8.copyWithin( b + 52 * cap + c * cap, o + 52 * oc + c * oc, o + 52 * oc + c * oc + n );
 			slab.free( o );
 
 		}
@@ -342,19 +344,19 @@ export class DrawItems {
 		const u = ( b + 24 * cap ) >>> 2;
 		this.OSLOT = u; this.OPOS = u + cap; this.GEO = u + 2 * cap; this.MAT = u + 3 * cap; this.GROUP = u + 4 * cap;
 		this.OID = u + 5 * cap; this.PERM = u + 6 * cap;
-		this.LIST = b + 52 * cap; this.FL = this.LIST + cap; this.VAR = this.FL + cap;
+		this.LF = b + 52 * cap; this.VAR = this.LF + cap;
 
 		const U32 = slab.U32, h = this.h >>> 2;
 		U32[ h + H_CAP ] = cap;
 		U32[ h + H_COLS ] = b; U32[ h + H_COLS + 1 ] = b + 8 * cap; U32[ h + H_COLS + 2 ] = b + 16 * cap;
 		for ( let c = 0; c < 7; c ++ ) U32[ h + H_COLS + 3 + c ] = b + 24 * cap + c * 4 * cap;
-		U32[ h + H_COLS + 10 ] = this.LIST; U32[ h + H_COLS + 11 ] = this.FL; U32[ h + H_COLS + 12 ] = this.VAR;
+		U32[ h + H_COLS + 10 ] = this.LF; U32[ h + H_COLS + 11 ] = this.VAR;
 		return true;
 
 	}
 
 	/** The rows the kernel wrote (it keeps the header's n; the glue mirrors it). */
-	kernelRows() { this.n = slab.U32[ ( this.h >>> 2 ) + H_N ]; }
+	kernelRows() { const U32 = slab.U32, h = this.h >>> 2; this.n = U32[ h + H_N ]; this.nk = U32[ h + H_NK ]; }
 
 	/**
 	 * A row for a RenderItem built by stock code (FL_ESC), list 0, 1 or 2; `opos` its scene-order position or
@@ -373,7 +375,7 @@ export class DrawItems {
 		U32[ this.GEO + r ] = 0; U32[ this.MAT + r ] = 0;
 		I32[ this.GROUP + r ] = group === null ? - 1 : ( geometry !== null && typeof geometry === 'object' && Array.isArray( geometry.groups ) ? geometry.groups.indexOf( group ) : - 1 );
 		U32[ this.OID + r ] = item.id;
-		U8[ this.LIST + r ] = list; U8[ this.FL + r ] = FL_ESC; U8[ this.VAR + r ] = item.materialVariant;
+		U8[ this.LF + r ] = list | FL_ESC; U8[ this.VAR + r ] = item.materialVariant;
 		const side = this.side;
 		while ( side.length < r ) side.push( undefined ); // dense
 		side[ r ] = item;

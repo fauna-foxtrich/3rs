@@ -46,12 +46,12 @@ function check( t, list, scene, tag ) {
 		for ( let j = 0; j < lists[ l ].length; j ++ ) {
 
 			const it = lists[ l ][ j ], r = U32[ t.PERM + off + j ];
-			let good = r < t.n && used[ r ] === 0 && U8[ t.LIST + r ] === l && U32[ t.OID + r ] === it.id &&
+			let good = r < t.n && used[ r ] === 0 && ( U8[ t.LF + r ] & R.LF_LIST ) === l && U32[ t.OID + r ] === it.id &&
 				same( F64[ t.GO + r ], it.groupOrder ) && same( F64[ t.RO + r ], it.renderOrder ) && same( F64[ t.Z + r ], it.z ) &&
 				( it.z !== it.z || Object.is( F64[ t.Z + r ], it.z ) ) && U8[ t.VAR + r ] === it.materialVariant;
 			if ( r < t.n ) used[ r ] = 1;
 
-			if ( good && ( U8[ t.FL + r ] & R.FL_ESC ) !== 0 ) {
+			if ( good && ( U8[ t.LF + r ] & R.FL_ESC ) !== 0 ) {
 
 				good = t.side[ r ] === it && I32[ t.GROUP + r ] === ( it.group === null ? - 1 : it.geometry.groups.indexOf( it.group ) );
 
@@ -62,7 +62,7 @@ function check( t, list, scene, tag ) {
 
 			}
 
-			if ( ! good && bad ++ < 3 ) console.log( `  ${tag}: list ${l} item ${j} (id ${it.id}) row ${r} fl ${U8[ t.FL + r ]} list ${U8[ t.LIST + r ]} oid ${U32[ t.OID + r ]} z ${F64[ t.Z + r ]}/${it.z}` );
+			if ( ! good && bad ++ < 3 ) console.log( `  ${tag}: list ${l} item ${j} (id ${it.id}) row ${r} lf ${U8[ t.LF + r ]} oid ${U32[ t.OID + r ]} z ${F64[ t.Z + r ]}/${it.z}` );
 			ok( good, `${tag}: list ${l} item ${j} described by its row` );
 
 		}
@@ -72,7 +72,7 @@ function check( t, list, scene, tag ) {
 	}
 
 	let itemRows = 0;
-	for ( let r = 0; r < t.n; r ++ ) if ( U8[ t.LIST + r ] < 3 ) { itemRows ++; if ( used[ r ] === 0 ) ok( false, `${tag}: row ${r} is an item but not in PERM` ); }
+	for ( let r = 0; r < t.n; r ++ ) if ( ( U8[ t.LF + r ] & R.LF_LIST ) < 3 ) { itemRows ++; if ( used[ r ] === 0 ) ok( false, `${tag}: row ${r} is an item but not in PERM` ); }
 	ok( itemRows === items, `${tag}: ${itemRows} item rows = ${items} items` );
 	const h = t.h >>> 2;
 	ok( U32[ h + 1 ] === t.n && U32[ h + 6 ] === t.len[ 0 ] && U32[ h + 7 ] === t.len[ 1 ] && U32[ h + 8 ] === t.len[ 2 ] && U32[ h + 9 ] === ( R.DI_LIVE | R.DI_PERM ) && U32[ h ] === t.cap, `${tag}: header in memory` );
@@ -131,8 +131,8 @@ for ( const o of cases ) {
 
 }
 
-console.log( `passes: stock ${rets[ 0 ]}, unsorted or JS-sorted ${rets[ 1 ]}, kernel-sorted ${rets[ 2 ]}; table grows ${cullStats.grows}` );
-ok( rets[ 1 ] > 10 && rets[ 2 ] > 10, 'both the kernel order and the JS order were exercised' );
+console.log( `PERM from the kernel ${cullStats.permKernel}, from push order ${cullStats.permPush}, after a JS sort ${cullStats.permSort}; passes: stock ${rets[ 0 ]}, unsorted or JS-sorted ${rets[ 1 ]}, kernel-sorted ${rets[ 2 ]}; table grows ${cullStats.grows}` );
+ok( cullStats.permKernel > 10 && cullStats.permPush > 10 && cullStats.permSort > 10, 'every way to PERM exercised' );
 
 // ---- growth, shrink, stock pass, nested lists, resume --------------------------------------------
 {

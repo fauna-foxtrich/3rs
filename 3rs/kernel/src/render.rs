@@ -210,9 +210,9 @@ pub(crate) unsafe fn space_cols() -> SpaceCols {
 // order: the kernel writes one row per entry of its walk (traversal order), the glue appends a row for every
 // item stock code built (`FL_ESC`), and `perm` holds each list's draw order: list 0 (opaque) at [0, len[0]),
 // list 1 (transmissive) after it, list 2 (transparent) after that. Rows of entries that are not items
-// (`list == LIST_NONE`) carry only oslot, opos, go and fl.
+// (`lf & LF_LIST == LIST_NONE`) carry only oslot, opos, go and lf.
 
-/// Layout shared with src/wasm/render.js (DrawItems, `H_*`): 10 u32, then 13 pointers.
+/// Layout shared with src/wasm/render.js (DrawItems, `H_*`): 10 u32, then 12 pointers.
 #[repr(C)]
 pub struct DrawItems {
     pub cap: u32,      // rows the columns hold
@@ -233,8 +233,7 @@ pub struct DrawItems {
     pub group: *mut i32,
     pub oid: *mut u32,
     pub perm: *mut u32,
-    pub list: *mut u8,
-    pub fl: *mut u8,
+    pub lf: *mut u8, // list (LF_LIST bits) and FL_* flags
     pub var: *mut u8,
 }
 
@@ -243,12 +242,14 @@ pub const DI_LIVE: u32 = 1;
 #[allow(dead_code)]
 pub const DI_PERM: u32 = 2;
 
-/// `list` column: 0 opaque, 1 transmissive, 2 transparent, LIST_NONE an entry that is not an item.
+/// `lf` column: the list in the low two bits (0 opaque, 1 transmissive, 2 transparent, LIST_NONE an entry that is
+/// not an item), FL_* flags above them.
+#[allow(dead_code)]
+pub const LF_LIST: u8 = 3;
 pub const LIST_NONE: u8 = 3;
-/// `fl` column bits.
 #[allow(dead_code)]
-pub const FL_ESC: u8 = 1; // built by stock code: object, geometry, material, group are in the glue's side array
+pub const FL_ESC: u8 = 4; // built by stock code: object, geometry, material, group are in the glue's side array
 #[allow(dead_code)]
-pub const FL_TWO_PASS: u8 = 2; // reserved: transparent double-sided (needs `side` in M_FLAGS; written from S5)
-pub const FL_STOCKPOS: u8 = 4; // kernel entry: stock code decides this position (its items follow as FL_ESC rows)
-pub const FL_UPDATE: u8 = 8; // kernel entry: first user of its geometry in this render (the glue calls objects.update)
+pub const FL_TWO_PASS: u8 = 8; // reserved: transparent double-sided (needs `side` in M_FLAGS; written from S5)
+pub const FL_STOCKPOS: u8 = 16; // kernel entry: stock code decides this position (its items follow as FL_ESC rows)
+pub const FL_UPDATE: u8 = 32; // kernel entry: first user of its geometry in this render (the glue calls objects.update)

@@ -1,0 +1,760 @@
+[
+ {
+  "n": 1000,
+  "inside": 0.1,
+  "label": "shared",
+  "ms": {
+   "before": 0.05500000715255737,
+   "after": 0.07499998807907104
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 122,
+    "grows": 2,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 1000,
+  "inside": 0.5,
+  "label": "shared",
+  "ms": {
+   "before": 0.12000000476837158,
+   "after": 0.13500002026557922
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 122,
+    "grows": 2,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 1000,
+  "inside": 1,
+  "label": "shared",
+  "ms": {
+   "before": 0.20499998331069946,
+   "after": 0.23500001430511475
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 122,
+    "grows": 2,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 10000,
+  "inside": 0.1,
+  "label": "shared",
+  "ms": {
+   "before": 0.49000000953674316,
+   "after": 0.5250000059604645
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 126,
+    "grows": 6,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 10000,
+  "inside": 0.5,
+  "label": "shared",
+  "ms": {
+   "before": 1.1850000023841858,
+   "after": 1.3400000035762787
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 126,
+    "grows": 6,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 10000,
+  "inside": 1,
+  "label": "shared",
+  "ms": {
+   "before": 1.8799999952316284,
+   "after": 2.189999997615814
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 126,
+    "grows": 6,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.1,
+  "label": "shared",
+  "ms": {
+   "before": 2.850000023841858,
+   "after": 2.479999989271164
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.5,
+  "label": "shared",
+  "ms": {
+   "before": 6.015000015497208,
+   "after": 6.280000001192093
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 1,
+  "label": "shared",
+  "ms": {
+   "before": 10.75,
+   "after": 11.685000002384186
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.1,
+  "unique": true,
+  "label": "unique geometry+material",
+  "ms": {
+   "before": 11.959999978542328,
+   "after": 12.784999996423721
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.5,
+  "unique": true,
+  "label": "unique geometry+material",
+  "ms": {
+   "before": 36.37999999523163,
+   "after": 37.18000000715256
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 1,
+  "unique": true,
+  "label": "unique geometry+material",
+  "ms": {
+   "before": 49.95500001311302,
+   "after": 45.51000002026558
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.1,
+  "unique": true,
+  "shuffled": true,
+  "label": "unique, materials shuffled",
+  "ms": {
+   "before": 14.610000014305115,
+   "after": 14.03999999165535
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 1,
+  "unique": true,
+  "shuffled": true,
+  "label": "unique, materials shuffled",
+  "ms": {
+   "before": 65.65000000596046,
+   "after": 57.96999999880791
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 128,
+    "grows": 8,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.5,
+  "churn": true,
+  "label": "one add+remove per frame",
+  "ms": {
+   "before": 8.330000013113022,
+   "after": 9.515000015497208
+  },
+  "stats": {
+   "before": {
+    "calls": 90,
+    "crossings": 90,
+    "builds": 90,
+    "collects": 90,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 89,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 90,
+    "crossings": 98,
+    "grows": 8,
+    "builds": 90,
+    "collects": 90,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 89,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ }
+]
