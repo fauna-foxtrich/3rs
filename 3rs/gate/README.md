@@ -179,12 +179,13 @@ of a double free or a late finalizer that recycled a slot still in use); 64 new 
 must start as stock's do; no typed array a survivor holds may be detached. Fails also if, with forced collections
 after 3 warm-up bursts, the slots ever handed out grow by more than 5% of a burst's, or the heap's high water grows
 past a bound read from the slab's own layout (`heapBound`: the object slot blocks those 5% would add, one block of
-every resource space, 256 KB of arena); or if, after a last settled collection, more than 256 slots or 256 KB of
-arena are still live beyond what was live after warm-up (a leak). The slab memory itself is reported, not graded:
+every resource space, 256 KB of arena); or if, after a last settled collection (measured as the forced cycles are, the renderer alive), more than 256
+slots or 256 KB of arena are still live beyond what was live after warm-up (a leak), or disposing the renderer
+leaves more live than before. The slab memory itself is reported, not graded:
 it grows in quarter steps whenever the heap passes it, so a step depends on where warm-up left the heap (render
 seam S1 failed the old 10% memory check on 175 KB of new resource-space blocks, no leak). About 8 s. Measured
-(3rs/reports/robust.md): 32 of 32 runs pass, the final live arena the same to the byte in 30; a mutant that
-never frees batched blocks and one that loses 1 slot in 64 both fail.
+(3rs/reports/robust.md): 32 of 32 runs pass with the final live arena and slots the same to the byte in all 32;
+a mutant that never frees batched blocks and one that loses 1 slot in 64 both fail.
 With V8 collecting on its own the high water follows V8's major-collection interval, which a page cannot steer.
 That is reported, not graded, and the slab never gives it back (see the report gate2.md).
 *Your change leaks slots or blocks, frees something twice, or lets a finalizer reach a slot or block that has been

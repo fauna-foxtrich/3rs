@@ -26,10 +26,12 @@ export const CYCLES = Number( process.env.GATE_CHURN_CYCLES || 56 ), FORCED = Nu
 export const FORCED_SLACK = 0.05; // of one burst's slots
 export const NATURAL_CAP = 0.6; // of the slots that natural-gc cycles would use if nothing came back
 export const LIVE_SLACK = { slots: 256, arena: 256 << 10 };
-// LIVE_SLACK.arena: with settled collections the live arena after the last collection was the same to the byte in
-// 32 of 32 runs (2,636,336 B at trunk 8bc567a; 2,898,656 or 2,908,736 B after warm-up, so 256 to 266 KB BELOW what was live after warm-up); before settling,
-// a single gc() left 0.4 to 1.3 MB still waiting for finalizers in 4 of 32 runs (the old 1 MB slack failed 1).
-// 256 KB is a leak of 4.6 KB per burst over 56 bursts; one leaked BVH or batched block per burst is 20 KB or more.
+// LIVE_SLACK.arena: measured with settled collections, the burst scoped to its own function and the final state
+// taken as the forced cycles are (renderer alive, a frame without the burst), 32 runs at fix/robust on trunk dcc5e35:
+// live arena 2,282,304 B after warm-up and 2,255,936 B at the end in 32 of 32, live slots 40 in 32 of 32, heap
+// high water forced = after warm-up (13.2 MB, bound 13.5 MB). On 939eac4 the old check (one gc(), 1 MB slack) failed
+// 1 of 32: finalizers still pending. 256 KB is a leak of 4.6 KB per burst over 56 bursts; a batched block per burst
+// that is never freed (10 KB) leaves 0.55 MB and fails.
 
 // The heap's high water after warm-up may grow by: the object slot blocks that the slots FORCED_SLACK allows
 // would add, one block of each resource space (a space's live count at a burst's peak depends on finalizer

@@ -231,10 +231,19 @@ export async function run( t, opts ) {
 	}
 
 	// everything dropped and collected: what is still held is what nobody gave back
-	renderer.dispose();
+	// measured as the forced cycles were (a frame without the burst rendered, collections settled, the renderer alive):
+	// the baseline after warm-up was taken that way, and the renderer's own caches hold arena that its dispose()
+	// gives back (0.5 MB at trunk dcc5e35), which would otherwise hide a leak of that size
+	renderer.render( scene, camera );
 	const finalRounds = gc ? await settle() : 0;
 	const st = slabStats();
 	const final = { memory: slab.memory.buffer.byteLength, slots: st.next, free: st.free, arena: st.arenaLive, heapHigh: st.heapHigh, spaces: st.spaces };
+	// and once more with the renderer disposed: what is left then is the survivors' (reported, and checked not to exceed the above)
+	renderer.dispose();
+	if ( gc ) await settle();
+	const sd = slabStats();
+	final.disposed = { slots: sd.next, free: sd.free, arena: sd.arenaLive };
+	if ( sd.arenaLive > st.arenaLive || sd.next - sd.free > st.next - st.free ) say( 'end', `disposing the renderer left more live than before it (arena ${sd.arenaLive} vs ${st.arenaLive} B, slots ${sd.next - sd.free} vs ${st.next - st.free})` );
 	if ( snapshot() !== expected ) say( 'end', 'a survivor changed after the last collection' );
 	return { cycles, start, final, problems, info: { gc: gc !== null, burst: BURST, growth: slab.growth, settleRounds: { forced: maxRounds, final: finalRounds } } };
 
