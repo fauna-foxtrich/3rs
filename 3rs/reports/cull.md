@@ -558,3 +558,16 @@ accessors import it; tree-shaking still drops the off-frame modules.
 - Left undone: shadow cannot yet tell that a render resumed (see "For organ/shadow"); the unique-material row
   at 100% is parity, not a win; material / geometry-sphere writes from callbacks inside the pass (hazard above);
   seam proposals 1-4.
+
+Gate, `GATE_PORT=8430 node 3rs/gate/run.mjs --quick --base 7e89746`, on cefa879 (exit 0):
+
+    [gate    0s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.3 s)
+    [gate    2s] oracle: PASS  4985 cases × 3 configurations, all bit-exact  (1.5 s)
+    [gate    6s] size: PASS  kernel.wasm 12,846 B (new); three.core.js + three.module.js +352,169 B  (5.7 s)
+    [gate   16s] unit: PASS  +0 −0  (15.2 s)
+    [gate  111s] diff: PASS  8 scenarios, 440150096 cases, 0 mismatches, max abs diff 0  (95.9 s)
+    [gate  161s] trace: PASS  20/20 call streams identical to base (7 scenes × 6 frames, 13 examples, 54,363 GL calls)  (49.1 s)
+    PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
+      tests: +0 −0
+      speed: not measured (--quick)
+      render: GL call trace equality: pass
