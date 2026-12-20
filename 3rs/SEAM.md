@@ -38,3 +38,8 @@ Per-draw submit loop (`renderObjects` → `renderObject` → `renderBufferDirect
 - **Trig is imported from the host, never ported.** Rust's libm differs from Chrome's `Math.sin` on about 3% of calls and `Math.acos` on 5.5%; `extern "C" fn sin` links compiler-builtins silently instead of importing. Use the seam's `js_*` imports. The cost is a wasm→JS call per use, so keep trig out of inner loops where three does.
 - **JS number semantics**: `Math.round` rounds halves toward +∞; `Math.min/max` propagate NaN; three's `divideScalar` multiplies by `1/s`.
 - **three's unit scripts set a Vulkan driver path that does not exist on hearth**; the suite is green with it broken. Do not "fix" it inside the unit run.
+
+## Bundle rules (adopted 2026-12-19, after the tree-shaking fix)
+- **Organ glue does nothing on import.** No module-level statement in `src/wasm/<organ>.js`, or in the lines an organ adds to three's files, may call into glue, allocate, register, write another class's prototype, or read a global. Defer to first construction or first use; mark truly pure initialisers `/*@__PURE__*/`. One such line in `BufferAttribute` once kept all of geometry processing in every bundle.
+- **Off-frame organs are their own wasm module**, loaded on first use against the shared memory; only the seam and render-path organs (`cull`, `mv`, `submit`) belong in the core kernel.
+- **Measure what a page ships:** run `node 3rs/shake-report.mjs` and report the four entries before and after. "Object3D only" was 296,613 B at trunk 3ec25ba (stock 206,963 B); a change that grows it needs a reason.

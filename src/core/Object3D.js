@@ -5,6 +5,7 @@ import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf } from '../wasm/slab.js';
+import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D as cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
@@ -69,6 +70,7 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 //   to the JS path, as does a pivot
 
 let _slabInstalled = false;
+let _organsBound = false;
 
 function _installSlabAccessors() {
 
@@ -165,6 +167,7 @@ class Object3D extends EventDispatcher {
 
 		// 3rs: transform storage for this object lives in the wasm slab, unless the matrix organ is
 		// switched off (globalThis.__3RS.off), in which case this is a stock Object3D in every respect.
+		if ( _organsBound === false ) _bindOrgans();
 		const _slot = matrixOff() ? null : allocSlot( F_WAUTO );
 
 		if ( _slot !== null ) {
@@ -177,6 +180,7 @@ class Object3D extends EventDispatcher {
 			this[ kForeign ] = false;
 			this[ kPivot ] = null;
 			initMirrors( this );
+			cullInit( this, _slot ); // 3rs cull: visible, frustumCulled, renderOrder and layers.mask live in the slab too
 
 		}
 
@@ -391,7 +395,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Layers}
 		 */
-		this.layers = new Layers();
+		if ( _slot !== null ) this[ kLayers ] = layersView( this ); else this.layers = new Layers();
 
 		/**
 		 * When set to `true`, the 3D object gets rendered.
@@ -1264,6 +1268,21 @@ class Object3D extends EventDispatcher {
 
 	}
 
+	// 3rs cull: read by the kernel's visibility pass. On an object without a slot (matrix organ off) the
+	// setters define the plain own property stock has.
+
+	get visible() { return this[ kVisible ]; }
+	set visible( v ) { setVisible( this, v ); }
+
+	get frustumCulled() { return this[ kFrustumCulled ]; }
+	set frustumCulled( v ) { setFrustumCulled( this, v ); }
+
+	get renderOrder() { return this[ kRenderOrder ]; }
+	set renderOrder( v ) { setRenderOrder( this, v ); }
+
+	get layers() { return this[ kLayers ]; }
+	set layers( v ) { setLayers( this, v ); }
+
 	/**
 	 * Updates the transformation matrix in local space by computing it from the current
 	 * position, rotation and scale values.
@@ -1873,7 +1892,24 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
  */
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
-registerObject3D( Object3D.prototype );
-animRegisterObject3D( Object3D.prototype );
+// 3rs: the stock members the organs compare against (a node or class that overrides one is driven from JS),
+// taken when this module loads, as before, but through a pure expression and handed over on the first
+// construction: a module-level registration call would keep Object3D in every bundle.
+const _organStock = /*@__PURE__*/ ( () => {
+
+	const p = Object3D.prototype, o = {};
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
+	return o;
+
+} )();
+
+function _bindOrgans() {
+
+	_organsBound = true;
+	registerObject3D( _organStock );
+	cullRegisterObject3D( _organStock );
+	animRegisterObject3D( Object3D.prototype );
+
+}
 
 export { Object3D };

@@ -54,6 +54,22 @@ import { Box3 } from '../math/Box3.js';
 import { Ray } from '../math/Ray.js';
 import { Mesh } from '../objects/Mesh.js';
 
+// This organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). The module's
+// bytes are handed in by the classes the feature belongs to (their constructors call batchedWasm), not imported
+// here: this file is reached from methods every page keeps, so an import here would put the bytes in every
+// bundle. Until a constructor has run, the organ counts as off and three's own code does the work.
+let _k = null, _wasm = null;
+// They hand in their stock methods as well (taken when their module loaded), for the same reason: a module-level
+// registration call would keep both classes in every bundle.
+export function batchedWasm( base64, batchedStock, instancedGetMatrixAt ) {
+
+	_wasm = base64;
+	if ( batchedStock !== undefined ) _BatchedProto = batchedStock;
+	if ( instancedGetMatrixAt !== undefined ) _instancedGetMatrixAt = instancedGetMatrixAt;
+
+}
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'batched', _wasm ) ); }
+
 export { worldOf };
 export const kBatched = Symbol( '3rs_batched' );
 const kSt = Symbol( '3rs_b_st' );
@@ -63,9 +79,10 @@ const kOwner = Symbol( '3rs_b_owner' ); // on a texture's image: the state whose
 /** Kernel calls made by this organ since load (O(1) per mesh per phase; 2 when bounds had to be filled in). */
 export const batchedStats = { crossings: 0, adopts: 0, fallbacks: 0 };
 
-const isOff = () => organOff( 'batched' ); // also true when the kernel could not be instantiated
+const isOff = () => _wasm === null || organOff( 'batched' ); // also true when the kernel could not be instantiated
 
-const meshRaycast = Mesh.prototype.raycast;
+// taken at load through a pure expression, so a bundle without BatchedMesh / InstancedMesh drops it (and Mesh with it)
+const meshRaycast = /*@__PURE__*/ ( () => Mesh.prototype.raycast )();
 
 // header slots, params slots, flags: keep in step with 3rs/kernel/src/batched.rs
 const H_N = 0, H_OPTS = 1, H_SMUL = 2, H_CMUL = 3, H_MERGED = 4, H_MISSING = 6, H_GCOUNT = 7;
@@ -80,77 +97,85 @@ const R_MISSING = - 2;
 // `visible` / `active` are one bit each and `geometryIndex` an i32 in the mesh's memory. A value that
 // does not fit (stock stores whatever it is given) is kept on the side and sends the mesh to the JS path.
 
-function InfoView( st, i ) {
+// Built inside a pure function so that the prototype writes are not module-level side effects: a bundle
+// without BatchedMesh drops all of it.
+const InfoView = /*@__PURE__*/ ( () => {
 
-	this[ kSt ] = st;
-	this[ kIdx ] = i;
+	function InfoView( st, i ) {
 
-}
+		this[ kSt ] = st;
+		this[ kIdx ] = i;
 
-function defineFlag( name, bit, xbit, field ) {
+	}
 
-	Object.defineProperty( InfoView.prototype, name, {
+	function defineFlag( name, bit, xbit, field ) {
+
+		Object.defineProperty( InfoView.prototype, name, {
+			enumerable: true,
+			get() {
+
+				const st = this[ kSt ], f = FLAG_BYTES[ st.pFlags + this[ kIdx ] ];
+				return ( f & xbit ) === 0 ? ( f & bit ) !== 0 : st.exoticValues.get( this[ kIdx ] * 3 + field );
+
+			},
+			set( v ) {
+
+				const st = this[ kSt ], o = st.pFlags + this[ kIdx ];
+				let f = FLAG_BYTES[ o ];
+				if ( ( f & xbit ) !== 0 ) {
+
+					st.exotic --; f &= ~ xbit;
+
+				}
+
+				if ( v === true ) f |= bit;
+				else if ( v === false ) f &= ~ bit;
+				else {
+
+					st.exotic ++; f |= xbit; st.exoticValues.set( this[ kIdx ] * 3 + field, v );
+
+				}
+
+				FLAG_BYTES[ o ] = f;
+
+			}
+		} );
+
+	}
+
+	defineFlag( 'visible', F_VISIBLE, X_VISIBLE, 0 );
+	defineFlag( 'active', F_ACTIVE, X_ACTIVE, 1 );
+
+	Object.defineProperty( InfoView.prototype, 'geometryIndex', {
 		enumerable: true,
 		get() {
 
-			const st = this[ kSt ], f = FLAG_BYTES[ st.pFlags + this[ kIdx ] ];
-			return ( f & xbit ) === 0 ? ( f & bit ) !== 0 : st.exoticValues.get( this[ kIdx ] * 3 + field );
+			const st = this[ kSt ], i = this[ kIdx ];
+			return ( FLAG_BYTES[ st.pFlags + i ] & X_GEOM ) === 0 ? slab.I32[ st.pGeom + i ] : st.exoticValues.get( i * 3 + 2 );
 
 		},
 		set( v ) {
 
-			const st = this[ kSt ], o = st.pFlags + this[ kIdx ];
-			let f = FLAG_BYTES[ o ];
-			if ( ( f & xbit ) !== 0 ) {
+			const st = this[ kSt ], i = this[ kIdx ], o = st.pFlags + i;
+			if ( ( FLAG_BYTES[ o ] & X_GEOM ) !== 0 ) {
 
-				st.exotic --; f &= ~ xbit;
+				st.exotic --; FLAG_BYTES[ o ] &= ~ X_GEOM;
 
 			}
 
-			if ( v === true ) f |= bit;
-			else if ( v === false ) f &= ~ bit;
+			if ( ( v | 0 ) === v && ! Object.is( v, - 0 ) ) slab.I32[ st.pGeom + i ] = v;
 			else {
 
-				st.exotic ++; f |= xbit; st.exoticValues.set( this[ kIdx ] * 3 + field, v );
+				st.exotic ++; FLAG_BYTES[ o ] |= X_GEOM; st.exoticValues.set( i * 3 + 2, v );
 
 			}
-
-			FLAG_BYTES[ o ] = f;
 
 		}
 	} );
 
-}
+	return InfoView;
 
-defineFlag( 'visible', F_VISIBLE, X_VISIBLE, 0 );
-defineFlag( 'active', F_ACTIVE, X_ACTIVE, 1 );
-
-Object.defineProperty( InfoView.prototype, 'geometryIndex', {
-	enumerable: true,
-	get() {
-
-		const st = this[ kSt ], i = this[ kIdx ];
-		return ( FLAG_BYTES[ st.pFlags + i ] & X_GEOM ) === 0 ? slab.I32[ st.pGeom + i ] : st.exoticValues.get( i * 3 + 2 );
-
-	},
-	set( v ) {
-
-		const st = this[ kSt ], i = this[ kIdx ], o = st.pFlags + i;
-		if ( ( FLAG_BYTES[ o ] & X_GEOM ) !== 0 ) {
-
-			st.exotic --; FLAG_BYTES[ o ] &= ~ X_GEOM;
-
-		}
-
-		if ( ( v | 0 ) === v && ! Object.is( v, - 0 ) ) slab.I32[ st.pGeom + i ] = v;
-		else {
-
-			st.exotic ++; FLAG_BYTES[ o ] |= X_GEOM; st.exoticValues.set( i * 3 + 2, v );
-
-		}
-
-	}
-} );
+} )();
 
 /** three's `{ ...info }`, which finds no data fields on a view. */
 export function plainInstanceInfo( info ) {
@@ -217,7 +242,7 @@ let liveBlocks = 0, liveBytes = 0;
 
 // slab.mallocFor is not used: a block is re-allocated while its owner lives (re-adopt), and a
 // finalizer that frees "the pointer the owner was registered with" would then free a stranger's block.
-const blockRegistry = new FinalizationRegistry( held => {
+const blockRegistry = /*@__PURE__*/ new FinalizationRegistry( held => {
 
 	liveBlocks --; liveBytes -= held.bytes;
 	slab.free( held.at );
@@ -266,7 +291,10 @@ function review( st ) {
 
 }
 
-if ( slab.kernel !== null ) slab.onGrow( () => {
+// registered when the first block is handed out (adopt), not at load: a module-level call would keep this
+// file in every bundle
+let _growHooked = false;
+function onGrowBatched() {
 
 	for ( const ref of live ) {
 
@@ -276,7 +304,7 @@ if ( slab.kernel !== null ) slab.onGrow( () => {
 
 	}
 
-} );
+}
 
 // Moves the mesh's arrays into a fresh arena block and makes its instance infos views. Everything the
 // mesh held is copied, so this is also the path for setInstanceCount, copy() and ObjectLoader.
@@ -356,6 +384,7 @@ function adopt( mesh, st, minGcap ) {
 	const token = {};
 	blockRegistry.register( token, { at, bytes, ref: st.ref } );
 	live.add( st.ref );
+	if ( _growHooked === false && slab.kernel !== null ) { _growHooked = true; slab.onGrow( onGrowBatched ); }
 	liveBlocks ++; liveBytes += bytes;
 
 	const buffer = slab.buffer, U8 = slab.U8, I32 = slab.I32, U32 = slab.U32;
@@ -673,7 +702,7 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 	U32[ h + H_SMUL ] = smul;
 	U32[ h + H_CMUL ] = multiDrawMultiplier;
 
-	const ex = slab.kernel;
+	const ex = K();
 	batchedStats.crossings ++; slab.crossings ++;
 	let r = ex.batched_update( st.h );
 
@@ -714,7 +743,7 @@ function batchedBounds( mesh, kind ) {
 
 	}
 
-	const ex = slab.kernel;
+	const ex = K();
 	slab.U32[ st.H + H_N ] = st.n;
 	batchedStats.crossings ++; slab.crossings ++;
 	let r = ex.batched_bounds( st.h, kind );
@@ -792,7 +821,7 @@ export function batchedRaycastCandidates( mesh, raycaster, probe ) {
 
 	}
 
-	const F64 = slab.F64, q = st.Q, ex = slab.kernel;
+	const F64 = slab.F64, q = st.Q, ex = K();
 	writeRay( F64, q + Q_RAY, raycaster );
 	F64.set( worldOf( mesh ).elements, q + Q_WORLD );
 	slab.U32[ st.H + H_N ] = st.n;
@@ -889,7 +918,7 @@ function instancedBounds( mesh, kind, geo ) {
 	const pm = base + 256;
 	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
 	batchedStats.crossings ++; slab.crossings ++;
-	slab.kernel.batched_im_bounds( kind, pm, count, base, base + 64 );
+	K().batched_im_bounds( kind, pm, count, base, base + 64 );
 	return q + 8;
 
 }
@@ -947,7 +976,7 @@ export function instancedRaycastCandidates( mesh, raycaster, probe ) {
 	const pm = base + 256, pc = pm + count * 64;
 	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
 	batchedStats.crossings ++; slab.crossings ++;
-	const r = slab.kernel.batched_im_raycast( pm, count, base, pc );
+	const r = K().batched_im_raycast( pm, count, base, pc );
 	return slab.U32.slice( pc >> 2, ( pc >> 2 ) + r );
 
 }

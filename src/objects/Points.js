@@ -1,3 +1,4 @@
+import { kGeometry, kMaterial, bindGeometry, bindMaterial, markStockFrustumTest } from '../wasm/cull.js';
 import { Sphere } from '../math/Sphere.js';
 import { Ray } from '../math/Ray.js';
 import { Matrix4 } from '../math/Matrix4.js';
@@ -28,6 +29,8 @@ class Points extends Object3D {
 	constructor( geometry = new BufferGeometry(), material = new PointsMaterial() ) {
 
 		super();
+
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -121,6 +124,14 @@ class Points extends Object3D {
 		return frustum.intersectsObject( this );
 
 	}
+
+	// 3rs cull: the kernel reads the geometry's bounding sphere and the material's class by slot
+
+	get geometry() { return this[ kGeometry ]; }
+	set geometry( v ) { bindGeometry( this, v ); }
+
+	get material() { return this[ kMaterial ]; }
+	set material( v ) { bindMaterial( this, v ); }
 
 	/**
 	 * Computes intersection points between a casted ray and this point cloud.
@@ -257,5 +268,10 @@ function testPoint( point, index, localThresholdSq, matrixWorld, raycaster, inte
 	}
 
 }
+
+// 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
+// so that a bundle without Points does not keep it
+const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Points.prototype.intersectsFrustum )();
+let _stockMarked = false;
 
 export { Points };

@@ -22,6 +22,7 @@
 //   __3RS.alwaysWasm = true               no minimum sizes (tests)
 
 import { slab, organOff } from './slab.js';
+import { SHAPE_WASM_BASE64 } from './shape.wasm.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Curve, _3rs } from '../extras/core/Curve.js';
@@ -37,25 +38,28 @@ import { SplineCurve } from '../extras/curves/SplineCurve.js';
 import { CatmullRomCurve3 } from '../extras/curves/CatmullRomCurve3.js';
 import { EllipseCurve } from '../extras/curves/EllipseCurve.js';
 
-const CFG = globalThis.__3RS || {};
-const ALWAYS = CFG.alwaysWasm === true;
+// Read when this module loads, inside pure-annotated expressions so that a bundle that never reaches the
+// organ drops them (a bare read of globalThis.__3RS is a side effect to a bundler).
+const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )();
 
 // crossings: wasm calls made; stock: inputs handed back to three's JS; traps: kernel traps caught
 export const shapeStats = { crossings: 0, stock: 0, traps: 0, resets: 0 };
 
 export function shapeOn() {
 
-	return ex !== null && organOff( 'shape' ) === false;
+	return slab.kernel !== null && organOff( 'shape' ) === false;
 
 }
 
 // ---- scratch memory ----------------------------------------------------------------------------
-// One kernel instance and one memory, the seam's (slab.js). Scratch is a stack allocator over
+// This organ's own wasm module (src/wasm/shape.wasm.js, 3rs/kernel/src/shape.rs), instantiated against the
+// seam's memory the first time it is needed (slab.loadOrgan). Scratch is a stack allocator over
 // blocks of the shared arena: one small block kept for the life of the page, larger ones taken with
 // slab.mallocRaw as a call needs them and given back when it ends. Blocks never move, so an address
 // stays valid until it is freed.
 
-const ex = slab.kernel; // null when the kernel could not be instantiated; shapeOn() is then false
+let _k = null;
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'shape', SHAPE_WASM_BASE64 ) ); }
 
 // Whole-memory views. slab replaces them whenever the memory grows, so they are re-read in every
 // alloc(); between an alloc() and the next nothing in this module can grow the memory.
@@ -208,7 +212,7 @@ function runEarcut( n, nh, fill ) {
 		try {
 
 			shapeStats.crossings ++; slab.crossings ++;
-			count = ex.shape_earcut( dataPtr, n, holesPtr, nh, nodes, ncap, _tris, tcap, queue );
+			count = K().shape_earcut( dataPtr, n, holesPtr, nh, nodes, ncap, _tris, tcap, queue );
 
 		} catch ( e ) {
 
@@ -740,7 +744,7 @@ function curvePoints_( curve, divisions ) {
 		const desc = commitStage();
 		const out = alloc( ( divisions + 1 ) * 24 );
 		shapeStats.crossings ++; slab.crossings ++;
-		ex.shape_curve_points( desc, divisions, out );
+		K().shape_curve_points( desc, divisions, out );
 		return readPoints( out, divisions + 1, kind < 10 );
 
 	} finally {
@@ -786,7 +790,7 @@ function curveLengths_( curve, divisions ) {
 		const desc = commitStage();
 		const out = alloc( ( divisions + 1 ) * 8 );
 		shapeStats.crossings ++; slab.crossings ++;
-		ex.shape_curve_lengths( desc, divisions, out );
+		K().shape_curve_lengths( desc, divisions, out );
 		const cache = new Array( divisions + 1 );
 		const o = out >>> 3;
 		for ( let i = 0; i <= divisions; i ++ ) cache[ i ] = F64[ o + i ];
@@ -835,7 +839,7 @@ function curveSpaced_( curve, divisions ) {
 		if ( mode === 2 && ( lp = commitLengths( lengths ) ) < 0 ) return null;
 		const out = alloc( ( divisions + 1 ) * 24 );
 		shapeStats.crossings ++; slab.crossings ++;
-		ex.shape_curve_spaced( desc, lp, _il, divisions, out );
+		K().shape_curve_spaced( desc, lp, _il, divisions, out );
 		return readPoints( out, divisions + 1, kind < 10 );
 
 	} finally {
@@ -883,7 +887,7 @@ function framesInScratch( curve, kind, segments, closed ) {
 	const aux = alloc( rows * 56 );
 
 	shapeStats.crossings ++; slab.crossings ++;
-	ex.shape_frames( desc, lp, _il, segments, closed === true ? 1 : 0, _tan, aux, _nrm, _bin );
+	K().shape_frames( desc, lp, _il, segments, closed === true ? 1 : 0, _tan, aux, _nrm, _bin );
 
 	return true;
 
@@ -979,7 +983,7 @@ function pathPoints_( path, divisions ) {
 		const prog = commitStage();
 		const out = alloc( bound * 16 );
 		shapeStats.crossings ++; slab.crossings ++;
-		const r = ex.shape_path_points( prog, out );
+		const r = K().shape_path_points( prog, out );
 		const n = r & 0x3fffffff;
 		const points = new Array( n );
 		let o = out >>> 3;
@@ -1125,7 +1129,7 @@ function shapeGeometryBuffers_( shapes, curveSegments ) {
 			try {
 
 				shapeStats.crossings ++; slab.crossings ++;
-				r = ex.shape_flat_all( params, progs, ns, results );
+				r = K().shape_flat_all( params, progs, ns, results );
 
 			} catch ( e ) {
 
@@ -1290,7 +1294,7 @@ function extrudeBuffers_( shapes, options ) {
 			try {
 
 				shapeStats.crossings ++; slab.crossings ++;
-				nv = ex.shape_extrude_all( params, progs, ns, results );
+				nv = K().shape_extrude_all( params, progs, ns, results );
 
 			} catch ( e ) {
 
@@ -1374,10 +1378,10 @@ function tubeBuffers_( path, tubularSegments, radius, radialSegments, closed ) {
 		const idx = alloc( ni * 4 );
 
 		shapeStats.crossings ++; slab.crossings ++;
-		ex.shape_curve_spaced( desc, lp, _il, tubularSegments, pts );
+		K().shape_curve_spaced( desc, lp, _il, tubularSegments, pts );
 
 		shapeStats.crossings ++; slab.crossings ++;
-		ex.shape_tube( pts, nrm, bin, sin, cos, radius, tubularSegments, radialSegments, closed ? 1 : 0, pos, onrm, uv, idx );
+		K().shape_tube( pts, nrm, bin, sin, cos, radius, tubularSegments, radialSegments, closed ? 1 : 0, pos, onrm, uv, idx );
 
 		const i0 = idx >>> 2;
 
@@ -1441,7 +1445,7 @@ function classifySubPaths_( subPaths, evenodd ) {
 		const order = alloc( n * 8 );
 		const out = alloc( n * 12 );
 		shapeStats.crossings ++; slab.crossings ++;
-		const ne = ex.shape_classify( prog, evenodd ? 1 : 0, pts, entries, order, out );
+		const ne = K().shape_classify( prog, evenodd ? 1 : 0, pts, entries, order, out );
 		if ( ne < 0 ) {
 
 			shapeStats.stock ++; return null;
@@ -1480,7 +1484,7 @@ function _areaKernel_( contour ) {
 
 	}
 
-	const a = ex.shape_area( ptr, n );
+	const a = K().shape_area( ptr, n );
 	free( base );
 	return a;
 
@@ -1489,7 +1493,7 @@ function _areaKernel_( contour ) {
 // test hook
 export function _shapeKernel() {
 
-	return { ex, memory: slab.memory };
+	return { ex: K(), memory: slab.memory };
 
 }
 

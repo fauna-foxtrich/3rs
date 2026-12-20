@@ -28,13 +28,22 @@
 import { slab, organOff } from './slab.js';
 import { BackSide, FrontSide } from '../constants.js';
 
+// This organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). The module's
+// bytes are handed in by the classes the feature belongs to (their constructors call raycastWasm), not imported
+// here: this file is reached from methods every page keeps, so an import here would put the bytes in every
+// bundle. Until a constructor has run, the organ counts as off and three's own code does the work.
+let _k = null, _wasm = null;
+export function raycastWasm( base64 ) { _wasm = base64; }
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm ) ); }
+
 const kCache = Symbol( '3rs_raycast' );
 
-const CFG = globalThis.__3RS || {};
+// (read at load through pure expressions, so that a bundle without the organ drops them)
+const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
 
 // Below this many triangles stock's loop is cheaper than a crossing.
-let minTriangles = CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16;
-const defaultTrust = CFG.raycastTrust;
+let minTriangles = /*@__PURE__*/ ( () => CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16 )();
+const defaultTrust = /*@__PURE__*/ ( () => CFG.raycastTrust )();
 
 const RAY_MAX = 1e50, DIR_MIN = 1e-50; // no intermediate of intersectTriangle can overflow inside these
 const W_SAFE = 2 ** - 45; // BVH triangles must be wider than this times ( |origin| + |mesh| )
@@ -98,7 +107,7 @@ function freeBlock( c ) {
 
 // Not slab.mallocFor: its finalizer frees the address it was given, and a block freed here on rebuild may by
 // then belong to another geometry. This registry frees whatever the record holds when its geometry dies.
-const registry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationRegistry( freeBlock ) : null;
+const registry = typeof FinalizationRegistry !== 'undefined' ? /*@__PURE__*/ new FinalizationRegistry( freeBlock ) : null;
 
 // The microtask checkpoint is the earliest moment code outside the current synchronous run can execute.
 let epoch = 1, epochQueued = false;
@@ -206,7 +215,7 @@ function identical( c ) {
 			const sp = scratch( ni * ( wide ? 4 : 2 ) );
 			( wide ? slab.U32 : slab.U16 ).set( ia.length === ni ? ia : ia.subarray( 0, ni ), sp >> ( wide ? 2 : 1 ) );
 			slab.crossings ++; stats.crossings ++;
-			if ( ( wide ? slab.kernel.raycast_same( sp, idx, ni * 4 ) : slab.kernel.raycast_same16( sp, idx, ni ) ) === 0 ) return false;
+			if ( ( wide ? K().raycast_same( sp, idx, ni * 4 ) : K().raycast_same16( sp, idx, ni ) ) === 0 ) return false;
 
 		} else {
 
@@ -224,7 +233,7 @@ function identical( c ) {
 		const sp = scratch( nv * 12 );
 		slab.F32.set( pa.length === nv * 3 ? pa : pa.subarray( 0, nv * 3 ), sp >> 2 );
 		slab.crossings ++; stats.crossings ++;
-		if ( slab.kernel.raycast_same( sp, pos, nv * 12 ) === 0 ) return false;
+		if ( K().raycast_same( sp, pos, nv * 12 ) === 0 ) return false;
 
 	} else {
 
@@ -417,7 +426,7 @@ function build( c, geometry ) {
 	U32[ h + 8 ] = work;
 
 	slab.crossings ++; stats.crossings ++;
-	const nNodes = slab.kernel.raycast_build( ptr, items );
+	const nNodes = K().raycast_build( ptr, items );
 
 	if ( nNodes < 0 ) {
 
@@ -502,7 +511,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	const geometry = object.geometry, material = object.material;
 
-	if ( material == null || organOff( 'raycast' ) ) return false;
+	if ( material == null || _wasm === null || organOff( 'raycast' ) ) return false;
 
 	// morph targets move vertices per mesh, per frame: stock path
 	if ( geometry.morphAttributes.position && object.morphTargetInfluences ) return false;
@@ -670,7 +679,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 	F64[ r8 ] = ox; F64[ r8 + 1 ] = oy; F64[ r8 + 2 ] = oz; F64[ r8 + 3 ] = dx; F64[ r8 + 4 ] = dy; F64[ r8 + 5 ] = dz;
 
 	c.queries ++; stats.queries ++; stats.crossings ++; slab.crossings ++;
-	let n = slab.kernel.raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
+	let n = K().raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
 
 	if ( n === 0 ) return true;
 
@@ -691,7 +700,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 		slab.free( outPtr );
 		outCap = n * 2; outPtr = p;
 		stats.crossings ++; slab.crossings ++;
-		n = slab.kernel.raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
+		n = K().raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
 
 	}
 
