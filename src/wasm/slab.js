@@ -21,6 +21,37 @@ export const kH = Symbol( '3rs_h' );
 
 const CFG = globalThis.__3RS || {};
 
+// ---- kill switch (contract §3) --------------------------------------------------------------
+// globalThis.__3RS = { off: true } or { off: [ 'matrix', ... ] }. Read live: an Object3D is born on
+// one path and stays there, so one page can hold stock and slab-backed objects side by side.
+// Replace the object or the array to change it; mutating the array in place is not noticed.
+
+let wasmBroken = false; // set if the kernel could not be instantiated: everything stays stock
+
+/** Is the named organ switched off? Organs call this once per phase, not per object. */
+export function organOff( name ) {
+
+	if ( wasmBroken === true ) return true;
+	const c = globalThis.__3RS;
+	if ( c === undefined || c === null ) return false;
+	const off = c.off;
+	if ( off === undefined || off === false ) return false;
+	return off === true || ( Array.isArray( off ) && off.includes( name ) );
+
+}
+
+let _offSeen, _offMatrix = false;
+
+/** organOff( 'matrix' ), cached on the identity of the `off` value (called per Object3D construction). */
+export function matrixOff() {
+
+	const c = globalThis.__3RS;
+	const off = ( c === undefined || c === null ) ? undefined : c.off;
+	if ( off !== _offSeen ) { _offSeen = off; _offMatrix = organOff( 'matrix' ); }
+	return _offMatrix || wasmBroken;
+
+}
+
 // The slab is pre-reserved and the memory never grows, so views are never detached.
 export const MAX_NODES = CFG.maxNodes || ( 1 << 19 );
 const ARENA_U32 = MAX_NODES * 4;

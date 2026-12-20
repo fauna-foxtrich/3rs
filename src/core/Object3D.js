@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree, matrixOff } from '../wasm/slab.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
@@ -56,6 +56,45 @@ const _childaddedEvent = { type: 'childadded', child: null };
  */
 const _childremovedEvent = { type: 'childremoved', child: null };
 
+// 3rs: properties of a slab-backed Object3D. They are defined on each instance (own, enumerable,
+// shared accessor functions) so that Object.keys / for-in / spread / hasOwnProperty see what stock shows.
+// Flags live in the slab so the kernel can read them without a per-node JS loop.
+// User code may replace matrix / matrixWorld (helpers alias matrix to another object's matrixWorld);
+// a replaced matrix is no longer a slab view, so the node drops to the JS path.
+const _slabProps = {
+	matrix: {
+		configurable: true, enumerable: true,
+		get() { return this[ kMatrix ]; },
+		set( v ) { this[ kMatrix ] = v; if ( this[ kForeign ] === false ) { this[ kForeign ] = true; bumpTopology(); } }
+	},
+	matrixWorld: {
+		configurable: true, enumerable: true,
+		get() { return this[ kMatrixWorld ]; },
+		set( v ) { this[ kMatrixWorld ] = v; if ( this[ kForeign ] === false ) { this[ kForeign ] = true; bumpTopology(); } }
+	},
+	matrixAutoUpdate: {
+		configurable: true, enumerable: true,
+		get() { return ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) !== 0; },
+		set( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_AUTO; else FLAG_BYTES[ this[ kF ] ] &= ~ F_AUTO; }
+	},
+	matrixWorldAutoUpdate: {
+		configurable: true, enumerable: true,
+		get() { return ( FLAG_BYTES[ this[ kF ] ] & F_WAUTO ) !== 0; },
+		set( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_WAUTO; else FLAG_BYTES[ this[ kF ] ] &= ~ F_WAUTO; }
+	},
+	matrixWorldNeedsUpdate: {
+		configurable: true, enumerable: true,
+		get() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; },
+		set( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_NEEDS; else FLAG_BYTES[ this[ kF ] ] &= ~ F_NEEDS; }
+	}
+};
+
+const _slabPivot = {
+	configurable: true, enumerable: true,
+	get() { return this[ kPivot ]; },
+	set( v ) { if ( ( v === null ) !== ( this[ kPivot ] === null ) ) bumpTopology(); this[ kPivot ] = v; }
+};
+
 /**
  * This is the base class for most objects in three.js and provides a set of
  * properties and methods for manipulating objects in 3D space.
@@ -71,14 +110,20 @@ class Object3D extends EventDispatcher {
 
 		super();
 
-		// 3rs: transform storage for this object lives in the wasm slab
-		const _slot = allocSlot( F_WAUTO );
-		this[ kI ] = _slot.i;
-		this[ kF ] = flagsOffset( _slot );
-		this[ kSlot ] = _slot;
-		this[ kOrder ] = undefined;
-		this[ kForeign ] = false;
-		this[ kPivot ] = null;
+		// 3rs: transform storage for this object lives in the wasm slab, unless the matrix organ is
+		// switched off (globalThis.__3RS.off), in which case this is a stock Object3D in every respect.
+		const _slot = matrixOff() ? null : allocSlot( F_WAUTO );
+
+		if ( _slot !== null ) {
+
+			this[ kI ] = _slot.i;
+			this[ kF ] = flagsOffset( _slot );
+			this[ kSlot ] = _slot;
+			this[ kOrder ] = undefined;
+			this[ kForeign ] = false;
+			this[ kPivot ] = null;
+
+		}
 
 		/**
 		 * This flag can be used for type testing.
@@ -147,10 +192,10 @@ class Object3D extends EventDispatcher {
 		 */
 		this.up = Object3D.DEFAULT_UP.clone();
 
-		const position = positionView( _slot );
+		const position = _slot !== null ? positionView( _slot ) : new Vector3();
 		const rotation = new Euler();
-		const quaternion = quaternionView( _slot );
-		const scale = scaleView( _slot );
+		const quaternion = _slot !== null ? quaternionView( _slot ) : new Quaternion();
+		const scale = _slot !== null ? scaleView( _slot ) : new Vector3( 1, 1, 1 );
 
 		function onRotationChange() {
 
@@ -240,7 +285,21 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Matrix4}
 		 */
-		this[ kMatrix ] = matrixView( _slot );
+		if ( _slot !== null ) {
+
+			this[ kMatrix ] = matrixView( _slot );
+			this[ kMatrixWorld ] = matrixWorldView( _slot );
+
+			// 3rs: matrix, matrixWorld and the three matrix flags are own enumerable accessors here
+			// (own data properties in stock, in this order)
+			Object.defineProperties( this, _slabProps );
+
+		} else {
+
+			this.matrix = new Matrix4();
+
+		}
+
 
 		/**
 		 * Represents the object's transformation matrix in world space.
@@ -248,7 +307,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Matrix4}
 		 */
-		this[ kMatrixWorld ] = matrixWorldView( _slot );
+		if ( _slot === null ) this.matrixWorld = new Matrix4();
 
 		/**
 		 * When set to `true`, the engine automatically computes the local matrix from position,
@@ -395,6 +454,8 @@ class Object3D extends EventDispatcher {
 		 * @type {?Vector3}
 		 * @default null
 		 */
+		if ( _slot !== null ) Object.defineProperty( this, 'pivot', _slabPivot ); else this.pivot = null;
+
 	}
 
 	/**
@@ -1157,29 +1218,6 @@ class Object3D extends EventDispatcher {
 		}
 
 	}
-
-	// 3rs: flags live in the slab so the kernel can read them without a per-node JS loop
-
-	get matrixAutoUpdate() { return ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) !== 0; }
-	set matrixAutoUpdate( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_AUTO; else FLAG_BYTES[ this[ kF ] ] &= ~ F_AUTO; }
-
-	get matrixWorldNeedsUpdate() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; }
-	set matrixWorldNeedsUpdate( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_NEEDS; else FLAG_BYTES[ this[ kF ] ] &= ~ F_NEEDS; }
-
-	get matrixWorldAutoUpdate() { return ( FLAG_BYTES[ this[ kF ] ] & F_WAUTO ) !== 0; }
-	set matrixWorldAutoUpdate( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_WAUTO; else FLAG_BYTES[ this[ kF ] ] &= ~ F_WAUTO; }
-
-	// 3rs: user code may replace these objects (helpers alias matrix to another object's matrixWorld);
-	// a replaced matrix is no longer a slab view, so the node drops to the JS path.
-
-	get matrix() { return this[ kMatrix ]; }
-	set matrix( v ) { this[ kMatrix ] = v; if ( this[ kForeign ] === false ) { this[ kForeign ] = true; bumpTopology(); } }
-
-	get matrixWorld() { return this[ kMatrixWorld ]; }
-	set matrixWorld( v ) { this[ kMatrixWorld ] = v; if ( this[ kForeign ] === false ) { this[ kForeign ] = true; bumpTopology(); } }
-
-	get pivot() { return this[ kPivot ]; }
-	set pivot( v ) { if ( ( v === null ) !== ( this[ kPivot ] === null ) ) bumpTopology(); this[ kPivot ] = v; }
 
 	/**
 	 * Updates the transformation matrix in local space by computing it from the current
