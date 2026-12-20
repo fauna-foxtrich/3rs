@@ -5,6 +5,7 @@ import { generateUUID } from '../math/MathUtils.js';
 import { warn } from '../utils.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Plane } from '../math/Plane.js';
+import { spaceDispose } from '../wasm/dispose.js';
 
 let _materialId = 0;
 
@@ -1224,6 +1225,8 @@ class Material extends EventDispatcher {
 	 * @fires Material#dispose
 	 */
 	dispose() {
+
+		spaceDispose( this ); // 3RS-HOOK: render seam (resource slot kept, GEN bumped)
 
 		/**
 		 * Fires when the material has been disposed of.

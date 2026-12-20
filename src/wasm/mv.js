@@ -1,7 +1,6 @@
 import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff } from './slab.js';
 import { Material } from '../materials/Material.js';
-import { BufferAttribute } from '../core/BufferAttribute.js';
-import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
+import { userEpoch, userCode } from './render.js';
 
 // 3rs organ "mv": the per-object matrix math of the draw loop, one wasm call per run of render items
 // (kernel: 3rs/kernel/src/mv.rs).
@@ -24,8 +23,9 @@ import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
 // its hooks have run, so whatever a hook moved (itself, other objects, the camera) is picked up.
 //
 // three can also call user code from INSIDE a draw (onBeforeCompile, customProgramCacheKey,
-// texture.onUpdate, attribute.onUploadCallback). Those sites call mvUserCode(), which bumps
-// `mvEpoch`; the draw loops notice, drop what was computed ahead and start a new run at the next item.
+// texture.onUpdate, attribute.onUploadCallback). Those sites are the render seam's top-line hooks
+// (src/wasm/render.js), which bump its user epoch, read here as `mvEpoch`; the draw loops notice, drop
+// what was computed ahead and start a new run at the next item.
 //
 // Switch (contract §3): globalThis.__3RS = { off: true } or { off: [ 'mv' ] } (both passes),
 // { off: [ 'mv-main' ] } / { off: [ 'mv-shadow' ] } (one of them). Read at every render list, so one
@@ -176,14 +176,13 @@ export function mvPatched( renderer ) {
 // captured when the classes are defined, before user code can patch a prototype.
 // Object3D's four are taken by Object3D.js when it loads (its pure `_organStock`) and arrive through mvDefaultHooks()
 // on the first construction. The others are taken here when this module loads, through a pure expression, so a
-// bundle that never draws drops them (and Material, BufferAttribute) with the rest of this module.
+// bundle that never draws drops them (and Material) with the rest of this module.
 
 let OBR = null, OAR = null, OBS = null, OAS = null;
 const _stock = /*@__PURE__*/ ( () => ( {
-	MBR: Material.prototype.onBeforeRender, MBC: Material.prototype.onBeforeCompile, MCK: Material.prototype.customProgramCacheKey,
-	AUC: BufferAttribute.prototype.onUploadCallback, IUC: InterleavedBuffer.prototype.onUploadCallback
+	MBR: Material.prototype.onBeforeRender
 } ) )();
-const MBR = _stock.MBR, MBC = _stock.MBC, MCK = _stock.MCK, AUC = _stock.AUC, IUC = _stock.IUC;
+const MBR = _stock.MBR;
 
 export function mvDefaultHooks( proto ) {
 
@@ -193,28 +192,9 @@ export function mvDefaultHooks( proto ) {
 
 // ---- user code inside a run -------------------------------------------------------------------
 
-/** Bumped whenever three is about to call user code from inside a draw: what was computed ahead may be stale. */
-export let mvEpoch = 0;
-export function mvUserCode() {
-
-	mvEpoch ++;
-
-}
-
-/** WebGLRenderer.getProgram: customProgramCacheKey() and onBeforeCompile() are user code unless they are three's own. */
-export function mvCompile( material ) {
-
-	if ( material.onBeforeCompile !== MBC || material.customProgramCacheKey !== MCK ) mvUserCode();
-
-}
-
-/** WebGLAttributes: an upload callback that is not three's own empty one is user code. */
-export function mvUploadCallback( attribute ) {
-
-	const f = attribute.onUploadCallback;
-	if ( f !== AUC && f !== IUC ) mvUserCode();
-
-}
+/** The render seam's user epoch (src/wasm/render.js): bumped whenever three is about to call user code from inside a
+ * render. Kept under these names for the draw loops that read them (WebGLRenderer, WebGLShadowMap). */
+export { userEpoch as mvEpoch, userCode as mvUserCode };
 
 // ---- main passes ------------------------------------------------------------------------------
 

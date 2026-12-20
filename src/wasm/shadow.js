@@ -22,8 +22,9 @@
 //   one parameter block, slab.alloc( 352 ), and one output block, slab.malloc, 128 bytes per position of the
 //   largest order seen (the modelViewMatrix of each emitted caster), both made on the first walk
 //
-// Read from the cull organ: its "cull" column (visible, frustumCulled, kind, layers, geometry record), the
-// geometry records (sphere, sync stamp; the first-use mark is written, with cull's meaning and stamp), the
+// Read from the cull organ: its "cull" column (visible, frustumCulled, kind, layers, geometry slot), the render
+// seam's geometry space (G_SPHERE, G_STAMP at cull's sync stamp; G_SEEN, the first-use mark, is written with
+// cull's meaning and stamp; src/wasm/render.js), the
 // order block of the scene, and cull's output scratch (free once cullProject has returned), which holds this
 // organ's output list. The stale bit cull sets for one kernel call is set again for each of ours.
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).

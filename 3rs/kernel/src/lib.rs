@@ -33,6 +33,8 @@ mod geom;
 #[cfg(feature = "core")]
 mod cull; // render path: part of the core module
 #[cfg(feature = "core")]
+mod render; // the render seam: frame context, resource-space columns (RENDER-SEAM.md)
+#[cfg(feature = "core")]
 mod shadow; // render path: part of the core module
 #[cfg(feature = "core")]
 mod mv; // organ/mv: modelView + normal matrices of a render run (render path: core module)
@@ -244,7 +246,7 @@ unsafe fn differs(a: *const f64, b: &[f64; 16]) -> bool {
 
 // ---- the slab ------------------------------------------------------------------------------
 
-pub const ABI: u32 = 4;
+pub const ABI: u32 = 5; // 5: resource spaces (Globals.res_mask)
 pub const BLOCK_SHIFT: usize = 12;
 pub const BLOCK_SLOTS: usize = 1 << BLOCK_SHIFT;
 pub const BLOCK_MASK: usize = BLOCK_SLOTS - 1;
@@ -275,6 +277,7 @@ struct Globals {
     _pad: [u8; 3],
     out_u: u32,      // see seam_update
     col_sphere: u32, // see world_sphere
+    res_mask: u64,   // bit c: column c belongs to a resource space (not indexed by Object3D slot); written by JS
 }
 
 const DIR: *mut Dir = SHARED as *mut Dir;
@@ -402,6 +405,12 @@ pub unsafe extern "C" fn seam_dir() -> *mut Dir {
 pub unsafe extern "C" fn seam_any() -> *mut u8 {
     &raw mut (*G).any
 }
+/// Address of the resource-column mask (u64, bit per column id), for slab.js.
+#[cfg(feature = "core")]
+#[no_mangle]
+pub unsafe extern "C" fn seam_res_mask() -> *mut u64 {
+    &raw mut (*G).res_mask
+}
 
 const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
@@ -434,9 +443,10 @@ pub unsafe extern "C" fn seam_init_block(b: usize, f: u8) {
 pub unsafe extern "C" fn seam_reset(i: usize, f: u8) {
     reset(i, f);
     let mut c = 2;
+    let res = (*G).res_mask;
     while c < MAX_COLS {
         let w = (*DIR).width[c] as usize;
-        if w != 0 && (*DIR).base[c][i >> BLOCK_SHIFT] != 0 {
+        if w != 0 && res & (1u64 << c) == 0 && (*DIR).base[c][i >> BLOCK_SHIFT] != 0 {
             core::ptr::write_bytes(col(c, i), 0, w);
         }
         c += 1;

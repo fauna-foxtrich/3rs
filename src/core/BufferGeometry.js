@@ -10,6 +10,7 @@ import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { arrayNeedsUint32, warn, error } from '../utils.js';
 import { raycastRelease } from '../wasm/raycast.js';
+import { spaceDispose } from '../wasm/dispose.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
 
 let _id = 0;
@@ -1511,6 +1512,8 @@ class BufferGeometry extends EventDispatcher {
 	 * @fires BufferGeometry#dispose
 	 */
 	dispose() {
+
+		spaceDispose( this ); // 3RS-HOOK: render seam (resource slot kept, GEN bumped)
 
 		this.dispatchEvent( { type: 'dispose' } );
 

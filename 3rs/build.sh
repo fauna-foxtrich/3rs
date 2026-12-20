@@ -45,7 +45,7 @@ module() {
 			const env = { memory: new WebAssembly.Memory( { initial: 256, maximum: 65536 } ) };
 			for ( const i of WebAssembly.Module.imports( mod ) ) if ( i.kind === "function" ) env[ i.name ] = () => 0;
 			const k = new WebAssembly.Instance( mod, { env } ).exports;
-			const m = { abi: k.seam_abi(), heapBase: k.seam_heap_base(), dir: k.seam_dir(), any: k.seam_any(), outU: k.seam_out_u() };
+			const m = { abi: k.seam_abi(), heapBase: k.seam_heap_base(), dir: k.seam_dir(), any: k.seam_any(), outU: k.seam_out_u(), resMask: k.seam_res_mask() };
 			console.log( "export const KERNEL_MAP = " + JSON.stringify( m ) + "; // slab addresses until the kernel arrives (checked against it then)" );
 		' "$W" >> "$out.wasm.url.js"
 	fi
