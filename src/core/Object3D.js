@@ -2,10 +2,9 @@ import { Quaternion } from '../math/Quaternion.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
-import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree } from '../wasm/slab.js';
-import { kQuatChange, registerObject3D } from '../wasm/anim.js';
+import { objectEuler, objectEulerBind, registerObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
@@ -149,7 +148,7 @@ class Object3D extends EventDispatcher {
 		this.up = Object3D.DEFAULT_UP.clone();
 
 		const position = positionView( _slot );
-		const rotation = new Euler();
+		const rotation = objectEuler( _slot.i ); // 3rs: an Euler that can be recomputed lazily from the quaternion
 		const quaternion = quaternionView( _slot );
 		const scale = scaleView( _slot );
 
@@ -167,7 +166,7 @@ class Object3D extends EventDispatcher {
 
 		rotation._onChange( onRotationChange );
 		quaternion._onChange( onQuaternionChange );
-		this[ kQuatChange ] = onQuaternionChange; // 3rs: lets the anim organ defer this callback (lazy Euler)
+		objectEulerBind( this, rotation, onQuaternionChange ); // 3rs: lets the anim organ defer this callback
 
 		Object.defineProperties( this, {
 			/**

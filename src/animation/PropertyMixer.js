@@ -124,11 +124,27 @@ class PropertyMixer {
 
 	// 3rs: the cumulative weights live next to the buffer in linear memory, where the kernel reads and resets them
 
-	get cumulativeWeight() { return this[ kPMA ][ this[ kPMW ] ]; }
-	set cumulativeWeight( v ) { this[ kPMA ][ this[ kPMW ] ] = v; }
+	get cumulativeWeight() {
 
-	get cumulativeWeightAdditive() { return this[ kPMA ][ this[ kPMW ] + 1 ]; }
-	set cumulativeWeightAdditive( v ) { this[ kPMA ][ this[ kPMW ] + 1 ] = v; }
+		return this[ kPMA ][ this[ kPMW ] ];
+
+	}
+	set cumulativeWeight( v ) {
+
+		this[ kPMA ][ this[ kPMW ] ] = v;
+
+	}
+
+	get cumulativeWeightAdditive() {
+
+		return this[ kPMA ][ this[ kPMW ] + 1 ];
+
+	}
+	set cumulativeWeightAdditive( v ) {
+
+		this[ kPMA ][ this[ kPMW ] + 1 ] = v;
+
+	}
 
 	/**
 	 * Accumulates data in the `incoming` region into `accu<i>`.

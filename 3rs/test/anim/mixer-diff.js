@@ -22,7 +22,12 @@ function randQuat( rand, prev ) {
 	} else if ( prev && r < 0.45 ) q = prev.slice(); // identical
 	else q = [ rand() - 0.5, rand() - 0.5, rand() - 0.5, rand() - 0.5 ];
 
-	if ( rand() < 0.9 ) { const l = Math.hypot( ...q ) || 1; q = q.map( v => v / l ); } // sometimes left unnormalised
+	if ( rand() < 0.9 ) {
+
+		const l = Math.hypot( ...q ) || 1; q = q.map( v => v / l );
+
+	} // sometimes left unnormalised
+
 	if ( rand() < 0.2 ) q = q.map( v => - v ); // dot < 0
 	return q;
 
@@ -49,8 +54,11 @@ function makeClip( rand, index, names, opt ) {
 				times.push( t );
 				t += rand() < 0.08 ? 0 : 0.02 + rand() * 0.4;
 
-				if ( prop === 'quaternion' ) { prev = randQuat( rand, prev ); values.push( ...prev ); }
-				else if ( prop === 'scale' ) values.push( 0.5 + rand(), 0.5 + rand(), 0.5 + rand() );
+				if ( prop === 'quaternion' ) {
+
+					prev = randQuat( rand, prev ); values.push( ...prev );
+
+				} else if ( prop === 'scale' ) values.push( 0.5 + rand(), 0.5 + rand(), 0.5 + rand() );
 				else values.push( rand() * 4 - 2, rand() * 4 - 2, rand() * 4 - 2 );
 
 			}
@@ -144,9 +152,15 @@ function makeWorld( seed, opt ) {
 				const r = world.listenerRand;
 				const other = actions[ Math.floor( r() * actions.length ) ];
 				const x = r();
-				if ( x < 0.2 ) { e.action.stop(); other.play(); }
-				else if ( x < 0.4 ) { other.reset().play(); e.action.crossFadeTo( other, r() * 0.5, r() < 0.5 ); }
-				else if ( x < 0.5 ) other.stop();
+				if ( x < 0.2 ) {
+
+					e.action.stop(); other.play();
+
+				} else if ( x < 0.4 ) {
+
+					other.reset().play(); e.action.crossFadeTo( other, r() * 0.5, r() < 0.5 );
+
+				} else if ( x < 0.5 ) other.stop();
 				else if ( x < 0.6 ) other.play();
 				else if ( x < 0.65 ) mixer.stopAllAction();
 				else if ( x < 0.7 ) randTRS( r, bones[ Math.floor( r() * bones.length ) ], 0.3 );
@@ -209,7 +223,12 @@ function op( w ) {
 
 			break;
 		case 27: if ( r() < 0.2 ) mixer.setTime( r() * 3 ); else a.play(); break;
-		case 28: { const o = w.bones[ Math.floor( r() * w.bones.length ) ]; if ( r() < 0.5 ) o.rotation.x = r(); else o.rotation.order = r() < 0.5 ? 'YXZ' : 'XYZ'; break; } // user code through the Euler
+		case 28: {
+
+			const o = w.bones[ Math.floor( r() * w.bones.length ) ]; if ( r() < 0.5 ) o.rotation.x = r(); else o.rotation.order = r() < 0.5 ? 'YXZ' : 'XYZ'; break;
+
+		} // user code through the Euler
+
 		case 29: if ( r() < 0.3 && a._propertyBindings[ 0 ] ) a._propertyBindings[ 0 ].binding.unbind(); else b.play(); break;
 
 	}
@@ -296,7 +315,7 @@ export default async function ( q ) {
 				const deep = sched() < 0.15;
 				const cKernel = sched() < 0.7;
 
-				for ( const [ w, off ] of [ [ A, true ], [ B, false ], [ C, ! cKernel ] ] ) {
+				for ( const [ w, off ] of [[ A, true ], [ B, false ], [ C, ! cKernel ]] ) {
 
 					globalThis.__3RS.off = off ? [ 'mixer' ] : undefined;
 					w.frame = f;

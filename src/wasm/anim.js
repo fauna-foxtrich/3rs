@@ -33,6 +33,8 @@ import { DiscreteInterpolant } from '../math/interpolants/DiscreteInterpolant.js
 import { CubicInterpolant } from '../math/interpolants/CubicInterpolant.js';
 import { QuaternionLinearInterpolant } from '../math/interpolants/QuaternionLinearInterpolant.js';
 import { ZeroSlopeEnding, WrapAroundEnding, AdditiveAnimationBlendMode } from '../constants.js';
+import { BufferAttribute } from '../core/BufferAttribute.js';
+import { InterleavedBufferAttribute } from '../core/InterleavedBufferAttribute.js';
 
 const BUF = MEMORY.buffer; // never grows, never detaches
 const F64 = new Float64Array( BUF );
@@ -40,7 +42,7 @@ const F32 = new Float32Array( BUF );
 const U32 = new Uint32Array( BUF );
 const U8 = new Uint8Array( BUF );
 
-export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapUsed: 0, heapFailed: 0 };
+export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, skinningWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapUsed: 0, heapFailed: 0 };
 
 // ---- runtime switch ---------------------------------------------------------------------------
 
@@ -187,11 +189,21 @@ function buildSkeleton( skeleton, st ) {
 	if ( st.tableBytes < n * 8 ) {
 
 		// the old table (if any) is released with the state object's previous registration token
-		if ( st.table !== 0 ) { registry.unregister( st.token ); heapFree( st.table, st.tableBytes ); }
+		if ( st.table !== 0 ) {
+
+			registry.unregister( st.token ); heapFree( st.table, st.tableBytes );
+
+		}
+
 		st.tableBytes = n * 8;
 		st.token = {};
 		st.table = heapAlloc( st.tableBytes );
-		if ( st.table === 0 ) { st.tableBytes = 0; return; }
+		if ( st.table === 0 ) {
+
+			st.tableBytes = 0; return;
+
+		}
+
 		registry.register( st, { off: st.table, bytes: st.tableBytes }, st.token );
 
 	}
@@ -267,7 +279,11 @@ export function skeletonUpdate( skeleton ) {
 	if ( organOff( 'skeleton' ) ) return false;
 
 	const st = skeletonState( skeleton );
-	if ( st === null ) { stats.skeletonJS ++; return false; }
+	if ( st === null ) {
+
+		stats.skeletonJS ++; return false;
+
+	}
 
 	ex.anim_skel_update( st.table, st.count, st.bm.byteOffset );
 	stats.crossings ++;
@@ -277,11 +293,154 @@ export function skeletonUpdate( skeleton ) {
 }
 
 
+// ---- SkinnedMesh bounds -----------------------------------------------------------------------------
+// computeBoundingBox / computeBoundingSphere: the attributes are copied into a scratch block (a memcpy per
+// call, so in-place edits of the geometry are always seen) and the whole mesh is skinned in one kernel call.
+
+const stockGetters = [ BufferAttribute.prototype.getX, BufferAttribute.prototype.getY, BufferAttribute.prototype.getZ, BufferAttribute.prototype.getW ];
+const stockInterleavedGetters = [ InterleavedBufferAttribute.prototype.getX, InterleavedBufferAttribute.prototype.getY, InterleavedBufferAttribute.prototype.getZ, InterleavedBufferAttribute.prototype.getW ];
+
+const _src = { array: null, offset: 0, stride: 0 };
+
+// Where an attribute's numbers are: fills _src with the typed array, the element offset of component 0 of
+// vertex 0 and the element stride between vertices. False for anything read through a non-stock getter.
+function attributeSource( a, size ) {
+
+	if ( a === undefined || a === null || a.itemSize < size ) return false;
+
+	let getters;
+
+	if ( a.isInterleavedBufferAttribute === true ) {
+
+		const data = a.data;
+		if ( ! data || ! ( data.stride >= 1 ) || ! ( a.offset >= 0 ) ) return false;
+		_src.array = data.array; _src.offset = a.offset; _src.stride = data.stride;
+		getters = stockInterleavedGetters;
+
+	} else if ( a.isBufferAttribute === true ) {
+
+		_src.array = a.array; _src.offset = 0; _src.stride = a.itemSize;
+		getters = stockGetters;
+
+	} else return false;
+
+	if ( ( _src.offset | 0 ) !== _src.offset || ( _src.stride | 0 ) !== _src.stride ) return false;
+	return a.getX === getters[ 0 ] && a.getY === getters[ 1 ] && a.getZ === getters[ 2 ] && a.getW === getters[ 3 ];
+
+}
+
+let scratch = 0, scratchBytes = 0;
+
+function scratchFor( bytes ) {
+
+	if ( bytes > scratchBytes ) {
+
+		if ( scratch !== 0 ) heapFree( scratch, scratchBytes );
+		scratchBytes = Math.max( bytes, scratchBytes * 2, 1 << 16 );
+		scratch = heapAlloc( scratchBytes );
+		if ( scratch === 0 ) scratchBytes = 0;
+
+	}
+
+	return scratch;
+
+}
+
+// copies elements [offset, offset + length) of a typed array to byte offset `to`
+function copyIn( array, offset, length, to ) {
+
+	const src = offset === 0 && length === array.length ? array : array.subarray( offset, offset + length );
+	if ( array instanceof Float32Array ) F32.set( src, to >> 2 );
+	else if ( array instanceof Uint8Array ) U8.set( src, to );
+	else new Uint16Array( BUF, to, length ).set( src );
+
+}
+
+// mode 0: box (target = mesh.boundingBox, already made empty), mode 1: sphere. Returns false when the
+// caller must run the stock per-vertex loop. `getVertexPosition` / `applyBoneTransform` are SkinnedMesh's own.
+export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform ) {
+
+	if ( organOff( 'skinning' ) ) return false;
+	if ( mesh.getVertexPosition !== getVertexPosition || mesh.applyBoneTransform !== applyBoneTransform ) return false;
+
+	const geometry = mesh.geometry, skeleton = mesh.skeleton;
+	const position = geometry.getAttribute( 'position' ), skinIndex = geometry.attributes.skinIndex, skinWeight = geometry.attributes.skinWeight;
+
+	if ( position !== geometry.attributes.position || ! skeleton || ! skeleton.bones || ! skeleton.boneInverses ) return false;
+	if ( geometry.morphAttributes.position && mesh.morphTargetInfluences ) return false; // morphed positions stay in JS
+
+	const count = position.count;
+	if ( ! ( count >= 0 ) || ( count | 0 ) !== count ) return false;
+
+	// position: f32. skinIndex: u8 / u16 / f32, not normalized. skinWeight: f32. Plain or interleaved.
+
+	if ( ! attributeSource( position, 3 ) ) return false;
+	const pa = _src.array, pOff = _src.offset, pStride = _src.stride, pLen = count === 0 ? 0 : ( count - 1 ) * pStride + 3;
+	if ( ! ( pa instanceof Float32Array ) || pa.length < pOff + pLen ) return false;
+
+	if ( ! attributeSource( skinIndex, 4 ) || skinIndex.itemSize !== 4 ) return false;
+	const ia = _src.array, iOff = _src.offset, iStride = _src.stride, iLen = count === 0 ? 0 : ( count - 1 ) * iStride + 4;
+	const indexKind = ia instanceof Uint8Array ? 0 : ia instanceof Uint16Array ? 1 : ia instanceof Float32Array ? 2 : - 1;
+	if ( indexKind === - 1 || ( indexKind !== 2 && skinIndex.normalized ) || ia.length < iOff + iLen ) return false;
+
+	if ( ! attributeSource( skinWeight, 4 ) || skinWeight.itemSize !== 4 ) return false;
+	const wa = _src.array, wOff = _src.offset, wStride = _src.stride, wLen = count === 0 ? 0 : ( count - 1 ) * wStride + 4;
+	if ( ! ( wa instanceof Float32Array ) || wa.length < wOff + wLen ) return false;
+
+	const st = skeletonState( skeleton );
+	if ( st === null ) return false;
+
+	const n = st.n;
+	const posBytes = ( pLen * 4 + 7 ) & ~ 7, idxBytes = ( iLen * ia.BYTES_PER_ELEMENT + 7 ) & ~ 7, wBytes = wLen * 4;
+	const base = scratchFor( 320 + n * 128 + posBytes + idxBytes + wBytes );
+	if ( base === 0 ) return false;
+
+	const bind = base, bindInverse = base + 128, out = base + 256, offsets = base + 320;
+	const pos = offsets + n * 128, idx = pos + posBytes, weights = idx + idxBytes;
+
+	const bm = mesh.bindMatrix.elements, bi = mesh.bindMatrixInverse.elements;
+	for ( let i = 0; i < 16; i ++ ) {
+
+		F64[ ( bind >> 3 ) + i ] = bm[ i ]; F64[ ( bindInverse >> 3 ) + i ] = bi[ i ];
+
+	}
+
+	copyIn( pa, pOff, pLen, pos );
+	copyIn( ia, iOff, iLen, idx );
+	copyIn( wa, wOff, wLen, weights );
+
+	const rc = ex.anim_skin_bounds( st.table, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
+	stats.crossings ++;
+	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
+	stats.skinningWasm ++;
+
+	const o = out >> 3;
+
+	if ( mode === 0 ) {
+
+		mesh.boundingBox.min.set( F64[ o ], F64[ o + 1 ], F64[ o + 2 ] );
+		mesh.boundingBox.max.set( F64[ o + 3 ], F64[ o + 4 ], F64[ o + 5 ] );
+
+	} else {
+
+		mesh.boundingSphere.center.set( F64[ o ], F64[ o + 1 ], F64[ o + 2 ] );
+		mesh.boundingSphere.radius = F64[ o + 3 ];
+
+	}
+
+	return true;
+
+}
+
 // ---- lazy Euler -----------------------------------------------------------------------------------
 // Stock: Quaternion.fromArray on an Object3D's quaternion calls onQuaternionChange, which recomputes
 // object.rotation (a matrix, an asin and two atan2 per bone per frame). The kernel cannot call back
-// per bone, so it sets the object's ROT_STALE byte instead, and the Euler of an object the kernel
-// animates recomputes itself (with the stock callback) the next time anything reads or writes it.
+// per bone, so it sets the object's ROT_STALE byte instead, and an Object3D's Euler recomputes itself
+// (with the stock callback) the next time anything reads or writes it.
+//
+// Every Object3D gets such an Euler at construction: converting a plain Euler in place later (delete
+// + setPrototypeOf) left it in dictionary mode and made every JS write of that object's quaternion
+// several times slower (measured: stock mixer path 5 ms -> 20 ms for 6000 bones).
 
 export const kQuatChange = Symbol( '3rs_quatChange' ); // Object3D: its own onQuaternionChange closure
 
@@ -290,6 +449,18 @@ const ROT_STALE = heapAlloc( MAX_NODES ); // column, see header
 const kEX = Symbol( '3rs_ex' ), kEY = Symbol( '3rs_ey' ), kEZ = Symbol( '3rs_ez' ), kEOrder = Symbol( '3rs_eorder' );
 const kEStale = Symbol( '3rs_estale' ); // byte offset of this Euler's ROT_STALE byte
 const kESync = Symbol( '3rs_esync' ); // the owner's onQuaternionChange
+
+function SlabEuler( stale ) {
+
+	this.isEuler = true;
+	this[ kEX ] = 0;
+	this[ kEY ] = 0;
+	this[ kEZ ] = 0;
+	this[ kEOrder ] = Euler.DEFAULT_ORDER;
+	this[ kEStale ] = stale;
+	this[ kESync ] = null;
+
+}
 
 function syncEuler( e ) {
 
@@ -301,49 +472,69 @@ function syncEuler( e ) {
 function lazyAccessor( key ) {
 
 	return {
-		get() { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); return this[ key ]; },
-		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ key ] = v; },
+		get() {
+
+			if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this );
+			return this[ key ];
+
+		},
+		set( v ) {
+
+			if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this );
+			this[ key ] = v;
+
+		},
 		enumerable: true, configurable: true
 	};
 
 }
 
-const LazyEulerPrototype = Object.create( Euler.prototype, {
+SlabEuler.prototype = Object.create( Euler.prototype, {
+	constructor: { value: Euler, writable: true, configurable: true }, // clone() yields a plain Euler
 	_x: lazyAccessor( kEX ),
 	_y: lazyAccessor( kEY ),
 	_z: lazyAccessor( kEZ ),
 	_order: {
-		get() { return this[ kEOrder ]; }, // the order never depends on the quaternion
-		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEOrder ] = v; }, // stale angles belong to the old order
+		get() {
+
+			return this[ kEOrder ]; // the order never depends on the quaternion
+
+		},
+		set( v ) {
+
+			if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); // stale angles belong to the old order
+			this[ kEOrder ] = v;
+
+		},
 		enumerable: true, configurable: true
 	}
 } );
 
-// Returns false when this object's rotation cannot be made lazy (then its quaternion stays on the JS path).
-function lazifyEuler( node ) {
+// Object3D constructor, in place of `new Euler()`
+export function objectEuler( slot ) {
 
-	if ( ROT_STALE === 0 ) return false;
+	if ( ROT_STALE === 0 ) return new Euler();
+	U8[ ROT_STALE + slot ] = 0; // the slot may have had an earlier owner
+	return new SlabEuler( ROT_STALE + slot );
 
-	const e = node.rotation;
-	const cb = node[ kQuatChange ];
-	const stale = ROT_STALE + node[ kI ];
+}
 
-	if ( cb === undefined || node.quaternion._onChangeCallback !== cb ) return false; // someone replaced the callback
+// Object3D constructor, after quaternion._onChange( onQuaternionChange )
+export function objectEulerBind( object, rotation, onQuaternionChange ) {
 
-	const proto = Object.getPrototypeOf( e );
+	object[ kQuatChange ] = onQuaternionChange;
+	if ( rotation[ kEStale ] !== undefined ) rotation[ kESync ] = onQuaternionChange;
 
-	if ( proto === LazyEulerPrototype ) return e[ kEStale ] === stale && e[ kESync ] === cb;
-	if ( proto !== Euler.prototype || Object.isExtensible( e ) === false ) return false;
+}
 
-	const x = e._x, y = e._y, z = e._z, order = e._order;
-	if ( ! ( delete e._x && delete e._y && delete e._z && delete e._order ) ) return false;
+// Whether the kernel may write this object's quaternion and leave its Euler to recompute lazily.
+function lazyEulerOk( node ) {
 
-	e[ kEX ] = x; e[ kEY ] = y; e[ kEZ ] = z; e[ kEOrder ] = order;
-	e[ kEStale ] = stale;
-	e[ kESync ] = cb;
-	U8[ stale ] = 0;
-	Object.setPrototypeOf( e, LazyEulerPrototype );
-	return true;
+	const e = node.rotation, cb = node[ kQuatChange ];
+
+	return ROT_STALE !== 0 && cb !== undefined &&
+		node.quaternion._onChangeCallback === cb && // nobody replaced the callback
+		Object.getPrototypeOf( e ) === SlabEuler.prototype && e[ kEStale ] === ROT_STALE + node[ kI ] && e[ kESync ] === cb;
 
 }
 
@@ -484,10 +675,18 @@ class MixerState {
 
 }
 
-export function mixerInit( mixer ) { mixer[ kMS ] = new MixerState( mixer ); }
+export function mixerInit( mixer ) {
+
+	mixer[ kMS ] = new MixerState( mixer );
+
+}
 
 // AnimationMixer._lendBinding / _takeBackBinding
-export function mixerBindingsChanged( mixer ) { mixer[ kMS ].applyDirty = true; }
+export function mixerBindingsChanged( mixer ) {
+
+	mixer[ kMS ].applyDirty = true;
+
+}
 
 // PropertyBinding.bind / unbind
 export function bindingChanged( binding ) {
@@ -544,7 +743,7 @@ function kernelBinding( pm, ms ) {
 		const mix = pm[ kPMMix ];
 		if ( pm.valueSize !== size || ( mix === MIX_SLERP && size !== 4 ) ) break decide;
 		if ( findSetter( node, 'matrixWorldNeedsUpdate' ) !== stockNeedsUpdateSetter ) break decide;
-		if ( quat && lazifyEuler( node ) === false ) break decide;
+		if ( quat && lazyEulerOk( node ) === false ) break decide;
 
 		wb = { buf: pm[ kPMB ], dest: rp[ kO ] * 8, flags: node[ kF ], stale: quat ? ROT_STALE + node[ kI ] : 0, stride: size, mix, slot: node[ kI ], stampJS: 0, stampKernel: 0 };
 
@@ -565,7 +764,12 @@ function keyframePtr( array ) {
 	if ( off === undefined ) {
 
 		off = heapAlloc( array.length * 4 );
-		if ( off !== 0 ) { F32.set( array, off >> 2 ); registry.register( array, { off, bytes: array.length * 4 } ); }
+		if ( off !== 0 ) {
+
+			F32.set( array, off >> 2 ); registry.register( array, { off, bytes: array.length * 4 } );
+
+		}
+
 		keyframes.set( array, off );
 
 	}
@@ -661,8 +865,15 @@ function buildActionTable( action, ms ) {
 			kind = trackKind( action, interpolants[ j ], pm );
 			if ( kind !== - 1 && ( keyframePtr( interpolants[ j ].parameterPositions ) === 0 || keyframePtr( interpolants[ j ].sampleValues ) === 0 ) ) kind = - 1;
 
-			if ( kind === - 1 ) { wb.stampJS = stamp; jsShared = true; if ( wb.stampKernel === stamp ) mixed = true; }
-			else { wb.stampKernel = stamp; n ++; if ( wb.stampJS === stamp ) mixed = true; }
+			if ( kind === - 1 ) {
+
+				wb.stampJS = stamp; jsShared = true; if ( wb.stampKernel === stamp ) mixed = true;
+
+			} else {
+
+				wb.stampKernel = stamp; n ++; if ( wb.stampJS === stamp ) mixed = true;
+
+			}
 
 		}
 
@@ -675,7 +886,12 @@ function buildActionTable( action, ms ) {
 
 	if ( n > at.cap ) {
 
-		if ( at.ptr !== 0 ) { registry.unregister( at.token ); heapFree( at.ptr, at.cap * TRACK_BYTES ); }
+		if ( at.ptr !== 0 ) {
+
+			registry.unregister( at.token ); heapFree( at.ptr, at.cap * TRACK_BYTES );
+
+		}
+
 		at.ptr = heapAlloc( n * TRACK_BYTES );
 		at.cap = at.ptr !== 0 ? n : 0;
 		if ( at.ptr !== 0 ) registry.register( at, { off: at.ptr, bytes: n * TRACK_BYTES }, at.token = {} );
@@ -752,7 +968,11 @@ function flush() {
 export function mixerBegin( mixer ) {
 
 	if ( nCmd > 0 ) flush(); // left behind by an update that threw
-	if ( CMD === 0 || organOff( 'mixer' ) ) { current = null; return null; }
+	if ( CMD === 0 || organOff( 'mixer' ) ) {
+
+		current = null; return null;
+
+	}
 
 	const ms = mixer[ kMS ];
 	ms.prev = current;
@@ -843,7 +1063,12 @@ function buildApply( ms ) {
 
 	if ( n > ms.applyCap ) {
 
-		if ( ms.apply !== 0 ) { registry.unregister( ms.token ); heapFree( ms.apply, ms.applyCap * APPLY_BYTES ); }
+		if ( ms.apply !== 0 ) {
+
+			registry.unregister( ms.token ); heapFree( ms.apply, ms.applyCap * APPLY_BYTES );
+
+		}
+
 		ms.apply = heapAlloc( n * APPLY_BYTES );
 		ms.applyCap = ms.apply !== 0 ? n : 0;
 		if ( ms.apply !== 0 ) registry.register( ms, { off: ms.apply, bytes: n * APPLY_BYTES }, ms.token = {} );
@@ -859,7 +1084,11 @@ function buildApply( ms ) {
 		const pm = bindings[ i ];
 		const wb = ms.applyCap >= n ? kernelBinding( pm, ms ) : null;
 
-		if ( wb === null ) { js.push( pm ); continue; }
+		if ( wb === null ) {
+
+			js.push( pm ); continue;
+
+		}
 
 		const e = ms.apply + k * APPLY_BYTES, e4 = e >> 2;
 		U32[ e4 ] = wb.buf;
@@ -878,14 +1107,27 @@ function buildApply( ms ) {
 	if ( js.length > 0 && k > 0 ) {
 
 		slots = new Set();
-		for ( let i = 0; i < n; i ++ ) { const wb = bindings[ i ][ kWB ]; if ( wb ) slots.add( wb.slot ); }
+		for ( let i = 0; i < n; i ++ ) {
+
+			const wb = bindings[ i ][ kWB ]; if ( wb ) slots.add( wb.slot );
+
+		}
 
 		for ( let i = 0; i < js.length; i ++ ) {
 
 			const b = js[ i ].binding;
-			if ( Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) { conflict = true; break; } // a Composite (AnimationObjectGroup)
+			if ( Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) {
+
+				conflict = true; break;
+
+			} // a Composite (AnimationObjectGroup)
+
 			const target = b.targetObject;
-			if ( target && target[ kI ] !== undefined && slots.has( target[ kI ] ) ) { conflict = true; break; }
+			if ( target && target[ kI ] !== undefined && slots.has( target[ kI ] ) ) {
+
+				conflict = true; break;
+
+			}
 
 		}
 

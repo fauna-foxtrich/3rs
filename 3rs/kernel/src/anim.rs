@@ -533,3 +533,153 @@ pub unsafe extern "C" fn anim_mix(cmds: *const Command, ncmd: usize, apply: *con
         }
     }
 }
+
+// ---- SkinnedMesh.computeBoundingBox / computeBoundingSphere ---------------------------------
+// The per-vertex chain getVertexPosition -> applyBoneTransform -> expandByPoint for a whole mesh.
+// Stock recomputes bone.matrixWorld x boneInverse for every influence of every vertex; the product
+// is the same each time, so it is computed once per bone here (same bits).
+
+#[inline(always)]
+fn js_min(a: f64, b: f64) -> f64 {
+    // Math.min: NaN if either is NaN, -0 < +0
+    if a != a || b != b {
+        f64::NAN
+    } else if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a == 0.0 && b.is_sign_negative() {
+        b
+    } else {
+        a
+    }
+}
+
+#[inline(always)]
+fn js_max(a: f64, b: f64) -> f64 {
+    if a != a || b != b {
+        f64::NAN
+    } else if a > b {
+        a
+    } else if b > a {
+        b
+    } else if a == 0.0 && b.is_sign_positive() {
+        b
+    } else {
+        a
+    }
+}
+
+/// mode 0: box, out = min xyz, max xyz. mode 1: sphere, out = center xyz, radius.
+/// `offsets` is scratch for n * 16 f64. index_kind: 0 u8, 1 u16, 2 f32. Strides are in elements
+/// (an attribute's itemSize, or its interleaved buffer's stride).
+/// Returns 0, or 1 when stock would have thrown (a bone index with no bone): the caller reruns stock.
+#[no_mangle]
+pub unsafe extern "C" fn anim_skin_bounds(
+    table: *const u32,
+    n: usize,
+    bind: *const f64,
+    bind_inverse: *const f64,
+    position: *const f32,
+    position_stride: usize,
+    skin_index: *const u8,
+    index_stride: usize,
+    index_kind: u32,
+    skin_weight: *const f32,
+    weight_stride: usize,
+    count: usize,
+    mode: u32,
+    offsets: *mut f64,
+    out: *mut f64,
+) -> u32 {
+    for i in 0..n {
+        let slot = *table.add(i * 2);
+        if slot != NO_BONE {
+            mul(bone_world(slot), *table.add(i * 2 + 1) as usize as *const f64, offsets.add(i * 16));
+        }
+    }
+    let bm = core::ptr::read(bind as *const [f64; 16]);
+    let bi = core::ptr::read(bind_inverse as *const [f64; 16]);
+
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let (mut center, mut radius) = ([0.0f64; 3], -1.0f64);
+
+    for v in 0..count {
+        let p = position.add(v * position_stride);
+        let (x, y, z, w) = (*p as f64, *p.add(1) as f64, *p.add(2) as f64, 1.0f64);
+        // _baseVector.applyMatrix4( bindMatrix )
+        let bx = bm[0] * x + bm[4] * y + bm[8] * z + bm[12] * w;
+        let by = bm[1] * x + bm[5] * y + bm[9] * z + bm[13] * w;
+        let bz = bm[2] * x + bm[6] * y + bm[10] * z + bm[14] * w;
+        let bw = bm[3] * x + bm[7] * y + bm[11] * z + bm[15] * w;
+
+        let (mut tx, mut ty, mut tz) = (0.0f64, 0.0f64, 0.0f64);
+        for k in 0..4 {
+            let weight = *skin_weight.add(v * weight_stride + k) as f64;
+            if weight != 0.0 {
+                let bone = match index_kind {
+                    0 => *skin_index.add(v * index_stride + k) as usize,
+                    1 => *(skin_index as *const u16).add(v * index_stride + k) as usize,
+                    _ => {
+                        let f = *(skin_index as *const f32).add(v * index_stride + k);
+                        if !(f >= 0.0 && f < n as f32) || f != (f as usize) as f32 {
+                            return 1;
+                        }
+                        f as usize
+                    }
+                };
+                if bone >= n || *table.add(bone * 2) == NO_BONE {
+                    return 1;
+                }
+                let e = offsets.add(bone * 16);
+                // _vector4.copy( _baseVector ).applyMatrix4( _matrix4 ), then target.addScaledVector( _vector4, weight )
+                let vx = *e * bx + *e.add(4) * by + *e.add(8) * bz + *e.add(12) * bw;
+                let vy = *e.add(1) * bx + *e.add(5) * by + *e.add(9) * bz + *e.add(13) * bw;
+                let vz = *e.add(2) * bx + *e.add(6) * by + *e.add(10) * bz + *e.add(14) * bw;
+                tx += vx * weight;
+                ty += vy * weight;
+                tz += vz * weight;
+            }
+        }
+        // target.applyMatrix4( bindMatrixInverse )
+        let iw = 1.0 / (bi[3] * tx + bi[7] * ty + bi[11] * tz + bi[15]);
+        let px = (bi[0] * tx + bi[4] * ty + bi[8] * tz + bi[12]) * iw;
+        let py = (bi[1] * tx + bi[5] * ty + bi[9] * tz + bi[13]) * iw;
+        let pz = (bi[2] * tx + bi[6] * ty + bi[10] * tz + bi[14]) * iw;
+
+        if mode == 0 {
+            // Box3.expandByPoint
+            min = [js_min(min[0], px), js_min(min[1], py), js_min(min[2], pz)];
+            max = [js_max(max[0], px), js_max(max[1], py), js_max(max[2], pz)];
+        } else if radius < 0.0 {
+            // Sphere.expandByPoint on an empty sphere
+            center = [px, py, pz];
+            radius = 0.0;
+        } else {
+            let (dx, dy, dz) = (px - center[0], py - center[1], pz - center[2]);
+            let length_sq = dx * dx + dy * dy + dz * dz;
+            if length_sq > radius * radius {
+                let length = sqrt(length_sq);
+                let delta = (length - radius) * 0.5;
+                let s = delta / length;
+                center[0] += dx * s;
+                center[1] += dy * s;
+                center[2] += dz * s;
+                radius += delta;
+            }
+        }
+    }
+
+    if mode == 0 {
+        for i in 0..3 {
+            *out.add(i) = min[i];
+            *out.add(3 + i) = max[i];
+        }
+    } else {
+        for i in 0..3 {
+            *out.add(i) = center[i];
+        }
+        *out.add(3) = radius;
+    }
+    0
+}

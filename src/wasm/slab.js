@@ -30,7 +30,7 @@ const USE_FINALIZER = CFG.finalizer !== false;
 const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4;
 // organ/anim: a tail region for organ-owned data (bone inverses, keyframes, mixer buffers). Reserved, not
 // committed: untouched wasm pages cost address space only. Organs sub-allocate it themselves (see anim.js).
-const ORGAN_HEAP_BYTES = ( CFG.organHeapMB !== undefined ? CFG.organHeapMB : 512 ) << 20;
+const ORGAN_HEAP_BYTES = ( CFG.organHeapMB !== undefined ? CFG.organHeapMB : 256 ) << 20;
 const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) + ORGAN_HEAP_BYTES ) / 65536 );
 const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
 

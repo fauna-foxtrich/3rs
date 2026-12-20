@@ -7,6 +7,7 @@ import { Vector4 } from '../math/Vector4.js';
 import { Ray } from '../math/Ray.js';
 import { AttachedBindMode, DetachedBindMode } from '../constants.js';
 import { warn } from '../utils.js';
+import { skinnedBounds } from '../wasm/anim.js';
 
 const _baseVector = /*@__PURE__*/ new Vector4();
 
@@ -118,6 +119,9 @@ class SkinnedMesh extends Mesh {
 
 		this.boundingBox.makeEmpty();
 
+		// 3rs: the whole mesh in one wasm call
+		if ( skinnedBounds( this, 0, SkinnedMesh.prototype.getVertexPosition, SkinnedMesh.prototype.applyBoneTransform ) ) return;
+
 		const positionAttribute = geometry.getAttribute( 'position' );
 
 		for ( let i = 0; i < positionAttribute.count; i ++ ) {
@@ -146,6 +150,9 @@ class SkinnedMesh extends Mesh {
 		}
 
 		this.boundingSphere.makeEmpty();
+
+		// 3rs: the whole mesh in one wasm call
+		if ( skinnedBounds( this, 1, SkinnedMesh.prototype.getVertexPosition, SkinnedMesh.prototype.applyBoneTransform ) ) return;
 
 		const positionAttribute = geometry.getAttribute( 'position' );
 

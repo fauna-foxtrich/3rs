@@ -37,7 +37,12 @@ export default async function ( q ) {
 	function record( name, results ) {
 
 		let bad = 0, max = 0, pathBad = 0;
-		for ( const r of results ) { bad += r.bad; if ( r.max > max ) max = r.max; if ( ! r.pathOk ) pathBad ++; }
+		for ( const r of results ) {
+
+			bad += r.bad; if ( r.max > max ) max = r.max; if ( ! r.pathOk ) pathBad ++;
+
+		}
+
 		out.cases.push( { name, runs: results.length, mismatchedFloats: bad, maxAbsDiff: max, wrongPath: pathBad } );
 		if ( bad > 0 || pathBad > 0 ) out.fail = true;
 

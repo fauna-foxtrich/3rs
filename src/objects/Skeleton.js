@@ -226,18 +226,18 @@ class Skeleton {
 		// cannot honour (foreign bones or boneMatrices) and for `__3RS.off`.
 		if ( skeletonUpdate( this ) === false ) {
 
-		// flatten bone matrices to array
+			// flatten bone matrices to array
 
-		for ( let i = 0, il = bones.length; i < il; i ++ ) {
+			for ( let i = 0, il = bones.length; i < il; i ++ ) {
 
-			// compute the offset between the current and the original transform
+				// compute the offset between the current and the original transform
 
-			const matrix = bones[ i ] ? bones[ i ].matrixWorld : _identityMatrix;
+				const matrix = bones[ i ] ? bones[ i ].matrixWorld : _identityMatrix;
 
-			_offsetMatrix.multiplyMatrices( matrix, boneInverses[ i ] );
-			_offsetMatrix.toArray( boneMatrices, i * 16 );
+				_offsetMatrix.multiplyMatrices( matrix, boneInverses[ i ] );
+				_offsetMatrix.toArray( boneMatrices, i * 16 );
 
-		}
+			}
 
 		}
 
