@@ -31,15 +31,9 @@ export const GEOM_ARENA = ARENA_BYTES > 0;
 
 // Minimum element counts below which stock JS is at least as fast (measured, see
 // 3rs/reports/geom.md). Results are bit-identical on both sides of every threshold.
-export const MIN = {
-	bounds: ALWAYS ? 0 : 256,
-	normals: ALWAYS ? 0 : 128,
-	apply: ALWAYS ? 0 : 128,
-	tangents: ALWAYS ? 0 : 64,
-	gather: ALWAYS ? 0 : 256,
-	index: ALWAYS ? 0 : 64,
-	mergeVertices: ALWAYS ? 0 : 16
-};
+export const MIN = ALWAYS
+	? { bounds: 0, normals: 0, apply: 0, tangents: 0, gather: 0, index: 0, triMode: 0, mergeVertices: 0, generate: 0 }
+	: { bounds: 64, normals: 12, apply: 96, tangents: 12, gather: 256, index: 192, triMode: 16, mergeVertices: 64, generate: 24 };
 
 export const geomStats = { crossings: 0, copiedIn: 0, copiedOut: 0, stock: 0, resets: 0 };
 
@@ -750,7 +744,7 @@ export function geomTriMode( index, count, fan ) {
 
 	let kind = 4, ip = 0;
 
-	if ( count !== Math.floor( count ) || count < 3 || count < MIN.index ) return null;
+	if ( count !== Math.floor( count ) || count < 3 || count < MIN.triMode ) return null;
 	if ( index !== null && ( indexKind( index ) === 0 || index.count !== count ) ) return null;
 
 	begin();
@@ -872,6 +866,130 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 		sourceIndices: U32.subarray( srcIdx >> 2, ( srcIdx >> 2 ) + unique ),
 		needsUint32: unique - 1 >= 65535
 	};
+
+}
+
+// ---- generators ---------------------------------------------------------------------------------
+
+// Arrays this organ has just produced for a geometry class. The typed BufferAttribute
+// constructors adopt such an array instead of copying it (see geomAdopt).
+const fresh = new WeakSet();
+
+/** True, once, for an array handed out by a generator below: the caller may keep it as is. */
+export function geomAdopt( array ) {
+
+	return fresh.delete( array );
+
+}
+
+const MAX_GENERATED = 1 << 27; // vertices
+
+function segments( n ) {
+
+	return typeof n === 'number' && n >= 1 && n === Math.floor( n ) && n < MAX_GENERATED;
+
+}
+
+let oPos = 0, oNor = 0, oUv = 0, oIdx = 0, oKind = 0, aPos = null, aNor = null, aUv = null, aIdx = null;
+
+function genBegin( nv, ni ) {
+
+	begin();
+	oKind = nv - 1 >= 65535 ? 4 : 2; // what BufferGeometry.setIndex( Array ) decides: every vertex is referenced
+	oPos = outAlloc( Float32Array, nv * 3 ); aPos = _out;
+	oNor = outAlloc( Float32Array, nv * 3 ); aNor = _out;
+	oUv = outAlloc( Float32Array, nv * 2 ); aUv = _out;
+	oIdx = outAlloc( oKind === 4 ? Uint32Array : Uint16Array, ni ); aIdx = _out;
+	if ( failed ) { end(); return false; }
+	return true;
+
+}
+
+function genEnd( nv, ni ) {
+
+	geomStats.crossings ++;
+
+	const r = {
+		index: outTake( oKind === 4 ? Uint32Array : Uint16Array, oIdx, ni, aIdx ),
+		position: outTake( Float32Array, oPos, nv * 3, aPos ),
+		normal: outTake( Float32Array, oNor, nv * 3, aNor ),
+		uv: outTake( Float32Array, oUv, nv * 2, aUv )
+	};
+
+	aPos = aNor = aUv = aIdx = null;
+	end();
+	fresh.add( r.index ); fresh.add( r.position ); fresh.add( r.normal ); fresh.add( r.uv );
+	return r;
+
+}
+
+/** PlaneGeometry buffers: { index, position, normal, uv } or null. */
+export function geomPlane( width, height, gridX, gridY ) {
+
+	if ( typeof width !== 'number' || typeof height !== 'number' || ! segments( gridX ) || ! segments( gridY ) ) return null;
+
+	const nv = ( gridX + 1 ) * ( gridY + 1 ), ni = gridX * gridY * 6;
+	if ( nv < MIN.generate || nv > MAX_GENERATED || genBegin( nv, ni ) === false ) return null;
+
+	ex.geom_gen_plane( width, height, gridX, gridY, oPos, oNor, oUv, oIdx, oKind );
+	return genEnd( nv, ni );
+
+}
+
+/** BoxGeometry buffers; segment counts already floored. */
+export function geomBoxBuffers( width, height, depth, ws, hs, ds ) {
+
+	if ( typeof width !== 'number' || typeof height !== 'number' || typeof depth !== 'number' || ! segments( ws ) || ! segments( hs ) || ! segments( ds ) ) return null;
+
+	const nv = 2 * ( ( ds + 1 ) * ( hs + 1 ) + ( ws + 1 ) * ( ds + 1 ) + ( ws + 1 ) * ( hs + 1 ) );
+	const ni = 12 * ( ds * hs + ws * ds + ws * hs );
+	if ( nv < MIN.generate || nv > MAX_GENERATED || genBegin( nv, ni ) === false ) return null;
+
+	ex.geom_gen_box( width, height, depth, ws, hs, ds, oPos, oNor, oUv, oIdx, oKind );
+	return genEnd( nv, ni );
+
+}
+
+/** SphereGeometry buffers; segment counts already clamped and floored. */
+export function geomSphereBuffers( radius, ws, hs, phiStart, phiLength, thetaStart, thetaLength ) {
+
+	if ( typeof radius !== 'number' || typeof phiStart !== 'number' || typeof phiLength !== 'number' || typeof thetaStart !== 'number' || typeof thetaLength !== 'number' ||
+		! segments( ws ) || ! segments( hs ) ) return null;
+
+	const thetaEnd = Math.min( thetaStart + thetaLength, Math.PI );
+	const top = thetaStart > 0, bottom = thetaEnd < Math.PI;
+	const nv = ( ws + 1 ) * ( hs + 1 );
+	const ni = 3 * ws * ( ( hs - 1 ) * 2 + ( top ? 1 : 0 ) + ( bottom ? 1 : 0 ) ); // hs >= 2
+	if ( hs < 2 || nv < MIN.generate || nv > MAX_GENERATED || genBegin( nv, ni ) === false ) return null;
+
+	const rows = talloc( ( hs + 1 ) * 32 ), cols = talloc( ( ws + 1 ) * 24 );
+	if ( failed ) { end(); return null; }
+
+	// the trigonometry, exactly as three writes it, once per row and once per column
+	for ( let iy = 0, o = rows >> 3; iy <= hs; iy ++, o += 4 ) {
+
+		const v = iy / hs;
+		const theta = thetaStart + v * thetaLength;
+		const y = radius * Math.cos( theta );
+
+		let uOffset = 0;
+		if ( iy === 0 && thetaStart === 0 ) uOffset = 0.5 / ws;
+		else if ( iy === hs && thetaEnd === Math.PI ) uOffset = - 0.5 / ws;
+
+		F64[ o ] = y; F64[ o + 1 ] = Math.sqrt( radius * radius - y * y ); F64[ o + 2 ] = uOffset; F64[ o + 3 ] = 1 - v;
+
+	}
+
+	for ( let ix = 0, o = cols >> 3; ix <= ws; ix ++, o += 3 ) {
+
+		const u = ix / ws;
+		const phi = phiStart + u * phiLength;
+		F64[ o ] = Math.cos( phi ); F64[ o + 1 ] = Math.sin( phi ); F64[ o + 2 ] = u;
+
+	}
+
+	ex.geom_gen_sphere( rows, cols, ws, hs, top ? 1 : 0, bottom ? 1 : 0, oPos, oNor, oUv, oIdx, oKind );
+	return genEnd( nv, ni );
 
 }
 

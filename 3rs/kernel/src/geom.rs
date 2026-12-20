@@ -759,3 +759,229 @@ pub unsafe extern "C" fn geom_merge_vertices(
     }
     next
 }
+
+// ---- generators -----------------------------------------------------------------------------
+// The core geometry classes build their buffers by pushing doubles onto JS arrays and converting
+// to Float32Array at the end. These write the same doubles, rounded once, straight into the
+// buffers. Trigonometry stays in JS (V8's sin / cos are not Rust's to the last bit): where a
+// generator needs it, the glue passes one-dimensional tables computed with Math.sin / Math.cos
+// and the kernel does the two-dimensional fill.
+
+#[inline(always)]
+unsafe fn put_idx(p: *mut u8, kind: u32, i: usize, v: usize) {
+    if kind == 2 {
+        *(p as *mut u16).add(i) = v as u16;
+    } else {
+        *(p as *mut u32).add(i) = v as u32;
+    }
+}
+
+/// The two triangles (a, b, d) (b, c, d) of each cell of a (gx + 1) x (gy + 1) vertex grid whose
+/// first vertex is `base`. Returns the next free index slot.
+#[inline(always)]
+unsafe fn grid_indices(idx: *mut u8, kind: u32, mut k: usize, base: usize, gx: usize, gy: usize) -> usize {
+    let gx1 = gx + 1;
+    for iy in 0..gy {
+        for ix in 0..gx {
+            let a = base + ix + gx1 * iy;
+            let b = base + ix + gx1 * (iy + 1);
+            let c = base + (ix + 1) + gx1 * (iy + 1);
+            let d = base + (ix + 1) + gx1 * iy;
+            put_idx(idx, kind, k, a);
+            put_idx(idx, kind, k + 1, b);
+            put_idx(idx, kind, k + 2, d);
+            put_idx(idx, kind, k + 3, b);
+            put_idx(idx, kind, k + 4, c);
+            put_idx(idx, kind, k + 5, d);
+            k += 6;
+        }
+    }
+    k
+}
+
+/// PlaneGeometry.
+#[no_mangle]
+pub unsafe extern "C" fn geom_gen_plane(
+    width: f64,
+    height: f64,
+    gx: usize,
+    gy: usize,
+    pos: *mut f32,
+    nor: *mut f32,
+    uv: *mut f32,
+    idx: *mut u8,
+    kind: u32,
+) {
+    let width_half = width / 2.0;
+    let height_half = height / 2.0;
+    let (fgx, fgy) = (gx as f64, gy as f64);
+    let segment_width = width / fgx;
+    let segment_height = height / fgy;
+    let (mut p, mut n, mut t) = (pos, nor, uv);
+    for iy in 0..=gy {
+        let y = iy as f64 * segment_height - height_half;
+        let v = (1.0 - (iy as f64 / fgy)) as f32;
+        let ny = (-y) as f32;
+        for ix in 0..=gx {
+            let x = ix as f64 * segment_width - width_half;
+            *p = x as f32;
+            *p.add(1) = ny;
+            *p.add(2) = 0.0;
+            *n = 0.0;
+            *n.add(1) = 0.0;
+            *n.add(2) = 1.0;
+            *t = (ix as f64 / fgx) as f32;
+            *t.add(1) = v;
+            p = p.add(3);
+            n = n.add(3);
+            t = t.add(2);
+        }
+    }
+    grid_indices(idx, kind, 0, 0, gx, gy);
+}
+
+/// One side of BoxGeometry (its buildPlane). `u`, `v`, `w` are component indices.
+#[inline(always)]
+unsafe fn box_side(
+    u: usize,
+    v: usize,
+    w: usize,
+    udir: f64,
+    vdir: f64,
+    width: f64,
+    height: f64,
+    depth: f64,
+    gx: usize,
+    gy: usize,
+    pos: *mut f32,
+    nor: *mut f32,
+    uv: *mut f32,
+    base: usize,
+) -> usize {
+    let (fgx, fgy) = (gx as f64, gy as f64);
+    let segment_width = width / fgx;
+    let segment_height = height / fgy;
+    let width_half = width / 2.0;
+    let height_half = height / 2.0;
+    let depth_half = (depth / 2.0) as f32;
+    let nw: f32 = if depth > 0.0 { 1.0 } else { -1.0 };
+    let mut k = base;
+    for iy in 0..=gy {
+        let y = iy as f64 * segment_height - height_half;
+        let py = (y * vdir) as f32;
+        let tv = (1.0 - (iy as f64 / fgy)) as f32;
+        for ix in 0..=gx {
+            let x = ix as f64 * segment_width - width_half;
+            let p = pos.add(k * 3);
+            *p.add(u) = (x * udir) as f32;
+            *p.add(v) = py;
+            *p.add(w) = depth_half;
+            let n = nor.add(k * 3);
+            *n.add(u) = 0.0;
+            *n.add(v) = 0.0;
+            *n.add(w) = nw;
+            *uv.add(k * 2) = (ix as f64 / fgx) as f32;
+            *uv.add(k * 2 + 1) = tv;
+            k += 1;
+        }
+    }
+    k
+}
+
+/// BoxGeometry: six sides in three's order (px, nx, py, ny, pz, nz).
+#[no_mangle]
+pub unsafe extern "C" fn geom_gen_box(
+    width: f64,
+    height: f64,
+    depth: f64,
+    ws: usize,
+    hs: usize,
+    ds: usize,
+    pos: *mut f32,
+    nor: *mut f32,
+    uv: *mut f32,
+    idx: *mut u8,
+    kind: u32,
+) {
+    const X: usize = 0;
+    const Y: usize = 1;
+    const Z: usize = 2;
+    let sides: [(usize, usize, usize, f64, f64, f64, f64, f64, usize, usize); 6] = [
+        (Z, Y, X, -1.0, -1.0, depth, height, width, ds, hs),
+        (Z, Y, X, 1.0, -1.0, depth, height, -width, ds, hs),
+        (X, Z, Y, 1.0, 1.0, width, depth, height, ws, ds),
+        (X, Z, Y, 1.0, -1.0, width, depth, -height, ws, ds),
+        (X, Y, Z, 1.0, -1.0, width, height, depth, ws, hs),
+        (X, Y, Z, -1.0, -1.0, width, height, -depth, ws, hs),
+    ];
+    let mut base = 0;
+    let mut k = 0;
+    for s in sides {
+        let next = box_side(s.0, s.1, s.2, s.3, s.4, s.5, s.6, s.7, s.8, s.9, pos, nor, uv, base);
+        k = grid_indices(idx, kind, k, base, s.8, s.9);
+        base = next;
+    }
+}
+
+/// SphereGeometry. `rows` = (hs + 1) quadruples (y, ringRadius, uOffset, 1 - v); `cols` =
+/// (ws + 1) triples (cos phi, sin phi, u), all computed in JS. `top` / `bottom` say whether the
+/// first / last row of cells keeps its first / second triangle.
+#[no_mangle]
+pub unsafe extern "C" fn geom_gen_sphere(
+    rows: *const f64,
+    cols: *const f64,
+    ws: usize,
+    hs: usize,
+    top: u32,
+    bottom: u32,
+    pos: *mut f32,
+    nor: *mut f32,
+    uv: *mut f32,
+    idx: *mut u8,
+    kind: u32,
+) {
+    let (mut p, mut n, mut t) = (pos, nor, uv);
+    for iy in 0..=hs {
+        let r = rows.add(iy * 4);
+        let (y, ring, u_offset, v1) = (*r, *r.add(1), *r.add(2), *r.add(3) as f32);
+        for ix in 0..=ws {
+            let c = cols.add(ix * 3);
+            let x = -ring * *c;
+            let z = ring * *c.add(1);
+            *p = x as f32;
+            *p.add(1) = y as f32;
+            *p.add(2) = z as f32;
+            let s = inv_len(x, y, z);
+            *n = (x * s) as f32;
+            *n.add(1) = (y * s) as f32;
+            *n.add(2) = (z * s) as f32;
+            *t = (*c.add(2) + u_offset) as f32;
+            *t.add(1) = v1;
+            p = p.add(3);
+            n = n.add(3);
+            t = t.add(2);
+        }
+    }
+    let ws1 = ws + 1;
+    let mut k = 0;
+    for iy in 0..hs {
+        for ix in 0..ws {
+            let a = iy * ws1 + ix + 1;
+            let b = iy * ws1 + ix;
+            let c = (iy + 1) * ws1 + ix;
+            let d = (iy + 1) * ws1 + ix + 1;
+            if iy != 0 || top != 0 {
+                put_idx(idx, kind, k, a);
+                put_idx(idx, kind, k + 1, b);
+                put_idx(idx, kind, k + 2, d);
+                k += 3;
+            }
+            if iy != hs - 1 || bottom != 0 {
+                put_idx(idx, kind, k, b);
+                put_idx(idx, kind, k + 1, c);
+                put_idx(idx, kind, k + 2, d);
+                k += 3;
+            }
+        }
+    }
+}

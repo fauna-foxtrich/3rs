@@ -20,7 +20,7 @@ for job in "$@"; do
 			kind=$(echo $job | cut -d- -f2); mode=$(echo $job | cut -d- -f3)
 			echo "== $job $(date +%H:%M:%S) load $(uptime | sed 's/.*averages*: //')" >> "$out/progress.txt"
 			i=0
-			while [ $i -lt 14 ]; do
+			while [ $i -lt 17 ]; do
 				node 3rs/geom-test/run-chrome.mjs "job=$kind&mode=$mode&ops=$i" "$out/$job-$i.json" > "$out/$job-$i.log" 2>&1
 				i=$((i + 1))
 			done

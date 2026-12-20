@@ -109,7 +109,10 @@ export function benches( THREE, BGU, born ) {
 		toNonIndexed: { setup: n => G( Math.round( n / 6 ) ), run: g => g.toNonIndexed(), note: 'n = output vertices' },
 		mergeVertices: { setup: n => { cfg().off = true; const g = G( Math.round( n / 6 ) ).toNonIndexed(); cfg().off = undefined; return g; }, run: g => BGU.mergeVertices( g ), note: 'n = input vertices, position+normal+uv', slow: true },
 		mergeGeometries: { setup: n => [ 0, 1, 2, 3 ].map( () => G( Math.round( n / 4 ) ) ), run: gs => BGU.mergeGeometries( gs ), note: '4 indexed geometries of n/4' },
-		'toTrianglesDrawMode (strip)': { setup: n => G( n, { normal: false, uv: false, indexed: false } ), run: g => { g.setIndex( null ); BGU.toTrianglesDrawMode( g, THREE.TriangleStripDrawMode ); } }
+		'toTrianglesDrawMode (strip)': { setup: n => G( n, { normal: false, uv: false, indexed: false } ), run: g => { g.setIndex( null ); BGU.toTrianglesDrawMode( g, THREE.TriangleStripDrawMode ); } },
+		'new PlaneGeometry': { setup: n => Math.max( 1, Math.round( Math.sqrt( n ) ) - 1 ), run: k => new THREE.PlaneGeometry( 10, 10, k, k ), note: 'n = vertices' },
+		'new BoxGeometry': { setup: n => Math.max( 1, Math.round( Math.sqrt( n / 6 ) ) - 1 ), run: k => new THREE.BoxGeometry( 1, 2, 3, k, k, k ), note: 'n = vertices' },
+		'new SphereGeometry': { setup: n => Math.max( 2, Math.round( Math.sqrt( n / 2 ) ) - 1 ), run: k => new THREE.SphereGeometry( 3, k * 2, k ), note: 'n = vertices' }
 	};
 
 }

@@ -4,7 +4,7 @@ import { denormalize, normalize, getNormalizationScale } from '../math/MathUtils
 import { StaticDrawUsage, FloatType } from '../constants.js';
 import { fromHalfFloat, toHalfFloat } from '../extras/DataUtils.js';
 import { EventDispatcher } from './EventDispatcher.js';
-import { geomOn, geomApply, geomBind, geomTyped, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
+import { geomOn, geomApply, geomBind, geomTyped, geomAdopt, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _vector2 = /*@__PURE__*/ new Vector2();
@@ -843,7 +843,7 @@ class Uint16BufferAttribute extends BufferAttribute {
 	 */
 	constructor( array, itemSize, normalized ) {
 
-		super( GEOM_ARENA ? geomTyped( Uint16Array, array ) : new Uint16Array( array ), itemSize, normalized );
+		super( geomAdopt( array ) ? array : ( GEOM_ARENA ? geomTyped( Uint16Array, array ) : new Uint16Array( array ) ), itemSize, normalized );
 
 	}
 
@@ -889,7 +889,7 @@ class Uint32BufferAttribute extends BufferAttribute {
 	 */
 	constructor( array, itemSize, normalized ) {
 
-		super( GEOM_ARENA ? geomTyped( Uint32Array, array ) : new Uint32Array( array ), itemSize, normalized );
+		super( geomAdopt( array ) ? array : ( GEOM_ARENA ? geomTyped( Uint32Array, array ) : new Uint32Array( array ) ), itemSize, normalized );
 
 	}
 
@@ -1080,7 +1080,7 @@ class Float32BufferAttribute extends BufferAttribute {
 	 */
 	constructor( array, itemSize, normalized ) {
 
-		super( GEOM_ARENA ? geomTyped( Float32Array, array ) : new Float32Array( array ), itemSize, normalized );
+		super( geomAdopt( array ) ? array : ( GEOM_ARENA ? geomTyped( Float32Array, array ) : new Float32Array( array ) ), itemSize, normalized );
 
 	}
 

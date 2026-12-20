@@ -481,6 +481,95 @@ export function caseList( sizes ) {
 
 }
 
+// ---- generators -----------------------------------------------------------------------------
+
+// Seeded constructor arguments for the geometry classes whose buffers the kernel builds:
+// defaults, ordinary values, fractional / zero / negative sizes, partial spheres, and segment
+// counts on both sides of the Uint16 -> Uint32 index switch.
+export function generatorCases( big ) {
+
+	const rnd = mulberry32( 4242 );
+	const R = ( a, b ) => a + ( b - a ) * rnd(), I = ( a, b ) => Math.floor( R( a, b + 1 ) );
+	const PI = Math.PI;
+	const list = [];
+	const add = ( cls, ...args ) => list.push( { cls, args } );
+
+	add( 'PlaneGeometry' ); add( 'PlaneGeometry', 2, 3 ); add( 'PlaneGeometry', 0, 0, 3, 3 ); add( 'PlaneGeometry', - 2, 5, 4, 1 );
+	add( 'PlaneGeometry', 1, 1, 255, 255 ); add( 'PlaneGeometry', 1, 1, 255, 256 ); add( 'PlaneGeometry', 3, 1, 300, 300 );
+	add( 'PlaneGeometry', 1, 1, 2.9, 3.1 ); add( 'PlaneGeometry', 1, 1, 0, 2 ); add( 'PlaneGeometry', 1, 1, - 2, 2 ); add( 'PlaneGeometry', NaN, 1, 2, 2 );
+	add( 'PlaneGeometry', Infinity, 1, 2, 2 ); add( 'PlaneGeometry', '2', 1, 2, 2 ); add( 'PlaneGeometry', 1e-30, 1e30, 7, 3 );
+	add( 'BoxGeometry' ); add( 'BoxGeometry', 2, 3, 4 ); add( 'BoxGeometry', 1, 1, 0, 2, 2, 1 ); add( 'BoxGeometry', - 1, 2, - 3, 2, 3, 4 );
+	add( 'BoxGeometry', 1, 1, 1, 2.7, 1.2, 3.9 ); add( 'BoxGeometry', 1, 1, 1, 0, 1, 1 ); add( 'BoxGeometry', 1, 2, 3, 104, 104, 104 ); add( 'BoxGeometry', 1, 2, 3, 105, 105, 105 );
+	add( 'BoxGeometry', NaN, 1, 1 ); add( 'BoxGeometry', 1, 1, 1, 1, NaN, 1 ); add( 'BoxGeometry', 0, 0, 0, 3, 3, 3 );
+	add( 'SphereGeometry' ); add( 'SphereGeometry', 2, 8, 6 ); add( 'SphereGeometry', 1, 6, 4, 0, PI ); add( 'SphereGeometry', 1, 5, 5, 1, 2, 0.5, 1.5 );
+	add( 'SphereGeometry', 1, 3, 2 ); add( 'SphereGeometry', 1, 1, 1 ); add( 'SphereGeometry', 1, 2.9, 2.9 ); add( 'SphereGeometry', 0, 8, 8 ); add( 'SphereGeometry', - 2, 8, 8 );
+	add( 'SphereGeometry', 1, 8, 8, 0, PI * 2, 0, PI / 2 ); add( 'SphereGeometry', 1, 8, 8, 0, PI * 2, PI / 2, PI / 2 ); add( 'SphereGeometry', 1, 8, 8, 0, PI * 2, 0.3, 9 );
+	add( 'SphereGeometry', 1, 8, 8, 0, PI * 2, - 1, 2 ); add( 'SphereGeometry', 1, 255, 255 ); add( 'SphereGeometry', 1, 255, 256 ); add( 'SphereGeometry', 1, 400, 300 );
+	add( 'SphereGeometry', NaN, 8, 8 ); add( 'SphereGeometry', 1, NaN, 8 ); add( 'SphereGeometry', 1, 8, 8, NaN ); add( 'SphereGeometry', 1e20, 16, 8 ); add( 'SphereGeometry', 1, 8, 8, 0, 0 );
+
+	for ( let i = 0; i < 60; i ++ ) {
+
+		add( 'PlaneGeometry', R( - 50, 50 ), R( 0, 50 ), I( 1, 40 ), I( 1, 40 ) );
+		add( 'BoxGeometry', R( - 5, 5 ), R( 0, 50 ), R( - 0.001, 0.001 ), I( 1, 12 ), I( 1, 12 ), I( 1, 12 ) );
+		add( 'SphereGeometry', R( 0, 100 ), I( 1, 48 ), I( 1, 48 ), R( - 7, 7 ), R( - 7, 7 ), R( - 1, 4 ), R( - 1, 4 ) );
+
+	}
+
+	if ( big ) {
+
+		add( 'PlaneGeometry', 10, 10, 1000, 1000 ); add( 'PlaneGeometry', 10, 10, 2235, 2235 );
+		add( 'BoxGeometry', 1, 2, 3, 400, 400, 400 ); add( 'BoxGeometry', 1, 2, 3, 912, 912, 912 );
+		add( 'SphereGeometry', 3, 1414, 707 ); add( 'SphereGeometry', 3, 3162, 1581 );
+
+	}
+
+	return list;
+
+}
+
+export function runGenerators( THREE, big, log = () => {} ) {
+
+	const organ = globalThis[ Symbol.for( '3rs.geom' ) ];
+	const cfg = globalThis.__3RS || ( globalThis.__3RS = {} );
+	const rows = {};
+	let cases = 0, failures = 0;
+
+	for ( const c of generatorCases( big ) ) {
+
+		const row = rows[ c.cls ] || ( rows[ c.cls ] = { op: 'new ' + c.cls, cases: 0, failed: 0, viaKernel: 0, errors: [] } );
+		const make = off => { cfg.off = off; try { return snapshot( new THREE[ c.cls ]( ...c.args ) ); } finally { cfg.off = undefined; } };
+		let errs;
+
+		try {
+
+			const stock = make( true );
+			const before = organ.stats.crossings;
+			const mine = make( undefined );
+			if ( organ.stats.crossings > before ) row.viaKernel ++;
+			errs = compare( stock, mine );
+
+		} catch ( e ) {
+
+			errs = [ 'threw: ' + ( e && e.stack || e ) ];
+
+		}
+
+		row.cases ++; cases ++;
+
+		if ( errs.length > 0 ) {
+
+			row.failed ++; failures ++;
+			if ( row.errors.length < 4 ) row.errors.push( `${JSON.stringify( c.args )}: ${errs.slice( 0, 3 ).join( '; ' )}` );
+
+		}
+
+	}
+
+	for ( const k in rows ) log( `${rows[ k ].failed === 0 ? 'ok  ' : 'FAIL'} ${rows[ k ].op}: ${rows[ k ].cases} cases, ${rows[ k ].viaKernel} through the kernel${rows[ k ].errors.length ? '\n     ' + rows[ k ].errors.join( '\n     ' ) : ''}` );
+	return { rows: Object.values( rows ), cases, failures };
+
+}
+
 export function runAll( THREE, BGU, sizes, log = () => {} ) {
 
 	const ops = operations( THREE, BGU );
@@ -525,6 +614,7 @@ export function runAll( THREE, BGU, sizes, log = () => {} ) {
 
 	}
 
-	return { rows, cases, failures, nanPayload: stats.nanPayload };
+	const gen = runGenerators( THREE, sizes.some( n => n >= 1000000 ), log );
+	return { rows: rows.concat( gen.rows ), cases: cases + gen.cases, failures: failures + gen.failures, nanPayload: stats.nanPayload };
 
 }
