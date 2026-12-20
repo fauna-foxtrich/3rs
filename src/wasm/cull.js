@@ -68,13 +68,19 @@ let ex = null, COL = null, META = null, bPARAMS = 0, P_F64 = 0, P_U32 = 0, bANY 
 
 function init() {
 
-	ex = slab.kernel; // cullInit is only called for an object with a slot, so the kernel is there
+	// cullInit is only called for an object with a slot, so the memory is there; the kernel may still be on its
+	// way (a fetched kernel: slab.js, "loading the kernel"). Until it is, cullProject returns 0 (stock).
 	COL = slab.addColumn( 'cull', Uint8Array, 32 );
 	META = slab.column( 'meta' );
 	bPARAMS = slab.alloc( 400 );
 	P_F64 = bPARAMS >>> 3; P_U32 = ( bPARAMS + 328 ) >>> 2;
-	ex.cull_init( COL.id );
-	bANY = ex.seam_any(); // the seam's "something changed since the last update pass" byte
+	slab.onKernel( k => {
+
+		k.cull_init( COL.id );
+		bANY = k.seam_any(); // the seam's "something changed since the last update pass" byte
+		ex = k;
+
+	} );
 
 }
 
@@ -605,7 +611,7 @@ function reachable( o, root ) {
  */
 export function cullProject( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame ) {
 
-	if ( organOff( 'cull' ) ) return 0;
+	if ( organOff( 'cull' ) || ex === null ) return 0;
 
 	cullStats.calls ++;
 

@@ -22,7 +22,7 @@
 //   __3RS.alwaysWasm = true               no minimum sizes (tests)
 
 import { slab, organOff } from './slab.js';
-import { SHAPE_WASM_BASE64 } from './shape.wasm.js';
+import { SHAPE_WASM } from './shape.wasm.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Curve, _3rs } from '../extras/core/Curve.js';
@@ -55,7 +55,7 @@ function declined() { coverage.declined ++; return null; }
 
 export function shapeOn() {
 
-	return slab.kernel !== null && organOff( 'shape' ) === false;
+	return slab.memory !== null && organOff( 'shape' ) === false;
 
 }
 
@@ -66,10 +66,15 @@ export function shapeOn() {
 // slab.mallocRaw as a call needs them and given back when it ends. Blocks never move, so an address
 // stays valid until it is freed.
 
+// A fetched module (async bundles) may still be on its way: K() then throws NO_MEMORY, and the door gives the
+// call's scratch back and answers null, as when memory runs out; three's own JS does that call.
 let _k = null;
 function K() {
 
-	return _k !== null ? _k : ( _k = slab.loadOrgan( 'shape', SHAPE_WASM_BASE64 ) );
+	if ( _k !== null ) return _k;
+	_k = slab.loadOrgan( 'shape', SHAPE_WASM );
+	if ( _k === null ) throw NO_MEMORY;
+	return _k;
 
 }
 

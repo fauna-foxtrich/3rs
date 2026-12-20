@@ -33,7 +33,7 @@ import { BackSide, FrontSide } from '../constants.js';
 // here: this file is reached from methods every page keeps, so an import here would put the bytes in every
 // bundle. Until a constructor has run, the organ counts as off and three's own code does the work.
 let _k = null, _wasm = null;
-export function raycastWasm( base64 ) { _wasm = base64; }
+export function raycastWasm( source ) { _wasm = source; } // base64, or a function giving the .wasm URL (slab.loadOrgan)
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm ) ); }
 
 const kCache = Symbol( '3rs_raycast' );
@@ -522,7 +522,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 	const geometry = object.geometry, material = object.material;
 
-	if ( material == null || _wasm === null || organOff( 'raycast' ) ) return false;
+	if ( material == null || _wasm === null || organOff( 'raycast' ) || slab.organReady( 'raycast', _wasm ) === false ) return false; // false also while a fetched module is on its way
 
 	// morph targets move vertices per mesh, per frame: stock path
 	if ( geometry.morphAttributes.position && object.morphTargetInfluences ) return false;
