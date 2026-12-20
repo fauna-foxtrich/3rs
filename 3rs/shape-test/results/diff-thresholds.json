@@ -1,0 +1,920 @@
+{
+ "summary": {
+  "cases": 50423,
+  "failed": 0,
+  "kernel": 44494,
+  "numbers": 625454010,
+  "threw": 162,
+  "threwNames": [
+   "steiner#0 ShapeGeometry TypeError",
+   "steiner#0 ExtrudeGeometry default TypeError",
+   "steiner#0 ExtrudeGeometry flat TypeError",
+   "steiner#0 ExtrudeGeometry bevel TypeError",
+   "steiner#1 ShapeGeometry TypeError",
+   "steiner#1 ExtrudeGeometry default TypeError",
+   "steiner#1 ExtrudeGeometry flat TypeError",
+   "steiner#1 ExtrudeGeometry bevel TypeError",
+   "steiner#2 ShapeGeometry TypeError",
+   "steiner#2 ExtrudeGeometry default TypeError",
+   "steiner#2 ExtrudeGeometry flat TypeError",
+   "steiner#2 ExtrudeGeometry bevel TypeError",
+   "steiner#3 ShapeGeometry TypeError",
+   "steiner#3 ExtrudeGeometry default TypeError",
+   "steiner#3 ExtrudeGeometry flat TypeError",
+   "steiner#3 ExtrudeGeometry bevel TypeError",
+   "steiner#4 ShapeGeometry TypeError",
+   "steiner#4 ExtrudeGeometry default TypeError",
+   "steiner#4 ExtrudeGeometry flat TypeError",
+   "steiner#4 ExtrudeGeometry bevel TypeError",
+   "steiner#5 ShapeGeometry TypeError",
+   "steiner#5 ExtrudeGeometry default TypeError",
+   "steiner#5 ExtrudeGeometry flat TypeError",
+   "steiner#5 ExtrudeGeometry bevel TypeError",
+   "steiner#6 ShapeGeometry TypeError",
+   "steiner#6 ExtrudeGeometry default TypeError",
+   "steiner#6 ExtrudeGeometry flat TypeError",
+   "steiner#6 ExtrudeGeometry bevel TypeError",
+   "steiner#7 ShapeGeometry TypeError",
+   "steiner#7 ExtrudeGeometry default TypeError",
+   "steiner#7 ExtrudeGeometry flat TypeError",
+   "steiner#7 ExtrudeGeometry bevel TypeError",
+   "steiner#8 ShapeGeometry TypeError",
+   "steiner#8 ExtrudeGeometry default TypeError",
+   "steiner#8 ExtrudeGeometry flat TypeError",
+   "steiner#8 ExtrudeGeometry bevel TypeError",
+   "steiner#9 ShapeGeometry TypeError",
+   "steiner#9 ExtrudeGeometry default TypeError",
+   "steiner#9 ExtrudeGeometry flat TypeError",
+   "steiner#9 ExtrudeGeometry bevel TypeError"
+  ],
+  "groups": {
+   "earcut polygons": {
+    "cases": 5693,
+    "failed": 0,
+    "kernel": 3220,
+    "numbers": 9696759,
+    "threw": 0,
+    "maxVerts": 200000
+   },
+   "polygon geometries": {
+    "cases": 2561,
+    "failed": 0,
+    "kernel": 2281,
+    "numbers": 66424377,
+    "threw": 160
+   },
+   "fonts: toShapes": {
+    "cases": 5342,
+    "failed": 0,
+    "kernel": 5253,
+    "numbers": 8492,
+    "threw": 0
+   },
+   "fonts: ShapeGeometry": {
+    "cases": 5342,
+    "failed": 0,
+    "kernel": 5253,
+    "numbers": 5359548,
+    "threw": 0
+   },
+   "fonts: ExtrudeGeometry": {
+    "cases": 10708,
+    "failed": 0,
+    "kernel": 10530,
+    "numbers": 414368760,
+    "threw": 0
+   },
+   "svg files": {
+    "cases": 5402,
+    "failed": 0,
+    "kernel": 5203,
+    "numbers": 10410697,
+    "threw": 0
+   },
+   "curves": {
+    "cases": 12650,
+    "failed": 0,
+    "kernel": 10200,
+    "numbers": 113854250,
+    "threw": 0
+   },
+   "CurvePath / Shape getPoints": {
+    "cases": 2700,
+    "failed": 0,
+    "kernel": 2543,
+    "numbers": 5331127,
+    "threw": 1
+   },
+   "escape hatch": {
+    "cases": 25,
+    "failed": 0,
+    "kernel": 11,
+    "numbers": 0,
+    "threw": 1
+   }
+  },
+  "fails": [],
+  "stats": {
+   "crossings": 89560,
+   "stock": 439,
+   "traps": 0,
+   "resets": 9
+  }
+ },
+ "failed": 0,
+ "sections": {
+  "earcut polygons": {
+   "cases": 5693,
+   "failed": 0,
+   "kernel": 3220,
+   "stock": 2473,
+   "numbers": 9696759,
+   "threw": 0,
+   "maxVerts": 200000
+  },
+  "polygon geometries": {
+   "cases": 2561,
+   "failed": 0,
+   "kernel": 2281,
+   "stock": 280,
+   "numbers": 66424377,
+   "threw": 160
+  },
+  "font MPLUSRounded1c-Regular: toShapes": {
+   "cases": 126,
+   "failed": 0,
+   "kernel": 125,
+   "stock": 1,
+   "numbers": 142,
+   "threw": 0
+  },
+  "font MPLUSRounded1c-Regular: ShapeGeometry": {
+   "cases": 126,
+   "failed": 0,
+   "kernel": 125,
+   "stock": 1,
+   "numbers": 100767,
+   "threw": 0
+  },
+  "font MPLUSRounded1c-Regular: ExtrudeGeometry": {
+   "cases": 254,
+   "failed": 0,
+   "kernel": 252,
+   "stock": 2,
+   "numbers": 7766895,
+   "threw": 0
+  },
+  "font droid_sans_bold: toShapes": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 924,
+   "threw": 0
+  },
+  "font droid_sans_bold: ShapeGeometry": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 482988,
+   "threw": 0
+  },
+  "font droid_sans_bold: ExtrudeGeometry": {
+   "cases": 1184,
+   "failed": 0,
+   "kernel": 1154,
+   "stock": 30,
+   "numbers": 37403580,
+   "threw": 0
+  },
+  "font droid_sans_mono_regular: toShapes": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 916,
+   "threw": 0
+  },
+  "font droid_sans_mono_regular: ShapeGeometry": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 205674,
+   "threw": 0
+  },
+  "font droid_sans_mono_regular: ExtrudeGeometry": {
+   "cases": 1184,
+   "failed": 0,
+   "kernel": 1154,
+   "stock": 30,
+   "numbers": 16207260,
+   "threw": 0
+  },
+  "font droid_sans_regular: toShapes": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 924,
+   "threw": 0
+  },
+  "font droid_sans_regular: ShapeGeometry": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 466071,
+   "threw": 0
+  },
+  "font droid_sans_regular: ExtrudeGeometry": {
+   "cases": 1184,
+   "failed": 0,
+   "kernel": 1154,
+   "stock": 30,
+   "numbers": 36109419,
+   "threw": 0
+  },
+  "font droid_serif_bold: toShapes": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 916,
+   "threw": 0
+  },
+  "font droid_serif_bold: ShapeGeometry": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 764532,
+   "threw": 0
+  },
+  "font droid_serif_bold: ExtrudeGeometry": {
+   "cases": 1184,
+   "failed": 0,
+   "kernel": 1154,
+   "stock": 30,
+   "numbers": 59145966,
+   "threw": 0
+  },
+  "font droid_serif_regular: toShapes": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 916,
+   "threw": 0
+  },
+  "font droid_serif_regular: ShapeGeometry": {
+   "cases": 591,
+   "failed": 0,
+   "kernel": 576,
+   "stock": 15,
+   "numbers": 751827,
+   "threw": 0
+  },
+  "font droid_serif_regular: ExtrudeGeometry": {
+   "cases": 1184,
+   "failed": 0,
+   "kernel": 1154,
+   "stock": 30,
+   "numbers": 58181043,
+   "threw": 0
+  },
+  "font gentilis_bold: toShapes": {
+   "cases": 704,
+   "failed": 0,
+   "kernel": 702,
+   "stock": 2,
+   "numbers": 1302,
+   "threw": 0
+  },
+  "font gentilis_bold: ShapeGeometry": {
+   "cases": 704,
+   "failed": 0,
+   "kernel": 702,
+   "stock": 2,
+   "numbers": 1078818,
+   "threw": 0
+  },
+  "font gentilis_bold: ExtrudeGeometry": {
+   "cases": 1410,
+   "failed": 0,
+   "kernel": 1406,
+   "stock": 4,
+   "numbers": 83080086,
+   "threw": 0
+  },
+  "font gentilis_regular: toShapes": {
+   "cases": 704,
+   "failed": 0,
+   "kernel": 702,
+   "stock": 2,
+   "numbers": 1302,
+   "threw": 0
+  },
+  "font gentilis_regular: ShapeGeometry": {
+   "cases": 704,
+   "failed": 0,
+   "kernel": 702,
+   "stock": 2,
+   "numbers": 1036272,
+   "threw": 0
+  },
+  "font gentilis_regular: ExtrudeGeometry": {
+   "cases": 1410,
+   "failed": 0,
+   "kernel": 1406,
+   "stock": 4,
+   "numbers": 79825548,
+   "threw": 0
+  },
+  "font helvetiker_bold: toShapes": {
+   "cases": 207,
+   "failed": 0,
+   "kernel": 205,
+   "stock": 2,
+   "numbers": 268,
+   "threw": 0
+  },
+  "font helvetiker_bold: ShapeGeometry": {
+   "cases": 207,
+   "failed": 0,
+   "kernel": 205,
+   "stock": 2,
+   "numbers": 65100,
+   "threw": 0
+  },
+  "font helvetiker_bold: ExtrudeGeometry": {
+   "cases": 416,
+   "failed": 0,
+   "kernel": 412,
+   "stock": 4,
+   "numbers": 5117196,
+   "threw": 0
+  },
+  "font helvetiker_regular: toShapes": {
+   "cases": 208,
+   "failed": 0,
+   "kernel": 205,
+   "stock": 3,
+   "numbers": 268,
+   "threw": 0
+  },
+  "font helvetiker_regular: ShapeGeometry": {
+   "cases": 208,
+   "failed": 0,
+   "kernel": 205,
+   "stock": 3,
+   "numbers": 68847,
+   "threw": 0
+  },
+  "font helvetiker_regular: ExtrudeGeometry": {
+   "cases": 418,
+   "failed": 0,
+   "kernel": 412,
+   "stock": 6,
+   "numbers": 5402823,
+   "threw": 0
+  },
+  "font optimer_bold: toShapes": {
+   "cases": 219,
+   "failed": 0,
+   "kernel": 217,
+   "stock": 2,
+   "numbers": 307,
+   "threw": 0
+  },
+  "font optimer_bold: ShapeGeometry": {
+   "cases": 219,
+   "failed": 0,
+   "kernel": 217,
+   "stock": 2,
+   "numbers": 170493,
+   "threw": 0
+  },
+  "font optimer_bold: ExtrudeGeometry": {
+   "cases": 440,
+   "failed": 0,
+   "kernel": 436,
+   "stock": 4,
+   "numbers": 13155189,
+   "threw": 0
+  },
+  "font optimer_regular: toShapes": {
+   "cases": 219,
+   "failed": 0,
+   "kernel": 217,
+   "stock": 2,
+   "numbers": 307,
+   "threw": 0
+  },
+  "font optimer_regular: ShapeGeometry": {
+   "cases": 219,
+   "failed": 0,
+   "kernel": 217,
+   "stock": 2,
+   "numbers": 168159,
+   "threw": 0
+  },
+  "font optimer_regular: ExtrudeGeometry": {
+   "cases": 440,
+   "failed": 0,
+   "kernel": 436,
+   "stock": 4,
+   "numbers": 12973755,
+   "threw": 0
+  },
+  "svg blueprint.svg": {
+   "cases": 2399,
+   "failed": 0,
+   "kernel": 2328,
+   "stock": 71,
+   "numbers": 3217195,
+   "threw": 0
+  },
+  "svg emoji.svg": {
+   "cases": 17,
+   "failed": 0,
+   "kernel": 17,
+   "stock": 0,
+   "numbers": 155678,
+   "threw": 0
+  },
+  "svg emptyPath.svg": {
+   "cases": 0,
+   "failed": 0,
+   "kernel": 0,
+   "stock": 0,
+   "numbers": 0,
+   "threw": 0
+  },
+  "svg energy.svg": {
+   "cases": 668,
+   "failed": 0,
+   "kernel": 620,
+   "stock": 48,
+   "numbers": 99349,
+   "threw": 0
+  },
+  "svg hexagon.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 4,
+   "stock": 0,
+   "numbers": 645,
+   "threw": 0
+  },
+  "svg lineJoinsAndCaps.svg": {
+   "cases": 302,
+   "failed": 0,
+   "kernel": 302,
+   "stock": 0,
+   "numbers": 1568463,
+   "threw": 0
+  },
+  "svg multiple-css-classes.svg": {
+   "cases": 12,
+   "failed": 0,
+   "kernel": 12,
+   "stock": 0,
+   "numbers": 1257,
+   "threw": 0
+  },
+  "svg singlePointTest.svg": {
+   "cases": 5,
+   "failed": 0,
+   "kernel": 5,
+   "stock": 0,
+   "numbers": 6,
+   "threw": 0
+  },
+  "svg singlePointTest2.svg": {
+   "cases": 11,
+   "failed": 0,
+   "kernel": 11,
+   "stock": 0,
+   "numbers": 1380,
+   "threw": 0
+  },
+  "svg singlePointTest3.svg": {
+   "cases": 19,
+   "failed": 0,
+   "kernel": 19,
+   "stock": 0,
+   "numbers": 2335,
+   "threw": 0
+  },
+  "svg style-css-inside-defs.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 4,
+   "stock": 0,
+   "numbers": 1097,
+   "threw": 0
+  },
+  "svg styled-paths.svg": {
+   "cases": 16,
+   "failed": 0,
+   "kernel": 16,
+   "stock": 0,
+   "numbers": 5818,
+   "threw": 0
+  },
+  "svg tests/1.svg": {
+   "cases": 35,
+   "failed": 0,
+   "kernel": 35,
+   "stock": 0,
+   "numbers": 177307,
+   "threw": 0
+  },
+  "svg tests/2.svg": {
+   "cases": 35,
+   "failed": 0,
+   "kernel": 35,
+   "stock": 0,
+   "numbers": 177307,
+   "threw": 0
+  },
+  "svg tests/3.svg": {
+   "cases": 35,
+   "failed": 0,
+   "kernel": 35,
+   "stock": 0,
+   "numbers": 177302,
+   "threw": 0
+  },
+  "svg tests/4.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 4,
+   "stock": 0,
+   "numbers": 419,
+   "threw": 0
+  },
+  "svg tests/5.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 4,
+   "stock": 0,
+   "numbers": 5843,
+   "threw": 0
+  },
+  "svg tests/6.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 4,
+   "stock": 0,
+   "numbers": 5843,
+   "threw": 0
+  },
+  "svg tests/7.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 3,
+   "stock": 1,
+   "numbers": 2682,
+   "threw": 0
+  },
+  "svg tests/8.svg": {
+   "cases": 5,
+   "failed": 0,
+   "kernel": 5,
+   "stock": 0,
+   "numbers": 909,
+   "threw": 0
+  },
+  "svg tests/9.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 3,
+   "stock": 1,
+   "numbers": 41390,
+   "threw": 0
+  },
+  "svg tests/closePathInitialPoint.svg": {
+   "cases": 7,
+   "failed": 0,
+   "kernel": 7,
+   "stock": 0,
+   "numbers": 1676,
+   "threw": 0
+  },
+  "svg tests/closePathOpenSubpath.svg": {
+   "cases": 5,
+   "failed": 0,
+   "kernel": 5,
+   "stock": 0,
+   "numbers": 723,
+   "threw": 0
+  },
+  "svg tests/ellipseTransform.svg": {
+   "cases": 288,
+   "failed": 0,
+   "kernel": 216,
+   "stock": 72,
+   "numbers": 477160,
+   "threw": 0
+  },
+  "svg tests/letter.svg": {
+   "cases": 5,
+   "failed": 0,
+   "kernel": 5,
+   "stock": 0,
+   "numbers": 838,
+   "threw": 0
+  },
+  "svg tests/ordering.svg": {
+   "cases": 16,
+   "failed": 0,
+   "kernel": 16,
+   "stock": 0,
+   "numbers": 1676,
+   "threw": 0
+  },
+  "svg tests/roundJoinPrecisionIssue.svg": {
+   "cases": 8,
+   "failed": 0,
+   "kernel": 8,
+   "stock": 0,
+   "numbers": 10782,
+   "threw": 0
+  },
+  "svg tests/styles.svg": {
+   "cases": 28,
+   "failed": 0,
+   "kernel": 28,
+   "stock": 0,
+   "numbers": 5415,
+   "threw": 0
+  },
+  "svg tests/testDefs/Svg-defs.svg": {
+   "cases": 8,
+   "failed": 0,
+   "kernel": 6,
+   "stock": 2,
+   "numbers": 5364,
+   "threw": 0
+  },
+  "svg tests/testDefs/Svg-defs2.svg": {
+   "cases": 8,
+   "failed": 0,
+   "kernel": 6,
+   "stock": 2,
+   "numbers": 5364,
+   "threw": 0
+  },
+  "svg tests/testDefs/Wave-defs.svg": {
+   "cases": 103,
+   "failed": 0,
+   "kernel": 103,
+   "stock": 0,
+   "numbers": 137490,
+   "threw": 0
+  },
+  "svg tests/testDefs/defs4.svg": {
+   "cases": 32,
+   "failed": 0,
+   "kernel": 32,
+   "stock": 0,
+   "numbers": 17618,
+   "threw": 0
+  },
+  "svg tests/testDefs/defs5.svg": {
+   "cases": 65,
+   "failed": 0,
+   "kernel": 65,
+   "stock": 0,
+   "numbers": 321603,
+   "threw": 0
+  },
+  "svg tests/units.svg": {
+   "cases": 262,
+   "failed": 0,
+   "kernel": 262,
+   "stock": 0,
+   "numbers": 1177815,
+   "threw": 0
+  },
+  "svg tests/useHref.svg": {
+   "cases": 8,
+   "failed": 0,
+   "kernel": 8,
+   "stock": 0,
+   "numbers": 2194,
+   "threw": 0
+  },
+  "svg tests/wideStroke.svg": {
+   "cases": 4,
+   "failed": 0,
+   "kernel": 4,
+   "stock": 0,
+   "numbers": 1344,
+   "threw": 0
+  },
+  "svg tiger.svg": {
+   "cases": 960,
+   "failed": 0,
+   "kernel": 960,
+   "stock": 0,
+   "numbers": 2586894,
+   "threw": 0
+  },
+  "svg zero-radius.svg": {
+   "cases": 8,
+   "failed": 0,
+   "kernel": 6,
+   "stock": 2,
+   "numbers": 14516,
+   "threw": 0
+  },
+  "curve LineCurve": {
+   "cases": 575,
+   "failed": 0,
+   "kernel": 350,
+   "stock": 225,
+   "numbers": 226975,
+   "threw": 0
+  },
+  "curve LineCurve3": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 825,
+   "stock": 325,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve QuadraticBezierCurve": {
+   "cases": 575,
+   "failed": 0,
+   "kernel": 500,
+   "stock": 75,
+   "numbers": 226975,
+   "threw": 0
+  },
+  "curve QuadraticBezierCurve3": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 1075,
+   "stock": 75,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve CubicBezierCurve": {
+   "cases": 575,
+   "failed": 0,
+   "kernel": 500,
+   "stock": 75,
+   "numbers": 226975,
+   "threw": 0
+  },
+  "curve CubicBezierCurve3": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 1075,
+   "stock": 75,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve SplineCurve": {
+   "cases": 575,
+   "failed": 0,
+   "kernel": 500,
+   "stock": 75,
+   "numbers": 226975,
+   "threw": 0
+  },
+  "curve CatmullRomCurve3 centripetal": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 1075,
+   "stock": 75,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve CatmullRomCurve3 centripetal closed": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 1075,
+   "stock": 75,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve CatmullRomCurve3 chordal": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 1075,
+   "stock": 75,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve CatmullRomCurve3 catmullrom": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 1075,
+   "stock": 75,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve CatmullRomCurve3 repeated points": {
+   "cases": 1150,
+   "failed": 0,
+   "kernel": 1075,
+   "stock": 75,
+   "numbers": 14061550,
+   "threw": 0
+  },
+  "curve EllipseCurve": {
+   "cases": 575,
+   "failed": 0,
+   "kernel": 0,
+   "stock": 575,
+   "numbers": 226975,
+   "threw": 0
+  },
+  "curve ArcCurve": {
+   "cases": 575,
+   "failed": 0,
+   "kernel": 0,
+   "stock": 575,
+   "numbers": 226975,
+   "threw": 0
+  },
+  "CurvePath / Shape getPoints": {
+   "cases": 2700,
+   "failed": 0,
+   "kernel": 2543,
+   "stock": 157,
+   "numbers": 5331127,
+   "threw": 1
+  },
+  "escape hatch": {
+   "cases": 25,
+   "failed": 0,
+   "kernel": 11,
+   "stock": 14,
+   "numbers": 0,
+   "threw": 1
+  }
+ },
+ "fontInfo": {
+  "MPLUSRounded1c-Regular": 126,
+  "droid_sans_bold": 591,
+  "droid_sans_mono_regular": 591,
+  "droid_sans_regular": 591,
+  "droid_serif_bold": 591,
+  "droid_serif_regular": 591,
+  "gentilis_bold": 704,
+  "gentilis_regular": 704,
+  "helvetiker_bold": 207,
+  "helvetiker_regular": 208,
+  "optimer_bold": 219,
+  "optimer_regular": 219
+ },
+ "svgInfo": {
+  "blueprint.svg": 599,
+  "emoji.svg": 1,
+  "emptyPath.svg": 0,
+  "energy.svg": 167,
+  "hexagon.svg": 1,
+  "lineJoinsAndCaps.svg": 66,
+  "multiple-css-classes.svg": 3,
+  "singlePointTest.svg": 1,
+  "singlePointTest2.svg": 1,
+  "singlePointTest3.svg": 1,
+  "style-css-inside-defs.svg": 1,
+  "styled-paths.svg": 4,
+  "tests/1.svg": 8,
+  "tests/2.svg": 8,
+  "tests/3.svg": 8,
+  "tests/4.svg": 1,
+  "tests/5.svg": 1,
+  "tests/6.svg": 1,
+  "tests/7.svg": 1,
+  "tests/8.svg": 1,
+  "tests/9.svg": 1,
+  "tests/closePathInitialPoint.svg": 1,
+  "tests/closePathOpenSubpath.svg": 1,
+  "tests/ellipseTransform.svg": 72,
+  "tests/letter.svg": 1,
+  "tests/ordering.svg": 4,
+  "tests/roundJoinPrecisionIssue.svg": 2,
+  "tests/styles.svg": 7,
+  "tests/testDefs/Svg-defs.svg": 2,
+  "tests/testDefs/Svg-defs2.svg": 2,
+  "tests/testDefs/Wave-defs.svg": 25,
+  "tests/testDefs/defs4.svg": 6,
+  "tests/testDefs/defs5.svg": 15,
+  "tests/units.svg": 60,
+  "tests/useHref.svg": 2,
+  "tests/wideStroke.svg": 1,
+  "tiger.svg": 240,
+  "zero-radius.svg": 2
+ },
+ "chrome": "Chrome/159.0.8154.108",
+ "date": "2026-12-20T02:46:59.052Z"
+}
