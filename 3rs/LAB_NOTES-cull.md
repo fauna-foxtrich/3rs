@@ -31,3 +31,27 @@ Breadcrumbs, in order:
 - Unique geometry + unique material is the worst case: 35 of stock's ~50 ms there is WebGLObjects.update (not
   this organ), stock's sort sees one pre-sorted run (material ids ascend), and this organ pays a per-geometry and
   per-material sync. Parity, not a win.
+
+## Adoption round (seam), 2026-12-19 evening
+
+Rerun: unit `PORT=8302 node 3rs/diff/unit.mjs --cfg='{}' --page=UnitTests.html` (and `UnitTestsAddons.html`, and
+`--cfg='{"off":true}'`); differential as before, plus the gate's copy `PORT=8302 node 3rs/diff/gate-check.mjs
+3rs/diff/cull.scenario.mjs`; gate `GATE_PORT=8420 PUPPETEER_EXECUTABLE_PATH=/opt/google/chrome/chrome node
+3rs/gate/run.mjs --quick --base trunk`; all-handed-out cost in node: see the `exposed` rows of speed.mjs.
+
+- Merged trunk three times as it moved under me: 770f938 (seam + gate), de3ca33 (raycast, geom), 23dfdf0 (anim).
+  Conflicts each time only in Object3D.js (imports, registration line), lib.rs (`mod` lines) and the generated kernel.
+- slab.js: my edits dropped, the seam's file taken whole.
+- Per-object state is one seam column `cull` of 32-byte records; the object keeps the byte address of its record.
+  Geometry and material tables are gone: one `slab.mallocFor` record each, and the object's record holds the
+  address. Orders: built in a JS scratch array, copied to a `mallocFor` block. Scratch/output: one `malloc` block
+  sized by the largest order.
+- `crate::exact::sqrt`: guard band and verdict 2 removed, the frustum test is now a transcription.
+- First speed run after the port was 3x slower than before: every rendered object had its `matrixWorld` handed
+  out (renderObject, Frustum.intersectsObject), and my exactness check for handed-out matrices cost 120-160 ns per
+  object. Moved those read sites to `worldOf`; the check now only bites for objects user code touched.
+- The check's bookkeeping: Map keyed by position 158 ns/object, flat arrays 90 ns/object (50k, machine loaded).
+  Memory-bound: one scattered JS array and one slab record per object.
+- Mutation check: with the CF_STALE store removed, 3 of the 4 `hand` scenarios fail.
+- Gate scenario: both sides share one page, so three's id counters run on and the Sprite geometry (module-level in
+  three) is older than the second side's first id. Ids are recorded relative to the run's first id, older ones as -1.
