@@ -25,3 +25,4 @@ Branch `render/s2-drawitems`, worktree /home/giblfiz/hearth/3rs-wt/s2, off trunk
 - 02:20 speed-ab 9 rounds (load 6-8) vs trunk 2f8eb2b: 0.68x-1.36x cell to cell, most cells faster; the two low
   cells re-run with prof-ab 9 rounds: shared 10k/50% 0.865 vs 0.890 (0.97x), 50k/50% 4.225 vs 4.180 (1.01x): parity.
 - Bundle: WebGLRenderer app +2,875 B min+gzip (budget 2,048): declared in BUNDLE-CHANGES.md (the table is the seam's).
+- 02:33 merged trunk 2f8eb2b (4a808e8). Final gate on 4a808e8: PASS (446 s), churn 19.3 = 19.3 MB, bundle declared. Report written.
