@@ -58,3 +58,4 @@ S2 (cull.js, WebGLRenderLists, DrawItem table) runs in parallel: those files are
 - s4pair after merge: drawJS x1.13..1.16 (first-case bias, and real). Ablation (scratch abl.mjs, B tree only, paired): symbol reads o[kMV]/o[kNM] = baseline; mvBoth with module-let for the normal +7..20%; mvBoth returning only modelView, normal read as object[kNM], ~= baseline. Changed: mvBoth / mvSync return the modelView; renderer reads object[ kNM ]; newMV/newNM make both (o[kMV] !== null implies o[kNM] !== null); no-slot objects carry kMV/kNM = own matrices; mvSync's column copy out of line (syncSlow). Lets mvNormal/mvCurrent/nmCurrent removed.
 - s4pair (80 reps, load 6-7): drawJS x1.055 (0.965..1.136) and repeated last x1.078 (0.971..1.211); drawRust x0.992; drawShadow x0.897; construct x0.933; construct3d x0.883.
 - mirrors 34/34; mv diff 14/14 IDENTICAL both modes (NaN bits as before); mutants 18/18.
+- 02:50 final gate on 30e10dc: PASS (431 s). Report written with State.
