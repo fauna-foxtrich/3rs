@@ -134,5 +134,26 @@ R.renderBegin( 1 );
 ok( R.renderFrame( 0 ).stamp === sb && R.renderFrame( 1 ).stamp !== sb, 'depths keep their own context' );
 ok( R.renderSync( 40, 0, 0 ) === 0, 'no context past the last depth' );
 
+// renderCurrent (S3): the shadow pass's validity
+const ownerA = {}, ownerB = {}, ordA = { ptr: 64, count: 5, stamp: 7 };
+R.renderBegin( 0 );
+const s0 = R.renderSync( 0, 64, 5, 7, ownerA );
+ok( R.renderCurrent( ownerA, ordA ) === 0 && R.renderStampNow() === s0, 'current after its own sync' );
+ok( R.renderCurrent( ownerB, ordA ) === - 1, 'another renderer: not current' );
+ok( R.renderCurrent( ownerA, { ptr: 64, count: 5, stamp: 8 } ) === - 1, 'order rebuilt in place: not current' );
+ok( R.renderCurrent( ownerA, { ptr: 64, count: 6, stamp: 7 } ) === - 1, 'order of another size: not current' );
+R.userCode();
+ok( R.renderCurrent( ownerA, ordA ) === - 1, 'user code since the sync: not current' );
+R.renderBegin( 0 ); R.renderSync( 0, 64, 5, 7, ownerA );
+R.renderBegin( 1 ); // a nested render began (and did not sync)
+ok( R.renderCurrent( ownerA, ordA ) === - 1, 'a render began since: not current' );
+R.renderSync( 1, 64, 5, 7, ownerA );
+ok( R.renderCurrent( ownerA, ordA ) === 1, 'the latest sync is the current one' );
+R.renderBegin( 0 ); R.renderBegin( 1 ); // outer render, then a nested one before the outer sync
+const so = R.renderSync( 0, 64, 5, 7, ownerA );
+ok( R.renderCurrent( ownerA, ordA ) === 0 && so === R.renderStampNow(), 'a sync after a nested render takes a fresh stamp and is current' );
+R.renderUnsync( 0 );
+ok( R.renderCurrent( ownerA, ordA ) === - 1, 'unsync: not current' );
+
 console.log( ( fails === 0 ? 'PASS' : 'FAIL' ) + ' ' + ( checks - fails ) + '/' + checks );
 process.exit( fails === 0 ? 0 : 1 );

@@ -177,6 +177,21 @@ held in Rust, so a render that throws between cull and shadow leaves tables the 
 Nested renders (a Reflector's `onBeforeRender` rendering another scene) get their own lists and frame context because
 the tables hang off three's own per-depth `WebGLRenderList` objects.
 
+**As built at S3.** The shadow pass gets no depth from three, so it asks `renderCurrent( objects, orderOf( scene ) )`
+(render.js): the depth whose sync is the last thing that happened, that is, the stamp last issued is that sync's
+(no `render()` began since; a sync after a nested render takes a fresh stamp), the user epoch has not moved since,
+the sync was made by the same renderer (`objects`, kept JS side) for the same order (address, count, and the build
+stamp, added to the frame context as `ostamp`: an order is rebuilt in place). cull leaves `CF_STALE` set until its
+next pass, so the shadow kernel reads cull's verdict on handed-out matrices directly. Shadow tables
+(`shadowDrawItems( light.shadow, face )`, face = the k-th walk of that LightShadow at this stamp) hold one row per
+entry in traversal order, which is draw order: items (list 0; OSLOT, OPOS, GEO, MAT, GROUP −1, `FL_UPDATE`,
+`FL_MVS` = 64: the modelView went to the walk's block, not the `mv` column) and `LIST_NONE | FL_STOCKPOS`
+entries (OSLOT, OPOS only). `PERM` is not written; `len[0]` counts the items. A material array is one row (MAT 0),
+its groups expanded by the glue. The shadow bits are byte 27 of the object column (the cull record's spare byte;
+byte 26 is cull's `CF2`): 1 `castShadow`, 2 `receiveShadow`, 4 one of them shadowed by a class or own property
+(that object's test is stock's; it was the whole scene before). User code run by a shadow walk (a hook resume)
+bumps the user epoch, which ends the kernel's part of the pass.
+
 ## 6. Command buffer and the replay contract
 
 **Format.** u32 words; opcode in bits 0–7, row index in bits 8–31 (lists over 16M rows are planned in chunks).
