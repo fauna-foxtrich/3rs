@@ -339,7 +339,7 @@ function build( root ) {
 
 		c = root[ kCull ] = {
 			version: 0, ptr: 0, cap: 0, token: null, count: 0, objs: [], rec: null, lods: null, stock: false,
-			children: null, childCount: 0, fastPos: [], fastFlags: [], fastE: new Map(), stale: [],
+			children: null, childCount: 0, fastPos: [], fastFlags: [], fastE: null, fastB: null, stale: [],
 			bindVersion: 0, geoms: [], geomRecs: [], mats: [], matRecs: [],
 			posGeometry: [], posMaterial: [] // object.geometry / object.material of the fast objects, by position
 		};
@@ -347,7 +347,7 @@ function build( root ) {
 	}
 
 	const lods = [];
-	c.fastPos.length = 0; c.fastFlags.length = 0; c.fastE.clear();
+	c.fastPos.length = 0; c.fastFlags.length = 0; c.fastE = c.fastB = null;
 	_n = 0; _objs = c.objs; _lods = lods; _stock = false; _fastPos = c.fastPos; _fastFlags = c.fastFlags; _U32 = slab.U32;
 
 	try {
@@ -617,7 +617,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// updateMatrixWorld override, or with scene.matrixWorldAutoUpdate off). One that differs from the slab is
 	// left to stock for this render. ( !== : a NaN counts as different, -0 as equal to +0, as in the seam. )
 
-	const fastFlags = c.fastFlags, fastE = c.fastE, stale = c.stale;
+	const fastFlags = c.fastFlags, stale = c.stale;
+	let fastE = c.fastE, fastB = c.fastB;
 
 	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
 
@@ -625,17 +626,19 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		// the object's Matrix4 elements and where its world matrix is in the slab, remembered once seen
 		// (reading the symbol does not hand the matrix out)
-		let x = fastE.get( j );
+		if ( fastE === null ) { fastE = c.fastE = new Array( l ).fill( null ); fastB = c.fastB = new Uint32Array( l ); }
 
-		if ( x === undefined ) {
+		let e = fastE[ j ];
+
+		if ( e === null ) {
 
 			const o = c.objs[ c.fastPos[ j ] ];
-			x = { e: o[ kMatrixWorld ].elements, b: o[ kSlot ].x + XF_WORLD };
-			fastE.set( j, x );
+			e = fastE[ j ] = o[ kMatrixWorld ].elements;
+			fastB[ j ] = o[ kSlot ].x + XF_WORLD;
 
 		}
 
-		const e = x.e, b = x.b;
+		const b = fastB[ j ];
 
 		if ( e[ 12 ] !== F64[ b + 12 ] || e[ 13 ] !== F64[ b + 13 ] || e[ 14 ] !== F64[ b + 14 ] || e[ 0 ] !== F64[ b ] ||
 			e[ 1 ] !== F64[ b + 1 ] || e[ 2 ] !== F64[ b + 2 ] || e[ 3 ] !== F64[ b + 3 ] || e[ 4 ] !== F64[ b + 4 ] ||
