@@ -63,7 +63,11 @@
    handled, a FAST draw; declined, every other item (a run start, an unproved item, a hooked item, every item
    of a declined list).
 
-7. **One change in S4's glue** (`mvSync`, found by the bench). A FAST draw publishes by setting both C bits; the
+7. **receiveShadow without the getter** (fix/mixed's note): a FAST draw reads `object[ kReceiveShadow ]`, the
+   accessor's field; the plan sends objects whose accessor is shadowed by a class or an own property
+   (S3's `SF_BLIND`) to STOCK. The `layers` getter is already off the FAST path (the plan reads the layers mask
+   from the cull record); STOCK items keep three's `layers.test`.
+8. **One change in S4's glue** (`mvSync`, found by the bench). A FAST draw publishes by setting both C bits; the
    next shadow pass publishes by copy through `mvW`, which clears only `S_CMV`; setProgram's `mvSync` then took its
    slow path for the normal matrix on every caster (a read of the column). The shadow pass's depth / distance
    programs have no `normalMatrix` uniform, so setProgram now passes `p_uniforms.map.normalMatrix !== undefined` and
@@ -90,6 +94,45 @@
 
 ## Speed
 
+### Headline: six fresh pages per build, trunk dcc5e35
+
+Six fresh Chrome pages (`pages.sh`, `--mid`), each page all three builds as separate module graphs; per scene,
+every page's median, then the median over pages. `pages.cjs` splits pristine at the largest gap between its sorted
+page medians if that gap exceeds 8 %. **In these six pages pristine never went to its slow mode**: every scene's six
+pristine pages sit within 8 % (moving 50k 81.6-91.1, the widest), so the fast-mode column is all six pages and the
+ratio against it is the conservative one asked for. `out/pages/`, `node 3rs/bench/submit/pages.cjs out/pages`.
+
+**Headline (s5 / pristine fast mode, render() CPU):** static 10k **x0.40**, moving 50k **x0.36**, static 10k + shadow
+**x0.53**, mixed 10k **x0.83**, unique 10k **x0.94** (declined; x1.03 against trunk, every page 1.02-1.05).
+
+6 pages
+
+#### render() CPU ms (median over pages; pristine split by mode)
+
+| scene | pristine fast mode (pages) | pristine slow mode (pages) | trunk | s5 | s5 / pristine fast | s5 / pristine slow | s5 / trunk | per-page s5 / trunk |
+|---|---|---|---|---|---|---|---|---|
+| static:10000 | 11.75 (6) | none | 9.69 | 4.70 | x0.40 |  | x0.48 | 0.49 0.50 0.47 0.48 0.46 0.51 |
+| moving:50000 | 83.90 (6) | none | 81.86 | 30.61 | x0.36 |  | x0.37 | 0.37 0.37 0.38 0.38 0.37 0.37 |
+| unique:10000 | 55.26 (6) | none | 50.41 | 52.03 | x0.94 |  | x1.03 | 1.03 1.04 1.02 1.02 1.05 1.02 |
+| static:10000+shadow | 36.23 (6) | none | 32.31 | 19.17 | x0.53 |  | x0.59 | 0.60 0.60 0.59 0.63 0.58 0.58 |
+| mixed:10000 | 33.61 (6) | none | 33.16 | 27.76 | x0.83 |  | x0.84 | 0.83 0.84 0.82 0.84 0.84 0.85 |
+
+#### whole frame ms (median over pages; pristine split by mode)
+
+| scene | pristine fast mode (pages) | pristine slow mode (pages) | trunk | s5 | s5 / pristine fast | s5 / pristine slow | s5 / trunk | per-page s5 / trunk |
+|---|---|---|---|---|---|---|---|---|
+| static:10000 | 11.98 (6) | none | 10.02 | 7.17 | x0.60 |  | x0.72 | 0.70 0.73 0.69 0.72 0.71 0.73 |
+| moving:50000 | 85.80 (6) | none | 83.97 | 30.92 | x0.36 |  | x0.37 | 0.37 0.37 0.37 0.40 0.37 0.37 |
+| unique:10000 | 56.01 (6) | none | 50.88 | 53.45 | x0.95 |  | x1.05 | 0.98 1.08 1.02 1.06 1.05 1.05 |
+| static:10000+shadow | 36.58 (6) | none | 32.46 | 18.79 | x0.51 |  | x0.58 | 0.59 0.60 0.58 0.63 0.57 0.55 |
+| mixed:10000 | 22.96 (6) | none | 21.28 | 17.99 | x0.78 |  | x0.85 | 0.85 0.94 0.84 0.81 0.84 0.86 |
+
+The mixed row's whole frame is below its render() CPU in every build: the frame block draws only that variant
+while the render() rounds interleave all three, so mixed's allocation churn lands differently; ratios within a row
+are like for like.
+
+The tables below are the earlier single-page run (trunk 5d1e133, more scenes).
+
 `3rs/bench/submit/` (copied from `3rs/bench/shadow-draws/wf`): one Chrome page, each variant its own module
 graph (no function shared): **pristine r187** (`/home/giblfiz/hearth/3rs-three-r187`), **trunk** 5d1e133, **s5**
 this tree. hearth's RTX 3060 through ANGLE / Vulkan (headless; `chrome-wrap.sh`, `RS3_VK=nvidia`), vsync and the
@@ -114,7 +157,7 @@ median of 12 blocks. `out/full3.json`, load average 1.4 to 3, `node 3rs/bench/su
 | mixed:10000 | 33.49 | 35.19 | 28.77 | x0.86 | x0.82 (0.75-0.88) | x0.86 | x0.82 | 0.32, 3 lists declined |
 | mixed:50000 | 148.02 | 163.20 | 125.52 | x0.85 | x0.77 (0.72-0.83) | x0.84 | x0.78 | 0.42, 3 lists declined |
 
-(full3 ran before the `mvSync` change of item 7; it affects only the shadow pass, below.) Crossings per frame:
+(full3 ran before the `mvSync` change of item 8; it affects only the shadow pass, below.) Crossings per frame:
 ceil( n / 2048 ) per planned list (5 at 10k, 25 at 50k), against ceil( n / 128 ) for organ/mv's opt-in main runs.
 
 **Where the organ declines** (unique: every draw starts a run): no slower than pristine (x0.96 to x1.01), but
@@ -127,20 +170,38 @@ median of rounds):
 
 | run | scene | pristine | trunk | s5 | s5 / trunk per round |
 |---|---|---|---|---|---|
-| full3 (before item 7) | static:10000 +shadow | 13.04 | 14.67 | 15.68 | |
-| full3 (before item 7) | moving:50000 +shadow | 65.59 | 71.32 | 75.24 | |
-| after item 7 | static:10000 +shadow | 9.61 | 10.06 | 9.75 | 0.92 to 1.04 |
-| after item 7 | moving:10000 +shadow | 11.70 | 13.73 | 14.15 | 1.00 to 1.09 |
+| full3 (before item 8) | static:10000 +shadow | 13.04 | 14.67 | 15.68 | |
+| full3 (before item 8) | moving:50000 +shadow | 65.59 | 71.32 | 75.24 | |
+| after item 8 | static:10000 +shadow | 9.61 | 10.06 | 9.75 | 0.92 to 1.04 |
+| after item 8 | moving:10000 +shadow | 11.70 | 13.73 | 14.15 | 1.00 to 1.09 |
 
 With fix/s4-shadow-cost merged, trunk's shadow pass is about +0.5 ms over pristine at 10k on hearth (it was +3).
-S5 after item 7 adds nothing in static; in moving (10 % of objects move every frame) it still adds about 0.4 ms
+S5 after item 8 adds nothing in static; in moving (10 % of objects move every frame) it still adds about 0.4 ms
 (3 %) to the shadow pass, unexplained (State), while the same frame is x0.59 of trunk overall.
 
 **S4's per-draw exactness cost** (20 to 30 ns per draw on the JS path): a FAST draw calls neither `mvBoth` nor
 `mvSync`; it publishes with one state-byte write (a copy only for held matrices or a busy column). It is part of
 what the s5 / trunk ratios above contain; it was not isolated.
 
-THRESHOLD_SECTION
+### Declining: the threshold
+
+Scenes `runs-L` (`3rs/bench/submit/scenes.js`): 10,000 meshes, one geometry, Lambert materials in runs of length L
+(three sorts opaque items by material id, so the FAST share is 1 - 1/L). The same tree planned (`__3RS.submitDecline
+= false`, never declining) against declined (`__3RS.off = [ 'submit' ]`): declining runs this tree's stock path, so
+the same-tree comparison is the one the decision is about. `out/threshold.json`.
+
+| FAST share | planned render() ms | declined | planned / declined (round range) | frame |
+|---|---|---|---|---|
+| 0.00 | 29.76 | 28.97 | x1.03 (1.02-1.06) | x1.05 |
+| 0.10 | 31.92 | 31.60 | x1.01 (0.99-1.02) | x0.99 |
+| 0.20 | 29.35 | 30.15 | x0.97 (0.97-0.98) | x0.96 |
+| 0.33 | 26.01 | 28.33 | x0.92 (0.91-0.94) | x0.93 |
+| 0.50 | 22.10 | 26.36 | x0.84 (0.83-0.86) | x0.85 |
+| 0.75 | 14.54 | 23.00 | x0.63 (0.61-0.65) | x0.65 |
+
+Planning costs about 80 ns per item; a FAST draw saves about 1.1 us. Break-even is about 0.13; `DECLINE_SHARE` is
+0.15 (the margin on the stock side, for hardware with another cost profile). A list under it on two plans in a
+row goes to three's loop for 60 renders, then is planned once more (two planned renders per 62 at worst).
 
 ## Bundles
 
@@ -164,7 +225,7 @@ THRESHOLD_SECTION
 ## Three's files touched (against trunk)
 
 - `src/renderers/WebGLRenderer.js`: the `renderObjects` §8 wrapper (`renderObjectsStock` is the previous body
-  unchanged) and one import; S4's 3RS line in setProgram passes the `nm` argument (item 7).
+  unchanged) and one import; S4's 3RS line in setProgram passes the `nm` argument (item 8).
 - `src/wasm/`: submit.js (new), render.js (facts, frameStamp / frameEpoch, shadowEpoch, stockMaterialHook,
   G_DRAW / G_FLAGS, DrawItems fields), cull.js (CF2_MESH, facts in the sync), shadow.js (the `shadowWalk` wrapper
   bumping shadowEpoch when three's walk takes the pass), mv.js (stock hooks exported, mvPublishFast, mvSync's `nm`).
@@ -181,6 +242,14 @@ THRESHOLD_SECTION
   counter remains for walks three takes whole.
 - **Eager publication never shipped:** S4 landed first, so the planned draws publish through the mirrors, and my
   eager SCAFFOLD was deleted. organ/mv's own `mvPublish` (opt-in main runs) is untouched.
+
+- **A test file changed: `3rs/diff/scenarios/mv-draw.js`** (organ/mv's differential scenario, also run by the
+  `async` scenario). Its `uniformMatrix4fv` / `uniformMatrix3fv` wrappers recorded `v` whole and forwarded only
+  `( loc, t, v )`; a FAST upload `( MEM_F32, offset, 16 )` made it copy the whole wasm memory into a Float64Array
+  per call ("Array buffer allocation failed": gate diff FAIL, 2 errored) and would have uploaded the wrong data.
+  Now it records the slice the call selects and forwards every argument, as the gate's GL recorder has since S0.
+  Nothing it checks is weaker: `node 3rs/diff/run.mjs --seeds=1 --entry=/src/Three.js --cfg='{"mvMain":true}'
+  mv-draw.js` BIT-EXACT (145,100 records), and `--selftest` detects every corruption.
 
 ## Hazards / holes
 
@@ -203,4 +272,28 @@ THRESHOLD_SECTION
    material, so submit counts 0 % handled there (correctly). A second render step with shared materials would let
    the coverage check guard this organ.
 
-STATE_SECTION
+## State
+
+**Merge-ready.** Branch `render/s5-submit`, code commit 288307d (trunk dcc5e35 merged), this report and the bench
+results committed on top; trunk has not moved since.
+
+Gate `GATE_PORT=8560 node 3rs/gate/run.mjs --quick --base 7e89746` on 288307d: **PASS**. deviations PASS; oracle
+4985 x 3 bit-exact; size kernel.wasm 24,381 B; bundle PASS (5 declared in BUNDLE-CHANGES.md, largest +6,504 B
+WebGLRenderer app); unit +0 -0; diff 12 scenarios, 1,223,038,869 cases, 0 mismatches; trace 25/25 (83,159 GL calls);
+coverage PASS (shadow 100 %, submit 0 %: that workload's materials are unique, so it declines, as designed); churn
+PASS 30.3 MB.
+
+Tests: `3rs/test/render/submit` 14/14 IDENTICAL against pristine in all three modes (default, `--nodecline`, off);
+mutants caught (trace mutant 17/25; publication mutants 4/4).
+
+Speed: s5 against pristine fast mode, six fresh pages: static 10k x0.40, moving 50k x0.36, static 10k + shadow x0.53,
+mixed 10k x0.83, unique 10k x0.94.
+
+Left open:
+1. **unique 10k is x1.02-1.05 against trunk** when every list declines: the residue is the declined path's bookkeeping
+   plus the two planned renders per 62; not cull's collect. Untested idea: skip the re-probe for lists whose
+   material count equals their length.
+2. **moving 10k + shadow, shadow pass +0.4 ms against trunk** (14.15 vs 13.73) after the mvSync fix; static + shadow
+   is now faster than trunk. Cause not yet found.
+3. Proposals 1-3 above: a render-path wasm module (bundles), organ/mv's `3rs/test/mv` recorder, and a
+   shared-material step in the gate's coverage workload so the gate guards this organ.

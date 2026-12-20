@@ -84,3 +84,18 @@ Scratch: `scratch/` in this worktree (not committed).
   Bundle: every entry +3.3-3.9 KB, WebGLRenderer app +6.5 KB (submit_plan 5.7 KB raw in the core kernel).
   Outlining helpers + rolled loops did not shrink the code (23,337 vs 23,268 B): reverted. Declared in
   BUNDLE-CHANGES.md; bundle PASS.
+
+2026-12-20 (morning, after 07:40 entry) threshold: runs-L scenes, planned (`submitDecline=false`) vs declined
+  (`off=['submit']`), 10k: FAST share 0 x1.027, 0.10 x1.010, 0.20 x0.973, 0.33 x0.918, 0.50 x0.838, 0.75 x0.632.
+  Plan ~80 ns/item, FAST draw saves ~1.1 us; break-even ~0.13; DECLINE_SHARE = 0.15. out/threshold.json.
+  Merged trunk dcc5e35 (fix/mixed): slot handle carries wv/mw/mv/nm, kWV gone; my mvSync takes trunk's handle form
+  with the `nm` argument kept. FAST reads object[ kReceiveShadow ] (no getter); layers come from the cull record.
+  mv-draw.js recorder (organ/mv's diff scenario) now records the selected slice and forwards every argument: the
+  gate's diff errored ("Array buffer allocation failed") on whole-memory copies. BIT-EXACT, selftest catches all.
+  Gate --quick on 288307d: PASS (oracle 4985x3, diff 12 scenarios 0 mismatches, trace 25/25, coverage, churn 30.3 MB,
+  bundle 5 declared). Submit differential 14/14 all modes.
+  Then: six fresh pages per build (pristine, trunk, s5), --mid, scenes static 10k, moving 50k, unique 10k,
+  static 10k+shadow, mixed 10k -> out/pages; pages.cjs splits pristine by mode.
+2026-12-20 07:12 pages done (6 fresh pages, trunk dcc5e35). Pristine never bimodal here (all within 8 %).
+  s5 / pristine render(): static 10k x0.40, moving 50k x0.36, static 10k+shadow x0.53, mixed 10k x0.83,
+  unique 10k x0.94 (x1.03 vs trunk, every page 1.02-1.05). Report State section written.
