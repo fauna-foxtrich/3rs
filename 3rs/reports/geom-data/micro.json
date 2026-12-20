@@ -1,0 +1,62 @@
+{
+ "rows": [
+  {
+   "n": 10000,
+   "bytes": 120000,
+   "copyIn": 0.0020066100094428708,
+   "copyOut": 0.001991683080332575,
+   "copyInFreshMemory": 0.046242774566473986,
+   "sliceOut": 0.01083521444022521,
+   "readHeap": 0.046992481203007516,
+   "readWasm": 0.046992481203007516,
+   "writeHeap": 0.029380053924421737,
+   "writeWasm": 0.02801047125099841,
+   "accessorHeap": 0.028045325795921994,
+   "accessorWasm": 0.027887323876501807
+  },
+  {
+   "n": 1000000,
+   "bytes": 12000000,
+   "copyIn": 0.35714285714285715,
+   "copyOut": 0.38461538461538464,
+   "copyInFreshMemory": 0.8999999993377261,
+   "sliceOut": 1.080000001192093,
+   "readHeap": 4.674999997019768,
+   "readWasm": 4.649999998509884,
+   "writeHeap": 3.3,
+   "writeWasm": 3.26666667064031,
+   "accessorHeap": 4.633333335320155,
+   "accessorWasm": 4.600000003973643
+  },
+  {
+   "n": 5000000,
+   "bytes": 60000000,
+   "copyIn": 1.2999999986754522,
+   "copyOut": 1.262499999254942,
+   "copyInFreshMemory": 3.9333333373069763,
+   "sliceOut": 5.233333329359691,
+   "readHeap": 14.099999994039536,
+   "readWasm": 14.199999988079071,
+   "writeHeap": 16.349999994039536,
+   "writeWasm": 16.299999997019768,
+   "accessorHeap": 23,
+   "accessorWasm": 23
+  }
+ ],
+ "resizable": true,
+ "rab": {
+  "viewsSurviveGrow": true,
+  "readHeap": 2.8250000029802322,
+  "readResizable": 4.700000007947286
+ },
+ "mode": "copy",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 0,
+  "copiedIn": 0,
+  "copiedOut": 0,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

@@ -9,6 +9,8 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { arrayNeedsUint32, warn, error } from '../utils.js';
+import { raycastRelease } from '../wasm/raycast.js';
+import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
 
 let _id = 0;
 
@@ -738,6 +740,18 @@ class BufferGeometry extends EventDispatcher {
 
 		if ( position ) {
 
+			if ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) {
+
+				if ( isNaN( this.boundingSphere.radius ) ) {
+
+					error( 'BufferGeometry.computeBoundingSphere(): Computed radius is NaN. The "position" attribute is likely to have NaN values.', this );
+
+				}
+
+				return;
+
+			}
+
 			// first, find the center of the bounding sphere
 
 			const center = this.boundingSphere.center;
@@ -860,8 +874,15 @@ class BufferGeometry extends EventDispatcher {
 
 		if ( tangentAttribute === undefined || tangentAttribute.count !== positionAttribute.count ) {
 
-			tangentAttribute = new BufferAttribute( new Float32Array( 4 * positionAttribute.count ), 4 );
+			tangentAttribute = new BufferAttribute( geomTyped( Float32Array, 4 * positionAttribute.count ), 4 );
 			this.setAttribute( 'tangent', tangentAttribute );
+
+		}
+
+		if ( geomOn() && geomTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) {
+
+			this._transformed = true;
+			return;
 
 		}
 
@@ -1002,13 +1023,28 @@ class BufferGeometry extends EventDispatcher {
 		if ( positionAttribute !== undefined ) {
 
 			let normalAttribute = this.getAttribute( 'normal' );
+			const reuse = normalAttribute !== undefined && normalAttribute.count === positionAttribute.count;
 
-			if ( normalAttribute === undefined || normalAttribute.count !== positionAttribute.count ) {
+			if ( reuse === false ) {
 
-				normalAttribute = new BufferAttribute( new Float32Array( positionAttribute.count * 3 ), 3 );
+				normalAttribute = new BufferAttribute( geomTyped( Float32Array, positionAttribute.count * 3 ), 3 );
 				this.setAttribute( 'normal', normalAttribute );
 
-			} else {
+			}
+
+			// the kernel also runs normalizeNormals(), unless that method has been overridden
+			const fused = this.normalizeNormals === BufferGeometry.prototype.normalizeNormals;
+
+			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) {
+
+				if ( fused === false ) this.normalizeNormals();
+
+				normalAttribute.needsUpdate = true;
+				return;
+
+			}
+
+			if ( reuse ) {
 
 				// reset existing normals to zero
 
@@ -1094,6 +1130,8 @@ class BufferGeometry extends EventDispatcher {
 
 		const normals = this.attributes.normal;
 
+		if ( geomOn() && geomNormalize( normals ) ) return;
+
 		for ( let i = 0, il = normals.count; i < il; i ++ ) {
 
 			_vector.fromBufferAttribute( normals, i );
@@ -1119,6 +1157,13 @@ class BufferGeometry extends EventDispatcher {
 			const array = attribute.array;
 			const itemSize = attribute.itemSize;
 			const normalized = attribute.normalized;
+
+			if ( gather && attribute.isInterleavedBufferAttribute !== true ) {
+
+				const gathered = geomGather( array, itemSize );
+				if ( gathered !== null ) return new BufferAttribute( gathered, itemSize, normalized );
+
+			}
 
 			const array2 = new array.constructor( indices.length * itemSize );
 
@@ -1162,6 +1207,8 @@ class BufferGeometry extends EventDispatcher {
 		const indices = this.index.array;
 		const attributes = this.attributes;
 
+		const gather = geomOn() && geomGatherBegin( indices );
+
 		// attributes
 
 		for ( const name in attributes ) {
@@ -1196,6 +1243,8 @@ class BufferGeometry extends EventDispatcher {
 			geometry2.morphAttributes[ name ] = morphArray;
 
 		}
+
+		if ( gather ) geomGatherEnd();
 
 		geometry2.morphTargetsRelative = this.morphTargetsRelative;
 
@@ -1464,6 +1513,8 @@ class BufferGeometry extends EventDispatcher {
 	dispose() {
 
 		this.dispatchEvent( { type: 'dispose' } );
+
+		raycastRelease( this ); // 3rs organ "raycast": free the wasm copy now, not at garbage collection
 
 	}
 

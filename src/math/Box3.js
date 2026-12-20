@@ -1,4 +1,5 @@
 import { Vector3 } from './Vector3.js';
+import { geomOn, geomBox } from '../wasm/geom.js';
 
 /**
  * Represents an axis-aligned bounding box (AABB) in 3D space.
@@ -84,6 +85,8 @@ class Box3 {
 	 * @return {Box3} A reference to this bounding box.
 	 */
 	setFromBufferAttribute( attribute ) {
+
+		if ( geomOn() && geomBox( this, attribute ) ) return this;
 
 		this.makeEmpty();
 

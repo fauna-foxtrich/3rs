@@ -9,6 +9,8 @@ import { Triangle } from '../math/Triangle.js';
 import { BackSide, FrontSide } from '../constants.js';
 import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
+import { raycastMesh } from '../wasm/raycast.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -256,7 +258,7 @@ class Mesh extends Object3D {
 
 		const geometry = this.geometry;
 		const material = this.material;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read without handing the matrix out
 
 		if ( material === undefined ) return;
 
@@ -299,6 +301,9 @@ class Mesh extends Object3D {
 	}
 
 	_computeIntersections( raycaster, intersects, rayLocalSpace ) {
+
+		// 3rs organ "raycast": Rust picks the triangles, checkGeometryIntersection still builds each hit
+		if ( this.getVertexPosition === Mesh.prototype.getVertexPosition && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		let intersection;
 
@@ -452,7 +457,7 @@ function checkIntersection( object, material, raycaster, ray, pA, pB, pC, point 
 	if ( intersect === null ) return null;
 
 	_intersectionPointWorld.copy( point );
-	_intersectionPointWorld.applyMatrix4( object.matrixWorld );
+	_intersectionPointWorld.applyMatrix4( worldOf( object ) );
 
 	const distance = raycaster.ray.origin.distanceTo( _intersectionPointWorld );
 

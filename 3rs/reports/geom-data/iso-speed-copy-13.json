@@ -1,0 +1,62 @@
+{
+ "rows": [
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.12602739750522457,
+   "organ": 0.041666666666666664,
+   "stockMin": 0.1232876712328767,
+   "organMin": 0.039912280675612,
+   "ratio": 3.0246575401253897,
+   "crossings": 1,
+   "samples": [
+    1825,
+    5700
+   ],
+   "resets": 0
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 15.199999988079071,
+   "organ": 3.6999999980131784,
+   "stockMin": 13.699999988079071,
+   "organMin": 3.6333333253860474,
+   "ratio": 4.108108107092202,
+   "crossings": 1,
+   "samples": [
+    25,
+    75
+   ],
+   "resets": 0
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 75.10000002384186,
+   "organ": 21.400000005960464,
+   "stockMin": 70.59999999403954,
+   "organMin": 21.099999994039536,
+   "ratio": 3.5093457945291835,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 27
+  }
+ ],
+ "mode": "copy",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 6574,
+  "copiedIn": 0,
+  "copiedOut": 0,
+  "stock": 0,
+  "resets": 27
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

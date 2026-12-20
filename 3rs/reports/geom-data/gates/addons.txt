@@ -1,0 +1,6 @@
+1..145
+# pass 144
+# skip 0
+# todo 0
+# fail 1
+not ok - Addons > Lighting > LightMapper > Uses current world transforms without rendering the source scene first

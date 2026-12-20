@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "op": "computeTangents",
+   "n": 10000,
+   "born": "three",
+   "stock": 1.9500000029802322,
+   "organ": 0.29428571462631226,
+   "stockMin": 1.9166666666666667,
+   "organMin": 0.2857142857142857,
+   "ratio": 6.62621359469102,
+   "crossings": 1,
+   "samples": [
+    150,
+    875
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeTangents",
+   "n": 1000000,
+   "born": "three",
+   "stock": 234.19999998807907,
+   "organ": 29.899999976158142,
+   "stockMin": 224,
+   "organMin": 29,
+   "ratio": 7.832775925579498,
+   "crossings": 1,
+   "samples": [
+    11,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeTangents",
+   "n": 5000000,
+   "born": "three",
+   "stock": 1168,
+   "organ": 150.2000000178814,
+   "stockMin": 1127,
+   "organMin": 145.7999999821186,
+   "ratio": 7.776298268048928,
+   "crossings": 1,
+   "samples": [
+    5,
+    17
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeTangents",
+   "n": 10000,
+   "born": "user",
+   "stock": 1.9800000011920929,
+   "organ": 0.29411764705882354,
+   "stockMin": 1.9399999976158142,
+   "organMin": 0.2911764707635431,
+   "ratio": 6.732000004053115,
+   "crossings": 1,
+   "samples": [
+    125,
+    850
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeTangents",
+   "n": 1000000,
+   "born": "user",
+   "stock": 241.8500000089407,
+   "organ": 30.30000001192093,
+   "stockMin": 222.5,
+   "organMin": 30.19999998807907,
+   "ratio": 7.981848181973255,
+   "crossings": 1,
+   "samples": [
+    10,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeTangents",
+   "n": 5000000,
+   "born": "user",
+   "stock": 1250.5,
+   "organ": 150,
+   "stockMin": 1192.800000011921,
+   "organMin": 149.40000000596046,
+   "ratio": 8.336666666666666,
+   "crossings": 1,
+   "samples": [
+    5,
+    17
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 2177,
+  "copiedIn": 7286667404,
+  "copiedOut": 0,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

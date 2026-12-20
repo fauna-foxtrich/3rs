@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
-import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from '../core/BufferAttribute.js';
+import { geomOn, geomSphereBuffers } from '../wasm/geom.js';
 import { Vector3 } from '../math/Vector3.js';
 
 /**
@@ -55,6 +56,19 @@ class SphereGeometry extends BufferGeometry {
 		heightSegments = Math.max( 2, Math.floor( heightSegments ) );
 
 		const thetaEnd = Math.min( thetaStart + thetaLength, Math.PI );
+
+		const built = geomOn() ? geomSphereBuffers( radius, widthSegments, heightSegments, phiStart, phiLength, thetaStart, thetaLength ) : null;
+
+		if ( built !== null ) {
+
+			this.setIndex( new ( built.index.constructor === Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute )( built.index, 1 ) );
+			this.setAttribute( 'position', new Float32BufferAttribute( built.position, 3 ) );
+			this.setAttribute( 'normal', new Float32BufferAttribute( built.normal, 3 ) );
+			this.setAttribute( 'uv', new Float32BufferAttribute( built.uv, 2 ) );
+
+			return;
+
+		}
 
 		let index = 0;
 		const grid = [];

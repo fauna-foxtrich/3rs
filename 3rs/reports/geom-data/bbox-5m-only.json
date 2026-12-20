@@ -1,0 +1,29 @@
+{
+ "rows": [
+  {
+   "op": "computeBoundingBox",
+   "n": 5000000,
+   "born": "user",
+   "stock": 27.400000005960464,
+   "organ": 9.100000008940697,
+   "stockMin": 27.299999982118607,
+   "organMin": 9.049999997019768,
+   "ratio": 3.010989008685728,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "copy",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 131,
+  "copiedIn": 3550606368,
+  "copiedOut": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

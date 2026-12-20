@@ -1,0 +1,102 @@
+{
+ "rows": [
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.12878787878787878,
+   "organ": 0.028370786500111055,
+   "stockMin": 0.12424242406180411,
+   "organMin": 0.025280898876404494,
+   "ratio": 4.539453948073476,
+   "crossings": 1,
+   "samples": [
+    1650,
+    8900
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 1000000,
+   "born": "three",
+   "stock": 16.099999994039536,
+   "organ": 2.600000001490116,
+   "stockMin": 13.300000011920929,
+   "organMin": 2.524999998509884,
+   "ratio": 6.192307686466261,
+   "crossings": 1,
+   "samples": [
+    25,
+    100
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 5000000,
+   "born": "three",
+   "stock": 89.2000000178814,
+   "organ": 10,
+   "stockMin": 65.80000001192093,
+   "organMin": 9.5,
+   "ratio": 8.92000000178814,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.15151515151515152,
+   "organ": 0.02506265664160401,
+   "stockMin": 0.14393939393939395,
+   "organMin": 0.024561403463956407,
+   "ratio": 6.045454545454546,
+   "crossings": 1,
+   "samples": [
+    1650,
+    9975
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 13.099999994039536,
+   "organ": 2.0399999976158143,
+   "stockMin": 12.599999994039536,
+   "organMin": 2.019999998807907,
+   "ratio": 6.42156863203419,
+   "crossings": 1,
+   "samples": [
+    25,
+    125
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 68.59999999403954,
+   "organ": 9.900000005960464,
+   "stockMin": 67.2000000178814,
+   "organMin": 9.5,
+   "ratio": 6.929292924518963,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 21620,
+  "copiedIn": 0,
+  "copiedOut": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

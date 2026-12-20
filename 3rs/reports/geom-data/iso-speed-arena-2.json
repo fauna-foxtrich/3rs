@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 10000,
+   "born": "three",
+   "stock": 1.2875000014901161,
+   "organ": 0.17457627138849033,
+   "stockMin": 1.262499999254942,
+   "organMin": 0.1694915254237288,
+   "ratio": 7.375,
+   "crossings": 1,
+   "samples": [
+    200,
+    1475
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 1000000,
+   "born": "three",
+   "stock": 130.19999998807907,
+   "organ": 17.69999998807907,
+   "stockMin": 129.89999997615814,
+   "organMin": 17.599999994039536,
+   "ratio": 7.355932207670543,
+   "crossings": 1,
+   "samples": [
+    19,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 5000000,
+   "born": "three",
+   "stock": 654.9000000059605,
+   "organ": 88,
+   "stockMin": 652.5,
+   "organMin": 85.69999998807907,
+   "ratio": 7.442045454613187,
+   "crossings": 1,
+   "samples": [
+    5,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 10000,
+   "born": "user",
+   "stock": 1.2999999970197678,
+   "organ": 0.1724137931034483,
+   "stockMin": 1.2749999985098839,
+   "organMin": 0.16896551744691257,
+   "ratio": 7.539999982714653,
+   "crossings": 1,
+   "samples": [
+    200,
+    1450
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 131.40000000596046,
+   "organ": 17.900000005960464,
+   "stockMin": 130.90000000596046,
+   "organMin": 17.799999982118607,
+   "ratio": 7.340782120793631,
+   "crossings": 1,
+   "samples": [
+    19,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 660.6999999880791,
+   "organ": 89.80000001192093,
+   "stockMin": 659.0999999940395,
+   "organMin": 89.69999998807907,
+   "ratio": 7.357461023389435,
+   "crossings": 1,
+   "samples": [
+    5,
+    25
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 3545,
+  "copiedIn": 6415361100,
+  "copiedOut": 0,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}
