@@ -158,8 +158,10 @@ function out9( e, b ) {
 
 // Both are made together, so that `o[ kMV ] !== null` implies `o[ kNM ] !== null` (the renderer reads `object[ kNM ]`
 // right after mvBoth / mvSync, which make only what is missing through kMV).
-function newMV( o ) { if ( o[ kNM ] === null ) o[ kNM ] = new Matrix3(); return o[ kMV ] = new Matrix4(); }
-function newNM( o ) { if ( o[ kMV ] === null ) o[ kMV ] = new Matrix4(); return o[ kNM ] = new Matrix3(); }
+// A slot handle mirrors both (h.mv / h.nm, slab.js allocSlot): mvBoth / mvSync read them from there.
+function newMV( o ) { if ( o[ kNM ] === null ) o[ kNM ] = new Matrix3(); const m = o[ kMV ] = new Matrix4(); handleMirrors( o ); return m; }
+function newNM( o ) { if ( o[ kMV ] === null ) o[ kMV ] = new Matrix4(); const m = o[ kNM ] = new Matrix3(); handleMirrors( o ); return m; }
+function handleMirrors( o ) { const h = o[ kSlot ]; if ( h !== undefined ) { h.mv = o[ kMV ]; h.nm = o[ kNM ]; } }
 
 /** `object.modelViewMatrix` of a slab-backed object (the accessor): from now on user code holds the Matrix4. */
 export function mvHand( o ) {
@@ -260,9 +262,11 @@ export function nmR( o ) {
  */
 export function mvBoth( o ) {
 
-	const f = o[ kF ];
-	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM ); }
-	return o[ kMV ] || newMV( o );
+	const h = o[ kSlot ]; // one load from the object (a draw loop sees many classes); the rest from the handle
+	if ( h === undefined ) return o[ kMV ] || newMV( o );
+	const f = h.f, s = MEM_U8[ f + 3 ];
+	if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
+	return h.mv || newMV( o );
 
 }
 
@@ -276,9 +280,11 @@ export function mvBoth( o ) {
  */
 export function mvSync( o, nm ) {
 
-	const f = o[ kF ];
-	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( nm === false ? S_CMV : S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s, nm !== false ); }
-	return o[ kMV ] || newMV( o );
+	const h = o[ kSlot ];
+	if ( h === undefined ) return o[ kMV ] || newMV( o );
+	const f = h.f, s = MEM_U8[ f + 3 ];
+	if ( ( s & ( nm === false ? S_CMV : S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s, nm !== false );
+	return h.mv || newMV( o );
 
 }
 

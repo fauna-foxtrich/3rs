@@ -25,7 +25,8 @@ const ALL = [
 	[ 'mixed', 10000 ], [ 'mixed', 50000 ],
 ];
 const scenes = onlyArg ? onlyArg.split( ',' ).map( s => { const [ k, n, sh ] = s.split( ':' ); return [ k, Number( n ), sh === 'shadow' ]; } ) : ALL;
-const P = quick ? { warmup: 30, rounds: 2, ticks: 20, blocks: 2, blockFrames: 16, discard: 4 } : { warmup: 60, rounds: 8, ticks: 40, blocks: 12, blockFrames: 20, discard: 4 };
+const mid = rest.includes( '--mid' ); // the fresh-page series (pages.sh): fewer samples per page, more pages
+const P = mid ? { warmup: 60, rounds: 4, ticks: 30, blocks: 4, blockFrames: 20, discard: 4 } : quick ? { warmup: 30, rounds: 2, ticks: 20, blocks: 2, blockFrames: 16, discard: 4 } : { warmup: 60, rounds: 8, ticks: 40, blocks: 12, blockFrames: 20, discard: 4 };
 
 const here = path.dirname( new URL( import.meta.url ).pathname );
 const srv = await serve( { '/@stock/': path.resolve( stockTree ) + '/', '/@trunk/': path.resolve( trunkTree ) + '/', '/@s5/': path.resolve( s5Tree ) + '/', '/@bench/': here + '/' }, port );

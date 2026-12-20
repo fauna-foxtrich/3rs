@@ -35,6 +35,7 @@
 import { slab, organOff, kF, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
 import { drawItemsOf, frameStamp, userEpoch, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
 import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT } from './mv.js';
+import { kReceiveShadow } from './shadow.js';
 
 /** Escape-hatch coverage (3rs/gate/README.md). Unit: one draw item of a main-pass render list. handled: drawn as a
  * FAST continuation (decided in the kernel); declined: drawn by three's code (a run start, an item the plan cannot
@@ -49,9 +50,10 @@ const W = 41;
 
 const MIN_ITEMS = 4;
 const MAX_REPLANS = 4;
-// Measured (3rs/reports/render-s5.md, "Declining"): a planned list's overhead against three's loop is about
-// 0.1 us per item; a FAST draw saves about 0.6-0.9 us. Below this FAST share a list loses.
-const DECLINE_SHARE = 0.2;
+// Measured (3rs/reports/render-s5.md, "Declining"; runs-L scenes, 10k items, hearth): planning a list costs about
+// 80 ns per item; a FAST draw saves about 1.1 us. Planned / declined: x1.03 at FAST share 0, x1.01 at 0.10, x0.97
+// at 0.20 (break-even about 0.13). Below this share the list goes to three's loop (margin on the stock side).
+const DECLINE_SHARE = 0.15;
 const PROBE_EVERY = 60;
 
 let FAST_CAP = 2048, CMD_CAP = 4 * 2048 + 16;
@@ -283,7 +285,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 				}
 
 				// setProgram, as stock runs it for a continuation draw
-				const rs = o.receiveShadow;
+				const rs = o[ kReceiveShadow ]; // the accessor's own field: the plan made objects with a shadowed accessor STOCK (SF_BLIND)
 				if ( mp.receiveShadow !== rs ) { mp.receiveShadow = rs; ctx.u.setValue( gl, 'receiveShadow', rs ); }
 
 				// publication at the stock moment (RENDER-SEAM S4 mirrors): the kernel wrote the slot's `mv` column where

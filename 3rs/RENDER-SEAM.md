@@ -297,7 +297,7 @@ then conflicts only on those lines.
 | `WebGLRenderer.js` | `getProgram` | top line: epoch | render seam |
 | `WebGLAttributes.js` | `createBuffer`, `updateBuffer` | top line: epoch | render seam |
 | `WebGLTextures.js` | `uploadTexture`, `uploadCubeTexture` | top line: epoch | render seam |
-| `WebGLProgram.js` | `onFirstUse` | top line: epoch | render seam |
+| `WebGLProgram.js` | `onFirstUse` | wrapper: epoch before, uniform-cache representation after (fix/mixed) | render seam |
 | `WebGLShadowMap.js` | `renderObject` | wrapper | shadow |
 
 The top line sits inside the renderer's closure and passes `renderStateStack.length`, the depth this call is about

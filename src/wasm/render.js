@@ -19,7 +19,8 @@
 //     WebGLRenderer.getProgram          onBeforeCompile / customProgramCacheKey that are not three's own
 //     WebGLAttributes.createBuffer / updateBuffer   an onUploadCallback that is not three's own
 //     WebGLTextures.uploadTexture / uploadCubeTexture   texture.onUpdate set
-//     WebGLProgram onFirstUse          renderer.debug.onShaderError set (and checkShaderErrors on)
+//     WebGLProgram onFirstUse          renderer.debug.onShaderError set (and checkShaderErrors on); the same wrapper
+//                                      then fixes the uniform caches' representation (hookUniforms)
 //   A hook fires before the user code can run, in the same call; it may fire where the user code then does not
 //   (the upload returned early): conservative. The organ mv reads the same counter as `mvEpoch`.
 //
@@ -247,10 +248,50 @@ export function hookTexture( texture ) {
 
 }
 
-/** 3RS-HOOK: WebGLProgram onFirstUse */
+/** 3RS-HOOK: WebGLProgram onFirstUse (wrapper), before the stock body */
 export function hookFirstUse( debug ) {
 
 	if ( debug.checkShaderErrors && typeof debug.onShaderError === 'function' ) userCode();
+
+}
+
+/**
+ * 3RS-HOOK: WebGLProgram onFirstUse (wrapper), after the stock body made the program's WebGLUniforms.
+ *
+ * Every SingleUniform's value cache comes from one allocation site in WebGLUniforms.js (`this.cache = []`). The first
+ * boolean stored into a cache that is still young (isOrthographic, receiveShadow: setValueV1i) teaches that site
+ * PACKED_ELEMENTS, and every cache made after that starts generic: each matrix upload then stores 16 boxed
+ * HeapNumbers (copyArray 0.8 ms a frame instead of 0.2 at 6k draws on the M1). Whether the site is taught depends on
+ * GC timing, so pristine three plays the same lottery page by page (3rs/reports/mixed.md). Here the caches of float
+ * scalar / vector / matrix uniforms that have not been written yet are swapped for empty PACKED_DOUBLE arrays of this
+ * module's own: the same values end up in them, `===` and `.length` behave the same, only the representation is fixed.
+ */
+export function hookUniforms( uniforms ) {
+
+	const seq = uniforms.seq;
+
+	for ( let i = 0, n = seq.length; i < n; i ++ ) {
+
+		const u = seq[ i ];
+		if ( u.seq !== undefined ) hookUniforms( u ); // StructuredUniform
+		else if ( u.size === undefined && floatType( u.type ) && Array.isArray( u.cache ) && u.cache.length === 0 ) u.cache = doubleCache();
+
+	}
+
+}
+
+// FLOAT, FLOAT_VEC2..4, FLOAT_MAT2..4: the setters that store numbers only (setValueV1f .. setValueM4)
+function floatType( t ) {
+
+	return t === 0x1406 || ( t >= 0x8b50 && t <= 0x8b52 ) || ( t >= 0x8b5a && t <= 0x8b5c );
+
+}
+
+function doubleCache() {
+
+	const c = [ 0.5 ]; // a double literal: PACKED_DOUBLE, which emptying keeps
+	c.length = 0;
+	return c;
 
 }
 

@@ -8,8 +8,8 @@
 //! What the plan reads, all from linear memory: the table's PERM, LF, OSLOT, GEO, MAT; the cull record of the
 //! object (kind, layers mask, the "plain Mesh" bit); the seam's meta (world matrix handed to user code) and world
 //! matrix; the material space's M_STAMP / M_FLAGS; the geometry space's G_STAMP / G_FLAGS / G_DRAW.
-//! What it cannot read (SCAFFOLD until S6's hook bits): an object's own onBeforeRender / onAfterRender and its
-//! receiveShadow. The replay reads those per drawn item (it holds the RenderItem anyway) and turns a hooked FAST
+//! What it cannot read (SCAFFOLD until S6's hook bits): an object's own onBeforeRender / onAfterRender; and
+//! receiveShadow's value (the glue reads the accessor's field; objects whose accessor is shadowed are STOCK). The replay reads those per drawn item (it holds the RenderItem anyway) and turns a hooked FAST
 //! item into STOCK (submit.js).
 //!
 //! Arithmetic mirrors three operation for operation (left-associated, no FMA):
@@ -177,7 +177,9 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
             }
             mat = *t.mat.add(row);
             geo = *t.geo.add(row);
-            ok = r.kind == K_FAST && r.cf2 & CF2_MESH != 0 && (*crate::meta(slot)).exposed & 2 == 0 && mat != 0 && geo != 0;
+            // sf & 4 (SF_BLIND): castShadow / receiveShadow shadowed by a class or an own property; else the glue reads
+            // receiveShadow from the accessor's backing field
+            ok = r.kind == K_FAST && r.cf2 & CF2_MESH != 0 && r.sf & 4 == 0 && (*crate::meta(slot)).exposed & 2 == 0 && mat != 0 && geo != 0;
             if ok {
                 let mf = *(sc.m_flags.at(mat as usize) as *const u32);
                 let gf = *(sc.g_flags.at(geo as usize) as *const u32);
