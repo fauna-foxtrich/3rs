@@ -172,7 +172,7 @@ class BatchedState {
 		this.h = 0; this.H = 0; this.Q = 0; this.pFlags = 0; this.pGeom = 0; this.pGtI = 0; this.pGtF = 0; this.pMissing = 0; this.pIdxA = 0;
 		this.pViews = null; this.viewLens = null; // byte addresses and lengths of the seven handed-out arrays
 		this.mImage = null; this.iImage = null; // the textures' image objects that hold two of them
-		this.ref = null;
+		this.ref = new WeakRef( this ); // in `live` from its first block until its last block is freed
 		this.cap = 0; this.gcap = 0;
 		this.n = 0; // _instanceInfo entries that are views
 		this.infos = null; this.geos = null;
@@ -203,8 +203,6 @@ export function batchedInit( mesh ) {
 
 	if ( isOff() ) return null;
 	const st = new BatchedState( mesh );
-	live.add( st.ref = new WeakRef( st ) );
-	stateRegistry.register( st, st.ref );
 	adopt( mesh, st, 0 );
 	return st;
 
@@ -223,6 +221,7 @@ const blockRegistry = new FinalizationRegistry( held => {
 
 	liveBlocks --; liveBytes -= held.bytes;
 	slab.free( held.at );
+	if ( held.ref.deref() === undefined ) live.delete( held.ref ); // a state's last block outlives it
 
 } );
 
@@ -235,7 +234,6 @@ export function batchedArenaStats() {
 
 // Every state that may have arrays handed out, weakly: growth has to reach all of them.
 const live = new Set();
-const stateRegistry = new FinalizationRegistry( ref => live.delete( ref ) );
 
 const VIEW_TYPES = [ Float32Array, Uint32Array, Int32Array, Int32Array, Int32Array, Int32Array, Int32Array ];
 
@@ -347,7 +345,8 @@ function adopt( mesh, st, minGcap ) {
 	const at = slab.malloc( bytes ); // zeroed. May grow the memory: every array read before this line may be dead,
 	src = held(); // so the mesh's arrays (which growth has just replaced, if they were ours) are read again
 	const token = {};
-	blockRegistry.register( token, { at, bytes } );
+	blockRegistry.register( token, { at, bytes, ref: st.ref } );
+	live.add( st.ref );
 	liveBlocks ++; liveBytes += bytes;
 
 	const buffer = slab.buffer, U8 = slab.U8, I32 = slab.I32, U32 = slab.U32;

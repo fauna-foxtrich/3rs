@@ -1,0 +1,31 @@
+{
+ "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "many": {
+  "pristine": {
+   "built": 4000,
+   "error": null,
+   "buildMsPerMesh": 0.013424999997019767,
+   "frameMs": 20.599999994039536,
+   "drawn": 256000,
+   "heapMB": 80.0764
+  },
+  "off": {
+   "built": 4000,
+   "error": null,
+   "buildMsPerMesh": 0.012274999998509884,
+   "frameMs": 21.099999994039536,
+   "drawn": 256000,
+   "heapMB": 48.538843
+  },
+  "wasm": {
+   "built": 4000,
+   "error": null,
+   "buildMsPerMesh": 0.019825000002980233,
+   "frameMs": 11.5,
+   "drawn": 256000,
+   "heapMB": 28.692604
+  }
+ },
+ "count": 4000,
+ "per": 64
+}

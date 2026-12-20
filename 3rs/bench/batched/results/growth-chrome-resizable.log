@@ -1,0 +1,5 @@
+Failed to load resource: the server responded with a status of 404 (Not Found)
+THREE.WARNING: Multiple instances of Three.js being imported.
+  growth: 36 frames, 16 meshes at the end, 756 mesh frames compared, memory 2.0 -> 92.5 MB, arrays replaced 0 times, 4 of them inside a mesh's own move (growth: resizable): identical
+18 seeded cases + edge cases; 0 differences (after the growth)
+UA Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36

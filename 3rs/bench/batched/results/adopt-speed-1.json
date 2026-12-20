@@ -1,0 +1,427 @@
+{
+ "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "rows": [
+  {
+   "n": 10000,
+   "sort": true,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 0.75,
+    "off": 0.7562500014901161,
+    "wasm": 0.12109375
+   },
+   "drawn": {
+    "pristine": 1000,
+    "off": 1000,
+    "wasm": 1000
+   },
+   "buildMs": {
+    "pristine": 5.5999999940395355,
+    "off": 6.5,
+    "wasm": 6
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": true,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 1.6499999985098839,
+    "off": 1.637499999254942,
+    "wasm": 0.1484375
+   },
+   "drawn": {
+    "pristine": 5000,
+    "off": 5000,
+    "wasm": 5000
+   },
+   "buildMs": {
+    "pristine": 4,
+    "off": 3.100000023841858,
+    "wasm": 3.7000000178813934
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": true,
+   "frac": 1,
+   "ms": {
+    "pristine": 2.875,
+    "off": 2.875,
+    "wasm": 0.18281249981373549
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 3.300000011920929,
+    "off": 3.800000011920929,
+    "wasm": 3.600000023841858
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": false,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 0.5812500007450581,
+    "off": 0.6499999985098839,
+    "wasm": 0.11250000004656613
+   },
+   "drawn": {
+    "pristine": 1000,
+    "off": 1000,
+    "wasm": 1000
+   },
+   "buildMs": {
+    "pristine": 3.0999999940395355,
+    "off": 2.699999988079071,
+    "wasm": 3.300000011920929
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": false,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 0.587500000372529,
+    "off": 0.6375000011175871,
+    "wasm": 0.11796874995343387
+   },
+   "drawn": {
+    "pristine": 5000,
+    "off": 5000,
+    "wasm": 5000
+   },
+   "buildMs": {
+    "pristine": 2.399999976158142,
+    "off": 2.5,
+    "wasm": 3
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": false,
+   "frac": 1,
+   "ms": {
+    "pristine": 0.556250000372529,
+    "off": 0.6062500011175871,
+    "wasm": 0.12343749986030161
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 2.300000011920929,
+    "off": 2.2999999821186066,
+    "wasm": 2.9000000059604645
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": true,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 8.5,
+    "off": 9.100000023841858,
+    "wasm": 1.1875
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 23.30000001192093,
+    "off": 26.30000001192093,
+    "wasm": 31
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": true,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 20.69999998807907,
+    "off": 21.30000001192093,
+    "wasm": 1.4750000014901161
+   },
+   "drawn": {
+    "pristine": 50000,
+    "off": 50000,
+    "wasm": 50000
+   },
+   "buildMs": {
+    "pristine": 23.599999994039536,
+    "off": 24.900000005960464,
+    "wasm": 28.600000023841858
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": true,
+   "frac": 1,
+   "ms": {
+    "pristine": 37.69999998807907,
+    "off": 36.599999994039536,
+    "wasm": 1.8125
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 21.700000017881393,
+    "off": 45.69999998807907,
+    "wasm": 35.20000001788139
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": false,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 6.5,
+    "off": 6.550000011920929,
+    "wasm": 1.1000000014901161
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 30.099999994039536,
+    "off": 25.899999976158142,
+    "wasm": 30.19999998807907
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": false,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 5.799999997019768,
+    "off": 6.200000002980232,
+    "wasm": 1.112500000745058
+   },
+   "drawn": {
+    "pristine": 50000,
+    "off": 50000,
+    "wasm": 50000
+   },
+   "buildMs": {
+    "pristine": 21.799999982118607,
+    "off": 25.900000005960464,
+    "wasm": 25.900000005960464
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": false,
+   "frac": 1,
+   "ms": {
+    "pristine": 5.4000000059604645,
+    "off": 5.9000000059604645,
+    "wasm": 1.199999999254942
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 19.600000023841858,
+    "off": 21.599999994039536,
+    "wasm": 24.80000001192093
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": true,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 17.099999994039536,
+    "off": 18.30000001192093,
+    "wasm": 2.3249999955296516
+   },
+   "drawn": {
+    "pristine": 20000,
+    "off": 20000,
+    "wasm": 20000
+   },
+   "buildMs": {
+    "pristine": 46,
+    "off": 49,
+    "wasm": 63
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": true,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 43.10000002384186,
+    "off": 43.599999994039536,
+    "wasm": 2.8250000029802322
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 45.400000005960464,
+    "off": 47,
+    "wasm": 79.59999999403954
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": true,
+   "frac": 1,
+   "ms": {
+    "pristine": 79.19999998807907,
+    "off": 80,
+    "wasm": 3.75
+   },
+   "drawn": {
+    "pristine": 200000,
+    "off": 200000,
+    "wasm": 200000
+   },
+   "buildMs": {
+    "pristine": 40.5,
+    "off": 43.30000001192093,
+    "wasm": 66
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": false,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 13.100000023841858,
+    "off": 13,
+    "wasm": 2.1749999970197678
+   },
+   "drawn": {
+    "pristine": 20000,
+    "off": 20000,
+    "wasm": 20000
+   },
+   "buildMs": {
+    "pristine": 66.69999998807907,
+    "off": 55.79999998211861,
+    "wasm": 56
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": false,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 11.799999982118607,
+    "off": 12.800000011920929,
+    "wasm": 2.2999999970197678
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 46.099999994039536,
+    "off": 53.19999998807907,
+    "wasm": 63.5
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": false,
+   "frac": 1,
+   "ms": {
+    "pristine": 10.900000005960464,
+    "off": 12.099999994039536,
+    "wasm": 2.4249999970197678
+   },
+   "drawn": {
+    "pristine": 200000,
+    "off": 200000,
+    "wasm": 200000
+   },
+   "buildMs": {
+    "pristine": 39.79999998211861,
+    "off": 47.099999994039536,
+    "wasm": 53.69999998807907
+   },
+   "crossingsPerCall": 1
+  }
+ ],
+ "phases": {
+  "BatchedMesh.computeBoundingBox": {
+   "pristine": 13.800000011920929,
+   "off": 14.5,
+   "wasm": 1.75
+  },
+  "BatchedMesh.computeBoundingSphere": {
+   "pristine": 6.3499999940395355,
+   "off": 6.549999997019768,
+   "wasm": 1.449999999254942
+  },
+  "BatchedMesh.raycast (1 ray)": {
+   "pristine": 10.699999988079071,
+   "pristine hits": 11,
+   "off": 11.099999994039536,
+   "off hits": 11,
+   "wasm": 1.8500000014901161,
+   "wasm hits": 11
+  },
+  "InstancedMesh.computeBoundingBox": {
+   "pristine": 13.200000017881393,
+   "off": 13.5,
+   "wasm": 1.362500000745058
+  },
+  "InstancedMesh.computeBoundingSphere": {
+   "pristine": 5.1500000059604645,
+   "off": 5.1500000059604645,
+   "wasm": 1.387499999254942
+  },
+  "InstancedMesh.raycast (1 ray)": {
+   "pristine": 8.700000017881393,
+   "pristine hits": 12,
+   "off": 9.099999994039536,
+   "off hits": 12,
+   "wasm": 1.925000000745058,
+   "wasm hits": 12
+  },
+  "setVisibleAt x200000": {
+   "pristine": 3,
+   "off": 3.4000000059604645,
+   "wasm": 4.899999976158142
+  }
+ },
+ "extraN": 100000
+}

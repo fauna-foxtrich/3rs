@@ -1,0 +1,6 @@
+Failed to load resource: the server responded with a status of 404 (Not Found)
+THREE.WARNING: Multiple instances of Three.js being imported.
+20000 meshes x 8 instances, pristine: built 20000, 0.0079 ms per mesh to build, 22.300 ms per frame over all, drawn 160000
+20000 meshes x 8 instances, off: built 20000, 0.0076 ms per mesh to build, 22.600 ms per frame over all, drawn 160000
+20000 meshes x 8 instances, wasm: built 20000, 0.0115 ms per mesh to build, 14.900 ms per frame over all, drawn 160000
+UA Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36
