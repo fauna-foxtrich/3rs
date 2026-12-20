@@ -43,3 +43,6 @@ Port 8590. Runner `run.sh TAG ROUNDS SCENE TREES...` pairs pristine r187 (own pa
 - 06:20 Matrix m (8 scenes, 2 rounds, pristine paired): fix >= 5d1e133 within noise everywhere; mixed 10k 0.86-0.87 ->
   0.97, mixed 50k 0.90 -> 1.03-1.05. q (4 rounds): handle-only tree tQ still loses the lottery in 2 of 4 pages
   (12.6 ms); tF 11.55-11.66 in all.
+- 06:40 Report written (3rs/reports/mixed.md), logs and scripts in 3rs/bench/shadow-draws/mixed-results/. Mac cleaned:
+  ~/3rs/mixed removed, no processes of mine, muted true. Final quick gate running on b266985.
+- 06:50 Quick gate on b266985: PASS (exit 0). Report filled in.

@@ -112,12 +112,26 @@ the draw path cannot afford per object, so they are left (see below).
 
 ## Gate (final commit)
 
-GATE_SUMMARY_PLACEHOLDER
+`GATE_PORT=8590 node 3rs/gate/run.mjs --quick --base 7e89746` on b266985 (code identical to the final commit, which
+adds only this report text and lab notes), exit 0:
+
+    # 3rs gate: PASS
+    deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md
+    oracle: PASS  4985 cases × 3 configurations, all bit-exact
+    size: PASS  kernel.wasm 18,359 B (new); three.core.js + three.module.js +415,532 B
+    bundle: PASS  5 entries against 5d1e13363: all within 2 KB min+gzip and no new wasm module; largest change +210 B (WebGLRenderer app)
+    unit: PASS  +0 −0
+    diff: PASS  12 scenarios, 1223038869 cases, 0 mismatches, max abs diff 0
+    trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)
+    coverage: PASS  9 organs counted: anim 47%, batched 100%, cull 100%, geom 81%, matrix 90%, parse 38%, raycast 37%, shadow 100%, shape 75%
+    churn: PASS  952,000 objects in 56 bursts: slab memory 19.3 MB after warm-up, 19.3 MB forced; survivors, tags, fresh slots, views and canaries intact
+
+The same gate passed on the uncommitted fix before aba15b2 (identical results).
 
 ## State
 
-- **Merge-ready:** yes. Branch `fix/mixed` = trunk 5d1e133 + 3 commits; trunk unchanged since, working tree clean.
-- **Gate:** `--quick --base 7e89746` PASS on COMMIT_PLACEHOLDER (summary above). `build.sh` builds; generated wasm unchanged
+- **Merge-ready:** yes. Branch `fix/mixed` = trunk 5d1e133 + 3 commits (fix, report, gate lines); trunk unchanged since, working tree clean.
+- **Gate:** `--quick --base 7e89746` PASS on b266985 (summary above; the final commit adds report text only). `build.sh` builds; generated wasm unchanged
   (no kernel change). `shake-report`: Object3D-only 338,668 B, kernel only; bundle stage within 2 KB.
 - **Speed:** mixed 10k x0.87 -> x0.97 against pristine in its fast mode (x1.05 against its slow mode); mixed 50k
   x0.88-0.90 -> x1.05; every other scene unchanged.
