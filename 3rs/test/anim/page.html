@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>3rs organ/anim</title>
+<script>
+	const q = new URLSearchParams( location.search );
+	window.__3RS = {}; if ( q.get( "trust" ) ) window.__3RS.skeletonTrust = true;
+	if ( q.get( 'organHeapMB' ) ) window.__3RS.organHeapMB = Number( q.get( 'organHeapMB' ) ); // growth=fixed only
+	if ( q.get( 'growth' ) ) window.__3RS.growth = q.get( 'growth' );
+</script>
+<script>
+	// ?three=r187 / ?three=trunk run a module against pristine three.js r187 or the 3rs trunk instead of this tree
+	// (3rs/test/anim/_r187 and _trunk are symlinks to those checkouts' src; untracked)
+	const im = document.createElement( 'script' );
+	im.type = 'importmap';
+	im.textContent = JSON.stringify( { imports: { 'three': q.get( 'three' ) === 'r187' ? './_r187/Three.js' : q.get( 'three' ) === 'trunk' ? './_trunk/Three.js' : '../../../src/Three.js', 'three/addons/': '../../../examples/jsm/' } } );
+	document.head.appendChild( im );
+</script>
+</head><body><script type="module">
+	const q = new URLSearchParams( location.search );
+	try {
+
+		const m = await import( './' + q.get( 'm' ) + '.js' );
+		window.__done = await m.default( q ) || {};
+
+	} catch ( e ) {
+
+		console.log( 'FAILED ' + e.stack );
+		window.__done = { fail: true };
+
+	}
+</script></body></html>
