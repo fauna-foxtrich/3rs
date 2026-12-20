@@ -372,10 +372,23 @@ instruments, see "Finishing round". New: 10, 11.)
 - **Gate** (`GATE_PORT=8450 node 3rs/gate/run.mjs --quick --base 7e89746`): PASS on the final commit, see the lines
   pasted below. At e0e0106 every check passed but `bundle` (+3,218 B on the WebGLRenderer app), now declared.
 - **Shadow trace differential** (`3rs/bench/shadow/diff.mjs quick` against pristine r187 on hearth): 32 scenarios,
-  1,337,304 GL calls per variant, 0 differences, at 1470b46 + d0b7a3c. The full 62-scenario run was not repeated
+  1,337,304 GL calls per variant, 0 differences (747 walks, 622 kernel calls), at d0b7a3c and again at d96938d. The full 62-scenario run was not repeated
   after the merges (the gate's `shadow-casters` scenario and trace pass).
 - **Speed** (hearth, no draws, pass): 1.27x to 4.07x of stock; trunk 0.51x to 0.82x. With draws: within the box's
   noise, point lights 1.15x at 10k.
 - **Left undone:** Mac/Metal timing (not rerun: hearth was enough to separate the cases and the Mac rules weigh
   against long runs); `--trace-ic` analysis; RENDER-SEAM S3 (frame context replacing cullLast / cullValid /
   cullShared) deliberately not started; the full shadow diff after the last merge.
+
+Gate at d96938d (the commit after it only adds these lines):
+
+    [gate    0s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md
+    [gate    3s] oracle: PASS  4985 cases × 3 configurations, all bit-exact
+    [gate    9s] size: PASS  kernel.wasm 16,524 B (new); three.core.js + three.module.js +525,476 B
+    [gate   13s] bundle: PASS  5 entries against 6bfbbd62d: all within 2 KB min+gzip and no new wasm module; largest change +3,218 B (WebGLRenderer app); 1 declared in 3rs/BUNDLE-CHANGES.md
+    [gate   17s] unit: PASS  +0 −0
+    [gate  144s] diff: PASS  11 scenarios, 525721338 cases, 0 mismatches, max abs diff 0
+    [gate  204s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)
+    [gate  206s] coverage: PASS  8 organs counted: ... shadow 100% ...; no reference count for shadow
+    [gate  215s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc) ...
+    PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
