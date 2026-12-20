@@ -2,9 +2,10 @@
 // through FinalizationRegistry callbacks, some time after a collection. This page creates and drops tens of
 // thousands of objects in bursts, renders and runs every organ in between, and checks after every burst:
 //
-//   high water   slab memory bytes and slots ever handed out stop growing after warm-up while collections are
-//                forced, and stay bounded when V8 collects when it likes; after a last forced collection the
-//                slots and arena bytes still live are the survivors' (nothing leaked)
+//   high water   the heap's high water and the slots ever handed out stop growing after warm-up while collections
+//                are forced (collected until nothing more comes back: settle()), and stay bounded when V8 collects
+//                when it likes; after a last settled collection the slots and arena bytes still live are the
+//                survivors' (nothing leaked)
 //   survivors    objects made before the churn give the same results every cycle (matrices, raycasts, the
 //                animation mixer, the skeleton, instanced bounds, arena canaries): a slot or block of theirs
 //                freed by a late finalizer and handed to someone else shows up here as a wrong number
@@ -105,80 +106,95 @@ export async function run( t, opts ) {
 	const live = new Set(); // objects of the current burst that carry a tag
 	const shape = new T.Shape(); for ( let i = 0; i <= 120; i ++ ) { const a = i / 120 * Math.PI * 2, r = 1 + 0.2 * ( i & 1 ); i ? shape.lineTo( Math.cos( a ) * r, Math.sin( a ) * r ) : shape.moveTo( r, 0 ); }
 
+	if ( gc ) await settle();
+	const st0 = slabStats();
+	const start = { memory: slab.memory.buffer.byteLength, slots: st0.next, free: st0.free, arena: st0.arenaLive, heapHigh: st0.heapHigh }; // survivors only
+
 	for ( let c = 0; c < CYCLES; c ++ ) {
 
 		const phase = c < opts.forced ? 'forced gc' : 'natural gc';
 		const t0 = performance.now();
-		const group = new T.Group(); scene.add( group );
-		const geos = [], mats = [], groups = [];
-		let tag = 0;
-		for ( let g = 0; g < BURST.groups; g ++ ) { const gr = new T.Group(); gr.position.set( g % 50, Math.floor( g / 50 ), 0 ); group.add( gr ); groups.push( gr ); }
-		for ( let i = 0; i < BURST.geometries; i ++ ) {
+		// the burst lives in this function: once it returns nothing of the burst is reachable from the page, so what
+		// the measurements below still find live is somebody else's (before, the loop's own block still held the whole
+		// burst when a cycle was measured, and the live-slot baseline after warm-up hid a leak of 14,000 slots)
+		( () => {
 
-			const geo = new T.BufferGeometry();
-			const n = 24 + ( i % 7 ) * 12, p = new Float32Array( n * 3 );
-			for ( let k = 0; k < p.length; k ++ ) p[ k ] = rnd();
-			geo.setAttribute( 'position', new T.BufferAttribute( p, 3 ) );
-			if ( i % 50 === 0 ) { geo.computeVertexNormals(); geo.computeBoundingSphere(); }
-			geos.push( geo );
+			const group = new T.Group(); scene.add( group );
+			const geos = [], mats = [], groups = [];
+			let tag = 0;
+			for ( let g = 0; g < BURST.groups; g ++ ) { const gr = new T.Group(); gr.position.set( g % 50, Math.floor( g / 50 ), 0 ); group.add( gr ); groups.push( gr ); }
+			for ( let i = 0; i < BURST.geometries; i ++ ) {
 
-		}
-
-		for ( let i = 0; i < BURST.materials; i ++ ) mats.push( new T.MeshBasicMaterial( { color: i } ) );
-		for ( let i = 0; i < BURST.meshes; i ++ ) {
-
-			const m = new T.Mesh( i % 3 === 0 ? geos[ i % geos.length ] : sharedGeo[ i & 1 ], i % 5 === 0 ? mats[ i % mats.length ] : sharedMat[ i & 1 ] );
-			m.position.set( i + 0.25, - i, c ); // the tag: read back through the slab below
-			groups[ i % groups.length ].add( m );
-			live.add( m ); tag ++;
-
-		}
-
-		// every organ, on burst objects
-		const bigBurst = new T.Mesh( new T.SphereGeometry( 1, 24 + c % 5, 16 ), sharedMat[ 0 ] ); group.add( bigBurst );
-		group.updateMatrixWorld();
-		raycaster.set( new T.Vector3( 0, 0, 50 ), new T.Vector3( 0, 0, - 1 ) ); raycaster.intersectObject( bigBurst );
-		bigBurst.geometry.attributes.position.array[ 0 ] += 0.01; bigBurst.geometry.attributes.position.needsUpdate = true; // the BVH is rebuilt: its old block freed by hand
-		raycaster.intersectObject( bigBurst );
-		bigBurst.geometry.computeVertexNormals(); bigBurst.geometry.computeTangents && bigBurst.geometry.index && bigBurst.geometry.computeTangents();
-		const burstAnim = new T.AnimationMixer( groups[ 0 ] );
-		const tracks = groups[ 0 ].children.slice( 0, 40 ).map( ( m, k ) => { m.name = 'm' + k; return new T.VectorKeyframeTrack( m.name + '.scale', [ 0, 1 ], [ 1, 1, 1, 2, 2, 2 ] ); } );
-		burstAnim.clipAction( new T.AnimationClip( 'b' + c, 1, tracks ) ).play(); burstAnim.update( 0.5 );
-		burstAnim.clipAction( new T.AnimationClip( 'b2' + c, 1, tracks.slice( 0, 10 ) ) ).play(); burstAnim.update( 0.1 ); // tables rebuilt
-		const sk = new T.Skeleton( groups.slice( 0, 30 ).map( () => new T.Bone() ) ); sk.update(); sk.bones = sk.bones.slice( 0, 20 ); sk.update();
-		new T.ExtrudeGeometry( shape, { depth: 1, steps: 2 } ); new T.ShapeGeometry( shape );
-		new T.CatmullRomCurve3( [ 0, 1, 2, 3, 4 ].map( k => new T.Vector3( k, Math.sin( k + c ), 0 ) ) ).getPoints( 400 );
-		const bm = new T.BatchedMesh( 64, 4000, 8000, sharedMat[ 0 ] );
-		const gid = bm.addGeometry( sharedGeo[ 1 ] ); for ( let k = 0; k < 64; k ++ ) bm.setMatrixAt( bm.addInstance( gid ), new T.Matrix4().makeTranslation( k, c, 0 ) );
-		bm.computeBoundingBox(); bm.computeBoundingSphere(); group.add( bm );
-		const im = new T.InstancedMesh( sharedGeo[ 0 ], sharedMat[ 0 ], 256 ); im.computeBoundingSphere(); group.add( im );
-		renderer.render( scene, camera );
-
-		// tags of the live burst: the slab must still say what was written
-		let k = 0;
-		const slots = new Set();
-		for ( const m of live ) {
-
-			const s = m[ kI ];
-			if ( s !== undefined ) { if ( slots.has( s ) ) { say( c, `two live objects share slot ${s}` ); break; } slots.add( s ); }
-			if ( ( k ++ ) % 7 === 0 ) {
-
-				const i = Math.round( m.position.x - 0.25 );
-				if ( m.position.y !== - i || m.position.z !== c ) { say( c, `a live mesh lost its position (slot ${s}): ${m.position.toArray()} where ${[ i + 0.25, - i, c ]} was written` ); break; }
+				const geo = new T.BufferGeometry();
+				const n = 24 + ( i % 7 ) * 12, p = new Float32Array( n * 3 );
+				for ( let k = 0; k < p.length; k ++ ) p[ k ] = rnd();
+				geo.setAttribute( 'position', new T.BufferAttribute( p, 3 ) );
+				if ( i % 50 === 0 ) { geo.computeVertexNormals(); geo.computeBoundingSphere(); }
+				geos.push( geo );
 
 			}
 
-		}
+			for ( let i = 0; i < BURST.materials; i ++ ) mats.push( new T.MeshBasicMaterial( { color: i } ) );
+			for ( let i = 0; i < BURST.meshes; i ++ ) {
 
-		for ( const o of [ survivorMesh, tree, leaf, animRoot, ...animObjs, inst, ...bones ] ) { const s = o[ kI ]; if ( s !== undefined && slots.has( s ) ) say( c, `a survivor shares slot ${s} with a burst object` ); }
+				const m = new T.Mesh( i % 3 === 0 ? geos[ i % geos.length ] : sharedGeo[ i & 1 ], i % 5 === 0 ? mats[ i % mats.length ] : sharedMat[ i & 1 ] );
+				m.position.set( i + 0.25, - i, c ); // the tag: read back through the slab below
+				groups[ i % groups.length ].add( m );
+				live.add( m ); tag ++;
 
-		// drop the burst: half disposed by hand (organs free blocks then), half only forgotten
-		scene.remove( group );
-		for ( let i = 0; i < geos.length; i += 2 ) geos[ i ].dispose();
-		bigBurst.geometry.dispose(); bm.dispose(); im.dispose();
-		live.clear();
-		groups.length = 0; geos.length = 0; mats.length = 0;
-		if ( c % 3 === 1 ) { const o = canaryOwners.pop(); canaries.pop(); void o; } // a canary owner dies too: its block goes back
+			}
+
+			// every organ, on burst objects
+			const bigBurst = new T.Mesh( new T.SphereGeometry( 1, 24 + c % 5, 16 ), sharedMat[ 0 ] ); group.add( bigBurst );
+			group.updateMatrixWorld();
+			raycaster.set( new T.Vector3( 0, 0, 50 ), new T.Vector3( 0, 0, - 1 ) ); raycaster.intersectObject( bigBurst );
+			bigBurst.geometry.attributes.position.array[ 0 ] += 0.01; bigBurst.geometry.attributes.position.needsUpdate = true; // the BVH is rebuilt: its old block freed by hand
+			raycaster.intersectObject( bigBurst );
+			bigBurst.geometry.computeVertexNormals(); bigBurst.geometry.computeTangents && bigBurst.geometry.index && bigBurst.geometry.computeTangents();
+			const burstAnim = new T.AnimationMixer( groups[ 0 ] );
+			const tracks = groups[ 0 ].children.slice( 0, 40 ).map( ( m, k ) => { m.name = 'm' + k; return new T.VectorKeyframeTrack( m.name + '.scale', [ 0, 1 ], [ 1, 1, 1, 2, 2, 2 ] ); } );
+			burstAnim.clipAction( new T.AnimationClip( 'b' + c, 1, tracks ) ).play(); burstAnim.update( 0.5 );
+			burstAnim.clipAction( new T.AnimationClip( 'b2' + c, 1, tracks.slice( 0, 10 ) ) ).play(); burstAnim.update( 0.1 ); // tables rebuilt
+			const sk = new T.Skeleton( groups.slice( 0, 30 ).map( () => new T.Bone() ) ); sk.update(); sk.bones = sk.bones.slice( 0, 20 ); sk.update();
+			new T.ExtrudeGeometry( shape, { depth: 1, steps: 2 } ); new T.ShapeGeometry( shape );
+			new T.CatmullRomCurve3( [ 0, 1, 2, 3, 4 ].map( k => new T.Vector3( k, Math.sin( k + c ), 0 ) ) ).getPoints( 400 );
+			const bm = new T.BatchedMesh( 64, 4000, 8000, sharedMat[ 0 ] );
+			const gid = bm.addGeometry( sharedGeo[ 1 ] ); for ( let k = 0; k < 64; k ++ ) bm.setMatrixAt( bm.addInstance( gid ), new T.Matrix4().makeTranslation( k, c, 0 ) );
+			bm.computeBoundingBox(); bm.computeBoundingSphere(); group.add( bm );
+			const im = new T.InstancedMesh( sharedGeo[ 0 ], sharedMat[ 0 ], 256 ); im.computeBoundingSphere(); group.add( im );
+			renderer.render( scene, camera );
+
+			// tags of the live burst: the slab must still say what was written
+			let k = 0;
+			const slots = new Set();
+			for ( const m of live ) {
+
+				const s = m[ kI ];
+				if ( s !== undefined ) { if ( slots.has( s ) ) { say( c, `two live objects share slot ${s}` ); break; } slots.add( s ); }
+				if ( ( k ++ ) % 7 === 0 ) {
+
+					const i = Math.round( m.position.x - 0.25 );
+					if ( m.position.y !== - i || m.position.z !== c ) { say( c, `a live mesh lost its position (slot ${s}): ${m.position.toArray()} where ${[ i + 0.25, - i, c ]} was written` ); break; }
+
+				}
+
+			}
+
+			for ( const o of [ survivorMesh, tree, leaf, animRoot, ...animObjs, inst, ...bones ] ) { const s = o[ kI ]; if ( s !== undefined && slots.has( s ) ) say( c, `a survivor shares slot ${s} with a burst object` ); }
+
+			// drop the burst: half disposed by hand (organs free blocks then), half only forgotten
+			scene.remove( group );
+			for ( let i = 0; i < geos.length; i += 2 ) geos[ i ].dispose();
+			bigBurst.geometry.dispose(); bm.dispose(); im.dispose();
+			live.clear();
+			groups.length = 0; geos.length = 0; mats.length = 0;
+			if ( c % 3 === 1 ) { const o = canaryOwners.pop(); canaries.pop(); void o; } // a canary owner dies too: its block goes back
+
+		} )();
+
+		// the next frame, without the burst: until then three's render lists and cull's orders still hold the last
+		// frame's objects
+		if ( phase === 'forced gc' ) renderer.render( scene, camera );
 		if ( phase === 'forced gc' && gc ) maxRounds = Math.max( maxRounds, await settle() );
 		await tick(); await tick();
 
@@ -210,7 +226,7 @@ export async function run( t, opts ) {
 		for ( const [ name, a ] of views() ) if ( a.buffer.byteLength === 0 ) say( c, `a survivor's ${name} is a detached view` );
 
 		const st = slabStats();
-		cycles.push( { phase, memory: slab.memory.buffer.byteLength, slots: st.next, free: st.free, arena: st.arenaLive, heapUsed: st.heapUsed, ms: Math.round( performance.now() - t0 ) } );
+		cycles.push( { phase, memory: slab.memory.buffer.byteLength, slots: st.next, free: st.free, arena: st.arenaLive, heapUsed: st.heapUsed, heapHigh: st.heapHigh, blocks: st.blocks, slotsPerBlock: st.slotsPerBlock, blockBytes: st.blockBytes, spaces: st.spaces, ms: Math.round( performance.now() - t0 ) } );
 
 	}
 
@@ -218,8 +234,8 @@ export async function run( t, opts ) {
 	renderer.dispose();
 	const finalRounds = gc ? await settle() : 0;
 	const st = slabStats();
-	const final = { memory: slab.memory.buffer.byteLength, slots: st.next, free: st.free, arena: st.arenaLive };
+	const final = { memory: slab.memory.buffer.byteLength, slots: st.next, free: st.free, arena: st.arenaLive, heapHigh: st.heapHigh, spaces: st.spaces };
 	if ( snapshot() !== expected ) say( 'end', 'a survivor changed after the last collection' );
-	return { cycles, final, problems, info: { gc: gc !== null, burst: BURST, growth: slab.growth, settleRounds: { forced: maxRounds, final: finalRounds } } };
+	return { cycles, start, final, problems, info: { gc: gc !== null, burst: BURST, growth: slab.growth, settleRounds: { forced: maxRounds, final: finalRounds } } };
 
 }

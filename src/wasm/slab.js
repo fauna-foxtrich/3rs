@@ -1093,7 +1093,14 @@ function takeOver( k ) {
 
 export function slabStats() {
 
-	return { next: nextSlot, free: freeSlots.length, max: MAX_NODES, capacity: nBlocks * BLOCK_SLOTS, growable, memoryBytes: memBytes, heapUsed: heapTop, arenaLive: _arenaLive, columns: columns.map( c => c.name ), topoVersion, crossings: slab.crossings };
+	// heapHigh: the heap top's high water (what the memory had to hold); blockBytes: heap bytes one block of slots
+	// takes, over all columns of the space (objects: BLOCK_SLOTS slots, resource spaces: SPACE_SLOTS)
+	let objectBlockBytes = 0;
+	for ( const c of columns ) if ( c.space === null ) objectBlockBytes += BLOCK_SLOTS * c.bytesPerSlot;
+	const spaces = [];
+	for ( const sp of _spaces.values() ) { let b = 0; for ( const c of sp.columns ) b += SPACE_SLOTS * c.bytesPerSlot; spaces.push( { name: sp.name, blocks: sp.blocks, slotsPerBlock: SPACE_SLOTS, blockBytes: b, next: sp.next, live: sp.live } ); }
+	return { next: nextSlot, free: freeSlots.length, max: MAX_NODES, capacity: nBlocks * BLOCK_SLOTS, growable, memoryBytes: memBytes, heapUsed: heapTop, heapHigh, arenaLive: _arenaLive,
+		blocks: nBlocks, slotsPerBlock: BLOCK_SLOTS, blockBytes: objectBlockBytes, spaces, columns: columns.map( c => c.name ), topoVersion, crossings: slab.crossings };
 
 }
 
