@@ -141,4 +141,17 @@ no longer allocated by the shadow pass.
 
 ## State
 
-STATE_SECTION
+- **Merge-ready: yes.** Final commit: the one adding this State section on `fix/s4-shadow-cost`; its code is
+  63d5fad's, which the gate graded (trunk 1ab2cf5 merged in, working tree clean, not pushed).
+- **Gate** (`GATE_PORT=8580 node 3rs/gate/run.mjs --quick --base 7e89746`, on 63d5fad): PASS. deviations PASS; oracle 4985 x 3
+  bit-exact; size kernel.wasm 18,359 B; bundle 5 entries within 2 KB vs 1ab2cf5, no new wasm module, largest -92 B;
+  unit +0 -0; diff 12 scenarios, 1,223,038,869 cases, 0 mismatches; trace 25/25 identical (83,159 GL calls); coverage
+  PASS (shadow 100 %); churn 19.3 = 19.3 MB. (Also PASS on 406f78d, the code commit after the trunk merge.)
+- **Speed (Mac, static 10k + shadow):** shadow pass 4.54-4.62 ms (pre-S4 1bc09ee 4.50-4.61, S4 5.82-6.28, pristine
+  4.06-4.13); whole frame x1.08-1.09 of pristine (pre-S4 x1.04-1.05, S4 x0.89-0.97). Every other scene measured (moving
+  and 50k shadowed, multi, static, moving, mixed, unique) is at or above 1bc09ee and above S4. hearth: not resolved at
+  its load (table above).
+- **Adoption rules:** S4's exactness kept (mirrors 35/35, differential 14/14 both modes, mutants 17/18 = S3's miss);
+  construction no slower than pre-S4 (x0.93 / x0.91, quartiles crossing 1); bundle within budget.
+- **Left undone:** hearth before/after at a quiet moment (and its `multi` row); `mixed:10000` below pristine on every
+  build (not S4's); S3's missed mutant (upload callbacks in shadowuser) is unchanged.
