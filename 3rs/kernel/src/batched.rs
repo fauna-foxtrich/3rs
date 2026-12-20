@@ -2,10 +2,11 @@
 //! multi-draw list build, bounds over all instances, raycast broad phase) and of InstancedMesh
 //! (bounds, raycast broad phase).
 //!
-//! Every BatchedMesh owns one kernel instance with its own linear memory (see src/wasm/batched.js
-//! for the layout and why). `batched_init` is handed the address of that memory's header; the header
-//! holds the scalars of a call and the addresses of the columns. InstancedMesh uses one shared
-//! scratch instance and the `batched_im_*` exports, which take addresses as arguments.
+//! BatchedMesh state lives in blocks of an arena of fixed-size memories, one kernel instance per
+//! memory (see src/wasm/batched.js for the layout and why). Every `batched_*` call is handed the
+//! address of the mesh's header, which holds the scalars of the call and the addresses of the
+//! mesh's columns. InstancedMesh uses one shared scratch instance and the `batched_im_*` exports,
+//! which take addresses as arguments.
 //!
 //! All arithmetic repeats three.js r187 operation for operation (Vector3.applyMatrix4,
 //! Matrix4.getMaxScaleOnAxis, Sphere.applyMatrix4/union/expandByPoint, Box3.applyMatrix4/union,
@@ -75,25 +76,18 @@ const R_JS: i32 = -1; // result needs the stock JS path (NaN depth)
 const R_MISSING: i32 = -2; // bounds missing for the geometries in the missing list; fill and call again
 const R_BAD: i32 = -3; // an instance refers to a geometry the table cannot describe: JS path
 
-static mut H: *mut u32 = core::ptr::null_mut();
 static mut HIST: [u32; 6 * 2048] = [0; 6 * 2048];
 
-#[no_mangle]
+#[inline]
 #[target_feature(enable = "simd128")]
-pub unsafe extern "C" fn batched_init(header: *mut u32) {
-    H = header;
+unsafe fn hv(h: *mut u32, i: usize) -> u32 {
+    *h.add(i)
 }
 
 #[inline]
 #[target_feature(enable = "simd128")]
-unsafe fn hv(i: usize) -> u32 {
-    *H.add(i)
-}
-
-#[inline]
-#[target_feature(enable = "simd128")]
-unsafe fn hp<T>(i: usize) -> *mut T {
-    *H.add(i) as usize as *mut T
+unsafe fn hp<T>(h: *mut u32, i: usize) -> *mut T {
+    *h.add(i) as usize as *mut T
 }
 
 // ---- JS number semantics ----------------------------------------------------------------------
@@ -316,16 +310,16 @@ unsafe fn geo(gt_i: *const i32, gcount: i32, g: i32, need: i32) -> Result<*const
 /// (up to the first instance stock would fail on), so that JS can do the same and call again.
 #[cold]
 #[inline(never)]
-unsafe fn missing(code: i32, need: i32, select: u8) -> i32 {
+unsafe fn missing(h: *mut u32, code: i32, need: i32, select: u8) -> i32 {
     if code != R_MISSING {
         return code;
     }
-    let n = hv(H_N) as usize;
-    let gcount = hv(H_GCOUNT) as i32;
-    let flags: *const u8 = hp(P_FLAGS);
-    let geom: *const i32 = hp(P_GEOM);
-    let gt_i: *mut i32 = hp(P_GT_I);
-    let list: *mut u32 = hp(P_MISSING);
+    let n = hv(h, H_N) as usize;
+    let gcount = hv(h, H_GCOUNT) as i32;
+    let flags: *const u8 = hp(h, P_FLAGS);
+    let geom: *const i32 = hp(h, P_GEOM);
+    let gt_i: *mut i32 = hp(h, P_GT_I);
+    let list: *mut u32 = hp(h, P_MISSING);
     let mut m = 0usize;
     for i in 0..n {
         if *flags.add(i) & select != select {
@@ -345,7 +339,7 @@ unsafe fn missing(code: i32, need: i32, select: u8) -> i32 {
             m += 1;
         }
     }
-    *H.add(H_MISSING) = m as u32;
+    *h.add(H_MISSING) = m as u32;
     R_MISSING
 }
 
@@ -459,39 +453,39 @@ impl Emit {
 /// the stock path, which runs next, writes again).
 #[no_mangle]
 #[target_feature(enable = "simd128")]
-pub unsafe extern "C" fn batched_update() -> i32 {
-    let n = hv(H_N) as usize;
-    let opts = hv(H_OPTS);
+pub unsafe extern "C" fn batched_update(h: *mut u32) -> i32 {
+    let n = hv(h, H_N) as usize;
+    let opts = hv(h, H_OPTS);
     let cull = opts & OPT_CULL != 0;
     let sort = opts & OPT_SORT != 0;
-    let gcount = hv(H_GCOUNT) as i32;
+    let gcount = hv(h, H_GCOUNT) as i32;
 
     let need = if sort || cull { G_SPHERE } else { 0 };
 
-    let q: *const f64 = hp(P_PARAMS);
-    let mats: *const f32 = hp(P_MATRICES);
-    let flags: *const u8 = hp(P_FLAGS);
-    let geom: *const i32 = hp(P_GEOM);
-    let gt_i: *const i32 = hp(P_GT_I);
-    let gt_f: *const f64 = hp(P_GT_F);
+    let q: *const f64 = hp(h, P_PARAMS);
+    let mats: *const f32 = hp(h, P_MATRICES);
+    let flags: *const u8 = hp(h, P_FLAGS);
+    let geom: *const i32 = hp(h, P_GEOM);
+    let gt_i: *const i32 = hp(h, P_GT_I);
+    let gt_f: *const f64 = hp(h, P_GT_F);
 
     let mut out = Emit {
         merged: opts & OPT_MERGED != 0,
-        smul: hv(H_SMUL) as i32 as i64,
-        cmul: hv(H_CMUL) as i32 as i64,
-        indirect: hp(P_INDIRECT),
-        starts: hp(P_MSTARTS),
-        counts: hp(P_MCOUNTS),
-        gstarts: hp(P_GSTARTS),
-        gcounts: hp(P_GCOUNTS),
-        ginst: hp(P_GINST),
+        smul: hv(h, H_SMUL) as i32 as i64,
+        cmul: hv(h, H_CMUL) as i32 as i64,
+        indirect: hp(h, P_INDIRECT),
+        starts: hp(h, P_MSTARTS),
+        counts: hp(h, P_MCOUNTS),
+        gstarts: hp(h, P_GSTARTS),
+        gcounts: hp(h, P_GCOUNTS),
+        ginst: hp(h, P_GINST),
         count: 0,
         mcount: 0,
     };
 
     let planes = core::ptr::read(q.add(Q_PLANES) as *const [f64; 24]);
     const VA: u8 = F_VISIBLE | F_ACTIVE;
-    let ia: *mut u32 = hp(P_IDX_A);
+    let ia: *mut u32 = hp(h, P_IDX_A);
 
     // Pass 1 selects the instances to draw (ids, and depth keys when sorting) into scratch columns;
     // pass 2 writes the draw list. The frustum test evaluates all six planes and feeds the result
@@ -502,7 +496,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
         let cam = core::ptr::read(q.add(Q_CAM) as *const [f64; 3]);
         let fwd = core::ptr::read(q.add(Q_FWD) as *const [f64; 3]);
         let desc = opts & OPT_DESC != 0;
-        let ka: *mut u64 = hp(P_KEYS_A);
+        let ka: *mut u64 = hp(h, P_KEYS_A);
         let mut m = 0usize;
 
         for i in 0..n {
@@ -511,7 +505,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
             }
             let g = *geom.add(i);
             if let Err(r) = geo(gt_i, gcount, g, need) {
-                return missing(r, need, VA);
+                return missing(h, r, need, VA);
             }
             let s = gt_f.add(g as usize * 10);
             let (x, y, z) = (*s, *s.add(1), *s.add(2));
@@ -551,7 +545,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
             m += !culled as usize;
         }
 
-        let (_, si) = sort_pairs(ka, ia, hp(P_KEYS_B), hp(P_IDX_B), m);
+        let (_, si) = sort_pairs(ka, ia, hp(h, P_KEYS_B), hp(h, P_IDX_B), m);
         for k in 0..m {
             let i = *si.add(k);
             let g = *geom.add(i as usize);
@@ -565,7 +559,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
             }
             let g = *geom.add(i);
             if let Err(r) = geo(gt_i, gcount, g, need) {
-                return missing(r, need, VA);
+                return missing(h, r, need, VA);
             }
             let e = load(mats.add(i * 16));
             let c = sphere_apply(&e, &core::ptr::read(gt_f.add(g as usize * 10) as *const [f64; 4]));
@@ -598,7 +592,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
         }
     }
 
-    *H.add(H_MERGED) = out.mcount as u32;
+    *h.add(H_MERGED) = out.mcount as u32;
     out.count as i32
 }
 
@@ -607,16 +601,16 @@ pub unsafe extern "C" fn batched_update() -> i32 {
 /// kind 0: computeBoundingBox, 1: computeBoundingSphere. Result in params[Q_OUT..].
 #[no_mangle]
 #[target_feature(enable = "simd128")]
-pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
+pub unsafe extern "C" fn batched_bounds(h: *mut u32, kind: u32) -> i32 {
     let need = if kind == 0 { G_BOX } else { G_SPHERE };
-    let n = hv(H_N) as usize;
-    let gcount = hv(H_GCOUNT) as i32;
-    let q: *mut f64 = hp(P_PARAMS);
-    let mats: *const f32 = hp(P_MATRICES);
-    let flags: *const u8 = hp(P_FLAGS);
-    let geom: *const i32 = hp(P_GEOM);
-    let gt_i: *const i32 = hp(P_GT_I);
-    let gt_f: *const f64 = hp(P_GT_F);
+    let n = hv(h, H_N) as usize;
+    let gcount = hv(h, H_GCOUNT) as i32;
+    let q: *mut f64 = hp(h, P_PARAMS);
+    let mats: *const f32 = hp(h, P_MATRICES);
+    let flags: *const u8 = hp(h, P_FLAGS);
+    let geom: *const i32 = hp(h, P_GEOM);
+    let gt_i: *const i32 = hp(h, P_GT_I);
+    let gt_f: *const f64 = hp(h, P_GT_F);
 
     if kind == 0 {
         let inf = f64::INFINITY;
@@ -627,7 +621,7 @@ pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
             }
             let g = *geom.add(i);
             if let Err(r) = geo(gt_i, gcount, g, need) {
-                return missing(r, need, F_ACTIVE);
+                return missing(h, r, need, F_ACTIVE);
             }
             let e = load(mats.add(i * 16));
             let b = box_apply(&e, &core::ptr::read(gt_f.add(g as usize * 10 + 4) as *const [f64; 6]));
@@ -642,7 +636,7 @@ pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
             }
             let g = *geom.add(i);
             if let Err(r) = geo(gt_i, gcount, g, need) {
-                return missing(r, need, F_ACTIVE);
+                return missing(h, r, need, F_ACTIVE);
             }
             let e = load(mats.add(i * 16));
             let s = sphere_apply(&e, &core::ptr::read(gt_f.add(g as usize * 10) as *const [f64; 4]));
@@ -660,18 +654,18 @@ pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
 /// those; for every other instance stock's Mesh.raycast returns at that gate.
 #[no_mangle]
 #[target_feature(enable = "simd128")]
-pub unsafe extern "C" fn batched_raycast() -> i32 {
+pub unsafe extern "C" fn batched_raycast(h: *mut u32) -> i32 {
     const VA: u8 = F_VISIBLE | F_ACTIVE;
     let need = G_SPHERE | G_BOX;
-    let n = hv(H_N) as usize;
-    let gcount = hv(H_GCOUNT) as i32;
-    let q: *const f64 = hp(P_PARAMS);
-    let mats: *const f32 = hp(P_MATRICES);
-    let flags: *const u8 = hp(P_FLAGS);
-    let geom: *const i32 = hp(P_GEOM);
-    let gt_i: *const i32 = hp(P_GT_I);
-    let gt_f: *const f64 = hp(P_GT_F);
-    let out: *mut u32 = hp(P_IDX_A);
+    let n = hv(h, H_N) as usize;
+    let gcount = hv(h, H_GCOUNT) as i32;
+    let q: *const f64 = hp(h, P_PARAMS);
+    let mats: *const f32 = hp(h, P_MATRICES);
+    let flags: *const u8 = hp(h, P_FLAGS);
+    let geom: *const i32 = hp(h, P_GEOM);
+    let gt_i: *const i32 = hp(h, P_GT_I);
+    let gt_f: *const f64 = hp(h, P_GT_F);
+    let out: *mut u32 = hp(h, P_IDX_A);
     let ray = core::ptr::read(q.add(Q_RAY) as *const [f64; 7]);
     let world = q.add(Q_WORLD);
     let mut c = 0usize;
@@ -681,7 +675,7 @@ pub unsafe extern "C" fn batched_raycast() -> i32 {
         }
         let g = *geom.add(i);
         if let Err(r) = geo(gt_i, gcount, g, need) {
-            return missing(r, need, VA);
+            return missing(h, r, need, VA);
         }
         let local = load(mats.add(i * 16));
         let mut e = [0.0f64; 16];

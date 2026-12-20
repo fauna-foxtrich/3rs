@@ -170,3 +170,52 @@ export async function runSpeed( impls, log, stats, q ) {
 	return { rows, phases, extraN: n };
 
 }
+
+// Many small BatchedMeshes alive at once: each one owns a WebAssembly.Memory and a kernel instance.
+// How many can a page hold, what does construction cost, what does a frame over all of them cost?
+export async function runMany( impls, log, stats, q ) {
+
+	const count = Number( q.get( 'count' ) || 4000 ), per = Number( q.get( 'per' ) || 64 );
+	const out = {};
+
+	for ( const impl of impls ) {
+
+		use( impl );
+		const T = impl.T;
+		const geo = new T.BoxGeometry( 1, 1, 1 ), material = new T.MeshBasicMaterial(), m = new T.Matrix4();
+		const camera = new T.PerspectiveCamera( 60, 1.6, 1, 1000 ); camera.updateMatrixWorld( true );
+		const keep = [];
+		let error = null;
+		const mem0 = performance.memory ? performance.memory.usedJSHeapSize : 0;
+		const t0 = performance.now();
+
+		try {
+
+			for ( let k = 0; k < count; k ++ ) {
+
+				const mesh = new T.BatchedMesh( per, 24, 36, material );
+				const g = mesh.addGeometry( geo );
+				for ( let i = 0; i < per; i ++ ) mesh.setMatrixAt( mesh.addInstance( g ), m.makeTranslation( i % 8 - 4, k % 9 - 4, - 20 - i ) );
+				mesh.updateMatrixWorld( true );
+				keep.push( mesh );
+
+			}
+
+		} catch ( e ) { error = String( e ); }
+
+		const buildMs = performance.now() - t0;
+		const renderer = {};
+		const frame = () => { for ( let k = 0; k < keep.length; k ++ ) keep[ k ].onBeforeRender( renderer, null, camera, keep[ k ].geometry, material ); };
+		for ( let k = 0; k < 20; k ++ ) frame();
+		const ts = [];
+		for ( let k = 0; k < 15; k ++ ) { const t = performance.now(); frame(); ts.push( performance.now() - t ); }
+		ts.sort( ( a, b ) => a - b );
+		out[ impl.name ] = { built: keep.length, error, buildMsPerMesh: buildMs / Math.max( 1, keep.length ), frameMs: ts[ 7 ], drawn: keep.reduce( ( a, x ) => a + x._multiDrawCount, 0 ), heapMB: performance.memory ? ( performance.memory.usedJSHeapSize - mem0 ) / 1e6 : null };
+		log( `${count} meshes x ${per} instances, ${impl.name}: built ${keep.length}${error ? ' then ' + error : ''}, ${( buildMs / Math.max( 1, keep.length ) ).toFixed( 4 )} ms per mesh to build, ${ts[ 7 ].toFixed( 3 )} ms per frame over all, drawn ${out[ impl.name ].drawn}` );
+		await tick();
+
+	}
+
+	return { many: out, count, per };
+
+}

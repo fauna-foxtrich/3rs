@@ -9,17 +9,22 @@
 // when a BatchedMesh is constructed (a mesh built while off is plain stock: plain arrays, plain
 // objects) and again on every call, so one page can run both.
 //
-// MEMORY. Every BatchedMesh owns one WebAssembly.Memory and one kernel instance on it. Reason: the
-// arrays three hands out (the matrices and indirect textures' image.data, _multiDrawStarts/Counts)
-// must be views that never detach, their sizes are fixed by maxInstanceCount, and the core slab
-// (slab.js) is sized exactly for Object3D and owned by the seam branch. A memory of its own gives
-// each mesh views that live exactly as long as the mesh, with no allocator and no finalizer.
+// MEMORY. BatchedMesh state lives in blocks of an arena: a short list of WebAssembly.Memory objects
+// of fixed size (1 MB, 2 MB, 4 MB ... each new one twice the last, or as large as the mesh that
+// needed it), each with its own kernel instance, and a first-fit allocator over them in this file.
+// Fixed size is the point: the arrays three hands out (the matrices and indirect textures'
+// image.data, _multiDrawStarts/Counts) are views into the block, and a memory that never grows never
+// detaches a view. The core slab (slab.js) could not hold them: it is sized exactly for Object3D and
+// its layout belongs to the seam branch. One memory per mesh, the simpler design, is not possible:
+// Chrome refuses the 123rd WebAssembly.Memory of a page (measured, Chrome 159).
+// A block is returned to the allocator when nothing refers to it any more: the mesh's state and
+// every view handed out hold the same token object, and a FinalizationRegistry watches the token.
 // setInstanceCount, copy(), ObjectLoader and a geometry table overflow all go through adopt(),
-// which builds a fresh memory from whatever arrays the mesh holds at that moment.
+// which moves whatever arrays the mesh holds at that moment into a fresh block.
 // InstancedMesh keeps its own instanceMatrix array (a public, replaceable attribute); its matrices
 // are block-copied (one TypedArray.set) into a shared scratch instance per call.
 //
-// COLUMNS (per BatchedMesh memory; i = instance id, g = geometry id; all declared here, none in slab.js)
+// COLUMNS (per BatchedMesh block; i = instance id, g = geometry id; all declared here, none in slab.js)
 //   name        type        width        written by                      read by
 //   matrices    f32         16 / i (*)   JS: setMatrixAt, addInstance    kernel; WebGL texture upload
 //   indirect    u32         1 / i (*)    kernel (JS on the stock path)   WebGL texture upload
@@ -116,10 +121,20 @@ function defineFlag( name, bit, xbit, field ) {
 
 			const st = this[ kSt ], o = st.pFlags + this[ kIdx ];
 			let f = st.U8[ o ];
-			if ( ( f & xbit ) !== 0 ) { st.exotic --; f &= ~ xbit; }
+			if ( ( f & xbit ) !== 0 ) {
+
+				st.exotic --; f &= ~ xbit;
+
+			}
+
 			if ( v === true ) f |= bit;
 			else if ( v === false ) f &= ~ bit;
-			else { st.exotic ++; f |= xbit; st.exoticValues.set( this[ kIdx ] * 3 + field, v ); }
+			else {
+
+				st.exotic ++; f |= xbit; st.exoticValues.set( this[ kIdx ] * 3 + field, v );
+
+			}
+
 			st.U8[ o ] = f;
 
 		}
@@ -141,9 +156,18 @@ Object.defineProperty( InfoView.prototype, 'geometryIndex', {
 	set( v ) {
 
 		const st = this[ kSt ], i = this[ kIdx ], o = st.pFlags + i;
-		if ( ( st.U8[ o ] & X_GEOM ) !== 0 ) { st.exotic --; st.U8[ o ] &= ~ X_GEOM; }
+		if ( ( st.U8[ o ] & X_GEOM ) !== 0 ) {
+
+			st.exotic --; st.U8[ o ] &= ~ X_GEOM;
+
+		}
+
 		if ( ( v | 0 ) === v && ! Object.is( v, - 0 ) ) st.I32[ st.pGeom + i ] = v;
-		else { st.exotic ++; st.U8[ o ] |= X_GEOM; st.exoticValues.set( i * 3 + 2, v ); }
+		else {
+
+			st.exotic ++; st.U8[ o ] |= X_GEOM; st.exoticValues.set( i * 3 + 2, v );
+
+		}
 
 	}
 } );
@@ -162,9 +186,10 @@ class BatchedState {
 	constructor() {
 
 		this.dead = false; // the mesh holds something this organ cannot mirror: stock path for good
+		this.block = null; // token of the arena block; every view handed out holds it too
 		this.ex = null;
 		this.F64 = null; this.F32 = null; this.I32 = null; this.U32 = null; this.U8 = null;
-		this.H = 0; this.Q = 0; this.pFlags = 0; this.pGeom = 0; this.pGtI = 0; this.pGtF = 0; this.pMissing = 0; this.pIdxA = 0;
+		this.h = 0; this.H = 0; this.Q = 0; this.pFlags = 0; this.pGeom = 0; this.pGtI = 0; this.pGtF = 0; this.pMissing = 0; this.pIdxA = 0;
 		this.cap = 0; this.gcap = 0;
 		this.n = 0; // _instanceInfo entries that are views
 		this.infos = null; this.geos = null;
@@ -202,7 +227,123 @@ export function batchedInit( mesh ) {
 
 const align8 = v => ( v + 7 ) & ~ 7;
 
-// Moves the mesh's arrays into a fresh memory and makes its instance infos views. Everything the
+// ---- arena ----------------------------------------------------------------------------------------
+
+const kBlock = Symbol( '3rs_b_block' ); // on a handed-out typed array: keeps its block's token alive
+const chunks = [];
+let nextChunkBytes = 1 << 20;
+const MAX_CHUNK_BYTES = 1 << 28;
+
+const blockRegistry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationRegistry( arenaFree ) : null;
+
+function arenaFree( held ) {
+
+	const { chunk, at, bytes } = held;
+	const free = chunk.free;
+	let k = 0;
+	while ( k < free.length && free[ k ].at < at ) k ++;
+	free.splice( k, 0, { at, bytes } );
+	// merge with the neighbours
+	if ( k + 1 < free.length && at + bytes === free[ k + 1 ].at ) {
+
+		free[ k ].bytes += free[ k + 1 ].bytes; free.splice( k + 1, 1 );
+
+	}
+
+	if ( k > 0 && free[ k - 1 ].at + free[ k - 1 ].bytes === at ) {
+
+		free[ k - 1 ].bytes += free[ k ].bytes; free.splice( k, 1 );
+
+	}
+
+	// a memory with nothing in it goes back to the engine (unless it is the only one)
+	if ( chunks.length > 1 && free.length === 1 && free[ 0 ].bytes === chunk.bytes - chunk.base ) {
+
+		const k = chunks.indexOf( chunk );
+		if ( k !== - 1 ) chunks.splice( k, 1 );
+		nextChunkBytes = Math.max( 1 << 20, nextChunkBytes >> 1 );
+
+	}
+
+}
+
+function arenaChunk( minBytes ) {
+
+	const ex0 = chunks.length > 0 ? chunks[ 0 ] : null;
+	const base = ex0 !== null ? ex0.base : align64( scratch().ex.__heap_base.value );
+	const pages = Math.ceil( Math.max( nextChunkBytes, base + minBytes ) / 65536 );
+	if ( nextChunkBytes < MAX_CHUNK_BYTES ) nextChunkBytes *= 2;
+	const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
+	const ex = new WebAssembly.Instance( kernelModule(), { env: { memory } } ).exports;
+	const buffer = memory.buffer;
+	const chunk = {
+		ex, buffer, base, bytes: pages * 65536, free: [ { at: base, bytes: pages * 65536 - base } ],
+		F64: new Float64Array( buffer ), F32: new Float32Array( buffer ), I32: new Int32Array( buffer ), U32: new Uint32Array( buffer ), U8: new Uint8Array( buffer )
+	};
+	chunks.push( chunk );
+	return chunk;
+
+}
+
+const align64 = v => ( v + 63 ) & ~ 63;
+
+// Returns { chunk, at, token }. The block is freed when `token` is garbage.
+function arenaAlloc( bytes ) {
+
+	bytes = align64( bytes );
+
+	for ( let pass = 0; pass < 2; pass ++ ) {
+
+		for ( let c = 0; c < chunks.length; c ++ ) {
+
+			const chunk = chunks[ c ], free = chunk.free;
+
+			for ( let k = 0; k < free.length; k ++ ) {
+
+				const f = free[ k ];
+
+				if ( f.bytes >= bytes ) {
+
+					const at = f.at;
+					if ( f.bytes === bytes ) free.splice( k, 1 ); else {
+
+						f.at += bytes; f.bytes -= bytes;
+
+					}
+
+					const token = {};
+					if ( blockRegistry !== null ) blockRegistry.register( token, { chunk, at, bytes } );
+					return { chunk, at, token };
+
+				}
+
+			}
+
+		}
+
+		arenaChunk( bytes );
+
+	}
+
+	throw new Error( '3rs: batched arena allocation failed' );
+
+}
+
+/** Arena occupancy, for reports and tests. */
+export function batchedArenaStats() {
+
+	let bytes = 0, free = 0;
+	for ( const c of chunks ) {
+
+		bytes += c.bytes; for ( const f of c.free ) free += f.bytes;
+
+	}
+
+	return { memories: chunks.length, bytes, free };
+
+}
+
+// Moves the mesh's arrays into a fresh arena block and makes its instance infos views. Everything the
 // mesh held is copied, so this is also the path for setInstanceCount, copy() and ObjectLoader.
 function adopt( mesh, st, minGcap ) {
 
@@ -244,28 +385,35 @@ function adopt( mesh, st, minGcap ) {
 
 	const gcap = Math.max( 64, minGcap, st.gcap, geos.length * 2 );
 
-	// layout
+	// layout, as offsets into the block
 	let o = 0;
-	const take = ( bytes ) => { const at = o; o = align8( o + bytes ); return at; };
-	const base = align8( kernelHeapBase() );
-	o = base;
-	const H = take( HEADER_U32 * 4 );
-	const Q = take( PARAMS_F64 * 8 );
-	const pMatrices = take( matrices.length * 4 );
-	const pIndirect = take( indirect.length * 4 );
-	const pI32 = [ 0, 0, 0, 0, 0 ];
-	for ( let k = 0; k < 5; k ++ ) pI32[ k ] = take( i32s[ k ].length * 4 );
-	const pFlags = take( cap );
-	const pGeom = take( cap * 4 );
-	const pKeysA = take( cap * 8 ), pKeysB = take( cap * 8 );
-	const pIdxA = take( cap * 4 ), pIdxB = take( cap * 4 );
-	const pGtI = take( gcap * 16 ), pGtF = take( gcap * 80 ), pMissing = take( gcap * 4 );
+	const take = ( bytes ) => {
 
-	const pages = Math.ceil( o / 65536 );
-	const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
-	const ex = new WebAssembly.Instance( kernelModule(), { env: { memory } } ).exports;
-	const buffer = memory.buffer;
-	const U8 = new Uint8Array( buffer ), I32 = new Int32Array( buffer ), U32 = new Uint32Array( buffer );
+		const at = o; o = align8( o + bytes ); return at;
+
+	};
+
+	const rH = take( HEADER_U32 * 4 );
+	const rQ = take( PARAMS_F64 * 8 );
+	const rMatrices = take( matrices.length * 4 );
+	const rIndirect = take( indirect.length * 4 );
+	const rI32 = [ 0, 0, 0, 0, 0 ];
+	for ( let k = 0; k < 5; k ++ ) rI32[ k ] = take( i32s[ k ].length * 4 );
+	const rFlags = take( cap );
+	const rGeom = take( cap * 4 );
+	const rKeysA = take( cap * 8 ), rKeysB = take( cap * 8 );
+	const rIdxA = take( cap * 4 ), rIdxB = take( cap * 4 );
+	const rGtI = take( gcap * 16 ), rGtF = take( gcap * 80 ), rMissing = take( gcap * 4 );
+
+	const block = arenaAlloc( o );
+	const chunk = block.chunk, at = block.at, buffer = chunk.buffer;
+	const U8 = chunk.U8, I32 = chunk.I32, U32 = chunk.U32;
+	const H = at + rH, Q = at + rQ, pMatrices = at + rMatrices, pIndirect = at + rIndirect;
+	const pI32 = rI32.map( r => at + r );
+	const pFlags = at + rFlags, pGeom = at + rGeom, pKeysA = at + rKeysA, pKeysB = at + rKeysB, pIdxA = at + rIdxA, pIdxB = at + rIdxB;
+	const pGtI = at + rGtI, pGtF = at + rGtF, pMissing = at + rMissing;
+
+	U8.fill( 0, pFlags, pFlags + cap ); // a reused block holds an earlier mesh's flags
 
 	// columns that already live in the old memory
 	if ( st.U8 !== null ) {
@@ -280,12 +428,14 @@ function adopt( mesh, st, minGcap ) {
 	const nIndirect = new Uint32Array( buffer, pIndirect, indirect.length );
 	nMatrices.set( matrices );
 	nIndirect.set( indirect );
+	nMatrices[ kBlock ] = nIndirect[ kBlock ] = block.token;
 	const nI32 = [];
 
 	for ( let k = 0; k < 5; k ++ ) {
 
 		const a = new Int32Array( buffer, pI32[ k ], i32s[ k ].length );
 		a.set( i32s[ k ] );
+		a[ kBlock ] = block.token;
 		nI32.push( a );
 
 	}
@@ -293,11 +443,11 @@ function adopt( mesh, st, minGcap ) {
 	const hdr = H >> 2;
 	const ptrs = [ Q, pMatrices, pFlags, pGeom, pIndirect, pI32[ 0 ], pI32[ 1 ], pI32[ 2 ], pI32[ 3 ], pI32[ 4 ], pKeysA, pKeysB, pIdxA, pIdxB, pGtI, pGtF, pMissing ];
 	for ( let k = 0; k < ptrs.length; k ++ ) U32[ hdr + P_PARAMS + k ] = ptrs[ k ];
-	ex.batched_init( H );
 
-	st.ex = ex;
-	st.F64 = new Float64Array( buffer ); st.F32 = new Float32Array( buffer ); st.I32 = I32; st.U32 = U32; st.U8 = U8;
-	st.H = hdr; st.Q = Q >> 3; st.pFlags = pFlags; st.pGeom = pGeom >> 2;
+	st.block = block.token;
+	st.ex = chunk.ex;
+	st.F64 = chunk.F64; st.F32 = chunk.F32; st.I32 = I32; st.U32 = U32; st.U8 = U8;
+	st.h = H; st.H = hdr; st.Q = Q >> 3; st.pFlags = pFlags; st.pGeom = pGeom >> 2;
 	st.pGtI = pGtI >> 2; st.pGtF = pGtF >> 3; st.pMissing = pMissing >> 2; st.pIdxA = pIdxA >> 2;
 	st.cap = cap; st.gcap = gcap;
 	st.geoSynced = false; st.geos = geos;
@@ -363,15 +513,6 @@ function adopt( mesh, st, minGcap ) {
 
 }
 
-let _heapBase = - 1;
-
-function kernelHeapBase() {
-
-	if ( _heapBase < 0 ) _heapBase = scratch().ex.__heap_base.value;
-	return _heapBase;
-
-}
-
 /** addInstance: the info object for a new instance (a view; a plain object when it cannot be one). */
 export function batchedNewInfo( mesh, drawId, geometryId ) {
 
@@ -380,7 +521,7 @@ export function batchedNewInfo( mesh, drawId, geometryId ) {
 	if ( st.dead === false && current( mesh, st ) && drawId < st.cap && drawId <= st.n ) {
 
 		const o = st.pFlags + drawId;
-		if ( ( st.U8[ o ] & X_ANY ) !== 0 ) for ( let b = X_VISIBLE; b <= X_GEOM; b <<= 1 ) if ( ( st.U8[ o ] & b ) !== 0 ) st.exotic --;
+		if ( drawId < st.n && ( st.U8[ o ] & X_ANY ) !== 0 ) for ( let b = X_VISIBLE; b <= X_GEOM; b <<= 1 ) if ( ( st.U8[ o ] & b ) !== 0 ) st.exotic --;
 		st.U8[ o ] = F_VISIBLE | F_ACTIVE;
 		const v = new InfoView( st, drawId );
 		v.geometryIndex = geometryId;
@@ -596,13 +737,13 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 	U32[ h + H_CMUL ] = multiDrawMultiplier;
 
 	batchedStats.crossings ++;
-	let r = st.ex.batched_update();
+	let r = st.ex.batched_update( st.h );
 
 	if ( r === R_MISSING ) {
 
 		fillMissing( mesh, st, G_SPHERE );
 		batchedStats.crossings ++;
-		r = st.ex.batched_update();
+		r = st.ex.batched_update( st.h );
 
 	}
 
@@ -637,13 +778,13 @@ function batchedBounds( mesh, kind ) {
 
 	st.U32[ st.H + H_N ] = st.n;
 	batchedStats.crossings ++;
-	let r = st.ex.batched_bounds( kind );
+	let r = st.ex.batched_bounds( st.h, kind );
 
 	if ( r === R_MISSING ) {
 
 		fillMissing( mesh, st, kind === 0 ? G_BOX : G_SPHERE );
 		batchedStats.crossings ++;
-		r = st.ex.batched_bounds( kind );
+		r = st.ex.batched_bounds( st.h, kind );
 
 	}
 
@@ -718,13 +859,13 @@ export function batchedRaycastCandidates( mesh, raycaster, probe ) {
 	st.U32[ st.H + H_N ] = st.n;
 
 	batchedStats.crossings ++;
-	let r = st.ex.batched_raycast();
+	let r = st.ex.batched_raycast( st.h );
 
 	if ( r === R_MISSING ) {
 
 		fillMissing( mesh, st, G_SPHERE | G_BOX );
 		batchedStats.crossings ++;
-		r = st.ex.batched_raycast();
+		r = st.ex.batched_raycast( st.h );
 
 	}
 

@@ -23,6 +23,18 @@
 			log( `kernel calls ${batchedStats.crossings}, adopts ${batchedStats.adopts}, fallbacks to stock ${batchedStats.fallbacks}` );
 			window.__result = { fails: fails.length, ua: navigator.userAgent };
 
+		} else if ( q.get( 'run' ) === 'render' ) {
+
+			const { runRender } = await import( './render.mjs' );
+			const W3 = await import( tree + '/src/Three.js' ), P3 = pristine ? await import( pristine + '/src/Three.js' ) : null;
+			for ( const impl of impls ) impl.T3 = impl.name === 'pristine' ? P3 : W3;
+			window.__result = { ua: navigator.userAgent, ...( await runRender( impls, log ) ) };
+
+		} else if ( q.get( 'run' ) === 'many' ) {
+
+			const { runMany } = await import( './speed.mjs' );
+			window.__result = { ua: navigator.userAgent, ...( await runMany( impls, log, batchedStats, q ) ) };
+
 		} else {
 
 			const { runSpeed } = await import( './speed.mjs' );
