@@ -1,5 +1,5 @@
 import { Quaternion } from '../math/Quaternion.js';
-import { mixerBuffer, mixerBufferView, kPMA, kPMW, kPMV, kPMGen, HEAP_F64, HEAP_GEN, PRIVATE } from '../wasm/anim.js';
+import { mixerBuffer, mixerBufferView, mixerSaveOriginal, kPMA, kPMW, kPMV, kPMGen, HEAP_F64, HEAP_GEN, PRIVATE } from '../wasm/anim.js';
 
 /**
  * Buffered scene graph property that allows weighted accumulation; used internally.
@@ -297,6 +297,8 @@ class PropertyMixer {
 	 * Remembers the state of the bound property and copy it to both accus.
 	 */
 	saveOriginalState() {
+
+		if ( this[ kPMGen ] !== PRIVATE && this[ kPMGen ] !== undefined ) return mixerSaveOriginal( this ); // 3RS-HOOK: anim (getValue may grow the memory under the view)
 
 		const binding = this.binding;
 

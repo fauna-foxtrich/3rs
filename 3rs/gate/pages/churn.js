@@ -24,6 +24,27 @@ export async function run( t, opts ) {
 	const say = ( cycle, msg ) => { if ( problems.length < 60 ) problems.push( `cycle ${cycle}: ${msg}` ); };
 	const gc = typeof globalThis.gc === 'function' ? globalThis.gc : null;
 	const tick = () => new Promise( r => setTimeout( r, 0 ) );
+	// Collect until nothing more comes back. A FinalizationRegistry callback runs in a task some time after the
+	// collection that found its target, and a block freed by one finalizer can be what kept another owner alive
+	// (a mesh state and the arrays handed out for it), so one gc() is not a fixed point: on trunk 939eac4 a single
+	// gc() + 2 ticks left 0.4 to 1.3 MB of arena still waiting in 4 of 32 runs. Settled means two rounds in a row
+	// with the same live arena bytes and free slot count; the rounds it took are reported.
+	const settle = async () => {
+
+		let prev = '', same = 0, rounds = 0;
+		while ( rounds < 40 ) {
+
+			gc(); await tick(); await tick(); rounds ++;
+			const st = slabStats(), key = st.arenaLive + '/' + st.free + '/' + st.next;
+			if ( key === prev ) { if ( ++ same >= 2 ) break; } else same = 0;
+			prev = key;
+
+		}
+
+		return rounds;
+
+	};
+	let maxRounds = 0;
 	let seed = 777;
 	const rnd = () => ( ( seed = ( seed * 1103515245 + 12345 ) >>> 0 ) / 4294967296 );
 	const BURST = opts.burst, CYCLES = opts.cycles;
@@ -158,7 +179,7 @@ export async function run( t, opts ) {
 		live.clear();
 		groups.length = 0; geos.length = 0; mats.length = 0;
 		if ( c % 3 === 1 ) { const o = canaryOwners.pop(); canaries.pop(); void o; } // a canary owner dies too: its block goes back
-		if ( phase === 'forced gc' && gc ) { gc(); await tick(); gc(); }
+		if ( phase === 'forced gc' && gc ) maxRounds = Math.max( maxRounds, await settle() );
 		await tick(); await tick();
 
 		// fresh objects, likely in recycled slots
@@ -195,11 +216,10 @@ export async function run( t, opts ) {
 
 	// everything dropped and collected: what is still held is what nobody gave back
 	renderer.dispose();
-	if ( gc ) { gc(); await tick(); gc(); }
-	await tick(); await tick();
+	const finalRounds = gc ? await settle() : 0;
 	const st = slabStats();
 	const final = { memory: slab.memory.buffer.byteLength, slots: st.next, free: st.free, arena: st.arenaLive };
 	if ( snapshot() !== expected ) say( 'end', 'a survivor changed after the last collection' );
-	return { cycles, final, problems, info: { gc: gc !== null, burst: BURST, growth: slab.growth } };
+	return { cycles, final, problems, info: { gc: gc !== null, burst: BURST, growth: slab.growth, settleRounds: { forced: maxRounds, final: finalRounds } } };
 
 }

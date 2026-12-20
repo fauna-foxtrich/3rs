@@ -207,6 +207,7 @@ class BatchedState {
 		this.h = 0; this.H = 0; this.Q = 0; this.pFlags = 0; this.pGeom = 0; this.pGtI = 0; this.pGtF = 0; this.pMissing = 0; this.pIdxA = 0;
 		this.pViews = null; this.viewLens = null; // byte addresses and lengths of the seven handed-out arrays
 		this.mImage = null; this.iImage = null; // the textures' image objects that hold two of them
+		this.inStock = false; // stock's body is running on JS copies of the arrays (stockOnCopies)
 		this.ref = new WeakRef( this ); // in `live` from its first block until its last block is freed
 		this.cap = 0; this.gcap = 0;
 		this.n = 0; // _instanceInfo entries that are views
@@ -289,8 +290,9 @@ function review( st ) {
 	}
 
 	// a clone shares the image, so the image is reached through the state, not only through the mesh
-	if ( st.mImage.data === old[ 0 ] ) st.mImage.data = now[ 0 ];
-	if ( st.iImage.data === old[ 1 ] ) st.iImage.data = now[ 1 ];
+	// (no image yet: a growth between taking the first block and handing its arrays out)
+	if ( st.mImage !== null && st.mImage.data === old[ 0 ] ) st.mImage.data = now[ 0 ];
+	if ( st.iImage !== null && st.iImage.data === old[ 1 ] ) st.iImage.data = now[ 1 ];
 	if ( mesh._multiDrawStarts === old[ 2 ] ) mesh._multiDrawStarts = now[ 2 ];
 	if ( mesh._multiDrawCounts === old[ 3 ] ) mesh._multiDrawCounts = now[ 3 ];
 	if ( mesh._mergedDrawStarts === old[ 4 ] ) mesh._mergedDrawStarts = now[ 4 ];
@@ -379,6 +381,20 @@ function adopt( mesh, st, minGcap ) {
 	const rIdxA = take( cap * 4 ), rIdxB = take( cap * 4 );
 	const rGtI = take( gcap * 16 ), rGtF = take( gcap * 80 ), rMissing = take( gcap * 4 );
 
+	// instance infos that are not already this state's views at their own index: read now, before the block is
+	// taken, since a plain info object (ObjectLoader, copy) may have getters, and user code may allocate and grow the
+	// memory, which would detach the views made below
+	let pending = null;
+
+	for ( let i = 0, l = infos.length; i < l; i ++ ) {
+
+		const e = infos[ i ];
+		if ( e[ kSt ] === st && e[ kIdx ] === i && i < st.n ) continue;
+		if ( pending === null ) pending = [];
+		pending.push( i, e.visible, e.active, e.geometryIndex );
+
+	}
+
 	const bytes = o;
 	const at = slab.tryMalloc( bytes ); // zeroed. May grow the memory: every array read before this line may be dead,
 
@@ -434,18 +450,7 @@ function adopt( mesh, st, minGcap ) {
 	st.cap = cap; st.gcap = gcap;
 	st.geoSynced = false; st.geos = geos;
 
-	// instance infos: anything that is not already this state's view at its own index becomes one
-	let pending = null;
-
-	for ( let i = 0, l = infos.length; i < l; i ++ ) {
-
-		const e = infos[ i ];
-		if ( e[ kSt ] === st && e[ kIdx ] === i && i < st.n ) continue;
-		if ( pending === null ) pending = [];
-		pending.push( i, e.visible, e.active, e.geometryIndex );
-
-	}
-
+	// instance infos: anything that is not already this state's view at its own index becomes one (read above)
 	if ( pending !== null ) {
 
 		for ( let k = 0; k < pending.length; k += 4 ) {
@@ -642,7 +647,59 @@ const _forward = /*@__PURE__*/ new Vector3();
  * The body of BatchedMesh._updateDrawParameters after its early return. Returns false when the
  * call has to take the stock path (nothing has been changed in that case).
  */
-export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) { return tally( batchedUpdate_( mesh, camera, geometry, material, drawFormat ) ); }
+export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
+
+	const st = mesh[ kBatched ];
+	if ( st.inStock === true ) return false; // the stock body below, run by stockOnCopies
+	const r = tally( batchedUpdate_( mesh, camera, geometry, material, drawFormat ) );
+	if ( r === false && userCodeInStock( mesh, st ) ) { stockOnCopies( mesh, st, camera, geometry, material, drawFormat ); return true; }
+	return r;
+
+}
+
+// Stock's body writes the draw list through locals it read at its top, and in between it can call user code
+// (customSort, an overridden getMatrixAt / getBoundingSphereAt). That code may allocate, and an allocation may
+// grow the memory: the locals, this state's views, are then detached and the writes vanish. So when the arrays
+// are still ours and user code can run, stock writes into JS copies instead, and they are copied back afterwards.
+function userCodeInStock( mesh, st ) {
+
+	if ( _BatchedProto === null || _BatchedProto.updateDrawParameters === undefined || st.block === null || st.dead === true ) return false;
+	if ( mesh._multiDrawStarts !== st.mstarts || mesh._indirectTexture === null || mesh._indirectTexture.image.data !== st.indirect ) return false;
+	return ( !! mesh.sortObjects && mesh.customSort !== null ) || mesh.getMatrixAt !== _BatchedProto.getMatrixAt || mesh.getBoundingSphereAt !== _BatchedProto.getBoundingSphereAt;
+
+}
+
+function stockOnCopies( mesh, st, camera, geometry, material, drawFormat ) {
+
+	const image = st.iImage;
+	const js = [ st.mstarts.slice(), st.mcounts.slice(), st.gstarts.slice(), st.gcounts.slice(), st.ginst.slice(), st.indirect.slice() ];
+	mesh._multiDrawStarts = js[ 0 ]; mesh._multiDrawCounts = js[ 1 ];
+	mesh._mergedDrawStarts = js[ 2 ]; mesh._mergedDrawCounts = js[ 3 ]; mesh._mergedDrawInstanceCounts = js[ 4 ];
+	image.data = js[ 5 ];
+	st.inStock = true;
+
+	try {
+
+		_BatchedProto.updateDrawParameters.call( mesh, camera, geometry, material, drawFormat );
+
+	} finally {
+
+		st.inStock = false;
+		// the views as they are now (a growth inside has replaced them on the state, not on the mesh, which held the copies)
+		const views = [ st.mstarts, st.mcounts, st.gstarts, st.gcounts, st.ginst, st.indirect ];
+		const held = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, image.data ];
+		for ( let k = 0; k < 6; k ++ ) if ( held[ k ] === js[ k ] ) views[ k ].set( js[ k ] ); // user code may have put arrays of its own there: leave those
+		if ( held[ 0 ] === js[ 0 ] ) mesh._multiDrawStarts = st.mstarts;
+		if ( held[ 1 ] === js[ 1 ] ) mesh._multiDrawCounts = st.mcounts;
+		if ( held[ 2 ] === js[ 2 ] ) mesh._mergedDrawStarts = st.gstarts;
+		if ( held[ 3 ] === js[ 3 ] ) mesh._mergedDrawCounts = st.gcounts;
+		if ( held[ 4 ] === js[ 4 ] ) mesh._mergedDrawInstanceCounts = st.ginst;
+		if ( held[ 5 ] === js[ 5 ] ) image.data = st.indirect;
+
+	}
+
+}
+
 function batchedUpdate_( mesh, camera, geometry, material, drawFormat ) {
 
 	const st = mesh[ kBatched ];

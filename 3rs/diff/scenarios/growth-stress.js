@@ -41,8 +41,8 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	const S = slabNs.slab;
 	const forcing = side === 'B' && S !== null && S !== undefined && S.memory !== null && S.growth === 'grow' && S.growable;
 	const grows = {}, budget = {};
-	const BUDGET = { between: 2, cull: 1, draw: 2, shadow: 1, anim: 1, raycast: 1, geom: 1, shape: 1, batched: 1, readopt: 1, bvh: 1, bounds: 1 };
-	const REQUIRED = [ 'between', 'cull', 'draw', 'shadow', 'anim', 'raycast', 'geom', 'shape', 'batched', 'readopt', 'bvh' ];
+	const BUDGET = { between: 2, cull: 1, draw: 2, shadow: 1, anim: 1, raycast: 1, geom: 1, shape: 1, batched: 1, readopt: 1, bvh: 1, bounds: 1, customSort: 1, override: 1, getter: 1 };
+	const REQUIRED = [ 'between', 'cull', 'draw', 'shadow', 'anim', 'raycast', 'geom', 'shape', 'batched', 'readopt', 'bvh', 'customSort', 'override', 'getter' ];
 
 	// grow the memory now (where: a phase name), at most BUDGET[ where ] times
 	const growNow = where => {
@@ -181,6 +181,12 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 	const batchedList = [ mkBatched( 300, 'bm0' ) ];
 	scene.add( batchedList[ 0 ] );
+	// stock's own body runs for these two, on the organ's arrays, with user code in the middle of it
+	const bmSort = mkBatched( 150, 'bmSort' );
+	bmSort.customSort = function ( list ) { growNow( 'customSort' ); spawn( 5 ); list.sort( ( a, b ) => a.z - b.z ); };
+	const bmOver = mkBatched( 150, 'bmOver' ); bmOver.sortObjects = false;
+	bmOver.getMatrixAt = function ( i, m ) { if ( i === 7 ) growNow( 'override' ); return T.BatchedMesh.prototype.getMatrixAt.call( this, i, m ); };
+	scene.add( bmSort, bmOver );
 	const im = new T.InstancedMesh( geos[ 1 ], mats[ 2 ], 400 ); im.name = 'im'; im.castShadow = true;
 	{ const m = new T.Matrix4(); for ( let k = 0; k < 400; k ++ ) im.setMatrixAt( k, m.makeTranslation( ( rng() - 0.5 ) * 40, ( rng() - 0.5 ) * 30, - 10 - rng() * 10 ) ); }
 	scene.add( im );
@@ -196,6 +202,11 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 		Object.defineProperty( o, 'wobble', { get: () => v, set: x => { v = x; setterLog.push( x ); growNow( 'anim' ); spawn( 10 ); } } );
 
 	}
+
+	// a bound property whose getter allocates: an action that starts later saves its original state through it
+	let glow = 7.5;
+	Object.defineProperty( animObjs[ 5 ], 'glow', { get: () => { growNow( 'getter' ); spawn( 5 ); return glow; }, set: x => { glow = x; } } );
+	const glowClip = new T.AnimationClip( 'glow', 2, [ new T.NumberKeyframeTrack( 'a5.glow', [ 0, 2 ], [ 1, 3 ] ) ] );
 
 	const tracks = [];
 	for ( const o of animObjs ) {
@@ -278,7 +289,10 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 		if ( f % 2 === 0 ) brim( 'bounds' ); // not attributed: the render's own allocations may come first
 
 		// animation
+		if ( f === 3 ) mixer.clipAction( glowClip ).play(); // saveOriginalState reads the getter
 		mixer.update( 0.13 ); boneMixer.update( 0.11 );
+		if ( f >= 3 ) record( 'glow', glow );
+		if ( f === 6 ) { mixer.clipAction( glowClip ).stop(); record( 'glow restored', glow ); } // restoreOriginalState: the value saved at f 3
 		record( 'setter', setterLog.splice( 0 ) );
 
 		// render (cull, mv, shadow, batched, the skinned mesh's bone texture)

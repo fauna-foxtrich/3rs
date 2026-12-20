@@ -635,6 +635,24 @@ export function mixerBufferView( pm ) {
 
 }
 
+// PropertyMixer.saveOriginalState for a buffer in wasm memory. Stock hands `this.buffer` to binding.getValue, which
+// runs user code (a property getter, a toArray) that may allocate and grow the memory: the view it writes into is
+// then detached and the original state silently stays zero. Here getValue writes into a JS array, and the values
+// go into the view that is current afterwards. Same values, same order of calls.
+export function mixerSaveOriginal( pm ) {
+
+	const stride = pm.valueSize, o = stride * pm._origIndex;
+	const tmp = new Array( o + stride );
+	pm.binding.getValue( tmp, o );
+	const buffer = pm.buffer; // fresh if the memory grew
+	for ( let k = 0; k < stride; k ++ ) buffer[ o + k ] = tmp[ o + k ];
+	for ( let i = stride, e = o; i !== e; ++ i ) buffer[ i ] = buffer[ o + ( i % stride ) ];
+	pm._setIdentity();
+	pm.cumulativeWeight = 0;
+	pm.cumulativeWeightAdditive = 0;
+
+}
+
 // After the memory has grown, the views this action's interpolants write their results to are detached
 // (writes to them are dropped without an error): point them at the PropertyMixers' current ones.
 function repointResults( action ) {

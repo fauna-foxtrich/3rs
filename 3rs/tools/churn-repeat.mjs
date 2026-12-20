@@ -15,9 +15,9 @@ for ( let i = 0; i < N; i ++ ) {
 	const t0 = Date.now();
 	const r = await churn( ctx );
 	const w = r.cycles ? r.cycles[ 2 ] : null;
-	const line = { i, status: r.status, ms: Date.now() - t0, problems: r.problems, summary: r.summary,
-		warm: w && { memory: w.memory, slots: w.slots, free: w.free, arena: w.arena }, final: r.final, limits: r.limits,
-		forced: r.cycles && r.cycles.slice( 2, 8 ).map( c => ( { slots: c.slots, free: c.free, arena: c.arena, memory: c.memory } ) ) };
+	const line = { i, status: r.status, settle: r.info && r.info.settleRounds, ms: Date.now() - t0, problems: r.problems, summary: r.summary,
+		warm: w && { memory: w.memory, slots: w.slots, free: w.free, arena: w.arena, heap: w.heapUsed }, final: r.final, limits: r.limits,
+		forced: r.cycles && r.cycles.slice( 2, 8 ).map( c => ( { slots: c.slots, free: c.free, arena: c.arena, memory: c.memory, heap: c.heapUsed } ) ) };
 	fs.appendFileSync( out, JSON.stringify( line ) + '\n' );
 	console.log( `${i} ${r.status} ${line.ms} ms ${r.status !== 'pass' ? ( r.problems || [] ).join( '; ' ).slice( 0, 300 ) : ''}` );
 
