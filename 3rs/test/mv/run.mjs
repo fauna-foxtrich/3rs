@@ -60,6 +60,7 @@ try {
 
 		}
 
+		for ( const r of [ res.off, res.on ] ) r.stats = r.stats || { crossings: 0, resumes: 0, batched: 0 }; // a tree without the organ (MV_BUILD=trunk) has no mvStats
 		const s = res.stock, same = k => res.off[ k ] === s[ k ] && res.on[ k ] === s[ k ];
 		const ok = same( 'hash' ) && same( 'records' ) && same( 'values' ) && s.errors.length + res.off.errors.length + res.on.errors.length === 0;
 		const rawOk = same( 'raw' );

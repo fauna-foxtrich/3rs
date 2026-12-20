@@ -1899,7 +1899,7 @@ Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 const _organStock = /*@__PURE__*/ ( () => {
 
 	const p = Object3D.prototype, o = {};
-	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers', 'onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
 	return o;
 
 } )();
@@ -1910,9 +1910,8 @@ function _bindOrgans() {
 	registerObject3D( _organStock );
 	cullRegisterObject3D( _organStock );
 	animRegisterObject3D( Object3D.prototype );
+	mvDefaultHooks( _organStock ); // 3rs organ mv: three's own empty hooks, as they were when this module loaded
 
 }
-
-mvDefaultHooks( Object3D.prototype ); // 3rs organ mv: three's own empty hooks, before user code can patch them
 
 export { Object3D };

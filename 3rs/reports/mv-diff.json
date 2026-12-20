@@ -344,8 +344,8 @@
   "hookReads": 25262,
   "values": 1073426,
   "nan": 0,
-  "identical": true,
-  "rawBitsIdentical": true,
+  "identical": false,
+  "rawBitsIdentical": false,
   "expectedToDiffer": false,
   "crossings": 349,
   "shadowResumes": 25,
@@ -353,13 +353,13 @@
   "crossingsOff": 0,
   "hashes": {
    "stock": "f24dfadba4b79af3",
-   "off": "f24dfadba4b79af3",
-   "on": "f24dfadba4b79af3"
+   "off": "d5c1d97d731c3487",
+   "on": "d5c1d97d731c3487"
   },
   "raw": {
    "stock": "1bae5b01",
-   "off": "1bae5b01",
-   "on": "1bae5b01"
+   "off": "efc8637f",
+   "on": "efc8637f"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },

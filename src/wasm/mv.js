@@ -1,3 +1,8 @@
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff } from './slab.js';
+import { Material } from '../materials/Material.js';
+import { BufferAttribute } from '../core/BufferAttribute.js';
+import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
+
 // 3rs organ "mv": the per-object matrix math of the draw loop, one wasm call per run of render items
 // (kernel: 3rs/kernel/src/mv.rs).
 //
@@ -36,49 +41,61 @@
 //   CAM    f64 x16  camera.matrixWorldInverse of the run                writes: glue     reads: kernel
 // World matrices are read by the kernel straight from the seam's slab ( crate::world( slot ) ).
 
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, slab, organOff } from './slab.js';
-import { Material } from '../materials/Material.js';
-import { BufferAttribute } from '../core/BufferAttribute.js';
-import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
-
-const ex = slab.kernel;
-const ready = ex !== null; // false: the kernel could not be instantiated, organOff() is then true for every name
+// Nothing here runs on import (bundle rules, SEAM.md): the scratch is allocated, the kernel told where it is and the
+// configuration read on the first mvOff() call, which every draw loop makes before anything else of this module.
+let ex = null, ready = false, inited = false;
 
 // Longest run handed to the kernel in one call: __3RS.mvChunk (read once), default 128.
 // Finding a run means reading every item's object, layers and material, which the draw loop is about to
 // read again. With runs of ~128 items the second read finds them in the CPU cache and the pre-pass is nearly
 // free; with one run per 10k-item list every object is swept twice, and render() measured 4-6% SLOWER than
 // stock (3rs/bench/results/mv-chunk-calibration.txt). So: ceil( items / 128 ) crossings per list, not one.
-const CFG = globalThis.__3RS || {};
-const CHUNK = Math.max( 1, Math.min( 1 << 16, CFG.mvChunk | 0 || 128 ) );
-
-const bLIST = ready ? slab.alloc( CHUNK * 4 ) : 0, bOUT = ready ? slab.alloc( CHUNK * 200 ) : 0;
-const bOUT32 = ready ? slab.alloc( CHUNK * 100 ) : 0, bCAM = ready ? slab.alloc( 128 ) : 0;
-const LIST = bLIST >> 2, OUT = bOUT >> 3, CAM = bCAM >> 3;
-const LIST_END = LIST + CHUNK;
-
-if ( ready ) ex.mv_init( bCAM, bOUT, bOUT32 );
+let CHUNK = 128;
+let bLIST = 0, bOUT = 0, bOUT32 = 0, bCAM = 0, LIST = 0, OUT = 0, CAM = 0, LIST_END = 0;
 
 // The arrays over wasm memory are replaced when it grows (any allocation, any `new Object3D`): be told.
-let F64 = slab.F64, U32 = slab.U32, U8 = slab.U8;
-slab.onGrow( () => {
-
-	F64 = slab.F64; U32 = slab.U32; U8 = slab.U8;
-
-} );
-
-const X_W = 2; // slab.js's `exposed` bit "user code holds the world Matrix4" (flags address + 1); not exported there
+let F64 = null, U32 = null, U8 = null;
 
 export const mvStats = { crossings: 0, batched: 0, runs: 0, resumes: 0 };
-if ( globalThis.__3RS !== undefined && globalThis.__3RS !== null ) globalThis.__3RS.mvStats = mvStats; // test / bench hook: only when the page set __3RS up
+
+function init() {
+
+	inited = true;
+	ex = slab.kernel;
+	ready = ex !== null; // false: the kernel could not be instantiated, organOff() is then true for every name
+	if ( ready === false ) return;
+
+	const CFG = globalThis.__3RS || {};
+	CHUNK = Math.max( 1, Math.min( 1 << 16, CFG.mvChunk | 0 || 128 ) );
+	MV_SHADOW_CAP = CHUNK;
+	flagF32 = CFG.mvF32 === true ? 2 : 0;
+	if ( globalThis.__3RS !== undefined && globalThis.__3RS !== null ) globalThis.__3RS.mvStats = mvStats; // test / bench hook: only when the page set __3RS up
+
+	bLIST = slab.alloc( CHUNK * 4 ); bOUT = slab.alloc( CHUNK * 200 );
+	bOUT32 = slab.alloc( CHUNK * 100 ); bCAM = slab.alloc( 128 );
+	LIST = bLIST >> 2; OUT = bOUT >> 3; CAM = bCAM >> 3; next = OUT;
+	LIST_END = LIST + CHUNK;
+	mvScratch.list = bLIST; mvScratch.out = bOUT; mvScratch.out32 = bOUT32; mvScratch.cam = bCAM; mvScratch.capacity = CHUNK;
+
+	ex.mv_init( bCAM, bOUT, bOUT32 );
+
+	F64 = slab.F64; U32 = slab.U32; U8 = slab.U8;
+	slab.onGrow( () => {
+
+		F64 = slab.F64; U32 = slab.U32; U8 = slab.U8;
+
+	} );
+
+}
 
 // ---- for the submit organ ---------------------------------------------------------------------
 // While on, every kernel call also writes OUT32: position k of the run just computed is
 // slab.F32[ ( mvScratch.out32 >> 2 ) + k * 25 .. + 25 ), modelView (16) then normal matrix (9, main passes only),
 // each the f64 result rounded as a Float32Array store rounds it. Valid until the next mvRun / mvShadowFlush.
 
-let flagF32 = CFG.mvF32 === true ? 2 : 0;
-export const mvScratch = { list: bLIST, out: bOUT, out32: bOUT32, cam: bCAM, stride: 25, capacity: CHUNK };
+let flagF32 = 0;
+/** Byte addresses of the scratch; filled on first use (all 0 until a draw loop has asked mvOff()). */
+export const mvScratch = { list: 0, out: 0, out32: 0, cam: 0, stride: 25, capacity: 0 };
 export function mvEmitF32( on ) {
 
 	flagF32 = on === true ? 2 : 0;
@@ -91,7 +108,7 @@ export function mvEmitF32( on ) {
 function slabWorld( object ) {
 
 	if ( object[ kForeign ] !== false ) return false;
-	if ( ( U8[ object[ kF ] + 1 ] & X_W ) === 0 ) return true;
+	if ( ( U8[ object[ kF ] + 1 ] & HANDED_WORLD ) === 0 ) return true; // HANDED_WORLD: user code holds the world Matrix4
 
 	const e = object[ kMatrixWorld ].elements, b = object[ kSlot ].x + XF_WORLD;
 
@@ -109,6 +126,8 @@ let disabled = false;
 /** Is the named organ ('mv-main', 'mv-shadow') switched off? Called once per render list, not per object. */
 export function mvOff( name ) {
 
+	if ( inited === false ) init();
+	if ( ready === false ) return true;
 	if ( disabled === true || organOff( 'mv' ) || organOff( name ) ) return true;
 
 	// The main passes are opt-in ( globalThis.__3RS.mvMain = true ): measured on trunk 770f938 they make render() 1.5 to 5.5%
@@ -149,11 +168,16 @@ export function mvPatched( renderer ) {
 
 // ---- three's own empty hooks ------------------------------------------------------------------
 // captured when the classes are defined, before user code can patch a prototype.
-// Object3D imports this module, so its four arrive through mvDefaultHooks() at the end of Object3D.js.
+// Object3D's four are taken by Object3D.js when it loads (its pure `_organStock`) and arrive through mvDefaultHooks()
+// on the first construction. The others are taken here when this module loads, through a pure expression, so a
+// bundle that never draws drops them (and Material, BufferAttribute) with the rest of this module.
 
 let OBR = null, OAR = null, OBS = null, OAS = null;
-const MBR = Material.prototype.onBeforeRender, MBC = Material.prototype.onBeforeCompile, MCK = Material.prototype.customProgramCacheKey;
-const AUC = BufferAttribute.prototype.onUploadCallback, IUC = InterleavedBuffer.prototype.onUploadCallback;
+const _stock = /*@__PURE__*/ ( () => ( {
+	MBR: Material.prototype.onBeforeRender, MBC: Material.prototype.onBeforeCompile, MCK: Material.prototype.customProgramCacheKey,
+	AUC: BufferAttribute.prototype.onUploadCallback, IUC: InterleavedBuffer.prototype.onUploadCallback
+} ) )();
+const MBR = _stock.MBR, MBC = _stock.MBC, MCK = _stock.MCK, AUC = _stock.AUC, IUC = _stock.IUC;
 
 export function mvDefaultHooks( proto ) {
 
@@ -204,6 +228,14 @@ export let mvComputed = false;
 // SCAFFOLD: remove the JS scan when cull lands: the kernel will then hold the sorted slot list, and layer masks
 // and "has a hook" bits can be columns, so a run needs no JS pre-pass at all.
 export function mvRun( list, i, l, camera, overrideMaterial ) {
+
+	if ( inited === false ) init(); // the draw loops ask mvOff() first; this is for direct callers (tests, the submit organ)
+	if ( ready === false ) {
+
+		mvComputed = false;
+		return l;
+
+	}
 
 	const layers = camera.layers;
 	let p = LIST, j = i;
@@ -272,7 +304,7 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 
 }
 
-let next = OUT; // scratch position of the next item to publish
+let next = 0; // scratch position of the next item to publish
 
 /** The next computed item is being drawn: put its matrices where stock would have computed them just now. */
 // SCAFFOLD: remove when the draw loop lands: the kernel then writes the columns itself as it reaches each item.
@@ -296,7 +328,7 @@ export function mvPublish( object ) {
 // WebGLShadowMap collects the casters of a traversal that have no shadow hooks, then calls
 // mvShadowFlush() once and draws them. Stock computes no normal matrix in the shadow pass.
 
-export const MV_SHADOW_CAP = CHUNK;
+export let MV_SHADOW_CAP = 128; // the run length, set on first use
 export const MV_SHADOW_MIN = MIN_RUN;
 
 /** Can this caster's modelViewMatrix be computed ahead of its draw? */
