@@ -1,0 +1,205 @@
+{
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+ "rounds": 5,
+ "nodraw": true,
+ "results": [
+  {
+   "n": 10000,
+   "lights": "dir",
+   "draws": 0,
+   "crossings": 1,
+   "stockShadow": 1.6899999976158142,
+   "stockRender": 6.842500001192093,
+   "stockShadowAll": [
+    1.75,
+    1.78,
+    1.66,
+    1.67,
+    1.69
+   ],
+   "cullShadow": 1.7000000178813934,
+   "cullRender": 3.9874999970197678,
+   "cullShadowAll": [
+    1.72,
+    1.71,
+    1.7,
+    1.66,
+    1.69
+   ],
+   "rustShadow": 1.3199999928474426,
+   "rustRender": 3.314999997615814,
+   "rustShadowAll": [
+    1.37,
+    1.32,
+    1.21,
+    1.4,
+    1.22
+   ]
+  },
+  {
+   "n": 10000,
+   "lights": "spot4",
+   "draws": 0,
+   "crossings": 4,
+   "stockShadow": 9.112499997019768,
+   "stockRender": 14.924999997019768,
+   "stockShadowAll": [
+    9.36,
+    9.33,
+    9.11,
+    8.2,
+    7.79
+   ],
+   "cullShadow": 8.294999986886978,
+   "cullRender": 11.025000005960464,
+   "cullShadowAll": [
+    8.26,
+    8.29,
+    8.58,
+    8.38,
+    8.06
+   ],
+   "rustShadow": 4.307500004768372,
+   "rustRender": 6.944999992847443,
+   "rustShadowAll": [
+    4.28,
+    4.31,
+    4.44,
+    4.47,
+    3.97
+   ]
+  },
+  {
+   "n": 10000,
+   "lights": "point",
+   "draws": 0,
+   "crossings": 6,
+   "stockShadow": 8.5625,
+   "stockRender": 14.909999996423721,
+   "stockShadowAll": [
+    8.69,
+    8.56,
+    7.99,
+    8.74,
+    8.22
+   ],
+   "cullShadow": 8.080000013113022,
+   "cullRender": 10.690000012516975,
+   "cullShadowAll": [
+    8.1,
+    8.08,
+    8.06,
+    8.28,
+    7.89
+   ],
+   "rustShadow": 3.064999997615814,
+   "rustRender": 5.905000001192093,
+   "rustShadowAll": [
+    3.06,
+    2.51,
+    3.17,
+    3.09,
+    3
+   ]
+  },
+  {
+   "n": 50000,
+   "lights": "dir",
+   "draws": 0,
+   "crossings": 1,
+   "stockShadow": 10.54500000178814,
+   "stockRender": 55.87000000476837,
+   "stockShadowAll": [
+    10.38,
+    10.7,
+    10.54,
+    10.67,
+    10.55
+   ],
+   "cullShadow": 11.012500002980232,
+   "cullRender": 38.564999997615814,
+   "cullShadowAll": [
+    11.09,
+    11.01,
+    10.9,
+    11.02,
+    10.8
+   ],
+   "rustShadow": 10.397499993443489,
+   "rustRender": 36.91499999165535,
+   "rustShadowAll": [
+    10.59,
+    10.42,
+    10.4,
+    10.38,
+    10.29
+   ]
+  },
+  {
+   "n": 50000,
+   "lights": "spot4",
+   "draws": 0,
+   "crossings": 4,
+   "stockShadow": 43.7749999910593,
+   "stockRender": 90.63500000536442,
+   "stockShadowAll": [
+    43.02,
+    43.87,
+    43.76,
+    44.07,
+    43.77
+   ],
+   "cullShadow": 43.73749999701977,
+   "cullRender": 71.12999999523163,
+   "cullShadowAll": [
+    43.74,
+    44.37,
+    44.31,
+    43.18,
+    43.38
+   ],
+   "rustShadow": 40.69750000536442,
+   "rustRender": 67.24749998748302,
+   "rustShadowAll": [
+    40.83,
+    40.66,
+    40.26,
+    41.07,
+    40.7
+   ]
+  },
+  {
+   "n": 50000,
+   "lights": "point",
+   "draws": 0,
+   "crossings": 6,
+   "stockShadow": 41.47249999642372,
+   "stockRender": 85.20749999582767,
+   "stockShadowAll": [
+    41.71,
+    41.17,
+    41.81,
+    41.47,
+    40.36
+   ],
+   "cullShadow": 45.354999989271164,
+   "cullRender": 70.43999999761581,
+   "cullShadowAll": [
+    45.35,
+    45.55,
+    45.72,
+    45.24,
+    43.67
+   ],
+   "rustShadow": 15.964999988675117,
+   "rustRender": 41.314999997615814,
+   "rustShadowAll": [
+    15.88,
+    15.96,
+    16.03,
+    15.99,
+    15.53
+   ]
+  }
+ ]
+}

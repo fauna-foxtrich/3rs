@@ -93,6 +93,7 @@ globalThis.speedSetup = async function ( cfg, variants ) {
 		const canvas = document.createElement( 'canvas' ); canvas.width = 512; canvas.height = 512;
 		const renderer = new T.WebGLRenderer( { canvas, antialias: false } );
 		const s = S.speedScene( T, renderer, cfg );
+		if ( cfg.nodraw ) { renderer.render( s.scene, s.camera ); renderer.renderBufferDirect = () => {}; } // one real frame, then only what precedes the draw
 		const st = { renderer, s, shadow: 0, stats, gl: renderer.getContext() };
 		const render = renderer.shadowMap.render;
 		renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); render.call( this, a, b, c ); st.shadow += performance.now() - t; };

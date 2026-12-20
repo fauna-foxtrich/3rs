@@ -12,6 +12,7 @@ const here = path.dirname( fileURLToPath( import.meta.url ) );
 const tree = path.resolve( here, '../../..' );
 const port = Number( process.env.PORT || 8332 );
 const rounds = Number( process.argv[ 2 ] || 5 );
+const nodraw = !! process.env.NODRAW; // renderBufferDirect stubbed: the pass without its draws
 const variants = [ 'stock', 'cull', 'rust' ];
 const med = a => a.slice().sort( ( x, y ) => x - y )[ a.length >> 1 ];
 
@@ -28,11 +29,12 @@ try {
 	const gpu = await page.evaluate( () => globalThis.glInfo() );
 	console.log( 'GPU:', gpu );
 
-	for ( const n of [ 10000, 50000 ] ) for ( const lights of [ 'dir', 'spot4', 'point' ] ) {
+	for ( const n of ( process.argv[ 3 ] ? process.argv[ 3 ].split( ',' ).map( Number ) : [ 10000, 50000 ] ) ) for ( const lights of [ 'dir', 'spot4', 'point' ] ) {
 
-		const frames = n > 10000 ? 12 : 30;
-		await page.evaluate( ( c, v ) => globalThis.speedSetup( c, v ), { n, lights }, variants );
-		for ( const v of variants ) await page.evaluate( ( v, f ) => globalThis.speedRound( v, f ), v, frames ); // warm
+		const frames = nodraw ? 40 : ( n > 10000 ? 8 : 24 );
+		await page.evaluate( ( c, v ) => globalThis.speedSetup( c, v ), { n, lights, nodraw }, variants );
+		console.log( 'setup done', n, lights );
+		for ( const v of variants ) console.log( 'warm', v, JSON.stringify( await page.evaluate( ( v, f ) => globalThis.speedRound( v, f ), v, frames ) ) ); // warm
 		for ( const v of variants ) await page.evaluate( ( v, f ) => globalThis.speedRound( v, f ), v, frames );
 		const acc = Object.fromEntries( variants.map( v => [ v, { render: [], shadow: [] } ] ) );
 		let info = {};
@@ -55,7 +57,7 @@ try {
 
 	}
 
-	writeFileSync( path.join( here, 'results-speed.json' ), JSON.stringify( { gpu, rounds, results }, null, 1 ) );
+	writeFileSync( path.join( here, nodraw ? 'results-speed-nodraw.json' : 'results-speed.json' ), JSON.stringify( { gpu, rounds, nodraw, results }, null, 1 ) );
 
 } finally {
 
