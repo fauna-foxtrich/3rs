@@ -42,7 +42,7 @@
 // looked; those are compared with the slab before each call, and one that differs is decided by stock JS for
 // that render.
 
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere } from './slab.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
 import { renderSync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT } from './render.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
@@ -412,7 +412,7 @@ function collect( c, ord ) {
 	const rec = c.rec, fastPos = c.fastPos, at = ord.ptr >>> 2, U32 = MEM_U32;
 	geoms.length = 0; geomSph.length = 0; geomSt.length = 0; mats.length = 0; matFl.length = 0; matSt.length = 0;
 	let esc = c.escKinds;
-	// a slot's index in a column is constant; slots under 4096 (block 0) are base + slot, no directory read
+	// a slot's index in a column is constant; slots under SPACE_SLOTS (block 0) are base + slot, no directory read
 	const gm0 = GS !== null && GS.blocks > 0 ? GMARK.at( 0 ) : 0, mm0 = MS !== null && MS.blocks > 0 ? MMARK.at( 0 ) : 0;
 
 	for ( let j = 0, l = fastPos.length; j < l; j ++ ) {
@@ -422,8 +422,8 @@ function collect( c, ord ) {
 		if ( g === 0 || m === 0 ) esc ++; // a material array, or no record: stock code every render
 
 		// indices into the columns are constant for the life of a slot: kept for the per-render sync
-		if ( g !== 0 ) { const q = g < 4096 ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); } }
-		if ( m !== 0 ) { const q = m < 4096 ? mm0 + m : MMARK.at( m ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; mats.push( SM[ U32[ at + 3 * k ] ] ); matFl.push( M.FLAGS.at( m ) ); matSt.push( M.STAMP.at( m ) ); } }
+		if ( g !== 0 ) { const q = g < SPACE_SLOTS ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); } }
+		if ( m !== 0 ) { const q = m < SPACE_SLOTS ? mm0 + m : MMARK.at( m ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; mats.push( SM[ U32[ at + 3 * k ] ] ); matFl.push( M.FLAGS.at( m ) ); matSt.push( M.STAMP.at( m ) ); } }
 
 	}
 

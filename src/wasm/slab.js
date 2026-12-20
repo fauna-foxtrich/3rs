@@ -94,6 +94,8 @@ export function matrixOff() {
 // ---- memory ---------------------------------------------------------------------------------
 
 const BLOCK_SHIFT = 12, BLOCK_SLOTS = 1 << BLOCK_SHIFT, BLOCK_MASK = BLOCK_SLOTS - 1;
+// a resource space's blocks are smaller (its memory follows its use); the kernel's render.rs has the same constant
+export const SPACE_SHIFT = 10, SPACE_SLOTS = 1 << SPACE_SHIFT;
 const MAX_BLOCKS = 1024, MAX_COLS = 64, ABI = 5;
 const PAGE = 65536;
 const XF_BYTES = 42 * 8, META_BYTES = 16;
@@ -419,11 +421,14 @@ function scratch( bytes ) {
 // owner -> block. The token is what free() uses to cancel the registration; the held value carries it too, so
 // a callback that was already queued when the block was freed cannot touch the address's next holder either.
 const _blockOwner = new Map(); // ptr -> token, for live blocks made by mallocFor
-const _ownerRegistry = new FinalizationRegistry( token => { if ( _blockOwner.get( token.ptr ) === token ) free( token.ptr ); } );
+// Resource-space slots (Space below) are finalized through this registry too (their token names the space): one
+// registry for owner-tracked memory, as when cull's records were mallocFor blocks (each registry is a separate
+// cleanup job for V8; the churn gate's forced-collection timing was measured to depend on their number).
+const _ownerRegistry = new FinalizationRegistry( token => { if ( token.space !== undefined ) token.space.finalize( token ); else if ( _blockOwner.get( token.ptr ) === token ) free( token.ptr ); } );
 
 function mallocFor( owner, bytes ) {
 
-	const ptr = malloc( bytes ), token = { ptr };
+	const ptr = malloc( bytes ), token = { space: undefined, slot: 0, ptr };
 	_blockOwner.set( ptr, token );
 	_ownerRegistry.register( owner, token, token );
 	return ptr;
@@ -449,6 +454,8 @@ class Column {
 		this.width = width;
 		this.bytesPerSlot = width * type.BYTES_PER_ELEMENT;
 		this._shift = Math.log2( type.BYTES_PER_ELEMENT );
+		this._bs = space === null ? BLOCK_SHIFT : SPACE_SHIFT; // slots per block: 4096 (objects), 1024 (resource spaces)
+		this._bm = ( 1 << this._bs ) - 1;
 
 	}
 
@@ -458,14 +465,14 @@ class Column {
 	/** Index into `this.array` of the first element of `slot`. Constant for the life of the slot: cache it. */
 	at( slot ) {
 
-		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] >>> this._shift ) + ( slot & BLOCK_MASK ) * this.width;
+		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> this._bs ) ] >>> this._shift ) + ( slot & this._bm ) * this.width;
 
 	}
 
 	/** Byte address of `slot` in wasm memory. */
 	ptr( slot ) {
 
-		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] + ( slot & BLOCK_MASK ) * this.bytesPerSlot;
+		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> this._bs ) ] + ( slot & this._bm ) * this.bytesPerSlot;
 
 	}
 
@@ -504,7 +511,8 @@ function addColumn( name, type, width = 1, space = null ) {
 	if ( columns.length === MAX_COLS ) throw new Error( '3rs: out of columns (' + MAX_COLS + ')' );
 	const col = new Column( columns.length, name, type, width, space );
 	const blocks = space === null ? nBlocks : space.blocks;
-	for ( let b = 0; b < blocks; b ++ ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
+	const slots = space === null ? BLOCK_SLOTS : SPACE_SLOTS;
+	for ( let b = 0; b < blocks; b ++ ) { const p = heapAlloc( slots * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
 	U32[ ( DIR >>> 2 ) + MAX_COLS * MAX_BLOCKS + col.id ] = col.bytesPerSlot;
 	// seam_reset zeroes an Object3D slot in every column but these
 	if ( space !== null ) U32[ ( RES_MASK >>> 2 ) + ( col.id >> 5 ) ] |= 1 << ( col.id & 31 );
@@ -550,8 +558,7 @@ class Space {
 		this.tokens = []; // slot -> the live owner's token (the late-finalizer guard)
 		this.init = init || null; // ( owner, slot ) for a newly handed-out slot, after its columns are zeroed
 		this.live = 0;
-		const self = this;
-		this.registry = USE_FINALIZER ? new FinalizationRegistry( token => self.finalize( token ) ) : null;
+		this.registry = USE_FINALIZER ? _ownerRegistry : null; // shared with mallocFor's blocks (see there)
 		this.GEN = addColumn( name + '.GEN', Uint32Array, 1, this );
 		disposeRegister( this ); // the owner's dispose() bumps GEN (src/wasm/dispose.js)
 
@@ -584,7 +591,7 @@ class Space {
 
 		} else {
 
-			if ( this.next >= this.blocks * BLOCK_SLOTS ) {
+			if ( this.next >= this.blocks * SPACE_SLOTS ) {
 
 				try { this.addBlock(); } catch ( e ) { if ( e instanceof SlabOutOfMemory ) return 0; throw e; } // h.slot stays 0: stock for good
 
@@ -595,7 +602,7 @@ class Space {
 		}
 
 		h.slot = slot;
-		const token = { slot };
+		const token = { space: this, slot, ptr: 0 };
 		this.tokens[ slot ] = token;
 		this.live ++;
 		if ( this.registry !== null ) this.registry.register( h, token );
@@ -606,9 +613,10 @@ class Space {
 
 	addBlock() {
 
-		if ( this.blocks === MAX_BLOCKS ) throw new SlabOutOfMemory( '3rs: resource space "' + this.name + '" full (' + MAX_BLOCKS * BLOCK_SLOTS + ' slots)' );
+		if ( this.blocks === MAX_BLOCKS ) throw new SlabOutOfMemory( '3rs: resource space "' + this.name + '" full (' + MAX_BLOCKS * SPACE_SLOTS + ' slots)' );
 		const b = this.blocks;
-		for ( const col of this.columns ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; }
+		// from the arena (zeroed): a block a churning scene freed is reused before the heap top moves (and grows the memory by a quarter)
+		for ( const col of this.columns ) { const p = heapAlloc( SPACE_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; }
 		this.blocks = b + 1;
 
 	}

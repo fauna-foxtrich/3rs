@@ -8,7 +8,7 @@
 // - frame context: a stamp per render(), a fresh one for a second sync at the same depth
 // - cull binds: the object's record holds resource slots, M_ID is material.id
 const T = await import( '../../../src/Three.Core.js' );
-const { slab } = await import( '../../../src/wasm/slab.js' );
+const { slab, SPACE_SLOTS } = await import( '../../../src/wasm/slab.js' );
 const R = await import( '../../../src/wasm/render.js' );
 const { cullShared } = await import( '../../../src/wasm/cull.js' );
 
@@ -96,6 +96,20 @@ ok( intact === reused, 'a late finalizer never writes a reused slot (' + intact 
 // a second callback for the same token does nothing either
 const s1 = MS.slotOf( fresh[ 0 ] ), t1 = MS.tokens[ s1 ];
 ok( t1 !== undefined, 'live token' );
+
+// blocks of SPACE_SLOTS (1024): a space crosses several, every slot keeps its own cells
+{
+
+	const many = [], seen = new Set();
+	const blocksBefore = GS.blocks;
+	for ( let i = 0; i < 3 * SPACE_SLOTS + 10; i ++ ) { const g = new T.BufferGeometry(); many.push( g ); const s = GS.slotOf( g ); slab.F64[ R.G.SPHERE.at( s ) ] = s + 0.5; slab.U32[ R.G.STAMP.at( s ) ] = s; seen.add( R.G.SPHERE.at( s ) ); }
+	ok( GS.blocks >= 3 && GS.blocks > blocksBefore, 'a space grows in blocks of SPACE_SLOTS (' + blocksBefore + ' -> ' + GS.blocks + ')' );
+	ok( seen.size === many.length, 'no two slots share a cell across blocks' );
+	let same = 0;
+	for ( const g of many ) { const s = GS.slotOf( g ); if ( slab.F64[ R.G.SPHERE.at( s ) ] === s + 0.5 && slab.U32[ R.G.STAMP.at( s ) ] === s ) same ++; }
+	ok( same === many.length, 'every slot reads back what was written (' + same + '/' + many.length + ')' );
+
+}
 
 // Object3D slot recycling does not zero resource columns
 const gk = GS.slotOf( keep.geometry );
