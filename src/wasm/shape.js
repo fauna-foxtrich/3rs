@@ -1112,6 +1112,16 @@ export function shapeGeometryBuffers( shapes, curveSegments ) {
 
 	const ns = shapes.length;
 	if ( ns === 0 ) return null;
+
+	if ( ns === 1 && ALWAYS === false ) {
+
+		// one tiny shape (a triangle, a quad): stock is faster, and staging it first would cost
+		// more than the whole stock constructor saves
+		const s = shapes[ 0 ];
+		if ( s && Array.isArray( s.curves ) && s.curves.length <= 5 && Array.isArray( s.holes ) && s.holes.length === 0 ) return null;
+
+	}
+
 	const divisions = curveSegments === undefined ? 12 : curveSegments; // getPoints( divisions = 12 )
 	if ( stageShapes( shapes, divisions ) === false ) return null;
 	if ( _sumPts < MIN_SHAPE || _sumPts * 80 > MAX_SCRATCH ) return null;
@@ -1186,7 +1196,7 @@ export function shapeGeometryBuffers( shapes, curveSegments ) {
 
 }
 
-const MIN_SHAPE = ALWAYS ? 0 : 8; // total contour points; a triangle or a 4-point glyph is x0.85 to x0.9
+const MIN_SHAPE = ALWAYS ? 0 : 16; // staged point bound ( 1 + 2 per line ); a triangle or 4-point glyph is x0.85 to x0.9
 const MIN_EXTRUDE = ALWAYS ? 0 : 0; // faster even for a triangle
 
 // ---- ExtrudeGeometry -------------------------------------------------------------------------------
