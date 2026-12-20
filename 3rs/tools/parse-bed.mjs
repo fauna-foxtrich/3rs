@@ -3,7 +3,7 @@
 //   PORT=8332 node 3rs/tools/parse-bed.mjs bench <format> [sizes=100000,1000000,5000000]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs mem <format> [sizes]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs cold <format> [sizes=1000000]
-// REPS=n sets the processes per cold sample (default 3). SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
+// cold runs with the glue's first-parse policy in force unless POLICY=0. REPS=n sets the processes per cold sample (default 3). SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
 // Run from the repository root. Chrome comes from PUPPETEER_EXECUTABLE_PATH (headless).
 import puppeteer from 'puppeteer';
 import { execSync } from 'child_process';
@@ -112,6 +112,7 @@ try {
 
 				try {
 
+					await page.evaluate( p => window.bed.setPolicy( p ), process.env.POLICY !== '0' );
 					await page.evaluate( ( f, v, n ) => window.bed.makeBench( f, v, n ), format, variant, n );
 					const r = await page.evaluate( w => window.bed.runBench( 1, 0, w ), which );
 					t[ which ].push( r[ which ] );

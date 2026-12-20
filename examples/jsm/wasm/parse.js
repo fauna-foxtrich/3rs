@@ -31,6 +31,35 @@ export function parseOn() {
 
 }
 
+// ---- first-parse policy ---------------------------------------------------------------------------
+// A first call into the kernel is slow in two ways that a later one is not: the wasm has to be decoded,
+// compiled and instantiated (about 3.5 ms in Chrome on the Mac bed), and wasm has no on-stack
+// replacement, so the whole of a first long call runs in the baseline tier. Stock has no fixed cost.
+// So each kind of input takes the kernel on its first parse only from the size at which the kernel was
+// measured to win in a fresh process (3rs/reports/parse.md, "Cold ladder"; the thresholds sit above
+// the measured crossover). Once a kind has been through the kernel it stays there for every size.
+// Binary STL without colours never wins cold at any size (stock is one typed loop at memory speed,
+// the kernel adds a copy in and a copy out), so it takes the kernel only when that entry point is
+// warm and live scratch of the needed size is already there to reuse.
+// __3RS.alwaysWasm = true switches the policy off (tests and the bed, which must exercise the kernel).
+
+const FIRST_BYTES = {
+	stlBinaryColor: 2 << 20, // crossover measured near 1.2 MB (24k triangles)
+	stlAscii: 2 << 20, // near 1.4 MB (7k triangles)
+	plyBinary: 8 << 20, // near 2.4 MB (100k triangles); stock is close behind well past it
+	plyAscii: 1 << 20, // near 0.4 MB (7k triangles)
+	obj: 1 << 20 // near 0.5 MB (7k triangles)
+};
+
+const warm = { stlBinary: false, stlAscii: false, plyBinary: false, plyAscii: false, obj: false };
+
+function forced() {
+
+	const cfg = globalThis.__3RS;
+	return cfg !== undefined && cfg !== null && cfg.alwaysWasm === true;
+
+}
+
 // ---- scratch memory ------------------------------------------------------------------------------
 // The rule for load-time organs: scratch is a separate growable WebAssembly.Memory owned by this
 // module, not the slab's shared arena. Parsing needs hundreds of megabytes once; wasm memory never
@@ -257,6 +286,21 @@ export function stlParse( data, linearize, build ) {
 			}
 
 			const floats = faces * 9;
+
+			if ( ! forced() ) {
+
+				if ( hasColors ) {
+
+					if ( ! warm.stlBinary && len < FIRST_BYTES.stlBinaryColor ) return null;
+
+				} else if ( ! warm.stlBinary || memory === null || memory.buffer.byteLength < len + floats * 8 + ( 1 << 20 ) ) {
+
+					return null;
+
+				}
+
+			}
+
 			const inp = copyIn( u8.subarray( 84, expect ) );
 			const pos = scratchAlloc( floats * 4 );
 			const nor = scratchAlloc( floats * 4 );
@@ -301,6 +345,7 @@ export function stlParse( data, linearize, build ) {
 
 			const buffer = memory.buffer;
 			parseStats.files ++;
+			warm.stlBinary = true;
 
 			return build( {
 				binary: true,
@@ -313,6 +358,7 @@ export function stlParse( data, linearize, build ) {
 		} else {
 
 			if ( len > MAX_STRING ) return null;
+			if ( ! warm.stlAscii && len < FIRST_BYTES.stlAscii && ! forced() ) return null;
 			const inp = copyIn( u8 );
 			if ( inp === 0 ) return null;
 
@@ -332,6 +378,7 @@ export function stlParse( data, linearize, build ) {
 			}
 
 			parseStats.files ++;
+			warm.stlAscii = true;
 
 			return build( {
 				binary: false,
@@ -371,6 +418,9 @@ export function plyParse( data, header, customPropertyMapping, describe, color, 
 	if ( held ) return null;
 
 	if ( header.format === 'ascii' && data.byteLength > MAX_STRING ) return null;
+
+	const kind = header.format === 'ascii' ? 'plyAscii' : 'plyBinary';
+	if ( ! warm[ kind ] && data.byteLength < FIRST_BYTES[ kind ] && ! forced() ) return null;
 
 	const prog = [ header.format === 'ascii' ? 0 : ( header.format === 'binary_little_endian' ? 1 : 2 ), header.headerLength, header.elements.length, 0 ];
 	const customNames = Object.keys( customPropertyMapping );
@@ -572,6 +622,7 @@ export function plyParse( data, header, customPropertyMapping, describe, color, 
 		for ( let i = 0; i < reached; i ++ ) out.descriptors[ header.elements[ i ].name ] = descriptors[ i ] === null ? describe( header.elements[ i ].properties ) : descriptors[ i ];
 
 		parseStats.files ++;
+		warm[ kind ] = true;
 		return build( out );
 
 	} finally {
@@ -659,6 +710,7 @@ export function objParse( text, state, cb ) {
 	try {
 
 		const len = text.length;
+		if ( ! warm.obj && len < FIRST_BYTES.obj && ! forced() ) return false;
 		const inp = scratchAlloc( len );
 		if ( inp === 0 ) return false;
 
@@ -771,6 +823,7 @@ export function objParse( text, state, cb ) {
 		}
 
 		parseStats.files ++;
+		warm.obj = true;
 		held = true;
 		done = true;
 		queueMicrotask( parseRelease ); // backstop, should the loader throw before releasing

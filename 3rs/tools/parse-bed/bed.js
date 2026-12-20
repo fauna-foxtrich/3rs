@@ -13,10 +13,13 @@ import { MeshBasicMaterial } from 'three';
 
 Object.assign( L, { STLLoader, PLYLoader, OBJLoader, MeshBasicMaterial } );
 
+let policy = false; // cold mode measures with the first-parse policy in force
+
 function setOrgan( on ) {
 
 	if ( ! globalThis.__3RS ) globalThis.__3RS = {};
 	globalThis.__3RS.off = on ? [] : [ 'parse' ];
+	globalThis.__3RS.alwaysWasm = ! policy; // the first-parse policy would send small and first files to stock
 
 }
 
@@ -144,5 +147,5 @@ function holdOne( on ) {
 
 }
 
-window.bed = { diffFiles, diffSet, makeBench, runBench, holdOne, sets: f => Object.keys( formats[ f ].sets ), benches: f => Object.keys( formats[ f ].bench ), stats: () => ( { ...parseStats } ) };
+window.bed = { setPolicy: p => { policy = p; }, diffFiles, diffSet, makeBench, runBench, holdOne, sets: f => Object.keys( formats[ f ].sets ), benches: f => Object.keys( formats[ f ].bench ), stats: () => ( { ...parseStats } ) };
 window.bedReady = true;
