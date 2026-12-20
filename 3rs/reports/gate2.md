@@ -113,8 +113,7 @@ through `portAt( ctx, k )`. New stages use port 9.
   component will flag the grader files when graded against a base that has the gate: expected).
 - Gate on the final tree: `GATE_PORTS=… node 3rs/gate/run.mjs --quick --base 7e89746` → **PASS**, 170 s:
   unit +0 −0; oracle 4985 × 3 bit-exact; diff 9 scenarios 0 mismatches; trace 25/25 identical; bundle PASS
-  (largest +154 B); coverage PASS (no reference counts yet on trunk); churn PASS. Commit: see the last commit on
-  `gate2`.
+  (largest +154 B); coverage PASS (no reference counts yet on trunk); churn PASS. Re-run on `b18c720` (final code; the next commit adds only this line): PASS, 158 s.
 - Speed: not applicable (no organ code paths changed except integer increments; not measured on the GPU).
 - Left undone: counters for cull, mv, shadow, submit (their owners, per README); the raycast override hole in
   Mesh.js; the natural-GC high water (a seam design question, section 3); texImage slices over-approximate.
