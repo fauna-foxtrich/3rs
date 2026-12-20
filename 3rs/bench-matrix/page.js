@@ -1,10 +1,15 @@
-// runs inside Chrome; tree chosen by ?root=<key served by run.mjs> and config by ?cfg={json for globalThis.__3RS}
+// Runs inside Chrome. Loads every variant (a three tree + a globalThis.__3RS config) into this ONE page, each as
+// its own module graph, and interleaves them round-robin on every benchmark, so that machine load hits all
+// variants alike. Reports min and median per benchmark per variant (min is the number to trust on a busy box).
+//   ?variants=[{name,root,cfg}]  &parts=tree,user,plain,construct  &rounds=5  &task=speed
 const qs = new URLSearchParams( location.search );
-const task = qs.get( 'task' );
-globalThis.__3RS = JSON.parse( qs.get( 'cfg' ) || '{}' );
-const THREE = await import( '/' + qs.get( 'root' ) + '/src/Three.Core.js' );
-const slab = await import( '/' + qs.get( 'root' ) + '/src/wasm/slab.js' ).catch( () => null ); // absent in stock
-const { Object3D, PerspectiveCamera, Vector3, Matrix4, Quaternion } = THREE;
+const parts = ( qs.get( 'parts' ) || 'tree,user,plain,construct' ).split( ',' );
+const ROUNDS = Number( qs.get( 'rounds' ) || 5 );
+const variants = JSON.parse( qs.get( 'variants' ) );
+
+const sleep = ms => new Promise( r => setTimeout( r, ms ) );
+const median = a => { const s = Float64Array.from( a ).sort(); return s[ s.length >> 1 ]; };
+const use = v => { globalThis.__3RS = v.cfg; };
 
 function rng( seed ) { // mulberry32
 
@@ -19,21 +24,6 @@ function rng( seed ) { // mulberry32
 
 }
 
-const sleep = ms => new Promise( r => setTimeout( r, ms ) );
-const median = a => { const s = Float64Array.from( a ).sort(); return s[ s.length >> 1 ]; };
-function b64( f64 ) { const u = new Uint8Array( f64.buffer ); let s = ''; for ( let i = 0; i < u.length; i += 0x8000 ) s += String.fromCharCode.apply( null, u.subarray( i, i + 0x8000 ) ); return btoa( s ); }
-
-// ---------------------------------------------------------------------------------------------
-// exactness: seeded random tree, 10k nodes, a mix of everything the interface allows
-
-function snapshot( nodes ) {
-
-	const out = new Float64Array( nodes.length * 32 );
-	for ( let i = 0; i < nodes.length; i ++ ) { out.set( nodes[ i ].matrix.elements, i * 32 ); out.set( nodes[ i ].matrixWorld.elements, i * 32 + 16 ); }
-	return b64( out );
-
-}
-
 function randomize( o, r ) {
 
 	o.position.set( r() * 200 - 100, r() * 200 - 100, r() * 200 - 100 );
@@ -42,229 +32,193 @@ function randomize( o, r ) {
 
 }
 
-function exactness( plain ) {
+function buildFlat( T, n ) {
 
-	const r = rng( 0x3A5 );
-	const N = 10000;
-	const nodes = [];
-	const scene = new Object3D();
-	nodes.push( scene );
-
-	for ( let i = 1; i < N; i ++ ) {
-
-		const o = ( ! plain && r() < 0.01 ) ? new PerspectiveCamera() : new Object3D(); // cameras override updateMatrixWorld
-		randomize( o, r );
-		const pick = r();
-		// mostly shallow-ish random attachment, with some long chains
-		const parent = pick < 0.3 ? nodes[ i - 1 ] : nodes[ Math.floor( r() * i ) ];
-		parent.add( o );
-		if ( ! plain ) {
-
-			const k = r();
-			if ( k < 0.02 ) { o.matrixAutoUpdate = false; o.matrix.makeRotationY( r() ).setPosition( r(), r(), r() ); }
-			else if ( k < 0.03 ) { o.matrixWorldAutoUpdate = false; o.matrixWorld.makeTranslation( r(), r(), r() ); }
-			else if ( k < 0.04 ) { o.pivot = new Vector3( r(), r(), r() ); }
-
-		}
-
-		nodes.push( o );
-
-	}
-
-	const snaps = [];
-	scene.updateMatrixWorld();
-	snaps.push( snapshot( nodes ) );
-
-	for ( let frame = 0; frame < 5; frame ++ ) {
-
-		for ( let i = 0; i < N; i ++ ) {
-
-			if ( r() < 0.1 ) {
-
-				const o = nodes[ i ];
-				randomize( o, r );
-				if ( ! plain && ! o.matrixAutoUpdate && r() < 0.5 ) { o.matrix.makeRotationX( r() ); if ( r() < 0.5 ) o.matrixWorldNeedsUpdate = true; }
-				if ( ! plain && ! o.matrixWorldAutoUpdate ) o.matrixWorld.makeTranslation( r(), r(), r() );
-
-			}
-
-		}
-
-		if ( ! plain && frame === 2 ) { // reparent a batch, toggle flags, detach a subtree
-
-			for ( let j = 0; j < 200; j ++ ) {
-
-				const a = nodes[ 1 + Math.floor( r() * ( N - 1 ) ) ], b = nodes[ Math.floor( r() * N ) ];
-				let p = b, cyc = false; while ( p ) { if ( p === a ) { cyc = true; break; } p = p.parent; }
-				if ( ! cyc ) b.add( a );
-
-			}
-
-			for ( let j = 0; j < 100; j ++ ) { const o = nodes[ Math.floor( r() * N ) ]; o.matrixAutoUpdate = ! o.matrixAutoUpdate; }
-
-		}
-
-		if ( ! plain && frame === 3 ) nodes[ 1 + Math.floor( r() * 50 ) ].updateMatrixWorld( true ); // mid-tree call
-		scene.updateMatrixWorld( frame === 4 );
-		snaps.push( snapshot( nodes ) );
-
-	}
-
-	return snaps;
+	const r = rng( 7 ); const root = new T.Object3D(); const nodes = [];
+	for ( let i = 0; i < n; i ++ ) { const o = new T.Object3D(); randomize( o, r ); root.add( o ); nodes.push( o ); }
+	return { root, nodes };
 
 }
 
-// ---------------------------------------------------------------------------------------------
-// speed
+function buildDeep( T, n, depth ) {
 
-function buildFlat( n ) {
-
-	const r = rng( 7 ); const rootO = new Object3D(); const nodes = [];
-	for ( let i = 0; i < n; i ++ ) { const o = new Object3D(); randomize( o, r ); rootO.add( o ); nodes.push( o ); }
-	return { root: rootO, nodes };
-
-}
-
-function buildDeep( n, depth ) {
-
-	const r = rng( 7 ); const rootO = new Object3D(); const nodes = [];
+	const r = rng( 7 ); const root = new T.Object3D(); const nodes = [];
 	for ( let i = 0; i < n; i += depth ) {
 
-		let p = rootO;
-		for ( let d = 0; d < depth && i + d < n; d ++ ) { const o = new Object3D(); randomize( o, r ); p.add( o ); nodes.push( o ); p = o; }
+		let p = root;
+		for ( let d = 0; d < depth && i + d < n; d ++ ) { const o = new T.Object3D(); randomize( o, r ); p.add( o ); nodes.push( o ); p = o; }
 
 	}
 
-	return { root: rootO, nodes };
+	return { root, nodes };
 
 }
 
-// exposed: every node's matrixWorld is read through the public getter each frame, as the stock renderer does
-function timeUpdate( tree, movedPct, warm, samples, exposed = false ) {
+const out = { crossOriginIsolated, rounds: ROUNDS, variants: variants.map( v => ( { name: v.name, root: v.root, cfg: v.cfg } ) ), rows: {} };
 
-	const { root: rootO, nodes } = tree;
-	const step = movedPct === 0 ? 0 : Math.round( 100 / movedPct );
-	const times = [];
-	let sink = 0;
-	for ( let f = 0; f < warm + samples; f ++ ) {
+// bench = { name, samples, warm, prep?( state, sampleIndex ), run( state ) }; states[ v ] is that variant's state
+async function measure( group, benches, states ) {
 
-		if ( step > 0 ) for ( let i = f % step; i < nodes.length; i += step ) nodes[ i ].position.x += 0.01;
-		if ( exposed ) for ( let i = 0; i < nodes.length; i ++ ) sink += nodes[ i ].matrixWorld.elements[ 12 ];
-		const t0 = performance.now();
-		rootO.updateMatrixWorld();
-		const t1 = performance.now();
-		if ( f >= warm ) times.push( t1 - t0 );
+	for ( const b of benches ) {
+
+		const times = variants.map( () => [] );
+		const frame = variants.map( () => 0 );
+		const crossings = variants.map( () => 0 );
+
+		for ( let round = - 1; round < ROUNDS; round ++ ) { // round -1 is warm-up
+
+			for ( let vi = 0; vi < variants.length; vi ++ ) {
+
+				const v = variants[ vi ], st = states[ vi ];
+				use( v );
+				const n = round < 0 ? b.warm : b.samples;
+				const c0 = v.slab && v.slab.slab ? v.slab.slab.crossings : 0;
+				for ( let s = 0; s < n; s ++ ) {
+
+					if ( b.prep ) b.prep( st, frame[ vi ] ++ );
+					const t0 = performance.now();
+					b.run( st );
+					const t1 = performance.now();
+					if ( round >= 0 ) times[ vi ].push( t1 - t0 );
+
+				}
+
+				if ( round >= 0 && v.slab && v.slab.slab ) crossings[ vi ] += ( v.slab.slab.crossings - c0 ) / n;
+
+			}
+
+			await sleep( 0 );
+
+		}
+
+		out.rows[ group + ' ' + b.name ] = variants.map( ( v, vi ) => ( { min: Math.min( ...times[ vi ] ), median: median( times[ vi ] ), crossings: v.slab && v.slab.slab ? crossings[ vi ] / ROUNDS : null } ) );
 
 	}
 
-	return median( times );
-
 }
+
+let sink = 0;
 
 async function speed() {
 
-	const res = { crossOriginIsolated, tree: {} };
-	const configs = [ [ 'flat10k', () => buildFlat( 10000 ) ], [ 'flat100k', () => buildFlat( 100000 ) ], [ 'deep100k_d20', () => buildDeep( 100000, 20 ) ] ];
+	for ( const v of variants ) {
 
-	for ( const [ name, make ] of configs ) {
+		use( v );
+		v.T = await import( `/${v.root}@${encodeURIComponent( v.name )}/src/Three.Core.js` );
+		v.slab = await import( `/${v.root}@${encodeURIComponent( v.name )}/src/wasm/slab.js` ).catch( () => null ); // absent in stock
 
-		const t0 = performance.now();
-		let tree = make();
-		const tBuild = performance.now() - t0;
-		const row = { build_ms: tBuild };
-		const n = tree.nodes.length;
-		const big = n > 20000;
-		tree.root.updateMatrixWorld();
-		const c0 = slab && slab.slab ? slab.slab.crossings : 0;
-		for ( const pct of [ 100, 10, 0 ] ) row[ 'moved' + pct ] = timeUpdate( tree, pct, big ? 30 : 200, big ? 101 : 401 );
-		if ( slab && slab.slab ) row.crossingsPerUpdate = ( slab.slab.crossings - c0 ) / ( 3 * ( big ? 131 : 601 ) );
-		if ( big ) for ( const pct of [ 100, 10, 0 ] ) row[ 'exposed_moved' + pct ] = timeUpdate( tree, pct, 30, 101, true );
+	}
 
-		// frame right after a topology change (order cache rebuild): add+remove one node, then update
-		{
+	// ---- whole-tree update -------------------------------------------------------------------
+	if ( parts.includes( 'tree' ) ) {
 
-			const extra = new Object3D(); const times = [];
-			for ( let f = 0; f < 31; f ++ ) {
+		const configs = [ [ 'flat10k', T => buildFlat( T, 10000 ) ], [ 'flat100k', T => buildFlat( T, 100000 ) ], [ 'deep100k_d20', T => buildDeep( T, 100000, 20 ) ] ];
 
-				if ( f & 1 ) tree.root.remove( extra ); else tree.root.add( extra );
-				const a = performance.now(); tree.root.updateMatrixWorld(); times.push( performance.now() - a );
+		for ( const [ name, make ] of configs ) {
 
-			}
-
-			row.afterTopologyChange = median( times );
+			const build = variants.map( () => 0 );
+			const states = variants.map( ( v, vi ) => { use( v ); const t0 = performance.now(); const tree = make( v.T ); build[ vi ] = performance.now() - t0; tree.root.updateMatrixWorld(); tree.extra = new v.T.Object3D(); return tree; } );
+			out.rows[ name + ' build' ] = build.map( b => ( { min: b, median: b, crossings: null } ) );
+			const big = states[ 0 ].nodes.length > 20000;
+			const S = big ? 12 : 60, W = big ? 6 : 40;
+			const move = pct => ( st, f ) => { const step = Math.round( 100 / pct ), nodes = st.nodes; for ( let i = f % step; i < nodes.length; i += step ) nodes[ i ].position.x += 0.01; };
+			// exposed: every node's matrixWorld is read through the public getter each frame, as the stock renderer does
+			const expose = st => { const nodes = st.nodes; let s = 0; for ( let i = 0; i < nodes.length; i ++ ) s += nodes[ i ].matrixWorld.elements[ 12 ]; sink += s; };
+			const upd = st => st.root.updateMatrixWorld();
+			await measure( name, [
+				{ name: 'moved100', samples: S, warm: W, prep: move( 100 ), run: upd },
+				{ name: 'moved10', samples: S, warm: W, prep: move( 10 ), run: upd },
+				{ name: 'moved1', samples: S, warm: W, prep: move( 1 ), run: upd },
+				{ name: 'moved0', samples: S, warm: W, run: upd },
+				{ name: 'afterTopologyChange', samples: S, warm: W, prep: ( st, f ) => { if ( f & 1 ) st.root.remove( st.extra ); else st.root.add( st.extra ); }, run: upd },
+				{ name: 'exposed moved100', samples: S, warm: W, prep: ( st, f ) => { move( 100 )( st, f ); expose( st ); }, run: upd },
+				{ name: 'exposed moved10', samples: S, warm: W, prep: ( st, f ) => { move( 10 )( st, f ); expose( st ); }, run: upd },
+				{ name: 'exposed moved0', samples: S, warm: W, prep: expose, run: upd },
+			], states );
+			states.length = 0;
+			await sleep( 50 );
 
 		}
 
-		res.tree[ name ] = row;
-		tree = null;
+	}
+
+	// ---- ordinary user code over 100k objects --------------------------------------------------
+	if ( parts.includes( 'user' ) ) {
+
+		const states = variants.map( v => {
+
+			use( v );
+			const st = buildFlat( v.T, 100000 );
+			st.root.updateMatrixWorld();
+			st.dir = new v.T.Vector3( 0.1, 0.2, 0.3 );
+			st.q = new v.T.Quaternion( 0, 0.01, 0, 1 ).normalize();
+			st.tmp = new v.T.Vector3();
+			st.mt = new v.T.Matrix4();
+			return st;
+
+		} );
+		const S = 12, W = 8;
+		await measure( 'user', [
+			{ name: 'position.x += 1 (100k)', samples: S, warm: W, run: st => { const nodes = st.nodes; for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].position.x += 1; } },
+			{ name: 'read matrixWorld.elements[12] (100k)', samples: S, warm: W, run: st => { const nodes = st.nodes; let s = 0; for ( let i = 0; i < nodes.length; i ++ ) s += nodes[ i ].matrixWorld.elements[ 12 ]; sink += s; } },
+			{ name: 'position.addScaledVector (100k)', samples: S, warm: W, run: st => { const nodes = st.nodes, dir = st.dir; for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].position.addScaledVector( dir, 0.1 ); } },
+			{ name: 'rotation.y += 0.01 (100k)', samples: 6, warm: 4, run: st => { const nodes = st.nodes; for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].rotation.y += 0.01; } },
+			{ name: 'quaternion.multiply (100k)', samples: 6, warm: 4, run: st => { const nodes = st.nodes, q = st.q; for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].quaternion.multiply( q ); } },
+			{ name: 'getWorldPosition (10k)', samples: S, warm: W, run: st => { const nodes = st.nodes, tmp = st.tmp; for ( let i = 0; i < nodes.length; i += 10 ) nodes[ i ].getWorldPosition( tmp ); } },
+			{ name: 'flags read+write (100k)', samples: S, warm: W, run: st => { const nodes = st.nodes; let c = 0; for ( let i = 0; i < nodes.length; i ++ ) { const o = nodes[ i ]; if ( o.matrixAutoUpdate ) c ++; o.matrixWorldNeedsUpdate = true; } sink += c; } },
+			{ name: 'leaf updateMatrixWorld (10k)', samples: S, warm: W, run: st => { const nodes = st.nodes; for ( let i = 0; i < nodes.length; i += 10 ) nodes[ i ].updateMatrixWorld(); } },
+			{ name: 'leaf updateMatrix by hand (10k)', samples: S, warm: W, run: st => { const nodes = st.nodes; for ( let i = 0; i < nodes.length; i += 10 ) nodes[ i ].updateMatrix(); } },
+			{ name: 'Matrix4.multiplyMatrices on object matrices (20k)', samples: S, warm: W, run: st => { const nodes = st.nodes, mt = st.mt; for ( let i = 1; i < 20000; i ++ ) mt.multiplyMatrices( nodes[ i - 1 ].matrixWorld, nodes[ i ].matrix ); } },
+		], states );
+		states.length = 0;
 		await sleep( 50 );
 
 	}
 
-	// ---- ordinary user code over 100k objects ----
-	{
+	// ---- plain math, no Object3D involved: has shared code gone polymorphic? (measured after the above on purpose)
+	if ( parts.includes( 'plain' ) ) {
 
-		const { root: rootO, nodes } = buildFlat( 100000 );
-		rootO.updateMatrixWorld();
-		const u = {};
-		const run = ( fn, reps = 201, warm = 50 ) => { const t = []; for ( let i = 0; i < warm + reps; i ++ ) { const a = performance.now(); fn(); const b = performance.now(); if ( i >= warm ) t.push( b - a ); } return median( t ); };
-		let sink = 0;
-		u.positionXIncr = run( () => { for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].position.x += 1; } );
-		u.matrixWorldRead12 = run( () => { let s = 0; for ( let i = 0; i < nodes.length; i ++ ) s += nodes[ i ].matrixWorld.elements[ 12 ]; sink += s; } );
-		u.both = run( () => { let s = 0; for ( let i = 0; i < nodes.length; i ++ ) { const o = nodes[ i ]; o.position.x += 1; s += o.matrixWorld.elements[ 12 ]; } sink += s; } );
-		const dir = new Vector3( 0.1, 0.2, 0.3 );
-		u.positionAddScaledVector = run( () => { for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].position.addScaledVector( dir, 0.1 ); } );
-		u.rotationYIncr = run( () => { for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].rotation.y += 0.01; }, 51, 10 );
-		u.quaternionMultiply = run( () => { const q = new Quaternion( 0, 0.01, 0, 1 ).normalize(); for ( let i = 0; i < nodes.length; i ++ ) nodes[ i ].quaternion.multiply( q ); }, 51, 10 );
-		const tmp = new Vector3();
-		u.getWorldPosition = run( () => { for ( let i = 0; i < nodes.length; i += 10 ) nodes[ i ].getWorldPosition( tmp ); }, 51, 10 ); // 10k calls
-		u.flagsReadWrite = run( () => { let c = 0; for ( let i = 0; i < nodes.length; i ++ ) { const o = nodes[ i ]; if ( o.matrixAutoUpdate ) c ++; o.matrixWorldNeedsUpdate = true; } sink += c; } );
-		u.leafUpdateMatrixWorld = run( () => { for ( let i = 0; i < nodes.length; i += 10 ) nodes[ i ].updateMatrixWorld(); }, 51, 10 ); // 10k leaf calls
-		// plain (non-Object3D) vector math, measured last: has the shared Vector3 code gone polymorphic?
-		const pv = []; for ( let i = 0; i < 100000; i ++ ) pv.push( new Vector3( i, 1, 2 ) );
-		u.plainVector3AddScaled = run( () => { for ( let i = 0; i < pv.length; i ++ ) pv[ i ].addScaledVector( dir, 0.1 ); } );
-		const pm = []; for ( let i = 0; i < 20000; i ++ ) pm.push( new Matrix4().makeRotationY( i ) );
-		const mt = new Matrix4();
-		u.plainMatrix4Multiply = run( () => { for ( let i = 1; i < pm.length; i ++ ) mt.multiplyMatrices( pm[ i - 1 ], pm[ i ] ); } );
-		u.newMatrix4 = run( () => { let s = 0; for ( let i = 0; i < 100000; i ++ ) s += new Matrix4().elements[ 0 ]; sink += s; } );
-		u.matrix4Clone = run( () => { let s = 0; for ( let i = 0; i < 20000; i ++ ) s += pm[ i ].clone().elements[ 5 ]; sink += s; } );
-		const pv2 = new Vector3();
-		u.plainVec3ApplyMatrix4 = run( () => { for ( let i = 0; i < pm.length; i ++ ) pv2.set( 1, 2, 3 ).applyMatrix4( pm[ i ] ); sink += pv2.x; } );
-		u.slabMatrixMultiply = run( () => { for ( let i = 1; i < 20000; i ++ ) mt.multiplyMatrices( nodes[ i - 1 ].matrixWorld, nodes[ i ].matrix ); } );
-		u.sink = sink;
-		res.user = u;
+		const states = variants.map( v => {
+
+			use( v );
+			const st = { T: v.T, pv: [], pm: [], dir: new v.T.Vector3( 0.1, 0.2, 0.3 ), mt: new v.T.Matrix4(), v2: new v.T.Vector3() };
+			for ( let i = 0; i < 100000; i ++ ) st.pv.push( new v.T.Vector3( i, 1, 2 ) );
+			for ( let i = 0; i < 20000; i ++ ) st.pm.push( new v.T.Matrix4().makeRotationY( i ) );
+			return st;
+
+		} );
+		const S = 40, W = 30;
+		await measure( 'plain', [
+			{ name: 'Vector3.addScaledVector (100k)', samples: S, warm: W, run: st => { const pv = st.pv, dir = st.dir; for ( let i = 0; i < pv.length; i ++ ) pv[ i ].addScaledVector( dir, 0.1 ); } },
+			{ name: 'Matrix4.multiplyMatrices (20k)', samples: S, warm: W, run: st => { const pm = st.pm, mt = st.mt; for ( let i = 1; i < pm.length; i ++ ) mt.multiplyMatrices( pm[ i - 1 ], pm[ i ] ); } },
+			{ name: 'Vector3.applyMatrix4 (20k)', samples: S, warm: W, run: st => { const pm = st.pm, v2 = st.v2; for ( let i = 0; i < pm.length; i ++ ) v2.set( 1, 2, 3 ).applyMatrix4( pm[ i ] ); sink += v2.x; } },
+			{ name: 'new Matrix4 (100k)', samples: S, warm: W, run: st => { const M = st.T.Matrix4; let s = 0; for ( let i = 0; i < 100000; i ++ ) s += new M().elements[ 0 ]; sink += s; } },
+			{ name: 'Matrix4.clone (20k)', samples: S, warm: W, run: st => { const pm = st.pm; let s = 0; for ( let i = 0; i < 20000; i ++ ) s += pm[ i ].clone().elements[ 5 ]; sink += s; } },
+			{ name: 'Matrix4.invert (20k)', samples: S, warm: W, run: st => { const pm = st.pm, mt = st.mt; for ( let i = 0; i < 20000; i ++ ) mt.copy( pm[ i ] ).invert(); } },
+		], states );
 
 	}
 
-	await sleep( 50 );
+	// ---- construction ------------------------------------------------------------------------
+	if ( parts.includes( 'construct' ) ) {
 
-	// ---- construction ----
-	{
-
-		const t = [];
-		for ( let rep = 0; rep < 7; rep ++ ) {
-
-			const a = performance.now();
-			const keep = new Array( 100000 );
-			for ( let i = 0; i < 100000; i ++ ) keep[ i ] = new Object3D();
-			t.push( performance.now() - a );
-			await sleep( 30 );
-
-		}
-
-		res.construct100k = median( t );
+		const states = variants.map( v => ( { O: v.T.Object3D, keep: null } ) );
+		await measure( 'construct', [
+			{ name: 'new Object3D (100k)', samples: 2, warm: 1, run: st => { const O = st.O, keep = new Array( 100000 ); for ( let i = 0; i < 100000; i ++ ) keep[ i ] = new O(); st.keep = keep; } },
+		], states );
 
 	}
 
-	res.resizableWasmBuffer = typeof WebAssembly.Memory.prototype.toResizableBuffer === 'function';
-	if ( slab && slab.slabStats ) res.slabStats = slab.slabStats();
-	return res;
+	out.sink = sink;
+	out.resizableWasmBuffer = typeof WebAssembly.Memory.prototype.toResizableBuffer === 'function';
+	out.slabStats = variants.map( v => v.slab && v.slab.slabStats ? v.slab.slabStats() : null );
+	return out;
 
 }
 
 try {
 
-	window.__result = task === 'exact' ? exactness( false ) : task === 'exactplain' ? exactness( true ) : await speed();
+	window.__result = await speed();
 
 } catch ( e ) {
 
