@@ -5,6 +5,7 @@ import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, bumpTopology, updateTree, updateOne, registerObject3D } from '../wasm/slab.js';
+import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
@@ -247,7 +248,7 @@ class Object3D extends EventDispatcher {
 		this.up = Object3D.DEFAULT_UP.clone();
 
 		const position = _slot !== null ? positionView( _slot ) : new Vector3();
-		const rotation = new Euler();
+		const rotation = _slot !== null ? objectEuler( _slot.i ) : new Euler(); // 3rs organ/anim: an Euler that can be recomputed lazily from the quaternion
 		const quaternion = _slot !== null ? quaternionView( _slot ) : new Quaternion();
 		const scale = _slot !== null ? scaleView( _slot ) : new Vector3( 1, 1, 1 );
 
@@ -265,6 +266,7 @@ class Object3D extends EventDispatcher {
 
 		rotation._onChange( onRotationChange );
 		quaternion._onChange( onQuaternionChange );
+		if ( _slot !== null ) objectEulerBind( this, rotation, onQuaternionChange );
 
 		Object.defineProperties( this, {
 			/**
@@ -1872,5 +1874,6 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
 registerObject3D( Object3D.prototype );
+animRegisterObject3D( Object3D.prototype );
 
 export { Object3D };

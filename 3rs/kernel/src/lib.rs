@@ -19,17 +19,22 @@
 
 mod batched;
 mod raycast;
+mod geom;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
+mod anim; // organ/anim: Skeleton.update, skinning bounds, AnimationMixer evaluation
+
 /// The host's (JavaScript's) own transcendental functions, imported from src/wasm/slab.js.
 /// Use these, never libm, wherever a result must match stock three bit for bit: they are not correctly
 /// rounded, so engines and libm disagree in the last bit. (Declaring `extern "C" fn sin` does NOT import:
 /// it links compiler-builtins silently. These names are not in compiler-builtins.)
 pub mod host {
+    // without this attribute the first use of any of these fails to link (undefined symbol); found by organ geom
+    #[link(wasm_import_module = "env")]
     extern "C" {
         pub fn js_sin(x: f64) -> f64;
         pub fn js_cos(x: f64) -> f64;
@@ -81,6 +86,49 @@ pub mod exact {
     #[inline(always)]
     pub fn abs(x: f64) -> f64 {
         f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff)
+    }
+}
+
+/// Test hook (3rs/diff/slab-selftest.js): calls host import number `which`, in the order of `host` above, so
+/// one test proves that every import links, is provided by the glue and is the host's own function.
+#[no_mangle]
+pub unsafe extern "C" fn seam_host_call(which: u32, x: f64, y: f64) -> f64 {
+    use host::*;
+    match which {
+        0 => js_sin(x),
+        1 => js_cos(x),
+        2 => js_tan(x),
+        3 => js_asin(x),
+        4 => js_acos(x),
+        5 => js_atan(x),
+        6 => js_atan2(x, y),
+        7 => js_pow(x, y),
+        8 => js_exp(x),
+        9 => js_log(x),
+        10 => js_log2(x),
+        11 => js_log10(x),
+        12 => js_sinh(x),
+        13 => js_cosh(x),
+        14 => js_tanh(x),
+        15 => js_cbrt(x),
+        16 => js_hypot(x, y),
+        17 => js_expm1(x),
+        18 => js_log1p(x),
+        _ => f64::NAN,
+    }
+}
+
+/// Test hook: the `exact` helpers, same idea.
+#[no_mangle]
+pub extern "C" fn seam_exact_call(which: u32, x: f64) -> f64 {
+    match which {
+        0 => exact::sqrt(x),
+        1 => exact::sqrtf(x as f32) as f64,
+        2 => exact::floor(x),
+        3 => exact::ceil(x),
+        4 => exact::trunc(x),
+        5 => exact::abs(x),
+        _ => f64::NAN,
     }
 }
 

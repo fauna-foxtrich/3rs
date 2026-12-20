@@ -342,7 +342,16 @@ function adopt( mesh, st, minGcap ) {
 	const rGtI = take( gcap * 16 ), rGtF = take( gcap * 80 ), rMissing = take( gcap * 4 );
 
 	const bytes = o;
-	const at = slab.malloc( bytes ); // zeroed. May grow the memory: every array read before this line may be dead,
+	const at = slab.tryMalloc( bytes ); // zeroed. May grow the memory: every array read before this line may be dead,
+
+	if ( at === 0 ) {
+
+		// the memory cannot hold it: nothing has been changed, the mesh stays on the stock path
+		st.dead = true;
+		return false;
+
+	}
+
 	src = held(); // so the mesh's arrays (which growth has just replaced, if they were ours) are read again
 	const token = {};
 	blockRegistry.register( token, { at, bytes, ref: st.ref } );
@@ -822,9 +831,11 @@ function scratchReserve( n ) {
 	if ( need > _scratchBytes ) {
 
 		if ( _scratchBytes > 0 ) slab.free( _scratchAt );
-		_scratchBytes = Math.max( need, _scratchBytes * 2, 4096 );
-		const at = slab.malloc( _scratchBytes );
-		_scratchAt = at;
+		_scratchBytes = 0;
+		const bytes = Math.max( need, 4096 );
+		const at = slab.tryMalloc( bytes );
+		if ( at === 0 ) return 0; // the memory cannot hold it: stock loop
+		_scratchAt = at; _scratchBytes = bytes;
 
 	}
 
@@ -861,6 +872,7 @@ function instancedBounds( mesh, kind, geo ) {
 
 	const count = mesh.count;
 	const base = scratchReserve( count );
+	if ( base === 0 ) return null;
 	const q = base >> 3, F64 = slab.F64;
 
 	if ( kind === 0 ) {
@@ -926,6 +938,7 @@ export function instancedRaycastCandidates( mesh, raycaster, probe ) {
 	const gs = geometry.boundingSphere;
 
 	const base = scratchReserve( count );
+	if ( base === 0 ) return null;
 	const q = base >> 3, F64 = slab.F64;
 	writeRay( F64, q, raycaster );
 	F64.set( worldOf( mesh ).elements, q + 8 );

@@ -1,4 +1,4 @@
-// node [--expose-gc] 3rs/diff/slab-selftest.mjs [--chrome] [--cfg='{"growth":"fixed","maxNodes":100000,"organHeapMB":900}']
+// node [--expose-gc] 3rs/diff/slab-selftest.mjs [--chrome] [--high] [--cfg='{"growth":"fixed","maxNodes":100000,"organHeapMB":900}']
 // Growth, columns and the shared arena (slab-selftest.js), in Node or, with --chrome, in Chrome (PORT default 8301).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -35,14 +35,14 @@ if ( opts.chrome ) {
 		const page = await browser.newPage();
 		await page.evaluateOnNewDocument( cfg => { globalThis.__3RS = JSON.parse( cfg ); }, opts.cfg );
 		await page.goto( `http://localhost:${PORT}/blank` );
-		out = await page.evaluate( async () => {
+		out = await page.evaluate( async high => {
 
 			const THREE = await import( '/src/Three.Core.js' ), S = await import( '/src/wasm/slab.js' );
-			const r = await ( await import( '/3rs/diff/slab-selftest.js' ) ).run( THREE, S );
+			const r = await ( await import( '/3rs/diff/slab-selftest.js' ) ).run( THREE, S, { high } );
 			r.where = navigator.userAgent.match( /Chrome\/[\d.]+/ )[ 0 ];
 			return r;
 
-		} );
+		}, opts.high === '1' );
 
 	} finally {
 
@@ -55,12 +55,12 @@ if ( opts.chrome ) {
 
 	globalThis.__3RS = JSON.parse( opts.cfg );
 	const THREE = await import( '../../src/Three.Core.js' ), S = await import( '../../src/wasm/slab.js' );
-	out = await ( await import( './slab-selftest.js' ) ).run( THREE, S );
+	out = await ( await import( './slab-selftest.js' ) ).run( THREE, S, { high: opts.high === '1' } );
 	out.where = 'node ' + process.version;
 
 }
 
 const i = out.info;
-console.log( `${out.where} growth=${i.growth}: ${out.checks} checks, ${out.failures.length} failed; memory ${i.before.memoryBytes >> 20} -> ${i.after.memoryBytes >> 20} MB in ${i.generations} view replacements, ${i.after.capacity} slots, columns ${i.after.columns.join( ',' )}${i.gcChecked ? ', gc checked' : ''}` );
+console.log( `${out.where} growth=${i.growth}: ${out.checks} checks, ${out.failures.length} failed; memory ${Math.round( i.before.memoryBytes / 1048576 )} -> ${Math.round( i.after.memoryBytes / 1048576 )} MB in ${i.generations} view replacements, ${i.after.capacity} slots, columns ${i.after.columns.join( ',' )}${i.gcChecked ? ', gc checked' : ''}${i.ownerReuseChecked ? ', owner reuse checked' : ''}${i.high ? ', heap reached ' + i.high : ''}` );
 for ( const f of out.failures ) console.log( '  FAILED: ' + f );
 process.exit( out.failures.length ? 1 : 0 );

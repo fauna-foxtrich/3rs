@@ -1,6 +1,6 @@
 // Checks of the slab's organ interface that have no stock counterpart: growth, columns, the shared arena.
 // run( THREE, slabModule ) -> { checks, failures: [ string ], info }. Used by slab-selftest.mjs (Node and Chrome).
-export async function run( THREE, S ) {
+export async function run( THREE, S, options = {} ) {
 
 	const slab = S.slab, failures = [];
 	let checks = 0;
@@ -124,6 +124,182 @@ export async function run( THREE, S ) {
 		for ( let i = 0; i < 10 && S.slabStats().arenaLive > liveBefore; i ++ ) { globalThis.gc(); await new Promise( r => setTimeout( r, 50 ) ); }
 		ok( S.slabStats().arenaLive === liveBefore, 'mallocFor blocks are freed when their owner is collected' );
 		info.gcChecked = true;
+
+	}
+
+	// a block freed early must not be freed again, under its next holder, when its first owner is collected
+	// (the mallocFor bug raycast found: the finalizer was never cancelled)
+	if ( typeof globalThis.gc === 'function' ) {
+
+		let second;
+		const keepAlive = {};
+		( () => {
+
+			const firstOwner = {};
+			const p = slab.mallocFor( firstOwner, 3000 );
+			slab.free( p ); // early, as dispose() does
+			second = slab.mallocFor( keepAlive, 3000 );
+			ok( second === p, 'the freed address is handed to the next owner (test premise)' );
+			slab.U8[ second ] = 99;
+
+		} )();
+		for ( let i = 0; i < 8; i ++ ) { globalThis.gc(); await new Promise( r => setTimeout( r, 30 ) ); }
+		const third = slab.malloc( 3000 );
+		ok( third !== second, 'collecting the first owner does not free the block of the second owner' );
+		ok( slab.U8[ second ] === 99, 'the second owner still has its bytes' );
+		slab.free( third ); slab.free( second );
+		info.ownerReuseChecked = true;
+
+	}
+
+	// exhaustion is a typed error, or 0 from tryMalloc, and changes nothing
+	{
+
+		const before = S.slabStats();
+		let err = null;
+		try { slab.malloc( 5 * 2 ** 30 ); } catch ( e ) { err = e; }
+		ok( err instanceof slab.OutOfMemory && err.code === '3RS_OOM' && err instanceof RangeError, 'malloc beyond the limit throws slab.OutOfMemory' );
+		ok( slab.tryMalloc( 5 * 2 ** 30 ) === 0, 'tryMalloc beyond the limit returns 0' );
+		const after = S.slabStats();
+		ok( after.heapUsed === before.heapUsed && after.arenaLive === before.arenaLive, 'a failed malloc changes nothing' );
+		const t = slab.tryMalloc( 100 );
+		ok( t !== 0, 'tryMalloc returns an address otherwise' );
+		slab.free( t );
+
+	}
+
+	// shrink gives the tail of a block back, the head keeps its address and contents
+	{
+
+		const p = slab.malloc( 1 << 20 ), U8 = slab.U8;
+		for ( let k = 0; k < 5000; k ++ ) U8[ p + k ] = k & 255;
+		const live0 = S.slabStats().arenaLive, used0 = S.slabStats().heapUsed;
+		const given = slab.shrink( p, 5000 );
+		ok( given > ( 1 << 20 ) - 6400 && S.slabStats().arenaLive === live0 - given, 'shrink gives back the tail (' + given + ' bytes of ' + ( 1 << 20 ) + ')' );
+		ok( slab.shrink( p, 5000 ) === 0, 'shrinking to the same size frees nothing' );
+		const got = [];
+		let inside = 0, overlap = false;
+		for ( const size of [ 400000, 200000, 100000, 50000, 20000, 9000, 4000 ] ) {
+
+			const q = slab.malloc( size );
+			got.push( q );
+			if ( q > p && q < p + ( 1 << 20 ) ) inside ++;
+			if ( q < p + 5000 && q + size > p ) overlap = true;
+			slab.U8.fill( 255, q, q + size );
+
+		}
+
+		ok( inside >= 3, 'the freed tail is reused (' + inside + ' of 7 blocks landed in it)' );
+		ok( ! overlap, 'nothing lands on the kept head' );
+		ok( S.slabStats().heapUsed - used0 < 300000, 'reuse of the tail did not grow the heap' );
+		let intact = true;
+		for ( let k = 0; k < 5000; k ++ ) if ( slab.U8[ p + k ] !== ( k & 255 ) ) intact = false;
+		ok( intact, 'the kept head still has its bytes' );
+		for ( const q of got ) slab.free( q );
+		slab.free( p );
+
+	}
+
+	// mallocRaw skips the zero fill; a block freed off the top of the heap serves any later size, zeroed
+	{
+
+		const p = slab.malloc( 70000 );
+		slab.U8.fill( 7, p, p + 70000 );
+		slab.free( p );
+		const q = slab.mallocRaw( 70000 );
+		ok( q === p ? slab.U8[ q + 69999 ] === 7 : true, 'mallocRaw leaves a reused block as it was' );
+		slab.free( q );
+		const z = slab.malloc( 70000 );
+		ok( slab.U8[ z ] === 0 && slab.U8[ z + 69999 ] === 0, 'malloc zeroes a reused block' );
+		slab.free( z );
+
+		const used = S.slabStats().heapUsed;
+		const top = slab.malloc( 123456 );
+		if ( top === used ) { // it came off the top of the heap
+
+			slab.U8.fill( 9, top, top + 123456 );
+			slab.free( top );
+			ok( S.slabStats().heapUsed === used, 'a block freed at the top of the heap lowers the top' );
+			const a = slab.alloc( 4096 );
+			let zero = true;
+			for ( let k = 0; k < 4096; k ++ ) if ( slab.U8[ a + k ] !== 0 ) zero = false;
+			ok( a === used && zero, 'memory taken again from the top is zero' );
+
+		}
+
+	}
+
+	// every host math import links, is provided, and is the host's own function; same for the exact helpers
+	{
+
+		const host = [ Math.sin, Math.cos, Math.tan, Math.asin, Math.acos, Math.atan, Math.atan2, Math.pow, Math.exp, Math.log, Math.log2, Math.log10, Math.sinh, Math.cosh, Math.tanh, Math.cbrt, Math.hypot, Math.expm1, Math.log1p ];
+		const xs = [ 0.3, - 0.7, 1e-9, 0.999999, 2.5, 1234.5678, - 0, NaN ];
+		let bad = [];
+
+		for ( let w = 0; w < host.length; w ++ ) for ( const x of xs ) for ( const y of [ 0.5, - 3 ] ) {
+
+			const two = host[ w ].length === 2;
+			const want = two ? host[ w ]( x, y ) : host[ w ]( x ), got = slab.kernel.seam_host_call( w, x, y );
+			if ( ! Object.is( want, got ) && ! bad.includes( host[ w ].name ) ) bad.push( host[ w ].name );
+
+		}
+
+		ok( bad.length === 0, 'host imports callable and equal to Math.* (' + ( bad.join( ', ' ) || 'all 19' ) + ')' );
+		ok( Number.isNaN( slab.kernel.seam_host_call( 19, 1, 1 ) ), 'no twentieth host import' );
+		const exact = [ Math.sqrt, x => Math.fround( Math.sqrt( Math.fround( x ) ) ), Math.floor, Math.ceil, Math.trunc, Math.abs ];
+		bad = [];
+		for ( let w = 0; w < exact.length; w ++ ) for ( const x of [ 2, 0.1, 1e300, 5e-324, - 2.5, 2.5, - 0, 0.49999999999999994, 4503599627370497, NaN, Infinity ] ) if ( ! Object.is( exact[ w ]( x ), slab.kernel.seam_exact_call( w, x ) ) ) bad.push( w + ':' + x );
+		ok( bad.length === 0, 'crate::exact equals Math.sqrt / fround(sqrt) / floor / ceil / trunc / abs (' + ( bad.join( ' ' ) || 'all' ) + ')' );
+
+	}
+
+	// scratch: one reusable workspace
+	{
+
+		const a = slab.scratch( 1000 ), b = slab.scratch( 500 );
+		ok( a !== 0 && a === b, 'scratch reuses its block' );
+		const c = slab.scratch( 5e6 ), d = slab.scratch( 100 ), used = S.slabStats().heapUsed;
+		ok( c === d, 'scratch keeps the larger block' );
+		slab.scratch( 4e6 ); slab.scratch( 5e6 );
+		ok( S.slabStats().heapUsed === used, 'scratch does not allocate again for smaller requests' );
+
+	}
+
+	// addresses above 2^31: slots, columns, arena blocks and the traversal order all live up there
+	if ( options.high === true && slab.growable ) {
+
+		const pad = 2 ** 31 + 2 ** 26 - S.slabStats().heapUsed;
+		if ( pad > 0 ) { let left = pad; while ( left > 0 ) { const n = Math.min( left, 2 ** 30 ); slab.alloc( n ); left -= n; } } // untouched pages: address space only
+		const base = S.slabStats().heapUsed;
+		ok( base > 2 ** 31, 'heap is past 2 GiB (' + ( base / 2 ** 30 ).toFixed( 2 ) + ' GiB)' );
+		const hi = new THREE.Object3D(), kids = [];
+		const colHigh = slab.addColumn( 'selftest_high', Float64Array, 2 );
+		for ( let i = 0; i < 9000; i ++ ) { const o = new THREE.Object3D(); o.position.set( i, 2 * i, 3 ); hi.add( o ); kids.push( o ); }
+		const last = kids[ kids.length - 1 ];
+		ok( last[ S.kF ] > 2 ** 31 && colHigh.ptr( last[ S.kI ] ) > 2 ** 31, 'new slots and columns are above 2 GiB' );
+		hi.position.set( 100, 0, 0 );
+		hi.updateMatrixWorld();
+		let good = true;
+		for ( let i = 0; i < kids.length; i ++ ) { const e = kids[ i ].matrixWorld.elements; if ( e[ 12 ] !== 100 + i || e[ 13 ] !== 2 * i ) good = false; }
+		ok( good, 'update of a tree whose slots are above 2 GiB' );
+		kids[ 7 ].position.x = - 5; kids[ 7 ].matrixWorld.elements[ 13 ] = 12345; // a hand-write that stock would overwrite
+		hi.updateMatrixWorld();
+		ok( kids[ 7 ].matrixWorld.elements[ 12 ] === 95 && kids[ 7 ].matrixWorld.elements[ 13 ] === 14, 'dirty tracking and mirrors above 2 GiB' );
+		kids[ 9 ].matrixAutoUpdate = false; kids[ 9 ].matrix.elements[ 12 ] = 77; kids[ 9 ].matrixWorldNeedsUpdate = true; kids[ 9 ].updateWorldMatrix( true, false );
+		ok( kids[ 9 ].matrixWorld.elements[ 12 ] === 177, 'single-node update above 2 GiB' );
+		colHigh.array[ colHigh.at( last[ S.kI ] ) + 1 ] = 2.5;
+		ok( slab.F64[ colHigh.ptr( last[ S.kI ] ) / 8 + 1 ] === 2.5, 'column index and address agree above 2 GiB' );
+		const low = [];
+		let q = slab.malloc( 100000 );
+		while ( q < 2 ** 31 && low.length < 100000 ) { low.push( q ); q = slab.malloc( 100000 ); } // use up what is free lower down
+		for ( const b of low ) slab.free( b );
+		const r = slab.mallocFor( {}, 64 );
+		ok( q > 2 ** 31, 'arena block above 2 GiB' );
+		slab.U32[ q / 4 + 3 ] = 0xdeadbeef;
+		ok( slab.U32[ q / 4 + 3 ] === 0xdeadbeef && slab.shrink( q, 100 ) > 0, 'read, write and shrink above 2 GiB' );
+		slab.free( q ); slab.free( r );
+		ok( slab.malloc( 100 ) === q, 'free and reuse above 2 GiB' );
+		info.high = ( S.slabStats().heapUsed / 2 ** 30 ).toFixed( 2 ) + ' GiB';
 
 	}
 
