@@ -19,6 +19,7 @@
 // KERNEL_WASM: a base64 string (instantiated now) or, in async bundles, a function returning the .wasm URL (3rs/build.sh).
 // KERNEL_MAP: the fetched form's memory map (seam addresses, read from that very module by 3rs/build.sh); null when embedded.
 import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
+import { disposeRegister } from './dispose.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
 import { Matrix4 } from '../math/Matrix4.js';
@@ -96,7 +97,9 @@ export function matrixOff() {
 // ---- memory ---------------------------------------------------------------------------------
 
 const BLOCK_SHIFT = 12, BLOCK_SLOTS = 1 << BLOCK_SHIFT, BLOCK_MASK = BLOCK_SLOTS - 1;
-const MAX_BLOCKS = 1024, MAX_COLS = 64, ABI = 4;
+// a resource space's blocks are smaller (its memory follows its use); the kernel's render.rs has the same constant
+export const SPACE_SHIFT = 10, SPACE_SLOTS = 1 << SPACE_SHIFT;
+const MAX_BLOCKS = 1024, MAX_COLS = 64, ABI = 5;
 const PAGE = 65536;
 const XF_BYTES = 42 * 8, META_BYTES = 16;
 
@@ -199,8 +202,8 @@ function instantiateLater( src ) {
 function install( k ) {
 
 	if ( k.seam_abi() !== ABI ) throw new Error( 'kernel ABI ' + k.seam_abi() + ', glue expects ' + ABI + ' (run 3rs/build.sh)' );
-	const m = { abi: ABI, heapBase: k.seam_heap_base(), dir: k.seam_dir(), any: k.seam_any(), outU: k.seam_out_u() };
-	if ( _map !== null && ( m.heapBase !== _map.heapBase || m.dir !== _map.dir || m.any !== _map.any || m.outU !== _map.outU ) ) throw new Error( 'kernel memory map differs from KERNEL_MAP (run 3rs/build.sh)' );
+	const m = { abi: ABI, heapBase: k.seam_heap_base(), dir: k.seam_dir(), any: k.seam_any(), outU: k.seam_out_u(), resMask: k.seam_res_mask() };
+	if ( _map !== null && ( m.heapBase !== _map.heapBase || m.dir !== _map.dir || m.any !== _map.any || m.outU !== _map.outU || m.resMask !== _map.resMask ) ) throw new Error( 'kernel memory map differs from KERNEL_MAP (run 3rs/build.sh)' );
 	_map = m;
 	ex = k; _kernelLive = k; live = true;
 	if ( _sphereCol >= 0 ) k.seam_sphere_col( _sphereCol );
@@ -389,6 +392,7 @@ makeViews();
 
 const DIR = wasmBroken ? 0 : _map.dir; // byte address: u32 base[ MAX_COLS ][ MAX_BLOCKS ], then u32 width[ MAX_COLS ]
 const ANY = wasmBroken ? 0 : _map.any; // byte: something changed since the last update pass looked
+const RES_MASK = wasmBroken ? 0 : _map.resMask; // u64 in SHARED: bit per column id that belongs to a resource space
 
 /**
  * Thrown by slab.alloc / malloc / mallocFor / scratch / addColumn, and by `new Object3D`, when the wasm memory
@@ -607,11 +611,14 @@ function scratch( bytes ) {
 // owner -> block. The token is what free() uses to cancel the registration; the held value carries it too, so
 // a callback that was already queued when the block was freed cannot touch the address's next holder either.
 const _blockOwner = new Map(); // ptr -> token, for live blocks made by mallocFor
-const _ownerRegistry = new FinalizationRegistry( token => { if ( _blockOwner.get( token.ptr ) === token ) free( token.ptr ); } );
+// Resource-space slots (Space below) are finalized through this registry too (their token names the space): one
+// registry for owner-tracked memory, as when cull's records were mallocFor blocks (each registry is a separate
+// cleanup job for V8; the churn gate's forced-collection timing was measured to depend on their number).
+const _ownerRegistry = new FinalizationRegistry( token => { if ( token.space !== undefined ) token.space.finalize( token ); else if ( _blockOwner.get( token.ptr ) === token ) free( token.ptr ); } );
 
 function mallocFor( owner, bytes ) {
 
-	const ptr = malloc( bytes ), token = { ptr };
+	const ptr = malloc( bytes ), token = { space: undefined, slot: 0, ptr };
 	_blockOwner.set( ptr, token );
 	_ownerRegistry.register( owner, token, token );
 	return ptr;
@@ -625,16 +632,20 @@ let nBlocks = 0;
 
 class Column {
 
-	constructor( id, name, type, width ) {
+	constructor( id, name, type, width, space ) {
 
 		/** Index of the column in the kernel's directory: pass it to Rust, `crate::col( id, slot )`. */
 		this.id = id;
+		/** The space whose slots index it: null for the Object3D slab (space 'object'), else a resource Space. */
+		this.space = space;
 		this.name = name;
 		this.type = type;
 		/** Elements per slot. */
 		this.width = width;
 		this.bytesPerSlot = width * type.BYTES_PER_ELEMENT;
 		this._shift = Math.log2( type.BYTES_PER_ELEMENT );
+		this._bs = space === null ? BLOCK_SHIFT : SPACE_SHIFT; // slots per block: 4096 (objects), 1024 (resource spaces)
+		this._bm = ( 1 << this._bs ) - 1;
 
 	}
 
@@ -644,14 +655,14 @@ class Column {
 	/** Index into `this.array` of the first element of `slot`. Constant for the life of the slot: cache it. */
 	at( slot ) {
 
-		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] >>> this._shift ) + ( slot & BLOCK_MASK ) * this.width;
+		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> this._bs ) ] >>> this._shift ) + ( slot & this._bm ) * this.width;
 
 	}
 
 	/** Byte address of `slot` in wasm memory. */
 	ptr( slot ) {
 
-		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] + ( slot & BLOCK_MASK ) * this.bytesPerSlot;
+		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> this._bs ) ] + ( slot & this._bm ) * this.bytesPerSlot;
 
 	}
 
@@ -674,7 +685,7 @@ function viewOf( type ) {
 
 }
 
-function addColumn( name, type, width = 1 ) {
+function addColumn( name, type, width = 1, space = null ) {
 
 	if ( wasmBroken ) throw new Error( '3rs: no slab (wasm kernel unavailable)' );
 	if ( viewOf( type ) === undefined ) throw new Error( '3rs: addColumn type must be Float64Array, Float32Array, Int32Array, Uint32Array, Uint16Array, Int16Array, Uint8Array or Int8Array' );
@@ -682,16 +693,21 @@ function addColumn( name, type, width = 1 ) {
 
 	if ( have !== undefined ) {
 
-		if ( have.type !== type || have.width !== width ) throw new Error( '3rs: column "' + name + '" already exists as ' + have.type.name + ' x' + have.width );
+		if ( have.type !== type || have.width !== width || have.space !== space ) throw new Error( '3rs: column "' + name + '" already exists as ' + have.type.name + ' x' + have.width );
 		return have;
 
 	}
 
 	if ( columns.length === MAX_COLS ) throw new Error( '3rs: out of columns (' + MAX_COLS + ')' );
-	const col = new Column( columns.length, name, type, width );
+	const col = new Column( columns.length, name, type, width, space );
+	const blocks = space === null ? nBlocks : space.blocks;
+	const slots = space === null ? BLOCK_SLOTS : SPACE_SLOTS;
+	for ( let b = 0; b < blocks; b ++ ) { const p = heapAlloc( slots * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
 	U32[ ( DIR >>> 2 ) + MAX_COLS * MAX_BLOCKS + col.id ] = col.bytesPerSlot;
-	for ( let b = 0; b < nBlocks; b ++ ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
+	// seam_reset zeroes an Object3D slot in every column but these
+	if ( space !== null ) U32[ ( RES_MASK >>> 2 ) + ( col.id >> 5 ) ] |= 1 << ( col.id & 31 );
 	columns.push( col );
+	if ( space !== null ) space.columns.push( col );
 	return col;
 
 }
@@ -699,10 +715,157 @@ function addColumn( name, type, width = 1 ) {
 function addBlock() {
 
 	if ( nBlocks * BLOCK_SLOTS >= MAX_NODES ) throw new Error( '3rs: Object3D slab exhausted (' + MAX_NODES + ' live objects; raise globalThis.__3RS.maxNodes before three loads)' );
-	for ( const col of columns ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + nBlocks ] = p; }
+	for ( const col of columns ) { if ( col.space !== null ) continue; const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + nBlocks ] = p; }
 	if ( ex === null ) _pendingBlocks.push( nBlocks ); // its pending slots are set up by allocSlot, the rest by takeOver
 	else { slab.crossings ++; ex.seam_init_block( nBlocks, F_WAUTO ); }
 	nBlocks ++;
+
+}
+
+// ---- resource spaces (3rs/RENDER-SEAM.md §2.1, §3) --------------------------------------------
+// A resource space gives JS objects other than Object3Ds (BufferGeometry, Material) slots of their own: its own
+// slot counter, free list, blocks and FinalizationRegistry, over the same column directory (one more allocator,
+// not a second memory scheme: Column.at / ptr, crate::col( id, slot ), growth and OOM are the slab's).
+//   - slot 0 is never handed out: a zero in any column that names a resource means "none".
+//   - every space has a column GEN (u32): bumped by the owner's dispose() (the slot is KEPT: three re-uploads
+//     a disposed resource on its next use) and at finalization. Anything kept across renders stores (slot, gen).
+//   - finalization (the handle held by the owner under the space's symbol is collected): GEN bumped, the other
+//     columns zeroed, the slot onto the free list. The registry's held value is a token that must still be the
+//     slot's current one, so a callback can never touch a slot that was handed out again.
+//   - a frozen owner, or a slab that cannot grow, gets slot 0 (its users take the stock path).
+// Nothing is created until slab.space( name ) is first called.
+
+class Space {
+
+	constructor( name, init ) {
+
+		this.name = name;
+		this.key = Symbol( '3rs_' + name + 'Slot' );
+		this.blocks = 0;
+		this.next = 1; // slot 0 is never handed out
+		this.freeSlots = [];
+		this.columns = [];
+		this.tokens = []; // slot -> the live owner's token (the late-finalizer guard)
+		this.init = init || null; // ( owner, slot ) for a newly handed-out slot, after its columns are zeroed
+		this.live = 0;
+		this.registry = USE_FINALIZER ? _ownerRegistry : null; // shared with mallocFor's blocks (see there)
+		this.GEN = addColumn( name + '.GEN', Uint32Array, 1, this );
+		disposeRegister( this ); // the owner's dispose() bumps GEN (src/wasm/dispose.js)
+
+	}
+
+	/** Registers a column of this space ( named '<space>.<name>' in the directory ). */
+	addColumn( name, type, width = 1 ) { return addColumn( this.name + '.' + name, type, width, this ); }
+
+	/** The owner's slot, handed out on first call; 0 if it cannot have one (frozen, memory full). */
+	slotOf( owner ) {
+
+		const h = owner[ this.key ];
+		if ( h !== undefined ) return h.slot;
+		return this.claim( owner );
+
+	}
+
+	claim( owner ) {
+
+		const h = { slot: 0 };
+
+		try { owner[ this.key ] = h; } catch ( e ) { return 0; } // frozen (strict mode throws)
+		if ( owner[ this.key ] !== h ) return 0;
+
+		let slot;
+
+		if ( this.freeSlots.length > 0 ) {
+
+			slot = this.freeSlots.pop(); // zeroed when it was freed
+
+		} else {
+
+			if ( this.next >= this.blocks * SPACE_SLOTS ) {
+
+				try { this.addBlock(); } catch ( e ) { if ( e instanceof SlabOutOfMemory ) return 0; throw e; } // h.slot stays 0: stock for good
+
+			}
+
+			slot = this.next ++;
+
+		}
+
+		h.slot = slot;
+		const token = { space: this, slot, ptr: 0 };
+		this.tokens[ slot ] = token;
+		this.live ++;
+		if ( this.registry !== null ) this.registry.register( h, token );
+		if ( this.init !== null ) this.init( owner, slot );
+		return slot;
+
+	}
+
+	addBlock() {
+
+		if ( this.blocks === MAX_BLOCKS ) throw new SlabOutOfMemory( '3rs: resource space "' + this.name + '" full (' + MAX_BLOCKS * SPACE_SLOTS + ' slots)' );
+		const b = this.blocks;
+		// from the arena (zeroed): a block a churning scene freed is reused before the heap top moves (and grows the memory by a quarter)
+		for ( const col of this.columns ) { const p = heapAlloc( SPACE_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; }
+		this.blocks = b + 1;
+
+	}
+
+	/** Current generation of a slot. */
+	gen( slot ) { return U32[ this.GEN.at( slot ) ]; }
+
+	bump( slot ) { const i = this.GEN.at( slot ); U32[ i ] = ( U32[ i ] + 1 ) >>> 0; }
+
+	finalize( token ) {
+
+		const slot = token.slot;
+		if ( this.tokens[ slot ] !== token ) return; // not the slot's current owner: never touch it
+		this.tokens[ slot ] = undefined;
+		this.bump( slot );
+
+		for ( const col of this.columns ) {
+
+			if ( col === this.GEN ) continue;
+			const p = col.ptr( slot );
+			U8.fill( 0, p, p + col.bytesPerSlot );
+
+		}
+
+		this.live --;
+		this.freeSlots.push( slot );
+
+	}
+
+}
+
+const _spaces = new Map();
+let _objectSpace = null;
+
+/**
+ * slab.space( name ): the resource space `name`, created on first call ( init( owner, slot ) runs for every newly
+ * handed-out slot ). Space 'object' is the Object3D slab itself: { name, addColumn, slotOf( o ) = o[ kI ] }.
+ * A resource space: { name, key, GEN, addColumn( name, type, width ), slotOf( owner ), gen( slot ), live }.
+ */
+function space( name, init ) {
+
+	if ( name === 'object' ) {
+
+		if ( _objectSpace === null ) _objectSpace = { name: 'object', addColumn: ( n, t, w ) => addColumn( n, t, w ), slotOf: o => o[ kI ], gen: undefined };
+		return _objectSpace;
+
+	}
+
+	let s = _spaces.get( name );
+
+	if ( s === undefined ) {
+
+		if ( wasmBroken ) throw new Error( '3rs: no slab (wasm kernel unavailable)' );
+		s = new Space( name, init );
+		_spaces.set( name, s );
+
+	}
+
+	return s;
 
 }
 
@@ -724,7 +887,10 @@ export const slab = {
 	 * @param {number} [width=1]
 	 * @return {Column} { id, name, type, width, bytesPerSlot, array, at( slot ), ptr( slot ) }
 	 */
-	addColumn,
+	addColumn: ( name, type, width ) => addColumn( name, type, width ),
+
+	/** Resource spaces (3rs/RENDER-SEAM.md §2.1): see `space` above. */
+	space,
 
 	/** Looks up a registered column by name ( 'xf' and 'meta' are the core ones ). */
 	column: name => columns.find( c => c.name === name ),

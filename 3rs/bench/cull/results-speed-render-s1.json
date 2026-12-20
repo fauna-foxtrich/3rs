@@ -1,0 +1,715 @@
+[
+ {
+  "n": 1000,
+  "inside": 0.1,
+  "label": "shared",
+  "ms": {
+   "before": 0.050000011920928955,
+   "after": 0.03999999165534973
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 1000,
+  "inside": 0.5,
+  "label": "shared",
+  "ms": {
+   "before": 0.07000002264976501,
+   "after": 0.07000002264976501
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 1000,
+  "inside": 1,
+  "label": "shared",
+  "ms": {
+   "before": 0.16999998688697815,
+   "after": 0.10499998927116394
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 1000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 10000,
+  "inside": 0.1,
+  "label": "shared",
+  "ms": {
+   "before": 0.23999997973442078,
+   "after": 0.2550000250339508
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 10000,
+  "inside": 0.5,
+  "label": "shared",
+  "ms": {
+   "before": 0.6649999916553497,
+   "after": 0.6699999868869781
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 10000,
+  "inside": 1,
+  "label": "shared",
+  "ms": {
+   "before": 1.0400000214576721,
+   "after": 1.0450000166893005
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 10000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.1,
+  "label": "shared",
+  "ms": {
+   "before": 1.7599999904632568,
+   "after": 1.8499999940395355
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.5,
+  "label": "shared",
+  "ms": {
+   "before": 3.429999977350235,
+   "after": 3.4249999821186066
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 1,
+  "label": "shared",
+  "ms": {
+   "before": 5.965000003576279,
+   "after": 5.780000001192093
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.1,
+  "unique": true,
+  "label": "unique geometry+material",
+  "ms": {
+   "before": 9.519999980926514,
+   "after": 7.075000017881393
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.5,
+  "unique": true,
+  "label": "unique geometry+material",
+  "ms": {
+   "before": 23.735000014305115,
+   "after": 22.084999978542328
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 1,
+  "unique": true,
+  "label": "unique geometry+material",
+  "ms": {
+   "before": 46.604999989271164,
+   "after": 42.7950000166893
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.1,
+  "unique": true,
+  "shuffled": true,
+  "label": "unique, materials shuffled",
+  "ms": {
+   "before": 12.275000005960464,
+   "after": 9.129999995231628
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 1,
+  "unique": true,
+  "shuffled": true,
+  "label": "unique, materials shuffled",
+  "ms": {
+   "before": 48.37000000476837,
+   "after": 45.11500000953674
+  },
+  "stats": {
+   "before": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 120,
+    "crossings": 120,
+    "builds": 1,
+    "collects": 1,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 119,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ },
+ {
+  "n": 50000,
+  "inside": 0.5,
+  "churn": true,
+  "label": "one add+remove per frame",
+  "ms": {
+   "before": 5.134999990463257,
+   "after": 5.459999978542328
+  },
+  "stats": {
+   "before": {
+    "calls": 90,
+    "crossings": 90,
+    "builds": 90,
+    "collects": 90,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 89,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   },
+   "after": {
+    "calls": 90,
+    "crossings": 90,
+    "builds": 90,
+    "collects": 90,
+    "stock": 0,
+    "declined": 0,
+    "resumes": 0,
+    "escapes": 50000,
+    "stale": 0,
+    "jsSorts": 1,
+    "kernelSorts": 89,
+    "msDerive": 0,
+    "msPre": 0,
+    "msSync": 0,
+    "msKernel": 0,
+    "msJS": 0,
+    "msArrange": 0
+   }
+  }
+ }
+]

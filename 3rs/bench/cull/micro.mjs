@@ -27,7 +27,7 @@ for ( const cfg of [ { n: 50000, inside: 1 }, { n: 50000, inside: 0.1 }, { n: 10
 		const b = { ...cullStats };
 		list.init();
 		const t = performance.now();
-		r = cullProject( scene, camera, true, false, list, state, objects, frustum, psm );
+		r = cullProject( scene, camera, true, false, list, state, objects, frustum, psm, undefined, 0 ); // frame, render depth
 		list.finish();
 		best.total = Math.min( best.total, performance.now() - t );
 		for ( const k of [ 'msSync', 'msKernel', 'msJS', 'msArrange' ] ) best[ k ] = Math.min( best[ k ], cullStats[ k ] - b[ k ] );
@@ -54,11 +54,11 @@ for ( const cfg of [ { n: 50000, inside: 1 }, { n: 50000, inside: 0.1 }, { n: 10
 		scene.add( spare ); scene.remove( spare );
 		list.init();
 		const t = performance.now();
-		cullProject( scene, camera, true, false, list, state, objects, frustum, psm );
+		cullProject( scene, camera, true, false, list, state, objects, frustum, psm, undefined, 0 );
 		best = Math.min( best, performance.now() - t );
 
 	}
 
-	console.log( 'n=50000 inside=0.5 with the order rebuilt every frame: total', best.toFixed( 3 ) );
+	console.log( 'n=50000 inside=0.5 with the order rebuilt every frame: total', best.toFixed( 3 ), 'stock', cullStats.stock, cullStats.msDerive !== undefined ? 'derive+collect per frame ' + ( cullStats.msPre / cullStats.calls ).toFixed( 3 ) + ' derive ' + ( cullStats.msDerive / cullStats.calls ).toFixed( 3 ) : '' );
 
 }

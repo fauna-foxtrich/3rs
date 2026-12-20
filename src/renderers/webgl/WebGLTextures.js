@@ -1,5 +1,5 @@
 import { LinearFilter, LinearMipmapLinearFilter, LinearMipmapNearestFilter, NearestFilter, NearestMipmapLinearFilter, NearestMipmapNearestFilter, RGBAFormat, DepthFormat, DepthStencilFormat, UnsignedIntType, FloatType, MirroredRepeatWrapping, ClampToEdgeWrapping, RepeatWrapping, UnsignedByteType, NoColorSpace, LinearSRGBColorSpace, NeverCompare, AlwaysCompare, LessCompare, LessEqualCompare, EqualCompare, GreaterEqualCompare, GreaterCompare, NotEqualCompare, SRGBTransfer, LinearTransfer, UnsignedShortType, UnsignedInt248Type } from '../../constants.js';
-import { mvUserCode } from '../../wasm/mv.js';
+import { hookTexture } from '../../wasm/render.js';
 import { createElementNS, warn, error } from '../../utils.js';
 import { ColorManagement } from '../../math/ColorManagement.js';
 import { Vector2 } from '../../math/Vector2.js';
@@ -962,6 +962,8 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 	function uploadTexture( textureProperties, texture, slot ) {
 
+		hookTexture( texture ); // 3RS-HOOK: render seam (user epoch: texture.onUpdate)
+
 		let textureType = _gl.TEXTURE_2D;
 
 		if ( texture.isDataArrayTexture || texture.isCompressedArrayTexture ) textureType = _gl.TEXTURE_2D_ARRAY;
@@ -1461,7 +1463,6 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 			if ( texture.onUpdate ) {
 
-				mvUserCode(); // 3rs organ/mv: user code inside a draw
 				texture.onUpdate( texture );
 
 			}
@@ -1473,6 +1474,8 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 	}
 
 	function uploadCubeTexture( textureProperties, texture, slot ) {
+
+		hookTexture( texture ); // 3RS-HOOK: render seam (user epoch: texture.onUpdate)
 
 		if ( texture.image.length !== 6 ) return;
 
@@ -1728,7 +1731,6 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 			if ( texture.onUpdate ) {
 
-				mvUserCode(); // 3rs organ/mv: user code inside a draw
 				texture.onUpdate( texture );
 
 			}

@@ -5,7 +5,7 @@
 //! `castShadow || ( receiveShadow && VSM )` and the shadow frustum. JS then picks the depth material
 //! and draws. Anything not decided exactly here is emitted with E_ESC and decided by stock JS.
 
-use super::cull::{rec, sphere_inside, world_sphere_of, GeomRec, CF_FRUSTUM, CF_STALE, CF_VISIBLE, K_ESC, K_FAST};
+use super::cull::{rec, sphere_inside, world_sphere_of, CF_FRUSTUM, CF_STALE, CF_VISIBLE, K_ESC, K_FAST};
 
 const E_ESC: u32 = 1 << 24; // JS runs three's own per-object code (from the isMesh test on)
 const E_UPDATE: u32 = 16 << 24; // first user of its geometry this render: JS calls objects.update()
@@ -63,6 +63,7 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
     let count = pr.count as usize;
     let mask = pr.mask;
     let stamp = pr.stamp;
+    let sc = crate::render::space_cols();
     let pl = pr.planes;
     let mv = pr.mv;
     let mvi = pr.mvi;
@@ -86,15 +87,16 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                 *vis.add(n) = k as u32 | E_ESC;
                 n += 1;
             } else {
-                let g = o.geom as usize as *mut GeomRec;
+                // the geometry's slot in the render seam's geometry space (0: none); columns hoisted in `sc`
+                let g = o.geom as usize;
                 let mut fl = 0u32;
                 let mut inside = true;
                 if cf & CF_FRUSTUM != 0 {
-                    if g.is_null() || (*g).stamp != stamp {
+                    if g == 0 || *(sc.g_stamp.at(g) as *const u32) != stamp {
                         fl = E_ESC; // no current sphere for this geometry: stock computes it
                     } else {
                         // Sphere.copy( geometry.boundingSphere ).applyMatrix4( matrixWorld ), kept per slot by the seam
-                        let ws = world_sphere_of(i, g as *const f64);
+                        let ws = world_sphere_of(i, sc.g_sphere.at(g) as *const f64);
                         if ws.is_null() {
                             fl = E_ESC; // no sphere column: stock decides
                         } else {
@@ -105,11 +107,14 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                 if inside {
                     if fl == 0 {
                         // WebGLObjects.update() works once per geometry per frame; flag the first user
-                        if g.is_null() {
+                        if g == 0 {
                             fl = E_UPDATE;
-                        } else if (*g).seen != stamp {
-                            fl = E_UPDATE;
-                            (*g).seen = stamp;
+                        } else {
+                            let seen = sc.g_seen.at(g) as *mut u32;
+                            if *seen != stamp {
+                                fl = E_UPDATE;
+                                *seen = stamp;
+                            }
                         }
                     }
                     if fl & E_ESC == 0 {
