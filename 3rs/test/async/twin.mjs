@@ -1,5 +1,5 @@
 // node 3rs/test/async/twin.mjs [rounds] [--nan]
-// The seam's JS twin (src/wasm/slab.js, "the seam's JS twin") against the kernel's seam_* exports, on identical
+// The seam's JS twin (src/wasm/twin.js) against the kernel's seam_* exports, on identical
 // memory: every round fuzzes the state of a small tree (flags, dirty bits, versions, TRS, matrices, spheres),
 // snapshots it, runs one seam call on the kernel, snapshots the result, restores, runs the same call on the twin,
 // and compares the return value and every byte the seam owns (XF, META, the sphere column, organ columns, Globals).
@@ -9,8 +9,9 @@ globalThis.__3RS = {};
 const root = new URL( '../../../src/', import.meta.url ).href;
 const THREE = await import( root + 'Three.Core.js' );
 const S = await import( root + 'wasm/slab.js' );
+const { TWIN: T } = await import( root + 'wasm/twin.js' );
 const { slab } = S;
-const K = slab.kernel, T = slab._twin;
+const K = slab.kernel;
 if ( K === null ) throw new Error( 'no kernel' );
 
 let seed = 0x5eed; const rnd = () => { seed = ( Math.imul( seed, 1103515245 ) + 12345 ) >>> 0; return seed / 4294967296; };

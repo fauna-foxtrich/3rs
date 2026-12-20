@@ -1,10 +1,12 @@
 // In-page half of 3rs/diff/async.scenario.mjs: runs one differential scenario module (3rs/diff/scenarios/*.js)
-// once in this document's own module graph, recording as 3rs/diff/lib.js does, and, when the page was loaded with
-// __3RS.deferKernel, makes the held-back wasm modules arrive (slab.arrive) at given record counts. An arrival
+// once in this document's own module graph, recording as 3rs/diff/lib.js does. With `fetched`, an import map first
+// points every src/wasm/<stem>.wasm.js at <stem>.wasm.url.js, so three loads its wasm the way an async bundle does
+// (fetch, compile in the background, the seam's JS twin meanwhile); with __3RS.deferKernel the compiled modules are
+// held back and arrive (slab.arrive) at given record counts. An arrival
 // happens only at a record made outside WebGLRenderer.render, i.e. between two calls into three's draw: the
 // same kind of moment at which a fetched module is installed (between two tasks).
 //
-// runOne( { base, scenario, entry, seed, arrivals: [ [ atRecord, names | null ], ... ], dump } )
+// runOne( { base, scenario, entry, seed, fetched, arrivals: [ [ atRecord, names | null ], ... ], dump } )
 //   -> { items: [ label, kind, hash | string, count ], dumped: the values of item `dump`, arrived: [ record count, ... ], ready, loaded,
 //        organWorkBefore / organWorkAfter: wasm calls the organs made before / after the first arrival }
 
@@ -70,10 +72,32 @@ function hashItem( nums, start, count ) {
 
 }
 
-export async function runOne( { base, scenario, entry, seed, arrivals, dump = - 1 } ) {
+const STEMS = { kernel: 'KERNEL', anim: 'ANIM', batched: 'BATCHED', geom: 'GEOM', raycast: 'RAYCAST', shape: 'SHAPE' };
+
+export async function runOne( { base, scenario, entry, seed, fetched = false, arrivals, dump = - 1 } ) {
+
+	if ( fetched ) {
+
+		const imports = {};
+		for ( const stem of Object.keys( STEMS ) ) imports[ new URL( base + 'src/wasm/' + stem + '.wasm.js', location.href ).href ] = new URL( base + 'src/wasm/' + stem + '.wasm.url.js', location.href ).href;
+		const map = document.createElement( 'script' );
+		map.type = 'importmap';
+		map.textContent = JSON.stringify( { imports } );
+		document.head.appendChild( map );
+
+	}
 
 	const THREE = await import( base + entry );
 	const S = await import( base + 'src/wasm/slab.js' );
+
+	if ( fetched ) { // every organ module asked for now, so that all are compiled before the (synchronous) run starts
+
+		for ( const [ stem, NAME ] of Object.entries( STEMS ) ) if ( stem !== 'kernel' ) S.slab.organReady( stem, ( await import( base + 'src/wasm/' + stem + '.wasm.js' ) )[ NAME + '_WASM' ] );
+		await S.slab._compiled();
+		if ( S.slab.ready ) throw new Error( 'the kernel was installed before any arrival' );
+
+	}
+
 	const mod = await import( base + '3rs/diff/scenarios/' + scenario );
 
 	// work the organs did in wasm (their own crossing counters; a count is only made once a module is there)

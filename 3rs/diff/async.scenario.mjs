@@ -1,9 +1,11 @@
 // The wasm modules arriving late (async loading, src/wasm/slab.js "loading the kernel"): the differential scenarios
-// of the other organs, each run in a fresh document with __3RS.deferKernel, the held-back modules installed part-way
+// of the other organs, each run in a fresh document on the fetched form of the wasm modules (an import map points
+// src/wasm/*.wasm.js at *.wasm.url.js, see async-run.js) with __3RS.deferKernel, the held-back modules installed part-way
 // (slab.arrive) at several points, and everything recorded compared bit for bit (Object.is; as per-record hashes, see async-run.js) with a stock run
 // (__3RS.off = true) of the same seed. Arrival plans, per scenario:
 //   never        the kernel never comes: the seam's JS twin drives the slab, every organ stays on its stock path
 //   all@1/4      everything arrives a quarter of the way through the records, all@2/3 two thirds of the way
+//                (these two not for the 'heavy' scenarios below)
 //   core-first   the core kernel at 1/4, the off-frame organ modules at 2/3
 //   organs-first the off-frame organ modules at 1/4, the core kernel at 2/3
 // Arrivals happen only at a record made outside WebGLRenderer.render (3rs/diff/async-run.js). The kernel from
@@ -14,17 +16,18 @@ export const timeoutMs = 15 * 60000;
 
 const CORE = 'src/Three.Core.js', FULL = 'src/Three.js';
 const SCENARIOS = [
-	// scenario, entry, configuration, organ that must do wasm work after an arrival (null: the matrix organ only)
+	// scenario, entry, configuration, organ that must do wasm work after an arrival (null: the matrix organ only),
+	// 'heavy': long runs, given only the three plans never / core-first / organs-first (the gate runs this file each time)
 	[ 'matrix-tree.js', CORE, {}, null ],
 	[ 'matrix-dirty.js', CORE, {}, null ],
 	[ 'cull-lists.js', FULL, {}, 'cull' ],
-	[ 'mv-draw.js', FULL, { mvMain: true }, 'mv' ],
+	[ 'mv-draw.js', FULL, { mvMain: true }, 'mv', 'heavy' ],
 	[ 'anim-mixer.js', CORE, {}, 'anim' ],
 	[ 'anim-skeleton.js', CORE, {}, 'anim' ],
 	[ 'raycast-rays.js', CORE, { raycastMinTriangles: 0 }, 'raycast' ],
-	[ 'geom-ops.js', FULL, { alwaysWasm: true }, 'geom' ],
-	[ 'shape-ops.js', FULL, { alwaysWasm: true }, 'shape' ],
-	[ 'batched.js', CORE, {}, 'batched' ]
+	[ 'geom-ops.js', FULL, { alwaysWasm: true }, 'geom', 'heavy' ],
+	[ 'shape-ops.js', FULL, { alwaysWasm: true }, 'shape', 'heavy' ],
+	[ 'batched.js', CORE, {}, 'batched', 'heavy' ]
 ];
 const ORGANS = [ 'anim', 'batched', 'geom', 'raycast', 'shape' ];
 const SEED = 0x3A5;
@@ -35,12 +38,12 @@ async function runIn( page, env, scenario, entry, cfg, arrivals, dump = - 1 ) {
 
 	// a fresh document is a fresh module graph; the configuration rides in the URL and is read before any module loads
 	await page.goto( `${env.origin}/@gate/blank.html?async=${++ runs}#${encodeURIComponent( JSON.stringify( cfg ) )}` );
-	return page.evaluate( async ( base, scenario, entry, seed, arrivals, dump ) => {
+	return page.evaluate( async ( base, scenario, entry, seed, fetched, arrivals, dump ) => {
 
 		const { runOne } = await import( base + '3rs/diff/async-run.js' );
-		return runOne( { base, scenario, entry, seed, arrivals, dump } );
+		return runOne( { base, scenario, entry, seed, fetched, arrivals, dump } );
 
-	}, env.rust, scenario, entry, SEED, arrivals, dump );
+	}, env.rust, scenario, entry, SEED, cfg.deferKernel === true, arrivals, dump );
 
 }
 
@@ -73,10 +76,12 @@ export async function run( page, env ) {
 
 	} );
 
-	let cases = 0, mismatches = 0, maxAbsDiff = 0;
+	let cases = 0, mismatches = 0, maxAbsDiff = 0, plansRun = 0;
 	const notes = [], problems = [];
 
-	for ( const [ scenario, entry, cfg, organ ] of SCENARIOS ) {
+	for ( const [ scenario, entry, cfg, organ, heavy ] of SCENARIOS ) {
+
+		if ( process.env.ASYNC_ONLY && ! process.env.ASYNC_ONLY.split( ',' ).includes( scenario ) ) continue; // by hand: a subset
 
 		const t0 = Date.now();
 		const ref = await runIn( page, env, scenario, entry, { ...cfg, off: true }, [] );
@@ -89,11 +94,13 @@ export async function run( page, env ) {
 			'core-first': [ [ q, [ 'kernel' ] ], [ t, null ] ],
 			'organs-first': [ [ q, ORGANS ], [ t, null ] ]
 		};
+		if ( heavy ) { delete plans[ 'all@1/4' ]; delete plans[ 'all@2/3' ]; }
 
 		for ( const [ plan, arrivals ] of Object.entries( plans ) ) {
 
 			const r = await runIn( page, env, scenario, entry, { ...cfg, deferKernel: true }, arrivals );
 			const c = compare( ref, r );
+			plansRun ++;
 			cases += c.numbers; mismatches += c.mismatches;
 
 			if ( c.mismatches > 0 ) {
@@ -133,7 +140,7 @@ export async function run( page, env ) {
 	mismatches += problems.length;
 	return {
 		cases, mismatches, maxAbsDiff,
-		notes: [ ...problems, ...notes ].slice( 0, 6 ).join( '; ' ) || `${SCENARIOS.length} scenarios x 5 arrival plans bit-exact with stock`
+		notes: [ ...problems, ...notes ].slice( 0, 6 ).join( '; ' ) || `${SCENARIOS.length} scenarios, ${plansRun} arrival plans on the fetched form, bit-exact with stock`
 	};
 
 }
