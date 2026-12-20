@@ -4,7 +4,8 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, bumpTopology, updateTree, updateOne, registerObject3D, localOf } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf } from '../wasm/slab.js';
+import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D as cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
@@ -83,7 +84,7 @@ function _installSlabAccessors() {
 		Object.defineProperty( Object3D.prototype, name, {
 			configurable: true,
 			get() { return method; },
-			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); bumpTopology(); }
+			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); treeChanged( this ); }
 		} );
 
 	}
@@ -119,7 +120,7 @@ function _installSlabAccessors() {
 			get() { return this[ kPivot ]; },
 			set( v ) {
 
-				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { bumpTopology(); mark( this, D_TRS | D_W ); }
+				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { treeChanged( this ); mark( this, D_TRS | D_W ); }
 				this[ kPivot ] = v;
 
 			}
@@ -177,6 +178,7 @@ class Object3D extends EventDispatcher {
 			this[ kForeign ] = false;
 			this[ kPivot ] = null;
 			initMirrors( this );
+			cullInit( this, _slot ); // 3rs cull: visible, frustumCulled, renderOrder and layers.mask live in the slab too
 
 		}
 
@@ -391,7 +393,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Layers}
 		 */
-		this.layers = new Layers();
+		if ( _slot !== null ) this[ kLayers ] = layersView( this ); else this.layers = new Layers();
 
 		/**
 		 * When set to `true`, the 3D object gets rendered.
@@ -887,7 +889,7 @@ class Object3D extends EventDispatcher {
 			object.removeFromParent();
 			object.parent = this;
 			this.children.push( object );
-			bumpTopology();
+			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _addedEvent );
@@ -935,7 +937,7 @@ class Object3D extends EventDispatcher {
 
 			object.parent = null;
 			this.children.splice( index, 1 );
-			bumpTopology();
+			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _removedEvent );
@@ -1016,7 +1018,7 @@ class Object3D extends EventDispatcher {
 		object.removeFromParent();
 		object.parent = this;
 		this.children.push( object );
-		bumpTopology();
+		treeChanged( this );
 		if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 		object.updateWorldMatrix( false, true );
@@ -1263,6 +1265,21 @@ class Object3D extends EventDispatcher {
 		}
 
 	}
+
+	// 3rs cull: read by the kernel's visibility pass. On an object without a slot (matrix organ off) the
+	// setters define the plain own property stock has.
+
+	get visible() { return this[ kVisible ]; }
+	set visible( v ) { setVisible( this, v ); }
+
+	get frustumCulled() { return this[ kFrustumCulled ]; }
+	set frustumCulled( v ) { setFrustumCulled( this, v ); }
+
+	get renderOrder() { return this[ kRenderOrder ]; }
+	set renderOrder( v ) { setRenderOrder( this, v ); }
+
+	get layers() { return this[ kLayers ]; }
+	set layers( v ) { setLayers( this, v ); }
 
 	/**
 	 * Updates the transformation matrix in local space by computing it from the current
@@ -1874,6 +1891,7 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
 registerObject3D( Object3D.prototype );
+cullRegisterObject3D( Object3D.prototype );
 animRegisterObject3D( Object3D.prototype );
 
 export { Object3D };

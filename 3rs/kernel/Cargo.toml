@@ -11,3 +11,4 @@ opt-level = 3
 lto = true
 panic = "abort"
 codegen-units = 1
+strip = true # no name / producers / target_features sections in the shipped module (about 2.5 kB)
