@@ -179,7 +179,7 @@ export default async function ( q ) {
 			const { skeleton, bones, root } = makeRig( rand, 40 );
 			res.push( compare( skeleton, true ) );
 			const before = slab.generation;
-			slab.free( slab.malloc( slab.buffer.byteLength + 65536 ) );
+			if ( slab.growth === 'grow' ) slab.free( slab.malloc( slab.buffer.byteLength + 65536 ) ); // more than there is
 			if ( slab.growth === 'grow' && slab.generation === before ) throw new Error( 'memory did not grow' );
 			bones[ 3 ].position.x += 1; root.updateMatrixWorld();
 			res.push( compare( skeleton, true ) );

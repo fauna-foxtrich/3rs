@@ -26,7 +26,7 @@ export default async function ( q ) {
 	const malloc = slab.malloc;
 	slab.malloc = bytes => {
 
-		if ( ++ mallocs % 1500 === 700 && stressed < 10 ) { stressed ++; growMemory(); }
+		if ( ++ mallocs % 1500 === 700 && stressed < 10 && slab.growth === 'grow' && ! q.get( 'nogrow' ) ) { stressed ++; growMemory(); }
 		return malloc( bytes );
 
 	};

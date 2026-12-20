@@ -157,7 +157,7 @@ class Skeleton {
 
 			if ( this.bones[ i ] ) {
 
-				inverse.copy( this.bones[ i ].matrixWorld ).invert();
+				inverse.copy( worldOf( this.bones[ i ] ) ).invert(); // 3rs: worldOf reads without handing the matrix out
 
 			}
 
@@ -196,7 +196,7 @@ class Skeleton {
 
 				if ( bone.parent && bone.parent.isBone ) {
 
-					bone.matrix.copy( bone.parent.matrixWorld ).invert();
+					bone.matrix.copy( worldOf( bone.parent ) ).invert();
 					bone.matrix.multiply( bone.matrixWorld );
 
 				} else {
