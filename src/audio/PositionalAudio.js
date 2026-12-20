@@ -1,6 +1,7 @@
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
 import { Audio } from './Audio.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _position = /*@__PURE__*/ new Vector3();
 const _quaternion = /*@__PURE__*/ new Quaternion();
@@ -220,7 +221,7 @@ class PositionalAudio extends Audio {
 
 		if ( this.hasPlaybackControl === true && this.isPlaying === false ) return;
 
-		this.matrixWorld.decompose( _position, _quaternion, _scale );
+		worldOf( this ).decompose( _position, _quaternion, _scale );
 
 		_orientation.set( 0, 0, 1 ).applyQuaternion( _quaternion );
 

@@ -1,0 +1,102 @@
+{
+ "rows": [
+  {
+   "op": "normalizeNormals",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.055747126368270526,
+   "organ": 0.020507399614971233,
+   "stockMin": 0.05459770114942529,
+   "organMin": 0.020295983074079357,
+   "ratio": 2.7183907962457057,
+   "crossings": 1,
+   "samples": [
+    4350,
+    11825
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 1000000,
+   "born": "three",
+   "stock": 5.549999997019768,
+   "organ": 2.040000003576279,
+   "stockMin": 5.5,
+   "organMin": 2.0200000047683715,
+   "ratio": 2.7205882290638166,
+   "crossings": 1,
+   "samples": [
+    50,
+    125
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 5000000,
+   "born": "three",
+   "stock": 27.900000005960464,
+   "organ": 10.199999988079071,
+   "stockMin": 27.69999998807907,
+   "organMin": 10.099999994039536,
+   "ratio": 2.735294121428207,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.05657142860548837,
+   "organ": 0.026455026455026454,
+   "stockMin": 0.05542857153075082,
+   "organMin": 0.02592592587862065,
+   "ratio": 2.13840000128746,
+   "crossings": 1,
+   "samples": [
+    4375,
+    9450
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 1000000,
+   "born": "user",
+   "stock": 5.649999991059303,
+   "organ": 2.76666667064031,
+   "stockMin": 5.5999999940395355,
+   "organMin": 2.6999999980131784,
+   "ratio": 2.04216866853414,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 5000000,
+   "born": "user",
+   "stock": 28.69999998807907,
+   "organ": 13.599999994039536,
+   "stockMin": 28.5,
+   "organMin": 13.199999988079071,
+   "ratio": 2.1102941176953975,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 24279,
+  "copiedIn": 4317141216,
+  "copiedOut": 4317141216
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

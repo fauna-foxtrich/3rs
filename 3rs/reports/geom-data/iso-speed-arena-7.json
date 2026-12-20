@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "op": "attribute.transformDirection",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.08508771919367607,
+   "organ": 0.03180327874715211,
+   "stockMin": 0.08333333333333333,
+   "organMin": 0.03114754098360656,
+   "ratio": 2.675438588271199,
+   "crossings": 1,
+   "samples": [
+    2850,
+    7625
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 1000000,
+   "born": "three",
+   "stock": 8.75,
+   "organ": 3.25,
+   "stockMin": 8.450000002980232,
+   "organMin": 3.149999998509884,
+   "ratio": 2.6923076923076925,
+   "crossings": 1,
+   "samples": [
+    50,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 5000000,
+   "born": "three",
+   "stock": 42.80000001192093,
+   "organ": 15.800000011920929,
+   "stockMin": 42.5,
+   "organMin": 15.699999988079071,
+   "ratio": 2.708860758204354,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.08761061952177403,
+   "organ": 0.03694029852970323,
+   "stockMin": 0.08672566355857174,
+   "organMin": 0.03656716411238286,
+   "ratio": 2.3716814159292037,
+   "crossings": 1,
+   "samples": [
+    2825,
+    6700
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 1000000,
+   "born": "user",
+   "stock": 8.949999988079071,
+   "organ": 3.6999999980131784,
+   "stockMin": 8.849999994039536,
+   "organMin": 3.6333333353201547,
+   "ratio": 2.4189189169959544,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 5000000,
+   "born": "user",
+   "stock": 44.19999998807907,
+   "organ": 18.400000005960464,
+   "stockMin": 43.900000005960464,
+   "organMin": 18.200000017881393,
+   "ratio": 2.4021739116174454,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 16467,
+  "copiedIn": 3887664864,
+  "copiedOut": 3887664864,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

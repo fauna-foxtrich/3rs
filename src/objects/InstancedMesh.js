@@ -5,6 +5,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { Sphere } from '../math/Sphere.js';
 import { DataTexture } from '../textures/DataTexture.js';
 import { FloatType, RedFormat } from '../constants.js';
+import { instancedRegister, instancedComputeBoundingBox, instancedComputeBoundingSphere, instancedRaycastCandidates, worldOf } from '../wasm/batched.js';
 
 const _instanceLocalMatrix = /*@__PURE__*/ new Matrix4();
 const _instanceWorldMatrix = /*@__PURE__*/ new Matrix4();
@@ -129,6 +130,8 @@ class InstancedMesh extends Mesh {
 
 		}
 
+		if ( instancedComputeBoundingBox( this ) ) return; // 3rs: all instances in one wasm call
+
 		this.boundingBox.makeEmpty();
 
 		for ( let i = 0; i < count; i ++ ) {
@@ -164,6 +167,8 @@ class InstancedMesh extends Mesh {
 			geometry.computeBoundingSphere();
 
 		}
+
+		if ( instancedComputeBoundingSphere( this ) ) return; // 3rs: all instances in one wasm call
 
 		this.boundingSphere.makeEmpty();
 
@@ -257,7 +262,7 @@ class InstancedMesh extends Mesh {
 
 	raycast( raycaster, intersects ) {
 
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read without handing the matrix out
 		const raycastTimes = this.count;
 
 		_mesh.geometry = this.geometry;
@@ -276,7 +281,13 @@ class InstancedMesh extends Mesh {
 
 		// now test each instance
 
-		for ( let instanceId = 0; instanceId < raycastTimes; instanceId ++ ) {
+		// 3rs: one wasm call finds the instances that pass Mesh.raycast's bounding sphere gate;
+		// null means test every instance, as stock does
+		const candidates = instancedRaycastCandidates( this, raycaster, _mesh );
+
+		for ( let k = 0, l = candidates !== null ? candidates.length : raycastTimes; k < l; k ++ ) {
+
+			const instanceId = candidates !== null ? candidates[ k ] : k;
 
 			// calculate the world matrix for each instance
 
@@ -415,5 +426,7 @@ class InstancedMesh extends Mesh {
 	}
 
 }
+
+instancedRegister( InstancedMesh );
 
 export { InstancedMesh };

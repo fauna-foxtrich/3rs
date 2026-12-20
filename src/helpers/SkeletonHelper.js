@@ -5,6 +5,7 @@ import { Color } from '../math/Color.js';
 import { Vector3 } from '../math/Vector3.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _boneMatrix = /*@__PURE__*/ new Matrix4();
@@ -103,7 +104,7 @@ class SkeletonHelper extends LineSegments {
 		const geometry = this.geometry;
 		const position = geometry.getAttribute( 'position' );
 
-		_matrixWorldInv.copy( this.root.matrixWorld ).invert();
+		_matrixWorldInv.copy( worldOf( this.root ) ).invert();
 
 		for ( let i = 0, j = 0; i < bones.length; i ++ ) {
 
@@ -111,11 +112,11 @@ class SkeletonHelper extends LineSegments {
 
 			if ( bone.parent && bone.parent.isBone ) {
 
-				_boneMatrix.multiplyMatrices( _matrixWorldInv, bone.matrixWorld );
+				_boneMatrix.multiplyMatrices( _matrixWorldInv, worldOf( bone ) );
 				_vector.setFromMatrixPosition( _boneMatrix );
 				position.setXYZ( j, _vector.x, _vector.y, _vector.z );
 
-				_boneMatrix.multiplyMatrices( _matrixWorldInv, bone.parent.matrixWorld );
+				_boneMatrix.multiplyMatrices( _matrixWorldInv, worldOf( bone.parent ) );
 				_vector.setFromMatrixPosition( _boneMatrix );
 				position.setXYZ( j + 1, _vector.x, _vector.y, _vector.z );
 

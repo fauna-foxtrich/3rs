@@ -5,6 +5,7 @@ import { PropertyBinding } from './PropertyBinding.js';
 import { PropertyMixer } from './PropertyMixer.js';
 import { AnimationClip } from './AnimationClip.js';
 import { NormalAnimationBlendMode } from '../constants.js';
+import { mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerBeforeEvent } from '../wasm/anim.js';
 
 const _controlInterpolantsResultBuffer = new Float32Array( 1 );
 
@@ -25,6 +26,7 @@ class AnimationMixer extends EventDispatcher {
 		super();
 
 		this._root = root;
+		mixerInit( this ); // 3rs
 		this._initMemoryManager();
 		this._accuIndex = 0;
 
@@ -468,6 +470,8 @@ class AnimationMixer extends EventDispatcher {
 
 	_lendBinding( binding ) {
 
+		mixerBindingsChanged( this ); // 3rs
+
 		const bindings = this._bindings,
 			prevIndex = binding._cacheIndex,
 
@@ -484,6 +488,8 @@ class AnimationMixer extends EventDispatcher {
 	}
 
 	_takeBackBinding( binding ) {
+
+		mixerBindingsChanged( this ); // 3rs
 
 		const bindings = this._bindings,
 			prevIndex = binding._cacheIndex,
@@ -539,6 +545,14 @@ class AnimationMixer extends EventDispatcher {
 
 		lastActiveInterpolant.__cacheIndex = prevIndex;
 		interpolants[ prevIndex ] = lastActiveInterpolant;
+
+	}
+
+	// 3rs: a listener must find the state stock would have computed by the time the event fires
+	dispatchEvent( event ) {
+
+		mixerBeforeEvent( this, event );
+		super.dispatchEvent( event );
 
 	}
 
@@ -685,6 +699,9 @@ class AnimationMixer extends EventDispatcher {
 
 			accuIndex = this._accuIndex ^= 1;
 
+		// 3rs: the actions record what to evaluate; the kernel evaluates, accumulates and applies in one call
+		const kernelUpdate = mixerBegin( this );
+
 		// run active actions
 
 		for ( let i = 0; i !== nActions; ++ i ) {
@@ -696,6 +713,13 @@ class AnimationMixer extends EventDispatcher {
 		}
 
 		// update scene graph
+
+		if ( kernelUpdate !== null ) {
+
+			mixerEnd( kernelUpdate, accuIndex );
+			return this;
+
+		}
 
 		const bindings = this._bindings,
 			nBindings = this._nActiveBindings;
