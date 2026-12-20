@@ -174,6 +174,7 @@ function diffSet( format, set, seed, count ) {
 
 	for ( let i = 0; i < count; i ++ ) {
 
+		if ( globalThis.gc ) globalThis.gc();
 		const c = fmt.sets[ set ]( seed + i, i );
 		results.push( { name: `${set}#${seed + i} ${c.name || ''}`, ...compareCase( fmt, c ) } );
 
@@ -213,7 +214,9 @@ function runBench( reps, warm, which ) {
 
 	const { parse, data } = window.__bench;
 	const stock = [], ours = [];
-	for ( let i = 0; i < warm; i ++ ) { timeOnce( parse, data, false ); timeOnce( parse, data, true ); }
+	// the first parse of this input in this page: fresh memory on both sides
+	const first = warm > 0 ? { stock: timeOnce( parse, data, false ), ours: timeOnce( parse, data, true ) } : null;
+	for ( let i = 1; i < warm; i ++ ) { timeOnce( parse, data, false ); timeOnce( parse, data, true ); }
 
 	for ( let i = 0; i < reps; i ++ ) {
 
@@ -222,7 +225,7 @@ function runBench( reps, warm, which ) {
 
 	}
 
-	return { stock: median( stock ), ours: median( ours ), stockAll: stock, oursAll: ours };
+	return { stock: median( stock ), ours: median( ours ), first, stockAll: stock, oursAll: ours };
 
 }
 

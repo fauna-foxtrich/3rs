@@ -886,6 +886,7 @@ fn starts(t: &[u8], i: usize, word: &[u8]) -> bool {
 /// (vertices take the face's last normal, wherever it stands) is kept by writing the normals when
 /// the face closes.
 #[no_mangle]
+#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn parse_stl_ascii(inp: *const u8, len: usize) -> u32 {
     let data = from_raw_parts(inp, len);
     // a vertex match is at least "vertex" and three single spaces; a group at least "solidendsolid".
@@ -1202,6 +1203,7 @@ fn ply_number(tok: &[u8], ty: u32) -> f64 {
 /// RES: [2k] pointer and [2k+1] element count of stream k; [60] elements reached; [61] index
 /// needs 32 bits.
 #[no_mangle]
+#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn parse_ply(inp: *const u8, len: usize, prog: *const u32, prog_len: usize) -> u32 {
     let data = from_raw_parts(inp, len);
     let prog = from_raw_parts(prog, prog_len);
@@ -1625,6 +1627,7 @@ fn obj_line_end(data: &[u8], start: usize, nl: usize, strip: bool) -> usize {
 }
 
 /// Counts what the text can produce at most, so the output arrays can be allocated once.
+#[target_feature(enable = "simd128")]
 unsafe fn obj_count(data: &[u8], strip: bool) -> ObjCounts {
     let mut c = ObjCounts { nv: 0, nn: 0, nt: 0, tris: 0, line_tokens: 0, points: 0, objects: 1, events: 0, continued: false };
     let len = data.len();
@@ -1763,6 +1766,7 @@ fn obj_ref(tok: &[u8], nv: usize, nt: usize, nn: usize) -> ObjRef {
 ///           parse_obj_colors() replaces it with the converted colour)   [15] text length
 ///      [16] first vertex has a colour
 #[no_mangle]
+#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn parse_obj(inp: *mut u8, len: usize) -> u32 {
     if has_non_ascii(from_raw_parts(inp, len)) {
         return 1;

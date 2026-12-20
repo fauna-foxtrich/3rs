@@ -108,7 +108,7 @@ try {
 					const info = await page.evaluate( ( f, v, n ) => window.bed.makeBench( f, v, n ), format, variant, n );
 					const reps = n >= 5000000 ? 5 : n >= 1000000 ? 9 : 21;
 					const r = await page.evaluate( ( reps ) => window.bed.runBench( reps, 1 ), reps );
-					console.log( `${format} ${variant} ${n} tris (${( info.bytes / 1048576 ).toFixed( 1 )} MB): stock ${r.stock.toFixed( 1 )} ms, kernel ${r.ours.toFixed( 1 )} ms, x${( r.stock / r.ours ).toFixed( 2 )}  [reps ${reps}; stock ${r.stockAll.map( x => x.toFixed( 0 ) )}; kernel ${r.oursAll.map( x => x.toFixed( 0 ) )}]` );
+					console.log( `${format} ${variant} ${n} tris (${( info.bytes / 1048576 ).toFixed( 1 )} MB): stock ${r.stock.toFixed( 1 )} ms, kernel ${r.ours.toFixed( 1 )} ms, x${( r.stock / r.ours ).toFixed( 2 )} | first parse: stock ${r.first.stock.toFixed( 1 )}, kernel ${r.first.ours.toFixed( 1 )}, x${( r.first.stock / r.first.ours ).toFixed( 2 )}  [reps ${reps}; stock ${r.stockAll.map( x => x.toFixed( 0 ) )}; kernel ${r.oursAll.map( x => x.toFixed( 0 ) )}]` );
 
 				} finally {
 

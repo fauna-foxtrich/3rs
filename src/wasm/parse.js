@@ -32,8 +32,10 @@ export function parseOn() {
 // parse_alloc / parse_reset only).
 
 const SCRATCH_LIMIT = 0xF0000000; // refuse beyond this many bytes for one file; stock path takes over
-const SCRATCH_KEEP = 64 << 20; // an instance that grew past this is dropped after the file, to give the memory back
+const SCRATCH_KEEP = 64 << 20; // an instance that grew past this is dropped once no file has followed for SCRATCH_GRACE ms
+const SCRATCH_GRACE = 2000; // (first-touch page faults on fresh memory cost about as much as the parsing itself)
 
+let held = false; // views onto scratch are with a loader (see OBJ below)
 let wasmModule = null;
 let memory = null;
 let ex = null;
@@ -82,19 +84,55 @@ function scratchAlloc( bytes ) {
 
 }
 
-function scratchReset() {
+let scratchTimer = null;
+let scratchStamp = 0;
 
-	scratchUsed = 0;
-	if ( ex === null ) return;
+function scratchDrop() {
 
-	if ( memory.buffer.byteLength > SCRATCH_KEEP ) {
+	scratchTimer = null;
+	if ( ex === null || scratchUsed !== 0 || held ) return;
+
+	const idle = Date.now() - scratchStamp;
+
+	if ( idle >= SCRATCH_GRACE ) {
 
 		memory = null;
 		ex = null;
 
 	} else {
 
-		ex.parse_reset();
+		scratchTimer = setTimeout( scratchDrop, SCRATCH_GRACE - idle );
+		if ( scratchTimer.unref ) scratchTimer.unref();
+
+	}
+
+}
+
+function scratchReset() {
+
+	scratchUsed = 0;
+	if ( ex === null ) return;
+
+	ex.parse_reset();
+
+	if ( memory.buffer.byteLength > SCRATCH_KEEP ) {
+
+		if ( typeof setTimeout !== 'function' ) {
+
+			memory = null;
+			ex = null;
+
+		} else if ( scratchTimer === null ) {
+
+			scratchStamp = Date.now();
+			scratchTimer = setTimeout( scratchDrop, SCRATCH_GRACE );
+			if ( scratchTimer.unref ) scratchTimer.unref();
+
+		} else {
+
+			scratchStamp = Date.now();
+
+		}
 
 	}
 
@@ -582,9 +620,8 @@ function plyColorTable( color, typeName, type, vertex ) {
 // ---- OBJ ---------------------------------------------------------------------------------------------
 
 // OBJ hands the loader views onto scratch memory and gets them back through parseRelease().
-// While they are out, every entry point takes the stock path (a material creator that loads
-// another model from inside OBJLoader.parse() must not pull the memory from under it).
-let held = false;
+// While they are out (`held`), every entry point takes the stock path (a material creator that
+// loads another model from inside OBJLoader.parse() must not pull the memory from under it).
 
 export function parseRelease() {
 
