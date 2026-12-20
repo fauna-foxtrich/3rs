@@ -55,3 +55,4 @@ Per-draw submit loop (`renderObjects` → `renderObject` → `renderBufferDirect
 - `modelViewMatrix` / `normalMatrix` become accessor-backed mirrors at S4, the `matrixWorld` pattern. S4 must show that construction and Object3D-only bundles are no slower, and that per-draw cost is no higher than eager publication.
 - The decline-to-stock threshold for submit is set by measurement in S5.
 - New edits to three's files are top-of-function `// 3RS-HOOK: <organ>` lines or `<name>Stock` wrappers (§8). Any edit inside a stock body needs a line in the PR's report saying why no function top would do.
+- **Grade organs on the sync build.** Since async loading, the normal fetched build runs every organ as stock until the kernel arrives. A harness or mutant run built that way grades stock, and its mutants look missed. Build test and mutant bundles with `rollup.sync.config.js`. (Found at S3, 2026-12-20.)
