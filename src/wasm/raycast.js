@@ -77,7 +77,12 @@ function alloc( n ) {
 		if ( f.n >= n ) {
 
 			const p = f.p;
-			if ( f.n === n ) freeList.splice( i, 1 ); else { f.p += n; f.n -= n; }
+			if ( f.n === n ) freeList.splice( i, 1 ); else {
+
+				f.p += n; f.n -= n;
+
+			}
+
 			return p;
 
 		}
@@ -106,11 +111,24 @@ function release( p, n ) {
 	while ( i < freeList.length && freeList[ i ].p < p ) i ++;
 	freeList.splice( i, 0, { p, n } );
 
-	if ( i + 1 < freeList.length && p + n === freeList[ i + 1 ].p ) { freeList[ i ].n += freeList[ i + 1 ].n; freeList.splice( i + 1, 1 ); }
-	if ( i > 0 && freeList[ i - 1 ].p + freeList[ i - 1 ].n === p ) { freeList[ i - 1 ].n += freeList[ i ].n; freeList.splice( i, 1 ); i --; }
+	if ( i + 1 < freeList.length && p + n === freeList[ i + 1 ].p ) {
+
+		freeList[ i ].n += freeList[ i + 1 ].n; freeList.splice( i + 1, 1 );
+
+	}
+
+	if ( i > 0 && freeList[ i - 1 ].p + freeList[ i - 1 ].n === p ) {
+
+		freeList[ i - 1 ].n += freeList[ i ].n; freeList.splice( i, 1 ); i --;
+
+	}
 
 	const last = freeList[ freeList.length - 1 ];
-	if ( last.p + last.n === brk ) { brk = last.p; freeList.pop(); }
+	if ( last.p + last.n === brk ) {
+
+		brk = last.p; freeList.pop();
+
+	}
 
 }
 
@@ -218,7 +236,11 @@ function snapshot( c, geometry, multi ) {
 	if ( multi === true ) {
 
 		const groups = geometry.groups, sig = c.groupSig = new Array( groups.length * 2 );
-		for ( let i = 0, l = groups.length; i < l; i ++ ) { sig[ 2 * i ] = groups[ i ].start; sig[ 2 * i + 1 ] = groups[ i ].count; }
+		for ( let i = 0, l = groups.length; i < l; i ++ ) {
+
+			sig[ 2 * i ] = groups[ i ].start; sig[ 2 * i + 1 ] = groups[ i ].count;
+
+		}
 
 	}
 
@@ -306,7 +328,7 @@ function build( c, geometry ) {
 	if ( ex === null ) boot();
 
 	const t0 = performance.now();
-	const index = geometry.index, position = geometry.attributes.position;
+	const index = geometry.index;
 	const n = c.tris, nr = c.rangeTris.length, nv = c.verts, ni = index !== null ? index.count : 0;
 
 	const hdrSize = 64, rangesSize = nr * 12, idxSize = ni * 4, posSize = nv * 12, primsSize = n * 4;
@@ -391,7 +413,11 @@ function build( c, geometry ) {
 	}
 
 	const s = geometry.boundingSphere;
-	if ( s !== null ) { c.sr = s.radius; c.sx = s.center.x; c.sy = s.center.y; c.sz = s.center.z; } else c.sr = NaN;
+	if ( s !== null ) {
+
+		c.sr = s.radius; c.sx = s.center.x; c.sy = s.center.y; c.sz = s.center.z;
+
+	} else c.sr = NaN;
 
 	stats.builds ++; stats.buildMs += performance.now() - t0;
 	stats.liveBytes += used; stats.geometries ++;
@@ -467,8 +493,11 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 		snapshot( c, geometry, multi );
 
 		if ( plan( c, geometry, multi ) === false ) c.state = UNSUPPORTED;
-		else if ( c.strikes >= 2 ) { c.state = COOLING; c.cool = c.coolSpan; }
-		else if ( c.tris < minTriangles ) c.state = UNSUPPORTED; // small: stock is quicker
+		else if ( c.strikes >= 2 ) {
+
+			c.state = COOLING; c.cool = c.coolSpan;
+
+		} else if ( c.tris < minTriangles ) c.state = UNSUPPORTED; // small: stock is quicker
 		else c.state = build( c, geometry ) ? READY : UNSUPPORTED;
 
 	} else if ( c.state === COOLING && -- c.cool <= 0 ) {
@@ -478,30 +507,56 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	}
 
-	if ( c.state !== READY ) { stats.stock ++; return false; }
+	if ( c.state !== READY ) {
+
+		stats.stock ++; return false;
+
+	}
 
 	// the ray: finite, and small enough that no product inside intersectTriangle overflows
 	const o = ray.origin, d = ray.direction;
 	const ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
 	const om = Math.max( Math.abs( ox ), Math.abs( oy ), Math.abs( oz ) );
 	const dm = Math.max( Math.abs( dx ), Math.abs( dy ), Math.abs( dz ) );
-	if ( ! ( om <= RAY_MAX ) || ! ( dm <= RAY_MAX ) || ! ( dm >= DIR_MIN || dm === 0 ) ) { stats.stock ++; return false; }
-	if ( dx !== dx || dy !== dy || dz !== dz || ox !== ox || oy !== oy || oz !== oz ) { stats.stock ++; return false; }
+	if ( ! ( om <= RAY_MAX ) || ! ( dm <= RAY_MAX ) || ! ( dm >= DIR_MIN || dm === 0 ) ) {
+
+		stats.stock ++; return false;
+
+	}
+
+	if ( dx !== dx || dy !== dy || dz !== dz || ox !== ox || oy !== oy || oz !== oz ) {
+
+		stats.stock ++; return false;
+
+	}
 
 	// far enough away that a narrow triangle's verdict could be noise: stock path
-	if ( c.wMin < W_SAFE * ( om + c.maxAbs ) ) { stats.stock ++; return false; }
+	if ( c.wMin < W_SAFE * ( om + c.maxAbs ) ) {
+
+		stats.stock ++; return false;
+
+	}
 
 	const nr = c.rangeTris.length;
 	const groups = geometry.groups;
 
 	if ( multi === true ) {
 
-		if ( nr > modesCap ) { release( modesPtr, modesCap ); modesCap = nr * 2; modesPtr = alloc( modesCap ); }
+		if ( nr > modesCap ) {
+
+			release( modesPtr, modesCap ); modesCap = nr * 2; modesPtr = alloc( modesCap );
+
+		}
 
 		for ( let r = 0; r < nr; r ++ ) {
 
 			const m = material[ groups[ c.rangeGroup[ r ] ].materialIndex ];
-			if ( m == null ) { stats.stock ++; return false; } // stock throws on m.side; let it
+			if ( m == null ) {
+
+				stats.stock ++; return false;
+
+			} // stock throws on m.side; let it
+
 			const side = m.side;
 			U8[ modesPtr + r ] = side === BackSide ? 1 : ( side === FrontSide ? 0 : 2 );
 
@@ -620,6 +675,10 @@ export function raycastConfig( o ) {
 export function raycastRelease( geometry ) {
 
 	const c = geometry[ kCache ];
-	if ( c !== undefined ) { freeBlock( c ); c.state = 0; c.strikes = 0; }
+	if ( c !== undefined ) {
+
+		freeBlock( c ); c.state = 0; c.strikes = 0;
+
+	}
 
 }

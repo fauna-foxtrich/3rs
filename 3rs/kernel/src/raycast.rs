@@ -37,12 +37,49 @@ pub struct Node {
     b: u32, // leaf: prim count (> 0); inner: 0
 }
 
+/// Build scratch, one per triangle. Bounds are held as order-preserving integer keys of the f32
+/// values (`key`), so that the millions of min/max updates in the build are integer selects
+/// (conditional moves) rather than float selects, which V8 compiles to unpredictable branches.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Item {
-    mn: [f32; 3],
-    mx: [f32; 3],
+    mn: [i32; 3],
+    mx: [i32; 3],
     id: u32,
+}
+
+/// Monotonic map f32 -> i32 (also its own inverse on the bits): a < b implies key(a) <= key(b),
+/// with equality only for -0 and +0 swapped into adjacent keys.
+#[inline(always)]
+fn key(x: f32) -> i32 {
+    let b = x.to_bits() as i32;
+    b ^ ((b >> 31) & 0x7fff_ffff)
+}
+
+#[inline(always)]
+fn unkey(k: i32) -> f32 {
+    f32::from_bits((k ^ ((k >> 31) & 0x7fff_ffff)) as u32)
+}
+
+#[inline(always)]
+fn unkey3(k: &[i32; 3]) -> [f32; 3] {
+    [unkey(k[0]), unkey(k[1]), unkey(k[2])]
+}
+
+const KEY_EMPTY_MN: [i32; 3] = [0x7f80_0000; 3]; // key(+inf)
+const KEY_EMPTY_MX: [i32; 3] = [-0x7f80_0001; 3]; // key(-inf)
+
+#[inline(always)]
+fn kgrow(mn: &mut [i32; 3], mx: &mut [i32; 3], omn: &[i32; 3], omx: &[i32; 3]) {
+    for k in 0..3 {
+        mn[k] = if omn[k] < mn[k] { omn[k] } else { mn[k] };
+        mx[k] = if omx[k] > mx[k] { omx[k] } else { mx[k] };
+    }
+}
+
+#[inline(always)]
+fn karea(mn: &[i32; 3], mx: &[i32; 3]) -> f64 {
+    area(&unkey3(mn), &unkey3(mx))
 }
 
 const LEAF_MIN: u32 = 4; // never split a node this small
@@ -103,9 +140,6 @@ fn area(mn: &[f32; 3], mx: &[f32; 3]) -> f64 {
     let dz = mx[2] as f64 - mn[2] as f64;
     dx * dy + dy * dz + dz * dx
 }
-
-const EMPTY_MN: [f32; 3] = [f32::INFINITY; 3];
-const EMPTY_MX: [f32; 3] = [f32::NEG_INFINITY; 3];
 
 #[inline(always)]
 fn grow(mn: &mut [f32; 3], mx: &mut [f32; 3], omn: &[f32; 3], omx: &[f32; 3]) {
@@ -177,7 +211,7 @@ pub unsafe extern "C" fn raycast_build(gp: *mut Geom, items: *mut Item) -> i32 {
                     max_abs = hi;
                 }
             }
-            *items.add(m) = Item { mn, mx, id: base + t };
+            *items.add(m) = Item { mn: [key(mn[0]), key(mn[1]), key(mn[2])], mx: [key(mx[0]), key(mx[1]), key(mx[2])], id: base + t };
             m += 1;
         }
     }
@@ -246,51 +280,44 @@ unsafe fn build_tree(nodes: *mut Node, items: *mut Item, n: u32) -> u32 {
         let w = stack[sp];
         let its = core::slice::from_raw_parts_mut(items.add(w.start as usize), w.count as usize);
 
-        let (mut mn, mut mx) = (EMPTY_MN, EMPTY_MX);
-        let (mut cmn, mut cmx) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        // bounds of the node, and of its triangles' centroids (as 2 * centroid, in f32)
+        let (mut mn, mut mx) = (KEY_EMPTY_MN, KEY_EMPTY_MX);
+        let (mut kcmn, mut kcmx) = (KEY_EMPTY_MN, KEY_EMPTY_MX);
         for it in its.iter() {
-            grow(&mut mn, &mut mx, &it.mn, &it.mx);
-            for k in 0..3 {
-                let c = it.mn[k] as f64 + it.mx[k] as f64;
-                if c < cmn[k] {
-                    cmn[k] = c;
-                }
-                if c > cmx[k] {
-                    cmx[k] = c;
-                }
-            }
+            kgrow(&mut mn, &mut mx, &it.mn, &it.mx);
+            let c = [key(unkey(it.mn[0]) + unkey(it.mx[0])), key(unkey(it.mn[1]) + unkey(it.mx[1])), key(unkey(it.mn[2]) + unkey(it.mx[2]))];
+            kgrow(&mut kcmn, &mut kcmx, &c, &c);
         }
         let node = &mut *nodes.add(w.node as usize);
-        node.mn = mn;
-        node.mx = mx;
+        node.mn = unkey3(&mn);
+        node.mx = unkey3(&mx);
+        let (cmn, cmx) = (unkey3(&kcmn), unkey3(&kcmx));
 
         let mut mid = 0usize; // 0: make a leaf
         if w.count > LEAF_MIN {
             if w.depth < SAH_MAX_DEPTH {
                 // binned SAH on all three axes, one pass over the items
                 let nb = if (w.count as usize) < NB { w.count as usize } else { NB };
-                let mut scale = [0.0f64; 3];
+                let mut scale = [0.0f32; 3];
                 for axis in 0..3 {
                     let ext = cmx[axis] - cmn[axis];
-                    if ext > 0.0 {
-                        scale[axis] = nb as f64 / ext;
+                    if ext > 0.0 && ext < f32::INFINITY {
+                        scale[axis] = nb as f32 / ext;
                     }
                 }
-                let mut bmn = [[EMPTY_MN; NB]; 3];
-                let mut bmx = [[EMPTY_MX; NB]; 3];
+                let mut bmn = [[KEY_EMPTY_MN; NB]; 3];
+                let mut bmx = [[KEY_EMPTY_MX; NB]; 3];
                 let mut bn = [[0u32; NB]; 3];
                 for it in its.iter() {
                     for axis in 0..3 {
-                        let c = it.mn[axis] as f64 + it.mx[axis] as f64;
+                        let c = unkey(it.mn[axis]) + unkey(it.mx[axis]);
                         let mut b = ((c - cmn[axis]) * scale[axis]) as usize;
-                        if b > nb - 1 {
-                            b = nb - 1;
-                        }
+                        b = if b > nb - 1 { nb - 1 } else { b };
                         bn[axis][b] += 1;
-                        grow(&mut bmn[axis][b], &mut bmx[axis][b], &it.mn, &it.mx);
+                        kgrow(&mut bmn[axis][b], &mut bmx[axis][b], &it.mn, &it.mx);
                     }
                 }
-                let parent_area = area(&mn, &mx);
+                let parent_area = karea(&mn, &mx);
                 let mut best = f64::INFINITY;
                 let (mut best_axis, mut best_split) = (0usize, 0usize);
                 for axis in 0..3 {
@@ -299,24 +326,24 @@ unsafe fn build_tree(nodes: *mut Node, items: *mut Item, n: u32) -> u32 {
                     }
                     let (bmn, bmx, bn) = (&bmn[axis], &bmx[axis], &bn[axis]);
                     let mut right = [0.0f64; NB];
-                    let (mut rmn, mut rmx, mut rn) = (EMPTY_MN, EMPTY_MX, 0u32);
+                    let (mut rmn, mut rmx, mut rn) = (KEY_EMPTY_MN, KEY_EMPTY_MX, 0u32);
                     for b in (1..nb).rev() {
                         if bn[b] > 0 {
-                            grow(&mut rmn, &mut rmx, &bmn[b], &bmx[b]);
+                            kgrow(&mut rmn, &mut rmx, &bmn[b], &bmx[b]);
                             rn += bn[b];
                         }
-                        right[b] = if rn > 0 { area(&rmn, &rmx) * rn as f64 } else { f64::INFINITY };
+                        right[b] = if rn > 0 { karea(&rmn, &rmx) * rn as f64 } else { f64::INFINITY };
                     }
-                    let (mut lmn, mut lmx, mut ln) = (EMPTY_MN, EMPTY_MX, 0u32);
+                    let (mut lmn, mut lmx, mut ln) = (KEY_EMPTY_MN, KEY_EMPTY_MX, 0u32);
                     for b in 0..nb - 1 {
                         if bn[b] > 0 {
-                            grow(&mut lmn, &mut lmx, &bmn[b], &bmx[b]);
+                            kgrow(&mut lmn, &mut lmx, &bmn[b], &bmx[b]);
                             ln += bn[b];
                         }
                         if ln == 0 {
                             continue;
                         }
-                        let cost = area(&lmn, &lmx) * ln as f64 + right[b + 1];
+                        let cost = karea(&lmn, &lmx) * ln as f64 + right[b + 1];
                         if cost < best {
                             best = cost;
                             best_axis = axis;
@@ -326,14 +353,12 @@ unsafe fn build_tree(nodes: *mut Node, items: *mut Item, n: u32) -> u32 {
                 }
                 let leaf_ok = w.count <= LEAF_MAX;
                 if best < f64::INFINITY && !(leaf_ok && best + TRAVERSAL_COST * parent_area >= parent_area * w.count as f64) {
-                    // partition: bin < best_split goes left
+                    // partition: bin < best_split goes left (same bin function as above)
                     let (mut i, mut j) = (0usize, its.len());
                     while i < j {
-                        let c = its[i].mn[best_axis] as f64 + its[i].mx[best_axis] as f64;
+                        let c = unkey(its[i].mn[best_axis]) + unkey(its[i].mx[best_axis]);
                         let mut b = ((c - cmn[best_axis]) * scale[best_axis]) as usize;
-                        if b > nb - 1 {
-                            b = nb - 1;
-                        }
+                        b = if b > nb - 1 { nb - 1 } else { b };
                         if b < best_split {
                             i += 1;
                         } else {

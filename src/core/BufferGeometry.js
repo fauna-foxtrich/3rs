@@ -9,6 +9,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { arrayNeedsUint32, warn, error } from '../utils.js';
+import { raycastRelease } from '../wasm/raycast.js';
 
 let _id = 0;
 
@@ -1464,6 +1465,8 @@ class BufferGeometry extends EventDispatcher {
 	dispose() {
 
 		this.dispatchEvent( { type: 'dispose' } );
+
+		raycastRelease( this ); // 3rs organ "raycast": free the wasm copy now, not at garbage collection
 
 	}
 

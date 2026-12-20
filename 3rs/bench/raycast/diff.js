@@ -60,14 +60,14 @@ export function runDiff( THREE, organ, opts = {} ) {
 
 		cls.rays ++; cls.hits += a.length;
 		const fa = flat( a ), fb = flat( b );
-		let bad = fa.length !== fb.length;
+		let bad = fa.length !== fb.length, worst = 0;
 
 		for ( let i = 0, l = Math.min( fa.length, fb.length ); i < l; i ++ ) {
 
 			if ( ! Object.is( fa[ i ], fb[ i ] ) ) {
 
 				bad = true;
-				if ( typeof fa[ i ] === 'number' && typeof fb[ i ] === 'number' ) cls.maxAbsDiff = Math.max( cls.maxAbsDiff, Math.abs( fa[ i ] - fb[ i ] ) || 0 );
+				if ( typeof fa[ i ] === 'number' && typeof fb[ i ] === 'number' ) worst = Math.max( worst, Math.abs( fa[ i ] - fb[ i ] ) || 0 );
 
 			}
 
@@ -80,7 +80,7 @@ export function runDiff( THREE, organ, opts = {} ) {
 
 		if ( bad ) {
 
-			cls.badRays ++;
+			cls.badRays ++; cls.maxAbsDiff = Math.max( cls.maxAbsDiff, worst );
 			if ( report.firstDiffs.length < 12 ) report.firstDiffs.push( { class: cls.name, what, stockHits: a.length, organHits: b.length, stock: a.slice( 0, 3 ).map( h => [ h.distance, h.faceIndex ] ), organ: b.slice( 0, 3 ).map( h => [ h.distance, h.faceIndex ] ) } );
 
 		}
