@@ -7,6 +7,7 @@ import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
+import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { mvDefaultHooks } from '../wasm/mv.js';
 import { generateUUID } from '../math/MathUtils.js';
@@ -1284,6 +1285,14 @@ class Object3D extends EventDispatcher {
 	get layers() { return this[ kLayers ]; }
 	set layers( v ) { setLayers( this, v ); }
 
+	// 3rs shadow: read by the kernel's shadow walk
+
+	get castShadow() { return this[ kCastShadow ]; }
+	set castShadow( v ) { setCastShadow( this, v ); }
+
+	get receiveShadow() { return this[ kReceiveShadow ]; }
+	set receiveShadow( v ) { setReceiveShadow( this, v ); }
+
 	/**
 	 * Updates the transformation matrix in local space by computing it from the current
 	 * position, rotation and scale values.
@@ -1899,7 +1908,7 @@ Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 const _organStock = /*@__PURE__*/ ( () => {
 
 	const p = Object3D.prototype, o = {};
-	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers', 'onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers', 'onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow', 'castShadow', 'receiveShadow' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
 	return o;
 
 } )();
@@ -1910,6 +1919,7 @@ function _bindOrgans() {
 	registerObject3D( _organStock );
 	cullRegisterObject3D( _organStock );
 	animRegisterObject3D( Object3D.prototype );
+	shadowRegister( _organStock );
 	mvDefaultHooks( _organStock ); // 3rs organ mv: three's own empty hooks, as they were when this module loaded
 
 }
