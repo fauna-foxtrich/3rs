@@ -1,7 +1,7 @@
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { L } from './loaders.js';
 import { rng, numberStyle, TextSink, encode, mutateText } from './rng.js';
 
-const loader = new STLLoader();
+let loader = null;
 
 // ---- generators -----------------------------------------------------------------------------------
 
@@ -113,7 +113,7 @@ const sizes = [ 1000, 3000, 10000, 30000, 100000, 300000, 1000000, 2000000, 5000
 
 export const stl = {
 
-	parse: data => loader.parse( data ),
+	parse: data => ( loader || ( loader = new L.STLLoader() ) ).parse( data ),
 
 	files: [ 'ascii/pr2_head_pan.stl', 'ascii/pr2_head_tilt.stl', 'ascii/slotted_disk.stl', 'binary/colored.stl', 'binary/pr2_head_pan.stl', 'binary/pr2_head_tilt.stl' ].map( f => '/examples/models/stl/' + f ),
 

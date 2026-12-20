@@ -3,7 +3,7 @@
 //   PORT=8332 node 3rs/tools/parse-bed.mjs bench <format> [sizes=100000,1000000,5000000]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs mem <format> [sizes]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs cold <format> [sizes=1000000]
-// SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
+// REPS=n sets the processes per cold sample (default 3). SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
 // Run from the repository root. Chrome comes from PUPPETEER_EXECUTABLE_PATH (headless).
 import puppeteer from 'puppeteer';
 import { execSync } from 'child_process';
@@ -100,12 +100,13 @@ try {
 		}
 
 		const med = a => a.sort( ( x, y ) => x - y )[ a.length >> 1 ];
+		const coldReps = Number( process.env.REPS || 3 );
 
 		for ( const variant of variants ) for ( const n of sizes ) {
 
 			const t = { stock: [], ours: [] };
 
-			for ( let rep = 0; rep < 3; rep ++ ) for ( const which of [ 'stock', 'ours' ] ) {
+			for ( let rep = 0; rep < coldReps; rep ++ ) for ( const which of [ 'stock', 'ours' ] ) {
 
 				const { browser, page } = await open();
 
@@ -123,7 +124,7 @@ try {
 
 			}
 
-			console.log( `${format} ${variant} ${n} tris, cold first parse (median of 3 fresh processes): stock ${med( t.stock ).toFixed( 1 )} ms, kernel ${med( t.ours ).toFixed( 1 )} ms, x${( med( t.stock ) / med( t.ours ) ).toFixed( 2 )}` );
+			console.log( `${format} ${variant} ${n} tris, cold first parse (median of ${coldReps} fresh processes): stock ${med( t.stock ).toFixed( 1 )} ms, kernel ${med( t.ours ).toFixed( 1 )} ms, x${( med( t.stock ) / med( t.ours ) ).toFixed( 2 )}` );
 
 		}
 

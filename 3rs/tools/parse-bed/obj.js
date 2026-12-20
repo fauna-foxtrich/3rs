@@ -1,12 +1,23 @@
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import { MeshBasicMaterial } from 'three';
+import { L } from './loaders.js';
 import { rng, numberStyle, TextSink, mutateText } from './rng.js';
 
-const loader = new OBJLoader();
+let loader = null;
 
 // a loader with a material creator, as MTLLoader would supply
-const withMaterials = new OBJLoader();
-withMaterials.setMaterials( { create: name => { const m = new MeshBasicMaterial(); m.name = 'made:' + name; return m; } } );
+let withMaterials = null;
+
+function materialLoader() {
+
+	if ( withMaterials === null ) {
+
+		withMaterials = new L.OBJLoader();
+		withMaterials.setMaterials( { create: name => { const m = new L.MeshBasicMaterial(); m.name = 'made:' + name; return m; } } );
+
+	}
+
+	return withMaterials;
+
+}
 
 const NAMES = [ 'cube', 'left wing', 'Body_01', 'a  b', 'default', 'x', 'mesh.001', 'off', '0', 'o', 'g' ];
 
@@ -122,7 +133,7 @@ export const obj = {
 
 	text: true,
 
-	parse: data => loader.parse( data ),
+	parse: data => ( loader || ( loader = new L.OBJLoader() ) ).parse( data ),
 
 	files: [ 'cerberus/Cerberus.obj', 'female02/female02.obj', 'female02/female02_vertex_colors.obj', 'male02/male02.obj', 'ninja/ninjaHead_Low.obj', 'tree.obj', 'walt/WaltHead.obj' ].map( f => '/examples/models/obj/' + f ),
 
@@ -140,7 +151,7 @@ export const obj = {
 				objects: r.pick( [ 0, 0.3, 0.8 ] ), materials: r.pick( [ 0, 0.3, 0.8 ] ), smoothing: r.pick( [ 0, 0.3 ] ), lines: r.pick( [ 0, 0, 0.3 ] ), points: r.pick( [ 0, 0, 0.3 ] ),
 				eol: r.pick( [ '\n', '\n', '\r\n' ] ), sep: r.pick( [ ' ', ' ', '  ', '\t' ] ), interleave: r.pick( [ 0, 3 ] ), continuation: r.pick( [ 0, 0, 0.2 ] ), junk: r() < 0.3, header: r() < 0.8
 			} );
-			return { data, parse: r() < 0.2 ? ( d => withMaterials.parse( d ) ) : undefined };
+			return { data, parse: r() < 0.2 ? ( d => materialLoader().parse( d ) ) : undefined };
 
 		},
 

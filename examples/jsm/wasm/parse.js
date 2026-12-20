@@ -53,7 +53,20 @@ function boot() {
 
 	if ( wasmModule === null ) {
 
-		const bin = Uint8Array.from( atob( KERNEL_ADDONS_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
+		let bin;
+
+		if ( typeof Uint8Array.fromBase64 === 'function' ) {
+
+			bin = Uint8Array.fromBase64( KERNEL_ADDONS_WASM_BASE64 );
+
+		} else {
+
+			const s = atob( KERNEL_ADDONS_WASM_BASE64 );
+			bin = new Uint8Array( s.length );
+			for ( let i = 0; i < s.length; i ++ ) bin[ i ] = s.charCodeAt( i );
+
+		}
+
 		wasmModule = new WebAssembly.Module( bin );
 
 	}

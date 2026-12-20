@@ -1,7 +1,7 @@
-import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+import { L } from './loaders.js';
 import { rng, numberStyle, TextSink, encode, mutateText } from './rng.js';
 
-const loader = new PLYLoader();
+let loader = null;
 
 const SIZE = { char: 1, int8: 1, uchar: 1, uint8: 1, short: 2, int16: 2, ushort: 2, uint16: 2, int: 4, int32: 4, uint: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8 };
 const SETTER = { char: 'setInt8', int8: 'setInt8', uchar: 'setUint8', uint8: 'setUint8', short: 'setInt16', int16: 'setInt16', ushort: 'setUint16', uint16: 'setUint16', int: 'setInt32', int32: 'setInt32', uint: 'setUint32', uint32: 'setUint32', float: 'setFloat32', float32: 'setFloat32', double: 'setFloat64', float64: 'setFloat64' };
@@ -221,7 +221,7 @@ function randomSpec( seed, o = {} ) {
 function parserFor( custom, mapping ) {
 
 	if ( Object.keys( custom ).length === 0 && ! mapping ) return undefined;
-	const l = new PLYLoader();
+	const l = new L.PLYLoader();
 	l.setCustomPropertyNameMapping( custom );
 	if ( mapping ) l.setPropertyNameMapping( mapping );
 	return data => l.parse( data );
@@ -248,7 +248,7 @@ const sizes = [ 1000, 3000, 10000, 30000, 100000, 300000, 1000000, 2000000, 5000
 
 export const ply = {
 
-	parse: data => loader.parse( data ),
+	parse: data => ( loader || ( loader = new L.PLYLoader() ) ).parse( data ),
 
 	files: [ 'ascii/dolphins.ply', 'ascii/dolphins_colored.ply', 'binary/Lucy100k.ply', 'binary/dolphins_be.ply', 'binary/dolphins_le.ply' ].map( f => '/examples/models/ply/' + f ),
 
