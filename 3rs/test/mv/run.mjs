@@ -1,5 +1,5 @@
 // organ/mv differential: stock three r187 build vs this tree with the organ off vs this tree with it on.
-//   node 3rs/test/mv/run.mjs [--only flat:1000,hooks:5000] [--log]      (build first: npx rollup -c 3rs/bench/rollup.config.js)
+//   node 3rs/test/mv/run.mjs [--only flat:1000,hooks:5000] [--chunk 128] [--log]      (build first: npx rollup -c 3rs/bench/rollup.config.js)
 // For every scene the three pages must record the identical sequence (uploads of modelViewMatrix / normalMatrix,
 // draw markers, hook observations, a dump of every object's two matrices after each render), compared by hash.
 import puppeteer from 'puppeteer';
@@ -52,7 +52,7 @@ try {
 			const page = await browser.newPage();
 			page.on( 'pageerror', e => console.error( 'PAGEERROR', scene, name, e.message ) );
 			page.on( 'console', m => { if ( m.type() === 'error' && ! /404/.test( m.text() ) ) console.error( 'CONSOLE', scene, name, m.text() ); } );
-			await page.goto( `http://localhost:${ PORT }/t/page.html?lib=${ lib }&off=${ off }&scene=${ scene }&n=${ n }${ LOG ? '&log=1' : '' }`, { waitUntil: 'load' } );
+			await page.goto( `http://localhost:${ PORT }/t/page.html?lib=${ lib }&off=${ off }&scene=${ scene }&n=${ n }&chunk=${ opt( 'chunk', '' ) }${ LOG ? '&log=1' : '' }`, { waitUntil: 'load' } );
 			await page.waitForFunction( () => window.ready === true, { timeout: 120000 } );
 			res[ name ] = await page.evaluate( () => window.runDiff() );
 			await page.close();
@@ -65,10 +65,10 @@ try {
 		const expected = false;
 		if ( ! ok && ! expected ) bad ++;
 		const row = { scene, n: + n, frames: s.frames, draws: s.draws, uploads: s.uploads, hookReads: s.hookReads, values: s.values, nan: s.nan,
-			identical: ok, rawBitsIdentical: rawOk, expectedToDiffer: expected, crossings: res.on.stats.crossings, restores: res.on.stats.restores, shadowResumes: res.on.stats.resumes, batched: res.on.stats.batched, crossingsOff: res.off.stats.crossings,
+			identical: ok, rawBitsIdentical: rawOk, expectedToDiffer: expected, crossings: res.on.stats.crossings, shadowResumes: res.on.stats.resumes, batched: res.on.stats.batched, crossingsOff: res.off.stats.crossings,
 			hashes: { stock: s.hash, off: res.off.hash, on: res.on.hash }, gl: s.glRenderer };
 		out.push( row );
-		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : ( expected ? 'differs (expected)' : 'DIFFERENT' ) }${ ok && ! rawOk ? ' (NaN payload bits differ)' : '' }  draws ${ s.draws } uploads ${ s.uploads } hook reads ${ s.hookReads } values ${ s.values } (NaN ${ s.nan })  crossings ${ res.on.stats.crossings } (restores ${ res.on.stats.restores }, shadow resumes ${ res.on.stats.resumes }) for ${ res.on.stats.batched } objects  [${ s.hash } ${ res.off.hash } ${ res.on.hash }]` );
+		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : ( expected ? 'differs (expected)' : 'DIFFERENT' ) }${ ok && ! rawOk ? ' (NaN payload bits differ)' : '' }  draws ${ s.draws } uploads ${ s.uploads } hook reads ${ s.hookReads } values ${ s.values } (NaN ${ s.nan })  crossings ${ res.on.stats.crossings } (shadow resumes ${ res.on.stats.resumes }) for ${ res.on.stats.batched } objects  [${ s.hash } ${ res.off.hash } ${ res.on.hash }]` );
 
 		if ( ! ok && LOG ) {
 

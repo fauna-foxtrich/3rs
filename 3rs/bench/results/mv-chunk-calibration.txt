@@ -1,0 +1,19 @@
+chunk 0
+static:10000     render ms:  | off 20.125 on 21.233, paired on-off 1.132 [0.955,1.395] (5.6%) | phase ms: off 1.682 (7.6% of render) on 1.984 (8.0%, wasm 0.680) | crossings/frame 1 for 10000 objects
+multi:10000      render ms:  | off 45.972 on 48.523, paired on-off 2.200 [1.845,2.545] (4.8%), mainOnly-off 1.938, shadow on-off 0.722 [0.440,0.890] | phase ms: off 5.243 (6.8% of render) on 4.287 (5.2%, wasm 1.809) | crossings/frame 2 for 20001 objects
+chunk 128
+static:10000     render ms:  | off 15.632 on 15.693, paired on-off -0.222 [-0.460,0.075] (-1.4%) | phase ms: off 1.384 (7.8% of render) on 1.332 (7.2%, wasm 0.456) | crossings/frame 79 for 10000 objects
+multi:10000      render ms:  | off 46.927 on 47.192, paired on-off -0.690 [-0.885,-0.385] (-1.5%), mainOnly-off -0.430, shadow on-off -0.180 [-0.215,-0.135] | phase ms: off 6.069 (7.3% of render) on 4.858 (5.8%, wasm 1.984) | crossings/frame 158 for 20001 objects
+chunk 32
+static:10000     render ms:  | off 21.195 on 20.785, paired on-off -0.078 [-0.355,0.145] (-0.4%) | phase ms: off 1.483 (7.7% of render) on 1.520 (7.9%, wasm 0.552) | crossings/frame 313 for 10000 objects
+multi:10000      render ms:  | off 57.670 on 56.355, paired on-off -1.762 [-2.320,-1.415] (-3.1%), mainOnly-off -0.778, shadow on-off -1.218 [-1.440,-0.660] | phase ms: off 3.729 (7.5% of render) on 2.886 (6.0%, wasm 1.353) | crossings/frame 626 for 20001 objects
+chunk 0
+static:10000     render ms:  | off 11.507 on 12.015, paired on-off 0.508 [0.430,0.570] (4.4%) | phase ms: off 1.014 (8.0% of render) on 1.102 (8.6%, wasm 0.410) | crossings/frame 1 for 10000 objects
+multi:10000      render ms:  | off 47.637 on 50.222, paired on-off 2.563 [2.070,3.055] (5.4%), mainOnly-off 1.313, shadow on-off 0.970 [0.740,1.190] | phase ms: off 3.784 (7.2% of render) on 3.344 (5.3%, wasm 1.392) | crossings/frame 2 for 20001 objects
+chunk 128
+static:10000     render ms:  | off 14.455 on 14.375, paired on-off -0.185 [-0.425,0.020] (-1.3%) | phase ms: off 1.206 (7.8% of render) on 1.354 (7.6%, wasm 0.445) | crossings/frame 79 for 10000 objects
+multi:10000      render ms:  | off 48.033 on 47.080, paired on-off -0.690 [-1.205,-0.180] (-1.4%), mainOnly-off -0.568, shadow on-off -0.513 [-0.780,-0.225] | phase ms: off 3.716 (7.3% of render) on 3.206 (6.0%, wasm 1.512) | crossings/frame 158 for 20001 objects
+chunk 512
+static:10000     render ms:  | off 15.422 on 15.808, paired on-off 0.100 [-0.130,0.410] (0.6%) | phase ms: off 1.332 (7.7% of render) on 1.493 (8.1%, wasm 0.460) | crossings/frame 20 for 10000 objects
+multi:10000      render ms:  | off 50.523 on 52.502, paired on-off 1.800 [1.450,2.240] (3.6%), mainOnly-off 1.920, shadow on-off 0.263 [-0.050,0.455] | phase ms: off 4.128 (7.2% of render) on 3.588 (5.8%, wasm 1.571) | crossings/frame 40 for 20001 objects
+CALIBDONE

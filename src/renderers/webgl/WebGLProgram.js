@@ -6,6 +6,7 @@ import { ColorManagement } from '../../math/ColorManagement.js';
 import { Vector3 } from '../../math/Vector3.js';
 import { Matrix3 } from '../../math/Matrix3.js';
 import { warn, error } from '../../utils.js';
+import { mvUserCode } from '../../wasm/mv.js';
 
 // From https://www.khronos.org/registry/webgl/extensions/KHR_parallel_shader_compile/
 const COMPLETION_STATUS_KHR = 0x91B1;
@@ -841,6 +842,7 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 				if ( typeof renderer.debug.onShaderError === 'function' ) {
 
+					mvUserCode(); // 3rs organ/mv: user code inside a draw
 					renderer.debug.onShaderError( gl, program, glVertexShader, glFragmentShader );
 
 				} else {

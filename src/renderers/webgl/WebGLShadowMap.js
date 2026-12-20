@@ -17,7 +17,7 @@ import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
-import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvEpoch, mvCursor, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN } from '../../wasm/mv.js';
+import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN } from '../../wasm/mv.js';
 
 const _cubeDirections = [
 	/*@__PURE__*/ new Vector3( 1, 0, 0 ), /*@__PURE__*/ new Vector3( - 1, 0, 0 ), /*@__PURE__*/ new Vector3( 0, 1, 0 ),
@@ -521,12 +521,13 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 	// ---- 3rs organ/mv ---------------------------------------------------------------------------
 	// One traversal, fast path: collectCasters() walks the tree exactly as renderObject() below does, but
 	// instead of multiplying and drawing each plain caster it queues it; flushCasters() then computes
-	// every queued modelViewMatrix in one kernel call and draws the queue in order. A caster with its own
+	// every queued modelView matrix in one kernel call and draws the queue in order, publishing each
+	// matrix into its object as that caster's turn comes. A caster with its own
 	// onBeforeShadow / onAfterShadow (or a foreign world matrix) flushes the queue and takes the stock
 	// per-object path, so its hooks run at the same point of the sequence as in stock.
-	// If three calls user code from inside a queued caster's draw (mvEpoch changes; mv.js has already put
-	// the not-yet-drawn matrices back), everything decided ahead of that caster is thrown away and the
-	// traversal is taken up again right after it (resumeCasters), re-testing every later object.
+	// If three calls user code from inside a queued caster's draw (mvEpoch changes), everything decided
+	// ahead of that caster is thrown away and the traversal is taken up again right after it
+	// (resumeCasters), re-testing every later object as stock would.
 
 	const _queue = [];
 	let _queued = 0, _resume = null;
@@ -618,7 +619,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 			const object = _queue[ k ];
 			_queue[ k ] = null; // hold no objects between passes
 
-			if ( batched === true ) mvCursor.pos ++; // this caster is no longer "not drawn yet"
+			if ( batched === true ) mvPublishShadow( object ); // computed ahead by the kernel, published at the stock moment
 			else object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
 
 			drawCaster( object, camera, shadowCamera, light, type );

@@ -55,7 +55,7 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { mvRun, mvComputed, mvEpoch, mvCursor, mvCompile, mvOff, mvDisable, mvRegisterRenderer } from '../wasm/mv.js';
+import { mvRun, mvComputed, mvPublish, mvEpoch, mvCompile, mvOff, mvDisable, mvRegisterRenderer } from '../wasm/mv.js';
 
 /**
  * This renderer uses WebGL 2 to display scenes.
@@ -2148,8 +2148,8 @@ class WebGLRenderer {
 
 			// 3rs organ/mv: modelViewMatrix and normalMatrix of a whole run of items in one kernel call.
 			// `runEnd` is one past the run the current item belongs to; `computed` says the kernel did it.
-			// User code fired from inside a draw voids the rest of the run (mvEpoch, see mv.js); after a
-			// few of those the rest of the list takes the stock per-object path.
+			// User code fired from inside a draw makes what was computed ahead stale (mvEpoch, see mv.js):
+			// a new run starts at the next item; after a few of those the rest of the list goes stock.
 			const l = renderList.length;
 			const fast = _this.renderBufferDirect === _renderBufferDirect && mvOff( 'mv-main' ) === false;
 			let runEnd = fast ? 0 : l, computed = false, epoch = 0, reruns = 0;
@@ -2184,8 +2184,6 @@ class WebGLRenderer {
 
 					}
 
-					if ( computed === true ) mvCursor.pos ++; // this item is no longer "not drawn yet"
-
 					renderObject( object, scene, camera, geometry, material, group, computed );
 
 				}
@@ -2199,7 +2197,11 @@ class WebGLRenderer {
 			if ( _nodesHandler !== null && material.isNodeMaterial ) _nodesHandler.setObject( object, material );
 			object.onBeforeRender( _this, scene, camera, geometry, material, group );
 
-			if ( computed !== true ) { // 3rs organ/mv: stock path (hooked objects, short runs, organ off)
+			if ( computed === true ) {
+
+				mvPublish( object ); // 3rs organ/mv: computed ahead by the kernel, published at the stock moment
+
+			} else {
 
 				object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
 				object.normalMatrix.getNormalMatrix( object.modelViewMatrix );

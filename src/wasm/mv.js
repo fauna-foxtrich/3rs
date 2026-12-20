@@ -5,34 +5,35 @@
 //   object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
 //   object.normalMatrix.getNormalMatrix( object.modelViewMatrix );        (main passes only)
 // Here: modelViewMatrix / normalMatrix of every Object3D are views onto two columns of the kernel's
-// linear memory, and the kernel fills them for a whole *run* of render items before the items are drawn.
+// linear memory. The kernel computes both for a whole *run* of render items ahead of their draws,
+// into a scratch block; when the draw loop reaches an item it copies that item's 25 numbers into the
+// object's columns (mvPublish) at the exact point where stock would have done the multiply. Nothing
+// is visible in an object's public fields before stock would have put it there.
 //
-// A run is a maximal stretch of a render list in which three calls no user code between the items:
-// it ends at the first item whose object has its own onBeforeRender / onAfterRender (or, in the
-// shadow pass, onBeforeShadow / onAfterShadow), whose material has its own onBeforeRender, or whose
-// world matrix is not a slab view. That item takes the stock per-object path, and the next run is
-// computed after its hooks have run, so a hook sees in every object's public fields exactly what
-// stock would have left there at that moment.
+// A run is a stretch of a render list in which three calls no user code between the items: it ends
+// at the first item whose object has its own onBeforeRender / onAfterRender (or, in the shadow pass,
+// onBeforeShadow / onAfterShadow), whose material has its own onBeforeRender, or whose world matrix
+// is not a slab view. That item takes the stock per-object path, and the next run is computed after
+// its hooks have run, so whatever a hook moved (itself, other objects, the camera) is picked up.
 //
 // three can also call user code from INSIDE a draw (onBeforeCompile, customProgramCacheKey,
-// texture.onUpdate, attribute.onUploadCallback). Those sites call mvUserCode() first: it puts back,
-// in every item of the run that has not been drawn yet, the values the fields held before the run
-// (the kernel saves them), and bumps `mvEpoch`; the draw loop notices and starts a new run at the
-// next item. So that code, too, sees what stock would show it, and whatever it moves is picked up.
+// texture.onUpdate, attribute.onUploadCallback). Those sites call mvUserCode(), which bumps
+// `mvEpoch`; the draw loops notice, drop what was computed ahead and start a new run at the next item.
 //
 // Switch (contract §3): globalThis.__3RS = { off: true } or { off: [ 'mv' ] } (both passes),
-// { off: [ 'mv-shadow' ] } (shadow pass only). Read at every render list, so one page can run A/B.
-// The storage is the same on both paths; with the organ off three's own JS writes through the views.
+// { off: [ 'mv-main' ] } / { off: [ 'mv-shadow' ] } (one of them). Read at every render list, so one
+// page can run A/B. The storage is the same on both paths; with the organ off three's own JS writes
+// through the views.
 //
 // Columns owned by this organ (contract §10), allocated with slab.organAlloc():
 //
 //   per Object3D slot (MAX_NODES entries)
-//   MV    f64 x16  object.modelViewMatrix.elements   writes: kernel mv_update, or any JS through the view   reads: uniform upload, user code
-//   NM    f64 x9   object.normalMatrix.elements      writes: kernel mv_update, or any JS through the view   reads: uniform upload, user code
+//   MV    f64 x16  object.modelViewMatrix.elements   writes: glue (mvPublish), or any JS through the view   reads: uniform upload, user code
+//   NM    f64 x9   object.normalMatrix.elements      writes: glue (mvPublish), or any JS through the view   reads: uniform upload, user code
 //   scratch, per position of the current run (RUN_CAP = 65536 entries)
-//   LIST  u32      slot of the item's object                                     writes: glue     reads: kernel
-//   SAVE  f64 x25  what MV and NM of that slot held before the run (for restore)   writes: kernel   reads: kernel
-//   CAM   f64 x16  camera.matrixWorldInverse of the run                          writes: glue     reads: kernel
+//   LIST  u32      slot of the item's object                          writes: glue     reads: kernel
+//   OUT   f64 x25  modelView (16) and normal matrix (9) of that item   writes: kernel   reads: glue (mvPublish)
+//   CAM   f64 x16  camera.matrixWorldInverse of the run               writes: glue     reads: kernel
 
 import { kI, kH, kForeign, MAX_NODES, MEMORY, organAlloc, _kernel as ex } from './slab.js';
 import { Matrix4 } from '../math/Matrix4.js';
@@ -48,12 +49,21 @@ const U32 = new Uint32Array( MEMORY.buffer );
 const RUN_CAP = 1 << 16; // longest run handed to the kernel in one call; a longer stretch is simply several runs
 
 const bMV = organAlloc( N * 128 ), bNM = organAlloc( N * 72 );
-const bLIST = organAlloc( RUN_CAP * 4 ), bSAVE = organAlloc( RUN_CAP * 200 ), bCAM = organAlloc( 128 );
-const MV = bMV >> 3, NM = bNM >> 3, LIST = bLIST >> 2, LIST_END = LIST + RUN_CAP, CAM = bCAM >> 3;
+const bLIST = organAlloc( RUN_CAP * 4 ), bOUT = organAlloc( RUN_CAP * 200 ), bCAM = organAlloc( 128 );
+const MV = bMV >> 3, NM = bNM >> 3, LIST = bLIST >> 2, OUT = bOUT >> 3, CAM = bCAM >> 3;
 
-ex.mv_init( bMV, bNM, bCAM, bSAVE );
+ex.mv_init( bCAM, bOUT );
 
-export const mvStats = { crossings: 0, batched: 0, runs: 0, restores: 0, resumes: 0 };
+// Longest run actually used: __3RS.mvChunk (read once), default 128.
+// Finding a run means reading every item's object, layers and material, which the draw loop is about to
+// read again. With runs of ~128 items the second read finds them in the CPU cache and the pre-pass is nearly
+// free; with one run per 10k-item list every object is swept twice, and render() measured 4-6% SLOWER than
+// stock (3rs/bench/results/mv-chunk-calibration.txt). So: ceil( items / 128 ) crossings per list, not one.
+const CFG = globalThis.__3RS || {};
+const CHUNK = Math.max( 1, Math.min( RUN_CAP, CFG.mvChunk | 0 || 128 ) );
+const LIST_END = LIST + CHUNK;
+
+export const mvStats = { crossings: 0, batched: 0, runs: 0, resumes: 0 };
 if ( globalThis.__3RS !== undefined && globalThis.__3RS !== null ) globalThis.__3RS.mvStats = mvStats; // test / bench hook: only when the page set __3RS up
 
 // ---- views ------------------------------------------------------------------------------------
@@ -157,25 +167,11 @@ export function mvDefaultHooks( proto ) {
 
 // ---- user code inside a run -------------------------------------------------------------------
 
-/** Bumped whenever three is about to call user code from inside a draw. */
+/** Bumped whenever three is about to call user code from inside a draw: what was computed ahead may be stale. */
 export let mvEpoch = 0;
-
-// The run in flight: list positions [ pos, end ) are computed but not drawn yet. The draw loops
-// advance `pos` as they start each item.
-export const mvCursor = { pos: 0, end: 0, normal: 1 };
-
-/** three is about to call user code from inside a draw: un-compute what has not been drawn yet. */
 export function mvUserCode() {
 
 	mvEpoch ++;
-
-	if ( mvCursor.pos < mvCursor.end ) {
-
-		ex.mv_restore( bLIST, mvCursor.pos, mvCursor.end, mvCursor.normal );
-		mvStats.crossings ++; mvStats.restores ++;
-		mvCursor.end = mvCursor.pos;
-
-	}
 
 }
 
@@ -203,12 +199,14 @@ export let mvComputed = false;
 
 /**
  * Starting at render item `i`, finds the run of items three can draw without calling user code,
- * computes modelViewMatrix and normalMatrix of their objects against `camera` in one kernel call
- * and returns the index one past the run. Items in [ i, returned ) whose object passes the layer
- * test then need no per-object matrix math if `mvComputed` is true; if it is false (the item at
- * `i` is hooked, or the run is too short to be worth a crossing) they take the stock path.
- * The caller does mvCursor.pos ++ as it starts each computed item.
+ * computes modelView and normal matrices of their objects against `camera` in one kernel call
+ * and returns the index one past the run. If `mvComputed` is then true, the caller calls
+ * mvPublish( object ) for every item in [ i, returned ) whose object passes the layer test, in
+ * order, in place of the per-object matrix math; if it is false (the item at `i` is hooked, or the
+ * run is too short to be worth a crossing) those items take the stock path.
  */
+// SCAFFOLD: remove the JS scan when cull lands: the kernel will then hold the sorted slot list, and layer masks
+// and "has a hook" bits can be columns, so a run needs no JS pre-pass at all.
 export function mvRun( list, i, l, camera, overrideMaterial ) {
 
 	const layers = camera.layers;
@@ -230,11 +228,9 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 	}
 
 	const count = p - LIST;
-	mvCursor.pos = 0;
 
 	if ( count < MIN_RUN ) {
 
-		mvCursor.end = 0;
 		mvComputed = false;
 		return j === i ? i + 1 : j;
 
@@ -246,9 +242,29 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 	ex.mv_update( bLIST, count, 1 );
 
 	mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
-	mvCursor.end = count; mvCursor.normal = 1;
+	next = OUT;
 	mvComputed = true;
 	return j;
+
+}
+
+let next = OUT; // scratch position of the next item to publish
+
+/** The next computed item is being drawn: put its matrices where stock would have computed them just now. */
+// SCAFFOLD: remove when the draw loop lands: the kernel then writes the columns itself as it reaches each item.
+export function mvPublish( object ) {
+
+	const s = next, i = object[ kI ], m = MV + i * 16, n = NM + i * 9;
+	next = s + 25;
+
+	F64[ m ] = F64[ s ]; F64[ m + 1 ] = F64[ s + 1 ]; F64[ m + 2 ] = F64[ s + 2 ]; F64[ m + 3 ] = F64[ s + 3 ];
+	F64[ m + 4 ] = F64[ s + 4 ]; F64[ m + 5 ] = F64[ s + 5 ]; F64[ m + 6 ] = F64[ s + 6 ]; F64[ m + 7 ] = F64[ s + 7 ];
+	F64[ m + 8 ] = F64[ s + 8 ]; F64[ m + 9 ] = F64[ s + 9 ]; F64[ m + 10 ] = F64[ s + 10 ]; F64[ m + 11 ] = F64[ s + 11 ];
+	F64[ m + 12 ] = F64[ s + 12 ]; F64[ m + 13 ] = F64[ s + 13 ]; F64[ m + 14 ] = F64[ s + 14 ]; F64[ m + 15 ] = F64[ s + 15 ];
+
+	F64[ n ] = F64[ s + 16 ]; F64[ n + 1 ] = F64[ s + 17 ]; F64[ n + 2 ] = F64[ s + 18 ];
+	F64[ n + 3 ] = F64[ s + 19 ]; F64[ n + 4 ] = F64[ s + 20 ]; F64[ n + 5 ] = F64[ s + 21 ];
+	F64[ n + 6 ] = F64[ s + 22 ]; F64[ n + 7 ] = F64[ s + 23 ]; F64[ n + 8 ] = F64[ s + 24 ];
 
 }
 
@@ -256,7 +272,7 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 // WebGLShadowMap collects the casters of a traversal that have no shadow hooks, then calls
 // mvShadowFlush() once and draws them. Stock computes no normal matrix in the shadow pass.
 
-export const MV_SHADOW_CAP = RUN_CAP;
+export const MV_SHADOW_CAP = CHUNK;
 export const MV_SHADOW_MIN = MIN_RUN;
 
 /** Can this caster's modelViewMatrix be computed ahead of its draw? */
@@ -266,7 +282,7 @@ export function mvShadowPlain( object ) {
 
 }
 
-/** modelViewMatrix of objects[ 0 .. count ) against the shadow camera, in one kernel call. The caller does mvCursor.pos ++ per caster. */
+/** modelView matrices of objects[ 0 .. count ) against the shadow camera, in one kernel call. The caller then calls mvPublishShadow() per caster, in order. */
 export function mvShadowFlush( objects, count, shadowCamera ) {
 
 	for ( let k = 0; k < count; k ++ ) U32[ LIST + k ] = objects[ k ][ kI ];
@@ -277,6 +293,19 @@ export function mvShadowFlush( objects, count, shadowCamera ) {
 	ex.mv_update( bLIST, count, 0 );
 
 	mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
-	mvCursor.pos = 0; mvCursor.end = count; mvCursor.normal = 0;
+	next = OUT;
+
+}
+
+/** As mvPublish, for the shadow pass: the normal matrix keeps whatever it held. */
+export function mvPublishShadow( object ) {
+
+	const s = next, m = MV + object[ kI ] * 16;
+	next = s + 25;
+
+	F64[ m ] = F64[ s ]; F64[ m + 1 ] = F64[ s + 1 ]; F64[ m + 2 ] = F64[ s + 2 ]; F64[ m + 3 ] = F64[ s + 3 ];
+	F64[ m + 4 ] = F64[ s + 4 ]; F64[ m + 5 ] = F64[ s + 5 ]; F64[ m + 6 ] = F64[ s + 6 ]; F64[ m + 7 ] = F64[ s + 7 ];
+	F64[ m + 8 ] = F64[ s + 8 ]; F64[ m + 9 ] = F64[ s + 9 ]; F64[ m + 10 ] = F64[ s + 10 ]; F64[ m + 11 ] = F64[ s + 11 ];
+	F64[ m + 12 ] = F64[ s + 12 ]; F64[ m + 13 ] = F64[ s + 13 ]; F64[ m + 14 ] = F64[ s + 14 ]; F64[ m + 15 ] = F64[ s + 15 ];
 
 }
