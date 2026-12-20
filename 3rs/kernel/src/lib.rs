@@ -30,8 +30,6 @@ mod batched;
 mod raycast;
 #[cfg(feature = "geom")]
 mod geom;
-#[cfg(feature = "parse")]
-mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; instantiated on its own memory (see the module)
 #[cfg(feature = "core")]
 mod cull; // render path: part of the core module
 
@@ -659,3 +657,7 @@ pub unsafe extern "C" fn seam_update_one(i: usize, force: u32) -> u32 {
     let in_u = node(i, force != 0, true, &mut st);
     in_u as u32 | st << 1
 }
+
+// organ/parse, declared last so the core modules' panic locations (line numbers) stay as on trunk
+#[cfg(feature = "parse")]
+mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; instantiated on its own memory (see the module)
