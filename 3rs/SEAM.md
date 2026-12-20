@@ -23,7 +23,13 @@ propose changes in your report, do not edit it on a branch.
 
 ## Branch and report
 - Work in your own git worktree on branch `organ/<name>` cut from `trunk`. Commit as you go. No remotes, no pushes.
-- Each test run needs its own port: `PORT=<n> npm run test-unit` (use the port given in your brief). Chromium: `PUPPETEER_EXECUTABLE_PATH=/opt/pw-browsers/chromium PUPPETEER_SKIP_DOWNLOAD=1`. Headless SwiftShader lies about pixels; use it for unit tests only.
+- Each test run needs its own port: `PORT=<n> npm run test-unit` (use the port given in your brief). Chrome on hearth: `PUPPETEER_EXECUTABLE_PATH=/opt/google/chrome/chrome` (there is no /opt/pw-browsers). three's e2e needs `3rs-bench/chrome-wrap.sh` from /home/giblfiz/hearth/3rs-three-r187 to get a working GPU. Headless SwiftShader lies about pixels; use it for unit tests only.
 - Disk is tight on hearth. The kernel has no dependencies, keep it that way; never run a debug build of a large crate.
 - Kill every browser you start.
 - Write `3rs/reports/<name>.md`: unit pass/fail against trunk (name each changed test); differential result against stock (cases, max abs diff); speed table (stock / yours, Chrome, JIT warm, medians, scene sizes); crossings per frame; columns added; three files touched with line counts; hazards in three's interface you hit; what you left on the JS path and why. Numbers you did not measure are marked as not measured.
+
+## Priority (Harry, 2026-12-19)
+Port first. Take an optimisation when it falls out cheaply and leaves the draw stream identical (dirty tracking is the model case); do not hunt for speed at the cost of getting the next organ across. Changes that alter what is sent to the GPU (batching, reordering, fewer state changes) wait until the per-frame render path is wholly in Rust and fused.
+
+## Where the frame goes (stock r187, measured 2026-12-19, hearth, 10k–50k meshes)
+Per-draw submit loop (`renderObjects` → `renderObject` → `renderBufferDirect` → `setProgram`) 63% of `render()` CPU; `projectObject` 15% (39% when most is culled); `updateMatrixWorld` 12%; sort 5% (8–10% when things move); shadow pass 34% of a shadowed scene. About 15% is the GL calls themselves, which stay in JS whatever owns the loop. Full tables: `/home/giblfiz/hearth/3rs-three-r187/3rs-bench/results/bench.md`.
