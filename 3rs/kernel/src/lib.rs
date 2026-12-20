@@ -18,6 +18,7 @@
 #![no_std]
 
 mod batched;
+mod raycast;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
