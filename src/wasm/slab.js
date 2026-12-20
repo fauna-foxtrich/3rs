@@ -28,7 +28,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 // internal fields are symbol-keyed: invisible to for-in / Object.keys / JSON / QUnit.deepEqual
 export const kI = Symbol( '3rs_i' ); // slot index
 export const kF = Symbol( '3rs_f' ); // byte address of the slot's flags
-export const kSlot = Symbol( '3rs_slot' ); // slot handle { i, x, f }: x = Float64 index of the slot's XF record
+export const kSlot = Symbol( '3rs_slot' ); // slot handle { i, x, f, wv, mw, mv, nm }: x = Float64 index of the slot's XF record (see allocSlot)
 export const kOrder = Symbol( '3rs_order' );
 export const kForeign = Symbol( '3rs_foreign' );
 export const kPivot = Symbol( '3rs_pivot' );
@@ -36,7 +36,6 @@ export const kMatrixWorld = Symbol( '3rs_matrixWorld' );
 export const kMatrix = Symbol( '3rs_matrix' );
 export const kO = Symbol( '3rs_o' );
 export const kH = Symbol( '3rs_h' );
-const kWV = Symbol( '3rs_wv' ); // world version the matrixWorld mirror was filled at
 
 // Static configuration, read once when this module loads (the `off` switch below is read live):
 //   maxNodes   hard cap on live Object3Ds. Default 4,194,304 when the slab can grow, 524,288 when it is pre-reserved.
@@ -1024,7 +1023,14 @@ export function allocSlot( flags ) {
 
 	}
 
-	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12 };
+	// One shape for every handle, whatever class its object is: the per-draw readers (worldOf, worldOfDraw, mv.js) make
+	// one megamorphic load, object[ kSlot ], and read the rest from here monomorphically. On a scene that draws seven
+	// classes the four symbol loads per worldOf on the object itself cost the M1 0.9 ms a frame at 6k draws
+	// (3rs/reports/mixed.md).
+	//   wv  world version the matrixWorld mirror was filled at (-1: never)
+	//   mw  the matrixWorld mirror (object[ kMatrixWorld ]) while the kernel drives the object (kForeign false), else null
+	//   mv  object[ kMV ], nm  object[ kNM ] (Object3D constructor, mv.js)
+	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, mv: null, nm: null };
 
 	if ( ex === null ) { // no kernel yet to reset the slot: the stock defaults of what three's code reads (TRS, flags)
 
@@ -1081,8 +1087,9 @@ function takeOver( k ) {
 		F64.set( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 		if ( o[ kForeign ] !== null ) continue; // went foreign meanwhile: stays with three's code
 		U8[ f ] = ( U8[ f ] & ( F_AUTO | F_NEEDS | F_WAUTO ) ) | D_TRS | D_W;
-		o[ kWV ] = U32[ ( f - 8 ) >>> 2 ];
+		h.wv = U32[ ( f - 8 ) >>> 2 ];
 		o[ kForeign ] = false;
+		h.mw = o[ kMatrixWorld ];
 
 	}
 
@@ -1225,9 +1232,12 @@ function same16( e, b ) {
 /** Slot fields of a freshly constructed slab-backed Object3D (called by its constructor). */
 export function initMirrors( o ) {
 
+	const h = o[ kSlot ];
 	o[ kMatrix ] = new Matrix4();
-	o[ kMatrixWorld ] = new Matrix4();
-	o[ kWV ] = - 1;
+	h.mw = null;
+	h.wv = - 1;
+	const m = o[ kMatrixWorld ] = new Matrix4();
+	if ( o[ kForeign ] === false ) h.mw = m;
 
 }
 
@@ -1239,7 +1249,7 @@ function absorbWorld( o, h ) {
 	in16( e, b );
 	const f = h.f;
 	U8[ f ] |= D_WX;
-	o[ kWV ] = ++ U32[ ( f - 8 ) >>> 2 ]; // children must look
+	h.wv = ++ U32[ ( f - 8 ) >>> 2 ]; // children must look
 	U8[ ANY ] = 1;
 
 }
@@ -1334,7 +1344,7 @@ function absorbOne( o, h, xb ) {
 
 function refreshOne( o, h, xb ) {
 
-	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = U32[ ( h.f - 8 ) >>> 2 ]; }
+	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); h.wv = U32[ ( h.f - 8 ) >>> 2 ]; }
 	if ( ( xb & X_L ) !== 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 
 }
@@ -1369,7 +1379,7 @@ export function exposeWorld( o ) {
 	if ( o[ kForeign ] === null ) { U8[ o[ kF ] + 1 ] |= X_W; return; } // pending: three's code keeps it; remembered for takeOver
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	const v = U32[ ( f - 8 ) >>> 2 ];
-	if ( v !== o[ kWV ] ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = v; }
+	if ( v !== h.wv ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); h.wv = v; }
 	U8[ f + 1 ] = xb | X_W;
 	listExposed( o, h, true );
 
@@ -1390,6 +1400,7 @@ export function exposeLocal( o ) {
 export function goForeign( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
+	h.mw = null;
 	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = X_L | X_W; o[ kForeign ] = true; return; } // pending: its matrices are three's already
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
@@ -1495,7 +1506,7 @@ export function copyMatrices( o, source ) {
 	in16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	in16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	U8[ f ] |= D_TRS | D_W;
-	o[ kWV ] = ++ U32[ ( f - 8 ) >>> 2 ];
+	h.wv = ++ U32[ ( f - 8 ) >>> 2 ];
 	U8[ ANY ] = 1;
 
 }
@@ -1506,19 +1517,17 @@ export function copyMatrices( o, source ) {
  */
 export function worldOf( o ) {
 
-	const m = o[ kMatrixWorld ];
-	if ( m === undefined ) return o.matrixWorld;
+	const h = o[ kSlot ]; // the only load from the object itself on the usual path (see allocSlot)
+	if ( h === undefined ) return o.matrixWorld;
+	const m = h.mw;
+	if ( m === null ) return o[ kMatrixWorld ]; // foreign or pending: three's code keeps it
 
-	if ( o[ kForeign ] === false ) {
+	const f = h.f;
 
-		const h = o[ kSlot ], f = h.f;
+	if ( ( U8[ f + 1 ] & X_W ) === 0 ) { // a handed-out matrix is kept current, and may hold what user code just wrote
 
-		if ( ( U8[ f + 1 ] & X_W ) === 0 ) { // a handed-out matrix is kept current, and may hold what user code just wrote
-
-			const v = U32[ ( f - 8 ) >>> 2 ];
-			if ( v !== o[ kWV ] ) { out16( m.elements, h.x + XF_WORLD ); o[ kWV ] = v; }
-
-		}
+		const v = U32[ ( f - 8 ) >>> 2 ];
+		if ( v !== h.wv ) { out16( m.elements, h.x + XF_WORLD ); h.wv = v; }
 
 	}
 
@@ -1530,23 +1539,22 @@ export function worldOf( o ) {
  * worldOf for the renderer's per-draw sites (renderBufferDirect, setProgram). Same body, its own function: V8 keeps
  * inline-cache feedback per function, and worldOf is called with every class of the library (lights, cameras,
  * bones, groups) from dozens of sites, so its property loads are megamorphic. Here they see only what is drawn,
- * which keeps them monomorphic. Measured on the M1 Max: 3rs/reports/shadow-draws.md.
+ * which keeps them monomorphic. Measured on the M1 Max: 3rs/reports/shadow-draws.md. Both read the object once
+ * (kSlot) and the rest from the handle, which has one shape for every class (3rs/reports/mixed.md).
  */
 export function worldOfDraw( o ) {
 
-	const m = o[ kMatrixWorld ];
-	if ( m === undefined ) return o.matrixWorld;
+	const h = o[ kSlot ];
+	if ( h === undefined ) return o.matrixWorld;
+	const m = h.mw;
+	if ( m === null ) return o[ kMatrixWorld ];
 
-	if ( o[ kForeign ] === false ) {
+	const f = h.f;
 
-		const h = o[ kSlot ], f = h.f;
+	if ( ( U8[ f + 1 ] & X_W ) === 0 ) {
 
-		if ( ( U8[ f + 1 ] & X_W ) === 0 ) {
-
-			const v = U32[ ( f - 8 ) >>> 2 ];
-			if ( v !== o[ kWV ] ) { out16( m.elements, h.x + XF_WORLD ); o[ kWV ] = v; }
-
-		}
+		const v = U32[ ( f - 8 ) >>> 2 ];
+		if ( v !== h.wv ) { out16( m.elements, h.x + XF_WORLD ); h.wv = v; }
 
 	}
 
