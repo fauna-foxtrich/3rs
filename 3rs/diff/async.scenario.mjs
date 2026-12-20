@@ -20,6 +20,7 @@ const SCENARIOS = [
 	// 'heavy': long runs, given only the three plans never / core-first / organs-first (the gate runs this file each time)
 	[ 'matrix-tree.js', CORE, {}, null ],
 	[ 'matrix-dirty.js', CORE, {}, null ],
+	[ 'async-takeover.js', CORE, {}, null ], // made for this file: pending objects whose matrices were never handed out
 	[ 'cull-lists.js', FULL, {}, 'cull' ],
 	[ 'mv-draw.js', FULL, { mvMain: true }, 'mv', 'heavy' ],
 	[ 'anim-mixer.js', CORE, {}, 'anim' ],

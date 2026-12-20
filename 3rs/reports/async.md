@@ -1,10 +1,12 @@
 # Async wasm loading (branch `seam-async`)
 
-Built bundles now fetch raw `.wasm` files in the background instead of carrying them as base64 strings. Three's API stays synchronous and there is no top-level await. The slab memory is created synchronously at import. The kernel is fetched with `instantiateStreaming(fetch(new URL('./kernel.wasm', import.meta.url)), {env: {memory, ...}})`, and until it resolves every organ takes its stock JS path over the same slab state. When the kernel arrives it takes over at the next phase boundary with no migration step. Off-frame organs start their fetch on first use, and that first call runs stock. `src/` keeps the embedded synchronous form, so the gate, oracle, tests and Node grade exactly the same engine as before.
+Built bundles fetch raw `.wasm` files in the background instead of carrying them as base64 strings. Three's API stays synchronous and there is no top-level await. The slab memory is created synchronously at import, and the kernel is fetched with `instantiateStreaming(fetch(new URL('./kernel.wasm', import.meta.url)), {env: {memory, ...}})`. Until it arrives, three runs its stock code over the same slab state: every Object3D born meanwhile is *pending*, and three's own code drives its matrices, as it does for a replaced-matrix object. When the kernel arrives it absorbs the pending objects (`takeOver`) between two tasks and carries on from there. There is no JS copy of the kernel. Off-frame organs start their fetch on first use, and that first call runs stock. `src/` keeps the embedded synchronous form, so the gate, oracle, tests and Node grade exactly the same engine as before.
+
+The first version of this branch kept a JS twin of the seam kernel to bridge the frames before arrival. At the maintainer's review the twin was replaced by the absorb design below: every `seam_*` change would have had to be mirrored by hand, and the twin was checked only by a fuzz test. The twin, `src/wasm/twin.js` and `3rs/test/async/twin.mjs` are gone (they remain in history at fe45779).
 
 ## Design
 
-**Two forms per module.** `3rs/build.sh` now writes three files for each `src/` module:
+**Two forms per module.** `3rs/build.sh` writes three files for each `src/` module:
 
 | file | contents | used by |
 |---|---|---|
@@ -12,57 +14,89 @@ Built bundles now fetch raw `.wasm` files in the background instead of carrying 
 | `<stem>.wasm` | raw bytes | fetched at run time |
 | `<stem>.wasm.url.js` | `export function X_WASM() { return new URL('./<stem>.wasm', import.meta.url); }` | built bundles |
 
-The `parse` addon in `examples/jsm` keeps only the embedded form, because it runs at load time and keeps its own memory (SEAM rule). The wasm bytes are unchanged: the base64 lines are identical to those at trunk.
+The kernel's fetched form also carries `KERNEL_MAP` (ABI, heap base, column directory, `any`, `out_u`). build.sh reads these values out of that very `kernel.wasm` by instantiating it in Node, and `install()` checks them against the arriving kernel, so they cannot drift silently. The embedded form exports `KERNEL_MAP = null`. The `parse` addon in `examples/jsm` keeps only the embedded form, because it runs at load time on its own memory (SEAM rule). The wasm bytes are unchanged.
 
-**The swap.** `3rs/build/wasm-async.mjs` is a small rollup/Vite plugin, wired into `utils/build/rollup.config.js`. It resolves each `*.wasm.js` import to its sibling `*.wasm.url.js` and emits the `.wasm` as an asset under a fixed name. As a result bundlers downstream see the standard `new URL('./x.wasm', import.meta.url)` pattern. Built `three.module.js` contains that pattern six times and no base64.
+**The swap.** `3rs/build/wasm-async.mjs` is a small rollup/Vite plugin wired into `utils/build/rollup.config.js`. It resolves each `*.wasm.js` import to its sibling `*.wasm.url.js` and emits the `.wasm` as an asset under a fixed name, so bundlers downstream see the standard `new URL('./x.wasm', import.meta.url)` pattern. Built three contains that pattern for all six modules and no base64.
 
-**The kernel's JS twin (`src/wasm/twin.js`).** The core kernel owns the slab's state machine (`seam_update`, `seam_reset`, version counters, world spheres). That machine has to advance identically before the kernel arrives, so the twin is a statement-for-statement port of the `seam_*` exports in lib.rs. It does its bitwise compares and stores through Uint32 views and wraps the counters through typed-array stores. Only the fetched form imports it (`kernel.wasm.url.js` re-exports it as `KERNEL_TWIN`; the embedded form exports `KERNEL_TWIN = null`), so sync bundles and the gate's bundle entries do not carry it.
+**Before the kernel: pending objects (`kForeign === null`).**
+- `allocSlot` takes fresh slots only; no slot is reused, because a reset needs the kernel. When a pending slot is born, JS writes the stock defaults of what three's own code reads: position 0, quaternion (0,0,0,1), scale 1 and the flags byte. New blocks are left for the kernel to initialise later.
+- TRS, the flags and the organ columns (cull's visible/layers/renderOrder, spheres) live in the slab as usual, so `position` and the other properties are the same view objects before and after the takeover.
+- The matrices are kept by three's own code, in the object's private Matrix4s. Object3D's stock update path for a pending object reads those private matrices (and the parent's world through `worldOf`), so the update itself never marks them as handed out. A read by user code (`obj.matrixWorld`) is remembered in the slab's handed-out byte, exactly as the kernel path does it.
+- `obj.matrix = m` / `obj.matrixWorld = m` on a pending object makes it foreign for good (`kForeign = true`), as it would after arrival.
+- Every organ takes its stock path: cull and mv wait for `slab.kernel`, and the off-frame organs wait for `slab.organReady`.
 
-**Slab API added (in the loading section only).**
-- `slab.kernel` is `null` until the real kernel is installed.
+**At arrival: `takeOver(k)`, inside `install`, between two tasks.**
+1. For each block created before arrival, the TRS and the flags/handed-out bytes of its live slots are copied to scratch memory. The live slots are the first `used`, since no slot was reused. Then `seam_init_block` resets the block (META, versions, identity matrices, free slots) and the saved bytes are copied back. The organ columns are untouched.
+2. For each pending object, its local and world matrices are copied into the slab and its flags are set to the public bits plus `D_TRS | D_W`. Its `kWV` is synced and `kForeign` becomes `false`.
+3. `bumpTopology()`: traversal orders, cull's lists and anim's skeleton caches are rebuilt at their next use.
+
+**Why this is exact.** In the kernel (lib.rs, `node`), dirty bits only stop it from skipping work: it computes a node's local or world matrix only where stock would. With `D_TRS | D_W` set on every absorbed object, the first kernel pass recomputes everything stock's next pass would and nothing else. A matrix stock would not touch (`matrixAutoUpdate` off, `matrixWorldAutoUpdate` off, or a node outside the updated set) keeps the value stock left, which is what was copied in. A reset slot's `pv` (0) never equals its parent's `wv` (at least 1), so no child relies on a version from before.
+
+**Slab API (loading section).**
+- `slab.kernel` is null until the kernel is installed.
 - `slab.ready` and `slab.whenReady()` report and await the kernel.
-- `slab.onKernel(fn)` runs `fn` when the kernel arrives, or at once if it is already there.
-- `slab.organReady(name, src)` returns true if the organ's module is usable now. For an embedded source it returns true without compiling; otherwise it starts the compile and returns false.
-- `slab.loadOrgan` caches the compiled Module and returns a fresh Instance per call, because shape's `recover()` relies on fresh instances.
-- In Node, the fetched form loads synchronously: `process.getBuiltinModule('fs').readFileSync(url)` for `file:` URLs.
-- If a fetch or compile fails, a warning is logged and the page keeps running on the stock path.
+- `slab.onKernel(fn)` runs `fn` when the kernel arrives.
+- `slab.organReady(name, src)` returns true if the organ's module is usable now.
+- `slab.loadOrgan` caches the compiled Module and returns a fresh Instance per call.
 
-**Organ glue changes (small):**
+Node loads the fetched form synchronously (`process.getBuiltinModule('fs').readFileSync` for `file:` URLs). If the kernel fails to load, a warning is logged, pending objects stay pending (stock), and objects born afterwards are plain stock objects (`kernelGone` in `matrixOff`), so nothing piles up.
+
+**Organ glue changes (small, unchanged by the review):**
 
 | organ | change |
 |---|---|
-| cull | init moved into `slab.onKernel`; `cullProject` returns 0 until then |
+| cull | init in `slab.onKernel`; `cullProject` returns 0 until then |
 | mv | `mvOff`/`mvRun` wait for `slab.kernel` |
-| anim | skeleton, skinning and mixer checks add `organReady('anim')`; `slab.memory` is used for "slab exists" |
+| anim | skeleton, skinning and mixer checks add `organReady('anim')` |
 | geom | `begin()` declines through the existing `failed` path |
-| shape | `door()` declines and counts `coverage.declined` |
+| shape | `door()` declines and counts it |
 | batched | `noKernel()` gate |
 | raycast | `raycastMesh_` gate |
 
-Three call sites renamed `X_WASM_BASE64` to `X_WASM` (Raycaster, InstancedMesh, BatchedMesh; two lines each).
+Three call sites renamed `X_WASM_BASE64` to `X_WASM` (Raycaster, InstancedMesh, BatchedMesh).
 
-**Test hook.** `__3RS.deferKernel = true` (fetched form only): every module compiles ahead (`slab._compiled()`) but is held back until `slab.arrive(names?)`, so a test can choose the exact frame at which each one arrives.
+**Test hook.** With `__3RS.deferKernel = true` (fetched form only), every module compiles ahead but is held back until `slab.arrive(names?)`, so a test can choose the frame at which each one arrives.
 
 ## Mid-life takeover is exact
 
-**Late-arrival differential (`3rs/diff/async.scenario.mjs`, gate convention, so the gate runs it).** It covers 10 scenarios: matrix-tree, matrix-dirty, cull-lists, mv-draw, anim-mixer, anim-skeleton, raycast-rays, geom-ops, shape-ops and batched. Each runs under up to 5 arrival plans: never, everything at 1/4 of the run, everything at 2/3, core first and then organs, organs first and then core. Each plan runs in a fresh document on the real fetched form, swapped in through an import map, and is compared against stock JS with a 64-bit hash per recorded item. The test also checks that:
-- the kernel really was absent before arrival;
+**Late-arrival differential (`3rs/diff/async.scenario.mjs`; follows the gate convention, so the gate runs it).** It covers 10 scenarios: matrix-tree, matrix-dirty, cull-lists, mv-draw, anim-mixer, anim-skeleton, raycast-rays, geom-ops, shape-ops and batched. Each runs under up to 5 arrival plans: never, everything at 1/4, everything at 2/3, core then organs, organs then core. Each plan runs in a fresh document on the real fetched form (swapped in by an import map) against stock JS, hashing each recorded item. The test checks that:
+- the kernel was absent before arrival;
 - every module arrived;
-- organs did wasm work after arrival and none before under "never".
+- organs did wasm work after arrival, and none under "never".
 
-Result: **42 plans, 692,890,481 values, 0 mismatches** (129 s standalone).
+Result on the absorb design: **42 plans, 692,890,481 values, 0 mismatches** (162 s standalone, and again inside the gate below).
 
-**Mutation check.** Making the twin's compose wrong by 1e-15 relative in one entry produced 2,370 mismatched records, so the test does catch drift.
+**Mutation check.** MUTATION_RESULT
 
-**Twin vs kernel fuzz (`node 3rs/test/async/twin.mjs`).** Both run on identical memory over a 600-node tree, with random flags, TRS, matrices, versions and spheres. Every byte of XF, META, the spheres and the cull regions is compared. Result: 20,000 calls, 0 mismatches.
+**Node end-to-end (fetched form via a resolve hook):**
+- 3,000 objects, all world matrices hashed after 8 frames: identical for stock, sync and arrival never/0/1/3/4/6/7, both with every `matrixWorld` handed out and with reads through `worldOf` only.
+- 9,000 objects with churn (flag toggles, matrices written by hand, reparenting, removals, local spheres): world and local matrices and `matrixWorldNeedsUpdate` identical for arrival 0..9. World spheres after arrival are identical to sync.
+- Kernel lost (fetch fails): output identical to stock.
 
-**NaN caveat.** Wasm does not define the bit pattern of a NaN result. With NaN inputs, values stay `Object.is`-equal, but NaN sign bits, and the `wv` bumps that the bitwise compare derives from them, can differ between twin and kernel. Stock JS has no such counter. `--nan` runs that case as report-only.
+**Organs that keep their own state** (cull lists, anim skeleton and mixer caches, batched): they start from absorbed objects, and the late-arrival plans include each of them. `bumpTopology()` at the takeover is what makes cull and the skeleton cache re-sort and rebuild (the skeleton cache keys on `topologyVersion()`). Nothing in an organ is built from a pending object, because no organ runs before its module and the kernel are there.
 
-**Node end-to-end (scratch).** Hashing all matrices (3,000 objects), then all slab bytes (9,000 objects), gave the same result for sync, stock and arrival at frames never/0/2/3/4/6/7/9.
+## Cost of the takeover (Node 22, hearth, load about 6.8 on 8 cores)
+
+Bench: N `Mesh` objects in a random tree; 15 frames before arrival, then `arrive()`, then frames. Medians of 7 runs (3 to 5 for the steady state).
+
+| N | takeOver total | blocks (save, reset, restore) | objects (copy in) | first kernel frame after |
+|---:|---:|---:|---:|---:|
+| 3,000 | 4.1 ms | 1.2 ms | 1.9 ms | 2.6 ms |
+| 50,000 | 30.1 ms | 13.5 ms | 16.4 ms | 15.1 ms |
+
+This is a one-off hitch of about 0.6 µs per object. For scale, a stock frame of the same 50k tree costs 12–14 ms, and the sync page's own first frame (building the orders, cold) costs 54 ms. Most of the takeover cost is that the code runs once and cold. A first version that copied element by element boxed every double and cost 10 ms / 47 ms; bulk `copyWithin`/`set` through scratch memory brought it to the figures above. If the hitch matters, it can be spread out by absorbing pending blocks across several idle callbacks (`requestIdleCallback`). That has not been done.
+
+| 50k, 10% moving | before arrival | steady after |
+|---|---:|---:|
+| stock | 12.3–12.9 ms | — |
+| async (pending, then kernel) | 13.4 ms | 1.99 ms |
+| sync (kernel from the start) | 2.08 ms | 1.99 ms |
+
+Before arrival the pending path is about stock speed (5–10% over at 50k, about 1.3× at 3k from the slab accessors), where the twin was about 2× stock. After arrival there is no lasting cost.
 
 ## Sizes
 
-Per module, raw `.wasm` vs the base64 `.wasm.js` it replaces:
+Per module, raw `.wasm` against the base64 `.wasm.js` it replaces:
 
 | module | raw B | raw gzip | raw br | base64 B | base64 gzip | base64 br |
 |---|---:|---:|---:|---:|---:|---:|
@@ -76,17 +110,18 @@ Per module, raw `.wasm` vs the base64 `.wasm.js` it replaces:
 
 Over the wire, raw is 28% smaller with gzip and 31% smaller with brotli.
 
-**Built `three.core.js` + `three.module.js`, plus the fetched `.wasm` files**, at the final code (twin included):
+Built `three.core.js` + `three.module.js`, at the final code:
 
 | form | raw | gzip -9 | brotli |
 |---|---:|---:|---:|
-| sync (plugin off, base64) | 2,648,373 | 602,330 | 458,380 |
-| async (plugin on, JS + all 6 `.wasm`) | 2,614,840 | 578,308 | 442,161 |
-| change | −33,533 | **−24,022 (−4.0%)** | **−16,219 (−3.5%)** |
+| sync (plugin off, base64) | 2,653,848 | 603,829 | 459,895 |
+| async, JS only | 2,477,834 | 521,149 | 394,093 |
+| async, JS + all 6 `.wasm` | 2,610,402 | 577,134 | 441,520 |
+| change (JS + all wasm) | −43,446 | **−26,695 (−4.4%)** | **−18,375 (−4.0%)** |
 
-That async row counts all six modules. A page that never raycasts, runs geometry ops, or uses shape, anim or batched never fetches those files. Its JS alone is 82.7 KB smaller with gzip (65.8 KB with brotli), and at start it fetches just kernel.wasm (7.2 KB gzip).
+A page that never raycasts, runs geometry ops, or uses shape, anim or batched never fetches those files. It saves 82.7 KB gzip of JS and fetches only kernel.wasm (7.2 KB gzip) at start.
 
-**Gate bundle entries (`src/`, sync form, min+gzip vs trunk):** +618 to +798 B per entry, within the 2 KB budget. The set of wasm modules each entry keeps is unchanged. The growth is the loading code (fetch path, organ gates, `onKernel`). Before the twin moved to its own module the growth was +2.3 to 2.7 KB, over budget, which is why it moved.
+**Gate bundle entries** (`src/`, sync form, min+gzip against trunk): BUNDLE_LINE
 
 ## Time to first Rust frame (hearth, headless Chrome 156, SwiftShader)
 
@@ -94,66 +129,29 @@ Test page: 3,000 meshes, built bundles, gzip served, cache disabled, median of 9
 
 | network | form | script eval | first frame | kernel ready | first Rust frame |
 |---|---|---:|---:|---:|---:|
-| local | sync (base64) | 77.1 ms | 162.9 ms | at eval | 163.0 ms (frame #0) |
-| local | async (raw) | 94.6 ms | 176.9 ms | 194.6 ms | 221.0 ms (frame #2) |
-| 20 Mbps / 40 ms | sync (base64) | 256.0 ms | 375.2 ms | at eval | 375.2 ms (frame #0) |
-| 20 Mbps / 40 ms | async (raw) | 264.4 ms | 352.9 ms | 370.9 ms | 408.0 ms (frame #2) |
+| local | sync (base64) | 78.7 ms | 170.1 ms | at eval | 170.1 ms (frame #0) |
+| local | async (raw) | 91.4 ms | 185.5 ms | 205.9 ms | 261.0 ms (frame #2) |
+| 20 Mbps / 40 ms | sync (base64) | 259.0 ms | 356.4 ms | at eval | 356.4 ms (frame #0) |
+| 20 Mbps / 40 ms | async (raw) | 259.4 ms | 344.8 ms | 371.3 ms | 423.2 ms (frame #2) |
 
-On a throttled network the async page draws its first frame 22 ms sooner, but the first frame that uses the kernel comes 33 ms later. Locally, async is slower on both counts (+14 ms first frame, +58 ms first Rust frame). The cause is that the instantiate promise settles only when the main thread is free, which on this page means after the scene has been built and the first frame rendered. One thing is unmeasured: a large page whose download is dominated by wasm. That is where the async form should win most.
-
-**Speed before arrival** (Node, 20,000 Object3D, `updateMatrixWorld`, median of 60 frames):
-
-| | static | 10% moving | all moving |
-|---|---:|---:|---:|
-| stock | 3.0–3.4 ms | 3.0–3.5 ms | 3.1–3.5 ms |
-| twin (kernel not yet arrived) | 0.00 ms | 5.4–5.8 ms | 7.7–8.1 ms |
-| kernel | 0.00 ms | 0.73 ms | 0.94–0.96 ms |
-
-The twin runs only in the few frames before the kernel arrives (two in the bench above), and it is exact. It is still about 2× slower than stock JS on moving trees, because it maintains the version counters and dirty flags that the kernel expects. Steady state after arrival is the kernel, unchanged.
+On the throttled network the async page draws its first frame 12 ms sooner, but its first Rust frame comes 67 ms later. Locally the first frame comes 15 ms later and the first Rust frame 91 ms later. The instantiate promise settles only when the main thread is free, which on this page means after the scene is built and the first frame rendered. The Rust frame then pays the takeover of 3,000 objects plus the kernel's first full pass. With the twin these were 221 and 408 ms, because the twin had no takeover. A page whose download is dominated by wasm, which is where the async form should win most, was not measured.
 
 ## Hazards and notes for the maintainer
 
-- **Render seam (S1) and every later caller of the core kernel:** `slab.kernel` may be `null` for the first frames of a built page. New code in `src/wasm/render.js` and `slab.space()` must check it or register through `slab.onKernel`. The internal `ex` in slab.js is the twin until arrival, so slab-internal callers of `seam_*` are covered; kernel exports that are not `seam_*` (such as `cull_init`) are not in the twin.
-- `deferKernel` works only with the fetched form; the embedded form always loads synchronously.
-- The plugin emits all six `.wasm` assets even when tree-shaking drops a module's glue. The cost is unused files in `build/`, not bytes on a page.
-- `build/` in the repo was not rebuilt here (the maintainer publishes builds).
-- `parse` (examples/jsm) stays embedded, per the addon rule.
-- `slab.js` has 326 pre-existing eslint errors; lint is not a gate item, and I added no new style.
+- **Render seam (S1) and every later stage:**
+  - `slab.kernel` is null for the first frames of a built page; register kernel-side state with `slab.onKernel`.
+  - Objects born before arrival have `kForeign === null`. Code testing `kForeign === false` ("kernel-driven") is right as is. Code testing `kForeign === true` to mean "replaced matrix" must not treat null as kernel-driven.
+  - A new slab-backed per-object field that the kernel resets (in `reset()` in lib.rs) and that JS writes before arrival must be added to takeOver's save/restore. Today only TRS and the flags/handed-out bytes qualify.
+  - `seam_*` changes need nothing here: the fetched form uses the real kernel and only its memory map.
+- `deferKernel` works only with the fetched form.
+- The plugin emits all six `.wasm` assets even when tree-shaking drops a module's glue: unused files in `build/`, no bytes on a page.
+- `build/` in the repo was not rebuilt (the maintainer publishes builds).
+- `slab.js` has 326 pre-existing eslint errors; lint is not a gate item.
 
 ## Proposals (maintainer-only paths)
 
-- **Gate:** grade the fetched form as well. The gate grades `src/`, so the shipping form is exercised only by `async.scenario.mjs`. A small bundle-level check (build with the plugin, import in Node, hash a scene against stock) would catch a plugin or resolver regression.
-- **Oracle:** none needed; the twin is checked against the kernel by the fuzz test and against stock by the differential.
+- **Gate:** also grade the shipping (fetched) form beyond `async.scenario.mjs`. For example, build with the plugin, import the bundle in Node with `deferKernel`, and hash a scene against stock with arrival at frame 0 and at frame k. That would catch a plugin, resolver or takeOver regression in under 10 s.
 
 ## State
 
-- **Merged-ready:** yes. trunk (6bfbbd6) is merged, the tree is clean and build.sh builds.
-- **Gate:** PASS (quick, `--base 7e89746`), lines below. The code under test is e249dd4; the commits after it touch only this report and the lab notes. The final clean-tree run is recorded under "Final gate run".
-- **Speed:** no steady-state change (the kernel is unchanged and the gate's perf check is in the lines above). Before arrival, the twin costs about 2× stock for a couple of frames. On the throttled network, first frame −22 ms and first Rust frame +33 ms; locally +14 ms and +58 ms.
-- **Size:** built JS plus all wasm −24.0 KB gzip / −16.2 KB brotli. Per module the wasm is 28% (gzip) to 31% (brotli) smaller over the wire. Sync bundles grow +0.6 to 0.8 KB.
-- **Left undone:**
-  - The first Rust frame waits for the main thread to go idle (frame #2). Starting the fetch before the scene build, from a `<link rel=modulepreload>`/`preload`, is up to the page and is not documented yet.
-  - No measurement on a large wasm-heavy page or a real mobile device.
-  - The gate grades only the sync form (proposal above).
-
-### Gate summary (run on e249dd4)
-
-```
-[gate    0s] quick gate on seam-async (+1 uncommitted) against 7e89746 (7e89746a6); Google Chrome 156.0.8078.79
-[gate    0s] bundle and coverage against 6bfbbd62d (the organ reference)
-[gate    1s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.3 s)
-[gate    6s] oracle: PASS  4985 cases × 3 configurations, all bit-exact  (3.3 s)
-[gate   19s] size: PASS  kernel.wasm 14,681 B (new); three.core.js + three.module.js +348,573 B  (16.9 s)
-[gate   26s] bundle: PASS  5 entries against 6bfbbd62d: all within 2 KB min+gzip and no new wasm module; largest change +798 B (+Raycaster)  (23.2 s)
-[gate   29s] unit: PASS  +0 −0  (28.7 s)
-[gate  306s] diff: PASS  11 scenarios, 1217181067 cases, 0 mismatches, max abs diff 0  (277.0 s)
-[gate  364s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (58.2 s)
-[gate  369s] coverage: PASS  7 organs counted: anim 47% (47%), batched 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 37% (37%), shape 75% (75%)  (4.6 s)
-[gate  379s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 225.9 MB high water; slots 28,162 → 450,360 (0.63 of never reclaiming), 39 live at the end; survivors, tags, fresh slots, views and canaries intact  (10.2 s)
-
-PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
-```
-
-### Final gate run (clean tree, f14280d)
-
-`GATE_PORT=8500 node 3rs/gate/run.mjs --quick --base 7e89746` printed **PASS**: deviations, oracle (4985 × 3 bit-exact), size, bundle (+798 B max), unit +0 −0, diff (11 scenarios, 1,217,181,067 cases, 0 mismatches), trace 25/25, coverage unchanged, churn. The only commit after f14280d adds this paragraph.
+STATE_SECTION

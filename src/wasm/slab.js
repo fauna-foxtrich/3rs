@@ -891,29 +891,28 @@ export function bornState( o ) {
 // pv never equals its parent's wv, so no child relies on a version from before. Foreign objects keep their state.
 function takeOver( k ) {
 
-	// Slots are never reused before the kernel is there, so a pending block's live slots are its first `used`:
-	// their TRS and flags / handed-out bytes are kept across the reset, in scratch memory. Bulk copies only: this runs
-	// once, cold, and element-wise code there would box every double it moves.
-	const sp = scratch( BLOCK_SLOTS * 82 ), sx = sp / 8, sb = sp + BLOCK_SLOTS * 80;
-
+	// Slots are never reused before the kernel is there, so a pending block's live slots are its first `used`: their
+	// XF records and flags / handed-out bytes are kept across the reset. Nothing here may allocate in the slab (a grow
+	// would detach views organs hold between frames), and nothing may move doubles one by one (this runs once, cold,
+	// and would box each): one bulk copy out per block, one back.
 	for ( const b of _pendingBlocks ) {
 
 		const s0 = b * BLOCK_SLOTS, used = Math.max( 0, Math.min( nextSlot - s0, BLOCK_SLOTS ) );
 		const x0 = COL_XF.at( s0 ), m0 = COL_META.ptr( s0 ) + 12;
-		for ( let j = 0; j < used; j ++ ) { F64.copyWithin( sx + j * 10, x0 + j * 42, x0 + j * 42 + 10 ); U8.copyWithin( sb + j * 2, m0 + j * 16, m0 + j * 16 + 2 ); }
+		const xs = F64.slice( x0, x0 + used * 42 ), ms = U8.slice( m0, m0 + used * 16 );
 		slab.crossings ++;
 		k.seam_init_block( b, F_WAUTO );
-		for ( let j = 0; j < used; j ++ ) { F64.copyWithin( x0 + j * 42, sx + j * 10, sx + j * 10 + 10 ); U8.copyWithin( m0 + j * 16, sb + j * 2, sb + j * 2 + 2 ); }
+		F64.set( xs, x0 ); // TRS, and the never-used slab matrices, which are written below
+		for ( let j = 0; j < used; j ++ ) { U8[ m0 + j * 16 ] = ms[ j * 16 ]; U8[ m0 + j * 16 + 1 ] = ms[ j * 16 + 1 ]; }
 
 	}
 
 	for ( let j = 0, n = _pendingObjs.length; j < n; j ++ ) {
 
-		const o = _pendingObjs[ j ];
-		if ( o[ kForeign ] !== null ) continue; // went foreign meanwhile: stays with three's code
-		const h = o[ kSlot ], f = h.f;
+		const o = _pendingObjs[ j ], h = o[ kSlot ], f = h.f;
 		F64.set( o[ kMatrix ].elements, h.x + XF_LOCAL );
 		F64.set( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
+		if ( o[ kForeign ] !== null ) continue; // went foreign meanwhile: stays with three's code
 		U8[ f ] = ( U8[ f ] & ( F_AUTO | F_NEEDS | F_WAUTO ) ) | D_TRS | D_W;
 		o[ kWV ] = U32[ ( f - 8 ) >>> 2 ];
 		o[ kForeign ] = false;
