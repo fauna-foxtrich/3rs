@@ -433,7 +433,7 @@ try {
 
 } catch ( e ) {
 
-	wasmBroken = true; ex = null; live = false;
+	wasmBroken = true; ex = null; live = false; memory = null; // slab.memory === null: no slab at all
 	buf = new ArrayBuffer( 8 );
 	console.warn( '3rs: wasm kernel unavailable, running stock three.js code paths. ' + e );
 

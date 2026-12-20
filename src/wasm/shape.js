@@ -66,8 +66,9 @@ export function shapeOn() {
 // slab.mallocRaw as a call needs them and given back when it ends. Blocks never move, so an address
 // stays valid until it is freed.
 
-// A fetched module (async bundles) may still be on its way: K() then throws NO_MEMORY, and the door gives the
-// call's scratch back and answers null, as when memory runs out; three's own JS does that call.
+// A fetched module (async bundles) may still be on its way: door() then answers null before anything is done
+// (slab.organReady), and three's own JS does that call. Should K() ever find no module all the same, it throws
+// NO_MEMORY, and the door gives the call's scratch back and answers null, as when memory runs out.
 let _k = null;
 function K() {
 
@@ -151,6 +152,7 @@ function door( fn ) {
 	return function ( a, b, c, d, e ) {
 
 		if ( _hooked === false ) hookCurves();
+		if ( slab.organReady( 'shape', SHAPE_WASM ) === false ) { coverage.declined ++; return null; } // a fetched module on its way
 		const mark = _n < 0 ? - 1 : top;
 
 		try {
