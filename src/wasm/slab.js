@@ -1525,6 +1525,34 @@ export function worldOf( o ) {
 
 }
 
+/**
+ * worldOf for the renderer's per-draw sites (renderBufferDirect, setProgram). Same body, its own function: V8 keeps
+ * inline-cache feedback per function, and worldOf is called with every class of the library (lights, cameras,
+ * bones, groups) from dozens of sites, so its property loads are megamorphic. Here they see only what is drawn,
+ * which keeps them monomorphic. Measured on the M1 Max: 3rs/reports/shadow-draws.md.
+ */
+export function worldOfDraw( o ) {
+
+	const m = o[ kMatrixWorld ];
+	if ( m === undefined ) return o.matrixWorld;
+
+	if ( o[ kForeign ] === false ) {
+
+		const h = o[ kSlot ], f = h.f;
+
+		if ( ( U8[ f + 1 ] & X_W ) === 0 ) {
+
+			const v = U32[ ( f - 8 ) >>> 2 ];
+			if ( v !== o[ kWV ] ) { out16( m.elements, h.x + XF_WORLD ); o[ kWV ] = v; }
+
+		}
+
+	}
+
+	return m;
+
+}
+
 export function localOf( o ) {
 
 	const m = o[ kMatrix ];

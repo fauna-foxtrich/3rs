@@ -1,5 +1,5 @@
 import { cullProject } from '../wasm/cull.js';
-import { worldOf } from '../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
+import { worldOf, worldOfDraw } from '../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import {
 	REVISION,
 	BackSide,
@@ -1206,7 +1206,7 @@ class WebGLRenderer {
 
 			if ( scene === null ) scene = _emptyScene; // renderBufferDirect second parameter used to be fog (could be null)
 
-			const frontFaceCW = ( object.isMesh && worldOf( object ).determinantAffine() < 0 );
+			const frontFaceCW = ( object.isMesh && worldOfDraw( object ).determinantAffine() < 0 );
 
 			const program = setProgram( camera, scene, geometry, material, object );
 
@@ -2880,7 +2880,7 @@ class WebGLRenderer {
 
 			p_uniforms.setValue( _gl, 'modelViewMatrix', object.modelViewMatrix );
 			p_uniforms.setValue( _gl, 'normalMatrix', object.normalMatrix );
-			p_uniforms.setValue( _gl, 'modelMatrix', worldOf( object ) );
+			p_uniforms.setValue( _gl, 'modelMatrix', worldOfDraw( object ) );
 
 			// UBOs
 
