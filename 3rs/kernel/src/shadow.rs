@@ -1,22 +1,27 @@
 //! 3rs shadow organ: the scene walk of WebGLShadowMap.renderObject, one call per (light, viewport).
 //!
-//! Walks the cull organ's cached pre-order with the cull organ's columns and frustum test and emits,
-//! in stock's traversal order, the positions of the objects that pass `visible` (subtree), layers,
-//! `castShadow || ( receiveShadow && VSM )` and the shadow frustum. JS then picks the depth material
-//! and draws. Anything not decided exactly here is emitted with E_ESC and decided by stock JS.
+//! Walks the seam's pre-order of the scene with the object column (the cull organ's record: visible, kind,
+//! layers, frustumCulled, geometry and material slots, and the shadow byte `sf`) and the frustum test, and
+//! writes, in stock's traversal order, one row of the pass's DrawItem table (render seam, RENDER-SEAM §5) per
+//! object that passes `visible` (subtree), layers, `castShadow || ( receiveShadow && VSM )` and the shadow
+//! frustum. JS then picks the depth material and draws. Anything not decided exactly here gets a row with
+//! FL_STOCKPOS and is decided by stock JS.
+//!
+//! Valid only when the glue has checked the frame context (render.js renderCurrent): the geometry spheres are
+//! those synced at `stamp`, and the cull pass of the same render left CF_STALE on the objects whose handed-out
+//! world matrix differs from the slab.
 
 use super::cull::{rec, sphere_inside, world_sphere_of, CF_FRUSTUM, CF_STALE, CF_VISIBLE, K_ESC, K_FAST};
+use crate::render::{DrawItems, FL_STOCKPOS, FL_UPDATE, LIST_NONE};
 
-const E_ESC: u32 = 1 << 24; // JS runs three's own per-object code (from the isMesh test on)
-const E_UPDATE: u32 = 16 << 24; // first user of its geometry this render: JS calls objects.update()
-
-// seam column "shadow" (1 byte per slot, written by the Object3D accessors)
+// the object column's shadow byte (Rec.sf; written by the Object3D accessors and the cull organ's classify)
 const SF_CAST: u8 = 1; // object.castShadow is truthy
 const SF_RECEIVE: u8 = 2; // object.receiveShadow is truthy
+const SF_BLIND: u8 = 4; // one of the two is shadowed by a class or an own property: stock reads it
 
 const R_VSM: u32 = 1; // shadowMap.type === VSMShadowMap
 
-static mut COL: usize = 0;
+const NEED_ROWS: u32 = 1;
 
 #[repr(C)]
 pub struct Params {
@@ -25,11 +30,11 @@ pub struct Params {
     count: u32,
     mask: i32,  // layers the casters are tested against
     flags: u32, // R_*
-    stamp: u32, // the cull organ's render stamp (geometry spheres, first-use marks)
-    // out
-    n: u32,
-    vis: *mut u32, // out: order position | entry flags, in traversal order (cull's scratch block)
-    mv: *mut f64,  // out: 16 f64 per entry, object.modelViewMatrix for the entries without E_ESC
+    stamp: u32, // the render stamp the frame context's sync wrote (geometry spheres, first-use marks)
+    start: u32, // in: order position to walk from (0 on a first call); out: where a full table stopped
+    status: u32, // out: 0 done, NEED_ROWS (the table is full at `start`)
+    items: *mut DrawItems, // this (light, viewport)'s table: one row per entry, in traversal order
+    mv: *mut f64, // out: 16 f64 per row, object.modelViewMatrix of the rows that are items
     mvi: [f64; 16], // shadowCamera.matrixWorldInverse.elements
 }
 
@@ -48,17 +53,12 @@ unsafe fn mul4(a: &[f64; 16], b: *const f64, out: *mut f64) {
     }
 }
 
-/// `col` is the id of the seam column "shadow".
-#[no_mangle]
-pub unsafe extern "C" fn shadow_init(col: usize) {
-    COL = col;
-}
-
 #[no_mangle]
 pub unsafe extern "C" fn shadow_run(p: *mut Params) {
     let pr = &mut *p;
-    let col = COL;
-    let vis = pr.vis;
+    let t = &mut *pr.items;
+    let (oslot, opos, geo, mat, group, lf) = (t.oslot, t.opos, t.geo, t.mat, t.group, t.lf);
+    let cap = t.cap as usize;
     let order = pr.order;
     let count = pr.count as usize;
     let mask = pr.mask;
@@ -68,10 +68,14 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
     let mv = pr.mv;
     let mvi = pr.mvi;
     // castShadow || ( receiveShadow && type === VSMShadowMap )
-    let want = if pr.flags & R_VSM != 0 { SF_CAST | SF_RECEIVE } else { SF_CAST };
+    let want = if pr.flags & R_VSM != 0 { SF_CAST | SF_RECEIVE } else { SF_CAST } | SF_BLIND;
 
-    let mut n = 0usize;
-    let mut k = 0usize;
+    // a continued call picks the walk up where the last one stopped
+    let mut n = t.n as usize;
+    let mut items = t.len[0];
+    pr.status = 0;
+
+    let mut k = pr.start as usize;
     while k < count {
         let ent = order.add(k * 3);
         let i = *ent as usize;
@@ -82,51 +86,72 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
             continue;
         }
         let kind = o.kind;
-        if kind >= K_FAST && (o.layers & mask) != 0 && *crate::col(col, i) & want != 0 {
-            if kind == K_ESC || cf & CF_STALE != 0 {
-                *vis.add(n) = k as u32 | E_ESC;
+        if kind >= K_FAST && (o.layers & mask) != 0 && o.sf & want != 0 {
+            if n >= cap {
+                // the table is full: the glue grows it and calls again from here (position k not yet looked at)
+                pr.start = k as u32;
+                pr.status = NEED_ROWS;
+                t.n = n as u32;
+                t.len[0] = items;
+                return;
+            }
+            if kind == K_ESC || cf & (CF_STALE) != 0 || o.sf & SF_BLIND != 0 {
+                *oslot.add(n) = i as u32;
+                *opos.add(n) = k as u32;
+                *lf.add(n) = LIST_NONE | FL_STOCKPOS;
                 n += 1;
             } else {
                 // the geometry's slot in the render seam's geometry space (0: none); columns hoisted in `sc`
                 let g = o.geom as usize;
-                let mut fl = 0u32;
+                let mut esc = false;
                 let mut inside = true;
                 if cf & CF_FRUSTUM != 0 {
                     if g == 0 || *(sc.g_stamp.at(g) as *const u32) != stamp {
-                        fl = E_ESC; // no current sphere for this geometry: stock computes it
+                        esc = true; // no current sphere for this geometry: stock computes it
                     } else {
                         // Sphere.copy( geometry.boundingSphere ).applyMatrix4( matrixWorld ), kept per slot by the seam
                         let ws = world_sphere_of(i, sc.g_sphere.at(g) as *const f64);
                         if ws.is_null() {
-                            fl = E_ESC; // no sphere column: stock decides
+                            esc = true; // no sphere column: stock decides
                         } else {
                             inside = sphere_inside(&pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3));
                         }
                     }
                 }
-                if inside {
-                    if fl == 0 {
-                        // WebGLObjects.update() works once per geometry per frame; flag the first user
-                        if g == 0 {
-                            fl = E_UPDATE;
-                        } else {
-                            let seen = sc.g_seen.at(g) as *mut u32;
-                            if *seen != stamp {
-                                fl = E_UPDATE;
-                                *seen = stamp;
-                            }
+                if esc {
+                    *oslot.add(n) = i as u32;
+                    *opos.add(n) = k as u32;
+                    *lf.add(n) = LIST_NONE | FL_STOCKPOS;
+                    n += 1;
+                } else if inside {
+                    // WebGLObjects.update() works once per geometry per frame; flag the first user
+                    let mut fl = 0u8;
+                    if g == 0 {
+                        fl = FL_UPDATE;
+                    } else {
+                        let seen = sc.g_seen.at(g) as *mut u32;
+                        if *seen != stamp {
+                            fl = FL_UPDATE;
+                            *seen = stamp;
                         }
                     }
-                    if fl & E_ESC == 0 {
-                        // object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld )
-                        mul4(&mvi, crate::world(i), mv.add(n * 16));
-                    }
-                    *vis.add(n) = k as u32 | fl;
+                    // object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld )
+                    mul4(&mvi, crate::world(i), mv.add(n * 16));
+                    *oslot.add(n) = i as u32;
+                    *opos.add(n) = k as u32;
+                    *geo.add(n) = g as u32;
+                    *mat.add(n) = o.mat; // 0: an array (the glue resolves it and its groups)
+                    *group.add(n) = -1;
+                    *lf.add(n) = fl; // list 0: an item
                     n += 1;
+                    items += 1;
                 }
             }
         }
         k += 1;
     }
-    pr.n = n as u32;
+    pr.start = count as u32;
+    t.n = n as u32;
+    t.nk = n as u32;
+    t.len[0] = items;
 }

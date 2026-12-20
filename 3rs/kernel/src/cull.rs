@@ -39,7 +39,7 @@ pub(super) struct Rec {
     pub(super) cf: u8,
     pub(super) kind: u8,
     pub(super) cf2: u8,     // 1 (glue) the slot keeps its geometry / material in JS, 2 (here) `aff_wv` is valid
-    pub(super) _pad: u8,
+    pub(super) sf: u8,      // the shadow organ's byte (render seam S3): 1 castShadow, 2 receiveShadow, 4 blind (shadow.rs)
     pub(super) aff_wv: u32, // the seam's world version at which this slot's world matrix was seen to be affine
 }
 

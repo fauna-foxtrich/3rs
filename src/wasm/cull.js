@@ -24,6 +24,9 @@
 //                   writes: Object3D accessors, classify, per-render check   reads: kernel, glue
 //     +25 u8  KIND  0 none, 1 Group, 2 fast Mesh/Line/Points, 3 stock JS per object   writes: classify   reads: kernel
 //     +26 u8  CF2   1 (glue) the slot's geometry / material are kept in SG / SM, 2 (kernel) AFF is valid
+//     +27 u8  SF    (render seam S3: the shadow organ's bits, RENDER-SEAM §2.2 byte 26) 1 castShadow is truthy,
+//                   2 receiveShadow is truthy (writes: Object3D accessors, src/wasm/shadow.js), 4 one of the two
+//                   is shadowed by a class or an own property (writes: classify)        reads: shadow kernel
 //     +28 u32 AFF   (kernel) the seam's world version at which the slot's world matrix was seen to be affine
 //
 //   geometries and materials: the render seam's resource spaces (src/wasm/render.js, RENDER-SEAM §2.1). This pass
@@ -38,8 +41,7 @@
 //     WebGLRenderLists.js calls cullSorted; unsorted: push order). Sized by rows, not by order positions: when
 //     the table (or the sort scratch) is full the kernel returns with the position it stopped at, the glue
 //     grows it and calls again (one crossing per render once sizes have settled).
-//   scratch, slab.malloc, sized for the largest order seen: GOS f64 per position (groupOrder; dead once
-//     cullProject returns, so the shadow organ's walk writes its output there, cullShared.vis)
+//   scratch, slab.malloc, sized for the largest order seen: GOS f64 per position (groupOrder)
 //   sort scratch, slab.malloc: KEY_BYTES per row of the largest sorted table
 //
 //   read from the seam: the order block (orderOf), the "sphere" column through kernel world_sphere (the glue
@@ -48,10 +50,11 @@
 //
 // An object whose world Matrix4 was handed to user code may have been written by hand since the seam last
 // looked; those are compared with the slab before each call, and one that differs is decided by stock JS for
-// that render.
+// that render. Its CF_STALE bit stays set until the next cullProject starts, so the shadow kernel, later in the
+// same render, reads the same verdict (render seam S3: no handover object).
 
 import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
-import { renderSync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
+import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -92,6 +95,9 @@ function init() {
 }
 
 const R_LAY = 8, R_OID = 12, R_GEOM = 16, R_MAT = 20, R_CF = 24, R_KIND = 25, R_CF2 = 26;
+/** Byte of the object column the shadow organ's bits live in (SF_*); `recordOf( o ) + R_SF`. */
+export const R_SF = 27;
+export const SF_CAST = 1, SF_RECEIVE = 2, SF_BLIND = 4;
 
 const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16, CF_STALE = 32, CF_LOD = 64, CF_SHADOW = 128;
 const CF2_RETAINED = 1;
@@ -314,8 +320,9 @@ export function bindMaterial( o, m ) {
 // three's own intersectsFrustum implementations (Mesh, Line, Points) are the ones the kernel reproduces
 export function markStockFrustumTest( fn ) { fn[ kStock ] = true; }
 
-// the accessors of Object3D.prototype; a class or an object that shadows one is left to stock
-const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers' ];
+// the accessors of Object3D.prototype; a class or an object that shadows one is left to stock. The last two are
+// the shadow organ's (the SF byte): one shadowed makes only that object's shadow-pass test stock's.
+const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers', 'castShadow', 'receiveShadow' ];
 let accessors = null;
 const protoOK = new Map();
 
@@ -325,18 +332,21 @@ export function cullRegisterObject3D( proto ) {
 
 }
 
+function own4( proto, j ) {
+
+	let p = proto, d;
+	while ( p !== null && ( d = Object.getOwnPropertyDescriptor( p, SHADOWABLE[ j ] ) ) === undefined ) p = Object.getPrototypeOf( p );
+	return d !== undefined && d.get === accessors[ j ];
+
+}
+
+// bit 1: cull's four are Object3D's; bit 2: castShadow and receiveShadow are
 function checkProto( proto ) {
 
-	let ok = true;
-
-	for ( let j = 0; j < SHADOWABLE.length && ok; j ++ ) {
-
-		let p = proto, d;
-		while ( p !== null && ( d = Object.getOwnPropertyDescriptor( p, SHADOWABLE[ j ] ) ) === undefined ) p = Object.getPrototypeOf( p );
-		ok = d !== undefined && d.get === accessors[ j ];
-
-	}
-
+	let a = true, b = true;
+	for ( let j = 0; j < 4 && a; j ++ ) a = own4( proto, j );
+	for ( let j = 4; j < 6 && b; j ++ ) b = own4( proto, j );
+	const ok = ( a ? 1 : 0 ) | ( b ? 2 : 0 );
 	protoOK.set( proto, ok );
 	return ok;
 
@@ -371,7 +381,9 @@ function classify( o, p ) {
 	const proto = Object.getPrototypeOf( o );
 	let ok = protoOK.get( proto );
 	if ( ok === undefined ) ok = checkProto( proto );
-	if ( ok === false || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'frustumCulled' ) || hasOwn.call( o, 'renderOrder' ) || hasOwn.call( o, 'layers' ) ) cf |= CF_SHADOW;
+	if ( ( ok & 1 ) === 0 || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'frustumCulled' ) || hasOwn.call( o, 'renderOrder' ) || hasOwn.call( o, 'layers' ) ) cf |= CF_SHADOW;
+	// castShadow / receiveShadow shadowed: the SF bits are blind for this object; the shadow pass asks stock code
+	if ( ( ok & 2 ) === 0 || hasOwn.call( o, 'castShadow' ) || hasOwn.call( o, 'receiveShadow' ) ) U8[ p + R_SF ] |= SF_BLIND;
 
 	U8[ p + R_KIND ] = kind;
 	U8[ p + R_CF ] = cf;
@@ -610,6 +622,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( tbl !== undefined ) tbl.drop();
 	_pending = null;
 
+	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
+	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
+
 	if ( organOff( 'cull' ) || ex === null ) return 0;
 
 	cullStats.calls ++;
@@ -622,10 +637,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, stock: false, children: scene.children, childCount: scene.children.length,
-			fastPos: [], fastFlags: [], fastE: null, fastB: null, stale: [], escKinds: 0, mostlyStock: false,
-			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], mats: [], matFl: [], matSt: [],
-			// SCAFFOLD (the handover to the shadow organ, see cullLast): set before each kernel call
-			stamp: 0, scene: null, objects: null, frame: undefined, lastStale: null, ptr: 0, count: 0, objs: null
+			fastPos: [], fastFlags: [], fastE: null, fastB: null, escKinds: 0, mostlyStock: false,
+			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], mats: [], matFl: [], matSt: []
 		};
 
 	}
@@ -700,7 +713,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// updateMatrixWorld override, or with scene.matrixWorldAutoUpdate off). One that differs from the slab is
 	// left to stock for this render. ( !== : a NaN counts as different, -0 as equal to +0, as in the seam. )
 
-	const fastFlags = c.fastFlags, stale = c.stale;
+	const fastFlags = c.fastFlags, stale = _stale;
 	let fastE = c.fastE, fastB = c.fastB;
 
 	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
@@ -738,9 +751,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 			e[ 5 ] !== F64[ b + 5 ] || e[ 6 ] !== F64[ b + 6 ] || e[ 7 ] !== F64[ b + 7 ] || e[ 8 ] !== F64[ b + 8 ] ||
 			e[ 9 ] !== F64[ b + 9 ] || e[ 10 ] !== F64[ b + 10 ] || e[ 11 ] !== F64[ b + 11 ] || e[ 15 ] !== F64[ b + 15 ] ) {
 
-			const k = c.fastPos[ j ];
-			U8[ c.rec[ k ] + R_CF ] |= CF_STALE;
-			stale.push( k );
+			const r = c.rec[ c.fastPos[ j ] ];
+			U8[ r + R_CF ] |= CF_STALE;
+			stale.push( r );
 
 		}
 
@@ -748,7 +761,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	// spheres and material classes of the distinct geometries / materials in this scene
 
-	const stamp = renderSync( depth, ord.ptr, ord.count ); // this render's stamp (frame context of its depth)
+	const stamp = renderSync( depth, ord.ptr, ord.count, ord.stamp, objects ); // this render's stamp (frame context of its depth)
 
 	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt;
 
@@ -799,10 +812,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = t.h; U32[ P_U32 + 12 ] = bKEYS; U32[ P_U32 + 13 ] = keysCap;
 	U32[ P_U32 + 14 ] = 0; U32[ P_U32 + 16 ] = 1; // walk from the root; sortable until a NaN key
 
-	// SCAFFOLD: remove at fusion (the handover to the shadow organ, see cullLast)
-	c.stamp = stamp; c.scene = scene; c.objects = objects; c.frame = frame; c.lastStale = stale.length > 0 ? stale.slice() : null;
-	c.ptr = ord.ptr; c.count = ord.count; c.objs = ord.objs; _last = c;
-
 	const t1 = prof ? performance.now() : 0;
 	let room = true;
 
@@ -825,18 +834,12 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const t2 = prof ? performance.now() : 0;
 
-	if ( stale.length > 0 ) {
-
-		cullStats.stale += stale.length;
-		for ( let j = 0, l = stale.length; j < l; j ++ ) U8[ c.rec[ stale[ j ] ] + R_CF ] &= ~ CF_STALE;
-		stale.length = 0;
-
-	}
+	cullStats.stale += stale.length; // their CF_STALE bits stay set for this render's shadow pass (cleared at the next call)
 
 	if ( room === false ) {
 
-		// memory full: this render is stock's; nothing was pushed yet, and shadow may not take this pass's cache
-		_last = null; t.drop();
+		// memory full: this render is stock's; nothing was pushed yet, and the shadow pass may not use this sync
+		renderUnsync( depth ); t.drop();
 		cullStats.stock ++; coverage.declined ++;
 		return 0;
 
@@ -851,40 +854,20 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 }
 
-// SCAFFOLD: remove at fusion. What other render-path organs (shadow, mv) share with this one: the cache of the
-// scene cullProject last took to the kernel, stamped with the renderer's `objects` and frame number so that a
-// later render cannot take it for its own. Fields, valid while cullValid() says so:
-//   ptr, count, objs   the seam's shared order of the scene (orderOf): 3 u32 per position (slot, end, parent)
-//   rec                byte address of each position's record in the "cull" column
-//   stamp              the render stamp the geometry spheres and material flags were synced at
-//   lastStale          positions whose handed-out world Matrix4 differed from the slab (stock's for this render)
-// Round two: posGeometry / posMaterial (by position) are gone; geometryAt( c, k ) / materialAt( c, k ) read
-// the same thing, kept by slot. c.version is gone; cullValid compares the order's stamp instead.
-let _last = null;
+// Records (byte addresses in the column) whose CF_STALE bit the last pass set: cleared when the next starts.
+const _stale = [];
 
-export const cullShared = {
-	kStock, R_CF, CF_STALE,
-	// SCAFFOLD (until S3): shadow's walk writes its output into cull's per-position scratch (GOS: count f64, dead
-	// once cullProject has returned), not into the render list's DrawItem table, which submit still needs
-	vis: () => bGOS,
-	geometryAt: ( c, k ) => SG[ MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ],
-	materialAt: ( c, k ) => SM[ MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ],
-	// render seam (S1): the position's geometry / material slot in the resource spaces (0 none); columns in render.js G / M
-	geometrySlotAt: ( c, k ) => MEM_U32[ ( COL.ptr( MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ) + R_GEOM ) >>> 2 ],
-	materialSlotAt: ( c, k ) => MEM_U32[ ( COL.ptr( MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ) + R_MAT ) >>> 2 ]
-};
+// ---- what the shadow organ reads (render seam S3) ----------------------------------------------------
+// Validity is the frame context's (render.js renderCurrent), not this module's; these are plain lookups.
 
-export function cullLast() { return _last; }
+/** The byte address of a slab-backed object's record in the object column (undefined without a slot). */
+export function recordOf( o ) { return o[ kC ]; }
 
-// true while that cache describes `scene` as cullProject left it in this render of this renderer
-export function cullValid( c, scene, objects, frame ) {
+/** By object slot: the geometry / material its Mesh / Line / Points accessor last bound (the JS objects). */
+export { SG as slotGeometries, SM as slotMaterials };
 
-	if ( c.scene !== scene || c.objects !== objects || c.frame !== frame || scene[ kCull ] !== c ||
-		c.children !== scene.children || c.childCount !== scene.children.length || c.bindVersion !== bindVersion ) return false;
-	const ord = orderOf( scene );
-	return ord !== null && ord.stamp === c.ordStamp;
-
-}
+/** Marks three's own intersectsFrustum implementations (Mesh, Line, Points), which the kernels reproduce. */
+export { kStock as kStockFrustum };
 
 // The part of projectObject for a single-material Mesh / Line / Points after objects.update (r187, verbatim
 // apart from worldOf): the material, z and the push read the object again.

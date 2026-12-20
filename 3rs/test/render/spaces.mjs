@@ -10,7 +10,7 @@
 const T = await import( '../../../src/Three.Core.js' );
 const { slab, SPACE_SLOTS } = await import( '../../../src/wasm/slab.js' );
 const R = await import( '../../../src/wasm/render.js' );
-const { cullShared } = await import( '../../../src/wasm/cull.js' );
+const { slotMaterials } = await import( '../../../src/wasm/cull.js' );
 
 let fails = 0, checks = 0;
 const ok = ( c, msg ) => { checks ++; if ( ! c ) { fails ++; console.log( 'FAIL', msg ); } };
@@ -43,7 +43,7 @@ ok( GS.gen( sg ) === ( gen0 + 2 ) >>> 0, 'each dispose bumps GEN' );
 const frozen = Object.freeze( new T.MeshBasicMaterial() );
 ok( MS.slotOf( frozen ) === 0, 'frozen material: slot 0' );
 const fm = new T.Mesh( new T.BoxGeometry(), frozen );
-ok( cullShared !== undefined && fm.material === frozen, 'mesh with a frozen material binds' );
+ok( slotMaterials !== undefined && fm.material === frozen, 'mesh with a frozen material binds' );
 
 // finalization and reuse
 const N = 500, slots = new Set();
