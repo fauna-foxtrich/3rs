@@ -41,3 +41,9 @@ Scratch: `scratch/` in this worktree (not committed).
   frontFace): stock r187 vs this tree, --nodecline (test knob __3RS.submitDecline = false):
   --dump-last 14/14 IDENTICAL, dump every frame 14/14 IDENTICAL (12 of 14 scenes with FAST draws; mixed and
   shadowuser none). Mutant (FAST publication sets no C bits): 4/4 scenes DIFFERENT.
+- 05:00 (11:09 UTC) Whole-frame bench 3rs/bench/submit/ (copied from shadow-draws/wf): pristine r187, trunk 6b754c1 (=
+  3e77c89 + a doc line) and this tree, each its own module graph in one page; hearth's RTX 3060 through ANGLE /
+  Vulkan (chrome-wrap.sh RS3_VK=nvidia). Quick look static:10000: render() stock 15.4, trunk 13.0, s5 7.2 ms.
+  Full run started (out/full1.json); load 5-7, another agent's Chrome renderers running from 11:20.
+  Harness fix: out.shadow was both the scene flag and the timers object (inherited); now `shadowed`.
+  anim.wasm: rebuilt bytes differ from trunk's in a trailing path string only; restored trunk's.

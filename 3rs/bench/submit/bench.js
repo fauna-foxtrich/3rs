@@ -4,6 +4,7 @@
 //   trunk  /@trunk/  3rs trunk, default path
 //   s5     /@s5/     this tree, default path (the submit organ on)
 //   s5off  /@s5/     this tree with __3RS.off = [ 'submit' ] (same functions as s5: a control, not a baseline)
+//   s5plan /@s5/     this tree, the organ never declining a list (__3RS.submitDecline = false): the threshold bench
 // Per scene, two phases:
 //   cpu    every rAF runs one frame (mutate + render()) of every variant, order rotated per tick (the gate's method);
 //          CPU time of mutate+render() only. ROUNDS rounds of TICKS ticks, figure per round = median.
@@ -14,9 +15,9 @@
 import { build } from './scenes.js';
 
 const G = window.__3RS = window.__3RS || {};
-const VARIANTS = { stock: [ '/@stock/', false ], trunk: [ '/@trunk/', false ], s5: [ '/@s5/', false ], s5off: [ '/@s5/', [ 'submit' ] ] };
+const VARIANTS = { stock: [ '/@stock/', false ], trunk: [ '/@trunk/', false ], s5: [ '/@s5/', false ], s5off: [ '/@s5/', [ 'submit' ] ], s5plan: [ '/@s5/', false, false ] };
 const graphs = {};
-const use = v => { G.off = VARIANTS[ v ][ 1 ]; };
+const use = v => { G.off = VARIANTS[ v ][ 1 ]; G.submitDecline = VARIANTS[ v ][ 2 ]; }; // s5plan: never declines
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const median = a => { const s = Float64Array.from( a ).sort(); return s.length ? ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2 : NaN; };
 
@@ -59,7 +60,7 @@ async function rafRate( n = 120 ) {
 async function run( { scene: [ kind, n, shadow ], variants, warmup, rounds, ticks, blocks, blockFrames, discard } ) {
 
 	const log = m => console.log( `[bench] ${kind}:${n}${shadow ? '+shadow' : ''} ${m}` );
-	const live = {}, out = { scene: kind, n, shadow: !! shadow, variants: {}, cpu: {}, frame: {}, cpuInFrame: {}, sync: {}, cpuInSync: {}, umw: {}, shadow: {} };
+	const live = {}, out = { scene: kind, n, shadowed: !! shadow, variants: {}, cpu: {}, frame: {}, cpuInFrame: {}, sync: {}, cpuInSync: {}, umw: {}, shadow: {} };
 	for ( const v of variants ) {
 
 		const g = await load( v );

@@ -103,6 +103,23 @@ export async function build( THREE, kind, N, opts = {} ) {
 		fitCamera( side, 2 );
 		if ( kind === 'unique-moving' ) mutate = f => { for ( let i = f % 7; i < meshes.length; i += 7 ) meshes[ i ].rotation.y += 0.1; };
 
+	} else if ( kind.startsWith( 'runs-' ) ) {
+
+		// the decline threshold: N meshes, one geometry, materials of one class in runs of length L ( kind runs-L ):
+		// three sorts opaque items by material id, so each material's items are adjacent and the FAST share is 1 - 1/L
+		const L = Number( kind.slice( 5 ) ), M = Math.max( 1, Math.round( N / L ) ), side = Math.ceil( Math.sqrt( N ) );
+		baseLights( side );
+		const mats = []; for ( let k = 0; k < M; k ++ ) mats.push( new THREE.MeshLambertMaterial( { color: new THREE.Color( rnd(), rnd(), rnd() ) } ) );
+		for ( let i = 0; i < N; i ++ ) {
+
+			const m = new THREE.Mesh( sharedGeo, mats[ i % M ] );
+			gridPos( i, side, 2, m.position ); m.rotation.set( rnd(), rnd(), rnd() );
+			scene.add( m ); meshes.push( m );
+
+		}
+
+		fitCamera( side, 2 );
+
 	} else if ( kind === 'multi' ) {
 
 		// the gate's multi: 50 materials x 50 geometries, 4 point lights and a shadow-casting sun

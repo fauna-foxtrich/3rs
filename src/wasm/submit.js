@@ -53,7 +53,6 @@ const MAX_REPLANS = 4;
 // 0.1 us per item; a FAST draw saves about 0.6-0.9 us. Below this FAST share a list loses.
 const DECLINE_SHARE = 0.2;
 const PROBE_EVERY = 60;
-let DECLINE = true; // __3RS.submitDecline === false (tests): never decline a list
 
 let FAST_CAP = 2048, CMD_CAP = 4 * 2048 + 16;
 let bP = 0, P = 0, Q = 0, bCMD = 0, CMD = 0, PAY = 0, PUB = 0, ex = null;
@@ -65,7 +64,6 @@ function init() {
 
 	const cfg = globalThis.__3RS;
 	if ( cfg !== undefined && cfg !== null && ( cfg.submitChunk | 0 ) > 0 ) { FAST_CAP = Math.min( 1 << 16, cfg.submitChunk | 0 ); CMD_CAP = 4 * FAST_CAP + 16; }
-	if ( cfg !== undefined && cfg !== null && cfg.submitDecline === false ) DECLINE = false;
 	if ( cfg !== undefined && cfg !== null ) cfg.submitStats = submitStats; // bench / test hook: only when the page set __3RS up
 
 	const bytes = 536 + CMD_CAP * 4 + FAST_CAP * W * 4 + FAST_CAP * W * 8 + 16;
@@ -145,6 +143,9 @@ function resync( t, list, base, from, n ) {
 
 }
 
+// __3RS.submitDecline === false (tests, the threshold bench): never decline a list. Read when a plan comes out low.
+function noDecline() { const c = globalThis.__3RS; return c !== undefined && c !== null && c.submitDecline === false; }
+
 function declineList( n ) {
 
 	coverage.declined += n;
@@ -189,7 +190,7 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 	const fast = replay( R, t, l, base, list, scene, camera );
 
 	// two low plans in a row (a table's first render is all stock-built rows, so one is no evidence)
-	if ( DECLINE === true && fast / n < DECLINE_SHARE ) {
+	if ( fast / n < DECLINE_SHARE && noDecline() === false ) {
 
 		if ( ++ sub.low[ l ] >= 2 ) { sub.low[ l ] = 0; sub.skip[ l ] = PROBE_EVERY; sub.want[ l ] = false; submitStats.probes ++; }
 
