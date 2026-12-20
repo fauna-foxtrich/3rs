@@ -1,0 +1,9 @@
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.849 ms load 3.44091796875
+  page warn THREE.WARNING: Multiple instances of Three.js being imported.
+10:28:17 [bench] multi:10000 built
+10:28:20 [bench] multi:10000 warm
+10:28:32 [bench] multi:10000 cpu done
+10:28:41 [bench] multi:10000 block 4/12
+10:28:49 [bench] multi:10000 block 8/12
+10:28:58 [bench] multi:10000 block 12/12
