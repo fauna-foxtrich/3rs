@@ -1,7 +1,7 @@
 // Smoke test of the texture upload path: WebGLRenderer draws a rigged glTF model whose boneMatrices
 // (the bone DataTexture's data) are a view onto wasm linear memory. Two instances, one driven by stock JS
 // and one by the kernel, rendered alternately into one canvas; the frames must be pixel-identical and
-// free of GL errors. (Headless SwiftShader: this checks the upload path, not the look.)
+// free of GL errors. (This checks the upload path, not the look.)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
