@@ -1,0 +1,5 @@
+CONSOLE Failed to load resource: the server responded with a status of 404 (Not Found)
+side A off=true  side B off=[]
+scenario | seed | records | numbers | differing numbers | differing records | max abs diff | ms A | ms B | crossings B | verdict
+geom-ops | 933 | 15087 | 139296080 | 0 | 0 | 0 | 5869.5 | 3635.3 | 2368 | BIT-EXACT
+geom-ops | -1640530602 | 15087 | 139296072 | 0 | 0 | 0 | 6653.6 | 3716.8 | 2368 | BIT-EXACT

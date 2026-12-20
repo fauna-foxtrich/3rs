@@ -4,6 +4,7 @@ import { Line } from '../objects/Line.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { LineBasicMaterial } from '../materials/LineBasicMaterial.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _v1 = /*@__PURE__*/ new Vector3();
 const _v2 = /*@__PURE__*/ new Vector3();
@@ -123,8 +124,8 @@ class DirectionalLightHelper extends Object3D {
 		this.light.updateWorldMatrix( true, false );
 		this.light.target.updateWorldMatrix( true, false );
 
-		_v1.setFromMatrixPosition( this.light.matrixWorld );
-		_v2.setFromMatrixPosition( this.light.target.matrixWorld );
+		_v1.setFromMatrixPosition( worldOf( this.light ) );
+		_v2.setFromMatrixPosition( worldOf( this.light.target ) );
 		_v3.subVectors( _v2, _v1 );
 
 		this.lightPlane.lookAt( _v2 );

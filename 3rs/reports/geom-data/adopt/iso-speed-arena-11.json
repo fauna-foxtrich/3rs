@@ -1,0 +1,102 @@
+{
+ "rows": [
+  {
+   "op": "mergeVertices",
+   "n": 10000,
+   "born": "three",
+   "stock": 4.266666670640309,
+   "organ": 0.4666666672343299,
+   "stockMin": 4.0999999940395355,
+   "organMin": 0.44285714342480614,
+   "ratio": 9.142857140250525,
+   "crossings": 5,
+   "samples": [
+    75,
+    525
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 1000000,
+   "born": "three",
+   "stock": 430.69999998807907,
+   "organ": 61,
+   "stockMin": 426.80000001192093,
+   "organMin": 54.599999994039536,
+   "ratio": 7.060655737509493,
+   "crossings": 5,
+   "samples": [
+    6,
+    25
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 5000000,
+   "born": "three",
+   "stock": 2567.199999988079,
+   "organ": 336.45000000298023,
+   "stockMin": 2402.100000023842,
+   "organMin": 332.7000000178814,
+   "ratio": 7.630257096047969,
+   "crossings": 5,
+   "samples": [
+    3,
+    8
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 10000,
+   "born": "user",
+   "stock": 4.199999998013179,
+   "organ": 0.4681818173690276,
+   "stockMin": 3.966666668653488,
+   "organMin": 0.44090909172188153,
+   "ratio": 8.970873797738024,
+   "crossings": 5,
+   "samples": [
+    75,
+    550
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 1000000,
+   "born": "user",
+   "stock": 462.3500000089407,
+   "organ": 60.099999994039536,
+   "stockMin": 430.59999999403954,
+   "organMin": 56.79999998211861,
+   "ratio": 7.6930116481663,
+   "crossings": 5,
+   "samples": [
+    6,
+    25
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 5000000,
+   "born": "user",
+   "stock": 2513.9000000059605,
+   "organ": 328.1499999910593,
+   "stockMin": 2372.4000000059605,
+   "organMin": 323.2000000178814,
+   "ratio": 7.660825842067511,
+   "crossings": 5,
+   "samples": [
+    3,
+    8
+   ]
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 6555,
+  "copiedIn": 10726552932,
+  "copiedOut": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

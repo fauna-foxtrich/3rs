@@ -1,0 +1,184 @@
+{
+ "rows": [
+  {
+   "op": "computeBoundingBox",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "computeBoundingSphere",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "Box3.setFromBufferAttribute",
+   "cases": 54,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "computeVertexNormals",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "computeVertexNormals (reuse)",
+   "cases": 54,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "normalizeNormals",
+   "cases": 54,
+   "failed": 0,
+   "viaKernel": 51,
+   "errors": []
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "cases": 54,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "attribute.applyMatrix4 (projective)",
+   "cases": 54,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "attribute.applyMatrix3",
+   "cases": 54,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "cases": 51,
+   "failed": 0,
+   "viaKernel": 51,
+   "errors": []
+  },
+  {
+   "op": "attribute.transformDirection",
+   "cases": 51,
+   "failed": 0,
+   "viaKernel": 51,
+   "errors": []
+  },
+  {
+   "op": "geometry.applyMatrix4",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "computeTangents",
+   "cases": 33,
+   "failed": 0,
+   "viaKernel": 30,
+   "errors": []
+  },
+  {
+   "op": "computeTangents (reuse)",
+   "cases": 30,
+   "failed": 0,
+   "viaKernel": 30,
+   "errors": []
+  },
+  {
+   "op": "toNonIndexed",
+   "cases": 33,
+   "failed": 0,
+   "viaKernel": 33,
+   "errors": []
+  },
+  {
+   "op": "mergeVertices",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "mergeVertices (tolerance 0.01)",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 54,
+   "errors": []
+  },
+  {
+   "op": "mergeGeometries",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 33,
+   "errors": []
+  },
+  {
+   "op": "mergeGeometries (groups)",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 33,
+   "errors": []
+  },
+  {
+   "op": "toTrianglesDrawMode (fan)",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 57,
+   "errors": []
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "cases": 57,
+   "failed": 0,
+   "viaKernel": 57,
+   "errors": []
+  },
+  {
+   "op": "new PlaneGeometry",
+   "cases": 74,
+   "failed": 0,
+   "viaKernel": 71,
+   "errors": []
+  },
+  {
+   "op": "new BoxGeometry",
+   "cases": 71,
+   "failed": 0,
+   "viaKernel": 69,
+   "errors": []
+  },
+  {
+   "op": "new SphereGeometry",
+   "cases": 81,
+   "failed": 0,
+   "viaKernel": 80,
+   "errors": []
+  }
+ ],
+ "cases": 1318,
+ "failures": 0,
+ "nanPayload": 0,
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 2368,
+  "copiedIn": 835507172,
+  "copiedOut": 198522612,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

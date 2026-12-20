@@ -8,6 +8,7 @@ import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
 import { InterleavedBufferAttribute } from '../core/InterleavedBufferAttribute.js';
 import { SpriteMaterial } from '../materials/SpriteMaterial.js';
 import { error } from '../utils.js';
+import { worldOf } from '../wasm/slab.js';
 
 let _geometry;
 
@@ -146,10 +147,10 @@ class Sprite extends Object3D {
 
 		}
 
-		_worldScale.setFromMatrixScale( this.matrixWorld );
+		_worldScale.setFromMatrixScale( worldOf( this ) );
 
-		_viewWorldMatrix.copy( raycaster.camera.matrixWorld );
-		this.modelViewMatrix.multiplyMatrices( raycaster.camera.matrixWorldInverse, this.matrixWorld );
+		_viewWorldMatrix.copy( worldOf( raycaster.camera ) );
+		this.modelViewMatrix.multiplyMatrices( raycaster.camera.matrixWorldInverse, worldOf( this ) );
 
 		_mvPosition.setFromMatrixPosition( this.modelViewMatrix );
 

@@ -1,0 +1,427 @@
+{
+ "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "rows": [
+  {
+   "n": 10000,
+   "sort": true,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 0.756249999627471,
+    "off": 0.724999999627471,
+    "wasm": 0.11796874995343387
+   },
+   "drawn": {
+    "pristine": 1000,
+    "off": 1000,
+    "wasm": 1000
+   },
+   "buildMs": {
+    "pristine": 4.9000000059604645,
+    "off": 6.299999982118607,
+    "wasm": 6.399999976158142
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": true,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 1.5874999985098839,
+    "off": 1.5874999985098839,
+    "wasm": 0.14374999981373549
+   },
+   "drawn": {
+    "pristine": 5000,
+    "off": 5000,
+    "wasm": 5000
+   },
+   "buildMs": {
+    "pristine": 4.0999999940395355,
+    "off": 3,
+    "wasm": 3.699999988079071
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": true,
+   "frac": 1,
+   "ms": {
+    "pristine": 2.7999999970197678,
+    "off": 2.774999998509884,
+    "wasm": 0.17656250018626451
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 3.7999999821186066,
+    "off": 3.5999999940395355,
+    "wasm": 3.5999999940395355
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": false,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 0.5812500007450581,
+    "off": 0.6374999992549419,
+    "wasm": 0.10781250009313226
+   },
+   "drawn": {
+    "pristine": 1000,
+    "off": 1000,
+    "wasm": 1000
+   },
+   "buildMs": {
+    "pristine": 3.0999999940395355,
+    "off": 2.699999988079071,
+    "wasm": 3.2000000178813934
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": false,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 0.5625,
+    "off": 0.6187499985098839,
+    "wasm": 0.11328125
+   },
+   "drawn": {
+    "pristine": 5000,
+    "off": 5000,
+    "wasm": 5000
+   },
+   "buildMs": {
+    "pristine": 2.300000011920929,
+    "off": 2.4000000059604645,
+    "wasm": 2.9000000059604645
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 10000,
+   "sort": false,
+   "frac": 1,
+   "ms": {
+    "pristine": 0.537499999627471,
+    "off": 0.587500000372529,
+    "wasm": 0.11875000013969839
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 2.0999999940395355,
+    "off": 2.2999999821186066,
+    "wasm": 2.9000000059604645
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": true,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 8.200000017881393,
+    "off": 9.199999988079071,
+    "wasm": 1.2124999985098839
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 22.69999998807907,
+    "off": 24.799999982118607,
+    "wasm": 30.80000001192093
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": true,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 20,
+    "off": 20.19999998807907,
+    "wasm": 1.4749999977648258
+   },
+   "drawn": {
+    "pristine": 50000,
+    "off": 50000,
+    "wasm": 50000
+   },
+   "buildMs": {
+    "pristine": 23.900000005960464,
+    "off": 24,
+    "wasm": 27.400000005960464
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": true,
+   "frac": 1,
+   "ms": {
+    "pristine": 38.30000001192093,
+    "off": 38.89999997615814,
+    "wasm": 1.862500000745058
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 21.900000005960464,
+    "off": 45.400000005960464,
+    "wasm": 34.10000002384186
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": false,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 6.549999997019768,
+    "off": 6.549999997019768,
+    "wasm": 1.0999999977648258
+   },
+   "drawn": {
+    "pristine": 10000,
+    "off": 10000,
+    "wasm": 10000
+   },
+   "buildMs": {
+    "pristine": 30.099999994039536,
+    "off": 26.100000023841858,
+    "wasm": 30.400000005960464
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": false,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 5.8499999940395355,
+    "off": 6.399999991059303,
+    "wasm": 1.1625000014901161
+   },
+   "drawn": {
+    "pristine": 50000,
+    "off": 50000,
+    "wasm": 50000
+   },
+   "buildMs": {
+    "pristine": 21.5,
+    "off": 26.900000005960464,
+    "wasm": 27.599999994039536
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 100000,
+   "sort": false,
+   "frac": 1,
+   "ms": {
+    "pristine": 5.549999997019768,
+    "off": 6.0999999940395355,
+    "wasm": 1.237500000745058
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 20.599999994039536,
+    "off": 22.400000005960464,
+    "wasm": 25.69999998807907
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": true,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 18,
+    "off": 18.099999994039536,
+    "wasm": 2.3250000029802322
+   },
+   "drawn": {
+    "pristine": 20000,
+    "off": 20000,
+    "wasm": 20000
+   },
+   "buildMs": {
+    "pristine": 47.29999998211861,
+    "off": 50.19999998807907,
+    "wasm": 82.90000000596046
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": true,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 42.30000001192093,
+    "off": 43.79999998211861,
+    "wasm": 2.9499999955296516
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 45,
+    "off": 48.5,
+    "wasm": 82.69999998807907
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": true,
+   "frac": 1,
+   "ms": {
+    "pristine": 82.2000000178814,
+    "off": 92.59999999403954,
+    "wasm": 3.7999999970197678
+   },
+   "drawn": {
+    "pristine": 200000,
+    "off": 200000,
+    "wasm": 200000
+   },
+   "buildMs": {
+    "pristine": 42.19999998807907,
+    "off": 44.80000001192093,
+    "wasm": 68.5
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": false,
+   "frac": 0.1,
+   "ms": {
+    "pristine": 12.599999994039536,
+    "off": 13,
+    "wasm": 2.1750000044703484
+   },
+   "drawn": {
+    "pristine": 20000,
+    "off": 20000,
+    "wasm": 20000
+   },
+   "buildMs": {
+    "pristine": 65.59999999403954,
+    "off": 54.30000001192093,
+    "wasm": 56.900000005960464
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": false,
+   "frac": 0.5,
+   "ms": {
+    "pristine": 11.599999994039536,
+    "off": 12.599999994039536,
+    "wasm": 2.2999999970197678
+   },
+   "drawn": {
+    "pristine": 100000,
+    "off": 100000,
+    "wasm": 100000
+   },
+   "buildMs": {
+    "pristine": 46.900000005960464,
+    "off": 49.89999997615814,
+    "wasm": 64.09999999403954
+   },
+   "crossingsPerCall": 1
+  },
+  {
+   "n": 200000,
+   "sort": false,
+   "frac": 1,
+   "ms": {
+    "pristine": 10.800000011920929,
+    "off": 11.900000005960464,
+    "wasm": 2.4250000044703484
+   },
+   "drawn": {
+    "pristine": 200000,
+    "off": 200000,
+    "wasm": 200000
+   },
+   "buildMs": {
+    "pristine": 39.5,
+    "off": 46.19999998807907,
+    "wasm": 52.5
+   },
+   "crossingsPerCall": 1
+  }
+ ],
+ "phases": {
+  "BatchedMesh.computeBoundingBox": {
+   "pristine": 13.799999982118607,
+   "off": 13.799999982118607,
+   "wasm": 1.7000000029802322
+  },
+  "BatchedMesh.computeBoundingSphere": {
+   "pristine": 6.25,
+   "off": 6.299999997019768,
+   "wasm": 1.4125000014901161
+  },
+  "BatchedMesh.raycast (1 ray)": {
+   "pristine": 10.599999994039536,
+   "pristine hits": 11,
+   "off": 11.099999994039536,
+   "off hits": 11,
+   "wasm": 1.7875000014901161,
+   "wasm hits": 11
+  },
+  "InstancedMesh.computeBoundingBox": {
+   "pristine": 13.199999988079071,
+   "off": 12.799999982118607,
+   "wasm": 1.3125
+  },
+  "InstancedMesh.computeBoundingSphere": {
+   "pristine": 5.049999997019768,
+   "off": 5.050000011920929,
+   "wasm": 1.3375000022351742
+  },
+  "InstancedMesh.raycast (1 ray)": {
+   "pristine": 8.599999994039536,
+   "pristine hits": 12,
+   "off": 8.699999988079071,
+   "off hits": 12,
+   "wasm": 1.862500000745058,
+   "wasm hits": 12
+  },
+  "setVisibleAt x200000": {
+   "pristine": 3,
+   "off": 3.2999999821186066,
+   "wasm": 4.899999976158142
+  }
+ },
+ "extraN": 100000
+}

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<title>3rs geom organ: differential and speed</title>
+		<link rel="icon" href="data:,">
+	</head>
+	<body>
+		<pre id="log"></pre>
+		<script>
+			// ?job=diff|speed|cross|micro  &mode=copy|arena  &sizes=..  &ops=..
+			const q = new URLSearchParams( location.search );
+			const mode = q.get( 'mode' ) || 'copy';
+			window.__3RS = { alwaysWasm: true };
+			if ( mode === 'arena' ) Object.assign( window.__3RS, { geomArena: true, growth: 'fixed', organHeapMB: Number( q.get( 'arenaMB' ) || 3072 ) } );
+		</script>
+		<script type="importmap">
+			{ "imports": { "three": "../../src/Three.js" } }
+		</script>
+		<script type="module">
+			import * as THREE from 'three';
+			import * as BGU from '../../examples/jsm/utils/BufferGeometryUtils.js';
+			import { runAll } from './diff.js';
+			import { speed, crossover, micro } from './bench.js';
+
+			globalThis.__geomTest = THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
+			const log = line => { document.getElementById( 'log' ).textContent += line + '\n'; console.log( line ); };
+			const sizes = ( q.get( 'sizes' ) || '' ).split( ',' ).filter( Boolean ).map( Number );
+			const ops = ( q.get( 'ops' ) || '' ).split( ',' ).filter( Boolean );
+			const job = q.get( 'job' ) || 'diff';
+
+			try {
+
+				let result;
+				if ( job === 'diff' ) result = runAll( THREE, BGU, sizes.length ? sizes : [ 3, 1000, 70000 ], log );
+				else if ( job === 'speed' ) result = await speed( THREE, BGU, sizes.length ? sizes : [ 10000, 1000000, 5000000 ], ops, log );
+				else if ( job === 'cross' ) result = await crossover( THREE, BGU, ops, log );
+				else if ( job === 'micro' ) result = await micro( THREE, log );
+				result.mode = mode;
+				result.userAgent = navigator.userAgent;
+				result.stats = globalThis.__geomTest.stats;
+				window._result = result;
+
+			} catch ( e ) {
+
+				log( 'ERROR ' + ( e && e.stack || e ) );
+				window._result = { error: String( e && e.stack || e ) };
+
+			}
+		</script>
+	</body>
+</html>

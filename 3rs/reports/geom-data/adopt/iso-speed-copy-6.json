@@ -1,0 +1,57 @@
+{
+ "rows": [
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.09126213598019868,
+   "organ": 0.03789062495343387,
+   "stockMin": 0.08932038852312033,
+   "organMin": 0.037499999976716936,
+   "ratio": 2.4085677154271368,
+   "crossings": 1,
+   "samples": [
+    2575,
+    6400
+   ]
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 1000000,
+   "born": "user",
+   "stock": 9.399999991059303,
+   "organ": 3.966666668653488,
+   "stockMin": 9.099999994039536,
+   "organMin": 3.899999996026357,
+   "ratio": 2.3697478957187488,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ]
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 5000000,
+   "born": "user",
+   "stock": 46.30000001192093,
+   "organ": 19.599999994039536,
+   "stockMin": 45.79999998211861,
+   "organMin": 19.30000001192093,
+   "ratio": 2.3622448992857654,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  }
+ ],
+ "mode": "copy",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 7365,
+  "copiedIn": 3847464864,
+  "copiedOut": 3847464864
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

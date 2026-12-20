@@ -10,19 +10,8 @@
 
 use core::arch::wasm32::unreachable;
 
-/// Math.sqrt. `core` has no sqrt on stable; a one-lane SIMD sqrt compiles to the correctly rounded
-/// instruction. SCAFFOLD: replace with `crate::exact::sqrt` when the seam's kernel lands (same body).
-#[inline]
-#[target_feature(enable = "simd128")]
-unsafe fn sqrt_simd(x: f64) -> f64 {
-    use core::arch::wasm32::{f64x2_extract_lane, f64x2_splat, f64x2_sqrt};
-    f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
-}
-
-#[inline(always)]
-fn sqrt(x: f64) -> f64 {
-    unsafe { sqrt_simd(x) }
-}
+use crate::exact::sqrt;
+use crate::host::{js_acos, js_cos, js_sin};
 
 // ---- earcut (mapbox/earcut 3.0.2 as vendored in src/extras/lib/earcut.js) ---------------------
 
@@ -52,6 +41,13 @@ static mut MIN_X: f64 = 0.0;
 static mut MIN_Y: f64 = 0.0;
 static mut INV_SIZE: f64 = 0.0;
 static mut HASHED: bool = false;
+static mut DEPTH: u32 = 0;
+static mut ABORT: bool = false;
+
+/// Nested earcut_linked calls allowed. The kernel shares one instance with every other organ, so
+/// it must not run the engine's stack out: past this depth the call unwinds and answers R_DEPTH,
+/// and the polygon goes to stock JS (which recurses the same way on its own stack).
+const MAX_DEPTH: u32 = 3000;
 
 pub const E_NODES: u32 = 1; // node buffer too small (glue retries with the worst-case size)
 pub const E_TRIS: u32 = 2;
@@ -267,10 +263,21 @@ unsafe fn filter_points(start: u32, end: u32) -> u32 {
 }
 
 /// main ear slicing loop which triangulates a polygon (given as a linked list)
-unsafe fn earcut_linked(mut ear: u32, pass: u32) {
-    if ear == 0 {
+unsafe fn earcut_linked(ear: u32, pass: u32) {
+    if ear == 0 || ABORT {
         return;
     }
+    if DEPTH >= MAX_DEPTH {
+        ABORT = true;
+        return;
+    }
+    DEPTH += 1;
+    earcut_linked_body(ear, pass);
+    DEPTH -= 1;
+}
+
+#[inline(always)]
+unsafe fn earcut_linked_body(mut ear: u32, pass: u32) {
     // interlink polygon nodes in z-order
     if pass == 0 && HASHED {
         index_curve(ear);
@@ -858,6 +865,7 @@ unsafe fn split_polygon(a: u32, b: u32) -> u32 {
 
 pub const R_NONFINITE: i32 = -1;
 pub const R_SORT: i32 = -2;
+pub const R_DEPTH: i32 = -5;
 
 /// earcut(data, holeIndices, 2). `n_pts` vertices (x,y pairs) at `data`; `holes` = `nh` ascending
 /// vertex indices, 0 < h[0] < h[1] < ... < n_pts (the glue checks). `nodes` has room for `ncap`
@@ -880,6 +888,8 @@ pub unsafe fn earcut(
     NCAP = nodes as usize as u32 + ncap * 48;
     TRI = tris;
     TLEN = 0;
+    DEPTH = 0;
+    ABORT = false;
     TCAP = tcap as usize;
     ERR = 0;
     HASHED = false;
@@ -937,6 +947,9 @@ pub unsafe fn earcut(
     }
 
     earcut_linked(outer, 0);
+    if ABORT {
+        return R_DEPTH;
+    }
     TLEN as i32
 }
 
@@ -1051,6 +1064,7 @@ pub const K_QUAD2: u32 = 2;
 pub const K_CUBIC2: u32 = 3;
 pub const K_SPLINE2: u32 = 4; // [ n, x0, y0, ... ]
 pub const K_LITERAL2: u32 = 5; // path programs only: points sampled by JS
+pub const K_ELLIPSE2: u32 = 6; // [ aX, aY, xRadius, yRadius, aStartAngle, deltaAngle (as getPoint derives it), aRotation ]
 pub const K_LINE3: u32 = 11;
 pub const K_QUAD3: u32 = 12;
 pub const K_CUBIC3: u32 = 13;
@@ -1129,6 +1143,22 @@ unsafe fn eval(kind: u32, p: *const f64, t: f64) -> (f64, f64, f64) {
             let i3 = if ip + 3 > len { len - 1 } else { ip + 2 }; // intPoint > len - 3
             let q = |i: usize, c: usize| *pt.add(i * 2 + c);
             (catmull_rom(w, q(i0, 0), q(ip, 0), q(i2, 0), q(i3, 0)), catmull_rom(w, q(i0, 1), q(ip, 1), q(i2, 1), q(i3, 1)), 0.0)
+        }
+        K_ELLIPSE2 => {
+            // EllipseCurve.getPoint after its deltaAngle bookkeeping (done once by the glue); trig is the host's
+            let angle = a(4) + t * a(5);
+            let mut x = a(0) + a(2) * js_cos(angle);
+            let mut y = a(1) + a(3) * js_sin(angle);
+            if a(6) != 0.0 {
+                let cos = js_cos(a(6));
+                let sin = js_sin(a(6));
+                let tx = x - a(0);
+                let ty = y - a(1);
+                // Rotate the point about the center of the ellipse.
+                x = tx * cos - ty * sin + a(0);
+                y = tx * sin + ty * cos + a(1);
+            }
+            (x, y, 0.0)
         }
         K_LINE3 => (line(t, a(0), a(3)), line(t, a(1), a(4)), line(t, a(2), a(5))),
         K_QUAD3 => (
@@ -1445,6 +1475,52 @@ pub unsafe extern "C" fn shape_frames_c(segments: u32, tangents: *const f64, cs:
 
 /// TubeGeometry buffers. `pts`, `normals`, `binormals`: tubular + 1 rows of 3 f64 (path.getPointAt
 /// and the frames); `sin`, `cos`: radial + 1 values of Math.sin( v ) and - Math.cos( v ).
+/// Curve.computeFrenetFrames in one call: passes a, b (and c when `closed`) with the angles between
+/// them taken from the host's acos / cos / sin, as stock does.
+#[no_mangle]
+pub unsafe extern "C" fn shape_frames(
+    desc: *const f64,
+    lengths: *const f64,
+    il: u32,
+    segments: u32,
+    closed: u32,
+    tangents: *mut f64,
+    aux: *mut f64,
+    normals: *mut f64,
+    binormals: *mut f64,
+) {
+    shape_frames_a(desc, lengths, il, segments, tangents, aux);
+    let seg = segments as usize;
+    for i in 1..=seg {
+        let o = aux.add(i * 7);
+        if *o.add(4) != 0.0 {
+            let theta = js_acos(*o.add(3));
+            *o.add(5) = js_cos(theta);
+            *o.add(6) = js_sin(theta);
+        }
+    }
+    shape_frames_b(segments, tangents, aux, normals, binormals);
+    // if the curve is closed, postprocess the vectors so the first and last normal vectors are the same
+    if closed != 0 {
+        let a = rd3(normals, 0);
+        let b = rd3(normals, seg);
+        let mut theta = js_acos(js_max(-1.0, js_min(1.0, a.0 * b.0 + a.1 * b.1 + a.2 * b.2)));
+        theta /= segments as f64;
+        // tangents[ 0 ].dot( vec.crossVectors( normals[ 0 ], normals[ segments ] ) ) > 0
+        let c = (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0);
+        let t = rd3(tangents, 0);
+        if t.0 * c.0 + t.1 * c.1 + t.2 * c.2 > 0.0 {
+            theta = -theta;
+        }
+        for i in 1..=seg {
+            let angle = theta * i as f64;
+            *aux.add(i * 2) = js_cos(angle);
+            *aux.add(i * 2 + 1) = js_sin(angle);
+        }
+        shape_frames_c(segments, tangents, aux, normals, binormals);
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn shape_tube(
     pts: *const f64,
@@ -1461,6 +1537,15 @@ pub unsafe extern "C" fn shape_tube(
     out_uv: *mut f32,
     out_idx: *mut u32,
 ) {
+    // the ring's sines and cosines, from the host as in stock
+    {
+        let (sin, cos) = (sin as *mut f64, cos as *mut f64);
+        for j in 0..=radial as usize {
+            let v = j as f64 / radial as f64 * core::f64::consts::PI * 2.0;
+            *sin.add(j) = js_sin(v);
+            *cos.add(j) = -js_cos(v);
+        }
+    }
     let (ts, rs) = (tubular as usize, radial as usize);
     let mut o = 0usize;
     for row in 0..=ts {
@@ -1519,6 +1604,7 @@ unsafe fn curve_params(kind: u32, res: u32, p: *const f64) -> usize {
         K_QUAD2 => 6,
         K_CUBIC2 => 8,
         K_SPLINE2 => 1 + 2 * (*p as usize),
+        K_ELLIPSE2 => 7,
         _ => 2 * res as usize,
     }
 }
@@ -2265,6 +2351,16 @@ pub unsafe extern "C" fn shape_extrude(p: *mut f64) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn shape_extrude_all(p: *mut f64, progs: *const u32, nshapes: u32, results: *mut u32) -> i32 {
     let (pos0, uv0) = (*p.add(10), *p.add(11));
+    // the bevel profile, from the host's cos / sin as in stock: p[27] = bevelThickness
+    {
+        let (bevel_size, bevel_offset, segs, thickness) = (*p.add(17), *p.add(18), *p.add(19), *p.add(27));
+        let (ztab, bstab) = (*p.add(20) as u32 as *mut f64, *p.add(21) as u32 as *mut f64);
+        for b in 0..segs as usize {
+            let t = b as f64 / segs;
+            *ztab.add(b) = thickness * js_cos(t * core::f64::consts::PI / 2.0);
+            *bstab.add(b) = bevel_size * js_sin(t * core::f64::consts::PI / 2.0) + bevel_offset;
+        }
+    }
     let mut nv = 0usize;
     for s in 0..nshapes as usize {
         *p = *progs.add(s) as f64;
