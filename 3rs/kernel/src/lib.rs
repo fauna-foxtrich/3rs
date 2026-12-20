@@ -322,6 +322,19 @@ pub unsafe fn mark_local_written(i: usize) {
     (*meta(i)).flags |= F_NEEDS | D_W;
     ANY = 1;
 }
+/// `matrixWorldNeedsUpdate = true` from an organ: the next pass recomputes this node's world matrix and
+/// its subtree, exactly as the JS setter does.
+#[inline(always)]
+pub unsafe fn mark_needs_update(i: usize) {
+    (*meta(i)).flags |= F_NEEDS;
+    ANY = 1;
+}
+/// Bit 1: user code holds the local Matrix4, bit 2: the world Matrix4. A handed-out matrix is copied back
+/// to JS after every pass and may be written by JS; an organ must not assume it owns such a node.
+#[inline(always)]
+pub unsafe fn handed_out(i: usize) -> u8 {
+    (*meta(i)).exposed
+}
 #[inline(always)]
 pub unsafe fn mark_world_written(i: usize) {
     let m = meta(i);

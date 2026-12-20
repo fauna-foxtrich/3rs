@@ -3,6 +3,7 @@ import { Quaternion } from '../math/Quaternion.js';
 import { Timer } from '../core/Timer.js';
 import { Object3D } from '../core/Object3D.js';
 import { AudioContext } from './AudioContext.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _position = /*@__PURE__*/ new Vector3();
 const _quaternion = /*@__PURE__*/ new Quaternion();
@@ -182,7 +183,7 @@ class AudioListener extends Object3D {
 
 		this.timeDelta = this._timer.getDelta();
 
-		this.matrixWorld.decompose( _position, _quaternion, _scale );
+		worldOf( this ).decompose( _position, _quaternion, _scale );
 
 		// the initial forward and up directions must be orthogonal
 		_forward.set( 0, 0, - 1 ).applyQuaternion( _quaternion );

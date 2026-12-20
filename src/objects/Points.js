@@ -5,6 +5,7 @@ import { Object3D } from '../core/Object3D.js';
 import { Vector3 } from '../math/Vector3.js';
 import { PointsMaterial } from '../materials/PointsMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -130,7 +131,7 @@ class Points extends Object3D {
 	raycast( raycaster, intersects ) {
 
 		const geometry = this.geometry;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read-only
 		const threshold = raycaster.params.Points.threshold;
 		const drawRange = geometry.drawRange;
 

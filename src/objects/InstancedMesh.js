@@ -5,6 +5,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { Sphere } from '../math/Sphere.js';
 import { DataTexture } from '../textures/DataTexture.js';
 import { FloatType, RedFormat } from '../constants.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _instanceLocalMatrix = /*@__PURE__*/ new Matrix4();
 const _instanceWorldMatrix = /*@__PURE__*/ new Matrix4();
@@ -257,7 +258,7 @@ class InstancedMesh extends Mesh {
 
 	raycast( raycaster, intersects ) {
 
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read-only
 		const raycastTimes = this.count;
 
 		_mesh.geometry = this.geometry;

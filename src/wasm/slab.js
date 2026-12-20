@@ -703,6 +703,31 @@ export function matrixWorldView() { return new Matrix4(); }
 export function flagsOffset( h ) { return h.f; }
 /** Uint8Array over the wasm memory (a live binding: it is replaced when the memory grows). */
 export { U8 as FLAG_BYTES };
+/**
+ * The whole-memory typed arrays as live bindings (replaced when the memory grows, like `slab.F64` etc., but
+ * without the property load). Import them; never copy one into a variable that outlives a call that can allocate.
+ */
+export { F64 as MEM_F64, F32 as MEM_F32, I32 as MEM_I32, U32 as MEM_U32, U16 as MEM_U16, I16 as MEM_I16, U8 as MEM_U8, I8 as MEM_I8 };
+
+/** Bits of isHandedOut(). */
+export const HANDED_LOCAL = 1, HANDED_WORLD = 2;
+
+/**
+ * Which matrices of an Object3D user code holds: 0, HANDED_LOCAL, HANDED_WORLD or both. A handed-out matrix
+ * is refreshed after every pass and may be written by JS. Stock and foreign objects answer both.
+ */
+export function isHandedOut( o ) {
+
+	return o[ kForeign ] === false ? U8[ o[ kF ] + 1 ] & 3 : 3;
+
+}
+
+/** `obj.matrixWorldNeedsUpdate = true` without the accessor (the JS side of the kernel's mark_needs_update). */
+export function needsWorldUpdate( o ) {
+
+	if ( o[ kForeign ] === false ) { U8[ o[ kF ] ] |= F_NEEDS; U8[ ANY ] = 1; } else o.matrixWorldNeedsUpdate = true;
+
+}
 
 // ---- matrix mirrors ---------------------------------------------------------------------------
 

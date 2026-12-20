@@ -11,6 +11,7 @@ import { Frustum } from '../math/Frustum.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Color } from '../math/Color.js';
 import { FrustumArray } from '../math/FrustumArray.js';
+import { worldOf } from '../wasm/slab.js';
 
 function ascIdSort( a, b ) {
 
@@ -1419,7 +1420,7 @@ class BatchedMesh extends Mesh {
 
 		const instanceInfo = this._instanceInfo;
 		const geometryInfoList = this._geometryInfo;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read-only
 		const batchGeometry = this.geometry;
 
 		// iterate over each geometry
@@ -1628,7 +1629,7 @@ class BatchedMesh extends Mesh {
 
 				_matrix
 					.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse )
-					.multiply( this.matrixWorld );
+					.multiply( worldOf( this ) );
 
 				frustum.setFromProjectionMatrix(
 					_matrix,
@@ -1645,9 +1646,9 @@ class BatchedMesh extends Mesh {
 		if ( this.sortObjects ) {
 
 			// get the camera position in the local frame
-			_matrix.copy( this.matrixWorld ).invert();
-			_cameraPosition.setFromMatrixPosition( camera.matrixWorld ).applyMatrix4( _matrix );
-			_forward.set( 0, 0, - 1 ).transformDirection( camera.matrixWorld ).transformDirection( _matrix );
+			_matrix.copy( worldOf( this ) ).invert();
+			_cameraPosition.setFromMatrixPosition( worldOf( camera ) ).applyMatrix4( _matrix );
+			_forward.set( 0, 0, - 1 ).transformDirection( worldOf( camera ) ).transformDirection( _matrix );
 
 			for ( let i = 0, l = instanceInfo.length; i < l; i ++ ) {
 

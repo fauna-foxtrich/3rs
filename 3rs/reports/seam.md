@@ -217,3 +217,28 @@ New names: `slab.tryMalloc`, `slab.mallocRaw`, `slab.shrink`, `slab.scratch`, `s
 Item 4 (shared order arena, per-root invalidation, bounding-sphere column), item 5 (bundle size), and the anim adopter's list (Rust setter for `matrixWorldNeedsUpdate`, `isHandedOut`, the `worldOf` sweep of `src/`, live-binding typed arrays).
 
 Gate ports: two gate runs at once collide on 8310-8319. The gate already honours `GATE_PORT` (ten ports from there; I ran with `GATE_PORT=8330`). The README line saying so has to be added by the gate's maintainer: the gate fails any change that touches its own files, so I left `3rs/gate/README.md` alone. Suggested text: "Two gate runs on one machine at the same time collide on these ports: give each its own range, e.g. `GATE_PORT=8330`."
+
+## seam2 (a): what the anim adopter asked for
+
+New names (nothing renamed):
+
+| name | where | what |
+|---|---|---|
+| `mark_needs_update(slot)` | `kernel` crate root | `matrixWorldNeedsUpdate = true` from Rust (F_NEEDS + ANY). Organs no longer need the flag byte address passed from JS. |
+| `handed_out(slot)` | `kernel` crate root | the exposed byte: 1 local, 2 world. |
+| `isHandedOut(obj)` / `HANDED_LOCAL`, `HANDED_WORLD` | `src/wasm/slab.js` | same answer from JS; stock and foreign objects answer 3. Replaces reading `U8[obj[kF] + 1]`. |
+| `needsWorldUpdate(obj)` | `src/wasm/slab.js` | the JS side of `mark_needs_update`, without the accessor. |
+| `MEM_F64, MEM_F32, MEM_I32, MEM_U32, MEM_U16, MEM_I16, MEM_U8, MEM_I8` | `src/wasm/slab.js` | live bindings of the whole-memory typed arrays (as `FLAG_BYTES`), for hot accessors. |
+
+`worldOf` / `localOf` sweep of `src/` (read-only sites that do not keep the reference). Moved, 19 files, 46 sites:
+AudioListener (decompose), PositionalAudio (decompose), Camera (getWorldDirection, updateMatrixWorld, updateWorldMatrix: 4 sites), StereoCamera (reads of `camera.matrixWorld`), Raycaster (setFromCamera, setFromXRController), Box3 (expandByObject: 2), Frustum (intersectsObject, intersectsSprite: 3), LightShadow (updateMatrices: 2), Points / Line (raycast: 4), LOD (getObjectForDistance, update: 3), Sprite (raycast: 3), InstancedMesh (raycast), BatchedMesh (raycast, onBeforeRender: 5), DirectionalLightHelper (2), SpotLightHelper (4), HemisphereLightHelper (1), SkeletonHelper (3), `Object3D.toJSON` (`localOf`).
+
+Left, with the reason:
+- `Vector3.project/unproject` (`camera.matrixWorld`): Vector3 cannot import slab.js. slab.js extends Vector3, so a program whose entry is `src/math/Vector3.js` would hit the class before it exists. Consequence: `Raycaster.setFromCamera` still hands out the camera's world matrix through `unproject`. The fix belongs in Raycaster (inline the two multiplies) or in a split of slab.js; not done, to keep the diff small.
+- `BufferGeometry.lookAt` (`_obj.matrix`): one module-private object, handed out once; same import-cycle question, no gain.
+- Helpers that alias (`this.matrix = light.matrixWorld`: DirectionalLight, HemisphereLight, PointLight, Skeleton, Camera helpers): a hand-out by design.
+- Writes: `Object3D.applyMatrix4`, `Skeleton.pose`, `ObjectLoader`, StereoCamera's `cameraL/R.matrix`, `_mesh.matrixWorld = …` in InstancedMesh / BatchedMesh raycast.
+- Object3D's stock (kill switch / foreign) paths, `NodeMaterialObserver`, everything under `src/renderers/` and `src/nodes/` (organ/mv).
+
+Checked: unit `UnitTests.html` 1982/0 and `UnitTestsAddons.html` 145/0 for `{}` and `{"off":true}`; node matrix-dirty 60 seeds bit-exact; Chrome matrix-tree + matrix-dirty 6 seeds bit-exact; selftest 6055 checks 0 failed with `--high` (new: Box3.setFromObject, Frustum.intersectsSprite, toJSON, LOD.update leave `isHandedOut` at 0; `needsWorldUpdate`; `MEM_*` follow growth); every touched module loads as a program entry; quick gate PASS (size: kernel.wasm +0 B, bundles +31 B; trace 20/20).
+Not measured: whether the sweep moves any benchmark. It removes hand-outs, which cost per pass only for objects that were not already handed out by the renderer.

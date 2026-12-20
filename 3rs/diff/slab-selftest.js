@@ -253,6 +253,30 @@ export async function run( THREE, S, options = {} ) {
 
 	}
 
+	// what organs ask of a node: handed out? / needs a world update; and reads that do not hand out
+	{
+
+		const root = new THREE.Object3D(), kid = new THREE.Object3D(); root.add( kid );
+		ok( S.isHandedOut( kid ) === 0, 'a fresh node is not handed out' );
+		kid.position.set( 1, 2, 3 ); root.updateMatrixWorld();
+		const box = new THREE.Box3().setFromObject( kid ); const sp = new THREE.Sprite(); root.add( sp ); new THREE.Frustum().intersectsSprite( sp ); kid.toJSON(); new THREE.LOD().update( root.add( new THREE.PerspectiveCamera() ).children[ 2 ] );
+		ok( S.worldOf( kid ).elements[ 13 ] === 2 && S.localOf( kid ).elements[ 14 ] === 3 && box.isEmpty(), 'worldOf / localOf read the slab' );
+		ok( S.isHandedOut( kid ) === 0 && S.isHandedOut( root ) === 0 && S.isHandedOut( sp ) === 0 && S.isHandedOut( root.children[ 2 ] ) === 0, 'worldOf, Box3.setFromObject, Frustum, toJSON, LOD.update do not hand out' );
+		kid.matrixWorld;
+		ok( S.isHandedOut( kid ) === S.HANDED_WORLD, 'matrixWorld hands out the world matrix' );
+		kid.matrix;
+		ok( S.isHandedOut( kid ) === ( S.HANDED_WORLD | S.HANDED_LOCAL ), 'matrix hands out the local matrix' );
+		kid.matrixWorldAutoUpdate = false; root.updateMatrixWorld();
+		ok( kid.matrixWorldNeedsUpdate === false, 'flag is clear after a pass' );
+		S.needsWorldUpdate( kid );
+		ok( kid.matrixWorldNeedsUpdate === true, 'needsWorldUpdate sets matrixWorldNeedsUpdate' );
+		ok( S.MEM_F64 === slab.F64 && S.MEM_U8 === slab.U8 && S.MEM_U32 === slab.U32 && S.MEM_F32 === slab.F32 && S.MEM_I32 === slab.I32 && S.MEM_U16 === slab.U16 && S.MEM_I16 === slab.I16 && S.MEM_I8 === slab.I8, 'MEM_* are the current typed arrays' );
+		const before = S.MEM_F64, big = slab.malloc( 3e7 );
+		ok( S.MEM_F64 === slab.F64 && S.MEM_F64.length >= before.length, 'MEM_* follow a growth' );
+		slab.free( big );
+
+	}
+
 	// scratch: one reusable workspace
 	{
 
