@@ -34,22 +34,23 @@ export function parseOn() {
 
 // ---- first-parse policy ---------------------------------------------------------------------------
 // A first call into the kernel is slow in two ways that a later one is not: the wasm has to be decoded,
-// compiled and instantiated (about 3.5 ms in Chrome on the Mac bed), and wasm has no on-stack
-// replacement, so the whole of a first long call runs in the baseline tier. Stock has no fixed cost.
-// So each kind of input takes the kernel on its first parse only from the size at which the kernel was
-// measured to win in a fresh process (3rs/reports/parse.md, "Cold ladder"; the thresholds sit above
-// the measured crossover). Once a kind has been through the kernel it stays there for every size.
-// Binary STL without colours never wins cold at any size (stock is one typed loop at memory speed,
-// the kernel adds a copy in and a copy out), so it takes the kernel only when that entry point is
-// warm and live scratch of the needed size is already there to reuse.
+// compiled and instantiated (about 3.5 ms in Chrome on the Mac bed, under 1 ms on hearth), and wasm has
+// no on-stack replacement, so the whole of a first long call runs in the baseline tier. Stock has no
+// fixed cost. So each kind of input takes the kernel on its first parse only from the size at which the
+// kernel was measured to win in a fresh process on both machines (3rs/reports/parse.md, "Cold ladder";
+// the thresholds are the Mac's, which sit well above hearth's crossovers). Once a kind has been through
+// the kernel it stays there for every size: warm, the kernel wins from 100 triangles up.
+// Binary STL without colours only ties stock cold (stock is one typed loop at memory speed, the kernel
+// adds a copy in and a copy out), so it takes the kernel only once that entry point is warm.
 // __3RS.alwaysWasm = true switches the policy off (tests and the bed, which must exercise the kernel).
 
 const FIRST_BYTES = {
-	stlBinaryColor: 2 << 20, // crossover measured near 1.2 MB (24k triangles)
-	stlAscii: 2 << 20, // near 1.4 MB (7k triangles)
-	plyBinary: 8 << 20, // near 2.4 MB (100k triangles); stock is close behind well past it
-	plyAscii: 1 << 20, // near 0.4 MB (7k triangles)
-	obj: 1 << 20 // near 0.5 MB (7k triangles)
+	// crossover in a fresh process: Mac bed (before binary STL was chunked) / hearth (current code)
+	stlBinaryColor: 2 << 20, // near 1.2 MB (24k triangles) / below 50 kB (1k triangles)
+	stlAscii: 2 << 20, // near 1.4 MB (7k triangles) / below 0.2 MB (1k)
+	plyBinary: 8 << 20, // near 2.4 MB (100k triangles), stock close behind well past it / near 70 kB (3k)
+	plyAscii: 1 << 20, // near 0.4 MB (7k triangles) / below 50 kB (1k)
+	obj: 1 << 20 // near 0.5 MB (7k triangles) / near 0.1 MB (1k)
 };
 
 const warm = { stlBinary: false, stlAscii: false, plyBinary: false, plyAscii: false, obj: false };
@@ -236,6 +237,7 @@ export function parseTestNumbers( strings, mode = 0 ) {
 // ---- STL ---------------------------------------------------------------------------------------------
 
 const SOLID = [ 115, 111, 108, 105, 100 ];
+const STL_CHUNK = 1 << 11; // faces per kernel call for binary STL: 250 kB of scratch, cache-resident (cold ladder: 2^10..2^13 tie, 2^14 loses)
 
 // data: ArrayBuffer. linearize( r, g, b ) returns an object with r, g, b: the sRGB triple converted
 // to the working colour space (the loader's Color.setRGB). build( description ) makes the geometry;
@@ -308,7 +310,7 @@ function stlKernel( data, linearize, build ) {
 
 					if ( ! warm.stlBinary && len < FIRST_BYTES.stlBinaryColor ) return null;
 
-				} else if ( ! warm.stlBinary || memory === null || memory.buffer.byteLength < len + floats * 8 + ( 1 << 20 ) ) {
+				} else if ( ! warm.stlBinary ) {
 
 					return null;
 
@@ -316,9 +318,13 @@ function stlKernel( data, linearize, build ) {
 
 			}
 
-			const inp = copyIn( u8.subarray( 84, expect ) );
-			const pos = scratchAlloc( floats * 4 );
-			const nor = scratchAlloc( floats * 4 );
+			// In chunks of STL_CHUNK faces through one small scratch area: scratch stays a few MB whatever the file
+			// size (no copy of the whole file in wasm memory, so the peak is stock's), its pages are touched once and
+			// then reused, and the kernel function is entered often enough to tier up during a long first parse.
+			const chunk = Math.min( faces, STL_CHUNK );
+			const inp = scratchAlloc( chunk * 50 );
+			const pos = scratchAlloc( chunk * 36 );
+			const nor = scratchAlloc( chunk * 36 );
 			let col = 0, lut = 0;
 			if ( faces > 0 && ( inp === 0 || pos === 0 || nor === 0 ) ) return null;
 
@@ -333,7 +339,7 @@ function stlKernel( data, linearize, build ) {
 				separable = separable && c.r === 0 && c.g === 0;
 				if ( ! separable ) return null;
 
-				col = scratchAlloc( floats * 4 );
+				col = scratchAlloc( chunk * 36 );
 				lut = scratchAlloc( 99 * 4 );
 				if ( lut === 0 || ( faces > 0 && col === 0 ) ) return null;
 
@@ -355,20 +361,28 @@ function stlKernel( data, linearize, build ) {
 
 			}
 
-			parseStats.crossings ++;
-			ex.parse_stl_binary( inp, faces, pos, nor, col, lut );
+			const position = new Float32Array( floats );
+			const normal = new Float32Array( floats );
+			const color = hasColors ? new Float32Array( floats ) : null;
+			const buffer = memory.buffer; // scratch is allocated: nothing below grows the memory
+			const inView = new Uint8Array( buffer, inp, chunk * 50 );
 
-			const buffer = memory.buffer;
+			for ( let f = 0; f < faces; f += chunk ) {
+
+				const n = Math.min( chunk, faces - f );
+				inView.set( u8.subarray( 84 + f * 50, 84 + ( f + n ) * 50 ) );
+				parseStats.crossings ++;
+				ex.parse_stl_binary( inp, n, pos, nor, col, lut );
+				position.set( new Float32Array( buffer, pos, n * 9 ), f * 9 );
+				normal.set( new Float32Array( buffer, nor, n * 9 ), f * 9 );
+				if ( hasColors ) color.set( new Float32Array( buffer, col, n * 9 ), f * 9 );
+
+			}
+
 			parseStats.files ++;
 			warm.stlBinary = true;
 
-			return build( {
-				binary: true,
-				position: new Float32Array( buffer, pos, floats ).slice(),
-				normal: new Float32Array( buffer, nor, floats ).slice(),
-				color: hasColors ? new Float32Array( buffer, col, floats ).slice() : null,
-				alpha: alpha
-			} );
+			return build( { binary: true, position, normal, color, alpha } );
 
 		} else {
 

@@ -3,7 +3,7 @@
 //   PORT=8332 node 3rs/tools/parse-bed.mjs bench <format> [sizes=100000,1000000,5000000]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs mem <format> [sizes]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs cold <format> [sizes=1000000]
-// cold runs with the glue's first-parse policy in force unless POLICY=0. REPS=n sets the processes per cold sample (default 3). SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
+// VARIANTS=a,b limits bench / mem / cold to those variants. cold runs with the glue's first-parse policy in force unless POLICY=0. REPS=n sets the processes per cold sample (default 3). SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
 // Run from the repository root. Chrome comes from PUPPETEER_EXECUTABLE_PATH (headless).
 import puppeteer from 'puppeteer';
 import { execSync } from 'child_process';
@@ -37,8 +37,11 @@ function rendererRss( browser ) {
 
 	const root = browser.process().pid;
 	const rows = execSync( 'ps -axo pid=,ppid=,rss=,command=' ).toString().split( '\n' ).map( l => l.trim().split( /\s+/ ) );
+	// renderers are children of the browser on macOS, of its zygote on Linux: take every descendant
+	const mine = new Set( [ root ] );
+	for ( let grew = true; grew; ) { grew = false; for ( const r of rows ) if ( mine.has( Number( r[ 1 ] ) ) && ! mine.has( Number( r[ 0 ] ) ) ) { mine.add( Number( r[ 0 ] ) ); grew = true; } }
 	let best = 0;
-	for ( const r of rows ) if ( Number( r[ 1 ] ) === root && /type=renderer/.test( r.slice( 3 ).join( ' ' ) ) ) best = Math.max( best, Number( r[ 2 ] ) / 1024 );
+	for ( const r of rows ) if ( mine.has( Number( r[ 0 ] ) ) && /type=renderer/.test( r.slice( 3 ).join( ' ' ) ) ) best = Math.max( best, Number( r[ 2 ] ) / 1024 );
 	return best;
 
 }
@@ -94,7 +97,7 @@ try {
 		{
 
 			const { browser, page } = await open();
-			variants = await page.evaluate( f => window.bed.benches( f ), format );
+			variants = ( await page.evaluate( f => window.bed.benches( f ), format ) ).filter( v => ! process.env.VARIANTS || process.env.VARIANTS.split( ',' ).includes( v ) );
 			await browser.close();
 
 		}
@@ -136,7 +139,7 @@ try {
 		{
 
 			const { browser, page } = await open();
-			variants = await page.evaluate( f => window.bed.benches( f ), format );
+			variants = ( await page.evaluate( f => window.bed.benches( f ), format ) ).filter( v => ! process.env.VARIANTS || process.env.VARIANTS.split( ',' ).includes( v ) );
 			await browser.close();
 
 		}
