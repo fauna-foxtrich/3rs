@@ -7,6 +7,26 @@ export async function run( THREE, S, options = {} ) {
 	const ok = ( cond, what ) => { checks ++; if ( ! cond ) failures.push( what ); };
 	const info = { growth: slab.growth, before: S.slabStats() };
 
+	// off-frame organs are separate wasm modules, compiled only when first used
+	if ( typeof slab.loadOrgan === 'function' && options.lazy !== false ) {
+
+		const at0 = slab.loaded;
+		const sc = new THREE.Scene(), g = new THREE.BufferGeometry(), m = new THREE.Mesh( g, new THREE.MeshBasicMaterial() );
+		g.setAttribute( 'position', new THREE.BufferAttribute( new Float32Array( [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ] ), 3 ) );
+		sc.add( m ); m.position.z = - 5; sc.updateMatrixWorld();
+		const cam = new THREE.PerspectiveCamera(); cam.updateMatrixWorld(); new THREE.Frustum().setFromProjectionMatrix( cam.projectionMatrix );
+		ok( at0.length === 0 && slab.loaded.length === 0, 'building and updating a scene instantiates no organ module (loaded: ' + slab.loaded + ')' );
+		const rc = new THREE.Raycaster( new THREE.Vector3( 0.2, 0.2, 5 ), new THREE.Vector3( 0, 0, - 1 ) );
+		const hits = rc.intersectObject( m );
+		ok( hits.length === 1 && hits[ 0 ].distance === 10, 'a raycast still hits' );
+		info.loadedAfterRaycast = slab.loaded;
+		new THREE.BoxGeometry( 1, 2, 3 ).computeBoundingSphere();
+		info.loadedAfterGeometry = slab.loaded;
+		ok( slab.loaded.every( n => [ 'anim', 'batched', 'geom', 'raycast' ].includes( n ) ) && new Set( slab.loaded ).size === slab.loaded.length, 'each organ module is instantiated at most once' );
+		ok( S.slabStats().heapUsed >= 0x270000 && slab.kernel.seam_heap_base() === 0x270000, 'the heap starts above the module windows' );
+
+	}
+
 	// a column registered before most objects exist, one registered after
 	const early = slab.addColumn( 'selftest_early', Float32Array, 3 );
 	ok( slab.addColumn( 'selftest_early', Float32Array, 3 ) === early, 'addColumn twice returns the same column' );

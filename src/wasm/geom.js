@@ -24,6 +24,11 @@
 //   __3RS.geomArena = true               arena mode (needs growth 'fixed' or 'resizable')
 
 import { slab, organOff } from './slab.js';
+import { GEOM_WASM_BASE64 } from './geom.wasm.js';
+
+// this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan)
+let _k = null;
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'geom', GEOM_WASM_BASE64 ) ); }
 
 const CFG = globalThis.__3RS || {};
 const ALWAYS = CFG.alwaysWasm === true;
@@ -335,7 +340,7 @@ export function geomBox( box, attribute ) {
 
 	if ( failed ) { end(); return false; }
 
-	ex.geom_bounds( p, attribute.count, attribute.itemSize, 0, 0, 0, 0, out );
+	K().geom_bounds( p, attribute.count, attribute.itemSize, 0, 0, 0, 0, out );
 	geomStats.crossings ++; slab.crossings ++;
 
 	const o = out >>> 3, min = box.min, max = box.max;
@@ -381,7 +386,7 @@ export function geomSphere( sphere, position, morphs, relative ) {
 
 	if ( failed ) { end(); return false; }
 
-	ex.geom_bounds( p, position.count, position.itemSize, table, nmorph, relative ? 1 : 0, 1, out );
+	K().geom_bounds( p, position.count, position.itemSize, table, nmorph, relative ? 1 : 0, 1, out );
 	geomStats.crossings ++; slab.crossings ++;
 
 	const o = out >>> 3, center = sphere.center;
@@ -423,7 +428,7 @@ export function geomNormals( index, position, normal, normalize ) {
 
 	if ( failed ) { end(); return false; }
 
-	const status = ex.geom_normals( pp, nv, position.itemSize, ip, ni, kind, np, normalize ? 1 : 0 );
+	const status = K().geom_normals( pp, nv, position.itemSize, ip, ni, kind, np, normalize ? 1 : 0 );
 	geomStats.crossings ++; slab.crossings ++;
 
 	if ( status === 0 ) unstage( normal.array, np );
@@ -442,7 +447,7 @@ export function geomNormalize( normal ) {
 	const p = stage( normal.array );
 	if ( failed ) { end(); return false; }
 
-	ex.geom_normalize( p, normal.count, normal.itemSize );
+	K().geom_normalize( p, normal.count, normal.itemSize );
 	geomStats.crossings ++; slab.crossings ++;
 
 	unstage( normal.array, p );
@@ -477,10 +482,10 @@ export function geomApply( attribute, op, m ) {
 
 	const count = attribute.count;
 
-	if ( op === APPLY_M4 ) ex.geom_apply_m4( p, count, itemSize, mp );
-	else if ( op === APPLY_DIR ) ex.geom_transform_dir( p, count, itemSize, mp );
-	else if ( v2 ) ex.geom_apply_m3_v2( p, count, mp );
-	else ex.geom_apply_m3( p, count, itemSize, mp, op === APPLY_NORMAL ? 1 : 0 );
+	if ( op === APPLY_M4 ) K().geom_apply_m4( p, count, itemSize, mp );
+	else if ( op === APPLY_DIR ) K().geom_transform_dir( p, count, itemSize, mp );
+	else if ( v2 ) K().geom_apply_m3_v2( p, count, mp );
+	else K().geom_apply_m3( p, count, itemSize, mp, op === APPLY_NORMAL ? 1 : 0 );
 
 	geomStats.crossings ++; slab.crossings ++;
 
@@ -530,7 +535,7 @@ export function geomTangents( index, position, normal, uv, tangent, groups ) {
 
 	}
 
-	const status = ex.geom_tangents( pp, position.itemSize, np, normal.itemSize, up, uv.itemSize, nv, ip, ni, kind, gp, ng, scratch, used, tp );
+	const status = K().geom_tangents( pp, position.itemSize, np, normal.itemSize, up, uv.itemSize, nv, ip, ni, kind, gp, ng, scratch, used, tp );
 	geomStats.crossings ++; slab.crossings ++;
 
 	if ( status === 0 ) unstage( tangent.array, tp );
@@ -564,7 +569,7 @@ export function geomGatherBegin( indices ) {
 
 	if ( failed ) { end(); return false; }
 
-	gMax = gCount > 0 ? ex.geom_index_max( gIndex, gKind, gCount ) >>> 0 : - 1;
+	gMax = gCount > 0 ? K().geom_index_max( gIndex, gKind, gCount ) >>> 0 : - 1;
 	geomStats.crossings ++; slab.crossings ++;
 	gOpen = true;
 	return true;
@@ -596,7 +601,7 @@ export function geomGather( array, stride ) {
 
 	}
 
-	ex.geom_gather( src, item, gIndex, gKind, gCount, dst );
+	K().geom_gather( src, item, gIndex, gKind, gCount, dst );
 	geomStats.crossings ++; slab.crossings ++;
 
 	const result = outTake( Ctor, dst, n, arenaArray );
@@ -664,7 +669,7 @@ export function geomMergeIndex( geometries ) {
 
 	geomStats.copiedIn += total * 4;
 
-	const max = ex.geom_merge_index( p, table, ng ) >>> 0;
+	const max = K().geom_merge_index( p, table, ng ) >>> 0;
 	geomStats.crossings ++; slab.crossings ++;
 
 	return indexResult( p, total, max );
@@ -701,7 +706,7 @@ export function geomTriMode( index, count, fan ) {
 
 	if ( failed ) { end(); return null; }
 
-	const max = ex.geom_tri_mode( ip, kind, count, fan ? 1 : 2, out ) >>> 0;
+	const max = K().geom_tri_mode( ip, kind, count, fan ? 1 : 2, out ) >>> 0;
 	geomStats.crossings ++; slab.crossings ++;
 
 	return indexResult( out, n, max );
@@ -775,7 +780,7 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 
 	if ( kind !== 0 && vertexCount > 0 ) {
 
-		const max = ex.geom_index_max( ip, kind, vertexCount ) >>> 0;
+		const max = K().geom_index_max( ip, kind, vertexCount ) >>> 0;
 		geomStats.crossings ++; slab.crossings ++;
 		if ( max >= minCount ) { end(); return null; } // stock hashes undefined
 
@@ -793,7 +798,7 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 
 	if ( failed ) { end(); return null; }
 
-	const unique = ex.geom_merge_vertices( desc, names.length, ip, kind, vertexCount, hashMultiplier, hashAdditive, table, cap, hashes, newIdx, srcIdx ) >>> 0;
+	const unique = K().geom_merge_vertices( desc, names.length, ip, kind, vertexCount, hashMultiplier, hashAdditive, table, cap, hashes, newIdx, srcIdx ) >>> 0;
 	geomStats.crossings ++; slab.crossings ++;
 
 	return {
@@ -866,7 +871,7 @@ export function geomPlane( width, height, gridX, gridY ) {
 	const nv = ( gridX + 1 ) * ( gridY + 1 ), ni = gridX * gridY * 6;
 	if ( nv < MIN.generate || nv > MAX_GENERATED || genBegin( nv, ni ) === false ) return null;
 
-	ex.geom_gen_plane( width, height, gridX, gridY, oPos, oNor, oUv, oIdx, oKind );
+	K().geom_gen_plane( width, height, gridX, gridY, oPos, oNor, oUv, oIdx, oKind );
 	return genEnd( nv, ni );
 
 }
@@ -880,7 +885,7 @@ export function geomBoxBuffers( width, height, depth, ws, hs, ds ) {
 	const ni = 12 * ( ds * hs + ws * ds + ws * hs );
 	if ( nv < MIN.generate || nv > MAX_GENERATED || genBegin( nv, ni ) === false ) return null;
 
-	ex.geom_gen_box( width, height, depth, ws, hs, ds, oPos, oNor, oUv, oIdx, oKind );
+	K().geom_gen_box( width, height, depth, ws, hs, ds, oPos, oNor, oUv, oIdx, oKind );
 	return genEnd( nv, ni );
 
 }
@@ -900,7 +905,7 @@ export function geomSphereBuffers( radius, ws, hs, phiStart, phiLength, thetaSta
 	const rows = talloc( ( hs + 1 ) * 32 ), cols = talloc( ( ws + 1 ) * 24 );
 	if ( failed ) { end(); return null; }
 
-	ex.geom_gen_sphere( radius, phiStart, phiLength, thetaStart, thetaLength, thetaEnd, rows, cols, ws, hs, top ? 1 : 0, bottom ? 1 : 0, oPos, oNor, oUv, oIdx, oKind );
+	K().geom_gen_sphere( radius, phiStart, phiLength, thetaStart, thetaLength, thetaEnd, rows, cols, ws, hs, top ? 1 : 0, bottom ? 1 : 0, oPos, oNor, oUv, oIdx, oKind );
 	return genEnd( nv, ni );
 
 }

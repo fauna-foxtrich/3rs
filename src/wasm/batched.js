@@ -54,6 +54,22 @@ import { Box3 } from '../math/Box3.js';
 import { Ray } from '../math/Ray.js';
 import { Mesh } from '../objects/Mesh.js';
 
+// This organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). The module's
+// bytes are handed in by the classes the feature belongs to (their constructors call batchedWasm), not imported
+// here: this file is reached from methods every page keeps, so an import here would put the bytes in every
+// bundle. Until a constructor has run, the organ counts as off and three's own code does the work.
+let _k = null, _wasm = null;
+// They hand in their stock methods as well (taken when their module loaded), for the same reason: a module-level
+// registration call would keep both classes in every bundle.
+export function batchedWasm( base64, batchedStock, instancedGetMatrixAt ) {
+
+	_wasm = base64;
+	if ( batchedStock !== undefined ) _BatchedProto = batchedStock;
+	if ( instancedGetMatrixAt !== undefined ) _instancedGetMatrixAt = instancedGetMatrixAt;
+
+}
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'batched', _wasm ) ); }
+
 export { worldOf };
 export const kBatched = Symbol( '3rs_batched' );
 const kSt = Symbol( '3rs_b_st' );
@@ -63,7 +79,7 @@ const kOwner = Symbol( '3rs_b_owner' ); // on a texture's image: the state whose
 /** Kernel calls made by this organ since load (O(1) per mesh per phase; 2 when bounds had to be filled in). */
 export const batchedStats = { crossings: 0, adopts: 0, fallbacks: 0 };
 
-const isOff = () => organOff( 'batched' ); // also true when the kernel could not be instantiated
+const isOff = () => _wasm === null || organOff( 'batched' ); // also true when the kernel could not be instantiated
 
 const meshRaycast = Mesh.prototype.raycast;
 
@@ -673,7 +689,7 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 	U32[ h + H_SMUL ] = smul;
 	U32[ h + H_CMUL ] = multiDrawMultiplier;
 
-	const ex = slab.kernel;
+	const ex = K();
 	batchedStats.crossings ++; slab.crossings ++;
 	let r = ex.batched_update( st.h );
 
@@ -714,7 +730,7 @@ function batchedBounds( mesh, kind ) {
 
 	}
 
-	const ex = slab.kernel;
+	const ex = K();
 	slab.U32[ st.H + H_N ] = st.n;
 	batchedStats.crossings ++; slab.crossings ++;
 	let r = ex.batched_bounds( st.h, kind );
@@ -792,7 +808,7 @@ export function batchedRaycastCandidates( mesh, raycaster, probe ) {
 
 	}
 
-	const F64 = slab.F64, q = st.Q, ex = slab.kernel;
+	const F64 = slab.F64, q = st.Q, ex = K();
 	writeRay( F64, q + Q_RAY, raycaster );
 	F64.set( worldOf( mesh ).elements, q + Q_WORLD );
 	slab.U32[ st.H + H_N ] = st.n;
@@ -889,7 +905,7 @@ function instancedBounds( mesh, kind, geo ) {
 	const pm = base + 256;
 	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
 	batchedStats.crossings ++; slab.crossings ++;
-	slab.kernel.batched_im_bounds( kind, pm, count, base, base + 64 );
+	K().batched_im_bounds( kind, pm, count, base, base + 64 );
 	return q + 8;
 
 }
@@ -947,7 +963,7 @@ export function instancedRaycastCandidates( mesh, raycaster, probe ) {
 	const pm = base + 256, pc = pm + count * 64;
 	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
 	batchedStats.crossings ++; slab.crossings ++;
-	const r = slab.kernel.batched_im_raycast( pm, count, base, pc );
+	const r = K().batched_im_raycast( pm, count, base, pc );
 	return slab.U32.slice( pc >> 2, ( pc >> 2 ) + r );
 
 }

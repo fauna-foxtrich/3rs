@@ -298,3 +298,110 @@ Size-conscious flags, whole crate, measured before choosing (Node 22, three roun
 So opt-level 2 costs the matrix update about 15% and `s` about 40%; neither is allowed. BatchedMesh's cull is unchanged at 2 and 45% slower at `s`. A flag is per crate, so nothing more is free while everything is one crate. After the split (c2) each module has its own profile, and each off-frame organ can take 2 or `s` if its own benchmark holds; that is where the remaining kernel bytes are.
 
 Not done, offered: embedding the kernel deflated (base64 of a raw-deflate stream plus a small synchronous inflater in JS, about 1.5 kB minified). Estimated from the numbers above: about 57 kB less raw and about 10 kB less gzipped for the whole kernel, for roughly a millisecond at load. Browsers have no synchronous built-in inflate, so it means shipping one. Not measured; say if wanted.
+
+## seam2 (c2): the kernel split into a core module and one module per off-frame organ
+
+**What ships now.** Five wasm modules from one source tree, all importing the same `WebAssembly.Memory`:
+
+| module | file | wasm bytes (gzip) | instantiated |
+|---|---|---|---|
+| core (seam, matrix update, world spheres) | `src/wasm/kernel.wasm.js` | 7,125 (3,346) | when three loads |
+| anim | `src/wasm/anim.wasm.js` | 13,316 (5,434) | first Skeleton.update / skinning bounds / mixer evaluation in wasm |
+| batched | `src/wasm/batched.wasm.js` | 13,283 (6,233) | first BatchedMesh / InstancedMesh call that reaches the kernel |
+| geom | `src/wasm/geom.wasm.js` | 24,349 (9,495) | first geometry operation above its size threshold |
+| raycast | `src/wasm/raycast.wasm.js` | 18,246 (8,212) | first BVH build |
+
+Before: one module of 75,627 B compiled at import. Decode + compile at import, Node 22, median of 20: 6.3 ms before, 0.44 ms now (raycast's module alone: 1.7 ms, paid at its first use). A selftest check holds this: building and updating a scene leaves `slab.loaded` empty.
+
+**How.**
+- `3rs/kernel` is still one crate. Cargo features `core`, `anim`, `batched`, `geom`, `raycast` select what a build contains; `3rs/build.sh` builds once per feature and writes `src/wasm/<name>.wasm.js`. Organ sources are untouched (`crate::world`, `crate::mul`, `crate::host::js_sin` still resolve: the shared inline layer of `lib.rs` is compiled into every module).
+- One memory, one allocator. Separately linked modules cannot share Rust statics, so the two things they shared moved to fixed addresses: the column directory and a small `Globals` record (the ANY byte, the sphere column id). Each module's own stack and statics sit in a window fixed at link time (`--global-base`). The map is in `3rs/kernel/src/lib.rs` ("memory map"): core below 0x20000, shared 0x20000, organ windows of 0x40000 from 0x70000 (anim, batched, geom, raycast; four free), heap from 0x270000. `3rs/build.sh` instantiates each module after building it and fails the build if its statics leave its window. All dynamic memory still comes from slab.js.
+- `slab.loadOrgan(name, base64)` instantiates synchronously against the slab's memory with the same host Math imports; `slab.loaded` lists what has been instantiated. Each glue file got four lines: an import of its `*.wasm.js` and `K()`, which loads on first call; its kernel calls go through `K()`.
+- The initial memory is 3 MiB instead of 2 (the first 2.4 MiB are the fixed map; untouched pages cost address space only).
+
+**For organ agents.** A render-path organ (cull, mv, submit) goes in the core: `#[cfg(feature = "core")] mod cull;` in lib.rs, exports reached through `slab.kernel` as before. An off-frame organ gets a feature in `Cargo.toml`, a `module` line in `3rs/build.sh` with the next free window, and the `K()` pattern in its glue. `slab.kernel.<organ>_fn` no longer exists for anim, batched, geom, raycast (`3rs/bench/batched/micro.mjs`'s second half used `st.ex`, which was already broken before this change; its first half is what I measured with).
+
+**Bytes** (three.core.js; three.module.js unchanged):
+
+| | raw | gzip | minified | minified + gzip |
+|---|---|---|---|---|
+| before the split (c1) | 1,767,743 | 391,477 | 563,128 | 172,310 |
+| after the split | 1,770,922 | 397,507 | 564,564 | 178,304 |
+
+The single-file bundle got 6 kB bigger gzipped, not smaller: five base64 strings compress worse than one, and the shared inline layer and one sort routine are now in more than one module (wasm total 76,319 B against 75,627). What the split buys in this commit is load time, not bytes.
+
+**Speed, no regression** (Node 22, three interleaved rounds against trunk fe575eb, min ms): matrix update 100k all moved, flat 3.59 to 3.88 trunk / 3.58 to 3.64 split; fan-out 8: 3.72 to 3.96 / 3.61 to 3.82; BatchedMesh cull 200k unsorted 5.51 to 5.83 / 5.39 to 5.52; sorted 8.42 to 11.08 / 8.49 to 8.71.
+
+**Tree-shaking: measured, and not what the brief hoped.** Rollup, entry importing from `src/Three.Core.js`:
+
+| app imports | stock r187 | this commit | wasm strings kept |
+|---|---|---|---|
+| Object3D only | 206,963 B | 788,504 B | core, batched, geom, raycast |
+| Scene, Mesh, BoxGeometry, camera | 476,855 | 814,888 | core, batched, geom, raycast |
+| the same + Raycaster | 471,445 | 809,624 | core, batched, geom, raycast |
+| Scene + AnimationMixer | 327,560 | 932,366 | all five |
+
+Two separate findings:
+1. Only anim's wasm drops out when unused. The others stay because the glue is called from methods of classes every page keeps (`Mesh.raycast`, `BufferAttribute`, `Box3`), and a bundler cannot drop a method. Next step below fixes this for raycast and batched by having the feature's own class hand the wasm to the glue (`Raycaster`, `BatchedMesh`, `InstancedMesh`); geom cannot be fixed that way, it is used by `BufferGeometry` itself.
+2. Much larger, and not about wasm: an app that imports only Object3D gets 788 kB where stock gives 207 kB. The organ glue files have module-level side effects (prototype reads such as `BufferAttribute.prototype.getX`, `Mesh.prototype.raycast`, `slab.onGrow(...)`, `slab.addColumn(...)`, `animRegisterObject3D`), and Object3D imports anim.js, which imports the interpolants and BufferAttribute. That defeats tree-shaking for most of core. This predates the split (the organs' merges brought it) and is each organ's glue to fix; it is the biggest byte item on the list for anyone who bundles from source. Not measured: the same through the published `build/` files, where three itself shakes poorly.
+
+Checked: unit core 1982/0 and addons 145/0 for `{}`, `{"off":true}`, `{"growth":"fixed"}`; node matrix-dirty 20 seeds bit-exact; selftest Chrome 156 `--high` 6080 checks 0 failed, `{"growth":"resizable"}` 6070/0, Node 6071/0; quick gate PASS (6 differential scenarios, 437,887,124 cases, 0 mismatches; trace 20/20). The gate's size line reads only `kernel.wasm.js` (7,125 B, -68,502): see the proposal in (c3).
+
+Options not taken: embedding the modules deflated with a small synchronous inflater (estimated about 57 kB raw and 10 kB gzipped less across all modules; not measured); a per-module optimisation level (each off-frame module can now be built at 2 or `s` by changing the last argument of its line in `3rs/build.sh`, once its own benchmark is shown to hold; whole-crate numbers are in (c1)).
+
+## seam2 (c2b): raycast and batched wasm are droppable by a bundler
+
+The glue of an organ is reached from methods every page keeps, so importing the wasm there puts it in every bundle. Now the class the feature belongs to hands the module's bytes to the glue in its constructor: `Raycaster` calls `raycastWasm(RAYCAST_WASM_BASE64)`, `BatchedMesh` and `InstancedMesh` call `batchedWasm(BATCHED_WASM_BASE64, ...)`. Until one has been constructed the organ counts as off and three's own code runs (same results; that is the kill-switch path). A bundle without the class has no reference to the string.
+
+For batched that needed one more thing: `batchedRegister(BatchedMesh)` and `instancedRegister(InstancedMesh)` were module-level calls, which keep both classes, and everything they import, in every bundle. The stock methods they recorded are now taken by a pure-annotated expression at module load and handed over in the constructor with the wasm. Same snapshot moment as before, so a page that replaces `InstancedMesh.prototype.getMatrixAt` still gets stock behaviour. `batchedRegister` / `instancedRegister` still exist, unused.
+
+Rollup, tree-shaking on, entry importing from `src/Three.Core.js` (`node 3rs/shake-report.mjs [tree ...]`, new), bytes unminified:
+
+| app imports | stock r187 | trunk fe575eb (one kernel) | split (c2) | c2b, before cull's merge | c2b on trunk 5c731fe (with cull) | trunk 5c731fe itself |
+|---|---|---|---|---|---|---|
+| Object3D only | 206,963 | not measured | 788,504 | 382,684 | 657,672 | 841,972 |
+| Scene, Mesh, BoxGeometry, camera | 476,855 | | 814,888 | 645,473 | 684,052 | 868,351 |
+| the same + Raycaster | 471,445 | | 809,624 | 684,957 | 723,538 | 863,089 |
+| Scene + AnimationMixer | 327,560 | | 932,366 | 526,512 | 801,540 | 967,758 |
+
+Wasm strings kept after c2b: core and geom always; raycast only with Raycaster; anim only with the mixer; batched in none of the four. geom stays because `BufferGeometry`, `BufferAttribute` and `Box3` call it; it costs bytes but is still compiled only on first use.
+
+What the table also shows: cull's merge put 275 kB back into the Object3D-only app (382,684 to 657,672). `Object3D.js` imports `cull.js`, and something at its module level keeps a large part of core alive, as batched's registration calls did. I did not chase it (cull's file, merged while I worked); the method is the one used here: no module-level call that takes a class, snapshots through a pure-annotated expression. The same audit is due for `anim.js` (prototype reads at module level, `slab.addColumn`, `slab.onGrow`) and `geom.js`.
+
+Final bytes on trunk 5c731fe (`node 3rs/size-report.mjs`), three.core.js / three.module.js:
+
+| | raw | gzip | minified | minified + gzip |
+|---|---|---|---|---|
+| stock r187 | 1,474,799 / 658,900 | 290,444 / 129,714 | 395,485 / 374,551 | 103,477 / 87,827 |
+| trunk 5c731fe (one kernel, 80,880 B) | 1,804,812 / 660,362 | 403,797 / 130,057 | 580,858 / 374,945 | 179,357 / 88,001 |
+| this branch | 1,809,622 / 660,362 | 411,511 / 130,057 | 582,449 / 374,945 | 186,114 / 88,001 |
+
+Modules on this branch, wasm bytes (gzip): core 12,391 (6,082), now including cull; anim 13,316 (5,434); batched 13,283 (6,233); geom 24,349 (9,495); raycast 18,246 (8,212). Sum 81,585 against 80,880 in one piece.
+So for the single prebuilt file the split is a cost of about 7 kB minified + gzip, and what it buys is 0.4 to 0.9 ms instead of about 6 ms of compile at import (Node 22; the with-cull core was not timed separately) and bundles from source that leave out what they do not use.
+
+Checked on the commit before the rebase over cull: unit core 1982/0, addons 145/0 for `{}` and `{"off":true}`; selftest Node 6071/0; quick gate PASS. After the rebase: see the state paragraph.
+
+## seam2 (c3): proposal for the gate's size component
+
+Today the component reads `src/wasm/kernel.wasm.js` and the two bundles, reports deltas against the base, and never fails. After the split its kernel line sees one module of five. Proposal (I did not touch `3rs/gate/`):
+
+1. **Read every module.** For each `src/wasm/*.wasm.js`: decode the `*_WASM_BASE64` string, report bytes and gzip, head and base. `3rs/size-report.mjs` has the loop (regex `_BASE64\s*=\s*"([A-Za-z0-9+/=]*)"`).
+2. **A budget file in the repo, not in the gate:** `3rs/size-budget.json`, changed only by a commit that says why, for example
+
+   ```json
+   { "wasm": { "kernel": 16000, "anim": 15000, "batched": 15000, "geom": 27000, "raycast": 20000, "*": 12000 },
+     "bundle": { "three.core.js": { "minGzipOverStock": 90000 }, "three.module.js": { "minGzipOverStock": 1000 } },
+     "shaken": { "Object3D only": 700000 },
+     "stock": { "three.core.js": { "minGzip": 103477 }, "three.module.js": { "minGzip": 87827 } } }
+   ```
+
+   The numbers above are today's sizes plus about 10% (core: 12,391 now; it will grow with mv and submit, so its budget is the one to argue about each time). `"*"` is the budget of a module nobody listed, so a new organ has to state its size.
+3. **Fail thresholds.** FAIL if a module is over its budget; FAIL if `three.core.js` or `three.module.js`, minified + gzip, exceeds stock by more than its budget (minified + gzip because that is what a page downloads; the raw number the gate prints now is dominated by comments and base64); FAIL if any single commit grows the sum of all wasm modules by more than 4,096 B or minified + gzip core by more than 2,048 B without the budget file changing in the same commit. Otherwise PASS and print the table.
+4. **Track tree-shaking as a number.** Run the four entries of `3rs/shake-report.mjs` against head and base and report bytes and which wasm strings survive; FAIL if "Object3D only" grows by more than 5% against base, or if a wasm string appears in an entry where the base did not have it. This is the check that would have caught the 207 kB to 842 kB regression when it happened. It costs four rollup runs, about 10 s.
+5. **Core stays small by rule.** FAIL if an export whose name does not start with `seam_` or a render-path organ's prefix (`cull_`, later `mv_`, `submit_`) appears in `kernel.wasm.js`: an off-frame organ built into the core by mistake shows up there first.
+6. Minification needs terser, which is already in `node_modules`; `--quick` can afford it (3 s per file).
+
+### State and next step (for whoever continues)
+
+State: branch `seam2`, worktree `/home/giblfiz/hearth/3rs-wt/seam2`, rebased on trunk 5c731fe (cull merged). Items (a), (b), (c1) are on trunk. (c2) the split, (c2b) droppable raycast / batched wasm and (c3) the proposal above are committed on `seam2` as one commit on top of trunk and not yet merged. Rebuild all modules with `sh 3rs/build.sh` (on a rebase conflict in any `src/wasm/*.wasm.js`, take either side and rebuild; a render-path organ's `mod` line in `3rs/kernel/src/lib.rs` needs `#[cfg(feature = "core")]`). Quick gate: `GATE_PORT=8330 PUPPETEER_EXECUTABLE_PATH=/opt/google/chrome/chrome node 3rs/gate/run.mjs --quick --base trunk`.
+Next, in order: (1) the coordinator merges `seam2`; organ agents on older bases must rebuild with `3rs/build.sh` after merging and move any `slab.kernel.<anim|batched|geom|raycast>_*` call to their glue's `K()`. (2) Audit module-level side effects in `src/wasm/cull.js`, `anim.js`, `geom.js` with `node 3rs/shake-report.mjs` until "Object3D only" is near the 382,684 B it reached before cull's merge; stock is 206,963. (3) Per-module optimisation level: try `2` and `s` for geom and raycast (last argument of their lines in `3rs/build.sh`), keep only what their own benchmarks (`3rs/bench/raycast`, geom's) show as no slower. (4) Optional: deflate-embedded modules with a synchronous inflater (estimate in (c1)).

@@ -22,6 +22,7 @@
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
 import { slab, organOff, _kernel as ex, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
+import { ANIM_WASM_BASE64 } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
@@ -33,6 +34,10 @@ import { QuaternionLinearInterpolant } from '../math/interpolants/QuaternionLine
 import { ZeroSlopeEnding, WrapAroundEnding, AdditiveAnimationBlendMode } from '../constants.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBufferAttribute } from '../core/InterleavedBufferAttribute.js';
+
+// this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan)
+let _k = null;
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'anim', ANIM_WASM_BASE64 ) ); }
 
 // Typed arrays over the whole wasm memory. The seam replaces its own when the memory grows (any allocation
 // can do that); these follow through slab.onGrow, so they are always current when a statement reads them.
@@ -259,7 +264,7 @@ export function skeletonUpdate( skeleton ) {
 	const count = Math.min( st.n, bm.length >> 4 );
 	const out = st.ptr + st.cap * 136;
 
-	ex.anim_skel_update( st.ptr, count, out );
+	K().anim_skel_update( st.ptr, count, out );
 	slab.crossings ++;
 	stats.crossings ++;
 	stats.skeletonWasm ++;
@@ -393,7 +398,7 @@ export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform
 	copyIn( ia, iOff, iLen, idx );
 	copyIn( wa, wOff, wLen, weights );
 
-	const rc = ex.anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
+	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
 	slab.crossings ++;
 	stats.crossings ++;
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
@@ -994,7 +999,7 @@ let current = null; // the MixerState whose update() is running
 
 function flush() {
 
-	ex.anim_mix( CMD, nCmd, 0, 0, 0 );
+	K().anim_mix( CMD, nCmd, 0, 0, 0 );
 	slab.crossings ++;
 	stats.crossings ++;
 	nCmd = 0;
@@ -1198,7 +1203,7 @@ export function mixerEnd( ms, accuIndex ) {
 
 		if ( nCmd > 0 || ms.nApply > 0 ) {
 
-			ex.anim_mix( CMD, nCmd, ms.apply, ms.nApply, accuIndex );
+			K().anim_mix( CMD, nCmd, ms.apply, ms.nApply, accuIndex );
 			slab.crossings ++;
 			stats.crossings ++;
 			nCmd = 0;
