@@ -2,12 +2,17 @@
 // Kernel side: 3rs/kernel/src/render.rs. Owned by the seam, like slab.js.
 //
 //   Frame context, one per render() nesting depth (renderStateStack.length when render() starts), in the kernel's
-//   statics (render_frames): u32 stamp, epoch, synced, order, count. renderBegin( depth ), the first statement of
-//   WebGLRenderer.render, gives the depth a fresh render stamp (a counter global across renderers; 0 never used).
-//   The per-render sync (cull's pass) takes the stamp with renderSync( depth, ... ), which records the user epoch
-//   and the scene order it synced for; a second sync at a depth whose stamp was already used (a render nested at
-//   the same depth, from scene.onBeforeRender, completed in between) takes a fresh stamp, so no two syncs share
-//   one. Depths >= 32 have no context: renderSync returns 0 and the caller takes the stock path.
+//   statics (render_frames): u32 stamp, epoch, synced, order, count, ostamp. renderBegin( depth ), the first
+//   statement of WebGLRenderer.render, gives the depth a fresh render stamp (a counter global across renderers; 0
+//   never used). The per-render sync (cull's pass) takes the stamp with renderSync( depth, ... ), which records the
+//   user epoch, the scene order it synced for (address, count, build stamp) and, JS side, its owner (the renderer's
+//   WebGLObjects); a second sync at a depth whose stamp was already used (a render nested at the same depth, from
+//   scene.onBeforeRender, completed in between) takes a fresh stamp, so no two syncs share one. Depths >= 32 have
+//   no context: renderSync returns 0 and the caller takes the stock path.
+//   renderCurrent( owner, order ) (S3): the depth whose sync is the last thing that happened (no render() began
+//   since, no user code ran since, same owner, same order), else -1. A pass later in the same render() than the
+//   sync (the shadow pass) validates by it alone: a render that threw after its sync leaves a context the next
+//   render() replaces before anything reads it.
 //
 //   User epoch (`userEpoch`): bumped wherever three is about to run user code inside a render (§7.1). The sites
 //   are the top-line hooks in three's files ( // 3RS-HOOK: render seam ):
@@ -46,13 +51,15 @@ import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
 import { BackSide, DoubleSide } from '../constants.js';
 
-const MAX_DEPTH = 32, FRAME_U32 = 5;
+const MAX_DEPTH = 32, FRAME_U32 = 6;
 /** Nesting depths that have a frame context (render.rs MAX_DEPTH). */
 export const RENDER_MAX_DEPTH = MAX_DEPTH;
-const F_STAMP = 0, F_EPOCH = 1, F_SYNCED = 2, F_ORDER = 3, F_COUNT = 4;
+const F_STAMP = 0, F_EPOCH = 1, F_SYNCED = 2, F_ORDER = 3, F_COUNT = 4, F_OSTAMP = 5;
 
 let FRAMES = - 1; // u32 index of the frame contexts; 0 if the kernel has none; -1 not looked up yet
 let stampCounter = 0;
+let latest = - 1; // the depth that was given the stamp last issued (-1: none, or a depth without a context)
+const owners = []; // by depth: the owner of the last sync (JS side of the frame context)
 
 function frames() {
 
@@ -80,10 +87,11 @@ function nextStamp() {
 export function renderBegin( depth ) {
 
 	const F = frames();
-	if ( F === 0 || depth >= MAX_DEPTH ) return;
+	if ( F === 0 || depth >= MAX_DEPTH ) { latest = - 1; return; }
 	const U32 = slab.U32, f = F + depth * FRAME_U32;
 	U32[ f + F_STAMP ] = nextStamp();
 	U32[ f + F_SYNCED ] = 0;
+	latest = depth;
 
 }
 
@@ -91,19 +99,57 @@ export function renderBegin( depth ) {
  * The per-render sync of depth `depth` is about to run (cull's pass): returns the render stamp it must write,
  * 0 if there is no frame context (the caller takes the stock path).
  */
-export function renderSync( depth, orderPtr, orderCount ) {
+export function renderSync( depth, orderPtr, orderCount, orderStamp, owner ) {
 
 	const F = frames();
 	if ( F === 0 || ! ( depth >= 0 && depth < MAX_DEPTH ) ) return 0;
 	const U32 = slab.U32, f = F + depth * FRAME_U32;
-	if ( U32[ f + F_STAMP ] === 0 || U32[ f + F_SYNCED ] !== 0 ) U32[ f + F_STAMP ] = nextStamp(); // the stamp was used: a fresh one
+	if ( U32[ f + F_STAMP ] === 0 || U32[ f + F_SYNCED ] !== 0 || U32[ f + F_STAMP ] !== stampCounter ) {
+
+		U32[ f + F_STAMP ] = nextStamp(); // the stamp was used, or another was issued since: a fresh one
+
+	}
+
 	U32[ f + F_SYNCED ] = 1;
 	U32[ f + F_EPOCH ] = userEpoch;
 	U32[ f + F_ORDER ] = orderPtr;
 	U32[ f + F_COUNT ] = orderCount;
+	U32[ f + F_OSTAMP ] = orderStamp >>> 0;
+	while ( owners.length <= depth ) owners.push( null );
+	owners[ depth ] = owner === undefined ? null : owner;
+	latest = depth;
 	return U32[ f + F_STAMP ];
 
 }
+
+/** The sync of `depth` no longer holds for this render (its pass went to stock code after it). */
+export function renderUnsync( depth ) {
+
+	const F = frames();
+	if ( F === 0 || ! ( depth >= 0 && depth < MAX_DEPTH ) ) return;
+	slab.U32[ F + depth * FRAME_U32 + F_SYNCED ] = 0;
+
+}
+
+/**
+ * The depth whose per-render sync is still the last thing that happened: the stamp last issued is that sync's, no
+ * user code ran since (epoch), it was made by `owner` for the order `ord` as it is now (address, count, build
+ * stamp). - 1 otherwise. `ord` is orderOf( scene ).
+ */
+export function renderCurrent( owner, ord ) {
+
+	const d = latest;
+	if ( d < 0 ) return - 1;
+	const F = frames();
+	if ( F === 0 ) return - 1;
+	const U32 = slab.U32, f = F + d * FRAME_U32;
+	return U32[ f + F_STAMP ] === stampCounter && U32[ f + F_SYNCED ] !== 0 && U32[ f + F_EPOCH ] === userEpoch &&
+		owners[ d ] === owner && U32[ f + F_ORDER ] === ord.ptr && U32[ f + F_COUNT ] === ord.count && U32[ f + F_OSTAMP ] === ord.stamp >>> 0 ? d : - 1;
+
+}
+
+/** The render stamp issued last (by a render() or a sync, at any depth). */
+export function renderStampNow() { return stampCounter; }
 
 /** The frame context of a depth, for tests and readers in JS: { stamp, epoch, synced, order, count } or null. */
 export function renderFrame( depth ) {
@@ -111,7 +157,7 @@ export function renderFrame( depth ) {
 	const F = frames();
 	if ( F === 0 || ! ( depth >= 0 && depth < MAX_DEPTH ) ) return null;
 	const U32 = slab.U32, f = F + depth * FRAME_U32;
-	return { stamp: U32[ f + F_STAMP ], epoch: U32[ f + F_EPOCH ], synced: U32[ f + F_SYNCED ], order: U32[ f + F_ORDER ], count: U32[ f + F_COUNT ] };
+	return { stamp: U32[ f + F_STAMP ], epoch: U32[ f + F_EPOCH ], synced: U32[ f + F_SYNCED ], order: U32[ f + F_ORDER ], count: U32[ f + F_COUNT ], ostamp: U32[ f + F_OSTAMP ] };
 
 }
 

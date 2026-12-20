@@ -92,7 +92,7 @@ one (§9).
 | 25 | u8 | kind (none, Group, fast Mesh/Line/Points, stock) | order build | cull, shadow |
 | 26 | u8 | `castShadow`, `receiveShadow` (shadow's two accessors move here) | accessors | shadow, submit (`receiveShadow` upload) |
 | 27 | u8 | own hooks: `onBeforeRender`, `onAfterRender`, `onBeforeShadow`, `onAfterShadow`, `intersectsFrustum` | hook accessors, class check at construction | cull, shadow, submit (stage S6) |
-| 28 | u32 | reserved for mv (handed-out bits of `modelViewMatrix` / `normalMatrix`) | mv accessors | submit |
+| 28 | u32 | cull's AFF on trunk. The `modelViewMatrix` / `normalMatrix` handed-out bits went to the seam's spare meta byte (+15) at S4 | cull | cull |
 
 Plus, at stage S4, column `mv` (f64×25: modelView 16, normal 9), written by Rust at each draw it plans, read by the
 `modelViewMatrix` / `normalMatrix` accessors when user code asks (the `matrixWorld` mirror pattern, §7.3).
@@ -176,6 +176,21 @@ from S7. **`cullTake` / `cullValid` / `cullShared` disappear**: shadow and submi
 held in Rust, so a render that throws between cull and shadow leaves tables the next render rejects (shadow hazard 2).
 Nested renders (a Reflector's `onBeforeRender` rendering another scene) get their own lists and frame context because
 the tables hang off three's own per-depth `WebGLRenderList` objects.
+
+**As built at S3.** The shadow pass gets no depth from three, so it asks `renderCurrent( objects, orderOf( scene ) )`
+(render.js): the depth whose sync is the last thing that happened, that is, the stamp last issued is that sync's
+(no `render()` began since; a sync after a nested render takes a fresh stamp), the user epoch has not moved since,
+the sync was made by the same renderer (`objects`, kept JS side) for the same order (address, count, and the build
+stamp, added to the frame context as `ostamp`: an order is rebuilt in place). cull leaves `CF_STALE` set until its
+next pass, so the shadow kernel reads cull's verdict on handed-out matrices directly. Shadow tables
+(`shadowDrawItems( light.shadow, face )`, face = the k-th walk of that LightShadow at this stamp) hold one row per
+entry in traversal order, which is draw order: items (list 0; OSLOT, OPOS, GEO, MAT, GROUP −1, `FL_UPDATE`,
+`FL_MVS` = 64: the modelView went to the walk's block, not the `mv` column) and `LIST_NONE | FL_STOCKPOS`
+entries (OSLOT, OPOS only). `PERM` is not written; `len[0]` counts the items. A material array is one row (MAT 0),
+its groups expanded by the glue. The shadow bits are byte 27 of the object column (the cull record's spare byte;
+byte 26 is cull's `CF2`): 1 `castShadow`, 2 `receiveShadow`, 4 one of them shadowed by a class or own property
+(that object's test is stock's; it was the whole scene before). User code run by a shadow walk (a hook resume)
+bumps the user epoch, which ends the kernel's part of the pass.
 
 ## 6. Command buffer and the replay contract
 

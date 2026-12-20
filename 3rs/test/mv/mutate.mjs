@@ -34,9 +34,9 @@ const M = [
 	[ 'shadow: in-draw user code not noticed', 'shadowuser:2000', 'module', /if \( epoch !== userEpoch \) \{\n\n\t\t\t\t\/\/ user code ran/, 'if ( false ) {\n\n\t\t\t\t// user code ran' ],
 	[ 'upload callbacks not treated as user code', 'shadowuser:2000', 'core', /(function hookUpload\( attribute \) \{\n\n\tconst f = attribute\.onUploadCallback;\n\t)if [^\n]*userCode\(\);/, '$1' ],
 	[ 'one element of one matrix per run off by one ulp', 'flat:1000', 'core', /(const exposed = ex\$?\d*\.mv_update\( bLIST, count, 1 \| flagF32 \);)/, '$1 { const L = slab.U32[ LIST ], q = ( L & ALT ) !== 0 ? OUT : MVCOL.at( L ); slab.F64[ q + 12 ] *= 1 + 2 ** -52; }' ],
-	[ 'S4: the shadow walk publishes every caster before its first draw (early)', 'shadowuser:2000', 'core', 'const objs = c.objs, geometryAt = cullShared.geometryAt, materialAt = cullShared.materialAt;',
-		'const objs = c.objs, geometryAt = cullShared.geometryAt, materialAt = cullShared.materialAt; for ( let e2 = 0; e2 < n; e2 ++ ) { const v2 = U32[ VIS + e2 ]; if ( ( v2 & E_ESC ) === 0 ) mvPublishShadowAt( objs[ v2 & E_POS ], ( v2 & E_MVS ) === 0 ? - 1 : ( bMV >>> 3 ) + e2 * 16 ); }' ],
-	[ 'S4: the shadow walk does not publish (the column is never made current)', 'shadows:3000', 'core', /mvPublishShadowAt\( object, \( v & E_MVS \) === 0 \? -1 : \( bMV >>> 3 \) \+ e \* 16 \);/, '' ],
+	[ 'S4: the shadow walk publishes every caster before its first draw (early)', 'shadowuser:2000', 'core', /(const OSLOT = t\.OSLOT, OPOS = t\.OPOS, LF = t\.LF, mvAt = t\[ kMV(\$?\d*) \]\.b >>> 3;)/,
+		'$1 for ( let r2 = 0; r2 < n; r2 ++ ) { const l2 = U8[ LF + r2 ]; if ( ( l2 & 16 ) === 0 ) mvPublishShadowAt( objs[ U32[ OPOS + r2 ] ], ( l2 & 64 ) === 0 ? - 1 : mvAt + r2 * 16 ); }' ],
+	[ 'S4: the shadow walk does not publish (the column is never made current)', 'shadows:3000', 'core', /mvPublishShadowAt\( object, \( lf & FL_MVS(\$?\d*) \) === 0 \? -1 : mvAt \+ r \* 16 \);/, '' ],
 	[ 'override material ignored in the run', 'multicam:4000', 'core', 'if ( material.allowOverride === true && overrideMaterial !== null ) material = overrideMaterial;\n\n\t\tif ( object.onBeforeRender', 'if ( object.onBeforeRender' ]
 ];
 
