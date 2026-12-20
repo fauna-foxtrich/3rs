@@ -653,6 +653,110 @@ export function precisionCases( impls, log ) {
 
 	} );
 
+	// Twins: instance B is instance A with matrix columns 0 and 1 swapped and its sphere centre's x and y
+	// swapped. Every sum in the centre transform then has the same terms in a commuted order, so in
+	// three's evaluation order A and B get bit-identical centres and depths (an exact tie, kept in id
+	// order); any other association or a fused multiply-add breaks about half of the ties.
+	run( 'commutation twins', ( T, out ) => {
+
+		const rnd = mulberry32( 2024 );
+		const pairs = 3000;
+		const material = new T.MeshBasicMaterial();
+		const mesh = new T.BatchedMesh( pairs * 2, 24 * 64, 36 * 64, material );
+		const gA = [], gB = [];
+
+		for ( let k = 0; k < 32; k ++ ) {
+
+			const x = rnd() * 2 - 1, y = rnd() * 2 - 1, z = rnd() * 2 - 1, r = 0.2 + rnd();
+			const a = new T.BoxGeometry( 0.1, 0.1, 0.1 ); a.boundingSphere = new T.Sphere( new T.Vector3( x, y, z ), r );
+			const b = new T.BoxGeometry( 0.1, 0.1, 0.1 ); b.boundingSphere = new T.Sphere( new T.Vector3( y, x, z ), r );
+			gA.push( mesh.addGeometry( a ) ); gB.push( mesh.addGeometry( b ) );
+
+		}
+
+		const m = new T.Matrix4(), p = new T.Vector3(), q = new T.Quaternion(), sc = new T.Vector3();
+
+		for ( let i = 0; i < pairs; i ++ ) {
+
+			p.set( ( rnd() - 0.5 ) * 40, ( rnd() - 0.5 ) * 40, ( rnd() - 0.5 ) * 40 );
+			q.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 ).normalize();
+			sc.set( 0.3 + rnd() * 2, 0.3 + rnd() * 2, 0.3 + rnd() * 2 );
+			m.compose( p, q, sc );
+			const e = m.elements;
+			if ( i % 5 === 0 ) { e[ 3 ] = ( rnd() - 0.5 ) * 0.02; e[ 7 ] = ( rnd() - 0.5 ) * 0.02; e[ 11 ] = ( rnd() - 0.5 ) * 0.02; e[ 15 ] = 0.8 + rnd() * 0.4; }
+			const g = i % 32;
+			const first = i % 2 === 0; // which twin gets the lower id
+			const idA = first ? mesh.addInstance( gA[ g ] ) : - 1;
+			const idB = mesh.addInstance( gB[ g ] );
+			const idA2 = first ? idA : mesh.addInstance( gA[ g ] );
+			mesh.setMatrixAt( idA2, m );
+			for ( let c = 0; c < 4; c ++ ) { const t = e[ c ]; e[ c ] = e[ 4 + c ]; e[ 4 + c ] = t; }
+			mesh.setMatrixAt( idB, m );
+
+		}
+
+		mesh.position.set( 1, 2, 3 ); mesh.rotation.set( 0.4, 0.5, 0.6 ); mesh.updateMatrixWorld( true );
+
+		for ( let k = 0; k < 6; k ++ ) {
+
+			const cam = makeCamera( T, mulberry32( 500 + k ), 60, k * 5 ); // k * 5: always the free-look branch
+			material.transparent = k % 2 === 1; mesh.perObjectFrustumCulled = k < 4;
+			draw( mesh, cam, out, material );
+
+		}
+
+	} );
+
+	// Every instance has its own geometry whose bounding sphere radius is tuned, in the last bit, so
+	// that the culling comparison `distance < -radius` sits on the boundary for one frustum plane:
+	// exactly equal, or one step to either side. One bit of difference anywhere in the centre
+	// transform, the scale, the radius or the plane distance flips a third of them.
+	run( 'spheres within one step of a frustum plane', ( T, out ) => {
+
+		const rnd = mulberry32( 808 );
+		const n = 1500;
+		const f64 = new Float64Array( 1 ), i64 = new BigInt64Array( f64.buffer );
+		const step = ( v, d ) => { f64[ 0 ] = v; i64[ 0 ] += BigInt( v > 0 ? d : - d ); return f64[ 0 ]; };
+		const material = new T.MeshBasicMaterial();
+		const mesh = new T.BatchedMesh( n, 24 * n, 36 * n, material );
+		mesh.position.set( - 2, 1, 0.5 ); mesh.rotation.set( 0.2, - 0.3, 0.1 ); mesh.scale.setScalar( 1.25 ); mesh.updateMatrixWorld( true );
+		const cam = new T.PerspectiveCamera( 55, 1.4, 2, 300 );
+		cam.position.set( 3, 4, 50 ); cam.lookAt( 1, 0, 0 ); cam.updateMatrixWorld( true );
+		const frustum = new T.Frustum().setFromProjectionMatrix( new T.Matrix4().multiplyMatrices( cam.projectionMatrix, cam.matrixWorldInverse ).multiply( mesh.matrixWorld ), cam.coordinateSystem, cam.reversedDepth );
+		const m = new T.Matrix4(), p = new T.Vector3(), q = new T.Quaternion(), sc = new T.Vector3(), sphere = new T.Sphere(), c = new T.Vector3();
+		const toLocal = new T.Matrix4().copy( mesh.matrixWorld ).invert();
+		let tuned = 0;
+
+		for ( let i = 0; i < n; i ++ ) {
+
+			const plane = frustum.planes[ i % 6 ];
+			// a point inside the frustum (camera space, then mesh space), pushed out through one plane
+			p.set( ( rnd() - 0.5 ) * 20, ( rnd() - 0.5 ) * 14, - 20 - rnd() * 200 ).applyMatrix4( cam.matrixWorld ).applyMatrix4( toLocal );
+			p.addScaledVector( plane.normal, - plane.distanceToPoint( p ) - 0.3 - rnd() * 2 );
+			q.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 ).normalize();
+			sc.set( 0.3 + rnd() * 2, 0.3 + rnd() * 2, 0.3 + rnd() * 2 );
+			m.compose( p, q, sc );
+			c.set( rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 );
+			const g = new T.BoxGeometry( 0.1, 0.1, 0.1 );
+			const id = mesh.addInstance( mesh.addGeometry( g ) ); // bounds are filled in below, through the cached geometry info
+			mesh.setMatrixAt( id, m );
+			mesh.getMatrixAt( id, m ); // as stored: float32
+			const d = plane.distanceToPoint( sphere.set( c, 1 ).applyMatrix4( m ).center );
+			const ms = m.getMaxScaleOnAxis();
+			let r = - d / ms;
+			for ( let k = 0; k < 8 && r * ms !== - d; k ++ ) r = step( r, r * ms < - d ? 1 : - 1 );
+			if ( r * ms === - d ) tuned ++;
+			r = step( r, i % 3 - 1 );
+			g.boundingSphere = new T.Sphere( c.clone(), r );
+			mesh.setGeometryAt( id, g );
+
+		}
+
+		out.push( tuned );
+		for ( const sort of [ false, true ] ) { mesh.sortObjects = sort; draw( mesh, cam, out, material ); }
+
+	} );
+
 	return fails;
 
 }
