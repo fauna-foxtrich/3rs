@@ -35,7 +35,7 @@
 // was handed to user code may have been written by hand since the seam last looked; those are compared with
 // the slab before each call, and one that differs is decided by stock JS for that render.
 
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, FLAG_BYTES as U8, slab, organOff, worldOf, topologyVersion, bumpTopology } from './slab.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, topologyVersion, bumpTopology } from './slab.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -67,7 +67,6 @@ const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_INORDER = 8, CF_LAYERS = 16
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const E_ESC = 1 << 24, E_TRANSMISSIVE = 2 << 24, E_TRANSPARENT = 4 << 24, E_NOITEM = 8 << 24, E_UPDATE = 16 << 24, E_POS = 0xffffff;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
-const X_W = 2; // seam: the `exposed` byte (flags address + 1) says user code holds the world Matrix4
 
 export const cullStats = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
@@ -118,7 +117,7 @@ export function setRenderOrder( o, v ) {
 
 	if ( typeof v === 'number' ) {
 
-		slab.F64[ p >>> 3 ] = v;
+		MEM_F64[ p >>> 3 ] = v;
 		if ( ( U8[ p + R_CF ] & CF_ODD ) !== 0 ) { U8[ p + R_CF ] &= ~ CF_ODD; bumpTopology(); }
 
 	} else {
@@ -137,7 +136,7 @@ function SlabLayers( o ) {
 	this[ kHandle ] = o[ kSlot ];
 	this[ kP ] = ( o[ kC ] + R_LAY ) >>> 2;
 	this[ kMask ] = 1;
-	slab.I32[ this[ kP ] ] = 1;
+	MEM_I32[ this[ kP ] ] = 1;
 
 }
 
@@ -145,7 +144,7 @@ SlabLayers.prototype = Object.create( Layers.prototype, {
 	constructor: { value: Layers, writable: true, configurable: true },
 	mask: {
 		get() { return this[ kMask ]; },
-		set( v ) { this[ kMask ] = v; slab.I32[ this[ kP ] ] = v; }, // the store is ToInt32, as `&` in Layers.test
+		set( v ) { this[ kMask ] = v; MEM_I32[ this[ kP ] ] = v; }, // the store is ToInt32, as `&` in Layers.test
 		enumerable: true
 	}
 } );
@@ -167,6 +166,22 @@ export function setLayers( o, v ) {
 
 let bindVersion = 1;
 
+// a block that is given back when `owner` is collected; 0 if the memory is full (the caller takes the stock path)
+function record( owner, bytes ) {
+
+	try {
+
+		return slab.mallocFor( owner, bytes );
+
+	} catch ( e ) {
+
+		if ( e instanceof slab.OutOfMemory ) return 0;
+		throw e;
+
+	}
+
+}
+
 // address of the geometry's record, 0 if it cannot have one (its objects take the stock path)
 function geometryRecord( g ) {
 
@@ -179,7 +194,7 @@ function geometryRecord( g ) {
 		h = { p: 0, epoch: 0 };
 		try { g[ kGS ] = h; } catch ( e ) { return 0; } // frozen
 		if ( g[ kGS ] !== h ) return 0;
-		h.p = slab.mallocFor( h, 40 ); // zeroed: stamp 0 is never current
+		h.p = record( h, 40 ); // zeroed: stamp 0 is never current
 
 	}
 
@@ -198,9 +213,9 @@ function materialRecord( m ) {
 		h = { p: 0, epoch: 0 };
 		try { m[ kMS ] = h; } catch ( e ) { return 0; }
 		if ( m[ kMS ] !== h ) return 0;
-		const p = slab.mallocFor( h, 16 );
+		const p = record( h, 16 );
 		h.p = p;
-		slab.U32[ p >>> 2 ] = m.id;
+		if ( p !== 0 ) MEM_U32[ p >>> 2 ] = m.id;
 
 	}
 
@@ -216,7 +231,7 @@ export function bindGeometry( o, g ) {
 	if ( p === undefined ) { own( o, 'geometry', g ); return; }
 	o[ kGeometry ] = g;
 	const r = geometryRecord( g ); // may grow the memory: fetch the array after it
-	slab.U32[ ( p + R_GEOM ) >>> 2 ] = r;
+	MEM_U32[ ( p + R_GEOM ) >>> 2 ] = r;
 	if ( ( U8[ p + R_CF ] & CF_INORDER ) !== 0 ) bindVersion ++;
 
 }
@@ -227,7 +242,7 @@ export function bindMaterial( o, m ) {
 	if ( p === undefined ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
 	const r = materialRecord( m );
-	slab.U32[ ( p + R_MAT ) >>> 2 ] = r;
+	MEM_U32[ ( p + R_MAT ) >>> 2 ] = r;
 	if ( ( U8[ p + R_CF ] & CF_INORDER ) !== 0 ) bindVersion ++;
 
 }
@@ -368,11 +383,12 @@ function build( root ) {
 		// a block of its own, given back when its token is collected (with the root, or after the next larger build)
 		c.token = {};
 		c.cap = count + ( count >> 3 );
-		c.ptr = slab.mallocFor( c.token, c.cap * 12 );
+		c.ptr = record( c.token, c.cap * 12 );
+		if ( c.ptr === 0 ) { c.cap = 0; _stock = true; } // memory full: this scene is rendered by stock code
 
 	}
 
-	slab.U32.set( _ord.subarray( 0, count * 3 ), c.ptr >>> 2 );
+	if ( c.ptr !== 0 ) MEM_U32.set( _ord.subarray( 0, count * 3 ), c.ptr >>> 2 );
 	c.rec = _rec.slice( 0, count );
 
 	c.version = topologyVersion();
@@ -412,14 +428,14 @@ function collect( c ) {
 		if ( g !== null && g !== undefined ) {
 
 			const h = g[ kGS ];
-			if ( h !== undefined && h.epoch !== epoch ) { h.epoch = epoch; geoms.push( g ); geomRecs.push( h.p ); }
+			if ( h !== undefined && h.p !== 0 && h.epoch !== epoch ) { h.epoch = epoch; geoms.push( g ); geomRecs.push( h.p ); }
 
 		}
 
 		if ( m !== null && m !== undefined ) {
 
 			const h = m[ kMS ];
-			if ( h !== undefined && h.epoch !== epoch ) { h.epoch = epoch; mats.push( m ); matRecs.push( h.p ); }
+			if ( h !== undefined && h.p !== 0 && h.epoch !== epoch ) { h.epoch = epoch; mats.push( m ); matRecs.push( h.p ); }
 
 		}
 
@@ -437,12 +453,13 @@ let VIS = 0, VZ = 0, VGO = 0, SORTED = 0;
 
 function ensureScratch( count ) {
 
-	if ( count <= scratchCap ) return;
+	if ( count <= scratchCap ) return true;
 
 	if ( bScratch !== 0 ) slab.free( bScratch );
-	scratchCap = Math.max( count, 1024, scratchCap + ( scratchCap >> 1 ) );
-	const n = scratchCap;
-	bScratch = slab.malloc( n * 84 + 16 );
+	const n = Math.max( count, 1024, scratchCap + ( scratchCap >> 1 ) );
+	bScratch = slab.tryMalloc( n * 84 + 16 );
+	if ( bScratch === 0 ) { scratchCap = 0; return false; } // memory full
+	scratchCap = n;
 	bKEYS = ( ( bScratch + 15 ) & ~ 15 ) >>> 0; // 52 n, rounded up to 8 below
 	bGOS = bKEYS + ( ( n * 52 + 7 ) & ~ 7 );
 	bVZ = bGOS + n * 8;
@@ -450,6 +467,7 @@ function ensureScratch( count ) {
 	bVIS = bVGO + n * 8;
 	bSORTED = bVIS + n * 4;
 	VIS = bVIS >>> 2; VZ = bVZ >>> 3; VGO = bVGO >>> 3; SORTED = bSORTED >>> 2;
+	return true;
 
 }
 
@@ -583,7 +601,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( c === undefined || c.version !== topologyVersion() || c.children !== scene.children || c.childCount !== scene.children.length ) c = build( scene );
 
-	if ( c.stock === true ) { cullStats.stock ++; return 0; }
+	if ( c.stock === true || ensureScratch( c.count ) === false ) { cullStats.stock ++; return 0; }
 
 	// LOD.update() only writes the visible flag of the LOD's levels; stock runs it when the walk
 	// reaches the LOD, before it descends. Run them up front, parents before children.
@@ -607,7 +625,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	const t0 = prof ? performance.now() : 0;
 
 	if ( c.bindVersion !== bindVersion ) collect( c );
-	ensureScratch( c.count );
 
 	// nothing below allocates until the kernel has returned: the arrays stay valid
 	const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32;
@@ -622,7 +639,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
 
-		if ( ( U8[ fastFlags[ j ] + 1 ] & X_W ) === 0 ) continue;
+		if ( ( U8[ fastFlags[ j ] + 1 ] & HANDED_WORLD ) === 0 ) continue; // the byte isHandedOut() reads, by cached address
 
 		// the object's Matrix4 elements and where its world matrix is in the slab, remembered once seen
 		// (reading the symbol does not hand the matrix out)

@@ -17,6 +17,7 @@
 //!   `crate::host::js_sin` ...             the host's Math functions (see `host`);  `crate::exact::sqrt` ... (see `exact`)
 #![no_std]
 
+mod batched;
 mod raycast;
 mod geom;
 mod cull;
@@ -86,6 +87,49 @@ pub mod exact {
     #[inline(always)]
     pub fn abs(x: f64) -> f64 {
         f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff)
+    }
+}
+
+/// Test hook (3rs/diff/slab-selftest.js): calls host import number `which`, in the order of `host` above, so
+/// one test proves that every import links, is provided by the glue and is the host's own function.
+#[no_mangle]
+pub unsafe extern "C" fn seam_host_call(which: u32, x: f64, y: f64) -> f64 {
+    use host::*;
+    match which {
+        0 => js_sin(x),
+        1 => js_cos(x),
+        2 => js_tan(x),
+        3 => js_asin(x),
+        4 => js_acos(x),
+        5 => js_atan(x),
+        6 => js_atan2(x, y),
+        7 => js_pow(x, y),
+        8 => js_exp(x),
+        9 => js_log(x),
+        10 => js_log2(x),
+        11 => js_log10(x),
+        12 => js_sinh(x),
+        13 => js_cosh(x),
+        14 => js_tanh(x),
+        15 => js_cbrt(x),
+        16 => js_hypot(x, y),
+        17 => js_expm1(x),
+        18 => js_log1p(x),
+        _ => f64::NAN,
+    }
+}
+
+/// Test hook: the `exact` helpers, same idea.
+#[no_mangle]
+pub extern "C" fn seam_exact_call(which: u32, x: f64) -> f64 {
+    match which {
+        0 => exact::sqrt(x),
+        1 => exact::sqrtf(x as f32) as f64,
+        2 => exact::floor(x),
+        3 => exact::ceil(x),
+        4 => exact::trunc(x),
+        5 => exact::abs(x),
+        _ => f64::NAN,
     }
 }
 
@@ -279,6 +323,19 @@ pub unsafe fn mark_trs_written(i: usize) {
 pub unsafe fn mark_local_written(i: usize) {
     (*meta(i)).flags |= F_NEEDS | D_W;
     ANY = 1;
+}
+/// `matrixWorldNeedsUpdate = true` from an organ: the next pass recomputes this node's world matrix and
+/// its subtree, exactly as the JS setter does.
+#[inline(always)]
+pub unsafe fn mark_needs_update(i: usize) {
+    (*meta(i)).flags |= F_NEEDS;
+    ANY = 1;
+}
+/// Bit 1: user code holds the local Matrix4, bit 2: the world Matrix4. A handed-out matrix is copied back
+/// to JS after every pass and may be written by JS; an organ must not assume it owns such a node.
+#[inline(always)]
+pub unsafe fn handed_out(i: usize) -> u8 {
+    (*meta(i)).exposed
 }
 #[inline(always)]
 pub unsafe fn mark_world_written(i: usize) {

@@ -8,6 +8,7 @@ import { LineBasicMaterial } from '../materials/LineBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
 const _vEnd = /*@__PURE__*/ new Vector3();
@@ -201,7 +202,7 @@ class Line extends Object3D {
 	raycast( raycaster, intersects ) {
 
 		const geometry = this.geometry;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read-only
 		const threshold = raycaster.params.Line.threshold;
 		const drawRange = geometry.drawRange;
 
@@ -345,7 +346,7 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 
 	if ( distSq > thresholdSq ) return;
 
-	_intersectPointOnRay.applyMatrix4( object.matrixWorld ); // Move back to world space for distance calculation
+	_intersectPointOnRay.applyMatrix4( worldOf( object ) ); // Move back to world space for distance calculation
 
 	const distance = raycaster.ray.origin.distanceTo( _intersectPointOnRay );
 
@@ -356,7 +357,7 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 		distance: distance,
 		// What do we want? intersection point on the ray or on the segment??
 		// point: raycaster.ray.at( distance ),
-		point: _intersectPointOnSegment.clone().applyMatrix4( object.matrixWorld ),
+		point: _intersectPointOnSegment.clone().applyMatrix4( worldOf( object ) ),
 		index: i,
 		face: null,
 		faceIndex: null,

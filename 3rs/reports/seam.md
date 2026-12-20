@@ -187,3 +187,58 @@ Objects constructed with the switch off; objects whose `matrix` or `matrixWorld`
 Against r187 (`7e89746`): `src/core/Object3D.js` +180 -24; `src/wasm/slab.js` new, 1147 lines; `src/wasm/kernel.wasm.js` generated, 2 lines; `test/unit/puppeteer.unit.js` +2 -2 (trunk's). Against trunk: `Object3D.js` +172 -59, `slab.js` +1007 -114, `3rs/kernel/src/lib.rs` +383 -152, `test/unit/UnitTests.html` -1.
 
 Tools left in the tree: `3rs/diff/` (`run.mjs`, `lib.js`, `node-run.mjs`, `unit.mjs`, `gate.mjs`, `gate-check.mjs`, `slab-selftest.mjs`, `scenarios/`), `3rs/bench-matrix/` (results in `results/seam-2026-12-19.json`), `3rs/LAB_NOTES-seam.md`, `3rs/TEST-DEVIATIONS.md`.
+
+---
+
+# seam2: follow-ups from adopters (2026-12-19, branch `seam2`)
+
+Confined to `src/wasm/slab.js`, the core of `3rs/kernel/src/lib.rs`, and tests. Chrome 156 and Node 22.
+
+## Items 1-3 and the geom addendum: done
+
+| item | what was wrong | fix | test |
+| --- | --- | --- | --- |
+| 1 `mallocFor` | the finalizer was never cancelled: free a block early, the address goes to a new owner, the first owner's collection frees the new owner's live block. Reproduced on trunk `9623630` in Node with `--expose-gc` | each block gets a token; `free` unregisters it, and the finalizer also checks the token is still the address's current one | `slab-selftest.js`, "collecting the first owner does not free the block of the second owner" (fails on the old code, passes now) |
+| 2 exhaustion | plain `Error`, undocumented | every allocation failure throws `slab.OutOfMemory` (exported class `SlabOutOfMemory`, a RangeError, `code: '3RS_OOM'`) and changes nothing; a refused `memory.grow()` is turned into the same error; `slab.tryMalloc( bytes )` returns 0 instead. Existing `try / catch` in raycast keeps working | "malloc beyond the limit throws", "tryMalloc returns 0", "a failed malloc changes nothing" |
+| 2 workspace | a build's workspace could not be given back | `slab.scratch( bytes )`: one shared block for the duration of a synchronous call, not zeroed, only grows. `slab.shrink( ptr, bytes )`: gives back the tail of a block, head keeps its address. `malloc` now splits a larger free block when its own size class is empty, so a freed tail is usable by any smaller request. A block freed at the very top of the heap lowers the top | shrink, scratch and top-of-heap checks |
+| 3 signed shifts | `>> 2` on a byte address above 2^31 gives a negative index: 19 places in `slab.js`, plus `& ~ 7` in the bump allocator. geom hit the RangeError at 2.1 GB | all are `>>>` or plain arithmetic now | `--high` mode: pads the heap past 2 GiB, then builds 9000 objects, a column, arena blocks and a traversal order up there and updates the tree. With the shifts put back the test does not pass (it hangs). Runs in the gate as `3rs/diff/slab.scenario.mjs` |
+| b host imports | `#[link(wasm_import_module = "env")]` from geom | it is right; kept | kernel export `seam_host_call( which, x, y )` calls each of the 19; the selftest compares every one with `Math.*` over 8 inputs with `Object.is`. `seam_exact_call` does the same for `crate::exact` |
+| c zero fill, 1 GiB cap | | `slab.mallocRaw( bytes )` skips the fill; size classes are computed without 32-bit operations, so a block can be anything the 4 GiB memory can hold | "mallocRaw leaves a reused block as it was" |
+| d memory never returns to the page | a wasm memory cannot shrink | not fixable; said so in the API comment. `scratch`, `shrink` and block splitting are what keeps the high-water mark down | |
+
+Selftest: 6046 checks, 0 failed, in Node 22 (`--expose-gc --high`) and Chrome 156 (`--chrome --high`), memory 2 MB to 2640 MB; `growth: 'fixed'` 6035 / 0. Differential `matrix-dirty` 20 of 20 seeds exact. Quick gate against trunk `23dfdf0` (after the anim merge): PASS (unit +0 -0, oracle, 5 differential scenarios including the new `slab`, 319,708,698 cases, 0 mismatches, GL trace 20 of 20 identical; kernel.wasm +1,346 B for the two test hooks; three.core.js + three.module.js +7,615 B).
+
+Limits that remain: the arena never merges neighbouring free blocks; `scratch` is one block shared by all organs, so it must not be held across a call into another organ; the two garbage-collection checks run only where `gc()` exists, not in the gate.
+
+New names: `slab.tryMalloc`, `slab.mallocRaw`, `slab.shrink`, `slab.scratch`, `slab.OutOfMemory` (`SlabOutOfMemory`); kernel exports `seam_host_call`, `seam_exact_call`.
+
+## Still open on seam2
+
+Item 4 (shared order arena, per-root invalidation, bounding-sphere column), item 5 (bundle size), and the anim adopter's list (Rust setter for `matrixWorldNeedsUpdate`, `isHandedOut`, the `worldOf` sweep of `src/`, live-binding typed arrays).
+
+Gate ports: two gate runs at once collide on 8310-8319. The gate already honours `GATE_PORT` (ten ports from there; I ran with `GATE_PORT=8330`). The README line saying so has to be added by the gate's maintainer: the gate fails any change that touches its own files, so I left `3rs/gate/README.md` alone. Suggested text: "Two gate runs on one machine at the same time collide on these ports: give each its own range, e.g. `GATE_PORT=8330`."
+
+## seam2 (a): what the anim adopter asked for
+
+New names (nothing renamed):
+
+| name | where | what |
+|---|---|---|
+| `mark_needs_update(slot)` | `kernel` crate root | `matrixWorldNeedsUpdate = true` from Rust (F_NEEDS + ANY). Organs no longer need the flag byte address passed from JS. |
+| `handed_out(slot)` | `kernel` crate root | the exposed byte: 1 local, 2 world. |
+| `isHandedOut(obj)` / `HANDED_LOCAL`, `HANDED_WORLD` | `src/wasm/slab.js` | same answer from JS; stock and foreign objects answer 3. Replaces reading `U8[obj[kF] + 1]`. |
+| `needsWorldUpdate(obj)` | `src/wasm/slab.js` | the JS side of `mark_needs_update`, without the accessor. |
+| `MEM_F64, MEM_F32, MEM_I32, MEM_U32, MEM_U16, MEM_I16, MEM_U8, MEM_I8` | `src/wasm/slab.js` | live bindings of the whole-memory typed arrays (as `FLAG_BYTES`), for hot accessors. |
+
+`worldOf` / `localOf` sweep of `src/` (read-only sites that do not keep the reference). Moved, 19 files, 46 sites:
+AudioListener (decompose), PositionalAudio (decompose), Camera (getWorldDirection, updateMatrixWorld, updateWorldMatrix: 4 sites), StereoCamera (reads of `camera.matrixWorld`), Raycaster (setFromCamera, setFromXRController), Box3 (expandByObject: 2), Frustum (intersectsObject, intersectsSprite: 3), LightShadow (updateMatrices: 2), Points / Line (raycast: 4), LOD (getObjectForDistance, update: 3), Sprite (raycast: 3), InstancedMesh (raycast), BatchedMesh (raycast, onBeforeRender: 5), DirectionalLightHelper (2), SpotLightHelper (4), HemisphereLightHelper (1), SkeletonHelper (3), `Object3D.toJSON` (`localOf`).
+
+Left, with the reason:
+- `Vector3.project/unproject` (`camera.matrixWorld`): Vector3 cannot import slab.js. slab.js extends Vector3, so a program whose entry is `src/math/Vector3.js` would hit the class before it exists. Consequence: `Raycaster.setFromCamera` still hands out the camera's world matrix through `unproject`. The fix belongs in Raycaster (inline the two multiplies) or in a split of slab.js; not done, to keep the diff small.
+- `BufferGeometry.lookAt` (`_obj.matrix`): one module-private object, handed out once; same import-cycle question, no gain.
+- Helpers that alias (`this.matrix = light.matrixWorld`: DirectionalLight, HemisphereLight, PointLight, Skeleton, Camera helpers): a hand-out by design.
+- Writes: `Object3D.applyMatrix4`, `Skeleton.pose`, `ObjectLoader`, StereoCamera's `cameraL/R.matrix`, `_mesh.matrixWorld = …` in InstancedMesh / BatchedMesh raycast.
+- Object3D's stock (kill switch / foreign) paths, `NodeMaterialObserver`, everything under `src/renderers/` and `src/nodes/` (organ/mv).
+
+Checked: unit `UnitTests.html` 1982/0 and `UnitTestsAddons.html` 145/0 for `{}` and `{"off":true}`; node matrix-dirty 60 seeds bit-exact; Chrome matrix-tree + matrix-dirty 6 seeds bit-exact; selftest 6055 checks 0 failed with `--high` (new: Box3.setFromObject, Frustum.intersectsSprite, toJSON, LOD.update leave `isHandedOut` at 0; `needsWorldUpdate`; `MEM_*` follow growth); every touched module loads as a program entry; quick gate PASS (size: kernel.wasm +0 B, bundles +31 B; trace 20/20).
+Not measured: whether the sweep moves any benchmark. It removes hand-outs, which cost per pass only for objects that were not already handed out by the renderer.

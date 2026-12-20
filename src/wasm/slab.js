@@ -106,7 +106,7 @@ const HOST_MATH = {
 
 let memory = null, ex = null, buf = null;
 let growMode = 'fixed';
-let memBytes = 0, heapTop = 0, generation = 0;
+let memBytes = 0, heapTop = 0, heapHigh = 0, generation = 0;
 const growListeners = [];
 
 try {
@@ -172,16 +172,37 @@ makeViews();
 const DIR = wasmBroken ? 0 : ex.seam_dir(); // byte address: u32 base[ MAX_COLS ][ MAX_BLOCKS ], then u32 width[ MAX_COLS ]
 const ANY = wasmBroken ? 0 : ex.seam_any(); // byte: something changed since the last update pass looked
 
+/**
+ * Thrown by slab.alloc / malloc / mallocFor / scratch / addColumn, and by `new Object3D`, when the wasm memory
+ * cannot hold the request (4 GiB reached, the engine refusing to grow, or the 'fixed' reservation used up).
+ * Nothing is changed when it is thrown. An organ catches it (or uses slab.tryMalloc) and takes the stock path.
+ */
+export class SlabOutOfMemory extends RangeError {
+
+	constructor( message ) { super( message ); this.name = 'SlabOutOfMemory'; this.code = '3RS_OOM'; }
+
+}
+
 function heapAlloc( bytes ) {
 
-	const p = heapTop, end = p + ( ( bytes + 7 ) & ~ 7 );
+	const p = heapTop, end = p + Math.ceil( bytes / 8 ) * 8; // no bit operations on addresses: they pass 2^31
 
 	if ( end > memBytes ) {
 
 		// at least what is asked, and a quarter more than there is, so growth stays rare
 		const pages = Math.min( 65536 - memBytes / PAGE, Math.max( Math.ceil( ( end - memBytes ) / PAGE ), Math.ceil( memBytes / PAGE / 4 ), 16 ) );
-		if ( growable === false || memBytes + pages * PAGE < end ) throw new Error( '3rs: slab memory exhausted (' + Math.round( memBytes / 1048576 ) + ' MB' + ( growable ? '' : ', reserved up front: raise globalThis.__3RS.maxNodes / organHeapMB before three loads' ) + ')' );
-		memory.grow( pages );
+		if ( growable === false || memBytes + pages * PAGE < end ) throw new SlabOutOfMemory( '3rs: slab memory exhausted (' + Math.round( memBytes / 1048576 ) + ' MB' + ( growable ? '' : ', reserved up front: raise globalThis.__3RS.maxNodes / organHeapMB before three loads' ) + ')' );
+
+		try {
+
+			memory.grow( pages );
+
+		} catch ( e ) { // the engine refused (address space, a memory cap): nothing has changed
+
+			throw new SlabOutOfMemory( '3rs: could not grow the slab memory past ' + Math.round( memBytes / 1048576 ) + ' MB (' + e.message + ')' );
+
+		}
+
 		memBytes += pages * PAGE;
 
 		if ( growMode === 'grow' ) {
@@ -195,6 +216,9 @@ function heapAlloc( bytes ) {
 
 	}
 
+	// memory above heapHigh has never been handed out and is zero; below it, a block freed off the top may have left bytes
+	if ( p < heapHigh ) U8.fill( 0, p, Math.min( end, heapHigh ) );
+	if ( end > heapHigh ) heapHigh = end;
 	heapTop = end;
 	return p;
 
@@ -202,20 +226,22 @@ function heapAlloc( bytes ) {
 
 // ---- shared arena -----------------------------------------------------------------------------
 // One memory for the seam and every organ. malloc / free hand out variable-size blocks that never move.
-// Size classes are quarter-octave steps (at most 25% slack), one free list per class, no coalescing:
-// memory freed in one size is reused for that size only. That is enough for BVHs, keyframe tables and
-// traversal orders, which come and go in a few recurring sizes.
+// Size classes are quarter-octave steps (at most 25% slack), one free list per class. A request that finds its
+// own list empty takes a larger free block and splits it; neighbours are never merged back, so memory that was
+// cut small stays small. That is enough for BVHs, keyframe tables and traversal orders, which come and go in a
+// few recurring sizes; it is not a general-purpose allocator.
 
 const _freeLists = [];
 const _blockClass = new Map(); // ptr -> class, for live blocks
 let _arenaLive = 0;
 
+// arithmetic, not shifts, wherever a size can pass 2^31
 function _classOf( bytes ) {
 
-	if ( ! ( bytes <= 0x40000000 ) ) throw new RangeError( '3rs: slab.malloc of ' + bytes + ' bytes (1 GiB at most)' );
+	if ( ! ( bytes < 4294967296 ) ) throw new SlabOutOfMemory( '3rs: slab.malloc of ' + bytes + ' bytes (the memory is 4 GiB at most)' );
 	if ( bytes <= 32 ) return 0;
-	const e = 31 - Math.clz32( bytes - 1 ) - 2; // bytes in ( 4 << e, 8 << e ]
-	return e * 4 + ( ( ( bytes - 1 ) >> e ) - 4 ) + 1 - 3 * 4 + 0;
+	const e = 31 - Math.clz32( bytes - 1 ) - 2; // bytes in ( 4 * 2^e, 8 * 2^e ]
+	return e * 4 + ( Math.floor( ( bytes - 1 ) / 2 ** e ) - 4 ) + 1 - 3 * 4;
 
 }
 
@@ -223,11 +249,11 @@ function _classBytes( cls ) {
 
 	if ( cls === 0 ) return 32;
 	const c = cls - 1 + 3 * 4, e = c >> 2, m = c & 3;
-	return ( 5 + m ) << e;
+	return ( 5 + m ) * 2 ** e;
 
 }
 
-function malloc( bytes ) {
+function malloc( bytes, raw ) {
 
 	const cls = _classOf( bytes );
 	const list = _freeLists[ cls ];
@@ -236,11 +262,25 @@ function malloc( bytes ) {
 	if ( list !== undefined && list.length > 0 ) {
 
 		ptr = list.pop();
-		U8.fill( 0, ptr, ptr + bytes );
+		if ( raw !== true ) U8.fill( 0, ptr, ptr + bytes );
 
 	} else {
 
-		ptr = heapAlloc( _classBytes( cls ) );
+		// a larger free block, split: its head serves this request, its tail goes back onto the lists
+		let from = - 1;
+		for ( let c = cls + 1; c < _freeLists.length; c ++ ) { const l = _freeLists[ c ]; if ( l !== undefined && l.length > 0 ) { from = c; break; } }
+
+		if ( from >= 0 ) {
+
+			ptr = _freeLists[ from ].pop();
+			giveBack( ptr + _classBytes( cls ), _classBytes( from ) - _classBytes( cls ) );
+			if ( raw !== true ) U8.fill( 0, ptr, ptr + bytes );
+
+		} else {
+
+			ptr = heapAlloc( _classBytes( cls ) );
+
+		}
 
 	}
 
@@ -250,17 +290,115 @@ function malloc( bytes ) {
 
 }
 
+// cut [ at, at + left ) into free blocks of the arena's classes, largest first
+function giveBack( at, left ) {
+
+	while ( left >= 32 ) {
+
+		let c = _classOf( left ); // the smallest class that holds `left`: exact, or one too large
+		if ( _classBytes( c ) > left ) c --;
+		const size = _classBytes( c );
+		( _freeLists[ c ] || ( _freeLists[ c ] = [] ) ).push( at );
+		at += size; left -= size;
+
+	}
+
+	// up to 31 bytes at the end stay unused
+
+}
+
+function mallocRaw( bytes ) { return malloc( bytes, true ); }
+
+function tryMalloc( bytes ) {
+
+	try {
+
+		return malloc( bytes );
+
+	} catch ( e ) {
+
+		if ( e instanceof SlabOutOfMemory ) return 0;
+		throw e;
+
+	}
+
+}
+
+function release( ptr, cls ) {
+
+	const size = _classBytes( cls );
+	_arenaLive -= size;
+	// the block at the very top of the heap is simply taken off it: that space can then serve any size again
+	if ( ptr + size === heapTop ) heapTop = ptr;
+	else ( _freeLists[ cls ] || ( _freeLists[ cls ] = [] ) ).push( ptr );
+
+}
+
 function free( ptr ) {
 
 	const cls = _blockClass.get( ptr );
 	if ( cls === undefined ) return; // not ours, or freed already
 	_blockClass.delete( ptr );
-	_arenaLive -= _classBytes( cls );
-	( _freeLists[ cls ] || ( _freeLists[ cls ] = [] ) ).push( ptr );
+	if ( ptr === _scratchPtr ) { _scratchPtr = 0; _scratchBytes = 0; }
+
+	// a block that was tied to an owner must forget it: the address will be handed out again, and the
+	// old owner's collection must not free whoever holds it then
+	const token = _blockOwner.get( ptr );
+	if ( token !== undefined ) { _blockOwner.delete( ptr ); _ownerRegistry.unregister( token ); }
+
+	release( ptr, cls );
 
 }
 
-const _ownerRegistry = new FinalizationRegistry( ptr => free( ptr ) );
+/**
+ * Gives back the tail of a block: it keeps its address and at least `bytes`. The freed part is cut into
+ * blocks of the arena's size classes, so less than 32 bytes or less than one class step frees nothing.
+ * Returns the number of bytes given back.
+ */
+function shrink( ptr, bytes ) {
+
+	const cls = _blockClass.get( ptr );
+	if ( cls === undefined ) throw new Error( '3rs: slab.shrink of an address that is not a live block' );
+	const keep = _classOf( bytes );
+	if ( keep >= cls ) return 0;
+	const given = _classBytes( cls ) - _classBytes( keep );
+	_blockClass.set( ptr, keep );
+	_arenaLive -= given;
+	giveBack( ptr + _classBytes( keep ), given );
+	return given;
+
+}
+
+// One block that any organ may use as workspace for the duration of one synchronous call. It only grows.
+let _scratchPtr = 0, _scratchBytes = 0;
+
+function scratch( bytes ) {
+
+	if ( bytes > _scratchBytes ) {
+
+		const ptr = malloc( bytes, true ); // before the old one is let go: a failure changes nothing
+		if ( _scratchPtr !== 0 ) free( _scratchPtr );
+		_scratchPtr = ptr; _scratchBytes = _classBytes( _blockClass.get( ptr ) );
+
+	}
+
+	return _scratchPtr;
+
+}
+
+// owner -> block. The token is what free() uses to cancel the registration; the held value carries it too, so
+// a callback that was already queued when the block was freed cannot touch the address's next holder either.
+const _blockOwner = new Map(); // ptr -> token, for live blocks made by mallocFor
+const _ownerRegistry = new FinalizationRegistry( token => { if ( _blockOwner.get( token.ptr ) === token ) free( token.ptr ); } );
+
+function mallocFor( owner, bytes ) {
+
+	const ptr = malloc( bytes ), token = { ptr };
+	_blockOwner.set( ptr, token );
+	_ownerRegistry.register( owner, token, token );
+	return ptr;
+
+}
 
 // ---- columns --------------------------------------------------------------------------------
 
@@ -288,14 +426,14 @@ class Column {
 	/** Index into `this.array` of the first element of `slot`. Constant for the life of the slot: cache it. */
 	at( slot ) {
 
-		return ( U32[ ( DIR >> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] >> this._shift ) + ( slot & BLOCK_MASK ) * this.width;
+		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] >>> this._shift ) + ( slot & BLOCK_MASK ) * this.width;
 
 	}
 
 	/** Byte address of `slot` in wasm memory. */
 	ptr( slot ) {
 
-		return U32[ ( DIR >> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] + ( slot & BLOCK_MASK ) * this.bytesPerSlot;
+		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] + ( slot & BLOCK_MASK ) * this.bytesPerSlot;
 
 	}
 
@@ -333,8 +471,8 @@ function addColumn( name, type, width = 1 ) {
 
 	if ( columns.length === MAX_COLS ) throw new Error( '3rs: out of columns (' + MAX_COLS + ')' );
 	const col = new Column( columns.length, name, type, width );
-	U32[ ( DIR >> 2 ) + MAX_COLS * MAX_BLOCKS + col.id ] = col.bytesPerSlot;
-	for ( let b = 0; b < nBlocks; b ++ ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
+	U32[ ( DIR >>> 2 ) + MAX_COLS * MAX_BLOCKS + col.id ] = col.bytesPerSlot;
+	for ( let b = 0; b < nBlocks; b ++ ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
 	columns.push( col );
 	return col;
 
@@ -343,7 +481,7 @@ function addColumn( name, type, width = 1 ) {
 function addBlock() {
 
 	if ( nBlocks * BLOCK_SLOTS >= MAX_NODES ) throw new Error( '3rs: Object3D slab exhausted (' + MAX_NODES + ' live objects; raise globalThis.__3RS.maxNodes before three loads)' );
-	for ( const col of columns ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >> 2 ) + col.id * MAX_BLOCKS + nBlocks ] = p; }
+	for ( const col of columns ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + nBlocks ] = p; }
 	slab.crossings ++;
 	ex.seam_init_block( nBlocks, F_WAUTO );
 	nBlocks ++;
@@ -414,14 +552,34 @@ export const slab = {
 
 	/**
 	 * Shared arena for organ data of any size (BVHs, geometry copies, keyframes, bone tables).
-	 * malloc returns the byte address of a zeroed, 8-aligned block that never moves; free returns it for reuse.
+	 * malloc returns the byte address of a zeroed, 8-aligned block that never moves; free returns it for reuse
+	 * by later malloc calls. Memory is never returned to the page or the OS: a wasm memory cannot shrink. What
+	 * a build needs only while it runs belongs in slab.scratch, or is given back with slab.shrink / slab.free.
 	 * Read and write it through slab.F32 / slab.U32 / ... at index `ptr / BYTES_PER_ELEMENT` (see the note on those).
 	 * mallocFor ties the block to a JS object: it is freed when that object is garbage collected
 	 * (call slab.free yourself in dispose() to give it back sooner; freeing twice is harmless).
+	 *
+	 * When the memory cannot hold the request, malloc / mallocFor / alloc / scratch throw slab.OutOfMemory
+	 * (a RangeError with code '3RS_OOM') and change nothing; tryMalloc returns 0 instead (0 is never a valid
+	 * address). Either way the organ must then do that piece of work on the stock path.
 	 */
-	malloc,
+	malloc( bytes ) { return malloc( bytes, false ); },
+	/** malloc without the zero fill, for a block the caller overwrites at once. Contents are whatever was there. */
+	mallocRaw,
+	tryMalloc,
 	free,
-	mallocFor( owner, bytes ) { const ptr = malloc( bytes ); _ownerRegistry.register( owner, ptr ); return ptr; },
+	mallocFor,
+	OutOfMemory: SlabOutOfMemory,
+
+	/** Gives back the tail of a block, keeping at least `bytes` at the same address (after a build that over-allocated). Returns bytes freed. */
+	shrink,
+
+	/**
+	 * Workspace for one synchronous call: at least `bytes`, NOT zeroed, valid until the next slab.scratch()
+	 * call by anyone. Do not hold it across a call into another organ or across an await. It is kept and reused,
+	 * so a build's temporary arrays cost nothing once the build is over.
+	 */
+	scratch,
 
 	/** Tell the seam that position / quaternion / scale of `obj` were written behind the views' back. */
 	markTRS( obj ) { U8[ obj[ kF ] ] |= D_TRS; U8[ ANY ] = 1; },
@@ -545,6 +703,31 @@ export function matrixWorldView() { return new Matrix4(); }
 export function flagsOffset( h ) { return h.f; }
 /** Uint8Array over the wasm memory (a live binding: it is replaced when the memory grows). */
 export { U8 as FLAG_BYTES };
+/**
+ * The whole-memory typed arrays as live bindings (replaced when the memory grows, like `slab.F64` etc., but
+ * without the property load). Import them; never copy one into a variable that outlives a call that can allocate.
+ */
+export { F64 as MEM_F64, F32 as MEM_F32, I32 as MEM_I32, U32 as MEM_U32, U16 as MEM_U16, I16 as MEM_I16, U8 as MEM_U8, I8 as MEM_I8 };
+
+/** Bits of isHandedOut(). */
+export const HANDED_LOCAL = 1, HANDED_WORLD = 2;
+
+/**
+ * Which matrices of an Object3D user code holds: 0, HANDED_LOCAL, HANDED_WORLD or both. A handed-out matrix
+ * is refreshed after every pass and may be written by JS. Stock and foreign objects answer both.
+ */
+export function isHandedOut( o ) {
+
+	return o[ kForeign ] === false ? U8[ o[ kF ] + 1 ] & 3 : 3;
+
+}
+
+/** `obj.matrixWorldNeedsUpdate = true` without the accessor (the JS side of the kernel's mark_needs_update). */
+export function needsWorldUpdate( o ) {
+
+	if ( o[ kForeign ] === false ) { U8[ o[ kF ] ] |= F_NEEDS; U8[ ANY ] = 1; } else o.matrixWorldNeedsUpdate = true;
+
+}
 
 // ---- matrix mirrors ---------------------------------------------------------------------------
 
@@ -593,7 +776,7 @@ function absorbWorld( o, h ) {
 	in16( e, b );
 	const f = h.f;
 	U8[ f ] |= D_WX;
-	o[ kWV ] = ++ U32[ ( f - 8 ) >> 2 ]; // children must look
+	o[ kWV ] = ++ U32[ ( f - 8 ) >>> 2 ]; // children must look
 	U8[ ANY ] = 1;
 
 }
@@ -640,7 +823,7 @@ function absorbList( list, a, z ) {
 			if ( ( fl & 5 ) !== 5 ) {
 
 				const e = E[ j ], b = B[ j ];
-				if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_WX; U32[ ( f - 8 ) >> 2 ] ++; U8[ ANY ] = 1; }
+				if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_WX; U32[ ( f - 8 ) >>> 2 ] ++; U8[ ANY ] = 1; }
 
 			}
 
@@ -668,7 +851,7 @@ function refreshList( list, a, z ) {
 		if ( W[ j ] === 1 ) {
 
 			if ( ( fl & 5 ) === 5 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
-			else { const v = U32[ ( f - 8 ) >> 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
+			else { const v = U32[ ( f - 8 ) >>> 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
 
 		} else if ( ( fl & 1 ) !== 0 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
 		else { const v = U8[ f + 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
@@ -688,7 +871,7 @@ function absorbOne( o, h, xb ) {
 
 function refreshOne( o, h, xb ) {
 
-	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = U32[ ( h.f - 8 ) >> 2 ]; }
+	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = U32[ ( h.f - 8 ) >>> 2 ]; }
 	if ( ( xb & X_L ) !== 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 
 }
@@ -721,7 +904,7 @@ function listExposed( o, h, world ) {
 export function exposeWorld( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
-	const v = U32[ ( f - 8 ) >> 2 ];
+	const v = U32[ ( f - 8 ) >>> 2 ];
 	if ( v !== o[ kWV ] ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = v; }
 	U8[ f + 1 ] = xb | X_W;
 	listExposed( o, h, true );
@@ -846,7 +1029,7 @@ export function copyMatrices( o, source ) {
 	in16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	in16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	U8[ f ] |= D_TRS | D_W;
-	o[ kWV ] = ++ U32[ ( f - 8 ) >> 2 ];
+	o[ kWV ] = ++ U32[ ( f - 8 ) >>> 2 ];
 	U8[ ANY ] = 1;
 
 }
@@ -866,7 +1049,7 @@ export function worldOf( o ) {
 
 		if ( ( U8[ f + 1 ] & X_W ) === 0 ) { // a handed-out matrix is kept current, and may hold what user code just wrote
 
-			const v = U32[ ( f - 8 ) >> 2 ];
+			const v = U32[ ( f - 8 ) >>> 2 ];
 			if ( v !== o[ kWV ] ) { out16( m.elements, h.x + XF_WORLD ); o[ kWV ] = v; }
 
 		}
@@ -904,7 +1087,7 @@ export function topologyVersion() { return topoVersion; }
 
 // order segment: (slot, end) x count. See seam_update in 3rs/kernel/src/lib.rs.
 const REC_WANT = 0x80000000, REC_IN_U = 0x40000000;
-const OUT_U = wasmBroken ? 0 : ex.seam_out_u() >> 2;
+const OUT_U = wasmBroken ? 0 : ex.seam_out_u() >>> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 1 << 12 );
@@ -939,7 +1122,7 @@ function walk( o, i ) {
 
 		} else {
 
-			const pm = ( child[ kF ] - 12 ) >> 2;
+			const pm = ( child[ kF ] - 12 ) >>> 2;
 			if ( I32[ pm ] !== i ) { I32[ pm ] = i; U8[ child[ kF ] ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
 			walk( child, child[ kI ] );
 
@@ -971,7 +1154,7 @@ function buildOrder( root, c ) {
 
 	}
 
-	U32.set( _scratch.subarray( 0, 2 * count ), c.seg.ptr >> 2 );
+	U32.set( _scratch.subarray( 0, 2 * count ), c.seg.ptr >>> 2 );
 	c.version = topoVersion; c.count = count;
 	c.barriers = nb > 0 ? _barriers : null;
 	c.bat = _bat; c.bpar = _bpar; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
@@ -1007,12 +1190,12 @@ export function updateTree( root, force, viaUWM ) {
 	if ( parent !== null ) {
 
 		const ph = parent[ kSlot ];
-		ps = ph.i; pw = ( ph.f - 8 ) >> 2;
+		ps = ph.i; pw = ( ph.f - 8 ) >>> 2;
 		if ( ( U8[ ph.f + 1 ] & X_W ) !== 0 ) absorbWorld( parent, ph ); // user code may have written the parent's world
 
 	}
 
-	const pm = ( rf - 12 ) >> 2;
+	const pm = ( rf - 12 ) >>> 2;
 	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
 	const f = force ? 1 : 0;
 
@@ -1097,7 +1280,7 @@ export function updateTree( root, force, viaUWM ) {
 		if ( j === nb ) break;
 
 		// the JS-driven child, at the place stock's traversal reaches it
-		const forced = ( U32[ ( p >> 2 ) + 2 * bpar[ j ] + 1 ] & REC_IN_U ) !== 0;
+		const forced = ( U32[ ( p >>> 2 ) + 2 * bpar[ j ] + 1 ] & REC_IN_U ) !== 0;
 		e0 = epoch;
 		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
 
@@ -1131,7 +1314,7 @@ export function updateOne( o, force ) {
 
 	}
 
-	const pm = ( rf - 12 ) >> 2;
+	const pm = ( rf - 12 ) >>> 2;
 	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; }
 	U8[ ANY ] = 1; // a single-node update can leave children behind their parent: no tree may call itself quiet
 	return ( updateLeaf( o, h, force ? 1 : 0 ) & 1 ) !== 0;

@@ -1,0 +1,30 @@
+Failed to load resource: the server responded with a status of 404 (Not Found)
+THREE.WARNING: Multiple instances of Three.js being imported.
+onBeforeRender, ms per call (median), perObjectFrustumCulled on
+n=10000 sort=on  in-frustum=10% drawn=1000 pristine 0.7063  off 0.7188  wasm 0.1133
+n=10000 sort=on  in-frustum=50% drawn=5000 pristine 1.5375  off 1.5375  wasm 0.1406
+n=10000 sort=on  in-frustum=100% drawn=10000 pristine 2.7250  off 2.6750  wasm 0.1719
+n=10000 sort=off in-frustum=10% drawn=1000 pristine 0.5500  off 0.6188  wasm 0.1047
+n=10000 sort=off in-frustum=50% drawn=5000 pristine 0.5500  off 0.6062  wasm 0.1094
+n=10000 sort=off in-frustum=100% drawn=10000 pristine 0.5250  off 0.5750  wasm 0.1148
+n=100000 sort=on  in-frustum=10% drawn=10000 pristine 8.0000  off 8.5000  wasm 1.1250
+n=100000 sort=on  in-frustum=50% drawn=50000 pristine 20.2000  off 21.7000  wasm 1.4875
+n=100000 sort=on  in-frustum=100% drawn=100000 pristine 37.6000  off 38.3000  wasm 1.8625
+n=100000 sort=off in-frustum=10% drawn=10000 pristine 6.4000  off 6.6000  wasm 1.1000
+n=100000 sort=off in-frustum=50% drawn=50000 pristine 5.8500  off 6.4000  wasm 1.1500
+n=100000 sort=off in-frustum=100% drawn=100000 pristine 5.4500  off 6.0000  wasm 1.2125
+n=200000 sort=on  in-frustum=10% drawn=20000 pristine 17.3000  off 18.4000  wasm 2.3500
+n=200000 sort=on  in-frustum=50% drawn=100000 pristine 41.5000  off 43.1000  wasm 2.8750
+n=200000 sort=on  in-frustum=100% drawn=200000 pristine 78.3000  off 80.2000  wasm 3.6250
+n=200000 sort=off in-frustum=10% drawn=20000 pristine 12.5000  off 13.2000  wasm 2.2000
+n=200000 sort=off in-frustum=50% drawn=100000 pristine 11.7000  off 12.7000  wasm 2.3000
+n=200000 sort=off in-frustum=100% drawn=200000 pristine 11.0000  off 12.0000  wasm 2.4500
+other phases at n=100000, ms per call (median)
+BatchedMesh.computeBoundingBox: pristine 14.1000  off 14.0000  wasm 1.7250
+BatchedMesh.computeBoundingSphere: pristine 6.4000  off 6.3500  wasm 1.4250
+BatchedMesh.raycast (1 ray): pristine 10.7000  pristine hits 11.0000  off 12.1000  off hits 11.0000  wasm 1.8375  wasm hits 11.0000
+InstancedMesh.computeBoundingBox: pristine 13.3000  off 13.3000  wasm 1.3500
+InstancedMesh.computeBoundingSphere: pristine 5.1500  off 5.1000  wasm 1.3875
+InstancedMesh.raycast (1 ray): pristine 8.7000  pristine hits 12.0000  off 8.8000  off hits 12.0000  wasm 1.8875  wasm hits 12.0000
+setVisibleAt x200000: pristine 2.8000  off 3.1000  wasm 4.9000
+UA Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36

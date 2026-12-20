@@ -3,7 +3,7 @@ import { Vector2 } from './Vector2.js';
 import { Vector3 } from './Vector3.js';
 import { Sphere } from './Sphere.js';
 import { Plane } from './Plane.js';
-import { worldOf } from '../wasm/slab.js'; // 3rs: reads the world matrix without handing it out
+import { worldOf } from '../wasm/slab.js';
 
 const _sphere = /*@__PURE__*/ new Sphere();
 const _defaultSpriteCenter = /*@__PURE__*/ new Vector2( 0.5, 0.5 );

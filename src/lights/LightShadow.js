@@ -4,6 +4,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { Vector4 } from '../math/Vector4.js';
 import { Frustum } from '../math/Frustum.js';
 import { UnsignedByteType, WebGPUCoordinateSystem } from '../constants.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _projScreenMatrix = /*@__PURE__*/ new Matrix4();
 const _lightPositionWorld = /*@__PURE__*/ new Vector3();
@@ -213,10 +214,10 @@ class LightShadow {
 	updateMatrices( light ) {
 
 		const shadowCamera = this.camera;
-		_lightPositionWorld.setFromMatrixPosition( light.matrixWorld );
+		_lightPositionWorld.setFromMatrixPosition( worldOf( light ) );
 		shadowCamera.position.copy( _lightPositionWorld );
 
-		_lookTarget.setFromMatrixPosition( light.target.matrixWorld );
+		_lookTarget.setFromMatrixPosition( worldOf( light.target ) );
 		shadowCamera.lookAt( _lookTarget );
 		shadowCamera.updateMatrixWorld();
 		this._updateMatrix( shadowCamera, this.matrix, this._frustum );

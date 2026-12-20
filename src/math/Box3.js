@@ -1,5 +1,6 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
+import { worldOf } from '../wasm/slab.js';
 
 /**
  * Represents an axis-aligned bounding box (AABB) in 3D space.
@@ -333,7 +334,7 @@ class Box3 {
 
 					}
 
-					_vector.applyMatrix4( object.matrixWorld );
+					_vector.applyMatrix4( worldOf( object ) );
 					this.expandByPoint( _vector );
 
 				}
@@ -367,7 +368,7 @@ class Box3 {
 
 				}
 
-				_box.applyMatrix4( object.matrixWorld );
+				_box.applyMatrix4( worldOf( object ) );
 
 				this.union( _box );
 
