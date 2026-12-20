@@ -4,26 +4,26 @@
   "pristine": {
    "built": 20000,
    "error": null,
-   "buildMsPerMesh": 0.008025,
-   "frameMs": 22.200000017881393,
+   "buildMsPerMesh": 0.007754999999701977,
+   "frameMs": 22.100000023841858,
    "drawn": 160000,
-   "heapMB": 157.517719
+   "heapMB": 150.903542
   },
   "off": {
    "built": 20000,
    "error": null,
-   "buildMsPerMesh": 0.007645000000298024,
-   "frameMs": 21.900000005960464,
+   "buildMsPerMesh": 0.007330000001192093,
+   "frameMs": 24.099999994039536,
    "drawn": 160000,
-   "heapMB": 148.377076
+   "heapMB": 147.923558
   },
   "wasm": {
    "built": 20000,
    "error": null,
-   "buildMsPerMesh": 0.011534999999403954,
-   "frameMs": 15,
+   "buildMsPerMesh": 0.011754999999701976,
+   "frameMs": 15.299999982118607,
    "drawn": 160000,
-   "heapMB": 143.474713
+   "heapMB": 152.820051
   }
  },
  "count": 20000,

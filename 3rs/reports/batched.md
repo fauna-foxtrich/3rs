@@ -302,3 +302,218 @@ Parts that stay JS inside the fast path:
     node 3rs/bench/batched/run-chrome.mjs ~/3rs 8321 "run=render&tree=/wt-batched&pristine=/three-r187"
     node 3rs/bench/batched/run-chrome.mjs ~/3rs 8321 "run=speed&tree=/wt-batched&pristine=/three-r187" out.json
     node 3rs/bench/batched/run-chrome.mjs ~/3rs 8321 "run=many&tree=/wt-batched&pristine=/three-r187&count=4000&per=64"
+
+---
+
+# Adoption (2026-12-19, second round)
+
+Everything above this line describes the branch before the seam landed and is kept as the record of
+that round. Where the two disagree, this section is current. Branch now contains trunk `9623630`
+(seam, gate, and the raycast organ, which landed while this round ran and was merged in too).
+
+## What changed
+
+- **One memory, one kernel instance.** The arena of fixed-size `WebAssembly.Memory` objects, its
+  first-fit allocator and the per-memory kernel instances are gone. A BatchedMesh's state is one
+  `slab.malloc` block in the seam's memory; InstancedMesh's scratch is another. `batched.js` no
+  longer imports the wasm binary.
+- **Arrays handed to three survive growth by being re-made.** `_multiDrawStarts`, `_multiDrawCounts`,
+  the three merged-draw arrays and both textures' `image.data` are typed arrays over the kernel
+  memory, and the memory now grows. `batched.js` registers one `slab.onGrow` listener; on each
+  growth it walks its live states (a set of WeakRefs) and puts a fresh array over the same bytes
+  into each property that still holds the old one. Internally the file keeps addresses only and
+  reads `slab.F64` / `slab.U32` / ... at the point of use (`FLAG_BYTES`, the seam's live binding,
+  for the info views' flag byte).
+- **`adopt()` re-reads the mesh's arrays after its `slab.malloc`**, because that allocation can be
+  the one that grows the memory and kills the arrays it was about to copy from.
+- **Math.** `crate::exact::sqrt` replaces my square-root shim; the per-function
+  `target_feature` attributes are gone (the kernel is built with simd128 as a whole). I use no
+  transcendental function, so nothing from `crate::host`. `Math.max` / `Math.min` are still my own
+  two shims (see "Seam API" below).
+- **World matrices** are read with `worldOf( obj )` in the glue (mesh and camera), and in the one
+  line each of `BatchedMesh.raycast` and `InstancedMesh.raycast` that read `this.matrixWorld`. The
+  kernel still gets the frustum planes, camera vectors and ray as numbers written by JS per call,
+  not `crate::world( slot )`: `worldOf` is the only reader that sees a matrix user code wrote by
+  hand into a handed-out Matrix4, and stock honours such a write.
+- `slab.crossings` is incremented at every kernel call (`batchedStats.crossings` kept for the bench).
+- three's files against trunk: `BatchedMesh.js` 40 / 11, `InstancedMesh.js` 15 / 2, `Object3D.js`
+  2 / 1, `lib.rs` 2 / 0. `batched.js` is 937 lines (was 1033), `batched.rs` 712 (was 741). The
+  kernel wasm is 38,515 bytes with all three organs in it, 13,356 of them this organ's.
+
+## Grades
+
+| check | where | result |
+|---|---|---|
+| unit, `UnitTests.html` | Mac, Chrome 159 | 1982 pass, 0 fail, 1 todo (trunk: same) |
+| unit, `UnitTestsAddons.html` | Mac | 145 pass, 0 fail |
+| differential, pristine r187 / off / wasm, 54 seeded cases + 14 precision + 12 edge | Mac, node 22 and Chrome 159 | 80 of 80 groups identical, max abs diff 0; seeded cases 2506 kernel calls, 0 fallbacks |
+| growth (below) | Mac, node 22 and Chrome 159, `growth: 'grow'`, `'resizable'` (Chrome), `'fixed'` | identical in all |
+| WebGL framebuffer, 10 frames, ANGLE Metal on the M1 Max | Mac, Chrome 159 | 0 bytes differ, pristine / wasm and pristine / off |
+| create / drop cycles, 12 x 300 meshes, `--expose-gc` | Mac and hearth, node | 0 blocks and 0 MB in use after gc each cycle; kernel memory settles at 92.5 MB for about 50 MB live; differential identical on reused blocks |
+| gate, `--quick --base trunk` | hearth, Chrome 156 | PASS (lines below) |
+
+**Growth test** (`growthCase` in `3rs/bench/batched/diff.mjs`, `node-growth.mjs`, `page.html?run=growth`).
+36 frames; each frame allocates in the middle, between two meshes' draws: 2500 `Object3D`, every
+third frame a new BatchedMesh of 1500 to 2400 instances, now and then a `setInstanceCount`. Four
+times a mesh outgrows its geometry table with the memory filled to within 64 bytes first, so the
+allocation that moves the mesh's own arrays is the one that grows the memory. Every draw list of
+every mesh every frame (756 mesh frames), plus bounds and raycasts of BatchedMesh and InstancedMesh,
+compared with pristine r187 and with the organ off. Memory went 2.0 to 92.5 MB and the arrays were
+replaced 16 times; all identical. The test also asserts that an array taken before the loop is
+detached afterwards, that what each mesh holds at the end is whole and over the current buffer,
+and that the memory really grew. Teeth: with the `onGrow` listener disabled the test fails at once
+(reading a detached array throws); with the re-read after `malloc` removed it fails in `adopt`.
+The ordinary differential is then run in the grown memory: identical.
+
+**Gate scoreboard** (hearth, head `7b409d3`, base trunk `9623630`):
+
+    PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
+      tests: +0 −0
+      speed: not measured (--quick)
+      render: GL call trace equality: pass
+    unit tests     PASS  +0 −0   (core 1982 / 0 / 1, addons 145 / 0 / 0, base and head)
+    oracle         PASS  4985 cases × 3 configurations, all bit-exact
+    differential   PASS  3 scenarios, 154701986 cases, 0 mismatches, max abs diff 0
+                   batched 118,178,392 cases, 0 mismatches, 2 runs bit-exact
+    GL call trace  PASS  20/20 call streams identical to base (7 scenes × 6 frames, 13 examples, 54,363 GL calls)
+    deviations     PASS  no file under test/ differs from base
+    size           PASS  kernel.wasm 38,515 B (+13,356); three.core.js + three.module.js +51,426 B
+
+`3rs/diff/batched.scenario.mjs` is the three-line adapter form; its scenario
+`3rs/diff/scenarios/batched.js` runs this report's cases (sizes 1k, 3k, 10k, the precision and edge
+cases, and 24 frames of the growth test) once per side and records every value the three-way
+harness would compare. Side A there is all of three stock (matrix organ off too), which is a
+stronger stock side than my "organ off". Not run: `--full` (pixels and speed on hearth's GPU).
+
+## Speed after adoption
+
+Same bench, same machine (Mac, Chrome 159, minimum of 3 per-run medians). The Mac's load average
+was 14 to 24 during these runs (3 to 4 in the first round), so read differences of a few percent as
+noise. ms per `onBeforeRender`, cull on, 1 crossing per call in every row:
+
+| instances | sort | in frustum | stock r187 | off | wasm | stock / wasm |
+|---|---|---|---|---|---|---|
+| 10k | on | 10% | 0.725 | 0.725 | 0.117 | 6.2x |
+| 10k | on | 50% | 1.587 | 1.575 | 0.144 | 11.0x |
+| 10k | on | 100% | 2.775 | 2.775 | 0.177 | 15.7x |
+| 10k | off | 10% | 0.569 | 0.637 | 0.108 | 5.3x |
+| 10k | off | 50% | 0.562 | 0.619 | 0.113 | 5.0x |
+| 10k | off | 100% | 0.537 | 0.588 | 0.119 | 4.5x |
+| 100k | on | 10% | 8.20 | 8.80 | 1.162 | 7.1x |
+| 100k | on | 50% | 19.5 | 20.0 | 1.450 | 13.4x |
+| 100k | on | 100% | 35.3 | 36.6 | 1.825 | 19.3x |
+| 100k | off | 10% | 6.00 | 6.55 | 1.088 | 5.5x |
+| 100k | off | 50% | 5.80 | 6.30 | 1.138 | 5.1x |
+| 100k | off | 100% | 5.45 | 5.95 | 1.212 | 4.5x |
+| 200k | on | 10% | 17.1 | 18.1 | 2.325 | 7.4x |
+| 200k | on | 50% | 41.9 | 43.7 | 2.900 | 14.4x |
+| 200k | on | 100% | 78.5 | 82.4 | 3.65 | 21.5x |
+| 200k | off | 10% | 12.0 | 13.0 | 2.175 | 5.5x |
+| 200k | off | 50% | 11.5 | 12.5 | 2.275 | 5.1x |
+| 200k | off | 100% | 10.8 | 11.0 | 2.400 | 4.5x |
+
+Other phases, 100k instances, ms per call:
+
+| | stock r187 | off | wasm | stock / wasm |
+|---|---|---|---|---|
+| `BatchedMesh.computeBoundingBox` | 13.7 | 13.7 | 1.68 | 8.2x |
+| `BatchedMesh.computeBoundingSphere` | 6.25 | 6.25 | 1.39 | 4.5x |
+| `BatchedMesh.raycast`, one ray | 10.6 | 10.9 | 1.78 | 6.0x |
+| `InstancedMesh.computeBoundingBox` | 13.1 | 12.8 | 1.29 | 10.2x |
+| `InstancedMesh.computeBoundingSphere` | 5.05 | 5.00 | 1.33 | 3.8x |
+| `InstancedMesh.raycast`, one ray | 8.60 | 8.70 | 1.79 | 4.8x |
+
+The kernel loops are as fast as before. The slowdown of the "off" path against pristine that the
+first round saw on InstancedMesh and both raycasts (1.6x to 2.6x) is gone, as the seam report says.
+
+What got slower with adoption:
+
+| | stock r187 | wasm, first round | wasm, now |
+|---|---|---|---|
+| one `onBeforeRender` each on 20000 meshes x 8 instances | 22.1 ms | 11.4 ms | 15.3 ms |
+| one `onBeforeRender` each on 4000 meshes x 64 instances | 21.4 ms | 10.4 ms | 12.2 ms |
+| construct + fill an 8-instance mesh | 7.8 us | 8.4 us | 11.8 us |
+| construct + fill a 64-instance mesh | 13.7 us | 15.9 us | 20.1 us |
+| build 200k (`addInstance` + `setMatrixAt` each) | 42.2 ms | 54.9 ms | 68.5 ms |
+| `setVisibleAt`, 200k calls | 2.9 ms | 4.5 ms | 4.9 ms |
+
+- Per call on a tiny mesh: about 0.2 us more than in the first round (node on the Mac, same bench:
+  15.5 to 20.4 ms per 20000 calls). About half of it is reading the two world matrices; it is the
+  same whether I read `worldOf( obj )` or `obj.matrixWorld`, and the stock path in this tree pays it
+  too (28.4 ms on the old trunk, 32.6 ms now, 28.7 ms pristine, same bench with the organ off). So
+  that half is the seam's price for a matrix read on an M1, not something `worldOf` avoids. The
+  other half I did not isolate (removing the crossings counter or the switch test changes nothing).
+  Still 1.4x to 1.8x faster than stock at these sizes; no threshold added.
+- Construction: one `slab.malloc`, and each growth of the memory re-makes seven arrays per live
+  mesh. With geometric growth that is a bounded number of re-makes per mesh over a build-up, but it
+  is the reason the many-mesh build figure rose. A page with thousands of BatchedMeshes pays about
+  1 us per mesh per growth of the kernel memory by anybody.
+- Build 200k: the minimum over rounds is unchanged in node (36 ms before and after), the median is
+  up; a 23 MB block per mesh means the memory grows while the bench runs. Not isolated further.
+
+## Seam API: what was missing or awkward
+
+1. **Handing a typed array to three is the hard case, and `onGrow` is the only tool for it.** It
+   works, but every organ that hands out arrays needs its own registry of live owners to walk, and
+   the cost is per owner per growth, paid for growth caused by anybody. Two things would help:
+   growth in larger steps once organs hold arrays (fewer events), or a seam-level
+   `slab.viewFor( owner, key, Type, ptr, length )` that keeps one weak list and re-makes them in one
+   place. `growth: 'resizable'` makes the problem vanish (tested: arrays replaced 0 times,
+   identical), at the access cost the seam measured.
+2. **`slab.mallocFor( owner, bytes )` plus an explicit `slab.free` of the same block is a trap.** The
+   finalizer frees the pointer it was registered with. If the organ freed that block itself earlier
+   and the arena handed the address to someone else, the finalizer later frees the stranger's live
+   block ("double free is harmless" holds only until the address is reused). There is no way to
+   unregister. I need re-allocation while the owner lives (`setInstanceCount`), so I use
+   `slab.malloc` / `slab.free` with my own FinalizationRegistry keyed on a per-block token. A fix in
+   the seam: register with an unregister token and have `slab.free` unregister.
+3. **A caller of `slab.malloc` holding arrays over the memory must re-read them after the call**,
+   including ones reached through objects (mine: the mesh's own arrays, about to be copied from).
+   The seam report's rule covers `slab.F32`; it is worth saying that it covers every array an organ
+   ever made, and that `TypedArray.set( detached )` copies nothing without complaint.
+4. **No `crate::exact::max` / `min`.** The seam's comment says to write JS `Math.max` / `Math.min`
+   out by hand. wasm's `f64.max` / `f64.min` are exactly those functions for two arguments (NaN
+   wins, -0 < +0), reachable on stable through `f64x2_max` / `f64x2_min` the same way `sqrt` is, and
+   branch-free, which matters in a hot loop (the hand-written form mispredicts; measured in the first
+   round). Proposed: add both to `crate::exact`. My two shims are in `batched.rs` meanwhile.
+5. **Size classes without coalescing**: after churn the kernel memory sits at about 1.85x the live
+   BatchedMesh bytes (92.5 MB for 50 MB) and stays there. Bounded, so acceptable; a mesh that
+   grows through many `setInstanceCount` steps leaves one dead block per size class behind until
+   something of that class is asked for again.
+6. **`worldOf` costs what `obj.matrixWorld` costs** on the M1 (above); its value is not handing the
+   matrix out. Worth knowing before anyone converts read sites expecting a speed-up per read.
+7. Only `U8` has a live-binding export (`FLAG_BYTES`); the other typed arrays are reached through
+   getters on `slab`. I did not measure a cost from that.
+8. The gate adapter runs a scenario once per side; a harness that compares inside one run (mine,
+   three-way against a pristine tree) needs a "tap" mode to fit. Done here in 20 lines (`setTap` in
+   `diff.mjs`); no change wanted, noted for the next organ.
+
+## Hazards, updated
+
+Hazards 1 and 2 of the first round (the 123rd memory; memory that cannot grow) are gone with the
+arena. Hazard 3 (simd128) is settled by the seam. Hazard 11 (trunk-off slower than pristine) is
+fixed by the seam. Hazards 4 to 10 stand. New:
+
+12. **A reference to a handed-out array that is kept across a growth is dead**: length 0, reads
+    `undefined`, writes dropped, no error. Affected: `mesh._multiDrawStarts`, `_multiDrawCounts`,
+    `_mergedDraw*`, `_matricesTexture.image.data`, `_indirectTexture.image.data`, when held in a
+    variable by outside code. three's own code re-reads the property at every use (checked for
+    `BatchedMesh.js`, the WebGL renderer's multi-draw path and the texture upload), and the gate's
+    GL call trace is identical to base. Not in `'resizable'` or `'fixed'` mode.
+13. With the raycast organ merged, `BatchedMesh.raycast` / `InstancedMesh.raycast` call a
+    `Mesh.raycast` that the raycast organ may serve. My differential is still identical to pristine
+    on its geometries; the raycast organ's accepted deviation (hits whose barycentric coordinate is
+    rounding noise) would show through instanced raycasts on geometries large enough for its BVH.
+    Not exercised by my cases.
+
+## Not measured in this round
+
+Speed on a quiet Mac; `--full` gate (pixels, speed) on hearth's GPU; Firefox and Safari; WebGPU
+rendering; a scene with thousands of BatchedMeshes while another organ grows the memory every frame.
+
+## Rerun, additions
+
+    node 3rs/bench/batched/node-growth.mjs <pristine root> [--growth=fixed]
+    node 3rs/bench/batched/run-chrome.mjs ~/3rs 8321 "run=growth&growth=grow|resizable|fixed&tree=/wt-batched&pristine=/three-r187"
+    node 3rs/diff/node-run.mjs batched.js 2
+    PUPPETEER_EXECUTABLE_PATH=/opt/google/chrome/chrome node 3rs/gate/run.mjs --quick --base trunk
