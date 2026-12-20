@@ -34,3 +34,12 @@ Port 8590. Runner `run.sh TAG ROUNDS SCENE TREES...` pairs pristine r187 (own pa
 - 05:50 Fix written: (1) WebGLProgram onFirstUse as a §8 wrapper, hookUniforms swaps unwritten float uniform caches
   for PACKED_DOUBLE ones; (2) slot handle gets wv / mw / mv / nm (one shape for all classes); worldOf, worldOfDraw,
   mvBoth, mvSync load object[ kSlot ] only; kWV gone (h.wv).
+- 06:05 Quick gate on the working tree (fix, uncommitted): PASS (oracle, size, bundle, unit +0 -0, diff 0 mismatches,
+  trace 25/25 identical, coverage, churn 19.3 MB). Committed aba15b2. build.sh: no change to generated files.
+- 06:10 Tried and dropped (no measurable gain, f/g/h runs): setVisible skipping unchanged writes (set visible 0.195 ->
+  0.178 ms), emitStock hoisted out of pushOrder (bailouts 322 -> 311: not the closure). Bound h (S5's functions, not
+  kept): renderObjects reading object[ kLayers ], setProgram object[ kReceiveShadow ] instead of the megamorphic
+  getters: 11.70 -> 11.43 ms. Bound l (LOD.update inlined in cull with kVisible reads): 11.67 -> 11.55, not kept.
+- 06:20 Matrix m (8 scenes, 2 rounds, pristine paired): fix >= 5d1e133 within noise everywhere; mixed 10k 0.86-0.87 ->
+  0.97, mixed 50k 0.90 -> 1.03-1.05. q (4 rounds): handle-only tree tQ still loses the lottery in 2 of 4 pages
+  (12.6 ms); tF 11.55-11.66 in all.
