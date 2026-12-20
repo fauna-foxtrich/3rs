@@ -57,7 +57,8 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { mvRun, mvComputed, mvPublish, mvEpoch, mvCompile, mvOff, mvDisable, mvRegisterRenderer } from '../wasm/mv.js';
+import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer } from '../wasm/mv.js';
+import { renderBegin, hookProgram } from '../wasm/render.js';
 
 /**
  * This renderer uses WebGL 2 to display scenes.
@@ -1646,6 +1647,8 @@ class WebGLRenderer {
 		 */
 		this.render = function ( scene, camera ) {
 
+			renderBegin( renderStateStack.length ); // 3RS-HOOK: render seam (frame context of this depth, fresh render stamp)
+
 			if ( camera !== undefined && camera.isCamera !== true ) {
 
 				error( 'WebGLRenderer.render: camera is not an instance of THREE.Camera.' );
@@ -1728,7 +1731,7 @@ class WebGLRenderer {
 			}
 
 			// 3rs: visibility pass and sort in the kernel; 0 = not taken, 1 = projected, 2 = projected and sorted
-			const culled = camera.isArrayCamera ? 0 : cullProject( scene, camera, _this.sortObjects, !! ( _opaqueSort || _transparentSort ), currentRenderList, currentRenderState, objects, _frustum, _projScreenMatrix );
+			const culled = camera.isArrayCamera ? 0 : cullProject( scene, camera, _this.sortObjects, !! ( _opaqueSort || _transparentSort ), currentRenderList, currentRenderState, objects, _frustum, _projScreenMatrix, _this.info.render.frame, renderStateStack.length - 1 );
 
 			if ( culled === 0 ) projectObject( scene, camera, 0, _this.sortObjects );
 
@@ -2249,7 +2252,7 @@ class WebGLRenderer {
 
 		function getProgram( material, scene, object ) {
 
-			mvCompile( material ); // 3rs organ/mv: customProgramCacheKey / onBeforeCompile (user code inside a draw) may run below
+			hookProgram( material ); // 3RS-HOOK: render seam (user epoch: onBeforeCompile / customProgramCacheKey may run below)
 
 			if ( scene.isScene !== true ) scene = _emptyScene; // scene could be a Mesh, Line, Points, ...
 
