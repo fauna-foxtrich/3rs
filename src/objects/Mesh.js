@@ -8,6 +8,7 @@ import { Triangle } from '../math/Triangle.js';
 import { BackSide, FrontSide } from '../constants.js';
 import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
+import { raycastMesh } from '../wasm/raycast.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -290,6 +291,9 @@ class Mesh extends Object3D {
 	}
 
 	_computeIntersections( raycaster, intersects, rayLocalSpace ) {
+
+		// 3rs organ "raycast": Rust picks the triangles, checkGeometryIntersection still builds each hit
+		if ( this.getVertexPosition === Mesh.prototype.getVertexPosition && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		let intersection;
 
