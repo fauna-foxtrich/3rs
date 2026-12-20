@@ -111,7 +111,7 @@ from a face's own plane. Mouse picking cannot produce it.
 I did not find a cheap way to reproduce it: it needs every triangle whose plane contains the ray, wherever it
 is, which is a second acceleration structure over plane space to return hits that are wrong. This is a
 tolerance in the sense of contract §7 and I am stating it rather than hiding it: **the organ omits stock's
-off-triangle noise hits for rays coplanar with a skew triangle.** Decision for Fauna/Harry: accept, or require
+off-triangle noise hits for rays coplanar with a skew triangle.** Decision for the maintainer: accept, or require
 reproduction.
 
 The sibling case I do reproduce: a collinear or needle-thin triangle is hit by stock about 0.6% to 8% of the
