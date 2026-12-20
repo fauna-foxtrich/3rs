@@ -1728,7 +1728,7 @@ class WebGLRenderer {
 			}
 
 			// 3rs: visibility pass and sort in the kernel; 0 = not taken, 1 = projected, 2 = projected and sorted
-			const culled = camera.isArrayCamera ? 0 : cullProject( scene, camera, _this.sortObjects, !! ( _opaqueSort || _transparentSort ), currentRenderList, currentRenderState, objects, _frustum, _projScreenMatrix );
+			const culled = camera.isArrayCamera ? 0 : cullProject( scene, camera, _this.sortObjects, !! ( _opaqueSort || _transparentSort ), currentRenderList, currentRenderState, objects, _frustum, _projScreenMatrix, _this.info.render.frame );
 
 			if ( culled === 0 ) projectObject( scene, camera, 0, _this.sortObjects );
 

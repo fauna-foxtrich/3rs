@@ -1,0 +1,37 @@
+# hearth, RTX 3060 (ANGLE Vulkan), Chrome 156, 2026-12-20, branch at d0b7a3c, trunk f2254a6. Variants: stock = __3RS.off true; seam = slab + matrix only; cull = this branch with the shadow organ off (mv shadow path); rust = this branch; trunk = trunk checkout
+## d-nd
+GPU: ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)
+n=10000 dir draws/frame=0 crossings/frame=1 | shadow pass ms stock 2.53 cull 4.50 rust 1.86 (1.36x) seam 4.88 trunk 4.97 (0.51x) | render ms stock 13.97 cull 11.91 rust 8.46 (1.65x) seam 20.63 trunk 12.83 (1.09x)
+n=10000 spot4 draws/frame=0 crossings/frame=4 | shadow pass ms stock 12.69 cull 19.80 rust 9.68 (1.31x) seam 20.18 trunk 18.61 (0.68x) | render ms stock 25.49 cull 27.99 rust 18.38 (1.39x) seam 35.52 trunk 27.39 (0.93x)
+n=10000 point draws/frame=0 crossings/frame=6 | shadow pass ms stock 13.77 cull 18.67 rust 3.70 (3.72x) seam 17.57 trunk 17.92 (0.77x) | render ms stock 26.47 cull 26.77 rust 11.89 (2.23x) seam 31.68 trunk 25.97 (1.02x)
+n=50000 dir draws/frame=0 crossings/frame=1 | shadow pass ms stock 15.42 cull 22.70 rust 12.03 (1.28x) seam 21.48 trunk 23.06 (0.67x) | render ms stock 78.74 cull 64.81 rust 54.16 (1.45x) seam 94.68 trunk 65.77 (1.20x)
+n=50000 spot4 draws/frame=0 crossings/frame=4 | shadow pass ms stock 65.38 cull 89.26 rust 51.61 (1.27x) seam 89.91 trunk 92.18 (0.71x) | render ms stock 129.14 cull 131.72 rust 97.33 (1.33x) seam 166.06 trunk 136.20 (0.95x)
+n=50000 point draws/frame=0 crossings/frame=6 | shadow pass ms stock 73.09 cull 87.53 rust 17.96 (4.07x) seam 86.63 trunk 89.57 (0.82x) | render ms stock 138.06 cull 128.11 rust 60.69 (2.28x) seam 157.34 trunk 130.76 (1.06x)
+## d-10k-dir
+GPU: ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)
+n=10000 dir draws/frame=20001 crossings/frame=1 | shadow pass ms stock 33.06 cull 33.63 rust 37.58 (0.88x) seam 37.13 trunk 36.65 (0.90x) | render ms stock 95.56 cull 92.81 rust 103.91 (0.92x) seam 106.22 trunk 103.13 (0.93x)
+## d-10k-spot4
+GPU: ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)
+n=10000 spot4 draws/frame=49636 crossings/frame=4 | shadow pass ms stock 119.42 cull 131.34 rust 125.91 (0.95x) seam 130.35 trunk 124.19 (0.96x) | render ms stock 183.13 cull 192.43 rust 188.73 (0.97x) seam 195.23 trunk 184.64 (0.99x)
+## d-10k-point
+GPU: ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)
+n=10000 point draws/frame=20332 crossings/frame=6 | shadow pass ms stock 55.81 cull 53.24 rust 48.09 (1.16x) seam 56.83 trunk 53.44 (1.04x) | render ms stock 126.18 cull 113.58 rust 109.91 (1.15x) seam 128.10 trunk 116.11 (1.09x)
+## d-50k-dir
+GPU: ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)
+n=50000 dir draws/frame=100001 crossings/frame=1 | shadow pass ms stock 167.48 cull 173.97 rust 172.61 (0.97x) seam 189.79 trunk 172.06 (0.97x) | render ms stock 499.46 cull 515.96 rust 526.98 (0.95x) seam 543.35 trunk 526.46 (0.95x)
+## d-50k-point
+GPU: ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)
+n=50000 point draws/frame=100733 crossings/frame=6 | shadow pass ms stock 301.19 cull 273.17 rust 275.12 (1.09x) seam 265.25 trunk 342.14 (0.88x) | render ms stock 681.49 cull 641.87 rust 686.86 (0.99x) seam 593.68 trunk 706.78 (0.96x)
+## d-first
+GPU: ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)
+FIRST n=10000 dir | shadow pass ms stock 40.51 cull 39.87 rust 42.35 (0.96x) | render ms stock 126.49 cull 125.39 rust 129.13 (0.98x)
+FIRST n=10000 spot4 | shadow pass ms stock 171.88 cull 155.94 rust 157.51 (1.09x) | render ms stock 254.21 cull 245.50 rust 245.31 (1.04x)
+FIRST n=10000 point | shadow pass ms stock 67.97 cull 74.55 rust 72.25 (0.94x) | render ms stock 147.24 cull 158.50 rust 161.30 (0.91x)
+FIRST n=50000 dir | shadow pass ms stock 207.19 cull 191.46 rust 211.39 (0.98x) | render ms stock 600.96 cull 582.56 rust 602.53 (1.00x)
+FIRST n=50000 spot4 | shadow pass ms stock 751.89 cull 813.92 rust 806.13 (0.93x) | render ms stock 1172.41 cull 1230.03 rust 1209.25 (0.97x)
+FIRST n=50000 point | shadow pass ms stock 318.13 cull 324.80 rust 330.65 (0.96x) | render ms stock 696.98 cull 689.60 rust 723.81 (0.96x)
+## rerun 10k dir real draws, 9 rounds (stock,cull,rust), per-round shadow ms
+n=10000 dir | shadow pass ms stock 35.47 cull 38.25 rust 35.52 (1.00x) | render ms stock 108.81 cull 108.88 rust 105.47 (1.03x)
+stock 35.47 32.87 33.19 35.07 56.79 36.92 43.96 56.17 32.45
+cull 34.16 34.01 33.84 48.58 50.46 38.36 45.25 34.46 38.25
+rust 33.27 32.41 36.98 41.25 39.59 35.52 51.01 33.38 34.26

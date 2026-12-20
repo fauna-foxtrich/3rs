@@ -22,6 +22,7 @@ const SCENARIOS = [
 	[ 'matrix-dirty.js', CORE, {}, null ],
 	[ 'async-takeover.js', CORE, {}, null ], // made for this file: pending objects whose matrices were never handed out
 	[ 'cull-lists.js', FULL, {}, 'cull' ],
+	[ 'shadow-casters.js', FULL, {}, 'shadow' ],
 	[ 'mv-draw.js', FULL, { mvMain: true }, 'mv', 'heavy' ],
 	[ 'anim-mixer.js', CORE, {}, 'anim' ],
 	[ 'anim-skeleton.js', CORE, {}, 'anim' ],
@@ -129,7 +130,7 @@ export async function run( page, env ) {
 			if ( r.arrived.length !== arrivals.length ) problems.push( `${scenario} ${plan}: ${r.arrived.length} of ${arrivals.length} arrivals happened` );
 			if ( plan === 'never' && r.ready !== false ) problems.push( `${scenario} never: the kernel is installed` );
 			if ( plan !== 'never' && r.ready !== true ) problems.push( `${scenario} ${plan}: the kernel is not installed at the end` );
-			if ( plan !== 'never' && organ !== null && r.organWorkAfter === 0 ) problems.push( `${scenario} ${plan}: no wasm work by the organs after the arrival (${organ})` );
+			if ( plan !== 'never' && organ !== null && ! ( r.organAfter[ organ ] > 0 ) ) problems.push( `${scenario} ${plan}: no wasm work by ${organ} after the arrival` );
 			if ( plan === 'never' && r.organWorkBefore !== 0 ) problems.push( `${scenario} never: organs made ${r.organWorkBefore} wasm calls without a module` );
 
 		}

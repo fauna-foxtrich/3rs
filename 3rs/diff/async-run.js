@@ -8,7 +8,8 @@
 //
 // runOne( { base, scenario, entry, seed, fetched, arrivals: [ [ atRecord, names | null ], ... ], dump } )
 //   -> { items: [ label, kind, hash | string, count ], dumped: the values of item `dump`, arrived: [ record count, ... ], ready, loaded,
-//        organWorkBefore / organWorkAfter: wasm calls the organs made before / after the first arrival }
+//        organWorkBefore / organWorkAfter: wasm calls the organs made before / after the first arrival,
+//        organAfter: the same per organ, after the first arrival }
 
 function mulberry32( seed ) {
 
@@ -102,9 +103,11 @@ export async function runOne( { base, scenario, entry, seed, fetched = false, ar
 
 	// work the organs did in wasm (their own crossing counters; a count is only made once a module is there)
 	const G = {};
-	for ( const f of [ 'cull', 'mv', 'anim', 'shape', 'geom', 'raycast', 'batched' ] ) G[ f ] = await import( base + 'src/wasm/' + f + '.js' );
-	const organWork = () => G.cull.cullStats.crossings + G.mv.mvStats.crossings + G.anim.stats.crossings + G.shape.shapeStats.crossings +
-		G.geom.geomStats.crossings + G.raycast.raycastStats().queries + G.batched.batchedStats.crossings;
+	for ( const f of [ 'cull', 'mv', 'anim', 'shape', 'geom', 'raycast', 'batched', 'shadow' ] ) G[ f ] = await import( base + 'src/wasm/' + f + '.js' );
+	const byOrgan = () => ( { cull: G.cull.cullStats.crossings, mv: G.mv.mvStats.crossings, anim: G.anim.stats.crossings, shape: G.shape.shapeStats.crossings,
+		geom: G.geom.geomStats.crossings, raycast: G.raycast.raycastStats().queries, batched: G.batched.batchedStats.crossings, shadow: G.shadow.shadowStats.crossings } );
+	const organWork = () => Object.values( byOrgan() ).reduce( ( a, b ) => a + b, 0 );
+	let byAt = null;
 
 	// render depth: no arrival inside a draw
 	let depth = 0;
@@ -142,7 +145,7 @@ export async function runOne( { base, scenario, entry, seed, fetched = false, ar
 			const [ , names ] = plan.shift();
 			S.slab.arrive( names === null ? undefined : names );
 			arrived.push( count );
-			if ( workAt < 0 ) workAt = organWork();
+			if ( workAt < 0 ) { workAt = organWork(); byAt = byOrgan(); }
 
 		}
 
@@ -157,7 +160,8 @@ export async function runOne( { base, scenario, entry, seed, fetched = false, ar
 		items: rec.items.map( x => x[ 1 ] === 's' ? x : [ x[ 0 ], 'n', hashItem( rec.nums, x[ 2 ], x[ 3 ] ), x[ 3 ] ] ), n: rec.n, records: count, arrived,
 		dumped: dump >= 0 && dump < rec.items.length && rec.items[ dump ][ 1 ] === 'n' ? Array.from( rec.nums.subarray( rec.items[ dump ][ 2 ], rec.items[ dump ][ 2 ] + rec.items[ dump ][ 3 ] ) ) : null,
 		ready: S.slab ? S.slab.ready : null, loaded: S.slab ? S.slab.loaded : [],
-		organWorkAfter: workAt < 0 ? 0 : organWork() - workAt, organWorkBefore: workAt < 0 ? organWork() : workAt
+		organWorkAfter: workAt < 0 ? 0 : organWork() - workAt, organWorkBefore: workAt < 0 ? organWork() : workAt,
+		organAfter: byAt === null ? {} : Object.fromEntries( Object.entries( byOrgan() ).map( ( [ k, v ] ) => [ k, v - byAt[ k ] ] ) )
 	};
 
 }

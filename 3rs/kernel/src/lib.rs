@@ -33,6 +33,8 @@ mod geom;
 #[cfg(feature = "core")]
 mod cull; // render path: part of the core module
 #[cfg(feature = "core")]
+mod shadow; // render path: part of the core module
+#[cfg(feature = "core")]
 mod mv; // organ/mv: modelView + normal matrices of a render run (render path: core module)
 #[cfg(feature = "shape")]
 mod shape; // off-frame: its own module, src/wasm/shape.wasm.js
