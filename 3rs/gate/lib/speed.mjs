@@ -12,8 +12,8 @@
 // (whole-frame-2026-12-20.md, "Method"), which inflated every "×stock" taken against it.
 //
 // Per scene every build builds the same scene and warms up. Then each tick runs one frame of every build, one
-// browser at a time, in an order that rotates every tick, so whatever else the machine is doing lands on all of
-// them alike. A round is FRAMES ticks and its figure is the median frame; a build's figure is its best of ROUNDS.
+// browser at a time, in a random order drawn afresh every tick, so whatever else the machine is doing lands on all
+// of them alike. After its timed frame each build waits (untimed) for its GPU process to finish the frame. A round is FRAMES ticks and its figure is the median frame; a build's figure is its best of ROUNDS.
 //
 //   frame = app mutation + renderer.render(), CPU side, in ms. Phases: mutate, updateMatrixWorld, shadow, render.
 //   ×stock   = stock / rust      (headline: geometric mean)          ×base = base / rust   (the change itself)
@@ -35,11 +35,11 @@ export const FLOOR_MS = 0.05;
 export const SCENES = [ [ 'static', 1000 ], [ 'static', 10000 ], [ 'static', 50000 ], [ 'moving', 1000 ], [ 'moving', 10000 ], [ 'moving', 50000 ], [ 'hierarchy', 10000 ], [ 'multi', 10000 ], [ 'culled', 10000 ] ];
 export const ROUNDS = 6, FRAMES = 40, WARMUP = 60;
 
-// Linux: pin every build's renderer processes to the same logical CPU (GATE_SPEED_CPU, default the last one). The
-// builds run one at a time, so sharing a CPU costs nothing, and it gives them the same core: with each build in
-// its own process the scheduler otherwise places them on different cores, and on a busy machine one may sit on a
-// core whose hyper-thread sibling is loaded while another does not, which is noise no interleaving removes.
-// Measured on hearth under load: A/A control 11.6% apart unpinned (see README.md, "Speed").
+// Linux: pin every build's renderer processes to the same logical CPU (GATE_SPEED_CPU, default the last one; -1
+// turns it off). The builds run one at a time, so sharing a CPU costs nothing, and it gives them the same core:
+// unpinned, the scheduler keeps each build's process on its own core, and on a busy machine those cores differ
+// (a loaded hyper-thread sibling, another job), which is a per-build bias that no interleaving or pairing removes.
+// Measured on hearth under load: two identical stock builds up to 15% apart unpinned, at most 6% pinned (README.md, "Speed").
 function descendants( root ) {
 
 	const kids = new Map();
@@ -107,23 +107,25 @@ export async function speed( ctx ) {
 			await page.waitForFunction( () => window.gate !== undefined, { timeout: 120000 } );
 			if ( v === 'rust' ) { res.rendererInPage = await page.evaluate( () => window.gate.renderer() ); res.isolated = await page.evaluate( () => window.gate.isolated() ); }
 			pages[ v ] = page;
-			res.pinned = process.env.GATE_SPEED_CPU ? pinRenderers( browser, Number( process.env.GATE_SPEED_CPU ) ) : 'not pinned';
+			const cpu = process.env.GATE_SPEED_CPU !== undefined ? Number( process.env.GATE_SPEED_CPU ) : os.cpus().length - 1;
+			res.pinned = cpu >= 0 ? pinRenderers( browser, cpu ) : 'not pinned (GATE_SPEED_CPU=-1)';
 
 		}
 
 		for ( let si = 0; si < scenes.length; si ++ ) {
 
 			const [ kind, n ] = scenes[ si ], entry = out[ si ];
+			// A fresh random order every tick (seeded, so a run can be repeated). A rotation keeps the cyclic order, so
+			// each build would always follow the same other build; measured on hearth that alone put two identical
+			// trees 2 to 6% apart.
+			let seed = 0x3e5 + si;
+			const rand = () => { seed = ( seed + 0x6d2b79f5 ) | 0; let t = Math.imul( seed ^ ( seed >>> 15 ), 1 | seed ); t = ( t + Math.imul( t ^ ( t >>> 7 ), 61 | t ) ) ^ t; return ( ( t ^ ( t >>> 14 ) ) >>> 0 ) / 4294967296; };
+			const order = () => { const a = variants.slice(); for ( let k = a.length - 1; k > 0; k -- ) { const j = Math.floor( rand() * ( k + 1 ) ); [ a[ k ], a[ j ] ] = [ a[ j ], a[ k ] ]; } return a; };
 			for ( const v of variants ) entry.variants[ v ] = await pages[ v ].evaluate( o => window.gate.soloSetup( o ), { variant: pageVariant[ v ], kind, n } );
 			const round = async ( ticks, record ) => {
 
 				if ( record ) for ( const v of variants ) await pages[ v ].evaluate( () => window.gate.soloRoundStart() );
-				for ( let i = 0; i < ticks; i ++ ) for ( let k = 0; k < variants.length; k ++ ) {
-
-					const v = variants[ ( k + i ) % variants.length ];
-					await pages[ v ].evaluate( r => window.gate.soloTick( r ), record );
-
-				}
+				for ( let i = 0; i < ticks; i ++ ) for ( const v of order() ) await pages[ v ].evaluate( r => window.gate.soloTick( r ), record );
 
 				if ( record ) for ( const v of variants ) entry.rounds[ v ].push( await pages[ v ].evaluate( () => window.gate.soloRoundEnd() ) );
 

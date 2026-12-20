@@ -246,16 +246,30 @@ Scenes (from the baseline bench, so the numbers are comparable): `static` and `m
   machine. (One scene's quiet control does not vouch for another scene: with each build in its own process the
   noise is not shared between pairs. On a loaded hearth, base against a code-identical Rust tree came out 6%
   "slower" on a scene whose own control was within 3.4%.)
-- `GATE_SPEED_CPU=<n>` (Linux) pins every build's renderer processes to one logical CPU. Off by default: on a loaded
-  machine one shared CPU made the spread worse, not better (below).
+- On Linux every build's renderer processes are pinned to one logical CPU (the last; `GATE_SPEED_CPU=<n>` to choose,
+  `-1` to turn it off). The builds run one at a time, so they lose nothing by sharing it, and they get the same
+  core. After its timed frame each build waits, untimed, for its GPU process to finish (a 1×1 `readPixels`), so one
+  build's GPU work never overlaps the next build's timed frame.
 
-Where the 5% comes from. Separate processes are noisier than one page (the scheduler puts each build on its own
-core), which is why the ratios are paired. Measured on hearth (i3-10100F, RTX 3060, Chrome 156) on 2026-12-20,
-while other agents' benchmarks ran on the same machine (load average 5 to 19 on 8 threads):
-NOISE_PLACEHOLDER
-5% stays the margin: above what the paired control shows under load, and small enough to catch the regressions
-the gate exists for. **The noise on a quiet hearth has still not been measured.** Do that (`--full --only speed`,
-read the `control` column) and tighten the margin if the control allows.
+Where the 5% comes from, and what is not yet known. Separate processes are noisier than one page, and each step
+above answers a bias measured on hearth (i3-10100F, RTX 3060, Chrome 156) on 2026-12-20, every run with other
+agents' benchmarks on the machine (load average 3 to 19 on 8 threads). "Control" is stock against stock, "identical"
+is base against a Rust tree with the same `src/` (both should be 1.00):
+
+| design | load | control, worst of 9 scenes | identical trees |
+|---|---|---|---|
+| unpaired best-of-rounds, rotating order (2 scenes) | 6 | 11.6% | up to 9% apart |
+| paired ratios, rotating order (two runs) | 5 to 19 | 9.9%; 23% | 0.93 to 1.03 |
+| paired, random order, GPU wait | 4 to 9 | 15.3% (the control slower on all 9) | 0.93 to 0.99 |
+| the same, renderers pinned to one CPU (5 scenes) | 8 to 10 | 6.0% (others 1.2 to 4.7%) | 0.91 to 1.03 |
+
+None of these runs could certify anything, and the gate said so (INCONCLUSIVE every time but the first, which
+predates the rule). What they show: with every build in its own process, a loaded machine gives each process a
+bias of several percent that pairing does not cancel, because it is a property of where the process runs, not of
+when. Pinning removes most of it. 5% stays the margin: it is what a pinned control reaches under load, and small
+enough to catch the regressions the gate exists for. **The noise on a quiet hearth has still not been measured;**
+every run above shared the machine. Do that (`--full --only speed`, read the `control` and `×base` columns, which
+should both be 1.00 when base is the tree's own commit) and tighten the margin if the control allows.
 
 ## Real GPU
 

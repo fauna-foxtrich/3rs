@@ -228,6 +228,10 @@ async function soloTick( record ) {
 	const t2 = performance.now();
 	solo.f ++;
 	if ( rec ) { rec.mutate.push( t1 - t0 ); rec.render.push( t2 - t1 ); rec.umw.push( s.timers.umw ); rec.shadow.push( s.timers.shadow ); }
+	// Outside the timed part: wait until this build's GPU process has run the frame, so that its work does not
+	// overlap the next build's timed frame (the builds are separate processes and would otherwise run concurrently).
+	const gl = s.renderer.getContext();
+	gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, solo.px || ( solo.px = new Uint8Array( 4 ) ) );
 
 }
 
