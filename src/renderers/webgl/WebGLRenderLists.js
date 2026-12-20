@@ -143,6 +143,49 @@ function WebGLRenderList() {
 
 	}
 
+	// 3rs cull: a render item whose fields the kernel already knows; writes exactly what push() writes
+	// list: 0 opaque, 1 transmissive, 2 transparent
+
+	function pushItem( id, object, geometry, material, groupOrder, renderOrder, z, list ) {
+
+		let renderItem = renderItems[ renderItemsIndex ];
+
+		if ( renderItem === undefined ) {
+
+			renderItem = {
+				id: id,
+				object: object,
+				geometry: geometry,
+				material: material,
+				materialVariant: 0,
+				groupOrder: groupOrder,
+				renderOrder: renderOrder,
+				z: z,
+				group: null
+			};
+
+			renderItems[ renderItemsIndex ] = renderItem;
+
+		} else {
+
+			renderItem.id = id;
+			renderItem.object = object;
+			renderItem.geometry = geometry;
+			renderItem.material = material;
+			renderItem.materialVariant = 0;
+			renderItem.groupOrder = groupOrder;
+			renderItem.renderOrder = renderOrder;
+			renderItem.z = z;
+			renderItem.group = null;
+
+		}
+
+		renderItemsIndex ++;
+
+		( list === 0 ? opaque : ( list === 1 ? transmissive : transparent ) ).push( renderItem );
+
+	}
+
 	function unshift( object, geometry, material, groupOrder, z, group ) {
 
 		const renderItem = getNextRenderItem( object, geometry, material, groupOrder, z, group );
@@ -199,6 +242,7 @@ function WebGLRenderList() {
 
 		init: init,
 		push: push,
+		pushItem: pushItem,
 		unshift: unshift,
 		finish: finish,
 

@@ -1,3 +1,4 @@
+import { kGeometry, kMaterial, bindGeometry, bindMaterial, markStockFrustumTest } from '../wasm/cull.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Sphere } from '../math/Sphere.js';
@@ -236,6 +237,14 @@ class Mesh extends Object3D {
 		return frustum.intersectsObject( this );
 
 	}
+
+	// 3rs cull: the kernel reads the geometry's bounding sphere and the material's class by slot
+
+	get geometry() { return this[ kGeometry ]; }
+	set geometry( v ) { bindGeometry( this, v ); }
+
+	get material() { return this[ kMaterial ]; }
+	set material( v ) { bindMaterial( this, v ); }
 
 	/**
 	 * Computes intersection points between a casted ray and this line.
@@ -512,5 +521,7 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 	return intersection;
 
 }
+
+markStockFrustumTest( Mesh.prototype.intersectsFrustum );
 
 export { Mesh };

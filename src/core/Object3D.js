@@ -5,6 +5,7 @@ import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree } from '../wasm/slab.js';
+import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D } from '../wasm/cull.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
@@ -79,6 +80,7 @@ class Object3D extends EventDispatcher {
 		this[ kOrder ] = undefined;
 		this[ kForeign ] = false;
 		this[ kPivot ] = null;
+		cullInit( this ); // 3rs cull: visible, frustumCulled, renderOrder and layers.mask live in the slab too
 
 		/**
 		 * This flag can be used for type testing.
@@ -290,7 +292,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Layers}
 		 */
-		this.layers = new Layers();
+		this[ kLayers ] = layersView( _slot );
 
 		/**
 		 * When set to `true`, the 3D object gets rendered.
@@ -1178,6 +1180,20 @@ class Object3D extends EventDispatcher {
 	get matrixWorld() { return this[ kMatrixWorld ]; }
 	set matrixWorld( v ) { this[ kMatrixWorld ] = v; if ( this[ kForeign ] === false ) { this[ kForeign ] = true; bumpTopology(); } }
 
+	// 3rs cull: read by the kernel's visibility pass
+
+	get visible() { return this[ kVisible ]; }
+	set visible( v ) { setVisible( this, v ); }
+
+	get frustumCulled() { return this[ kFrustumCulled ]; }
+	set frustumCulled( v ) { setFrustumCulled( this, v ); }
+
+	get renderOrder() { return this[ kRenderOrder ]; }
+	set renderOrder( v ) { setRenderOrder( this, v ); }
+
+	get layers() { return this[ kLayers ]; }
+	set layers( v ) { setLayers( this, v ); }
+
 	get pivot() { return this[ kPivot ]; }
 	set pivot( v ) { if ( ( v === null ) !== ( this[ kPivot ] === null ) ) bumpTopology(); this[ kPivot ] = v; }
 
@@ -1758,5 +1774,7 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
  * @default true
  */
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
+
+registerObject3D( Object3D.prototype );
 
 export { Object3D };
