@@ -55,6 +55,7 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
+import { mvRun, mvComputed, mvEpoch, mvUserCode, mvOff } from '../wasm/mv.js';
 
 /**
  * This renderer uses WebGL 2 to display scenes.
@@ -1197,7 +1198,7 @@ class WebGLRenderer {
 
 		// Buffer rendering
 
-		this.renderBufferDirect = function ( camera, scene, geometry, material, object, group ) {
+		const _renderBufferDirect = this.renderBufferDirect = function ( camera, scene, geometry, material, object, group ) { // 3rs organ/mv keeps the original to detect a patched one
 
 			if ( scene === null ) scene = _emptyScene; // renderBufferDirect second parameter used to be fog (could be null)
 
@@ -2142,7 +2143,15 @@ class WebGLRenderer {
 
 			const overrideMaterial = scene.isScene === true ? scene.overrideMaterial : null;
 
-			for ( let i = 0, l = renderList.length; i < l; i ++ ) {
+			// 3rs organ/mv: modelViewMatrix and normalMatrix of a whole run of items in one kernel call.
+			// `runEnd` is one past the run the current item belongs to; `computed` says the kernel did it.
+			// A user callback fired from inside a draw (mvEpoch) ends the run early; after a few of
+			// those the rest of the list takes the stock per-object path.
+			const l = renderList.length;
+			const fast = _nodesHandler === null && _this.renderBufferDirect === _renderBufferDirect && mvOff( 'mv-main' ) === false;
+			let runEnd = fast ? 0 : l, computed = false, epoch = 0, reruns = 0;
+
+			for ( let i = 0; i < l; i ++ ) {
 
 				const renderItem = renderList[ i ];
 
@@ -2157,7 +2166,22 @@ class WebGLRenderer {
 
 				if ( object.layers.test( camera.layers ) ) {
 
-					renderObject( object, scene, camera, geometry, material, group );
+					if ( i >= runEnd || ( computed === true && epoch !== mvEpoch ) ) {
+
+						if ( i < runEnd && ++ reruns > 4 ) {
+
+							runEnd = l; computed = false;
+
+						} else {
+
+							runEnd = mvRun( renderList, i, l, camera, overrideMaterial );
+							computed = mvComputed; epoch = mvEpoch;
+
+						}
+
+					}
+
+					renderObject( object, scene, camera, geometry, material, group, computed );
 
 				}
 
@@ -2165,13 +2189,17 @@ class WebGLRenderer {
 
 		}
 
-		function renderObject( object, scene, camera, geometry, material, group ) {
+		function renderObject( object, scene, camera, geometry, material, group, computed ) {
 
 			if ( _nodesHandler !== null && material.isNodeMaterial ) _nodesHandler.setObject( object, material );
 			object.onBeforeRender( _this, scene, camera, geometry, material, group );
 
-			object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
-			object.normalMatrix.getNormalMatrix( object.modelViewMatrix );
+			if ( computed !== true ) { // 3rs organ/mv: stock path (hooked objects, short runs, organ off)
+
+				object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
+				object.normalMatrix.getNormalMatrix( object.modelViewMatrix );
+
+			}
 
 			material.onBeforeRender( _this, scene, camera, geometry, object, group );
 
@@ -2208,6 +2236,8 @@ class WebGLRenderer {
 		}
 
 		function getProgram( material, scene, object ) {
+
+			mvUserCode(); // 3rs organ/mv: customProgramCacheKey / onBeforeCompile may run below
 
 			if ( scene.isScene !== true ) scene = _emptyScene; // scene could be a Mesh, Line, Points, ...
 

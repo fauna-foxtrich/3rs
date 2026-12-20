@@ -27,7 +27,11 @@ const ARENA_U32 = MAX_NODES * 4;
 export const ALWAYS_WASM = CFG.alwaysWasm === true; // route even childless nodes through wasm (tests)
 const USE_FINALIZER = CFG.finalizer !== false;
 
-const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4;
+// organ column region (contract §10): organ glue modules bump-allocate their own columns from the
+// tail of the same linear memory with organAlloc(); the core layout below is untouched.
+// (organ/mv: same interface as organ/cull's edit; mv needs 204 bytes per slot.)
+const ORGAN_BYTES = CFG.organBytes !== undefined ? CFG.organBytes : MAX_NODES * 216 + 65536;
+const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4 + ORGAN_BYTES;
 const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) ) / 65536 );
 const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
 
@@ -249,6 +253,23 @@ export function updateTree( root, force, base ) {
 	}
 
 }
+
+// ---- organ columns (contract §10) -------------------------------------------------------------
+
+let organTop = ARENA_END * 4;
+const ORGAN_END = organTop + ORGAN_BYTES;
+
+// returns a byte offset into MEMORY, 8-aligned, zero-filled, never moved or freed
+export function organAlloc( bytes ) {
+
+	const p = ( organTop + 7 ) & ~ 7;
+	if ( p + bytes > ORGAN_END ) throw new Error( '3rs: organ column region exhausted (raise __3RS.organBytes)' );
+	organTop = p + bytes;
+	return p;
+
+}
+
+export { memory as MEMORY };
 
 // test hook
 export const _kernel = ex;

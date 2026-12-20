@@ -5,7 +5,7 @@ import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree } from '../wasm/slab.js';
-import { Matrix3 } from '../math/Matrix3.js';
+import { modelViewMatrixView, normalMatrixView, mvDefaultHooks } from '../wasm/mv.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
 
@@ -222,7 +222,7 @@ class Object3D extends EventDispatcher {
 			 * @type {Matrix4}
 			 */
 			modelViewMatrix: {
-				value: new Matrix4()
+				value: modelViewMatrixView( _slot ) // 3rs organ/mv: view onto the kernel's MV column
 			},
 			/**
 			 * Represents the object's normal matrix.
@@ -231,7 +231,7 @@ class Object3D extends EventDispatcher {
 			 * @type {Matrix3}
 			 */
 			normalMatrix: {
-				value: new Matrix3()
+				value: normalMatrixView( _slot ) // 3rs organ/mv: view onto the kernel's NM column
 			}
 		} );
 
@@ -1758,5 +1758,7 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
  * @default true
  */
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
+
+mvDefaultHooks( Object3D.prototype ); // 3rs organ/mv: three's own empty hooks
 
 export { Object3D };
