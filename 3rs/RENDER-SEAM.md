@@ -51,7 +51,7 @@ Where this differs from the review, and why:
 ### 2.1 Resource spaces (`src/wasm/slab.js`, seam-owned)
 
 `slab.space( name )` returns `{ slotOf( owner ), addColumn( name, type, width ), gen( slot ) }`. The Object3D slab is
-space `object`, unchanged. Each space has its own block count (4096 slots per block, as now), free list,
+space `object`, unchanged. Each space has its own block count (1,024 slots per block; the object space keeps 4,096. Smaller blocks were adopted at S1, because whole 4,096-slot blocks held about 175 KB more than the exact-size records they replaced and used up the churn headroom), free list,
 FinalizationRegistry and a `GEN` column. Columns of all spaces share the 64-entry directory (object space uses 4–6 today,
 the two resource spaces 5 each). In resource spaces **slot 0 is never handed out**, so a zeroed column means "none",
 the convention cull's record addresses already use.
