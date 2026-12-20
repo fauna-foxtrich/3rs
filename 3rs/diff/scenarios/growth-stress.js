@@ -82,8 +82,11 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	const names = new WeakMap();
 	const gul = gl.getUniformLocation, m4 = gl.uniformMatrix4fv, m3 = gl.uniformMatrix3fv;
 	gl.getUniformLocation = function ( program, n ) { const loc = gul.call( gl, program, n ); if ( loc !== null ) names.set( loc, n ); return loc; };
-	gl.uniformMatrix4fv = function ( loc, t, v ) { if ( names.get( loc ) === 'modelViewMatrix' ) record( 'mv', v ); return m4.call( gl, loc, t, v ); };
-	gl.uniformMatrix3fv = function ( loc, t, v ) { if ( names.get( loc ) === 'normalMatrix' ) record( 'nm', v ); return m3.call( gl, loc, t, v ); };
+	// WebGL2's ( data, srcOffset, srcLength ) overload: record the slice the call selects and forward every argument
+	// (as the gate's GL recorder and mv-draw.js; the submit organ uploads straight from wasm memory)
+	const sel = ( v, o, n ) => o === undefined ? v : v.subarray( o, n ? o + n : v.length );
+	gl.uniformMatrix4fv = function ( loc, t, v, o, n ) { if ( names.get( loc ) === 'modelViewMatrix' ) record( 'mv', sel( v, o, n ) ); return m4.call( gl, loc, t, v, o, n ); };
+	gl.uniformMatrix3fv = function ( loc, t, v, o, n ) { if ( names.get( loc ) === 'normalMatrix' ) record( 'nm', sel( v, o, n ) ); return m3.call( gl, loc, t, v, o, n ); };
 
 	// growth in the middle of the draw loop comes from the GL calls themselves: a patched renderBufferDirect is user
 	// code at every draw and sends the mv organ to stock, which would hide it
