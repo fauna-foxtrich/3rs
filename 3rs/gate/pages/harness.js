@@ -2,10 +2,15 @@
 // three, each served under its own URL prefix:
 //   base   /@base/   the base commit              base2  /@base2/  the base commit again (the A/A control)
 //   stock  /@stock/  the tree under test, __3RS.off = true         rust   /@rust/   the tree under test, default path
+// The speed component instead opens one page per build, each in its own browser (see lib/speed.mjs), and loads
+// only that page's build:
+//   pristine, control   /@pristine/   stock three r187, unmodified (control: the same build again, the A/A check)
+//   base                /@base/       the change's base on trunk          rust   /@rust/   the tree under test
 import { build } from './scenes.js';
 
 const G = window.__3RS = window.__3RS || {};
-const VARIANTS = { base: [ '/@base/', false ], base2: [ '/@base2/', false ], stock: [ '/@stock/', true ], rust: [ '/@rust/', false ] };
+const VARIANTS = { base: [ '/@base/', false ], base2: [ '/@base2/', false ], stock: [ '/@stock/', true ], rust: [ '/@rust/', false ],
+	pristine: [ '/@pristine/', false ], control: [ '/@pristine/', false ] };
 const graphs = {};
 
 // The switch is set before a graph is imported and again before every run on it, which is right whether an
@@ -194,4 +199,53 @@ async function speed( { scenes, rounds, frames, warmup, variants } ) {
 
 }
 
-window.gate = { trace, speed, renderer, isolated: () => self.crossOriginIsolated };
+// ---- speed, one build per page. The page holds a single module graph, so no other build's objects ever reach its
+// functions (two builds in one page share nothing, but a build's stock switch and its Rust path share every
+// function, and that alone made the switched-off path ~35% slower than pristine three: whole-frame-2026-12-20.md).
+// Node drives the ticks across the pages, one frame of one build at a time; see lib/speed.mjs.
+let solo = null;
+
+async function soloSetup( { variant, kind, n } ) {
+
+	if ( solo ) solo.s.dispose();
+	const g = await load( variant );
+	solo = { v: variant, g, s: build( g.THREE, kind, n ), f: 0, rec: null, c0: null };
+	return { objects: solo.s.objects };
+
+}
+
+// one tick: wait for this page's animation frame, then run one frame of its build
+async function soloTick( record ) {
+
+	await frame();
+	const s = solo.s, rec = record ? solo.rec : null;
+	use( solo.v );
+	const t0 = performance.now();
+	if ( s.mutate ) s.mutate( solo.f );
+	const t1 = performance.now();
+	s.timers.umw = 0; s.timers.shadow = 0;
+	s.renderer.render( s.scene, s.camera );
+	const t2 = performance.now();
+	solo.f ++;
+	if ( rec ) { rec.mutate.push( t1 - t0 ); rec.render.push( t2 - t1 ); rec.umw.push( s.timers.umw ); rec.shadow.push( s.timers.shadow ); }
+	// Outside the timed part: wait until this build's GPU process has run the frame, so that its work does not
+	// overlap the next build's timed frame (the builds are separate processes and would otherwise run concurrently).
+	const gl = s.renderer.getContext();
+	gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, solo.px || ( solo.px = new Uint8Array( 4 ) ) );
+
+}
+
+function soloRoundStart() { solo.rec = { mutate: [], render: [], umw: [], shadow: [] }; solo.c0 = crossings( solo.g ); solo.f0 = solo.f; }
+
+function soloRoundEnd() {
+
+	const rec = solo.rec, frameMs = rec.render.map( ( r, i ) => r + rec.mutate[ i ] ), c1 = crossings( solo.g );
+	solo.rec = null;
+	return { frame: median( frameMs ), mutate: median( rec.mutate ), updateMatrixWorld: median( rec.umw ), shadow: median( rec.shadow ), render: median( rec.render ),
+		crossingsPerFrame: solo.c0 === null || c1 === null ? null : ( c1 - solo.c0 ) / Math.max( 1, solo.f - solo.f0 ), drawCalls: solo.s.renderer.info.render.calls, frames: frameMs };
+
+}
+
+function soloDispose() { if ( solo ) solo.s.dispose(); solo = null; }
+
+window.gate = { trace, speed, renderer, isolated: () => self.crossOriginIsolated, soloSetup, soloTick, soloRoundStart, soloRoundEnd, soloDispose };

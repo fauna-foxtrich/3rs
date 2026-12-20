@@ -2,7 +2,7 @@
 // Every case is parsed twice on the same bytes, organ off (stock) and organ on, and the two
 // outcomes (result tree, thrown error, console output) are compared bit for bit.
 
-import { parseStats } from '/examples/jsm/wasm/parse.js';
+const { parseStats } = new URLSearchParams( location.search ).get( 'three' ) ? { parseStats: { files: 0 } } : await import( '/examples/jsm/wasm/parse.js' ); // ?three=<prefix>: another tree, no organ
 import { formats } from './formats.js';
 import { L } from './loaders.js';
 import { differ, capture } from './compare.js';
