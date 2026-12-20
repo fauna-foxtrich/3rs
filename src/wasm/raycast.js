@@ -8,127 +8,72 @@
 //
 // Columns (per BufferGeometry, not per Object3D; none are added to the slab):
 //   geometry[ kCache ]  JS object   written here on first raycast   read here
-//     -> one block in this module's own wasm memory:
-//        header    64 bytes     kernel `Geom`
-//        ranges    u32 x 3 per material range (start, triangle count, ordinal base)
-//        index     u32 per index (absent when non-indexed)
-//        position  f32 x 3 per vertex
-//        prims     u32 per triangle (BVH leaf order, then the always-tested slivers)
-//        nodes     32 bytes per BVH node
+//     -> two blocks in the shared slab arena ( slab.malloc ), read by 3rs/kernel/src/raycast.rs:
+//        c.ptr       header    64 bytes     kernel `Geom`
+//                    ranges    u32 x 3 per material range (start, triangle count, ordinal base)
+//                    index     u32 per index (absent when non-indexed)
+//                    position  f32 x 3 per vertex
+//                    prims     u32 per triangle (BVH leaf order, then the always-tested slivers)
+//        c.nodesPtr  nodes     32 bytes per BVH node
+//   plus module-wide blocks: ray (48 bytes), per-range side modes, hit ordinals, and one scratch block
+//   (BVH build workspace; the live buffers on their way to being compared with the copies).
 //
-// Memory: the slab's memory is fixed-size and must never grow (its views would detach), so this
-// organ instantiates the same kernel module a second time over its own growable memory.
-// SCAFFOLD: remove the second instance when the seam gives organs a growable arena.
+// Staleness. three lets attribute arrays be written without `needsUpdate`, and stock raycasting sees such
+// writes at once. By default every raycast therefore compares the live index and position data with the
+// copies, all of it, and rebuilds on any difference: results follow the live data exactly as stock's do.
+//   raycaster.params.Mesh.trustVersion = 'task'  compare once per geometry per task turn (until the next microtask checkpoint)
+//   raycaster.params.Mesh.trustVersion = true    never compare: trust attribute `version` (needsUpdate), array identity and counts
+// ( globalThis.__3RS.raycastTrust sets the default for raycasters that do not say. )
 
-import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
+import { slab, organOff } from './slab.js';
 import { BackSide, FrontSide } from '../constants.js';
 
 const kCache = Symbol( '3rs_raycast' );
 
 const CFG = globalThis.__3RS || {};
 
-// Below this many triangles stock's loop is cheaper than a crossing. alwaysWasm (unit tests) forces 0.
-let minTriangles = CFG.alwaysWasm === true ? 0 : ( CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16 );
+// Below this many triangles stock's loop is cheaper than a crossing.
+let minTriangles = CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16;
+const defaultTrust = CFG.raycastTrust;
 
 const RAY_MAX = 1e50, DIR_MIN = 1e-50; // no intermediate of intersectTriangle can overflow inside these
 const W_SAFE = 2 ** - 45; // BVH triangles must be wider than this times ( |origin| + |mesh| )
 const SAMPLES = 16;
+const VERIFY_JS_MAX = 96; // elements: below this a JS loop beats copy + crossing
 
 const READY = 1, UNSUPPORTED = 2, COOLING = 3;
 
-// ---- wasm instance + allocator ---------------------------------------------------------------
+// ---- memory ----------------------------------------------------------------------------------
+// Everything lives in the slab's one memory. Addresses never change; the typed arrays over the memory are
+// replaced whenever it grows, so they are read from `slab` where they are used and never kept.
 
-let ex = null, memory = null;
-let U8, U32, F32, F64;
-let brk = 0;
-const freeList = []; // { p, n }, sorted by p
 let rayPtr = 0, outPtr = 0, outCap = 0, modesPtr = 0, modesCap = 0;
+let scratchPtr = 0, scratchSize = 0;
 
-const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0 };
-
-function views() {
-
-	const b = memory.buffer;
-	U8 = new Uint8Array( b ); U32 = new Uint32Array( b ); F32 = new Float32Array( b ); F64 = new Float64Array( b );
-
-}
+const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0, verifies: 0, stale: 0, scratchBytes: 0 };
 
 function boot() {
 
-	const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
-	memory = new WebAssembly.Memory( { initial: 32 } );
-	ex = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory } } ).exports;
-	views();
-	brk = ( ex.__heap_base.value + 15 ) & ~ 15;
-	rayPtr = alloc( 48 );
-	outCap = 1024; outPtr = alloc( outCap * 4 );
-	modesCap = 64; modesPtr = alloc( modesCap );
+	rayPtr = slab.malloc( 48 );
+	outCap = 1024; outPtr = slab.malloc( outCap * 4 );
+	modesCap = 64; modesPtr = slab.malloc( modesCap );
 
 }
 
-function alloc( n ) {
+// One workspace for builds and comparisons. Grows by doubling, so what it leaves on the arena's free lists
+// stays below its final size.
+function scratch( bytes ) {
 
-	n = ( n + 15 ) & ~ 15;
+	if ( bytes > scratchSize ) {
 
-	for ( let i = 0; i < freeList.length; i ++ ) {
-
-		const f = freeList[ i ];
-
-		if ( f.n >= n ) {
-
-			const p = f.p;
-			if ( f.n === n ) freeList.splice( i, 1 ); else {
-
-				f.p += n; f.n -= n;
-
-			}
-
-			return p;
-
-		}
+		if ( scratchPtr !== 0 ) slab.free( scratchPtr );
+		scratchSize = Math.max( bytes, Math.min( scratchSize * 2, 0x40000000 ), 4096 );
+		scratchPtr = slab.malloc( scratchSize );
+		stats.scratchBytes = scratchSize;
 
 	}
 
-	const p = brk;
-	const need = p + n - memory.buffer.byteLength;
-
-	if ( need > 0 ) {
-
-		memory.grow( Math.ceil( Math.max( need, memory.buffer.byteLength >> 3 ) / 65536 ) ); // throws RangeError when the address space is gone
-		views();
-
-	}
-
-	brk = p + n;
-	return p;
-
-}
-
-function release( p, n ) {
-
-	n = ( n + 15 ) & ~ 15;
-	let i = 0;
-	while ( i < freeList.length && freeList[ i ].p < p ) i ++;
-	freeList.splice( i, 0, { p, n } );
-
-	if ( i + 1 < freeList.length && p + n === freeList[ i + 1 ].p ) {
-
-		freeList[ i ].n += freeList[ i + 1 ].n; freeList.splice( i + 1, 1 );
-
-	}
-
-	if ( i > 0 && freeList[ i - 1 ].p + freeList[ i - 1 ].n === p ) {
-
-		freeList[ i - 1 ].n += freeList[ i ].n; freeList.splice( i, 1 ); i --;
-
-	}
-
-	const last = freeList[ freeList.length - 1 ];
-	if ( last.p + last.n === brk ) {
-
-		brk = last.p; freeList.pop();
-
-	}
+	return scratchPtr;
 
 }
 
@@ -136,16 +81,35 @@ function freeBlock( c ) {
 
 	if ( c.ptr !== 0 ) {
 
-		release( c.ptr, c.size );
+		slab.free( c.ptr ); slab.free( c.nodesPtr );
 		stats.liveBytes -= c.size;
 		stats.geometries --;
-		c.ptr = 0;
+		c.ptr = 0; c.nodesPtr = 0;
 
 	}
 
 }
 
+// Not slab.mallocFor: its finalizer frees the address it was given, and a block freed here on rebuild may by
+// then belong to another geometry. This registry frees whatever the record holds when its geometry dies.
 const registry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationRegistry( freeBlock ) : null;
+
+// The microtask checkpoint is the earliest moment code outside the current synchronous run can execute.
+let epoch = 1, epochQueued = false;
+const nextEpoch = () => { epoch ++; epochQueued = false; };
+
+// "c's copies were equal to the live data at some point in this synchronous run"
+function stamp( c ) {
+
+	c.epoch = epoch;
+
+	if ( epochQueued === false ) {
+
+		epochQueued = true; queueMicrotask( nextEpoch );
+
+	}
+
+}
 
 // ---- cache key -------------------------------------------------------------------------------
 
@@ -210,6 +174,57 @@ function untouched( c, geometry ) {
 	if ( ia !== null ) {
 
 		for ( let k = 0; k < is.length; k += 2 ) if ( ia[ is[ k ] ] !== is[ k + 1 ] ) return false;
+
+	}
+
+	return true;
+
+}
+
+// Full comparison of the live index and position data with the copies. true when identical.
+function identical( c ) {
+
+	const ia = c.indexArray, pa = c.posArray, ni = ia !== null ? c.indexCount : 0, nv = c.verts;
+	const idx = c.ptr + 64 + c.rangeTris.length * 12, pos = idx + ni * 4;
+	stats.verifies ++;
+
+	if ( ni > 0 ) {
+
+		if ( ni > VERIFY_JS_MAX && ia.BYTES_PER_ELEMENT !== 1 ) {
+
+			const wide = ia.BYTES_PER_ELEMENT === 4;
+			const sp = scratch( ni * ( wide ? 4 : 2 ) );
+			( wide ? slab.U32 : slab.U16 ).set( ia.length === ni ? ia : ia.subarray( 0, ni ), sp >> ( wide ? 2 : 1 ) );
+			slab.crossings ++; stats.crossings ++;
+			if ( ( wide ? slab.kernel.raycast_same( sp, idx, ni * 4 ) : slab.kernel.raycast_same16( sp, idx, ni ) ) === 0 ) return false;
+
+		} else {
+
+			const U32 = slab.U32;
+			for ( let i = 0, o = idx >> 2; i < ni; i ++, o ++ ) if ( ia[ i ] !== U32[ o ] ) return false;
+
+		}
+
+	}
+
+	const stride = c.stride, offset = c.offset;
+
+	if ( stride === 3 && offset === 0 && nv * 3 > VERIFY_JS_MAX ) {
+
+		const sp = scratch( nv * 12 );
+		slab.F32.set( pa.length === nv * 3 ? pa : pa.subarray( 0, nv * 3 ), sp >> 2 );
+		slab.crossings ++; stats.crossings ++;
+		if ( slab.kernel.raycast_same( sp, pos, nv * 12 ) === 0 ) return false;
+
+	} else {
+
+		const F32 = slab.F32;
+
+		for ( let i = 0, o = pos >> 2, s = offset; i < nv; i ++, o += 3, s += stride ) {
+
+			if ( pa[ s ] !== F32[ o ] || pa[ s + 1 ] !== F32[ o + 1 ] || pa[ s + 2 ] !== F32[ o + 2 ] ) return false;
+
+		}
 
 	}
 
@@ -325,7 +340,7 @@ function plan( c, geometry, multi ) {
 
 function build( c, geometry ) {
 
-	if ( ex === null ) boot();
+	if ( rayPtr === 0 ) boot();
 
 	const t0 = performance.now();
 	const index = geometry.index;
@@ -333,12 +348,15 @@ function build( c, geometry ) {
 
 	const hdrSize = 64, rangesSize = nr * 12, idxSize = ni * 4, posSize = nv * 12, primsSize = n * 4;
 	const nodesMax = 2 * n * 32, itemsSize = n * 28;
-	const fixed = hdrSize + rangesSize + idxSize + posSize + primsSize;
-	const total = ( fixed + nodesMax + itemsSize + 15 ) & ~ 15;
+	const size = hdrSize + rangesSize + idxSize + posSize + primsSize;
 
-	const ptr = alloc( total ); // may grow memory: views are fresh from here on
+	// both may grow the memory: no view is read before this point
+	const ptr = slab.malloc( size );
+	const work = scratch( nodesMax + itemsSize ), items = work + nodesMax;
 	const ranges = ptr + hdrSize, idx = ranges + rangesSize, pos = idx + idxSize, prims = pos + posSize;
-	const nodes = ( prims + primsSize + 7 ) & ~ 7, items = nodes + nodesMax;
+
+	let U32 = slab.U32;
+	const F32 = slab.F32;
 
 	for ( let r = 0; r < nr; r ++ ) {
 
@@ -372,28 +390,32 @@ function build( c, geometry ) {
 	U32[ h + 3 ] = ranges;
 	U32[ h + 4 ] = nr;
 	U32[ h + 5 ] = prims;
-	U32[ h + 8 ] = nodes;
+	U32[ h + 8 ] = work;
 
-	stats.crossings ++;
-	const nNodes = ex.raycast_build( ptr, items );
+	slab.crossings ++; stats.crossings ++;
+	const nNodes = slab.kernel.raycast_build( ptr, items );
 
 	if ( nNodes < 0 ) {
 
-		release( ptr, total );
+		slab.free( ptr );
 		return false;
 
 	}
 
-	// give back the scratch and the unused node space
-	const used = ( nodes + nNodes * 32 - ptr + 15 ) & ~ 15;
-	if ( used < total ) release( ptr + used, total - used );
+	// the nodes move from the workspace to a block of their own size
+	const nodesBytes = nNodes * 32;
+	const nodesPtr = slab.malloc( Math.max( nodesBytes, 8 ) ); // may grow the memory
+	slab.U8.copyWithin( nodesPtr, work, work + nodesBytes );
+	U32 = slab.U32;
+	U32[ h + 8 ] = nodesPtr;
 
-	c.ptr = ptr; c.size = used;
+	c.ptr = ptr; c.nodesPtr = nodesPtr; c.size = size + nodesBytes;
+	const F64 = slab.F64;
 	c.maxAbs = F64[ ( ptr + 48 ) >> 3 ];
-	c.wMin = Math.sqrt( F64[ ( ptr + 56 ) >> 3 ] );
+	c.wMin = F64[ ( ptr + 56 ) >> 3 ];
 	c.nodes = nNodes; c.thin = U32[ h + 7 ];
 
-	// spot-check samples
+	// spot-check samples (the trustVersion path)
 	const ps = c.posSamples = new Float32Array( nv > 0 ? SAMPLES * 4 : 0 );
 
 	for ( let k = 0; k < ps.length; k += 4 ) {
@@ -419,22 +441,14 @@ function build( c, geometry ) {
 
 	} else c.sr = NaN;
 
+	stamp( c );
 	stats.builds ++; stats.buildMs += performance.now() - t0;
-	stats.liveBytes += used; stats.geometries ++;
+	stats.liveBytes += c.size; stats.geometries ++;
 	return true;
 
 }
 
 // ---- the organ -------------------------------------------------------------------------------
-
-function isOff() {
-
-	const g = globalThis.__3RS;
-	if ( g === undefined ) return false;
-	const off = g.off;
-	return off === true || ( Array.isArray( off ) && off.includes( 'raycast' ) );
-
-}
 
 /**
  * Called first thing in Mesh.prototype._computeIntersections. Returns true when it has pushed
@@ -451,7 +465,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	const geometry = object.geometry, material = object.material;
 
-	if ( material == null || isOff() ) return false;
+	if ( material == null || organOff( 'raycast' ) ) return false;
 
 	// morph targets move vertices per mesh, per frame: stock path
 	if ( geometry.morphAttributes.position && object.morphTargetInfluences ) return false;
@@ -462,7 +476,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 	if ( c === undefined ) {
 
 		c = geometry[ kCache ] = {
-			state: 0, ptr: 0, size: 0, queries: 0, strikes: 0, cool: 0, coolSpan: 8,
+			state: 0, ptr: 0, nodesPtr: 0, size: 0, epoch: 0, queries: 0, strikes: 0, cool: 0, coolSpan: 8,
 			index: null, position: null, multi: false, drStart: 0, drCount: 0,
 			posVersion: 0, posArray: null, posCount: 0, indexVersion: 0, indexArray: null, indexCount: 0, groupSig: null,
 			rangeGroup: null, rangeStart: null, rangeTris: null, rangeBase: null, tris: 0,
@@ -473,7 +487,27 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	}
 
-	if ( c.state === 0 || current( c, geometry, multi ) === false || ( c.state === READY && untouched( c, geometry ) === false ) ) {
+	// how far the copies are trusted (see the head of this file)
+	const pm = raycaster.params.Mesh;
+	let trust = pm !== undefined ? pm.trustVersion : undefined;
+	if ( trust === undefined ) trust = defaultTrust;
+
+	let fresh = c.state !== 0 && current( c, geometry, multi );
+
+	if ( fresh === true && c.state === READY ) {
+
+		if ( trust === true ) fresh = untouched( c, geometry );
+		else if ( trust !== 'task' || c.epoch !== epoch ) {
+
+			fresh = identical( c );
+			if ( fresh === false ) stats.stale ++;
+			else if ( trust === 'task' ) stamp( c );
+
+		}
+
+	}
+
+	if ( fresh === false ) {
 
 		// (re)plan. A key that keeps changing (BatchedMesh re-ranges one geometry per instance)
 		// would rebuild on every ray: after two rebuilds that served fewer than four rays each,
@@ -544,9 +578,11 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 		if ( nr > modesCap ) {
 
-			release( modesPtr, modesCap ); modesCap = nr * 2; modesPtr = alloc( modesCap );
+			slab.free( modesPtr ); modesCap = nr * 2; modesPtr = slab.malloc( modesCap );
 
 		}
+
+		const U8 = slab.U8;
 
 		for ( let r = 0; r < nr; r ++ ) {
 
@@ -566,26 +602,26 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 		if ( nr === 0 ) return true;
 		const side = material.side;
-		U8[ modesPtr ] = side === BackSide ? 1 : ( side === FrontSide ? 0 : 2 );
+		slab.U8[ modesPtr ] = side === BackSide ? 1 : ( side === FrontSide ? 0 : 2 );
 
 	}
 
 	if ( dm === 0 ) return true; // intersectTriangle returns null for a zero direction
 
-	const r8 = rayPtr >> 3;
+	const r8 = rayPtr >> 3, F64 = slab.F64;
 	F64[ r8 ] = ox; F64[ r8 + 1 ] = oy; F64[ r8 + 2 ] = oz; F64[ r8 + 3 ] = dx; F64[ r8 + 4 ] = dy; F64[ r8 + 5 ] = dz;
 
-	c.queries ++; stats.queries ++; stats.crossings ++;
-	let n = ex.raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
+	c.queries ++; stats.queries ++; stats.crossings ++; slab.crossings ++;
+	let n = slab.kernel.raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
 
 	if ( n === 0 ) return true;
 
 	if ( n > outCap ) {
 
-		release( outPtr, outCap * 4 );
-		outCap = n * 2; outPtr = alloc( outCap * 4 );
-		stats.crossings ++;
-		n = ex.raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
+		slab.free( outPtr );
+		outCap = n * 2; outPtr = slab.malloc( outCap * 4 );
+		stats.crossings ++; slab.crossings ++;
+		n = slab.kernel.raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
 
 	}
 
@@ -599,7 +635,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	for ( let k = 0; k < n; k ++ ) {
 
-		const ordinal = U32[ out + k ];
+		const ordinal = slab.U32[ out + k ]; // read through slab each time: no view is held across three's code
 		while ( r + 1 < nr && rangeBase[ r + 1 ] <= ordinal ) r ++; // ordinals ascend
 		const j = rangeStart[ r ] + 3 * ( ordinal - rangeBase[ r ] );
 
@@ -653,7 +689,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 export function raycastStats() {
 
-	return Object.assign( { memoryBytes: memory !== null ? memory.buffer.byteLength : 0, minTriangles }, stats );
+	return Object.assign( { memoryBytes: slab.memory.buffer.byteLength, minTriangles }, stats );
 
 }
 

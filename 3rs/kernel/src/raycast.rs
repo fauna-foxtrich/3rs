@@ -25,7 +25,7 @@ pub struct Geom {
     n_nodes: u32,        // out
     _pad: [u32; 2],
     max_abs: f64,        // out: largest |coordinate| of any kept triangle
-    w_min: f64,          // out: smallest squared width of any triangle in the BVH (inf if none)
+    w_min: f64,          // out: smallest width of any triangle in the BVH (inf if none)
 }
 
 #[repr(C)]
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn raycast_build(gp: *mut Geom, items: *mut Item) -> i32 {
             i += 1;
         }
     }
-    g.w_min = w_min;
+    g.w_min = crate::exact::sqrt(w_min);
     g.n_bvh = nb as u32;
     g.n_thin = (m - nb) as u32;
 
@@ -619,4 +619,63 @@ pub unsafe extern "C" fn raycast_query(gp: *const Geom, ray: *const f64, modes: 
         core::slice::from_raw_parts_mut(out, n as usize).sort_unstable();
     }
     n
+}
+
+/// 1 when the two byte ranges are equal (the staleness check: live buffer against the copy).
+#[no_mangle]
+pub unsafe extern "C" fn raycast_same(a: *const u8, b: *const u8, bytes: u32) -> u32 {
+    use core::arch::wasm32::*;
+    let n = bytes as usize;
+    let mut i = 0usize;
+    while i + 64 <= n {
+        let pa = a.add(i) as *const v128;
+        let pb = b.add(i) as *const v128;
+        let d = v128_or(
+            v128_or(
+                v128_xor(v128_load(pa), v128_load(pb)),
+                v128_xor(v128_load(pa.add(1)), v128_load(pb.add(1))),
+            ),
+            v128_or(
+                v128_xor(v128_load(pa.add(2)), v128_load(pb.add(2))),
+                v128_xor(v128_load(pa.add(3)), v128_load(pb.add(3))),
+            ),
+        );
+        if v128_any_true(d) {
+            return 0;
+        }
+        i += 64;
+    }
+    while i < n {
+        if *a.add(i) != *b.add(i) {
+            return 0;
+        }
+        i += 1;
+    }
+    1
+}
+
+/// 1 when n u16 values equal n u32 values (a Uint16Array index against its widened copy).
+#[no_mangle]
+pub unsafe extern "C" fn raycast_same16(a: *const u16, b: *const u32, n: u32) -> u32 {
+    let n = n as usize;
+    let mut i = 0usize;
+    while i + 16 <= n {
+        let mut d = 0u32;
+        let mut k = 0usize;
+        while k < 16 {
+            d |= (*a.add(i + k) as u32) ^ *b.add(i + k);
+            k += 1;
+        }
+        if d != 0 {
+            return 0;
+        }
+        i += 16;
+    }
+    while i < n {
+        if *a.add(i) as u32 != *b.add(i) {
+            return 0;
+        }
+        i += 1;
+    }
+    1
 }

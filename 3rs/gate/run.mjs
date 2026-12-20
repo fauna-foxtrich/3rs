@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+// THE GATE. One command decides whether a change may merge.
+//
+//   node 3rs/gate/run.mjs [--quick|--full] [--base <git-ref>]
+//
+// Writes 3rs/gate/out/scoreboard.json and scoreboard.md. Exit code: 0 may merge (as far as this mode can tell),
+// 1 must not merge, 2 incomplete (the change needs the --full run on a real GPU to be decided). See README.md.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { GATE_DIR, git, gitOk, cleanupSync, dropBaseTree, chromeVersion, probeRenderer } from './lib/common.mjs';
+import { declarations } from './lib/declare.mjs';
+import { deviations } from './lib/deviations.mjs';
+import { unit } from './lib/unit.mjs';
+import { oracle } from './lib/oracle.mjs';
+import { differential } from './lib/diff.mjs';
+import { trace } from './lib/trace.mjs';
+import { size } from './lib/size.mjs';
+import { pixels } from './lib/pixels.mjs';
+import { speed } from './lib/speed.mjs';
+import { markdown } from './lib/scoreboard.mjs';
+
+const argv = process.argv.slice( 2 );
+const flag = name => argv.includes( '--' + name );
+const opt = ( name, fallback = null ) => { const i = argv.indexOf( '--' + name ); return i >= 0 && argv[ i + 1 ] !== undefined ? argv[ i + 1 ] : fallback; };
+const list = name => { const v = opt( name ); return v === null ? null : v.split( ',' ).map( s => s.trim() ).filter( Boolean ); };
+
+if ( flag( 'help' ) || flag( 'h' ) ) {
+
+	process.stdout.write( `node 3rs/gate/run.mjs [--quick|--full] [--base <git-ref>]
+
+  --quick                 unit, oracle, differential, GL trace, deviations, size (default; needs no GPU)
+  --full                  --quick plus pixel A/B and speed, on the real GPU (the authoritative run)
+  --base <ref>            what to compare against (default: merge-base of HEAD and trunk)
+  --tree <dir>            grade another checkout with this copy of the gate (default: the checkout the gate is in)
+  --only a,b              run only these components: unit oracle diff trace deviations size pixels speed
+  --changes-draw-stream   the change declares that it alters the GL call stream (or add a line to 3rs/DRAW-STREAM-CHANGES.md)
+  --examples a,b          pixel A/B on these examples only        --trace-examples a,b|none   examples to trace
+  --speed-scenes k:n,...  speed on these scenes only              --speed-rounds N
+  --allow-software        run pixels/speed without a GPU (advisory, never authoritative)
+  --no-cache  --keep-base  --verbose
+  env: GATE_PORT (first of 10 ports, default 8310), GATE_CHROME, GATE_VK_ICD
+` );
+	process.exit( 0 );
+
+}
+
+const mode = flag( 'full' ) ? 'full' : 'quick';
+const tree = path.resolve( opt( 'tree', path.resolve( GATE_DIR, '../..' ) ) );
+const out = path.join( GATE_DIR, 'out' );
+const t0 = Date.now();
+const log = s => process.stderr.write( `[gate ${( ( Date.now() - t0 ) / 1000 ).toFixed( 0 ).padStart( 4 )}s] ${s}\n` );
+
+const baseRef = opt( 'base' ) || ( gitOk( tree, 'merge-base', 'HEAD', 'trunk' ) || gitOk( tree, 'merge-base', 'HEAD', 'origin/trunk' ) || '' ).trim();
+if ( ! baseRef ) { process.stderr.write( 'gate: no --base given and no trunk branch to take a merge-base with\n' ); process.exit( 1 ); }
+let baseSha;
+try { baseSha = git( tree, 'rev-parse', '--verify', baseRef + '^{commit}' ).trim(); } catch ( e ) { process.stderr.write( `gate: base ref "${baseRef}" is not a commit in ${tree}\n` ); process.exit( 1 ); }
+
+const ctx = {
+	tree, out, mode, gateDir: GATE_DIR, cacheDir: path.join( GATE_DIR, '.cache' ), tmp: [],
+	base: { ref: baseRef, sha: baseSha, tree: null },
+	port: Number( process.env.GATE_PORT || 8310 ),
+	noCache: flag( 'no-cache' ), keepBase: flag( 'keep-base' ), verbose: flag( 'verbose' ), allowSoftware: flag( 'allow-software' ),
+	examples: list( 'examples' ) || [], traceExamples: opt( 'trace-examples' ) === 'none' ? [] : list( 'trace-examples' ),
+	speedScenes: list( 'speed-scenes' ) ? list( 'speed-scenes' ).map( s => { const [ k, n ] = s.split( ':' ); return [ k, Number( n ) ]; } ) : null, speedRounds: opt( 'speed-rounds' ) ? Number( opt( 'speed-rounds' ) ) : null,
+};
+fs.mkdirSync( out, { recursive: true } );
+fs.mkdirSync( ctx.cacheDir, { recursive: true } );
+
+const head = { sha: git( tree, 'rev-parse', 'HEAD' ).trim(), branch: ( gitOk( tree, 'rev-parse', '--abbrev-ref', 'HEAD' ) || '' ).trim(),
+	dirty: ( gitOk( tree, 'status', '--porcelain' ) || '' ).split( '\n' ).filter( l => l && ! l.includes( '3rs/gate/out' ) && ! l.includes( '3rs/gate/.cache' ) ).length };
+const chrome = await chromeVersion( ctx );
+ctx.chromeVersion = chrome.version;
+ctx.declared = declarations( ctx, flag( 'changes-draw-stream' ) );
+
+const QUICK = [ 'deviations', 'unit', 'oracle', 'size', 'diff', 'trace' ], FULL = [ ...QUICK, 'pixels', 'speed' ];
+const only = list( 'only' );
+const wanted = ( mode === 'full' ? FULL : QUICK ).filter( c => ! only || only.includes( c ) );
+const components = {}, timings = {};
+const run = async ( name, fn ) => {
+
+	if ( ! wanted.includes( name ) ) return;
+	const t = Date.now();
+	log( `${name} …` );
+	try { components[ name ] = await fn( ctx ); } catch ( e ) { components[ name ] = { status: 'error', summary: 'the gate itself failed here: ' + String( e && e.stack || e ).split( '\n' ).slice( 0, 4 ).join( ' / ' ) }; }
+	timings[ name ] = ( Date.now() - t ) / 1000;
+	log( `${name}: ${components[ name ].status.toUpperCase()}  ${components[ name ].summary || ''}  (${timings[ name ].toFixed( 1 )} s)` );
+
+};
+
+let gpu = null;
+try {
+
+	log( `${mode} gate on ${head.branch || head.sha.slice( 0, 9 )}${head.dirty ? ' (+' + head.dirty + ' uncommitted)' : ''} against ${baseRef} (${baseSha.slice( 0, 9 )}); ${chrome.version}` );
+	await run( 'deviations', async c => deviations( c ) );
+	// CPU-only components that do not disturb each other run together
+	await Promise.all( [ run( 'unit', unit ), run( 'oracle', oracle ), run( 'size', size ) ] );
+	await run( 'diff', differential );
+	await run( 'trace', trace );
+	if ( mode === 'full' && ( wanted.includes( 'pixels' ) || wanted.includes( 'speed' ) ) ) {
+
+		gpu = ctx.gpu = await probeRenderer( ctx, 'gpu', ctx.port + 8 );
+		log( `renderer: ${gpu.webgl}${gpu.software ? '   <-- SOFTWARE, not a GPU' : ''}` );
+		await run( 'pixels', pixels );
+		await run( 'speed', speed ); // alone, last: nothing else of the gate is running while it times
+
+	}
+
+} finally {
+
+	dropBaseTree( ctx );
+	for ( const d of ctx.tmp ) fs.rmSync( d, { recursive: true, force: true } );
+	cleanupSync();
+
+}
+
+// ---- verdict
+const bad = Object.entries( components ).filter( ( [ , c ] ) => [ 'fail', 'error', 'inconclusive' ].includes( c.status ) ).map( ( [ n ] ) => n );
+const authoritative = mode === 'full' && ! only && gpu !== null && ! gpu.software;
+const declared = ctx.declared.changesDrawStream;
+const pixelsDecided = components.pixels && components.pixels.status === 'pass' && components.pixels.authoritative;
+let status = bad.length ? 'fail' : 'pass';
+if ( status === 'pass' && declared && ! pixelsDecided ) status = 'incomplete';
+const renderGate = declared
+	? { by: 'pixel A/B on a real GPU', why: `declared changes-draw-stream (${ctx.declared.by})`, result: components.pixels ? components.pixels.status : 'not run in this mode' }
+	: { by: 'GL call trace equality', why: 'no declared draw-stream change: the call stream must be identical to base', result: components.trace ? components.trace.status : 'not run' };
+
+const u = components.unit, sp = components.speed;
+const board = {
+	gate: 1, mode, date: new Date().toISOString(), seconds: ( Date.now() - t0 ) / 1000,
+	verdict: { status, mayMerge: status === 'pass' && authoritative, authoritative, failing: bad,
+		note: status === 'fail' ? 'must not merge' : status === 'incomplete' ? 'declares a draw-stream change: only a --full run on a real GPU can decide it'
+			: authoritative ? 'may merge' : mode === 'full' ? 'passes, but this run is not authoritative (no real GPU, or --only): it cannot approve a merge' : 'passes the quick gate; the maintainer\'s --full run on a real GPU decides pixels and speed' },
+	headline: {
+		tests: u ? `+${u.plus} −${u.minus}` : 'not run',
+		speed: sp && sp.geomean ? `geometric mean ×${sp.geomean.toFixed( 2 )} over ${sp.scenes.length} scenes` : mode === 'full' ? 'not measured' : 'not measured (--quick)',
+		render: `${renderGate.by}: ${renderGate.result}`
+	},
+	renderGate, declared: ctx.declared,
+	head, base: { ref: baseRef, sha: baseSha },
+	env: { node: process.version, chrome: chrome.version, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[ 0 ].model, cores: os.cpus().length, host: os.hostname(),
+		renderer: gpu ? gpu.webgl : 'not probed (--quick uses software rendering, like hosted CI)', webgpuAdapter: gpu ? gpu.webgpu : null, softwareRenderer: gpu ? gpu.software : null },
+	timings, components
+};
+fs.writeFileSync( path.join( out, 'scoreboard.json' ), JSON.stringify( board, null, '\t' ) + '\n' );
+fs.writeFileSync( path.join( out, 'scoreboard.md' ), markdown( board ) );
+
+process.stdout.write( `\n${status.toUpperCase()}: ${board.verdict.note}\n  tests: ${board.headline.tests}\n  speed: ${board.headline.speed}\n  render: ${board.headline.render}\n`
+	+ ( bad.length ? `  failing: ${bad.join( ', ' )}\n` : '' ) + `  ${path.relative( process.cwd(), path.join( out, 'scoreboard.md' ) )}\n` );
+process.exit( status === 'pass' ? 0 : status === 'incomplete' ? 2 : 1 );
