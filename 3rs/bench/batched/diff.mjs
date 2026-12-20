@@ -519,6 +519,7 @@ export function runAll( impls, log, opts = {} ) {
 
 	}
 
+	if ( opts.afterSeeded ) opts.afterSeeded();
 	fails.push( ...edgeCases( impls, log ) );
 	log( `${cases} seeded cases + edge cases; ${fails.length} differences` );
 	for ( const f of fails.slice( 0, 40 ) ) log( '  FAIL ' + f );
