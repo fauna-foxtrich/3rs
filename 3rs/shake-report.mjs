@@ -11,7 +11,7 @@ const cases = { 'Object3D only': "import { Object3D } from 'SRC/Three.Core.js'; 
 for ( const [ name, code ] of Object.entries( cases ) ) {
   const entry = tree + '/__shake_entry.mjs'; fs.writeFileSync( entry, code.replace( 'SRC', './src' ) );
   try { const b = await rollup( { input: entry, onwarn: () => {} } ); const out = ( await b.generate( { format: 'esm' } ) ).output[ 0 ].code;
-    const has = [ 'KERNEL', 'ANIM', 'BATCHED', 'GEOM', 'RAYCAST' ].filter( n => out.includes( n + '_WASM_BASE64 = "' ) );
+    const has = [ 'KERNEL', 'ANIM', 'BATCHED', 'GEOM', 'RAYCAST', 'SHAPE' ].filter( n => out.includes( n + '_WASM_BASE64 = "' ) );
     console.log( name.padEnd( 32 ), String( out.length ).padStart( 8 ), 'B  wasm kept:', has.join( ' ' ) || 'none' ); }
   finally { fs.unlinkSync( entry ); }
 }

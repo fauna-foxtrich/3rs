@@ -14,6 +14,8 @@ import {
 	SRGBColorSpace
 } from 'three';
 
+import { parseOn, plyParse } from '../wasm/parse.js'; // 3rs organ "parse"
+
 const _color = new Color();
 
 /**
@@ -586,6 +588,91 @@ class PLYLoader extends Loader {
 
 		}
 
+		// 3rs: postProcess() for buffers the kernel filled. They are typed arrays already holding what
+		// the attribute constructors would convert stock's number arrays to, so only the index needs
+		// its own line (setIndex() picks the index width for plain arrays only).
+		function postProcess3rs( buffer ) {
+
+			let geometry = new BufferGeometry();
+
+			const vertexDescriptor = buffer.descriptors.vertex;
+
+			if ( buffer.indices.length > 0 ) {
+
+				geometry.setIndex( new ( buffer.indicesNeedUint32 ? Uint32BufferAttribute : Uint16BufferAttribute )( buffer.indices, 1 ) );
+
+			}
+
+			const PositionClass = getBufferAttributeClass( vertexDescriptor ? vertexDescriptor.position.type : 'float32' );
+			geometry.setAttribute( 'position', new PositionClass( buffer.vertices, 3 ) );
+
+			if ( buffer.normals.length > 0 ) {
+
+				const NormalClass = getBufferAttributeClass( vertexDescriptor.normal.type );
+				geometry.setAttribute( 'normal', new NormalClass( buffer.normals, 3 ) );
+
+			}
+
+			if ( buffer.uvs.length > 0 ) {
+
+				const UvClass = getBufferAttributeClass( vertexDescriptor.uv.type );
+				geometry.setAttribute( 'uv', new UvClass( buffer.uvs, 2 ) );
+
+			}
+
+			if ( buffer.colors.length > 0 ) {
+
+				const colorType = vertexDescriptor.color.type;
+				const normalized = ! isFloatType( colorType );
+				const ColorClass = getBufferAttributeClass( colorType );
+				geometry.setAttribute( 'color', new ColorClass( buffer.colors, 3, normalized ) );
+
+			}
+
+			for ( const customProperty of Object.keys( scope.customPropertyMapping ) ) {
+
+				if ( buffer.custom[ customProperty ].length > 0 ) {
+
+					const CustomClass = getBufferAttributeClass( vertexDescriptor.custom[ customProperty ].type );
+					geometry.setAttribute( customProperty, new CustomClass( buffer.custom[ customProperty ], scope.customPropertyMapping[ customProperty ].length ) );
+
+				}
+
+			}
+
+			if ( buffer.faceVertexUvs.length > 0 || buffer.faceVertexColors.length > 0 ) {
+
+				geometry = geometry.toNonIndexed();
+
+				if ( buffer.faceVertexUvs.length > 0 ) {
+
+					const UvClass = getBufferAttributeClass( buffer.descriptors.face.texcoord.type );
+					geometry.setAttribute( 'uv', new UvClass( buffer.faceVertexUvs, 2 ) );
+
+				}
+
+				if ( buffer.faceVertexColors.length > 0 ) {
+
+					const colorType = buffer.descriptors.face.color.type;
+					const normalized = ! isFloatType( colorType );
+					const ColorClass = getBufferAttributeClass( colorType );
+					geometry.setAttribute( 'color', new ColorClass( buffer.faceVertexColors, 3, normalized ) );
+
+				}
+
+			}
+
+			geometry.computeBoundingSphere();
+
+			return geometry;
+
+		}
+
+		const color3rs = {
+			linearize: ( r, g, b ) => _color.setRGB( r, g, b, SRGBColorSpace ),
+			scale: getColorScale
+		};
+
 		function handleElement( buffer, elementName, element, attributeDescriptor ) {
 
 			if ( elementName === 'vertex' ) {
@@ -932,15 +1019,26 @@ class PLYLoader extends Loader {
 			const { headerText, headerLength } = extractHeaderText( bytes );
 			const header = parseHeader( headerText, headerLength );
 
-			if ( header.format === 'ascii' ) {
+			// 3rs: the kernel reads the body; null means the stock code below must handle this input
+			if ( parseOn() ) {
 
-				const text = new TextDecoder().decode( bytes );
+				geometry = plyParse( data, header, scope.customPropertyMapping, getAttributeDescriptor, color3rs, postProcess3rs );
 
-				geometry = parseASCII( text, header );
+			}
 
-			} else {
+			if ( geometry === null || geometry === undefined ) {
 
-				geometry = parseBinary( data, header );
+				if ( header.format === 'ascii' ) {
+
+					const text = new TextDecoder().decode( bytes );
+
+					geometry = parseASCII( text, header );
+
+				} else {
+
+					geometry = parseBinary( data, header );
+
+				}
 
 			}
 

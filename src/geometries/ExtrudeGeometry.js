@@ -6,6 +6,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { Shape } from '../extras/core/Shape.js';
 import { ShapeUtils } from '../extras/ShapeUtils.js';
 import { error } from '../utils.js';
+import { shapeOn, extrudeBuffers, adoptArray } from '../wasm/shape.js';
 
 /**
  * Creates extruded geometry from a path shape.
@@ -56,6 +57,33 @@ class ExtrudeGeometry extends BufferGeometry {
 		};
 
 		shapes = Array.isArray( shapes ) ? shapes : [ shapes ];
+
+		// 3rs: every shape (sampling, bevels, triangulation, faces, world UVs) in one wasm call;
+		// null = a custom curve or option the kernel does not mirror, the JS below runs instead
+
+		if ( options !== null && options !== undefined && options.UVGenerator === undefined && shapeOn() ) {
+
+			const fast = extrudeBuffers( shapes, options );
+
+			if ( fast !== null ) {
+
+				for ( let i = 0, start = 0, g = fast.groups; i < g.length; i += 2 ) {
+
+					this.addGroup( start, g[ i ], 0 );
+					start += g[ i ];
+					this.addGroup( start, g[ i + 1 ], 1 );
+					start += g[ i + 1 ];
+
+				}
+
+				this.setAttribute( 'position', adoptArray( new Float32BufferAttribute( 0, 3 ), fast.position ) );
+				this.setAttribute( 'uv', adoptArray( new Float32BufferAttribute( 0, 2 ), fast.uv ) );
+				this.computeVertexNormals();
+				return;
+
+			}
+
+		}
 
 		const scope = this;
 

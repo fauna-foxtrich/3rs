@@ -1,0 +1,114 @@
+{
+ "rows": [
+  {
+   "group": "text",
+   "name": "45 single-glyph ExtrudeGeometry, bevel",
+   "stock": 17.099999994039536,
+   "mine": 6.9000000059604645,
+   "speedup": 2.4782608665605723,
+   "batch": 1,
+   "samples": 15,
+   "crossingsPerCall": 45
+  },
+  {
+   "group": "text",
+   "name": "45 single-glyph ShapeGeometry",
+   "stock": 2.114285713859967,
+   "mine": 1.0428571424313955,
+   "speedup": 2.0273972606934083,
+   "batch": 14,
+   "samples": 15,
+   "crossingsPerCall": 45
+  },
+  {
+   "group": "text",
+   "name": "one glyph 'l' (4 points): ShapeGeometry",
+   "stock": 0.001311836147433456,
+   "mine": 0.0013964707375904533,
+   "speedup": 0.9393939393939394,
+   "batch": 23631,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "one glyph 'l': ExtrudeGeometry, no bevel",
+   "stock": 0.0038412939102805744,
+   "mine": 0.0028556987609349932,
+   "speedup": 1.345132743981331,
+   "batch": 7914,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "one glyph '8' (384 points): ShapeGeometry",
+   "stock": 0.1222707423580786,
+   "mine": 0.05240174672489083,
+   "speedup": 2.3333333333333335,
+   "batch": 229,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "one glyph '8': ExtrudeGeometry, bevel",
+   "stock": 0.9833333333333333,
+   "mine": 0.38666666646798453,
+   "speedup": 2.543103449582593,
+   "batch": 30,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "triangle Shape: ShapeGeometry",
+   "stock": 0.0011484169396252066,
+   "mine": 0.001248105908849135,
+   "speedup": 0.9201277964336771,
+   "batch": 25078,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "triangle Shape: ExtrudeGeometry default",
+   "stock": 0.008835341368881505,
+   "mine": 0.004847963274858905,
+   "speedup": 1.8224852103770626,
+   "batch": 3486,
+   "samples": 15,
+   "crossingsPerCall": 1
+  }
+ ],
+ "info": {
+  "glyphs": 2000,
+  "shapes": 2232,
+  "bevelVertices": 13841424,
+  "noBevelVertices": 3447036,
+  "computeVertexNormalsBevelMs": 309.90000000596046,
+  "computeVertexNormalsNoBevelMs": 77.7999999821186,
+  "tigerPaths": 240
+ },
+ "sink": 1,
+ "stats": {
+  "crossings": 1894624,
+  "stock": 0,
+  "traps": 0,
+  "resets": 2
+ },
+ "summary": {
+  "rows": 8,
+  "info": {
+   "glyphs": 2000,
+   "shapes": 2232,
+   "bevelVertices": 13841424,
+   "noBevelVertices": 3447036,
+   "computeVertexNormalsBevelMs": 309.90000000596046,
+   "computeVertexNormalsNoBevelMs": 77.7999999821186,
+   "tigerPaths": 240
+  }
+ },
+ "chrome": "Chrome/159.0.8154.108",
+ "date": "2026-12-20T02:44:51.941Z"
+}

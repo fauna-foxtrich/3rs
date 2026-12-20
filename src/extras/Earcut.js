@@ -1,4 +1,5 @@
 import earcut from './lib/earcut.js';
+import { earcutFlat } from '../wasm/shape.js';
 
 /**
  * An implementation of the earcut polygon triangulation algorithm.
@@ -18,6 +19,9 @@ class Earcut {
 	 * representing vertex indices.
 	 */
 	static triangulate( data, holeIndices, dim = 2 ) {
+
+		const triangles = earcutFlat( data, holeIndices, dim ); // 3rs: null = organ off, too small, or not exactly representable: stock below
+		if ( triangles !== null ) return triangles;
 
 		return earcut( data, holeIndices, dim );
 

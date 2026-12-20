@@ -371,14 +371,28 @@ export function speedScene( T, o ) {
 
 	let parent = scene;
 
+	// shuffled: every mesh its own material as before, but the materials are made first and handed out in a
+	// random order, so material ids do not ascend in traversal order
+	let pool = null;
+
+	if ( o.shuffled ) {
+
+		pool = [];
+		for ( let i = 0; i < o.n; i ++ ) pool.push( new T.MeshBasicMaterial() );
+		for ( let i = o.n - 1; i > 0; i -- ) { const j = Math.floor( R() * ( i + 1 ) ); const t = pool[ i ]; pool[ i ] = pool[ j ]; pool[ j ] = t; }
+
+	}
+
 	for ( let i = 0; i < o.n; i ++ ) {
 
 		if ( o.groups && i % 10 === 0 ) { parent = new T.Group(); scene.add( parent ); }
 
 		const tr = R() < 0.1;
 		const g = o.unique ? new T.BoxGeometry() : geoms[ Math.floor( R() * 4 ) ];
-		const m = o.unique ? new T.MeshBasicMaterial( { transparent: tr } ) : ( tr ? transparent[ Math.floor( R() * 2 ) ] : opaque[ Math.floor( R() * 8 ) ] );
-		const x = new T.Mesh( g, m );
+		if ( pool !== null ) pool[ i ].transparent = tr;
+		const m = pool !== null ? pool[ i ] : o.unique ? new T.MeshBasicMaterial( { transparent: tr } ) : ( tr ? transparent[ Math.floor( R() * 2 ) ] : opaque[ Math.floor( R() * 8 ) ] );
+		// arrays: a one-element material array (stock per object in the organ); sprites: Sprites (the same)
+		const x = o.sprites ? new T.Sprite( m ) : new T.Mesh( g, o.arrays && ( o.arrays === true || R() < o.arrays ) ? [ m ] : m );
 		const z = - ( 5 + R() * 400 );
 		const s = Math.abs( z ) * 0.5;
 

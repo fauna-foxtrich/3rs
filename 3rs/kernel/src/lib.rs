@@ -19,7 +19,7 @@
 
 // One source tree, several wasm modules (3rs/build.sh builds each with one feature):
 //   core     the seam and the organs that run every frame; instantiated when three loads
-//   anim, batched, geom, raycast   one module each, instantiated by its glue on first use (slab.loadOrgan)
+//   anim, batched, geom, raycast, shape   one module each (parse too, in its own memory: SEAM.md), instantiated by its glue on first use (slab.loadOrgan)
 // All of them import the same memory. Everything below that is not behind `feature = "core"` is the part every
 // module shares: the inline accessors, which find the slab through fixed addresses (see "memory map").
 // A new render-path organ is `#[cfg(feature = "core")] mod name;`; an off-frame one gets a feature of its own, a
@@ -34,6 +34,8 @@ mod geom;
 mod cull; // render path: part of the core module
 #[cfg(feature = "core")]
 mod mv; // organ/mv: modelView + normal matrices of a render run (render path: core module)
+#[cfg(feature = "shape")]
+mod shape; // off-frame: its own module, src/wasm/shape.wasm.js
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -260,7 +262,7 @@ pub struct Dir {
 //   0x000000  core: stack (64 kB), then its statics                  (3rs/build.sh checks it ends below SHARED)
 //   0x020000  SHARED: the column directory, then `Globals`           (zero in a fresh memory; never in a data segment)
 //   0x070000  organ windows, 0x40000 each: stack (64 kB), then the organ's statics. Window k is linked with
-//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4..7 free
+//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 parse (own memory), 5 shape, 6..7 free
 //   0x270000  HEAP_BASE: everything slab.js hands out (columns, slab.alloc, slab.malloc)
 pub const SHARED: usize = 0x02_0000;
 pub const HEAP_BASE: usize = 0x27_0000;
@@ -659,3 +661,7 @@ pub unsafe extern "C" fn seam_update_one(i: usize, force: u32) -> u32 {
     let in_u = node(i, force != 0, true, &mut st);
     in_u as u32 | st << 1
 }
+
+// organ/parse, declared last so the core modules' panic locations (line numbers) stay as on trunk
+#[cfg(feature = "parse")]
+mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; instantiated on its own memory (see the module)

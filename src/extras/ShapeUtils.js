@@ -1,4 +1,6 @@
 import { Earcut } from './Earcut.js';
+import earcut from './lib/earcut.js';
+import { triangulateRings } from '../wasm/shape.js';
 
 /**
  * A class containing utility functions for shapes.
@@ -54,13 +56,22 @@ class ShapeUtils {
 		const faces = []; // final array of vertex indices like [ [ a,b,d ], [ b,c,d ] ]
 
 		removeDupEndPts( contour );
+		holes.forEach( removeDupEndPts );
+
+		const routed = Earcut.triangulate === _triangulate; // 3rs: not when the user swapped the triangulator
+
+		if ( routed ) {
+
+			const fast = triangulateRings( contour, holes ); // one wasm call; null = stock below
+			if ( fast !== null ) return fast;
+
+		}
+
 		addContour( vertices, contour );
 
 		//
 
 		let holeIndex = contour.length;
-
-		holes.forEach( removeDupEndPts );
 
 		for ( let i = 0; i < holes.length; i ++ ) {
 
@@ -72,7 +83,7 @@ class ShapeUtils {
 
 		//
 
-		const triangles = Earcut.triangulate( vertices, holeIndices );
+		const triangles = routed ? earcut( vertices, holeIndices, 2 ) : Earcut.triangulate( vertices, holeIndices ); // routed: the kernel already declined this input
 
 		//
 
@@ -110,5 +121,7 @@ function addContour( vertices, contour ) {
 	}
 
 }
+
+const _triangulate = /*@__PURE__*/ ( () => Earcut.triangulate )(); // 3rs: the stock triangulator, to tell when the user swapped it
 
 export { ShapeUtils };

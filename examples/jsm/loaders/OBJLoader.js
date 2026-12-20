@@ -16,6 +16,8 @@ import {
 	SRGBColorSpace
 } from 'three';
 
+import { parseOn, objParse, parseRelease } from '../wasm/parse.js'; // 3rs organ "parse"
+
 // o object_name | g group_name
 const _object_pattern = /^[og]\s*(.+)?/;
 // mtllib file_reference
@@ -544,6 +546,11 @@ class OBJLoader extends Loader {
 
 		const state = new ParserState();
 
+		// 3rs: the kernel reads the text and fills the state; the loop below then has nothing to do.
+		// false means it must run as ever.
+		const kernel3rs = typeof text === 'string' && parseOn() && objParse( text, state, callbacks3rs );
+		if ( kernel3rs === true ) text = '';
+
 		if ( text.indexOf( '\r\n' ) !== - 1 ) {
 
 			// This is faster than String.split with regex that splits on both
@@ -952,10 +959,18 @@ class OBJLoader extends Loader {
 
 		}
 
+		if ( kernel3rs === true ) parseRelease(); // the geometry arrays were views onto kernel memory
+
 		return container;
 
 	}
 
 }
+
+const callbacks3rs = {
+	linearize: ( r, g, b ) => _color.setRGB( r, g, b, SRGBColorSpace ),
+	usemap: () => console.warn( 'THREE.OBJLoader: Rendering identifier "usemap" not supported. Textures must be defined in MTL files.' ),
+	unexpected: line => console.warn( 'THREE.OBJLoader: Unexpected line: "' + line + '"' )
+};
 
 export { OBJLoader };

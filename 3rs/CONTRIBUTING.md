@@ -11,7 +11,7 @@ three.js. Its public interface does not change, and three's own tests are the gr
 
 [`SEAM.md`](SEAM.md) is the contract. Read it before writing code; it is one page. In short: the public API
 of r187 never changes, the stock JavaScript path stays alive behind a runtime switch, an organ is a whole
-per-frame phase with one wasm call per frame, state lives in wasm memory with JS objects as views onto it, and
+per-frame phase with one wasm call per frame, state lives in one shared wasm memory that JS objects read and write, and
 results are bit-exact with stock.
 
 ## Two kinds of pull request
@@ -35,12 +35,22 @@ A PR merges when the gate passes, and for no other reason. Run it before you ope
     node 3rs/gate/run.mjs --quick
 
 [`gate/README.md`](gate/README.md) explains every check and what each failure means. The same quick gate
-runs on every pull request in CI. Pixels and speed need a real GPU, so the run that decides a merge is the
+runs on every pull request in CI, in a throwaway runner with no secrets. Code from a pull request never runs
+on the maintainer's own machines before it has passed there. Pixels and speed need a real GPU, so the run that decides a merge is the
 maintainer's `--full` run; its scoreboard is posted on the PR.
 
 The scoreboard opens with two numbers: `tests: +N −0` (tests that pass now and did not on base, and tests
 that passed on base and do not now; the second must be zero) and `speed: geometric mean ×1.NN over K scenes`.
-A PR that makes nothing faster and fixes nothing has no reason to exist.
+What the speed number has to show depends on the kind of PR:
+
+- **A port or enabling PR** moves a phase into Rust, or builds what the next phase needs (a seam table, a fusion,
+  a state mirror). Its own phase must not be slower than stock in any case you know of; where it would be, it
+  declines to the stock path for that case. It does not have to make the whole frame faster. Some of these PRs
+  only make the next PR possible, and that is reason enough.
+- **An optimisation PR** exists to make something faster. Show the gain as a whole-frame geometric mean, or as
+  the operation's own time for off-frame work, measured against base on the same machine.
+
+A PR of either kind that does neither has no reason to exist.
 
 Three rules that surprise people:
 
@@ -53,6 +63,15 @@ Three rules that surprise people:
   maintainer's GPU, against what the base commit draws on that same machine.
 - **Do not edit the grader.** Changes to `3rs/gate/`, `3rs/oracle/`, `SEAM.md` or the gate workflow are the
   maintainer's. Propose them in an issue.
+
+## Where to start
+
+The per-frame render path (matrix → cull → model-view → shadow → submit) is serial work: each step edits the
+same renderer files and builds on the one before. The maintainer drives it. Until the render seam is written
+into `SEAM.md`, the open work for contributors is in organs that do not write state the renderer reads:
+loaders, raycasting, geometry builders, curve and shape maths, and readers of animation data. Organs that write
+renderable state (buffer attributes, skinning, instance buffers) wait for the render seam, which defines how
+slots and dirty flags work. Open issues name what is free.
 
 ## Small PRs
 

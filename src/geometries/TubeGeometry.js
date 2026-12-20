@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
-import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from '../core/BufferAttribute.js';
+import { shapeOn, tubeBuffers, adoptArray } from '../wasm/shape.js';
 import * as Curves from '../extras/curves/Curves.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -62,6 +63,23 @@ class TubeGeometry extends BufferGeometry {
 			radialSegments: radialSegments,
 			closed: closed
 		};
+
+		// 3rs: frames, path samples and buffers in the kernel for stock 3D curves; null = stock below
+
+		const fast = shapeOn() ? tubeBuffers( path, tubularSegments, radius, radialSegments, closed ) : null;
+
+		if ( fast !== null ) {
+
+			this.tangents = fast.tangents;
+			this.normals = fast.normals;
+			this.binormals = fast.binormals;
+			this.index = adoptArray( new ( fast.index instanceof Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute )( 0, 1 ), fast.index );
+			this.setAttribute( 'position', adoptArray( new Float32BufferAttribute( 0, 3 ), fast.position ) );
+			this.setAttribute( 'normal', adoptArray( new Float32BufferAttribute( 0, 3 ), fast.normal ) );
+			this.setAttribute( 'uv', adoptArray( new Float32BufferAttribute( 0, 2 ), fast.uv ) );
+			return;
+
+		}
 
 		const frames = path.computeFrenetFrames( tubularSegments, closed );
 

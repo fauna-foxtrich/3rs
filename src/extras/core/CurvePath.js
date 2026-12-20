@@ -1,4 +1,4 @@
-import { Curve } from './Curve.js';
+import { Curve, _3rs } from './Curve.js';
 import * as Curves from '../curves/Curves.js';
 
 /**
@@ -206,6 +206,13 @@ class CurvePath extends Curve {
 	}
 
 	getPoints( divisions = 12 ) {
+
+		if ( _3rs.pathPoints !== null ) {
+
+			const fast = _3rs.pathPoints( this, divisions ); // 3rs: one wasm call; null = stock below
+			if ( fast !== null ) return fast;
+
+		}
 
 		const points = [];
 		let last;

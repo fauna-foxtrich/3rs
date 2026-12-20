@@ -5,6 +5,7 @@ import { Path } from './Path.js';
 import { Shape } from './Shape.js';
 import { ShapeUtils } from '../ShapeUtils.js';
 import { warn } from '../../utils.js';
+import { shapeOn, classifySubPaths } from '../../wasm/shape.js';
 
 /**
  * This class is used to convert a series of paths to an array of
@@ -236,6 +237,43 @@ class ShapePath {
 		// convention used by ShapeUtils: counter-clockwise (signed area > 0)
 		// contributes +1 to the winding number at an interior point,
 		// clockwise contributes -1.
+		// 3rs: sampling, areas, containment and the fill rule in one wasm call; null = stock below
+
+		const cls = shapeOn() ? classifySubPaths( this.subPaths, fillRule === 'evenodd' ) : null;
+
+		if ( cls !== null ) {
+
+			const shapes = [];
+			const shapeAt = [];
+
+			for ( let k = 0; k < cls.length; k += 3 ) {
+
+				if ( cls[ k + 1 ] !== 1 ) continue; // outer
+
+				const shape = new Shape();
+				shape.curves = this.subPaths[ cls[ k ] ].curves;
+				shapes.push( shape );
+				shapeAt[ k / 3 ] = shape;
+
+			}
+
+			for ( let k = 0; k < cls.length; k += 3 ) {
+
+				if ( cls[ k + 1 ] !== 2 ) continue; // hole
+
+				const shape = shapeAt[ cls[ k + 2 ] ];
+				if ( ! shape ) continue;
+
+				const hole = new Path();
+				hole.curves = this.subPaths[ cls[ k ] ].curves;
+				shape.holes.push( hole );
+
+			}
+
+			return shapes;
+
+		}
+
 		const entries = [];
 
 		for ( const subPath of this.subPaths ) {
