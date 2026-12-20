@@ -190,6 +190,9 @@ export function mvDefaultHooks( proto ) {
 
 }
 
+/** Object3D's own onBeforeRender / onAfterRender as taken when Object3D.js loaded (null before the first construction). */
+export { OBR as stockBeforeRender, OAR as stockAfterRender };
+
 // ---- user code inside a run -------------------------------------------------------------------
 
 /** The render seam's user epoch (src/wasm/render.js): bumped whenever three is about to call user code from inside a

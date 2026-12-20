@@ -29,6 +29,13 @@
 //     material.M_STAMP   u32      render stamp of the last sync          writes: cull glue  reads: cull kernel
 //     material.M_ID      u32      material.id                            writes: slot init  reads: cull kernel (sort)
 //     material.M_FLAGS   u32      1 visible, 2 transmission > 0, 4 transparent === true   writes: cull glue  reads: cull kernel
+//                                 and, when 8 (MF_FACTS) is set, the submit organ's facts (materialFlags below):
+//                                 side, two-pass, own onBeforeRender, wireframe, uniformsGroups, vertexColors,
+//                                 normalMap / anisotropy, class (4 bits)   writes: cull glue, submit glue (resync)
+//                                 reads: cull kernel (FL_TWO_PASS), submit kernel
+//     geometry.G_DRAW    f64 x4   drawRange.start, drawRange.count, index.count or -1, position.count or -1
+//     geometry.G_FLAGS   u32      GF_* (geometryFacts below; 0 = not synced)   both: writes cull glue, submit glue
+//                                 (resync), at G_STAMP, only for tables the submit organ plans   reads: submit kernel
 //
 // Nothing here runs on import (SEAM.md, bundle rules): the frame contexts' address is fetched on the first
 // render(), the spaces are made on first use, the stock defaults are captured through a pure expression.
@@ -37,6 +44,7 @@ import { slab, MEM_U32, kI } from './slab.js';
 import { Material } from '../materials/Material.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
+import { BackSide, DoubleSide } from '../constants.js';
 
 const MAX_DEPTH = 32, FRAME_U32 = 5;
 /** Nesting depths that have a frame context (render.rs MAX_DEPTH). */
@@ -107,6 +115,24 @@ export function renderFrame( depth ) {
 
 }
 
+/** The render stamp of depth `depth`'s frame context (0: none). */
+export function frameStamp( depth ) {
+
+	const F = frames();
+	if ( F === 0 || ! ( depth >= 0 && depth < MAX_DEPTH ) ) return 0;
+	return slab.U32[ F + depth * FRAME_U32 + F_STAMP ];
+
+}
+
+/** The user epoch depth `depth`'s per-render sync was made under (meaningful while its stamp is current). */
+export function frameEpoch( depth ) {
+
+	const F = frames();
+	if ( F === 0 || ! ( depth >= 0 && depth < MAX_DEPTH ) ) return - 1;
+	return slab.U32[ F + depth * FRAME_U32 + F_EPOCH ] | 0;
+
+}
+
 /** R3: a per-render fact stamped `stamp` holds at `depth` while it was synced at this render and no user code ran since. */
 export function renderValid( depth, stamp ) {
 
@@ -128,11 +154,30 @@ export function userCode() {
 
 }
 
+/**
+ * The shadow pass's user code (onBeforeShadow / onAfterShadow, an overridden intersectsFrustum) is not seen by the
+ * user epoch on trunk: the shadow organ and mv compare `userEpoch` across renders and would go stock for good if
+ * every stock shadow walk bumped it. So the shadow glue bumps this second counter wherever three's own shadow walk
+ * takes over (it may then run such code). Readers of per-render facts that the shadow pass could have changed (the
+ * submit organ) check both counters.
+ */
+export let shadowEpoch = 0;
+
+export function shadowCode() {
+
+	shadowEpoch = ( shadowEpoch + 1 ) | 0;
+
+}
+
 // three's own empty defaults, captured when the classes are defined (before user code can patch a prototype)
 const _stock = /*@__PURE__*/ ( () => ( {
 	MBC: Material.prototype.onBeforeCompile, MCK: Material.prototype.customProgramCacheKey,
-	AUC: BufferAttribute.prototype.onUploadCallback, IUC: InterleavedBuffer.prototype.onUploadCallback
+	AUC: BufferAttribute.prototype.onUploadCallback, IUC: InterleavedBuffer.prototype.onUploadCallback,
+	MBR: Material.prototype.onBeforeRender
 } ) )();
+
+/** three's own Material.prototype.onBeforeRender (as it was when the class was defined). */
+export function stockMaterialHook() { return _stock.MBR; }
 
 /** 3RS-HOOK: WebGLRenderer.getProgram( material, ... ) */
 export function hookProgram( material ) {
@@ -166,11 +211,74 @@ export function hookFirstUse( debug ) {
 // ---- resource spaces ----------------------------------------------------------------------------
 
 /** Geometry space columns (null until geometrySpace() first runs). */
-export const G = { space: null, GEN: null, STAMP: null, SPHERE: null, SEEN: null };
+export const G = { space: null, GEN: null, STAMP: null, SPHERE: null, SEEN: null, DRAW: null, FLAGS: null };
 /** Material space columns. */
 export const M = { space: null, GEN: null, STAMP: null, ID: null, FLAGS: null };
 
 export const MF_VISIBLE = 1, MF_TRANSMISSIVE = 2, MF_TRANSPARENT = 4;
+// the submit organ's facts (render.rs MF_*), synced only when MF_FACTS is set
+export const MF_FACTS = 8, MF_BACK = 16, MF_DOUBLE = 32, MF_TWO_PASS = 64, MF_HOOK = 128, MF_WIRE = 256, MF_UBO = 512,
+	MF_VCOLORS = 1024, MF_TANUSE = 2048, MF_CLASS_SHIFT = 12;
+export const GF_FACTS = 1, GF_INDEX = 2, GF_POS = 4, GF_COLOR4 = 8, GF_TANGENT = 16, GF_MORPH = 32, GF_INST = 64;
+
+const kMClass = Symbol( '3rs_materialClass' );
+
+// render.rs MF_CLASS_SHIFT: 1 Basic 2 Lambert 3 Phong 4 Standard 5 Physical 6 Toon 7 Depth 8 Distance 9 Shader
+// 10 RawShader 11 Node 15 other. Worked out once per material (a class does not change).
+function materialClass( m ) {
+
+	if ( m.isNodeMaterial === true ) return 11;
+	if ( m.isShaderMaterial === true ) return m.isRawShaderMaterial === true ? 10 : 9;
+	if ( m.isMeshStandardMaterial === true ) return m.isMeshPhysicalMaterial === true ? 5 : 4;
+	if ( m.isMeshBasicMaterial === true ) return 1;
+	if ( m.isMeshLambertMaterial === true ) return 2;
+	if ( m.isMeshPhongMaterial === true ) return 3;
+	if ( m.isMeshToonMaterial === true ) return 6;
+	if ( m.isMeshDepthMaterial === true ) return 7;
+	if ( m.isMeshDistanceMaterial === true ) return 8;
+	return 15;
+
+}
+
+/** M_FLAGS with the submit organ's facts (what stock reads of the material at each draw). */
+export function materialFlags( m ) {
+
+	let f = ( m.visible ? MF_VISIBLE : 0 ) | ( m.transmission > 0.0 ? MF_TRANSMISSIVE : ( m.transparent === true ? MF_TRANSPARENT : 0 ) ) | MF_FACTS;
+	const side = m.side;
+	if ( side === BackSide ) f |= MF_BACK;
+	else if ( side === DoubleSide ) { f |= MF_DOUBLE; if ( m.transparent === true && m.forceSinglePass === false ) f |= MF_TWO_PASS; }
+	if ( m.onBeforeRender !== _stock.MBR ) f |= MF_HOOK;
+	if ( m.wireframe === true ) f |= MF_WIRE;
+	if ( m.uniformsGroups !== undefined ) f |= MF_UBO;
+	if ( m.vertexColors === true ) f |= MF_VCOLORS;
+	if ( !! m.normalMap || m.anisotropy > 0 ) f |= MF_TANUSE;
+	let c = m[ kMClass ];
+	if ( c === undefined ) c = m[ kMClass ] = materialClass( m );
+	return f | ( c << MF_CLASS_SHIFT );
+
+}
+
+/**
+ * G_FLAGS of a geometry, writing its G_DRAW (f64 element index `d`): what renderBufferDirect and setProgram read
+ * of it at each draw. 0 (not eligible for anything) for an index that is neither null nor an attribute.
+ */
+export function geometryFacts( g, F64, d ) {
+
+	const a = g.attributes, index = g.index, position = a.position, ma = g.morphAttributes;
+	if ( index === undefined ) return 0;
+	let f = GF_FACTS;
+	const dr = g.drawRange;
+	F64[ d ] = dr.start; F64[ d + 1 ] = dr.count;
+	if ( index !== null ) { f |= GF_INDEX; F64[ d + 2 ] = index.count; } else F64[ d + 2 ] = - 1;
+	if ( position !== undefined && position !== null ) { f |= GF_POS; F64[ d + 3 ] = position.count; } else F64[ d + 3 ] = - 1;
+	const color = a.color;
+	if ( !! color && color.itemSize === 4 ) f |= GF_COLOR4;
+	if ( !! a.tangent ) f |= GF_TANGENT;
+	if ( ma.position !== undefined || ma.normal !== undefined || ma.color !== undefined ) f |= GF_MORPH;
+	if ( g.isInstancedBufferGeometry === true ) f |= GF_INST;
+	return f;
+
+}
 
 export function geometrySpace() {
 
@@ -235,7 +343,7 @@ export function materialSpace() {
 //   OID     u32   object.id                                                   same
 //   PERM    u32   rows in draw order: list 0 at [0, len0), 1, then 2        kernel sort; glue after a JS sort
 //   LF      u8    list in bits 0-1 (LF_LIST: 0 opaque, 1 transmissive, 2 transparent, 3 not an item), and flags:
-//                 FL_ESC (built by stock code: this.side[ row ] is its RenderItem), FL_TWO_PASS (reserved, S5),
+//                 FL_ESC (built by stock code: this.side[ row ] is its RenderItem), FL_TWO_PASS (MF_TWO_PASS, S5),
 //                 FL_STOCKPOS (kernel entry decided by stock code), FL_UPDATE (kernel: first user of its geometry)
 //                                                                               kernel; glue
 //   VAR     u8    materialVariant                                             same as GO
@@ -271,6 +379,10 @@ export class DrawItems {
 		this.perm = false; // PERM final
 		this.side = [];
 		this.peak = 0; this.renders = 0;
+		this.stamp = 0; this.depth = 0; // as in the header, for readers in JS
+		// the submit organ's: sync its facts at the next render (cull reads it), the stamp they were synced at,
+		// the user epoch they were last re-synced under (submit), and its per-list decline state
+		this.facts = true; this.factsAt = 0; this.factsEpoch = 0; this.factsShadow = 0; this.sub = null;
 		// element indices of the columns (F64 for GO, RO, Z; U32 / I32; byte address for LF, VAR)
 		this.GO = 0; this.RO = 0; this.Z = 0; this.OSLOT = 0; this.OPOS = 0; this.GEO = 0; this.MAT = 0; this.GROUP = 0;
 		this.OID = 0; this.PERM = 0; this.LF = 0; this.VAR = 0;
@@ -296,7 +408,7 @@ export class DrawItems {
 
 		}
 
-		this.n = 0; this.nk = 0; this.live = false; this.perm = false;
+		this.n = 0; this.nk = 0; this.live = false; this.perm = false; this.stamp = 0;
 		this.len[ 0 ] = this.len[ 1 ] = this.len[ 2 ] = 0;
 		const U32 = slab.U32, h = this.h >>> 2;
 		U32[ h + H_N ] = 0; U32[ h + H_NK ] = 0; U32[ h + H_STAMP ] = 0; U32[ h + H_FLAGS ] = 0;
@@ -307,7 +419,7 @@ export class DrawItems {
 	/** Not valid for the render under way (the visibility pass went to stock code). */
 	drop() {
 
-		this.live = false; this.perm = false;
+		this.live = false; this.perm = false; this.stamp = 0;
 		if ( this.h !== 0 ) { const U32 = slab.U32, h = this.h >>> 2; U32[ h + H_STAMP ] = 0; U32[ h + H_FLAGS ] = 0; }
 
 	}
@@ -430,7 +542,7 @@ export class DrawItems {
 	/** Writes the header: rows complete (and PERM if final) for render `stamp` at `depth`. */
 	finish( stamp, depth ) {
 
-		this.live = true;
+		this.live = true; this.stamp = stamp; this.depth = depth;
 		const U32 = slab.U32, h = this.h >>> 2;
 		U32[ h + H_STAMP ] = stamp; U32[ h + H_DEPTH ] = depth; U32[ h + H_EPOCH ] = userEpoch;
 		this.publish();

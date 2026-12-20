@@ -32,6 +32,7 @@
 import { kI, MEM_U8, MEM_U32, slab, organOff, worldOf } from './slab.js';
 import { cullShared, cullLast, cullValid } from './cull.js';
 import { mvEpoch } from './mv.js';
+import { shadowCode } from './render.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
 
@@ -278,6 +279,14 @@ function resume( c, k, camera, shadowCamera, light, layers, type, ctx ) {
  */
 export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
+	const r = walk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx );
+	if ( r === false ) shadowCode(); // three's own walk draws this pass: onBeforeShadow / onAfterShadow may run (render seam)
+	return r;
+
+}
+
+function walk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
+
 	if ( organOff( 'shadow' ) ) return false;
 	if ( c === null || COL === null || ex === null ) { coverage.declined ++; return false; }
 
@@ -368,6 +377,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter ) {
 
+			shadowCode(); // user code runs in this pass from here on (render seam: the submit organ re-reads its facts)
 			resume( c, k, camera, shadowCamera, light, layers, type, ctx );
 			return true;
 
@@ -377,6 +387,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 			if ( ( object.isMesh || object.isLine || object.isPoints ) && object.intersectsFrustum[ kStock ] !== true ) {
 
+				shadowCode(); // an overridden intersectsFrustum is user code
 				resume( c, k, camera, shadowCamera, light, layers, type, ctx );
 				return true;
 

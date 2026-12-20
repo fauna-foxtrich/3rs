@@ -23,7 +23,8 @@
 //                   differs from the slab, 64 an LOD, 128 one of the four properties is shadowed
 //                   writes: Object3D accessors, classify, per-render check   reads: kernel, glue
 //     +25 u8  KIND  0 none, 1 Group, 2 fast Mesh/Line/Points, 3 stock JS per object   writes: classify   reads: kernel
-//     +26 u8  CF2   1 (glue) the slot's geometry / material are kept in SG / SM, 2 (kernel) AFF is valid
+//     +26 u8  CF2   1 (glue) the slot's geometry / material are kept in SG / SM, 2 (kernel) AFF is valid, 4 (glue,
+//                   classify) a fast Mesh (not Line / Points): read by the submit kernel
 //     +28 u32 AFF   (kernel) the seam's world version at which the slot's world matrix was seen to be affine
 //
 //   geometries and materials: the render seam's resource spaces (src/wasm/render.js, RENDER-SEAM §2.1). This pass
@@ -51,7 +52,7 @@
 // that render.
 
 import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
-import { renderSync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
+import { renderSync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -94,7 +95,7 @@ function init() {
 const R_LAY = 8, R_OID = 12, R_GEOM = 16, R_MAT = 20, R_CF = 24, R_KIND = 25, R_CF2 = 26;
 
 const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16, CF_STALE = 32, CF_LOD = 64, CF_SHADOW = 128;
-const CF2_RETAINED = 1;
+const CF2_RETAINED = 1, CF2_MESH = 4;
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
 
@@ -375,6 +376,7 @@ function classify( o, p ) {
 
 	U8[ p + R_KIND ] = kind;
 	U8[ p + R_CF ] = cf;
+	if ( kind === K_FAST && o.isMesh === true ) U8[ p + R_CF2 ] |= CF2_MESH; else U8[ p + R_CF2 ] &= ~ CF2_MESH;
 	MEM_U32[ ( p + R_OID ) >>> 2 ] = o.id;
 
 }
@@ -421,9 +423,9 @@ function collect( c, ord ) {
 	epoch = ( epoch + 1 ) >>> 0;
 	if ( epoch === 0 ) epoch = 1;
 
-	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, mats = c.mats, matFl = c.matFl, matSt = c.matSt;
+	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl, mats = c.mats, matFl = c.matFl, matSt = c.matSt;
 	const rec = c.rec, fastPos = c.fastPos, at = ord.ptr >>> 2, U32 = MEM_U32;
-	geoms.length = 0; geomSph.length = 0; geomSt.length = 0; mats.length = 0; matFl.length = 0; matSt.length = 0;
+	geoms.length = 0; geomSph.length = 0; geomSt.length = 0; geomDr.length = 0; geomFl.length = 0; mats.length = 0; matFl.length = 0; matSt.length = 0;
 	let esc = c.escKinds;
 	// a slot's index in a column is constant; slots under SPACE_SLOTS (block 0) are base + slot, no directory read
 	const gm0 = GS !== null && GS.blocks > 0 ? GMARK.at( 0 ) : 0, mm0 = MS !== null && MS.blocks > 0 ? MMARK.at( 0 ) : 0;
@@ -435,7 +437,7 @@ function collect( c, ord ) {
 		if ( g === 0 || m === 0 ) esc ++; // a material array, or no record: stock code every render
 
 		// indices into the columns are constant for the life of a slot: kept for the per-render sync
-		if ( g !== 0 ) { const q = g < SPACE_SLOTS ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); } }
+		if ( g !== 0 ) { const q = g < SPACE_SLOTS ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); geomDr.push( G.DRAW.at( g ) ); geomFl.push( G.FLAGS.at( g ) ); } }
 		if ( m !== 0 ) { const q = m < SPACE_SLOTS ? mm0 + m : MMARK.at( m ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; mats.push( SM[ U32[ at + 3 * k ] ] ); matFl.push( M.FLAGS.at( m ) ); matSt.push( M.STAMP.at( m ) ); } }
 
 	}
@@ -623,7 +625,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, stock: false, children: scene.children, childCount: scene.children.length,
 			fastPos: [], fastFlags: [], fastE: null, fastB: null, stale: [], escKinds: 0, mostlyStock: false,
-			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], mats: [], matFl: [], matSt: [],
+			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [],
 			// SCAFFOLD (the handover to the shadow organ, see cullLast): set before each kernel call
 			stamp: 0, scene: null, objects: null, frame: undefined, lastStale: null, ptr: 0, count: 0, objs: null
 		};
@@ -746,15 +748,20 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	}
 
-	// spheres and material classes of the distinct geometries / materials in this scene
+	// spheres and material classes of the distinct geometries / materials in this scene; with the submit organ's
+	// facts (draw range, attributes, material state: render.js materialFlags / geometryFacts) when it plans this
+	// list's table (t.facts, its decline state), else G_FLAGS 0 and M_FLAGS without MF_FACTS
 
 	const stamp = renderSync( depth, ord.ptr, ord.count ); // this render's stamp (frame context of its depth)
+	const facts = t.facts === true;
 
-	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt;
+	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl;
 
 	for ( let j = 0, l = geoms.length; j < l; j ++ ) {
 
-		const s = geoms[ j ].boundingSphere;
+		const g = geoms[ j ];
+		U32[ geomFl[ j ] ] = facts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
+		const s = g.boundingSphere;
 		if ( s === null || s === undefined ) continue; // stays stale: stock computes it for the first object that needs it
 
 		const p = geomSph[ j ], center = s.center;
@@ -765,11 +772,22 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const mats = c.mats, matFl = c.matFl, matSt = c.matSt;
 
-	for ( let j = 0, l = mats.length; j < l; j ++ ) {
+	if ( facts ) {
 
-		const m = mats[ j ];
-		U32[ matFl[ j ] ] = ( m.visible ? MF_VISIBLE : 0 ) | ( m.transmission > 0.0 ? MF_TRANSMISSIVE : ( m.transparent === true ? MF_TRANSPARENT : 0 ) );
-		U32[ matSt[ j ] ] = stamp;
+		for ( let j = 0, l = mats.length; j < l; j ++ ) { U32[ matFl[ j ] ] = materialFlags( mats[ j ] ); U32[ matSt[ j ] ] = stamp; }
+		t.factsAt = stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch; // the facts hold while no user code has run since (submit re-syncs otherwise)
+
+	} else {
+
+		for ( let j = 0, l = mats.length; j < l; j ++ ) {
+
+			const m = mats[ j ];
+			U32[ matFl[ j ] ] = ( m.visible ? MF_VISIBLE : 0 ) | ( m.transmission > 0.0 ? MF_TRANSMISSIVE : ( m.transparent === true ? MF_TRANSPARENT : 0 ) );
+			U32[ matSt[ j ] ] = stamp;
+
+		}
+
+		t.factsAt = 0;
 
 	}
 
