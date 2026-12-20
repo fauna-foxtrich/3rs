@@ -474,7 +474,7 @@ function ensureScratch( count ) {
 // ---- per render ------------------------------------------------------------------------------
 
 let stamp = 0;
-const _v4 = new Vector4();
+const _v4 = /*@__PURE__*/ new Vector4();
 
 // three's projectObject for one object that has already passed the visible and layers tests
 // (WebGLRenderer.js r187, verbatim apart from the names of the renderer's internals and worldOf( object )
