@@ -35,7 +35,8 @@ export const MIN = ALWAYS
 	? { bounds: 0, normals: 0, apply: 0, tangents: 0, gather: 0, index: 0, triMode: 0, mergeVertices: 0, generate: 0 }
 	: { bounds: 64, normals: 12, apply: 96, tangents: 12, gather: 256, index: 192, triMode: 16, mergeVertices: 64, generate: 24 };
 
-export const geomStats = { crossings: 0, copiedIn: 0, copiedOut: 0, stock: 0, resets: 0 };
+// crossings: wasm calls; copiedIn / copiedOut: bytes moved between JS and wasm memory; resets: scratch releases
+export const geomStats = { crossings: 0, copiedIn: 0, copiedOut: 0, resets: 0 };
 
 export function geomOn() {
 
@@ -114,7 +115,7 @@ function grow( size ) {
 
 function alloc( size ) {
 
-	size = size < 16 ? 16 : ( size + 15 ) & ~ 15;
+	size = size < 16 ? 16 : Math.ceil( size / 16 ) * 16; // no bitwise ops: sizes and addresses pass 2^31
 
 	for ( let pass = 0; pass < 2; pass ++ ) {
 
@@ -154,7 +155,7 @@ function alloc( size ) {
 
 function release( p, size ) {
 
-	size = size < 16 ? 16 : ( size + 15 ) & ~ 15;
+	size = size < 16 ? 16 : Math.ceil( size / 16 ) * 16; // no bitwise ops: sizes and addresses pass 2^31
 
 	// binary search for the first free block after p
 	let lo = 0, hi = freeP.length;
@@ -234,6 +235,9 @@ function end() {
 	}
 
 }
+
+// Addresses are plain non-negative numbers and can exceed 2^31: index typed arrays with `>>>`,
+// never `>>`, and read u32 results from the kernel with `>>> 0`.
 
 // Returns the wasm address of `array`'s bytes: its own address when it lives in the arena,
 // otherwise a scratch copy.
@@ -413,7 +417,7 @@ export function geomBox( box, attribute ) {
 	ex.geom_bounds( p, attribute.count, attribute.itemSize, 0, 0, 0, 0, out );
 	geomStats.crossings ++;
 
-	const o = out >> 3, min = box.min, max = box.max;
+	const o = out >>> 3, min = box.min, max = box.max;
 	min.x = F64[ o ]; min.y = F64[ o + 1 ]; min.z = F64[ o + 2 ];
 	max.x = F64[ o + 3 ]; max.y = F64[ o + 4 ]; max.z = F64[ o + 5 ];
 
@@ -447,7 +451,7 @@ export function geomSphere( sphere, position, morphs, relative ) {
 
 		for ( let i = 0; i < nmorph && ! failed; i ++ ) {
 
-			const m = morphs[ i ], mp = stage( m.array ), t = ( table >> 2 ) + i * 3;
+			const m = morphs[ i ], mp = stage( m.array ), t = ( table >>> 2 ) + i * 3;
 			U32[ t ] = mp; U32[ t + 1 ] = m.count; U32[ t + 2 ] = m.itemSize;
 
 		}
@@ -459,7 +463,7 @@ export function geomSphere( sphere, position, morphs, relative ) {
 	ex.geom_bounds( p, position.count, position.itemSize, table, nmorph, relative ? 1 : 0, 1, out );
 	geomStats.crossings ++;
 
-	const o = out >> 3, center = sphere.center;
+	const o = out >>> 3, center = sphere.center;
 	center.x = F64[ o + 6 ]; center.y = F64[ o + 7 ]; center.z = F64[ o + 8 ];
 	sphere.radius = F64[ o + 9 ];
 
@@ -545,7 +549,7 @@ export function geomApply( attribute, op, m ) {
 	begin();
 	const mp = talloc( 128 );
 	if ( failed ) { end(); return false; }
-	for ( let i = 0, o = mp >> 3; i < n; i ++ ) F64[ o + i ] = e[ i ];
+	for ( let i = 0, o = mp >>> 3; i < n; i ++ ) F64[ o + i ] = e[ i ];
 
 	const p = stage( attribute.array );
 	if ( failed ) { end(); return false; }
@@ -598,7 +602,7 @@ export function geomTangents( index, position, normal, uv, tangent, groups ) {
 
 	if ( failed ) { end(); return false; }
 
-	for ( let i = 0, o = gp >> 2; i < ng; i ++ ) {
+	for ( let i = 0, o = gp >>> 2; i < ng; i ++ ) {
 
 		U32[ o + i * 2 ] = groups[ i ].start;
 		U32[ o + i * 2 + 1 ] = groups[ i ].count;
@@ -639,7 +643,7 @@ export function geomGatherBegin( indices ) {
 
 	if ( failed ) { end(); return false; }
 
-	gMax = gCount > 0 ? ex.geom_index_max( gIndex, gKind, gCount ) : - 1;
+	gMax = gCount > 0 ? ex.geom_index_max( gIndex, gKind, gCount ) >>> 0 : - 1;
 	geomStats.crossings ++;
 	gOpen = true;
 	return true;
@@ -691,7 +695,7 @@ export function geomGatherEnd() {
 function indexResult( p, n, max ) {
 
 	// Uint16 unless a value reaches 65535, as BufferGeometry.setIndex( Array ) decides
-	const view = U32.subarray( p >> 2, ( p >> 2 ) + n );
+	const view = U32.subarray( p >>> 2, ( p >>> 2 ) + n );
 	return { array: view, needsUint32: max >= 65535 };
 
 }
@@ -722,10 +726,10 @@ export function geomMergeIndex( geometries ) {
 	const p = talloc( total * 4 ), table = talloc( ng * 8 );
 	if ( failed ) { end(); return null; }
 
-	let at = p >> 2;
+	let at = p >>> 2;
 	offset = 0;
 
-	for ( let i = 0, t = table >> 2; i < ng; i ++ ) {
+	for ( let i = 0, t = table >>> 2; i < ng; i ++ ) {
 
 		const g = geometries[ i ], n = g.index.count, array = g.index.array;
 		U32.set( array.length === n ? array : array.subarray( 0, n ), at ); // widens Uint16 natively
@@ -738,7 +742,7 @@ export function geomMergeIndex( geometries ) {
 
 	geomStats.copiedIn += total * 4;
 
-	const max = ex.geom_merge_index( p, table, ng );
+	const max = ex.geom_merge_index( p, table, ng ) >>> 0;
 	geomStats.crossings ++;
 
 	return indexResult( p, total, max );
@@ -766,7 +770,7 @@ export function geomTriMode( index, count, fan ) {
 	} else {
 
 		ip = talloc( count * 4 );
-		if ( ip !== 0 ) for ( let i = 0, o = ip >> 2; i < count; i ++ ) U32[ o + i ] = i;
+		if ( ip !== 0 ) for ( let i = 0, o = ip >>> 2; i < count; i ++ ) U32[ o + i ] = i;
 
 	}
 
@@ -775,7 +779,7 @@ export function geomTriMode( index, count, fan ) {
 
 	if ( failed ) { end(); return null; }
 
-	const max = ex.geom_tri_mode( ip, kind, count, fan ? 1 : 2, out );
+	const max = ex.geom_tri_mode( ip, kind, count, fan ? 1 : 2, out ) >>> 0;
 	geomStats.crossings ++;
 
 	return indexResult( out, n, max );
@@ -849,7 +853,7 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 
 	if ( kind !== 0 && vertexCount > 0 ) {
 
-		const max = ex.geom_index_max( ip, kind, vertexCount );
+		const max = ex.geom_index_max( ip, kind, vertexCount ) >>> 0;
 		geomStats.crossings ++;
 		if ( max >= minCount ) { end(); return null; } // stock hashes undefined
 
@@ -857,7 +861,7 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 
 	for ( let j = 0; j < names.length && ! failed; j ++ ) {
 
-		const a = geometry.attributes[ names[ j ] ], d = ( desc >> 2 ) + j * 3;
+		const a = geometry.attributes[ names[ j ] ], d = ( desc >>> 2 ) + j * 3;
 		const p = stage( a.array );
 		U32[ d ] = p; U32[ d + 1 ] = a.itemSize; U32[ d + 2 ] = NUM_TYPE.get( a.array.constructor );
 
@@ -867,12 +871,12 @@ export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) {
 
 	if ( failed ) { end(); return null; }
 
-	const unique = ex.geom_merge_vertices( desc, names.length, ip, kind, vertexCount, hashMultiplier, hashAdditive, table, cap, hashes, newIdx, srcIdx );
+	const unique = ex.geom_merge_vertices( desc, names.length, ip, kind, vertexCount, hashMultiplier, hashAdditive, table, cap, hashes, newIdx, srcIdx ) >>> 0;
 	geomStats.crossings ++;
 
 	return {
-		newIndices: U32.subarray( newIdx >> 2, ( newIdx >> 2 ) + vertexCount ),
-		sourceIndices: U32.subarray( srcIdx >> 2, ( srcIdx >> 2 ) + unique ),
+		newIndices: U32.subarray( newIdx >>> 2, ( newIdx >>> 2 ) + vertexCount ),
+		sourceIndices: U32.subarray( srcIdx >>> 2, ( srcIdx >>> 2 ) + unique ),
 		needsUint32: unique - 1 >= 65535
 	};
 
@@ -975,7 +979,7 @@ export function geomSphereBuffers( radius, ws, hs, phiStart, phiLength, thetaSta
 	if ( failed ) { end(); return null; }
 
 	// the trigonometry, exactly as three writes it, once per row and once per column
-	for ( let iy = 0, o = rows >> 3; iy <= hs; iy ++, o += 4 ) {
+	for ( let iy = 0, o = rows >>> 3; iy <= hs; iy ++, o += 4 ) {
 
 		const v = iy / hs;
 		const theta = thetaStart + v * thetaLength;
@@ -989,7 +993,7 @@ export function geomSphereBuffers( radius, ws, hs, phiStart, phiLength, thetaSta
 
 	}
 
-	for ( let ix = 0, o = cols >> 3; ix <= ws; ix ++, o += 3 ) {
+	for ( let ix = 0, o = cols >>> 3; ix <= ws; ix ++, o += 3 ) {
 
 		const u = ix / ws;
 		const phi = phiStart + u * phiLength;
