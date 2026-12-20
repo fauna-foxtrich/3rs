@@ -199,6 +199,36 @@ async function speed() {
 
 	}
 
+	// ---- three's own heavier calls that lean on plain Matrix4 / Vector3 math (asked for by organ/batched) -------
+	if ( parts.includes( 'calls' ) ) {
+
+		const states = variants.map( v => {
+
+			use( v );
+			const T = v.T;
+			const im = new T.InstancedMesh( new T.BoxGeometry( 1, 1, 1 ), new T.MeshBasicMaterial(), 20000 );
+			const m = new T.Matrix4();
+			for ( let i = 0; i < 20000; i ++ ) im.setMatrixAt( i, m.makeRotationY( i ).setPosition( ( i % 100 ) * 3, 0, Math.floor( i / 100 ) * 3 ) );
+			const mesh = new T.Mesh( new T.SphereGeometry( 1, 96, 64 ), new T.MeshBasicMaterial() );
+			const scene = new T.Scene();
+			scene.add( im, mesh );
+			scene.updateMatrixWorld();
+			const rc = new T.Raycaster( new T.Vector3( 150, 50, 150 ), new T.Vector3( 0.01, - 1, 0.02 ).normalize() );
+			const rc2 = new T.Raycaster( new T.Vector3( 0.1, 0.2, 5 ), new T.Vector3( 0, 0, - 1 ) );
+			return { T, im, mesh, rc, rc2 };
+
+		} );
+		const S = 12, W = 8;
+		await measure( 'calls', [
+			{ name: 'InstancedMesh.computeBoundingBox (20k)', samples: S, warm: W, run: st => { st.im.computeBoundingBox(); } },
+			{ name: 'InstancedMesh.computeBoundingSphere (20k)', samples: S, warm: W, run: st => { st.im.computeBoundingSphere(); } },
+			{ name: 'Raycaster on InstancedMesh (20k boxes)', samples: S, warm: W, run: st => { sink += st.rc.intersectObject( st.im ).length; } },
+			{ name: 'Raycaster on Mesh (12k triangles) x20', samples: S, warm: W, run: st => { for ( let i = 0; i < 20; i ++ ) sink += st.rc2.intersectObject( st.mesh ).length; } },
+		], states );
+		states.length = 0;
+
+	}
+
 	// ---- construction ------------------------------------------------------------------------
 	if ( parts.includes( 'construct' ) ) {
 

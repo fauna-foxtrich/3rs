@@ -14,6 +14,7 @@
 //!   `crate::mark_local_written(i)`        after writing the local matrix of a matrixAutoUpdate=false slot
 //!   `crate::mark_world_written(i)`        after writing the world matrix of slot i
 //!   `crate::compose`, `crate::mul`        three's Matrix4.compose / multiplyMatrices, bit-exact
+//!   `crate::host::js_sin` ...             the host's Math functions (see `host`);  `crate::exact::sqrt` ... (see `exact`)
 #![no_std]
 
 #[panic_handler]
@@ -46,6 +47,37 @@ pub mod host {
         pub fn js_hypot(x: f64, y: f64) -> f64;
         pub fn js_expm1(x: f64) -> f64;
         pub fn js_log1p(x: f64) -> f64;
+    }
+}
+
+/// Correctly rounded operations that `core` does not offer without `std`. They compile to single wasm
+/// instructions (the kernel is built with simd128) and equal JavaScript's Math.sqrt / floor / ceil / trunc /
+/// Math.fround(Math.sqrt(x)) bit for bit. Math.min / Math.max / Math.round have JS-specific rules: write those out.
+pub mod exact {
+    use core::arch::wasm32::*;
+    #[inline(always)]
+    pub fn sqrt(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn sqrtf(x: f32) -> f32 {
+        f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(x)))
+    }
+    #[inline(always)]
+    pub fn floor(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_floor(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn ceil(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_ceil(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn trunc(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_trunc(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn abs(x: f64) -> f64 {
+        f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff)
     }
 }
 

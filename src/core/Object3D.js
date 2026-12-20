@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, copyMatrices, worldOf, bumpTopology, updateTree, updateOne, registerObject3D } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, bumpTopology, updateTree, updateOne, registerObject3D } from '../wasm/slab.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
@@ -1268,7 +1268,10 @@ class Object3D extends EventDispatcher {
 	 */
 	updateMatrix() {
 
-		// 3rs: on a slab-backed object whose matrix is still its own, write it without handing it out
+		// 3rs: a slab-backed object without a pivot composes straight into the slab
+		if ( this[ kForeign ] === false && this[ kPivot ] === null ) { composeLocal( this ); return; }
+
+		// with a pivot: into its own Matrix4, without handing it out
 		const slabbed = this[ kForeign ] === false;
 		const matrix = slabbed ? this[ kMatrix ] : this.matrix;
 

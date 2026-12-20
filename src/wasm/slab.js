@@ -33,13 +33,16 @@ export const kMatrix = Symbol( '3rs_matrix' );
 export const kO = Symbol( '3rs_o' );
 export const kH = Symbol( '3rs_h' );
 const kWV = Symbol( '3rs_wv' ); // world version the matrixWorld mirror was filled at
-const kLV = Symbol( '3rs_lv' ); // same for the local mirror
 
 // Static configuration, read once when this module loads (the `off` switch below is read live):
 //   maxNodes   hard cap on live Object3Ds. Default 4,194,304 when the slab can grow, 524,288 when it is pre-reserved.
 //   growth     'grow' (default): memory.grow(), typed arrays over the memory are replaced (see slab.generation)
 //              'resizable': memory.toResizableBuffer(), typed arrays stay valid but every access is slower
 //              'fixed': everything reserved up front (maxNodes, organHeapMB), nothing ever grows or is replaced
+//   trustMatrices  true: assume user code never writes into a matrix that three overwrites on the next update
+//              (matrixWorld of an object with both auto-update flags, matrix of one with matrixAutoUpdate). Saves
+//              copying every handed-out matrix on every pass; such a write then stays in the Matrix4 until the
+//              object next moves, where stock would have overwritten it at once. Default false (exact).
 //   organHeapMB  'fixed' only: bytes reserved for slab.malloc / slab.alloc / organ columns (default 256)
 //   finalizer  false: never recycle slots (for measuring)
 //   verifyTopology  true: rebuild the traversal order on every update (finds code that edits .children directly)
@@ -148,6 +151,7 @@ export const MAX_NODES = wasmBroken ? 0 : Math.min( MAX_BLOCKS * BLOCK_SLOTS, CF
 export const ALWAYS_WASM = true; // kept for trunk compatibility: childless nodes go through the kernel too
 const USE_FINALIZER = CFG.finalizer !== false;
 const VERIFY_TOPOLOGY = CFG.verifyTopology === true;
+const ALWAYS_COPY = CFG.trustMatrices === true ? 0 : 1;
 
 // Views over the whole memory. In 'grow' mode they are replaced when the memory grows (the old ones are
 // detached), so nothing outside this module may keep one across a call that can allocate: read slab.F64 etc.
@@ -578,7 +582,6 @@ export function initMirrors( o ) {
 	o[ kMatrix ] = new Matrix4();
 	o[ kMatrixWorld ] = new Matrix4();
 	o[ kWV ] = - 1;
-	o[ kLV ] = - 1;
 
 }
 
@@ -605,69 +608,108 @@ function absorbLocal( o, h ) {
 
 }
 
-// before a kernel pass over these objects
-function absorbList( list, a, b ) {
+// A list of handed-out matrices: parallel arrays, so that a pass touches nothing but the elements themselves.
+//   e  Matrix4.elements      b  Float64 index of the matrix in the slab      f  byte address of the slot's flags
+//   w  1 world, 0 local      s  version of the slab matrix last copied out   pos  position in the traversal order
+function mirrorList() { return { e: [], b: [], f: [], w: [], s: [], pos: [] }; }
 
-	for ( let j = a; j < b; j ++ ) {
+function listMirror( list, o, h, world, pos ) {
 
-		const o = list[ j ], h = o[ kSlot ], xb = U8[ h.f + 1 ];
-		if ( ( xb & X_W ) !== 0 ) absorbWorld( o, h );
-		if ( ( xb & X_L ) !== 0 ) absorbLocal( o, h );
+	list.e.push( ( world ? o[ kMatrixWorld ] : o[ kMatrix ] ).elements );
+	list.b.push( h.x + ( world ? XF_WORLD : XF_LOCAL ) );
+	list.f.push( h.f );
+	list.w.push( world ? 1 : 0 );
+	list.s.push( - 1 );
+	list.pos.push( pos );
+
+}
+
+// Before a kernel pass: take in what user code wrote, where stock would read it. A world matrix of an object
+// with matrixAutoUpdate and matrixWorldAutoUpdate, and a local matrix with matrixAutoUpdate, are overwritten by
+// stock on every pass whatever they hold, so those are not even looked at here (see refreshList).
+function absorbList( list, a, z ) {
+
+	const E = list.e, B = list.b, FA = list.f, W = list.w;
+
+	for ( let j = a; j < z; j ++ ) {
+
+		const f = FA[ j ], fl = U8[ f ];
+
+		if ( W[ j ] === 1 ) {
+
+			if ( ( fl & 5 ) !== 5 ) {
+
+				const e = E[ j ], b = B[ j ];
+				if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_WX; U32[ ( f - 8 ) >> 2 ] ++; U8[ ANY ] = 1; }
+
+			}
+
+		} else if ( ( fl & 1 ) === 0 ) {
+
+			const e = E[ j ], b = B[ j ];
+			if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_LX; U8[ ANY ] = 1; }
+
+		}
 
 	}
 
 }
 
-function refresh( o, h, xb ) {
+// After a kernel pass (or instead of one, when nothing was touched): hand the results out. The matrices stock
+// overwrites on every pass are copied every time, which also undoes anything user code wrote into them.
+function refreshList( list, a, z ) {
 
-	const f = h.f;
+	const E = list.e, B = list.b, FA = list.f, W = list.w, S = list.s;
 
-	if ( ( xb & X_W ) !== 0 ) {
+	for ( let j = a; j < z; j ++ ) {
 
-		const v = U32[ ( f - 8 ) >> 2 ];
-		if ( v !== o[ kWV ] ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = v; }
+		const f = FA[ j ], fl = U8[ f ];
 
-	}
+		if ( W[ j ] === 1 ) {
 
-	if ( ( xb & X_L ) !== 0 ) {
+			if ( ( fl & 5 ) === 5 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
+			else { const v = U32[ ( f - 8 ) >> 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
 
-		const v = U8[ f + 2 ];
-		if ( v !== o[ kLV ] ) { out16( o[ kMatrix ].elements, h.x + XF_LOCAL ); o[ kLV ] = v; }
+		} else if ( ( fl & 1 ) !== 0 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
+		else { const v = U8[ f + 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
 
 	}
 
 }
 
-// after a kernel pass over these objects
-function refreshList( list, a, b ) {
+// the same two steps for one object
+function absorbOne( o, h, xb ) {
 
-	for ( let j = a; j < b; j ++ ) {
+	const fl = U8[ h.f ];
+	if ( ( xb & X_W ) !== 0 && ( fl & 5 ) !== 5 ) absorbWorld( o, h );
+	if ( ( xb & X_L ) !== 0 && ( fl & 1 ) === 0 ) absorbLocal( o, h );
 
-		const o = list[ j ], h = o[ kSlot ];
-		refresh( o, h, U8[ h.f + 1 ] );
+}
 
-	}
+function refreshOne( o, h, xb ) {
+
+	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = U32[ ( h.f - 8 ) >> 2 ]; }
+	if ( ( xb & X_L ) !== 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 
 }
 
 function pullExposed( o ) {
 
 	if ( o[ kForeign ] !== false ) return;
-	const h = o[ kSlot ], xb = U8[ h.f + 1 ];
-	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = U32[ ( h.f - 8 ) >> 2 ]; }
-	if ( ( xb & X_L ) !== 0 ) { out16( o[ kMatrix ].elements, h.x + XF_LOCAL ); o[ kLV ] = U8[ h.f + 2 ]; }
+	const h = o[ kSlot ];
+	refreshOne( o, h, U8[ h.f + 1 ] );
 
 }
 
 // every traversal order that already contains `o` has to learn that it is exposed
-function listExposed( o ) {
+function listExposed( o, h, world ) {
 
 	let a = o, n = 0;
 
 	while ( a !== null && a !== undefined ) {
 
 		const c = a[ kOrder ];
-		if ( c !== undefined && c.version === topoVersion ) c.late.push( o );
+		if ( c !== undefined && c.version === topoVersion ) listMirror( c.late, o, h, world, 0 );
 		if ( ++ n > 64 ) { topoVersion ++; return; } // very deep: let the orders be rebuilt instead
 		a = a.parent;
 
@@ -682,7 +724,7 @@ export function exposeWorld( o ) {
 	const v = U32[ ( f - 8 ) >> 2 ];
 	if ( v !== o[ kWV ] ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = v; }
 	U8[ f + 1 ] = xb | X_W;
-	if ( xb === 0 ) listExposed( o );
+	listExposed( o, h, true );
 
 }
 
@@ -691,9 +733,8 @@ export function exposeLocal( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
-	o[ kLV ] = U8[ f + 2 ];
 	U8[ f + 1 ] = xb | X_L;
-	if ( xb === 0 ) listExposed( o );
+	listExposed( o, h, false );
 
 }
 
@@ -746,6 +787,46 @@ export function mark( o, bits ) {
 
 }
 
+/**
+ * updateMatrix() by hand on a slab-backed object without a pivot: Matrix4.compose(), operation for operation,
+ * from the slab into the slab (and into the Matrix4 if user code holds it).
+ */
+export function composeLocal( o ) {
+
+	const h = o[ kSlot ], p = h.x, f = h.f, te = p + XF_LOCAL;
+	const x = F64[ p + 3 ], y = F64[ p + 4 ], z = F64[ p + 5 ], w = F64[ p + 6 ];
+	const x2 = x + x,	y2 = y + y, z2 = z + z;
+	const xx = x * x2, xy = x * y2, xz = x * z2;
+	const yy = y * y2, yz = y * z2, zz = z * z2;
+	const wx = w * x2, wy = w * y2, wz = w * z2;
+	const sx = F64[ p + 7 ], sy = F64[ p + 8 ], sz = F64[ p + 9 ];
+
+	F64[ te ] = ( 1 - ( yy + zz ) ) * sx;
+	F64[ te + 1 ] = ( xy + wz ) * sx;
+	F64[ te + 2 ] = ( xz - wy ) * sx;
+	F64[ te + 3 ] = 0;
+
+	F64[ te + 4 ] = ( xy - wz ) * sy;
+	F64[ te + 5 ] = ( 1 - ( xx + zz ) ) * sy;
+	F64[ te + 6 ] = ( yz + wx ) * sy;
+	F64[ te + 7 ] = 0;
+
+	F64[ te + 8 ] = ( xz + wy ) * sz;
+	F64[ te + 9 ] = ( yz - wx ) * sz;
+	F64[ te + 10 ] = ( 1 - ( xx + yy ) ) * sz;
+	F64[ te + 11 ] = 0;
+
+	F64[ te + 12 ] = F64[ p ];
+	F64[ te + 13 ] = F64[ p + 1 ];
+	F64[ te + 14 ] = F64[ p + 2 ];
+	F64[ te + 15 ] = 1;
+
+	if ( ( U8[ f + 1 ] & X_L ) !== 0 ) out16( o[ kMatrix ].elements, te );
+	U8[ f ] = ( U8[ f ] & ~ D_TRS ) | F_NEEDS | D_W;
+	U8[ ANY ] = 1;
+
+}
+
 /** updateMatrix() was run by hand on a slab-backed object (into its local mirror): local is current, world is not. */
 export function localRewritten( o, composed ) {
 
@@ -766,7 +847,6 @@ export function copyMatrices( o, source ) {
 	in16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	U8[ f ] |= D_TRS | D_W;
 	o[ kWV ] = ++ U32[ ( f - 8 ) >> 2 ];
-	if ( ( U8[ f + 1 ] & X_L ) === 0 ) o[ kLV ] = U8[ f + 2 ];
 	U8[ ANY ] = 1;
 
 }
@@ -782,8 +862,14 @@ export function worldOf( o ) {
 
 	if ( o[ kForeign ] === false ) {
 
-		const h = o[ kSlot ], v = U32[ ( h.f - 8 ) >> 2 ];
-		if ( v !== o[ kWV ] ) { out16( m.elements, h.x + XF_WORLD ); o[ kWV ] = v; }
+		const h = o[ kSlot ], f = h.f;
+
+		if ( ( U8[ f + 1 ] & X_W ) === 0 ) { // a handed-out matrix is kept current, and may hold what user code just wrote
+
+			const v = U32[ ( f - 8 ) >> 2 ];
+			if ( v !== o[ kWV ] ) { out16( m.elements, h.x + XF_WORLD ); o[ kWV ] = v; }
+
+		}
 
 	}
 
@@ -822,7 +908,7 @@ const OUT_U = wasmBroken ? 0 : ex.seam_out_u() >> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 1 << 12 );
-let _n, _barriers, _bat, _bpar, _ex, _epos;
+let _n, _barriers, _bat, _bpar, _ex;
 let _baseUMW, _baseUWM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
 
 /** Called once by Object3D.js. */
@@ -833,7 +919,8 @@ function walk( o, i ) {
 	const k = _n ++;
 	if ( 2 * k + 1 >= _scratch.length ) { const s = new Uint32Array( _scratch.length * 2 ); s.set( _scratch ); _scratch = s; }
 	_scratch[ 2 * k ] = i;
-	if ( U8[ o[ kF ] + 1 ] !== 0 ) { _ex.push( o ); _epos.push( k ); }
+	const xb = U8[ o[ kF ] + 1 ];
+	if ( xb !== 0 ) { const h = o[ kSlot ]; if ( ( xb & X_W ) !== 0 ) listMirror( _ex, o, h, true, k ); if ( ( xb & X_L ) !== 0 ) listMirror( _ex, o, h, false, k ); }
 
 	const children = o.children;
 
@@ -866,14 +953,14 @@ function walk( o, i ) {
 
 function buildOrder( root, c ) {
 
-	_n = 0; _barriers = []; _bat = []; _bpar = []; _ex = []; _epos = [];
+	_n = 0; _barriers = []; _bat = []; _bpar = []; _ex = mirrorList();
 	walk( root, root[ kI ] );
 	const count = _n, nb = _barriers.length;
 	for ( let j = 0; j < nb; j ++ ) _scratch[ 2 * _bpar[ j ] + 1 ] |= REC_WANT;
 
 	if ( c === undefined ) {
 
-		c = root[ kOrder ] = { version: 0, seg: { ptr: malloc( 8 * count ), cap: 2 * count }, count: 0, barriers: null, bat: null, bpar: null, bu: null, ex: null, epos: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
+		c = root[ kOrder ] = { version: 0, seg: { ptr: malloc( 8 * count ), cap: 2 * count }, count: 0, barriers: null, bat: null, bpar: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
 		segRegistry.register( c, c.seg );
 
 	} else if ( c.seg.cap < 2 * count ) {
@@ -888,9 +975,9 @@ function buildOrder( root, c ) {
 	c.version = topoVersion; c.count = count;
 	c.barriers = nb > 0 ? _barriers : null;
 	c.bat = _bat; c.bpar = _bpar; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
-	c.ex = _ex; c.epos = _epos; c.late = []; // exposed objects in the order (with their positions), and those exposed since
+	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
 	c.quietEpoch = - 1;
-	_barriers = null; _bat = null; _bpar = null; _ex = null; _epos = null;
+	_barriers = null; _bat = null; _bpar = null; _ex = null;
 	return c;
 
 }
@@ -898,10 +985,10 @@ function buildOrder( root, c ) {
 function updateLeaf( o, h, f ) {
 
 	const xb = U8[ h.f + 1 ];
-	if ( xb !== 0 ) absorb( o );
+	if ( xb !== 0 ) absorbOne( o, h, xb );
 	slab.crossings ++;
 	const r = ex.seam_update_one( h.i, f );
-	if ( xb !== 0 ) refresh( o, h, xb );
+	if ( xb !== 0 ) refreshOne( o, h, xb );
 	return r;
 
 }
@@ -938,24 +1025,29 @@ export function updateTree( root, force, viaUWM ) {
 	}
 
 	let c = root[ kOrder ];
-	if ( c === undefined || c.version !== topoVersion || VERIFY_TOPOLOGY || ( c.late.length > 0 && c.barriers !== null ) ) c = buildOrder( root, c );
+	if ( c === undefined || c.version !== topoVersion || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.e.length > 0 ) ) c = buildOrder( root, c );
 
 	const count = c.count, p = c.seg.ptr;
 	const exl = c.ex, late = c.late, barriers = c.barriers;
+	const nex = exl.e.length;
 
 	if ( barriers === null ) {
 
-		if ( exl.length > 0 ) absorbList( exl, 0, exl.length );
-		if ( late.length > 0 ) absorbList( late, 0, late.length );
+		const nlate = late.e.length;
+		if ( nex > 0 ) absorbList( exl, 0, nex );
+		if ( nlate > 0 ) absorbList( late, 0, nlate );
 		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
-		if ( c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || U32[ pw ] === c.rootPwv ) ) return;
 
-		slab.crossings ++;
-		const st = ex.seam_update( p, 0, count, f, 0 );
-		if ( exl.length > 0 ) refreshList( exl, 0, exl.length );
-		if ( late.length > 0 ) refreshList( late, 0, late.length );
+		if ( c.quietEpoch !== epoch || c.quietForce !== f || ( ps >= 0 && U32[ pw ] !== c.rootPwv ) ) {
 
-		if ( ( st & 1 ) === 0 ) { c.quietEpoch = epoch; c.quietForce = f; c.rootPwv = ps >= 0 ? U32[ pw ] : 0; } else c.quietEpoch = - 1;
+			slab.crossings ++;
+			const st = ex.seam_update( p, 0, count, f, 0 );
+			if ( ( st & 1 ) === 0 ) { c.quietEpoch = epoch; c.quietForce = f; c.rootPwv = ps >= 0 ? U32[ pw ] : 0; } else c.quietEpoch = - 1;
+
+		}
+
+		if ( nex > 0 ) refreshList( exl, 0, nex );
+		if ( nlate > 0 ) refreshList( late, 0, nlate );
 		return;
 
 	}
@@ -965,7 +1057,7 @@ export function updateTree( root, force, viaUWM ) {
 	if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || U32[ pw ] === c.rootPwv );
 	const whole = ! quiet;
-	const bat = c.bat, bpar = c.bpar, bu = c.bu, epos = c.epos, nb = barriers.length, nex = exl.length;
+	const bat = c.bat, bpar = c.bpar, bu = c.bu, epos = exl.pos, nb = barriers.length;
 	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch;
 
 	for ( let j = 0; j <= nb; j ++ ) {
@@ -974,7 +1066,7 @@ export function updateTree( root, force, viaUWM ) {
 		let end = cur;
 		while ( end < nex && epos[ end ] < at ) end ++;
 		if ( end > cur ) absorbList( exl, cur, end );
-		if ( late.length > 0 ) absorbList( late, 0, late.length );
+		if ( late.e.length > 0 ) absorbList( late, 0, late.e.length ); // handed out by a child's code during this pass
 
 		if ( quiet === true && ( U8[ ANY ] !== 0 || epoch !== e0 ) ) {
 
@@ -991,14 +1083,15 @@ export function updateTree( root, force, viaUWM ) {
 				slab.crossings ++;
 				st |= ex.seam_update( p, from, at, f, u );
 				u = U32[ OUT_U ]; from = at;
-				if ( end > cur ) refreshList( exl, cur, end );
-				if ( late.length > 0 ) refreshList( late, 0, late.length );
 
 			}
 
 			if ( j < nb ) bu[ j ] = u;
 
 		}
+
+		if ( end > cur ) refreshList( exl, cur, end );
+		if ( late.e.length > 0 ) refreshList( late, 0, late.e.length );
 
 		cur = end;
 		if ( j === nb ) break;
@@ -1045,7 +1138,10 @@ export function updateOne( o, force ) {
 
 }
 
+/** The wasm memory (also slab.memory). MEMORY.buffer changes when the memory grows: see slab.buffer. */
 export { memory as MEMORY };
+/** organ/cull's name for slab.alloc. */
+export { heapAlloc as organAlloc };
 
 // test hook
 export const _kernel = ex;

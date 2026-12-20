@@ -2,7 +2,7 @@
 // variant = name:rootKey[:cfgJson]   rootKey: "stock" (pristine r187 at $STOCK_ROOT) | "seam" (this tree) | key=path
 // default variants: stock, off (this tree with the kill switch), seam (this tree)
 // All variants are loaded into one page and interleaved (see page.js). The first variant is the baseline for ratios.
-// env: PARTS=tree,user,plain,construct  ROUNDS=5  OUT=results.json  PORT=8301  NO_COI=1 (serve without cross-origin isolation)
+// env: PARTS=tree,user,plain,calls,construct  ROUNDS=5  OUT=results.json  PORT=8301  NO_COI=1 (serve without cross-origin isolation)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,7 +56,7 @@ try {
 	const page = await browser.newPage();
 	page.on( 'pageerror', e => console.error( 'PAGEERROR', e.message ) );
 	page.on( 'console', m => { if ( m.type() === 'error' && ! /favicon|404/.test( m.text() ) ) console.error( 'CONSOLE', m.text() ); } );
-	const q = new URLSearchParams( { variants: JSON.stringify( variants ), parts: process.env.PARTS || 'tree,user,plain,construct', rounds: process.env.ROUNDS || '5' } );
+	const q = new URLSearchParams( { variants: JSON.stringify( variants ), parts: process.env.PARTS || 'tree,user,plain,calls,construct', rounds: process.env.ROUNDS || '5' } );
 	await page.goto( `http://localhost:${PORT}/index.html?${q}` );
 	await page.waitForFunction( () => window.__result !== undefined, { timeout: 0 } );
 	result = await page.evaluate( () => window.__result );
