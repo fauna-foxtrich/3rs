@@ -13,7 +13,7 @@ import { Color } from '../math/Color.js';
 import { FrustumArray } from '../math/FrustumArray.js';
 import { kBatched, batchedInit, batchedNewInfo, plainInstanceInfo, batchedUpdate, batchedComputeBoundingBox, batchedComputeBoundingSphere, batchedRaycastCandidates, worldOf } from '../wasm/batched.js';
 import { batchedWasm } from '../wasm/batched.js';
-import { BATCHED_WASM_BASE64 } from '../wasm/batched.wasm.js';
+import { BATCHED_WASM } from '../wasm/batched.wasm.js';
 
 function ascIdSort( a, b ) {
 
@@ -201,7 +201,7 @@ class BatchedMesh extends Mesh {
 
 		super( new BufferGeometry(), material );
 
-		batchedWasm( BATCHED_WASM_BASE64, _stock ); // 3rs: the batched organ's module comes with this class, so a bundle without it leaves the module out
+		batchedWasm( BATCHED_WASM, _stock ); // 3rs: the batched organ's module comes with this class, so a bundle without it leaves the module out
 
 		/**
 		 * This flag can be used for type testing.

@@ -61,14 +61,14 @@ import { Mesh } from '../objects/Mesh.js';
 let _k = null, _wasm = null;
 // They hand in their stock methods as well (taken when their module loaded), for the same reason: a module-level
 // registration call would keep both classes in every bundle.
-export function batchedWasm( base64, batchedStock, instancedGetMatrixAt ) {
+export function batchedWasm( source, batchedStock, instancedGetMatrixAt ) {
 
-	_wasm = base64;
+	_wasm = source;
 	if ( batchedStock !== undefined ) _BatchedProto = batchedStock;
 	if ( instancedGetMatrixAt !== undefined ) _instancedGetMatrixAt = instancedGetMatrixAt;
 
 }
-function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'batched', _wasm ) ); }
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'batched', _wasm ) ); } // null while a fetched module is on its way: see noKernel
 
 export { worldOf };
 export const kBatched = Symbol( '3rs_batched' );
@@ -87,6 +87,9 @@ export const coverage = { handled: 0, declined: 0 };
 function tally( r ) { if ( r === false || r === null || r === undefined ) coverage.declined ++; else coverage.handled ++; return r; }
 
 const isOff = () => _wasm === null || organOff( 'batched' ); // also true when the kernel could not be instantiated
+// isOff decides at birth (a mesh's state lives in the slab's memory, which is always there); this decides per call,
+// and is also true while a fetched module is on its way: that call takes the stock path
+const noKernel = () => isOff() || slab.organReady( 'batched', _wasm ) === false;
 
 // taken at load through a pure expression, so a bundle without BatchedMesh / InstancedMesh drops it (and Mesh with it)
 const meshRaycast = /*@__PURE__*/ ( () => Mesh.prototype.raycast )();
@@ -391,7 +394,7 @@ function adopt( mesh, st, minGcap ) {
 	const token = {};
 	blockRegistry.register( token, { at, bytes, ref: st.ref } );
 	live.add( st.ref );
-	if ( _growHooked === false && slab.kernel !== null ) { _growHooked = true; slab.onGrow( onGrowBatched ); }
+	if ( _growHooked === false && slab.memory !== null ) { _growHooked = true; slab.onGrow( onGrowBatched ); }
 	liveBlocks ++; liveBytes += bytes;
 
 	const buffer = slab.buffer, U8 = slab.U8, I32 = slab.I32, U32 = slab.U32;
@@ -529,7 +532,7 @@ function current( mesh, st ) {
 
 function ready( mesh, st ) {
 
-	if ( st.dead === true || isOff() ) return false;
+	if ( st.dead === true || noKernel() ) return false;
 
 	const p = _BatchedProto;
 	if ( mesh.getMatrixAt !== p.getMatrixAt || mesh.getBoundingSphereAt !== p.getBoundingSphereAt ||
@@ -896,7 +899,7 @@ export function instancedRegister( InstancedMesh ) {
 // the shape the kernel reads (then stock's per-instance getMatrixAt loop decides what happens).
 function instanceMatrices( mesh ) {
 
-	if ( isOff() || mesh.getMatrixAt !== _instancedGetMatrixAt ) return null;
+	if ( noKernel() || mesh.getMatrixAt !== _instancedGetMatrixAt ) return null;
 	const attribute = mesh.instanceMatrix, count = mesh.count;
 	if ( attribute === null || attribute === undefined ) return null;
 	const array = attribute.array;

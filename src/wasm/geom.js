@@ -24,18 +24,19 @@
 //   __3RS.geomArena = true               arena mode (needs growth 'fixed' or 'resizable')
 
 import { slab, organOff } from './slab.js';
-import { GEOM_WASM_BASE64 } from './geom.wasm.js';
+import { GEOM_WASM } from './geom.wasm.js';
 
-// this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan)
+// this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). null while a fetched
+// module is on its way: begin() then marks the operation failed (slab.organReady), and it declines to stock before any kernel call.
 let _k = null;
-function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'geom', GEOM_WASM_BASE64 ) ); }
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'geom', GEOM_WASM ) ); }
 
 // The switches are read when this module loads, inside pure-annotated expressions so that a bundle that never
 // reaches the organ drops them (a bare read of globalThis.__3RS is a side effect to a bundler). The one warning
 // goes with GEOM_ARENA: it is printed at load whenever this organ is part of the program.
 const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
 const ALWAYS = /*@__PURE__*/ ( () => CFG.alwaysWasm === true )();
-const ex = slab.kernel; // null if the kernel could not be instantiated; organOff() is then true
+const ex = slab.memory; // null if there is no slab (wasm unavailable); organOff() is then true
 
 export const GEOM_ARENA = /*@__PURE__*/ ( () => {
 
@@ -129,6 +130,7 @@ function begin() {
 	if ( tP.length > 0 || bump > 0 || failed ) end();
 	gOpen = false;
 	sync();
+	if ( slab.organReady( 'geom', GEOM_WASM ) === false ) failed = true; // a fetched module still on its way: this operation goes to stock
 
 }
 

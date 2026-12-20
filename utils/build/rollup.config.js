@@ -1,4 +1,5 @@
 import MagicString from 'magic-string';
+import wasmAsync from '../../3rs/build/wasm-async.mjs'; // 3rs: the built files fetch the wasm modules (3rs/reports/async.md)
 
 function glsl() {
 
@@ -70,7 +71,8 @@ const builds = [
 		},
 		plugins: [
 			glsl(),
-			header()
+			header(),
+			wasmAsync()
 		],
 		preserveEntrySignatures: 'allow-extension',
 		output: [
@@ -91,7 +93,8 @@ const builds = [
 		},
 		plugins: [
 			glsl(),
-			header()
+			header(),
+			wasmAsync()
 		],
 		preserveEntrySignatures: 'allow-extension',
 		output: [
