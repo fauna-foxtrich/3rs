@@ -51,6 +51,8 @@ class Mesh extends Object3D {
 
 		super();
 
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+
 		/**
 		 * This flag can be used for type testing.
 		 *
@@ -527,6 +529,9 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 
 }
 
-markStockFrustumTest( Mesh.prototype.intersectsFrustum );
+// 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
+// so that a bundle without Mesh does not keep it
+const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Mesh.prototype.intersectsFrustum )();
+let _stockMarked = false;
 
 export { Mesh };

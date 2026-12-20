@@ -1,5 +1,5 @@
 // times the kernel's OBJ entry point alone (no JS glue, no three): node 3rs/tools/parse-prof.mjs [triangles]
-import { KERNEL_ADDONS_WASM_BASE64 as KERNEL_WASM_BASE64 } from '../../examples/jsm/wasm/kernel-addons.wasm.js';
+import { PARSE_WASM_BASE64 as KERNEL_WASM_BASE64 } from '../../examples/jsm/wasm/parse.wasm.js';
 const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
 const mod = new WebAssembly.Module( bin );
 const tris = Number( process.argv[ 2 ] || 1000000 );

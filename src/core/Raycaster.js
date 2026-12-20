@@ -3,6 +3,8 @@ import { Ray } from '../math/Ray.js';
 import { Layers } from './Layers.js';
 import { error } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
+import { raycastWasm } from '../wasm/raycast.js';
+import { RAYCAST_WASM_BASE64 } from '../wasm/raycast.wasm.js';
 
 const _matrix = /*@__PURE__*/ new Matrix4();
 
@@ -22,6 +24,8 @@ class Raycaster {
 	 * @param {number} [far=Infinity] - All results returned are closer than far. Far can't be lower than near.
 	 */
 	constructor( origin, direction, near = 0, far = Infinity ) {
+
+		raycastWasm( RAYCAST_WASM_BASE64 ); // 3rs: the raycast organ's module comes with this class, so a bundle without Raycaster leaves it out
 
 		/**
 		 * The ray used for raycasting.

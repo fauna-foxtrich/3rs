@@ -737,7 +737,6 @@ pub unsafe extern "C" fn parse_stl_binary(
 /// First index >= from where `needle` (2..=16 bytes) occurs in `hay`, sixteen positions at a time:
 /// candidates are positions where both the first and the last byte of the needle match.
 /// Every byte the search passes over is OR-ed into `seen` (the caller's non-ASCII check).
-#[target_feature(enable = "simd128")]
 unsafe fn find_wide(hay: &[u8], from: usize, needle: &[u8], seen: &mut u8) -> Option<usize> {
     use core::arch::wasm32::*;
     let n = hay.len();
@@ -887,7 +886,6 @@ fn starts(t: &[u8], i: usize, word: &[u8]) -> bool {
 /// (vertices take the face's last normal, wherever it stands) is kept by writing the normals when
 /// the face closes.
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn parse_stl_ascii(inp: *const u8, len: usize) -> u32 {
     let data = from_raw_parts(inp, len);
     // a vertex match is at least "vertex" and three single spaces; a group at least "solidendsolid".
@@ -1028,7 +1026,6 @@ pub unsafe extern "C" fn parse_stl_ascii(inp: *const u8, len: usize) -> u32 {
 // ---- PLY --------------------------------------------------------------------------------------
 
 /// True when any byte of `data` has its top bit set.
-#[target_feature(enable = "simd128")]
 unsafe fn has_non_ascii(data: &[u8]) -> bool {
     use core::arch::wasm32::*;
     let n = data.len();
@@ -1204,7 +1201,6 @@ fn ply_number(tok: &[u8], ty: u32) -> f64 {
 /// RES: [2k] pointer and [2k+1] element count of stream k; [60] elements reached; [61] index
 /// needs 32 bits.
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn parse_ply(inp: *const u8, len: usize, prog: *const u32, prog_len: usize) -> u32 {
     let data = from_raw_parts(inp, len);
     let prog = from_raw_parts(prog, prog_len);
@@ -1488,7 +1484,6 @@ pub unsafe extern "C" fn parse_ply(inp: *const u8, len: usize, prog: *const u32,
 // ---- OBJ --------------------------------------------------------------------------------------
 
 /// Index of the first `\n` at or after `from`, or `hay.len()`.
-#[target_feature(enable = "simd128")]
 unsafe fn find_newline(hay: &[u8], from: usize) -> usize {
     use core::arch::wasm32::*;
     let n = hay.len();
@@ -1506,13 +1501,6 @@ unsafe fn find_newline(hay: &[u8], from: usize) -> usize {
         i += 1;
     }
     i
-}
-
-/// IEEE square root (the scalar instruction's intrinsic is not stable Rust; the vector one is).
-#[target_feature(enable = "simd128")]
-unsafe fn sqrt(x: f64) -> f64 {
-    use core::arch::wasm32::*;
-    f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
 }
 
 /// JS `parseInt(s, 10)` of an ASCII byte string without leading whitespace.
@@ -1628,7 +1616,6 @@ fn obj_line_end(data: &[u8], start: usize, nl: usize, strip: bool) -> usize {
 }
 
 /// Counts what the text can produce at most, so the output arrays can be allocated once.
-#[target_feature(enable = "simd128")]
 unsafe fn obj_count(data: &[u8], strip: bool) -> ObjCounts {
     let mut c = ObjCounts { nv: 0, nn: 0, nt: 0, tris: 0, line_tokens: 0, points: 0, objects: 1, events: 0, continued: false };
     let len = data.len();
@@ -1767,7 +1754,6 @@ fn obj_ref(tok: &[u8], nv: usize, nt: usize, nn: usize) -> ObjRef {
 ///           parse_obj_colors() replaces it with the converted colour)   [15] text length
 ///      [16] first vertex has a colour
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn parse_obj(inp: *mut u8, len: usize) -> u32 {
     if has_non_ascii(from_raw_parts(inp, len)) {
         return 1;
@@ -2007,7 +1993,7 @@ pub unsafe extern "C" fn parse_obj(inp: *mut u8, len: usize) -> u32 {
                         let x = cby * abz - cbz * aby;
                         let y = cbz * abx - cbx * abz;
                         let z = cbx * aby - cby * abx;
-                        let length = sqrt(x * x + y * y + z * z);
+                        let length = crate::exact::sqrt(x * x + y * y + z * z);
                         let s = 1.0 / (if length == 0.0 || length != length { 1.0 } else { length });
                         let (x, y, z) = ((x * s) as f32, (y * s) as f32, (z * s) as f32);
                         for _ in 0..3 {

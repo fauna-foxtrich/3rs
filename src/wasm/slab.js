@@ -127,7 +127,7 @@ try {
 
 	} else {
 
-		memory = new WebAssembly.Memory( { initial: 32, maximum: 65536 } );
+		memory = new WebAssembly.Memory( { initial: 48, maximum: 65536 } ); // the first 0x270000 bytes are the modules' own (memory map in 3rs/kernel/src/lib.rs)
 		// A resizable buffer is not detached by memory.grow(): typed arrays over it simply see more memory.
 		buf = growMode === 'resizable' ? memory.toResizableBuffer() : memory.buffer;
 
@@ -136,13 +136,30 @@ try {
 	ex = new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
 	if ( ex.seam_abi() !== ABI ) throw new Error( 'kernel ABI ' + ex.seam_abi() + ', glue expects ' + ABI + ' (run 3rs/build.sh)' );
 	memBytes = buf.byteLength;
-	heapTop = ( ex.__heap_base.value + 7 ) & ~ 7;
+	heapTop = ex.seam_heap_base();
 
 } catch ( e ) {
 
 	wasmBroken = true;
 	buf = new ArrayBuffer( 8 );
 	console.warn( '3rs: wasm kernel unavailable, running stock three.js code paths. ' + e );
+
+}
+
+const _loaded = [];
+
+/**
+ * Instantiates an off-frame organ's own wasm module (src/wasm/<organ>.wasm.js) against the slab's memory and
+ * returns its exports. Synchronous; the organ's glue calls it the first time it needs the kernel and keeps the
+ * result, so a page that never uses the organ never compiles it. The module shares the memory, the column
+ * directory and the host Math imports with the core; it has its own stack and statics (3rs/build.sh).
+ */
+function loadOrgan( name, base64 ) {
+
+	const bin = Uint8Array.from( atob( base64 ), c => c.charCodeAt( 0 ) );
+	const exports = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory, ...HOST_MATH } } ).exports;
+	_loaded.push( name );
+	return exports;
 
 }
 
@@ -525,6 +542,10 @@ export const slab = {
 	/** The wasm memory and the kernel's exports (organ exports are prefixed `<organ>_`). */
 	get memory() { return memory; },
 	get kernel() { return ex; },
+
+	/** loadOrgan( name, base64 ): see above.  loaded: names of the organ modules instantiated so far. */
+	loadOrgan,
+	get loaded() { return _loaded.slice(); },
 
 	/**
 	 * The memory's ArrayBuffer and typed arrays over all of it. In the default 'grow' mode these are REPLACED

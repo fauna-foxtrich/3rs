@@ -22,6 +22,7 @@
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
 import { slab, organOff, _kernel as ex, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
+import { ANIM_WASM_BASE64 } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
@@ -33,6 +34,10 @@ import { QuaternionLinearInterpolant } from '../math/interpolants/QuaternionLine
 import { ZeroSlopeEnding, WrapAroundEnding, AdditiveAnimationBlendMode } from '../constants.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBufferAttribute } from '../core/InterleavedBufferAttribute.js';
+
+// this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan)
+let _k = null;
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'anim', ANIM_WASM_BASE64 ) ); }
 
 // Typed arrays over the whole wasm memory. The seam replaces its own when the memory grows (any allocation
 // can do that); these follow through slab.onGrow, so they are always current when a statement reads them.
@@ -78,7 +83,7 @@ function heapAlloc( bytes ) {
 // A block is released when the JS object that stands for it is collected. (Not slab.mallocFor: these blocks are
 // also freed by hand when a table is rebuilt, and a block freed by hand may belong to somebody else by the time
 // the old owner is collected, so the registration has to be withdrawn, which needs the token.)
-const registry = new FinalizationRegistry( ptr => slab.free( ptr ) );
+const registry = /*@__PURE__*/ new FinalizationRegistry( ptr => slab.free( ptr ) );
 
 function heapFree( ptr, token ) {
 
@@ -259,7 +264,7 @@ export function skeletonUpdate( skeleton ) {
 	const count = Math.min( st.n, bm.length >> 4 );
 	const out = st.ptr + st.cap * 136;
 
-	ex.anim_skel_update( st.ptr, count, out );
+	K().anim_skel_update( st.ptr, count, out );
 	slab.crossings ++;
 	stats.crossings ++;
 	stats.skeletonWasm ++;
@@ -281,8 +286,9 @@ export function skeletonUpdate( skeleton ) {
 // computeBoundingBox / computeBoundingSphere: the attributes are copied into a scratch block (a memcpy per
 // call, so in-place edits of the geometry are always seen) and the whole mesh is skinned in one kernel call.
 
-const stockGetters = [ BufferAttribute.prototype.getX, BufferAttribute.prototype.getY, BufferAttribute.prototype.getZ, BufferAttribute.prototype.getW ];
-const stockInterleavedGetters = [ InterleavedBufferAttribute.prototype.getX, InterleavedBufferAttribute.prototype.getY, InterleavedBufferAttribute.prototype.getZ, InterleavedBufferAttribute.prototype.getW ];
+// taken at load through pure expressions: a bundle that never computes skinned bounds drops them (and the classes)
+const stockGetters = /*@__PURE__*/ ( () => { const p = BufferAttribute.prototype; return [ p.getX, p.getY, p.getZ, p.getW ]; } )();
+const stockInterleavedGetters = /*@__PURE__*/ ( () => { const p = InterleavedBufferAttribute.prototype; return [ p.getX, p.getY, p.getZ, p.getW ]; } )();
 
 const _src = { array: null, offset: 0, stride: 0 };
 
@@ -393,7 +399,7 @@ export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform
 	copyIn( ia, iOff, iLen, idx );
 	copyIn( wa, wOff, wLen, weights );
 
-	const rc = ex.anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
+	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
 	slab.crossings ++;
 	stats.crossings ++;
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
@@ -635,26 +641,28 @@ function repointResults( action ) {
 
 // stock functions, captured at load: a patched prototype or instance drops to the JS path
 
-const stockEvaluate = Interpolant.prototype.evaluate;
-const stockCopySample = Interpolant.prototype.copySampleValue_;
-const stockNoIntervalChanged = Interpolant.prototype.intervalChanged_;
-const stockGetSettings = Interpolant.prototype.getSettings_;
-const stockInterpolate = [ LinearInterpolant.prototype.interpolate_, DiscreteInterpolant.prototype.interpolate_, CubicInterpolant.prototype.interpolate_, QuaternionLinearInterpolant.prototype.interpolate_ ];
-const stockCubicIntervalChanged = CubicInterpolant.prototype.intervalChanged_;
-const stockVector3FromArray = Vector3.prototype.fromArray;
-const stockQuaternionFromArray = Quaternion.prototype.fromArray;
-const interpolantPrototypes = [ LinearInterpolant.prototype, DiscreteInterpolant.prototype, CubicInterpolant.prototype, QuaternionLinearInterpolant.prototype ];
+// (pure expressions, so that a bundle without the mixer drops them and the interpolant classes)
+const stockEvaluate = /*@__PURE__*/ ( () => Interpolant.prototype.evaluate )();
+const stockCopySample = /*@__PURE__*/ ( () => Interpolant.prototype.copySampleValue_ )();
+const stockNoIntervalChanged = /*@__PURE__*/ ( () => Interpolant.prototype.intervalChanged_ )();
+const stockGetSettings = /*@__PURE__*/ ( () => Interpolant.prototype.getSettings_ )();
+const stockInterpolate = /*@__PURE__*/ ( () => [ LinearInterpolant.prototype.interpolate_, DiscreteInterpolant.prototype.interpolate_, CubicInterpolant.prototype.interpolate_, QuaternionLinearInterpolant.prototype.interpolate_ ] )();
+const stockCubicIntervalChanged = /*@__PURE__*/ ( () => CubicInterpolant.prototype.intervalChanged_ )();
+const stockVector3FromArray = /*@__PURE__*/ ( () => Vector3.prototype.fromArray )();
+const stockQuaternionFromArray = /*@__PURE__*/ ( () => Quaternion.prototype.fromArray )();
+const interpolantPrototypes = /*@__PURE__*/ ( () => [ LinearInterpolant.prototype, DiscreteInterpolant.prototype, CubicInterpolant.prototype, QuaternionLinearInterpolant.prototype ] )();
 const K_CUBIC = 2, K_QUAT = 3;
 
 let PropertyBindingPrototype = null, stockSetValue = null, stockUnbound = null;
 let Object3DPrototype = null, stockNeedsUpdateSetter;
 
 // PropertyBinding.js and Object3D.js hand their prototypes over (importing them here would be circular)
-export function registerPropertyBinding( proto ) {
+// (on the first construction of a PropertyBinding; `stock` holds the setters as they were when PropertyBinding.js loaded)
+export function registerPropertyBinding( proto, stock = proto ) {
 
 	PropertyBindingPrototype = proto;
-	stockSetValue = proto._setValue_fromArray_setMatrixWorldNeedsUpdate;
-	stockUnbound = proto._setValue_unbound;
+	stockSetValue = stock._setValue_fromArray_setMatrixWorldNeedsUpdate;
+	stockUnbound = stock._setValue_unbound;
 
 }
 
@@ -994,7 +1002,7 @@ let current = null; // the MixerState whose update() is running
 
 function flush() {
 
-	ex.anim_mix( CMD, nCmd, 0, 0, 0 );
+	K().anim_mix( CMD, nCmd, 0, 0, 0 );
 	slab.crossings ++;
 	stats.crossings ++;
 	nCmd = 0;
@@ -1198,7 +1206,7 @@ export function mixerEnd( ms, accuIndex ) {
 
 		if ( nCmd > 0 || ms.nApply > 0 ) {
 
-			ex.anim_mix( CMD, nCmd, ms.apply, ms.nApply, accuIndex );
+			K().anim_mix( CMD, nCmd, ms.apply, ms.nApply, accuIndex );
 			slab.crossings ++;
 			stats.crossings ++;
 			nCmd = 0;

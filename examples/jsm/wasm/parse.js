@@ -1,4 +1,5 @@
-// 3rs organ "parse": load-time parsing of mesh files in the addons kernel (3rs/kernel-addons/src/parse.rs).
+// 3rs organ "parse": load-time parsing of mesh files in its own wasm module (3rs/kernel/src/parse.rs, feature
+// `parse`, built by 3rs/build.sh into ./parse.wasm.js).
 //
 // One wasm call per file. The file's bytes are copied into scratch memory once, the kernel writes
 // the output buffers next to them, and they are copied out once into the typed arrays the stock
@@ -12,7 +13,7 @@
 //
 // Columns: none. This organ has no per-object state.
 
-import { KERNEL_ADDONS_WASM_BASE64 } from './kernel-addons.wasm.js';
+import { PARSE_WASM_BASE64 } from './parse.wasm.js';
 
 // crossings: calls into the kernel (allocation calls included); files: inputs the kernel path completed
 export const parseStats = { crossings: 0, files: 0 };
@@ -86,11 +87,11 @@ function boot() {
 
 		if ( typeof Uint8Array.fromBase64 === 'function' ) {
 
-			bin = Uint8Array.fromBase64( KERNEL_ADDONS_WASM_BASE64 );
+			bin = Uint8Array.fromBase64( PARSE_WASM_BASE64 );
 
 		} else {
 
-			const s = atob( KERNEL_ADDONS_WASM_BASE64 );
+			const s = atob( PARSE_WASM_BASE64 );
 			bin = new Uint8Array( s.length );
 			for ( let i = 0; i < s.length; i ++ ) bin[ i ] = s.charCodeAt( i );
 
@@ -100,8 +101,12 @@ function boot() {
 
 	}
 
-	memory = new WebAssembly.Memory( { initial: 32 } );
-	ex = new WebAssembly.Instance( wasmModule, { env: { memory } } ).exports;
+	// the module is linked into window 4 of the kernel's memory map (its statics end near 2 MB); any function import
+	// it may gain is stubbed, since nothing on the parse path calls one
+	const env = { memory: new WebAssembly.Memory( { initial: 40 } ) };
+	for ( const i of WebAssembly.Module.imports( wasmModule ) ) if ( i.kind === 'function' ) env[ i.name ] = () => 0;
+	memory = env.memory;
+	ex = new WebAssembly.Instance( wasmModule, { env } ).exports;
 	RES = ex.parse_res() >>> 2;
 
 }

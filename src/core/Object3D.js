@@ -70,6 +70,7 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 //   to the JS path, as does a pivot
 
 let _slabInstalled = false;
+let _organsBound = false;
 
 function _installSlabAccessors() {
 
@@ -166,6 +167,7 @@ class Object3D extends EventDispatcher {
 
 		// 3rs: transform storage for this object lives in the wasm slab, unless the matrix organ is
 		// switched off (globalThis.__3RS.off), in which case this is a stock Object3D in every respect.
+		if ( _organsBound === false ) _bindOrgans();
 		const _slot = matrixOff() ? null : allocSlot( F_WAUTO );
 
 		if ( _slot !== null ) {
@@ -1890,8 +1892,24 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
  */
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
-registerObject3D( Object3D.prototype );
-cullRegisterObject3D( Object3D.prototype );
-animRegisterObject3D( Object3D.prototype );
+// 3rs: the stock members the organs compare against (a node or class that overrides one is driven from JS),
+// taken when this module loads, as before, but through a pure expression and handed over on the first
+// construction: a module-level registration call would keep Object3D in every bundle.
+const _organStock = /*@__PURE__*/ ( () => {
+
+	const p = Object3D.prototype, o = {};
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
+	return o;
+
+} )();
+
+function _bindOrgans() {
+
+	_organsBound = true;
+	registerObject3D( _organStock );
+	cullRegisterObject3D( _organStock );
+	animRegisterObject3D( Object3D.prototype );
+
+}
 
 export { Object3D };

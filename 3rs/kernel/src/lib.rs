@@ -17,16 +17,30 @@
 //!   `crate::host::js_sin` ...             the host's Math functions (see `host`);  `crate::exact::sqrt` ... (see `exact`)
 #![no_std]
 
+// One source tree, several wasm modules (3rs/build.sh builds each with one feature):
+//   core     the seam and the organs that run every frame; instantiated when three loads
+//   anim, batched, geom, raycast, parse   one module each, instantiated by its glue on first use (slab.loadOrgan)
+// All of them import the same memory. Everything below that is not behind `feature = "core"` is the part every
+// module shares: the inline accessors, which find the slab through fixed addresses (see "memory map").
+// A new render-path organ is `#[cfg(feature = "core")] mod name;`; an off-frame one gets a feature of its own, a
+// line in 3rs/build.sh and the next free window.
+#[cfg(feature = "batched")]
 mod batched;
+#[cfg(feature = "raycast")]
 mod raycast;
+#[cfg(feature = "geom")]
 mod geom;
-mod cull;
+#[cfg(feature = "parse")]
+mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; instantiated on its own memory (see the module)
+#[cfg(feature = "core")]
+mod cull; // render path: part of the core module
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
+#[cfg(feature = "anim")]
 mod anim; // organ/anim: Skeleton.update, skinning bounds, AnimationMixer evaluation
 
 /// The host's (JavaScript's) own transcendental functions, imported from src/wasm/slab.js.
@@ -92,6 +106,7 @@ pub mod exact {
 
 /// Test hook (3rs/diff/slab-selftest.js): calls host import number `which`, in the order of `host` above, so
 /// one test proves that every import links, is provided by the glue and is the host's own function.
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_host_call(which: u32, x: f64, y: f64) -> f64 {
     use host::*;
@@ -120,6 +135,7 @@ pub unsafe extern "C" fn seam_host_call(which: u32, x: f64, y: f64) -> f64 {
 }
 
 /// Test hook: the `exact` helpers, same idea.
+#[cfg(feature = "core")]
 #[no_mangle]
 pub extern "C" fn seam_exact_call(which: u32, x: f64) -> f64 {
     match which {
@@ -239,10 +255,26 @@ pub struct Dir {
     pub width: [u32; MAX_COLS],
 }
 
-static mut DIR: Dir = Dir { base: [[0; MAX_BLOCKS]; MAX_COLS], width: [0; MAX_COLS] };
+// ---- memory map --------------------------------------------------------------------------------
+// The low end of the one shared memory, fixed at build time so that separately linked modules agree:
+//   0x000000  core: stack (64 kB), then its statics                  (3rs/build.sh checks it ends below SHARED)
+//   0x020000  SHARED: the column directory, then `Globals`           (zero in a fresh memory; never in a data segment)
+//   0x070000  organ windows, 0x40000 each: stack (64 kB), then the organ's statics. Window k is linked with
+//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 parse, 5..7 free
+//   0x270000  HEAP_BASE: everything slab.js hands out (columns, slab.alloc, slab.malloc)
+pub const SHARED: usize = 0x02_0000;
+pub const HEAP_BASE: usize = 0x27_0000;
 
-/// Set to 1 by anything that changes what the next update pass would do (JS setters do the same).
-static mut ANY: u8 = 0;
+#[repr(C)]
+struct Globals {
+    any: u8, // set to 1 by anything that changes what the next update pass would do (JS setters do the same)
+    _pad: [u8; 3],
+    out_u: u32,      // see seam_update
+    col_sphere: u32, // see world_sphere
+}
+
+const DIR: *mut Dir = SHARED as *mut Dir;
+const G: *mut Globals = (SHARED + core::mem::size_of::<Dir>()) as *mut Globals;
 
 // core columns
 pub const COL_XF: usize = 0; // 42 f64 per slot: position 3, quaternion 4, scale 3, local 16, world 16
@@ -276,15 +308,15 @@ pub const D_W: u8 = 128; // world is known to be stale against its inputs (repar
 
 #[inline(always)]
 pub unsafe fn col(c: usize, i: usize) -> *mut u8 {
-    (DIR.base[c][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * DIR.width[c] as usize) as *mut u8
+    ((*DIR).base[c][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * (*DIR).width[c] as usize) as *mut u8
 }
 #[inline(always)]
 unsafe fn xf(i: usize) -> *mut f64 {
-    (DIR.base[COL_XF][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * XF_BYTES) as *mut f64
+    ((*DIR).base[COL_XF][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * XF_BYTES) as *mut f64
 }
 #[inline(always)]
 unsafe fn meta(i: usize) -> *mut Meta {
-    (DIR.base[COL_META][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * 16) as *mut Meta
+    ((*DIR).base[COL_META][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * 16) as *mut Meta
 }
 #[inline(always)]
 pub unsafe fn pos(i: usize) -> *mut f64 {
@@ -317,19 +349,19 @@ pub unsafe fn flags(i: usize) -> u8 {
 #[inline(always)]
 pub unsafe fn mark_trs_written(i: usize) {
     (*meta(i)).flags |= D_TRS;
-    ANY = 1;
+    (*G).any = 1;
 }
 #[inline(always)]
 pub unsafe fn mark_local_written(i: usize) {
     (*meta(i)).flags |= F_NEEDS | D_W;
-    ANY = 1;
+    (*G).any = 1;
 }
 /// `matrixWorldNeedsUpdate = true` from an organ: the next pass recomputes this node's world matrix and
 /// its subtree, exactly as the JS setter does.
 #[inline(always)]
 pub unsafe fn mark_needs_update(i: usize) {
     (*meta(i)).flags |= F_NEEDS;
-    ANY = 1;
+    (*G).any = 1;
 }
 /// Bit 1: user code holds the local Matrix4, bit 2: the world Matrix4. A handed-out matrix is copied back
 /// to JS after every pass and may be written by JS; an organ must not assume it owns such a node.
@@ -341,20 +373,30 @@ pub unsafe fn handed_out(i: usize) -> u8 {
 pub unsafe fn mark_world_written(i: usize) {
     let m = meta(i);
     (*m).wv = (*m).wv.wrapping_add(1);
-    ANY = 1;
+    (*G).any = 1;
 }
 
+#[cfg(feature = "core")]
 #[no_mangle]
 pub extern "C" fn seam_abi() -> u32 {
     ABI
 }
+
+/// Where slab.js starts handing out memory.
+#[cfg(feature = "core")]
+#[no_mangle]
+pub extern "C" fn seam_heap_base() -> usize {
+    HEAP_BASE
+}
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_dir() -> *mut Dir {
-    &raw mut DIR
+    DIR
 }
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_any() -> *mut u8 {
-    &raw mut ANY
+    &raw mut (*G).any
 }
 
 const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
@@ -371,6 +413,7 @@ unsafe fn reset(i: usize, f: u8) {
 }
 
 /// Initialise every slot of a freshly allocated block to a just-constructed Object3D (identity, no parent).
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_init_block(b: usize, f: u8) {
     let mut i = b << BLOCK_SHIFT;
@@ -382,13 +425,14 @@ pub unsafe extern "C" fn seam_init_block(b: usize, f: u8) {
 }
 
 /// Reset one recycled slot, including every organ column (zeroed).
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_reset(i: usize, f: u8) {
     reset(i, f);
     let mut c = 2;
     while c < MAX_COLS {
-        let w = DIR.width[c] as usize;
-        if w != 0 && DIR.base[c][i >> BLOCK_SHIFT] != 0 {
+        let w = (*DIR).width[c] as usize;
+        if w != 0 && (*DIR).base[c][i >> BLOCK_SHIFT] != 0 {
             core::ptr::write_bytes(col(c, i), 0, w);
         }
         c += 1;
@@ -489,11 +533,11 @@ unsafe fn node(i: usize, inherited: bool, _is_root: bool, st: &mut u32) -> bool 
 const WORK: u8 = F_NEEDS | D_TRS | D_LX | D_WX | D_W;
 
 /// `u_until` after the last seam_update call; JS reads it straight after the call returns.
-static mut OUT_U: u32 = 0;
 
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_out_u() -> *mut u32 {
-    &raw mut OUT_U
+    &raw mut (*G).out_u
 }
 
 /// Subtree update: positions [from, to) of updateMatrixWorld( force ) on the node order[0].
@@ -503,6 +547,7 @@ pub unsafe extern "C" fn seam_out_u() -> *mut u32 {
 /// passes and visits them itself between two calls, at the place stock's traversal would reach them, which is
 /// why a pass can come in pieces: `u_until` carries the one piece of traversal state across (0 for the first
 /// piece). A node at position k is in U exactly if k < u_until once it has been processed. Returns ST_* bits.
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_update(order: *const u32, from: usize, to: usize, force: u32, u_until: usize) -> u32 {
     let mut st = 0u32;
@@ -527,7 +572,7 @@ pub unsafe extern "C" fn seam_update(order: *const u32, from: usize, to: usize, 
         }
         k += 1;
     }
-    OUT_U = u_until as u32;
+    (*G).out_u = u_until as u32;
     st
 }
 
@@ -546,11 +591,12 @@ struct SphereRec {
     state: u32, // 0 none, 1 local set, 2 world computed at `stamp`
 }
 
-static mut COL_SPHERE: usize = 0; // 0: not registered
+// Globals.col_sphere: 0 = not registered
 
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_sphere_col(c: usize) {
-    COL_SPHERE = c;
+    (*G).col_sphere = c as u32;
 }
 
 // Math.max over three operands, NaN-propagating like JS
@@ -571,10 +617,11 @@ fn js_max3(a: f64, b: f64, c: f64) -> f64 {
 /// it now; null if no organ gave the object a local sphere. Valid until the next call that can move memory.
 #[inline]
 pub unsafe fn world_sphere(i: usize) -> *const f64 {
-    if COL_SPHERE == 0 {
+    let cs = (*G).col_sphere as usize;
+    if cs == 0 {
         return core::ptr::null();
     }
-    let s = col(COL_SPHERE, i) as *mut SphereRec;
+    let s = col(cs, i) as *mut SphereRec;
     if (*s).state == 0 {
         return core::ptr::null();
     }
@@ -598,12 +645,14 @@ pub unsafe fn world_sphere(i: usize) -> *const f64 {
     (*s).world.as_ptr()
 }
 
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_world_sphere(i: usize) -> *const f64 {
     world_sphere(i)
 }
 
 /// Single-node update (a childless root, or the node step of updateWorldMatrix). Returns in_u | ST_* << 1.
+#[cfg(feature = "core")]
 #[no_mangle]
 pub unsafe extern "C" fn seam_update_one(i: usize, force: u32) -> u32 {
     let mut st = 0u32;

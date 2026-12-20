@@ -6,6 +6,16 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+# one wasm module per feature: see the top of src/lib.rs and 3rs/build.sh
+[features]
+default = ["core"]
+core = []
+anim = []
+batched = []
+geom = []
+raycast = []
+parse = []
+
 [profile.release]
 opt-level = 3
 lto = true
