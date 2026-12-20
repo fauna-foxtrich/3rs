@@ -7,6 +7,9 @@
 // per-visible-object work that needs JS (objects.update, pushing render items) and runs three's own
 // per-object code for every entry the kernel marks ESC.
 //
+// Switch: globalThis.__3RS = { off: [ 'cull' ] } (or off: true) is read on every render and sends the
+// render down three's stock projectObject + sort. __3RS.prof = true splits the time into cullStats.ms*.
+//
 // Columns owned by this organ (contract §10), all allocated with slab.organAlloc():
 //
 //   per Object3D slot (MAX_NODES entries)
@@ -556,8 +559,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( c === undefined || c.version !== topologyVersion() || c.gen !== arenaGen || c.children !== scene.children || c.childCount !== scene.children.length ) c = build( scene );
 
 	if ( c.stock === true ) { cullStats.stock ++; return 0; }
-
-	const objs = c.objs;
 
 	// LOD.update() only writes the visible flag of the LOD's levels; stock runs it when the walk
 	// reaches the LOD, before it descends. Run them up front, parents before children.

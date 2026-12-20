@@ -108,7 +108,7 @@ export function diffScene( T, o ) {
 
 	function flags( x ) {
 
-		if ( R() < 0.08 ) x.visible = false;
+		if ( R() < ( o.flat ? 0.01 : 0.08 ) ) x.visible = false;
 		const r = R();
 		if ( r < 0.1 ) x.layers.set( 1 ); else if ( r < 0.18 ) x.layers.set( 2 ); else if ( r < 0.22 ) x.layers.enableAll(); else if ( r < 0.24 ) x.layers.disableAll();
 		if ( R() < 0.1 ) x.frustumCulled = false;
@@ -125,9 +125,10 @@ export function diffScene( T, o ) {
 		// pure: only kinds the kernel decides by itself (no sprites, lights, multi-material, instanced, overrides)
 		if ( o.pure && ( ( r >= 0.62 && r < 0.66 ) || ( r >= 0.82 && r < 0.90 ) || ( r >= 0.92 && r < 0.94 ) || r >= 0.96 ) ) r = 0.5;
 
-		if ( r < 0.10 ) { x = new T.Group(); parents.push( x ); }
-		else if ( r < 0.14 ) { x = new T.Object3D(); parents.push( x ); }
-		else if ( r < 0.62 ) { x = new T.Mesh( pick( geoms ), pick( mats ) ); parents.length < 40 && R() < 0.05 && parents.push( x ); }
+		// flat: few, shallow groups, so most of the scene is visible
+		if ( r < 0.10 ) { x = new T.Group(); ( ! o.flat || parents.length < 30 ) && parents.push( x ); }
+		else if ( r < 0.14 ) { x = new T.Object3D(); ( ! o.flat || parents.length < 30 ) && parents.push( x ); }
+		else if ( r < 0.62 ) { x = new T.Mesh( pick( geoms ), pick( mats ) ); ! o.flat && parents.length < 40 && R() < 0.05 && parents.push( x ); }
 		else if ( r < 0.66 ) x = new T.Mesh( multiGeom, R() < 0.5 ? multiMats : [ pick( mats ), pick( mats ), pick( mats ), pick( mats ), pick( mats ), pick( mats ) ] );
 		else if ( r < 0.72 ) x = new T.Line( lineGeom, pick( lineMats ) );
 		else if ( r < 0.76 ) x = new T.LineSegments( lineGeom, pick( lineMats ) );
@@ -144,7 +145,7 @@ export function diffScene( T, o ) {
 			x = new T.LOD();
 			for ( let l = 0; l < 3; l ++ ) x.addLevel( new T.Mesh( pick( geoms ), pick( mats ) ), l * 25 );
 			if ( R() < 0.2 ) x.autoUpdate = false;
-			if ( R() < 0.3 ) parents.push( x.children[ 1 ] );
+			if ( R() < 0.3 && ! o.flat ) parents.push( x.children[ 1 ] );
 			lods.push( x );
 
 		} else if ( r < 0.97 && all.length < 4000 ) {
@@ -180,7 +181,7 @@ export function diffScene( T, o ) {
 	for ( let i = 0; i < n; i ++ ) {
 
 		// recent parents are likelier: deep chains as well as wide groups
-		const p = R() < 0.5 ? parents[ parents.length - 1 - Math.floor( R() * Math.min( 8, parents.length ) ) ] : pick( parents );
+		const p = o.flat && R() < 0.7 ? scene : ( R() < 0.5 ? parents[ parents.length - 1 - Math.floor( R() * Math.min( 8, parents.length ) ) ] : pick( parents ) );
 		const x = make();
 		p.add( x );
 		all.push( x );
@@ -268,8 +269,19 @@ function edgeCases( T, scene, camera, R ) {
 		const d = plane.distanceToPoint( p );
 		const target = - radius * scale;
 		p.addScaledVector( plane.normal, target - d );
-		const axis = [ 'x', 'y', 'z' ][ i % 3 ];
-		p[ axis ] = nudge( p[ axis ], ( i % 7 ) - 3 );
+		if ( i % 2 === 0 ) {
+
+			const axis = [ 'x', 'y', 'z' ][ i % 3 ];
+			p[ axis ] = nudge( p[ axis ], ( i % 7 ) - 3 );
+
+		} else {
+
+			// around the edge of the kernel's guard band (1e-14, relative): just inside it the object
+			// is handed to stock, just outside the kernel decides
+			const rel = [ 0.5e-14, 0.9e-14, 1.1e-14, 2e-14, 1e-13, 1e-12, 1e-9 ][ ( i >> 1 ) % 7 ] * ( ( i >> 4 ) % 2 ? 1 : - 1 );
+			p.addScaledVector( plane.normal, Math.abs( target ) * rel );
+
+		}
 		x.position.copy( p );
 		scene.add( x );
 

@@ -32,6 +32,9 @@ for ( const n of sizes ) {
 	scenarios.push( { n, seed: seed ++, frames: 4, pure: true, sort: false } );
 	scenarios.push( { n, seed: seed ++, frames: 6, pure: true, calm: true, transmission: true } );
 	scenarios.push( { n, seed: seed ++, frames: 6, pure: true, calm: true, reversed: true, ortho: true } );
+	scenarios.push( { n, seed: seed ++, frames: 4, flat: true, extent: 25, transmission: true } ); // most of the scene reaches the draw stage
+	scenarios.push( { n, seed: seed ++, frames: 4, flat: true, extent: 25, pure: true, calm: true, transmission: true } );
+	scenarios.push( { n, seed: seed ++, frames: 4, flat: true, extent: 25, pure: true, calm: true, sort: false } );
 
 }
 

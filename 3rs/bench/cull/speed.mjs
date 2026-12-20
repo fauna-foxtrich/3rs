@@ -12,7 +12,7 @@ const here = path.dirname( fileURLToPath( import.meta.url ) );
 const tree = path.resolve( here, '../../..' );
 const trunk = process.env.TRUNK || '/home/giblfiz/hearth/3rs-trunk';
 const port = Number( process.env.PORT || 8302 );
-const rounds = Number( process.argv[ 2 ] || 3 );
+const rounds = Number( process.argv[ 2 ] || 5 );
 
 const configs = [];
 for ( const n of [ 1000, 10000, 50000 ] ) for ( const inside of [ 0.1, 0.5, 1 ] ) configs.push( { n, inside, label: 'shared' } );
