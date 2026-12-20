@@ -21,8 +21,8 @@
 // Nothing that user code can hold is a view onto wasm memory, with one exception: PropertyMixer.buffer (used
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
-import { slab, organOff, _kernel as ex, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
-import { ANIM_WASM_BASE64 } from './anim.wasm.js';
+import { slab, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
+import { ANIM_WASM } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
@@ -35,9 +35,10 @@ import { ZeroSlopeEnding, WrapAroundEnding, AdditiveAnimationBlendMode } from '.
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBufferAttribute } from '../core/InterleavedBufferAttribute.js';
 
-// this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan)
+// this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). null while a fetched
+// module is on its way: every phase asks slab.organReady() next to its organOff() and takes the stock path on false.
 let _k = null;
-function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'anim', ANIM_WASM_BASE64 ) ); }
+function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'anim', ANIM_WASM ) ); }
 
 // Typed arrays over the whole wasm memory. The seam replaces its own when the memory grows (any allocation
 // can do that); these follow through slab.onGrow, so they are always current when a statement reads them.
@@ -72,7 +73,7 @@ export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, skinningWas
 
 function heapAlloc( bytes ) {
 
-	if ( ex === null ) return 0;
+	if ( slab.memory === null ) return 0;
 
 	try {
 
@@ -256,7 +257,7 @@ function skeletonState( skeleton ) {
 // Skeleton.update. Returns false when the caller must run the stock loop.
 export function skeletonUpdate( skeleton ) {
 
-	if ( organOff( 'skeleton' ) ) return false;
+	if ( organOff( 'skeleton' ) || ! slab.organReady( 'anim', ANIM_WASM ) ) return false;
 
 	// stock writes each matrix with toArray(): into a Float32Array that rounds, and drops what does not fit
 	const bm = skeleton.boneMatrices;
@@ -365,7 +366,7 @@ export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform
 
 function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
-	if ( organOff( 'skinning' ) ) return false;
+	if ( organOff( 'skinning' ) || ! slab.organReady( 'anim', ANIM_WASM ) ) return false;
 	if ( mesh.getVertexPosition !== getVertexPosition || mesh.applyBoneTransform !== applyBoneTransform ) return false;
 
 	const geometry = mesh.geometry, skeleton = mesh.skeleton;
@@ -450,7 +451,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
 export const kQuatChange = Symbol( '3rs_quatChange' ); // Object3D: its own onQuaternionChange closure
 
-const ROT_STALE = ex !== null ? slab.addColumn( 'anim_rot_stale', Uint8Array, 1 ) : null; // see header; zeroed by the seam when a slot is recycled
+const ROT_STALE = slab.memory !== null ? slab.addColumn( 'anim_rot_stale', Uint8Array, 1 ) : null; // see header; zeroed by the seam when a slot is recycled
 
 const kEX = Symbol( '3rs_ex' ), kEY = Symbol( '3rs_ey' ), kEZ = Symbol( '3rs_ez' ), kEOrder = Symbol( '3rs_eorder' );
 const kEStale = Symbol( '3rs_estale' ); // byte address of this Euler's anim_rot_stale byte
@@ -1011,7 +1012,7 @@ function buildActionTable( action, ms ) {
 // command buffer
 
 const CMD_CAP = 1024;
-const CMD = ex !== null ? slab.alloc( CMD_CAP * CMD_BYTES ) : 0;
+const CMD = slab.memory !== null ? slab.alloc( CMD_CAP * CMD_BYTES ) : 0;
 let nCmd = 0;
 let current = null; // the MixerState whose update() is running
 
@@ -1028,7 +1029,7 @@ function flush() {
 export function mixerBegin( mixer ) {
 
 	if ( nCmd > 0 ) flush(); // left behind by an update that threw
-	if ( CMD === 0 || organOff( 'mixer' ) ) {
+	if ( CMD === 0 || organOff( 'mixer' ) || ! slab.organReady( 'anim', ANIM_WASM ) ) {
 
 		current = null; return null;
 

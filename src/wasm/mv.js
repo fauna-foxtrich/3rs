@@ -62,7 +62,7 @@ function init() {
 
 	inited = true;
 	ex = slab.kernel;
-	ready = ex !== null; // false: the kernel could not be instantiated, organOff() is then true for every name
+	ready = ex !== null; // always true: init() runs only once slab.kernel is there
 	if ( ready === false ) return;
 
 	const CFG = globalThis.__3RS || {};
@@ -126,7 +126,13 @@ let disabled = false;
 /** Is the named organ ('mv-main', 'mv-shadow') switched off? Called once per render list, not per object. */
 export function mvOff( name ) {
 
-	if ( inited === false ) init();
+	if ( inited === false ) {
+
+		if ( slab.kernel === null ) return true; // not loaded yet (a fetched kernel), or never: stock until it is
+		init();
+
+	}
+
 	if ( ready === false ) return true;
 	if ( disabled === true || organOff( 'mv' ) || organOff( name ) ) return true;
 
@@ -209,7 +215,7 @@ export let mvComputed = false;
 // and "has a hook" bits can be columns, so a run needs no JS pre-pass at all.
 export function mvRun( list, i, l, camera, overrideMaterial ) {
 
-	if ( inited === false ) init(); // the draw loops ask mvOff() first; this is for direct callers (tests, the submit organ)
+	if ( inited === false && slab.kernel !== null ) init(); // the draw loops ask mvOff() first; this is for direct callers (tests, the submit organ)
 	if ( ready === false ) {
 
 		mvComputed = false;

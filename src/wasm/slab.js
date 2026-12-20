@@ -16,7 +16,9 @@
 //         writers: JS (parent, flags, exposed), kernel (versions, flags). readers: kernel, organs (parent, flags).
 // Organs add their own columns with slab.addColumn( name, ArrayType, width ); see the `slab` export.
 
-import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
+// KERNEL_WASM: a base64 string (instantiated now) or, in async bundles, a function returning the .wasm URL (3rs/build.sh).
+// KERNEL_MAP: the fetched form's memory map (seam addresses, read from that very module by 3rs/build.sh); null when embedded.
+import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
 import { disposeRegister } from './dispose.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
@@ -55,6 +57,7 @@ const CFG = globalThis.__3RS || {};
 // Replace the object or the array to change it; mutating the array in place is not noticed.
 
 let wasmBroken = false; // set if the kernel could not be instantiated: everything stays stock
+let kernelGone = false; // a fetched kernel failed to load: new objects are stock three, the pending ones stay pending
 
 /** Is the named organ switched off? Organs call this once per phase, not per object. */
 export function organOff( name ) {
@@ -87,7 +90,7 @@ export function matrixOff() {
 	const c = globalThis.__3RS;
 	const off = ( c === undefined || c === null ) ? undefined : c.off;
 	if ( off !== _offSeen ) { _offSeen = off; _offMatrix = organOff( 'matrix' ); }
-	return _offMatrix || wasmBroken;
+	return _offMatrix || wasmBroken || kernelGone;
 
 }
 
@@ -123,10 +126,111 @@ let growMode = 'fixed';
 let memBytes = 0, heapTop = 0, heapHigh = 0, generation = 0;
 const growListeners = [];
 
+// ---- loading the kernel ------------------------------------------------------------------------
+// The memory is created synchronously when this module loads, always. The kernel module comes one of two ways:
+//   embedded (KERNEL_WASM is base64: src/ as it stands, the gate, the oracle, Node): instantiated here, now.
+//   fetched  (KERNEL_WASM is a function returning a URL: bundles built with 3rs/build/wasm-async.mjs): compiled
+//            in the background. Until it arrives `ex` is null and every Object3D is born *pending*: slab-backed
+//            for its TRS, flags and organ columns, but with kForeign === null, so three's own code drives its
+//            matrices exactly as it drives a replaced-matrix (foreign) object, and every organ takes its stock
+//            path. When the kernel arrives it is installed between two tasks and takeOver() absorbs the pending
+//            objects: their slots are initialised, the matrices stock computed are copied in, and they are marked
+//            so that the kernel's next pass recomputes exactly what stock's would. No JS copy of the kernel exists.
+//            In Node the file is read synchronously (process.getBuiltinModule), so Node never waits.
+// Test hook (fetched form only): __3RS.deferKernel = true compiles every module as usual but holds each back until
+// slab.arrive() installs it, synchronously; slab._compiled() resolves when everything asked for so far is compiled.
+// That is how 3rs/diff/async.scenario.mjs makes the kernel and the organ modules arrive at chosen moments.
+// `live`: the real kernel is installed. slab.kernel is null until then; slab.whenReady() resolves then.
+
+const DEFER = CFG.deferKernel === true && KERNEL_MAP !== null; // only with the fetched form
+let live = false, _kernelLive = null;
+const kernelListeners = [];
+let _readyResolve = null, _readyPromise = null;
+let _map = null; // seam addresses: from the kernel, or KERNEL_MAP until it arrives
+const _pendingObjs = [], _pendingBlocks = []; // Object3Ds born before the kernel arrived, and the blocks it has not initialised
+let _sphereCol = - 1; // the sphere column, registered with the kernel when it arrives
+const _deferred = new Map(); // name -> source, held back by __3RS.deferKernel until slab.arrive()
+const _ahead = new Map(), _aheadPending = []; // name -> compiled module of a held-back source; compiles in flight
+
+function holdBack( name, src ) {
+
+	_deferred.set( name, src );
+	const m = compileNow( src );
+	if ( m !== null ) _ahead.set( name, m ); else _aheadPending.push( compileLater( src ).then( c => { _ahead.set( name, c ); } ) );
+
+}
+
+function base64Bytes( b64 ) {
+
+	if ( typeof Uint8Array.fromBase64 === 'function' ) return Uint8Array.fromBase64( b64 );
+	return Uint8Array.from( atob( b64 ), c => c.charCodeAt( 0 ) );
+
+}
+
+// Bytes of a fetched-form source, if they can be had synchronously (Node, a file: URL); else null.
+function syncBytes( src ) {
+
+	const proc = globalThis.process;
+	if ( proc === undefined || proc === null || typeof proc.getBuiltinModule !== 'function' ) return null;
+	const url = src();
+	if ( url.protocol !== 'file:' ) return null;
+	return proc.getBuiltinModule( 'fs' ).readFileSync( url );
+
+}
+
+// A source -> instance exports, synchronously, or null if the source must be fetched.
+function instantiateNow( src ) {
+
+	const mod = compileNow( src );
+	return mod === null ? null : new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
+
+}
+
+// A fetched-form source -> Promise of instance exports.
+function instantiateLater( src ) {
+
+	const url = src(), imports = { env: { memory, ...HOST_MATH } };
+	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.instantiate( b, imports ) );
+	const p = typeof WebAssembly.instantiateStreaming === 'function'
+		? WebAssembly.instantiateStreaming( fetch( url ), imports ).catch( slow ) // a server without application/wasm: compile from bytes
+		: slow();
+	return p.then( r => r.instance.exports );
+
+}
+
+/** Installs the kernel and absorbs the objects born before it (takeOver). Called between tasks, never inside a pass. */
+function install( k ) {
+
+	if ( k.seam_abi() !== ABI ) throw new Error( 'kernel ABI ' + k.seam_abi() + ', glue expects ' + ABI + ' (run 3rs/build.sh)' );
+	const m = { abi: ABI, heapBase: k.seam_heap_base(), dir: k.seam_dir(), any: k.seam_any(), outU: k.seam_out_u(), resMask: k.seam_res_mask() };
+	if ( _map !== null && ( m.heapBase !== _map.heapBase || m.dir !== _map.dir || m.any !== _map.any || m.outU !== _map.outU || m.resMask !== _map.resMask ) ) throw new Error( 'kernel memory map differs from KERNEL_MAP (run 3rs/build.sh)' );
+	_map = m;
+	ex = k; _kernelLive = k; live = true;
+	if ( _sphereCol >= 0 ) k.seam_sphere_col( _sphereCol );
+	if ( _pendingObjs.length > 0 || _pendingBlocks.length > 0 ) takeOver( k );
+	for ( const fn of kernelListeners.splice( 0 ) ) fn( k );
+	if ( _readyResolve !== null ) _readyResolve( true );
+
+}
+
+function kernelLost( e ) {
+
+	console.warn( '3rs: wasm kernel unavailable, staying on the stock three.js code paths. ' + e );
+	_pendingObjs.length = 0; // they stay pending: driven by three's own code for good
+	kernelGone = true; // and objects born from now on are stock (matrixOff)
+	if ( _readyResolve !== null ) _readyResolve( false );
+
+}
+
+/** Runs fn( kernelExports ) once the real kernel is installed (now, if it is). For organs with kernel-side state to set up. */
+function onKernel( fn ) {
+
+	if ( live ) fn( ex ); else kernelListeners.push( fn );
+
+}
+
 try {
 
-	const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
-	const mod = new WebAssembly.Module( bin );
 	growMode = CFG.growth === 'fixed' || CFG.growth === 'resizable' ? CFG.growth : 'grow';
 	if ( growMode === 'resizable' && typeof WebAssembly.Memory.prototype.toResizableBuffer !== 'function' ) throw new Error( 'WebAssembly.Memory.prototype.toResizableBuffer is not available' );
 
@@ -147,33 +251,119 @@ try {
 
 	}
 
-	ex = new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
-	if ( ex.seam_abi() !== ABI ) throw new Error( 'kernel ABI ' + ex.seam_abi() + ', glue expects ' + ABI + ' (run 3rs/build.sh)' );
+	const k = DEFER ? null : instantiateNow( KERNEL_WASM );
+	if ( k !== null ) install( k );
+	else {
+
+		if ( KERNEL_MAP === null || KERNEL_MAP.abi !== ABI ) throw new Error( 'the kernel must be fetched, and there is no memory map of ABI ' + ABI + ' (run 3rs/build.sh)' );
+		_map = KERNEL_MAP;
+		_readyPromise = new Promise( r => { _readyResolve = r; } );
+		if ( DEFER ) holdBack( 'kernel', KERNEL_WASM );
+		else instantiateLater( KERNEL_WASM ).then( install ).catch( kernelLost );
+
+	}
+
 	memBytes = buf.byteLength;
-	heapTop = ex.seam_heap_base();
+	heapTop = _map.heapBase;
 
 } catch ( e ) {
 
-	wasmBroken = true;
+	wasmBroken = true; ex = null; live = false; memory = null; // slab.memory === null: no slab at all
 	buf = new ArrayBuffer( 8 );
 	console.warn( '3rs: wasm kernel unavailable, running stock three.js code paths. ' + e );
 
 }
 
 const _loaded = [];
+const _modules = new Map(); // organ name -> compiled WebAssembly.Module, or null while a fetch is in flight / after it failed
+
+// A source -> compiled module, synchronously, or null if the source must be fetched.
+function compileNow( src ) {
+
+	const bin = typeof src === 'string' ? base64Bytes( src ) : syncBytes( src );
+	return bin === null ? null : new WebAssembly.Module( bin );
+
+}
+
+// A fetched-form source -> Promise of the compiled module.
+function compileLater( src ) {
+
+	const url = src();
+	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.compile( b ) );
+	return typeof WebAssembly.compileStreaming === 'function' ? WebAssembly.compileStreaming( fetch( url ) ).catch( slow ) : slow();
+
+}
 
 /**
- * Instantiates an off-frame organ's own wasm module (src/wasm/<organ>.wasm.js) against the slab's memory and
- * returns its exports. Synchronous; the organ's glue calls it the first time it needs the kernel and keeps the
- * result, so a page that never uses the organ never compiles it. The module shares the memory, the column
- * directory and the host Math imports with the core; it has its own stack and statics (3rs/build.sh).
+ * An off-frame organ's own wasm module (src/wasm/<organ>.wasm.js, or .wasm.url.js in async bundles), instantiated
+ * against the slab's memory: returns a fresh instance's exports, or null if the module is not there yet. The
+ * organ's glue calls it the first time it needs the kernel and keeps a non-null result, so a page that never uses
+ * the organ never fetches or compiles it. An embedded module (base64) is compiled at once and never gives null. A
+ * fetched one gives null on the first call, which starts the fetch, and on every call until it has been compiled:
+ * the glue then does that piece of work on the stock path. The module shares the memory, the column directory and
+ * the host Math imports with the core; it has its own stack and statics (3rs/build.sh). Calling again gives a new
+ * instance of the same module (organ/shape does that after a trap).
  */
-function loadOrgan( name, base64 ) {
+function loadOrgan( name, src ) {
 
-	const bin = Uint8Array.from( atob( base64 ), c => c.charCodeAt( 0 ) );
-	const exports = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory, ...HOST_MATH } } ).exports;
-	_loaded.push( name );
-	return exports;
+	const mod = moduleOf( name, src );
+	if ( mod === null ) return null;
+	if ( ! _loaded.includes( name ) ) _loaded.push( name );
+	return new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
+
+}
+
+/**
+ * Can the organ's module be instantiated now (loadOrgan would not give null)? An embedded module always can and
+ * is not compiled by this question; a fetched one is asked for here if it has not been yet. Glue asks this where it
+ * commits to the kernel path, before it changes anything, and takes the stock path on false.
+ */
+function organReady( name, src ) {
+
+	if ( typeof src === 'string' && DEFER === false ) return memory !== null;
+	return moduleOf( name, src ) !== null;
+
+}
+
+function moduleOf( name, src ) {
+
+	if ( memory === null ) return null;
+	let mod = _modules.get( name );
+
+	if ( mod === undefined ) {
+
+		mod = DEFER ? null : compileNow( src );
+		_modules.set( name, mod );
+
+		if ( mod === null ) {
+
+			if ( DEFER ) holdBack( name, src );
+			else compileLater( src ).then( m => { _modules.set( name, m ); } ).catch( e => console.warn( '3rs: organ module ' + name + ' unavailable, its work stays on the stock path. ' + e ) );
+
+		}
+
+	}
+
+	return mod;
+
+}
+
+/**
+ * Test hook (__3RS.deferKernel): installs the held-back modules now, synchronously: the core kernel and every
+ * organ module asked for so far, or only those named. Call it between two frames, never inside a three.js call.
+ */
+function arrive( names ) {
+
+	for ( const [ name, src ] of [ ..._deferred ] ) {
+
+		if ( names !== undefined && ! names.includes( name ) ) continue;
+		const mod = _ahead.has( name ) ? _ahead.get( name ) : compileNow( src );
+		if ( mod === null ) throw new Error( '3rs: module ' + name + ' is not compiled yet (await slab._compiled() first)' );
+		_deferred.delete( name );
+		if ( name === 'kernel' ) install( new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports );
+		else _modules.set( name, mod );
+
+	}
 
 }
 
@@ -200,9 +390,9 @@ function makeViews() {
 
 makeViews();
 
-const DIR = wasmBroken ? 0 : ex.seam_dir(); // byte address: u32 base[ MAX_COLS ][ MAX_BLOCKS ], then u32 width[ MAX_COLS ]
-const ANY = wasmBroken ? 0 : ex.seam_any(); // byte: something changed since the last update pass looked
-const RES_MASK = wasmBroken ? 0 : ex.seam_res_mask(); // u64: bit per column id that belongs to a resource space
+const DIR = wasmBroken ? 0 : _map.dir; // byte address: u32 base[ MAX_COLS ][ MAX_BLOCKS ], then u32 width[ MAX_COLS ]
+const ANY = wasmBroken ? 0 : _map.any; // byte: something changed since the last update pass looked
+const RES_MASK = wasmBroken ? 0 : _map.resMask; // u64 in SHARED: bit per column id that belongs to a resource space
 
 /**
  * Thrown by slab.alloc / malloc / mallocFor / scratch / addColumn, and by `new Object3D`, when the wasm memory
@@ -526,8 +716,8 @@ function addBlock() {
 
 	if ( nBlocks * BLOCK_SLOTS >= MAX_NODES ) throw new Error( '3rs: Object3D slab exhausted (' + MAX_NODES + ' live objects; raise globalThis.__3RS.maxNodes before three loads)' );
 	for ( const col of columns ) { if ( col.space !== null ) continue; const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + nBlocks ] = p; }
-	slab.crossings ++;
-	ex.seam_init_block( nBlocks, F_WAUTO );
+	if ( ex === null ) _pendingBlocks.push( nBlocks ); // its pending slots are set up by allocSlot, the rest by takeOver
+	else { slab.crossings ++; ex.seam_init_block( nBlocks, F_WAUTO ); }
 	nBlocks ++;
 
 }
@@ -716,12 +906,25 @@ export const slab = {
 	/** 'grow' | 'resizable' | 'fixed' */
 	get growth() { return growMode; },
 
-	/** The wasm memory and the kernel's exports (organ exports are prefixed `<organ>_`). */
+	/**
+	 * The wasm memory, and the kernel's exports (organ exports are prefixed `<organ>_`). The memory exists from the
+	 * start; `kernel` is null until the kernel module is installed (at once when it is embedded, later when it is
+	 * fetched) and for good if it could not be loaded. An organ that calls the core kernel takes its stock path
+	 * while `kernel` is null, and sets up kernel-side state in onKernel( fn ), which runs when the kernel arrives.
+	 */
 	get memory() { return memory; },
-	get kernel() { return ex; },
+	get kernel() { return _kernelLive; },
+	/** true once the real kernel is installed. */
+	get ready() { return live; },
+	/** Resolves true when the kernel is installed (at once if it is), false if it could not be loaded. */
+	whenReady() { return live ? Promise.resolve( true ) : _readyPromise !== null ? _readyPromise : Promise.resolve( false ); },
+	onKernel,
+	arrive,
+	_compiled: () => Promise.all( _aheadPending ),
 
-	/** loadOrgan( name, base64 ): see above.  loaded: names of the organ modules instantiated so far. */
+	/** loadOrgan( name, source ), organReady( name, source ): see above.  loaded: names of the organ modules instantiated so far. */
 	loadOrgan,
+	organReady,
 	get loaded() { return _loaded.slice(); },
 
 	/**
@@ -807,7 +1010,7 @@ export function allocSlot( flags ) {
 
 	let i;
 
-	if ( freeSlots.length > 0 ) {
+	if ( freeSlots.length > 0 && ex !== null ) {
 
 		i = freeSlots.pop();
 		slab.crossings ++;
@@ -821,9 +1024,70 @@ export function allocSlot( flags ) {
 	}
 
 	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12 };
-	if ( flags !== F_WAUTO ) U8[ handle.f ] = flags;
+
+	if ( ex === null ) { // no kernel yet to reset the slot: the stock defaults of what three's code reads (TRS, flags)
+
+		const x = handle.x;
+		F64.fill( 0, x, x + 6 ); F64[ x + 6 ] = 1; F64.fill( 1, x + 7, x + 10 );
+		U8[ handle.f ] = flags; U8[ handle.f + 1 ] = 0;
+
+	} else if ( flags !== F_WAUTO ) U8[ handle.f ] = flags;
+
 	if ( registry !== null ) registry.register( handle, i );
 	return handle;
+
+}
+
+/**
+ * kForeign for a newly constructed slab-backed Object3D: false (the kernel drives it) or, before the kernel has
+ * arrived, null (pending: three's own code drives its matrices until takeOver absorbs it).
+ */
+export function bornState( o ) {
+
+	if ( ex !== null ) return false;
+	_pendingObjs.push( o );
+	return null;
+
+}
+
+// The kernel has arrived (between two tasks): absorb every Object3D born before it. Their slots were never reset by
+// the kernel, so reset their blocks now, keeping what three's code wrote (TRS, flags, which matrices were handed
+// out), and copy in the matrices stock computed. D_TRS | D_W make the kernel's next pass recompute every local and
+// world matrix stock's would (its skips only ever cover recomputations whose result is known), and a reset slot's
+// pv never equals its parent's wv, so no child relies on a version from before. Foreign objects keep their state.
+function takeOver( k ) {
+
+	// Slots are never reused before the kernel is there, so a pending block's live slots are its first `used`: their
+	// XF records and flags / handed-out bytes are kept across the reset. Nothing here may allocate in the slab (a grow
+	// would detach views organs hold between frames), and nothing may move doubles one by one (this runs once, cold,
+	// and would box each): one bulk copy out per block, one back.
+	for ( const b of _pendingBlocks ) {
+
+		const s0 = b * BLOCK_SLOTS, used = Math.max( 0, Math.min( nextSlot - s0, BLOCK_SLOTS ) );
+		const x0 = COL_XF.at( s0 ), m0 = COL_META.ptr( s0 ) + 12;
+		const xs = F64.slice( x0, x0 + used * 42 ), ms = U8.slice( m0, m0 + used * 16 );
+		slab.crossings ++;
+		k.seam_init_block( b, F_WAUTO );
+		F64.set( xs, x0 ); // TRS, and the never-used slab matrices, which are written below
+		for ( let j = 0; j < used; j ++ ) { U8[ m0 + j * 16 ] = ms[ j * 16 ]; U8[ m0 + j * 16 + 1 ] = ms[ j * 16 + 1 ]; }
+
+	}
+
+	for ( let j = 0, n = _pendingObjs.length; j < n; j ++ ) {
+
+		const o = _pendingObjs[ j ], h = o[ kSlot ], f = h.f;
+		F64.set( o[ kMatrix ].elements, h.x + XF_LOCAL );
+		F64.set( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
+		if ( o[ kForeign ] !== null ) continue; // went foreign meanwhile: stays with three's code
+		U8[ f ] = ( U8[ f ] & ( F_AUTO | F_NEEDS | F_WAUTO ) ) | D_TRS | D_W;
+		o[ kWV ] = U32[ ( f - 8 ) >>> 2 ];
+		o[ kForeign ] = false;
+
+	}
+
+	_pendingObjs.length = 0; _pendingBlocks.length = 0;
+	U8[ ANY ] = 1;
+	bumpTopology();
 
 }
 
@@ -1101,6 +1365,7 @@ function listExposed( o, h, world ) {
 /** `obj.matrixWorld` was read: user code holds the Matrix4 from now on. */
 export function exposeWorld( o ) {
 
+	if ( o[ kForeign ] === null ) { U8[ o[ kF ] + 1 ] |= X_W; return; } // pending: three's code keeps it; remembered for takeOver
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	const v = U32[ ( f - 8 ) >>> 2 ];
 	if ( v !== o[ kWV ] ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = v; }
@@ -1112,6 +1377,7 @@ export function exposeWorld( o ) {
 /** `obj.matrix` was read. */
 export function exposeLocal( o ) {
 
+	if ( o[ kForeign ] === null ) { U8[ o[ kF ] + 1 ] |= X_L; return; }
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = xb | X_L;
@@ -1123,6 +1389,7 @@ export function exposeLocal( o ) {
 export function goForeign( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
+	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = X_L | X_W; o[ kForeign ] = true; return; } // pending: its matrices are three's already
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = X_L | X_W;
@@ -1306,7 +1573,7 @@ export function treeChanged( o ) {
 }
 
 // order block: (slot, end, parent position) x count. See seam_update in 3rs/kernel/src/lib.rs.
-const OUT_U = wasmBroken ? 0 : ex.seam_out_u() >>> 2;
+const OUT_U = wasmBroken ? 0 : _map.outU >>> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 3 << 11 );
@@ -1465,8 +1732,8 @@ export function setLocalSphere( o, x, y, z, r ) {
 	if ( COL_SPHERE === null ) {
 
 		const col = addColumn( 'sphere', Float64Array, 9 ); // local xyz r, world xyz r, u32 world version + u32 state
-		slab.crossings ++;
-		ex.seam_sphere_col( col.id );
+		_sphereCol = col.id;
+		if ( ex !== null ) { slab.crossings ++; ex.seam_sphere_col( col.id ); }
 		COL_SPHERE = col;
 
 	}
@@ -1665,5 +1932,5 @@ export { memory as MEMORY };
 /** organ/cull's name for slab.alloc. */
 export { heapAlloc as organAlloc };
 
-// test hook
-export const _kernel = ex;
+// the real kernel's exports, null until it is installed (a live binding)
+export { _kernelLive as _kernel };

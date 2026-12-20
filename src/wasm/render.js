@@ -43,12 +43,19 @@ const MAX_DEPTH = 32, FRAME_U32 = 5;
 export const RENDER_MAX_DEPTH = MAX_DEPTH;
 const F_STAMP = 0, F_EPOCH = 1, F_SYNCED = 2, F_ORDER = 3, F_COUNT = 4;
 
-let FRAMES = - 1; // u32 index of the frame contexts; 0 if there is no kernel
+let FRAMES = - 1; // u32 index of the frame contexts; 0 if the kernel has none; -1 not looked up yet
 let stampCounter = 0;
 
 function frames() {
 
-	if ( FRAMES < 0 ) FRAMES = slab.kernel !== null && slab.kernel !== undefined && typeof slab.kernel.render_frames === 'function' ? slab.kernel.render_frames() >>> 2 : 0;
+	if ( FRAMES < 0 ) {
+
+		const k = slab.kernel; // null until a fetched kernel arrives (SEAM.md): no frame context, cull is stock then
+		if ( k === null || k === undefined ) return 0;
+		FRAMES = typeof k.render_frames === 'function' ? k.render_frames() >>> 2 : 0;
+
+	}
+
 	return FRAMES;
 
 }
@@ -174,8 +181,9 @@ export function geometrySpace() {
 		G.STAMP = s.addColumn( 'G_STAMP', Uint32Array, 1 );
 		G.SPHERE = s.addColumn( 'G_SPHERE', Float64Array, 4 );
 		G.SEEN = s.addColumn( 'G_SEEN', Uint32Array, 1 );
-		slab.kernel.render_geometry_cols( G.GEN.id, G.STAMP.id, G.SPHERE.id, G.SEEN.id );
-		slab.crossings ++;
+		// slots may be handed out before a fetched kernel arrives (they are JS-side only); the kernel learns the
+		// column ids when it does (SEAM.md: onKernel)
+		slab.onKernel( k => { k.render_geometry_cols( G.GEN.id, G.STAMP.id, G.SPHERE.id, G.SEEN.id ); slab.crossings ++; } );
 		G.space = s;
 
 	}
@@ -193,8 +201,7 @@ export function materialSpace() {
 		M.STAMP = s.addColumn( 'M_STAMP', Uint32Array, 1 );
 		M.ID = s.addColumn( 'M_ID', Uint32Array, 1 );
 		M.FLAGS = s.addColumn( 'M_FLAGS', Uint32Array, 1 );
-		slab.kernel.render_material_cols( M.GEN.id, M.STAMP.id, M.ID.id, M.FLAGS.id );
-		slab.crossings ++;
+		slab.onKernel( k => { k.render_material_cols( M.GEN.id, M.STAMP.id, M.ID.id, M.FLAGS.id ); slab.crossings ++; } );
 		M.space = s;
 
 	}

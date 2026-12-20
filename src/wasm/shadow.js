@@ -39,7 +39,7 @@ export const kCastShadow = Symbol( '3rs_castShadow' );
 export const kReceiveShadow = Symbol( '3rs_receiveShadow' );
 const kS = Symbol( '3rs_shadowFlags' ); // byte address of the object's flags in the "shadow" column
 
-const ex = slab.kernel; // null if the kernel could not be instantiated: everything is stock
+let ex = null; // the kernel, once it is there (a fetched kernel arrives later: src/wasm/slab.js, "loading"); until then stock
 let COL = null; // the seam column, added when the first slab-backed object is given its flags (nothing on import)
 
 // parameter block (made on the first walk): f64 planes[ 24 ] @0, u32 order count mask flags stamp n vis mv @192,
@@ -76,12 +76,12 @@ function own( o, name, v ) {
 function flagsOf( o ) {
 
 	const i = o[ kI ];
-	if ( i === undefined || ex === null ) return - 1;
+	if ( i === undefined ) return - 1;
 
 	if ( COL === null ) {
 
-		COL = slab.addColumn( 'shadow', Uint8Array, 1 );
-		ex.shadow_init( COL.id );
+		COL = slab.addColumn( 'shadow', Uint8Array, 1 ); // the column needs no kernel; the kernel learns of it when it is there
+		slab.onKernel( k => { k.shadow_init( COL.id ); ex = k; } );
 
 	}
 
@@ -279,7 +279,7 @@ function resume( c, k, camera, shadowCamera, light, layers, type, ctx ) {
 export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
 	if ( organOff( 'shadow' ) ) return false;
-	if ( c === null || COL === null ) { coverage.declined ++; return false; }
+	if ( c === null || COL === null || ex === null ) { coverage.declined ++; return false; }
 
 	shadowStats.walks ++;
 
