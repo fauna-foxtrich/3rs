@@ -89,32 +89,32 @@ function _installSlabAccessors() {
 
 	Object.defineProperties( Object3D.prototype, {
 		matrix: {
-			configurable: true,
+			configurable: true, enumerable: true, // for-in still lists it
 			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) === 0 ) exposeLocal( this ); return this[ kMatrix ]; },
 			set( v ) { if ( this[ kForeign ] === false ) goForeign( this ); this[ kMatrix ] = v; }
 		},
 		matrixWorld: {
-			configurable: true,
+			configurable: true, enumerable: true, // for-in still lists it
 			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 2 ) === 0 ) exposeWorld( this ); return this[ kMatrixWorld ]; },
 			set( v ) { if ( this[ kForeign ] === false ) goForeign( this ); this[ kMatrixWorld ] = v; }
 		},
 		matrixAutoUpdate: {
-			configurable: true,
+			configurable: true, enumerable: true, // for-in still lists it
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) !== 0; },
 			set( v ) { setFlag( this, F_AUTO, v ); }
 		},
 		matrixWorldAutoUpdate: {
-			configurable: true,
+			configurable: true, enumerable: true, // for-in still lists it
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_WAUTO ) !== 0; },
 			set( v ) { setFlag( this, F_WAUTO, v ); }
 		},
 		matrixWorldNeedsUpdate: {
-			configurable: true,
+			configurable: true, enumerable: true, // for-in still lists it
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; },
 			set( v ) { setFlag( this, F_NEEDS, v ); }
 		},
 		pivot: {
-			configurable: true,
+			configurable: true, enumerable: true, // for-in still lists it
 			get() { return this[ kPivot ]; },
 			set( v ) {
 
