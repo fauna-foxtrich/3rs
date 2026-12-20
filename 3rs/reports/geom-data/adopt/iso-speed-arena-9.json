@@ -1,0 +1,102 @@
+{
+ "rows": [
+  {
+   "op": "computeTangents",
+   "n": 10000,
+   "born": "three",
+   "stock": 2,
+   "organ": 0.21956521726172903,
+   "stockMin": 1.9399999976158142,
+   "organMin": 0.21304347787214362,
+   "ratio": 9.108910896464687,
+   "crossings": 1,
+   "samples": [
+    125,
+    1150
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 1000000,
+   "born": "three",
+   "stock": 230.69999998807907,
+   "organ": 22.19999998807907,
+   "stockMin": 221.30000001192093,
+   "organMin": 22,
+   "ratio": 10.391891896935139,
+   "crossings": 1,
+   "samples": [
+    11,
+    25
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 5000000,
+   "born": "three",
+   "stock": 1215.5,
+   "organ": 112.59999999403954,
+   "stockMin": 1196,
+   "organMin": 107.7999999821186,
+   "ratio": 10.79484902366201,
+   "crossings": 1,
+   "samples": [
+    5,
+    23
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 10000,
+   "born": "user",
+   "stock": 2.060000002384186,
+   "organ": 0.22954545440998944,
+   "stockMin": 1.9799999952316285,
+   "organMin": 0.2249999994581396,
+   "ratio": 8.97425744142524,
+   "crossings": 1,
+   "samples": [
+    125,
+    1100
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 1000000,
+   "born": "user",
+   "stock": 246.39999997615814,
+   "organ": 23.799999982118607,
+   "stockMin": 229.30000001192093,
+   "organMin": 23.5,
+   "ratio": 10.352941183247191,
+   "crossings": 1,
+   "samples": [
+    9,
+    25
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 5000000,
+   "born": "user",
+   "stock": 1264.699999988079,
+   "organ": 115.90000000596046,
+   "stockMin": 1211.0999999940395,
+   "organMin": 114,
+   "ratio": 10.91199309683381,
+   "crossings": 1,
+   "samples": [
+    5,
+    20
+   ]
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 2774,
+  "copiedIn": 8248825780,
+  "copiedOut": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

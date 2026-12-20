@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.08508771919367607,
+   "organ": 0.03180327874715211,
+   "stockMin": 0.08333333333333333,
+   "organMin": 0.03147540981652307,
+   "ratio": 2.675438588271199,
+   "crossings": 1,
+   "samples": [
+    2850,
+    7625
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 1000000,
+   "born": "three",
+   "stock": 8.549999997019768,
+   "organ": 3.1749999970197678,
+   "stockMin": 8.5,
+   "organMin": 3.149999998509884,
+   "ratio": 2.692913387415835,
+   "crossings": 1,
+   "samples": [
+    50,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 5000000,
+   "born": "three",
+   "stock": 43,
+   "organ": 15.800000011920929,
+   "stockMin": 42.5,
+   "organMin": 15.699999988079071,
+   "ratio": 2.7215189852884154,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.08750000010643687,
+   "organ": 0.03721804513518972,
+   "stockMin": 0.086607142750706,
+   "organMin": 0.03684210519593461,
+   "ratio": 2.351010102454454,
+   "crossings": 1,
+   "samples": [
+    2800,
+    6650
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 1000000,
+   "born": "user",
+   "stock": 8.949999988079071,
+   "organ": 3.6999999980131784,
+   "stockMin": 8.849999994039536,
+   "organMin": 3.6333333353201547,
+   "ratio": 2.4189189169959544,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ],
+   "resets": 0
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 5000000,
+   "born": "user",
+   "stock": 44.20000001788139,
+   "organ": 18.5,
+   "stockMin": 43.900000005960464,
+   "organMin": 18.30000001192093,
+   "ratio": 2.389189190155751,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 16418,
+  "copiedIn": 3893064864,
+  "copiedOut": 3893064864,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

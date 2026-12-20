@@ -1,0 +1,109 @@
+{
+ "rows": [
+  {
+   "op": "mergeGeometries",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.2617647051811218,
+   "organ": 0.10000000024835269,
+   "stockMin": 0.25294117629528046,
+   "organMin": 0.09583333320915699,
+   "ratio": 2.617647045310221,
+   "crossings": 1,
+   "samples": [
+    850,
+    2400
+   ],
+   "resets": 0
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 1000000,
+   "born": "three",
+   "stock": 32.30000001192093,
+   "organ": 7.25,
+   "stockMin": 27.400000005960464,
+   "organMin": 7.149999991059303,
+   "ratio": 4.455172415437369,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ],
+   "resets": 0
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 5000000,
+   "born": "three",
+   "stock": 134.20000000298023,
+   "organ": 35.20000001788139,
+   "stockMin": 128.69999998807907,
+   "organMin": 34.5,
+   "ratio": 3.812499998147938,
+   "crossings": 1,
+   "samples": [
+    18,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.3125,
+   "organ": 0.09702970279325353,
+   "stockMin": 0.296875,
+   "organMin": 0.09504950489148055,
+   "ratio": 3.220663271182648,
+   "crossings": 1,
+   "samples": [
+    800,
+    2525
+   ],
+   "resets": 0
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 1000000,
+   "born": "user",
+   "stock": 25.899999976158142,
+   "organ": 7.1500000059604645,
+   "stockMin": 25,
+   "organMin": 7.0999999940395355,
+   "ratio": 3.622377616023369,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ],
+   "resets": 0
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 5000000,
+   "born": "user",
+   "stock": 135.30000001192093,
+   "organ": 34.599999994039536,
+   "stockMin": 134.90000000596046,
+   "organMin": 34.19999998807907,
+   "ratio": 3.910404625295629,
+   "crossings": 1,
+   "samples": [
+    18,
+    25
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 5840,
+  "copiedIn": 10627735296,
+  "copiedOut": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

@@ -18,6 +18,7 @@
 #![no_std]
 
 mod raycast;
+mod geom;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -29,6 +30,8 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 /// rounded, so engines and libm disagree in the last bit. (Declaring `extern "C" fn sin` does NOT import:
 /// it links compiler-builtins silently. These names are not in compiler-builtins.)
 pub mod host {
+    // without this attribute the first use of any of these fails to link (undefined symbol); found by organ geom
+    #[link(wasm_import_module = "env")]
     extern "C" {
         pub fn js_sin(x: f64) -> f64;
         pub fn js_cos(x: f64) -> f64;
