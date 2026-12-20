@@ -235,7 +235,17 @@ const SOLID = [ 115, 111, 108, 105, 100 ];
 // data: ArrayBuffer. linearize( r, g, b ) returns an object with r, g, b: the sRGB triple converted
 // to the working colour space (the loader's Color.setRGB). build( description ) makes the geometry;
 // typed arrays in an ASCII description are views onto scratch memory and die when build returns.
+// The exported entry points are small on purpose: an input the first-parse policy leaves to stock
+// must not pay for the engine compiling the large function behind them.
 export function stlParse( data, linearize, build ) {
+
+	// nothing warm and under every STL threshold: stock, whatever kind of STL this turns out to be
+	if ( ! warm.stlBinary && ! warm.stlAscii && data.byteLength < FIRST_BYTES.stlBinaryColor && data.byteLength < FIRST_BYTES.stlAscii && ! forced() ) return null;
+	return stlKernel( data, linearize, build );
+
+}
+
+function stlKernel( data, linearize, build ) {
 
 	if ( held ) return null;
 
@@ -414,6 +424,14 @@ const plyType = name => ( typeof name === 'string' && Object.prototype.hasOwnPro
 // color: { linearize( r, g, b ), scale( type ) } (the loader's Color.setRGB and getColorScale);
 // build( buffer ): the loader's post-processing, fed typed-array views that die when it returns.
 export function plyParse( data, header, customPropertyMapping, describe, color, build ) {
+
+	const kind = header.format === 'ascii' ? 'plyAscii' : 'plyBinary';
+	if ( ! warm[ kind ] && data.byteLength < FIRST_BYTES[ kind ] && ! forced() ) return null;
+	return plyKernel( data, header, customPropertyMapping, describe, color, build );
+
+}
+
+function plyKernel( data, header, customPropertyMapping, describe, color, build ) {
 
 	if ( held ) return null;
 
@@ -702,6 +720,13 @@ let encoder = null;
 // Returns true when the state is ready for the loader's assembly code (which must call
 // parseRelease() when it has copied the arrays), false when the stock loop must run instead.
 export function objParse( text, state, cb ) {
+
+	if ( ! warm.obj && text.length < FIRST_BYTES.obj && ! forced() ) return false;
+	return objKernel( text, state, cb );
+
+}
+
+function objKernel( text, state, cb ) {
 
 	if ( held ) return false;
 
