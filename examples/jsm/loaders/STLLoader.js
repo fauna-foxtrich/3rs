@@ -9,6 +9,8 @@ import {
 	SRGBColorSpace
 } from 'three';
 
+import { parseOn, stlParse } from '../wasm/parse.js'; // 3rs organ "parse"
+
 /**
  * A loader for the STL format, as created by Solidworks and other CAD programs.
  *
@@ -118,6 +120,14 @@ class STLLoader extends Loader {
 	 * @return {BufferGeometry} The parsed geometry.
 	 */
 	parse( data ) {
+
+		// 3rs: the kernel parses the bytes; null means the stock code below must handle this input
+		if ( data instanceof ArrayBuffer && parseOn() ) {
+
+			const geometry = stlParse( data, linearize3rs, build3rs );
+			if ( geometry !== null ) return geometry;
+
+		}
 
 		function isBinary( data ) {
 
@@ -417,6 +427,54 @@ class STLLoader extends Loader {
 		return isBinary( binData ) ? parseBinary( binData ) : parseASCII( ensureString( data ) );
 
 	}
+
+}
+
+const _color3rs = /*@__PURE__*/ new Color();
+
+function linearize3rs( r, g, b ) {
+
+	return _color3rs.setRGB( r, g, b, SRGBColorSpace );
+
+}
+
+// 3rs: assembles the geometry exactly as parseBinary() / parseASCII() do, from buffers the kernel filled
+function build3rs( d ) {
+
+	const geometry = new BufferGeometry();
+
+	if ( d.binary ) {
+
+		geometry.setAttribute( 'position', new BufferAttribute( d.position, 3 ) );
+		geometry.setAttribute( 'normal', new BufferAttribute( d.normal, 3 ) );
+
+		if ( d.color !== null ) {
+
+			geometry.setAttribute( 'color', new BufferAttribute( d.color, 3 ) );
+			geometry.hasColors = true;
+			geometry.alpha = d.alpha;
+
+		}
+
+	} else {
+
+		const groupNames = [];
+
+		for ( let i = 0; i < d.groups.length; i ++ ) {
+
+			const group = d.groups[ i ];
+			groupNames.push( group.name );
+			geometry.userData.groupNames = groupNames;
+			geometry.addGroup( group.start, group.count, i );
+
+		}
+
+		geometry.setAttribute( 'position', new Float32BufferAttribute( d.position, 3 ) );
+		geometry.setAttribute( 'normal', new Float32BufferAttribute( d.normal, 3 ) );
+
+	}
+
+	return geometry;
 
 }
 
