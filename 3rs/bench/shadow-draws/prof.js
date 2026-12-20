@@ -3,6 +3,13 @@ import { build } from './scenes.js';
 const q = new URLSearchParams( location.search );
 const tree = q.get( 'tree' ), pre = '/@' + tree + '/';
 const THREE = await import( pre + 'src/Three.js' );
+// page history (as in the whole-frame bench's long run): build, render and dispose these scenes first
+for ( const h of ( q.get( 'pre' ) || '' ).split( ',' ).filter( Boolean ) ) {
+	const [ k, n, sh ] = h.split( ':' );
+	const p = await build( THREE, k, Number( n ), { shadow: sh === 'shadow', prefix: pre } );
+	for ( let i = 0; i < 60; i ++ ) { await new Promise( r => requestAnimationFrame( r ) ); if ( p.mutate ) p.mutate( i ); p.renderer.render( p.scene, p.camera ); }
+	p.dispose();
+}
 const s = await build( THREE, q.get( 'kind' ), Number( q.get( 'n' ) ), { shadow: q.get( 'shadow' ) === '1', prefix: pre } );
 let f = 0;
 const median = a => { const t = Float64Array.from( a ).sort(); return ( t[ ( t.length - 1 ) >> 1 ] + t[ t.length >> 1 ] ) / 2; };

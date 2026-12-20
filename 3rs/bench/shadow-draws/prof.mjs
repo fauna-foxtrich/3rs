@@ -14,16 +14,17 @@ const port = Number( process.env.BENCH_PORT || 8545 );
 const here = path.dirname( new URL( import.meta.url ).pathname );
 const srv = await serve( { '/@stock/': path.resolve( stockTree ) + '/', '/@trunk/': path.resolve( trunkTree ) + '/', '/@bench/': here + '/' }, port );
 const flags = [ '--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--no-sandbox', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--window-size=1300,740' ];
+if ( process.env.JSFLAGS ) flags.push( '--js-flags=' + process.env.JSFLAGS );
 const trees = ( process.env.TREES || 'stock,trunk' ).split( ',' );
 const res = {};
 for ( const tree of trees ) {
-	const browser = await puppeteer.launch( { headless: 'new', args: flags, defaultViewport: { width: 1300, height: 740 }, protocolTimeout: 600000 } );
+	const browser = await puppeteer.launch( { headless: 'new', args: flags, defaultViewport: { width: 1300, height: 740 }, protocolTimeout: 600000, dumpio: !! process.env.JSFLAGS } );
 	try {
 		const page = await browser.newPage();
 		page.on( 'pageerror', e => console.log( 'pageerror', String( e.message || e ).slice( 0, 300 ) ) );
 		page.on( 'console', m => { if ( m.type() === 'error' ) console.log( 'page error', m.text().slice( 0, 300 ) ); } );
-		await page.goto( `http://127.0.0.1:${port}/@bench/prof.html?tree=${tree}&kind=${kind}&n=${n}&shadow=${sh === 'shadow' ? 1 : 0}` );
-		await page.waitForFunction( () => window.ready === true, { timeout: 120000 } );
+		await page.goto( `http://127.0.0.1:${port}/@bench/prof.html?tree=${tree}&kind=${kind}&n=${n}&shadow=${sh === 'shadow' ? 1 : 0}&pre=${process.env.PRE || ''}` );
+		await page.waitForFunction( () => window.ready === true, { timeout: 600000 } );
 		await page.evaluate( () => window.prof.frames( 80 ) );
 		const timing = [];
 		for ( let r = 0; r < 3; r ++ ) timing.push( await page.evaluate( k => window.prof.frames( k ), FR ) );
