@@ -379,6 +379,14 @@ function f32Attribute( a, minItemSize ) {
 
 }
 
+// Two typed arrays sharing bytes. An operation that reads one while writing the other has an
+// interleaving in three's JS that a copy would not reproduce: such inputs go to stock.
+function overlap( a, b ) {
+
+	return a.buffer === b.buffer && a.byteOffset < b.byteOffset + b.byteLength && b.byteOffset < a.byteOffset + a.byteLength;
+
+}
+
 // index attribute: 2 = Uint16, 4 = Uint32, 0 = not handled
 function indexKind( a ) {
 
@@ -471,7 +479,7 @@ export function geomNormals( index, position, normal, normalize ) {
 	if ( f32Attribute( position, 3 ) === false || f32Attribute( normal, 3 ) === false || normal.itemSize !== 3 ) return false;
 
 	const nv = position.count;
-	if ( nv < MIN.normals || normal.count !== nv ) return false;
+	if ( nv < MIN.normals || normal.count !== nv || overlap( position.array, normal.array ) ) return false;
 
 	let kind = 0, ni = 0;
 
@@ -479,7 +487,7 @@ export function geomNormals( index, position, normal, normalize ) {
 
 		kind = indexKind( index );
 		ni = index.count;
-		if ( kind === 0 || ni % 3 !== 0 ) return false;
+		if ( kind === 0 || ni % 3 !== 0 || overlap( index.array, normal.array ) ) return false;
 
 	} else if ( nv % 3 !== 0 ) return false;
 
@@ -570,6 +578,7 @@ export function geomTangents( index, position, normal, uv, tangent, groups ) {
 	const nv = position.count, ni = index.count;
 
 	if ( nv < MIN.tangents || tangent.count !== nv || normal.count < nv || uv.count < nv ) return false;
+	if ( overlap( tangent.array, position.array ) || overlap( tangent.array, normal.array ) || overlap( tangent.array, uv.array ) || overlap( tangent.array, index.array ) ) return false;
 
 	const ng = groups.length;
 

@@ -214,6 +214,14 @@ export function build( THREE, arrays, opts ) {
 
 	}
 
+	if ( opts.alias ) {
+
+		// normal and tangent are views onto the position array's own bytes: writes land in the data being read
+		const position = g.attributes.position;
+		g.setAttribute( 'normal', new THREE.BufferAttribute( new Float32Array( position.array.buffer, 0, position.count * 3 ), 3 ) );
+
+	}
+
 	if ( opts.interleaved ) {
 
 		// position + normal in one InterleavedBuffer: the organ must leave this to stock
@@ -433,7 +441,7 @@ export function runCase( THREE, ops, opName, opts, seed ) {
 export function applicable( op, opts ) {
 
 	const attrs = opts.attrs || [];
-	if ( op.needs && ! attrs.includes( op.needs ) ) return false;
+	if ( op.needs && ! attrs.includes( op.needs ) && ! ( op.needs === 'normal' && opts.alias ) ) return false;
 	if ( op.indexedOnly && ! opts.indexed ) return false;
 	if ( op.finite && opts.special ) return true; // NaN keys are defined ("NaN,") and must merge alike
 	if ( op.plain && opts.interleaved ) return false; // would throw or is meaningless on interleaved data
@@ -474,6 +482,8 @@ export function caseList( sizes ) {
 		list.push( { name: 'indexed morphs special', n, indexed: true, u32: true, attrs: A, morphs: 2, relative: true, special: 0.001 } );
 		list.push( { name: 'interleaved (stock path)', n, indexed: true, u32: true, attrs: A, interleaved: true } );
 		list.push( { name: 'vertex count not a multiple of 3', n: n - n % 3 + 1, attrs: A } );
+		list.push( { name: 'normal aliases position (stock path)', n: n - n % 3, attrs: [ 'uv' ], alias: true } );
+		list.push( { name: 'indexed, normal aliases position (stock path)', n, indexed: true, u32: true, attrs: [ 'uv' ], alias: true } );
 
 	}
 
