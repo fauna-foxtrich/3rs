@@ -27,9 +27,9 @@
 //   per (light, viewport): its DrawItem table (render.js shadowDrawItems, owned by the LightShadow; rows carry
 //        OSLOT, OPOS, LF, and for items GEO, MAT, GROUP -1; list 0 or LIST_NONE | FL_STOCKPOS; FL_UPDATE; rows are
 //        in draw order, PERM is not written) and an output block of 16 f64 per row of the table's capacity
-//        (the modelViewMatrix of an item row whose object's `mv` column was not free: FL_MVS), slab.mallocFor
-//        the LightShadow. The kernel writes each caster's modelViewMatrix into the object column `mv` (organ mv's
-//        mirrors, src/wasm/mv.js, RENDER-SEAM S4); publication makes it public at the stock moment.
+//        (each item row's modelViewMatrix), slab.mallocFor the LightShadow. Publication copies it into the object's
+//        Matrix4 at the stock moment (organ mv's mirrors, src/wasm/mv.js mvPublishShadowAt, RENDER-SEAM S4). The
+//        walk does not use the object column `mv` (3rs/reports/s4-shadow-cost.md).
 //
 // Read from the render seam: the frame context (render.js), the geometry space (G_SPHERE, G_STAMP at the sync's
 // stamp; G_SEEN, the first-use mark, written with cull's meaning and stamp), the scene's order (orderOf).
@@ -40,7 +40,7 @@
 import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
 import { recordOf, R_SF, SF_CAST, SF_RECEIVE, slotGeometries, slotMaterials, kStockFrustum } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
-import { mvEpoch, mvW, mvColumn, mvPublishShadowAt } from './mv.js';
+import { mvEpoch, mvW, mvPublishShadowAt } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
 
@@ -53,7 +53,6 @@ let ex = null; // the kernel, once it is there (a fetched kernel arrives later: 
 // items mv @192, f64 matrixWorldInverse[ 16 ] @232
 let bPARAMS = 0, P_F64 = 0, P_U32 = 0, P_MVI = 0;
 const NEED_ROWS = 1;
-const FL_MVS = 64; // shadow.rs: the item row's modelViewMatrix is in the walk's block, not the `mv` column
 const kMV = Symbol( '3rs_shadowMV' ); // on a DrawItems table: { b, cap } its output block
 
 // escape-hatch coverage (3rs/gate/README.md): the unit is one shadow walk, a (light, viewport) of a shadow pass.
@@ -283,8 +282,6 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	}
 
-	mvColumn(); // the object column the kernel writes the casters' modelView into (registered once; may allocate)
-
 	// parameters
 
 	let F64 = slab.F64, U32 = slab.U32;
@@ -378,9 +375,9 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 		// the kernel has made stock's tests; what follows is the body of stock's `if`. The kernel has also
 		// computed object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ) into the
-		// object's `mv` column (or, FL_MVS, into this walk's block): made public here, at the stock moment (mv.js)
+		// walk's block at the row: made public here, at the stock moment (mv.js)
 
-		mvPublishShadowAt( object, ( lf & FL_MVS ) === 0 ? - 1 : mvAt + r * 16 );
+		mvPublishShadowAt( object, mvAt + r * 16 );
 
 		const slot = U32[ OSLOT + r ];
 		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry

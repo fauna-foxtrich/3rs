@@ -26,7 +26,7 @@ async function open() {
 	page.on( 'console', m => console.log( 'page:', m.text() ) );
 	page.on( 'pageerror', e => console.log( 'page error:', e.message ) );
 	page.on( 'error', e => { console.log( 'PAGE CRASHED:', e.message ); browser.close().finally( () => process.exit( 2 ) ); } );
-	await page.goto( `http://localhost:${port}/3rs/tools/parse-bed/index.html` );
+	await page.goto( `http://localhost:${port}/3rs/tools/parse-bed/index.html${ process.env.PARSE_TREE ? '?three=' + process.env.PARSE_TREE : '' }` ); // PARSE_TREE=<url prefix>: opt-in, another tree (no organ) in the page
 	await page.waitForFunction( 'window.bedReady === true', { timeout: 60000 } );
 	return { browser, page };
 

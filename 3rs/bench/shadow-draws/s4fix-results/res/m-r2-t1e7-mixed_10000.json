@@ -1,0 +1,380 @@
+{
+ "stock": {
+  "timing": [
+   {
+    "cpu": 13.129999995231628,
+    "shadow": 0,
+    "calls": 6290
+   },
+   {
+    "cpu": 7.134999990463257,
+    "shadow": 0,
+    "calls": 10648
+   },
+   {
+    "cpu": 13.48250000178814,
+    "shadow": 0,
+    "calls": 12501
+   }
+  ],
+  "stats": null,
+  "top": [
+   [
+    "projectObject WebGLRenderer.js:1873",
+    1.194
+   ],
+   [
+    "renderObject WebGLRenderer.js:2168",
+    1.108
+   ],
+   [
+    "WebGLRenderer.renderBufferDirect WebGLRenderer.js:1200",
+    1.049
+   ],
+   [
+    "multiplyMatrices Matrix4.js:562",
+    0.893
+   ],
+   [
+    "sort WebGLRenderLists.js:166",
+    0.867
+   ],
+   [
+    "updateMatrixWorld Object3D.js:1186",
+    0.623
+   ],
+   [
+    "painterSortStable WebGLRenderLists.js:1",
+    0.567
+   ],
+   [
+    "setProgram WebGLRenderer.js:2397",
+    0.372
+   ],
+   [
+    "uniformMatrix4fv :0",
+    0.362
+   ],
+   [
+    "intersectsObject Frustum.js:146",
+    0.304
+   ],
+   [
+    "setValueM4 WebGLUniforms.js:331",
+    0.299
+   ],
+   [
+    "uniformMatrix3fv :0",
+    0.235
+   ],
+   [
+    "copyArray WebGLUniforms.js:125",
+    0.222
+   ],
+   [
+    "drawElements :0",
+    0.181
+   ],
+   [
+    "(program) :0",
+    0.159
+   ],
+   [
+    "needsUpdate WebGLBindingStates.js:149",
+    0.157
+   ],
+   [
+    "setValueM3 WebGLUniforms.js:304",
+    0.142
+   ],
+   [
+    "setup WebGLBindingStates.js:13",
+    0.139
+   ],
+   [
+    "disable WebGLState.js:472",
+    0.122
+   ],
+   [
+    "renderObjects WebGLRenderer.js:2141",
+    0.121
+   ],
+   [
+    "push WebGLRenderLists.js:122",
+    0.108
+   ],
+   [
+    "enable WebGLState.js:461",
+    0.092
+   ],
+   [
+    "setMaterial WebGLState.js:754",
+    0.079
+   ],
+   [
+    "intersectsFrustum Mesh.js:234",
+    0.078
+   ],
+   [
+    "getBindingState WebGLBindingStates.js:70",
+    0.057
+   ],
+   [
+    "intersectsSprite Frustum.js:174",
+    0.043
+   ],
+   [
+    "scene.updateMatrixWorld scenes.js:232",
+    0.042
+   ],
+   [
+    "drawArrays :0",
+    0.042
+   ],
+   [
+    "update LOD.js:250",
+    0.034
+   ],
+   [
+    "reversePainterSortStable WebGLRenderLists.js:31",
+    0.034
+   ],
+   [
+    "setValue WebGLUniforms.js:1190",
+    0.033
+   ],
+   [
+    "get WebGLGeometries.js:58",
+    0.032
+   ],
+   [
+    "render WebGLIndexedBufferRenderer.js:20",
+    0.032
+   ],
+   [
+    "update WebGLAttributes.js:181",
+    0.031
+   ],
+   [
+    "intersectsFrustum Points.js:118",
+    0.017
+   ]
+  ],
+  "inc": [
+   [
+    "renderObjects WebGLRenderer.js:2141",
+    5.557
+   ],
+   [
+    "renderObject WebGLRenderer.js:2168",
+    5.432
+   ],
+   [
+    "WebGLRenderer.renderBufferDirect WebGLRenderer.js:1200",
+    3.83
+   ],
+   [
+    "setProgram WebGLRenderer.js:2397",
+    1.745
+   ]
+  ]
+ },
+ "trunk": {
+  "timing": [
+   {
+    "cpu": 16.882499992847443,
+    "shadow": 0,
+    "calls": 6290
+   },
+   {
+    "cpu": 8.594999998807907,
+    "shadow": 0,
+    "calls": 10648
+   },
+   {
+    "cpu": 17.775000005960464,
+    "shadow": 0,
+    "calls": 12501
+   }
+  ],
+  "stats": {
+   "coverage": {
+    "handled": 0,
+    "declined": 0
+   },
+   "shadowStats": {
+    "walks": 0,
+    "crossings": 0,
+    "stock": 0,
+    "casters": 0,
+    "escapes": 0,
+    "resumes": 0,
+    "grows": 0
+   }
+  },
+  "top": [
+   [
+    "WebGLRenderer._renderBufferDirect.renderBufferDirect WebGLRenderer.js:1205",
+    1.94
+   ],
+   [
+    "renderScene WebGLRenderer.js:2003",
+    1.372
+   ],
+   [
+    "renderObjects WebGLRenderer.js:2153",
+    1.217
+   ],
+   [
+    "copyArray WebGLUniforms.js:125",
+    0.859
+   ],
+   [
+    "getNormalMatrix Matrix3.js:352",
+    0.608
+   ],
+   [
+    "setProgram WebGLRenderer.js:2443",
+    0.469
+   ],
+   [
+    "uniformMatrix4fv :0",
+    0.412
+   ],
+   [
+    "fill cull.js:1198",
+    0.392
+   ],
+   [
+    "(program) :0",
+    0.368
+   ],
+   [
+    "sortStock WebGLRenderLists.js:226",
+    0.362
+   ],
+   [
+    "projectStock cull.js:508",
+    0.323
+   ],
+   [
+    "intersectsSprite Frustum.js:175",
+    0.299
+   ],
+   [
+    "wasm-function[23] 000120ca:1",
+    0.282
+   ],
+   [
+    "update LOD.js:251",
+    0.282
+   ],
+   [
+    "setValueM4 WebGLUniforms.js:331",
+    0.275
+   ],
+   [
+    "painterSortStable WebGLRenderLists.js:3",
+    0.219
+   ],
+   [
+    "uniformMatrix3fv :0",
+    0.219
+   ],
+   [
+    "drawElements :0",
+    0.208
+   ],
+   [
+    "set visible Object3D.js:1303",
+    0.205
+   ],
+   [
+    "multiplyMatrices Matrix4.js:562",
+    0.183
+   ],
+   [
+    "needsUpdate WebGLBindingStates.js:149",
+    0.148
+   ],
+   [
+    "setValueM3 WebGLUniforms.js:304",
+    0.146
+   ],
+   [
+    "cullProject cull.js:618",
+    0.125
+   ],
+   [
+    "disable WebGLState.js:472",
+    0.119
+   ],
+   [
+    "worldOfDraw slab.js:1535",
+    0.118
+   ],
+   [
+    "addStock render.js:411",
+    0.101
+   ],
+   [
+    "setMaterial WebGLState.js:754",
+    0.099
+   ],
+   [
+    "worldOf slab.js:1507",
+    0.094
+   ],
+   [
+    "intersectsObject Frustum.js:147",
+    0.091
+   ],
+   [
+    "enable WebGLState.js:461",
+    0.085
+   ],
+   [
+    "getBindingState WebGLBindingStates.js:70",
+    0.063
+   ],
+   [
+    "pushOrder cull.js:1046",
+    0.051
+   ],
+   [
+    "drawArrays :0",
+    0.051
+   ],
+   [
+    "setValue WebGLUniforms.js:1190",
+    0.048
+   ],
+   [
+    "mvSync mv.js:274",
+    0.044
+   ]
+  ],
+  "inc": [
+   [
+    "renderObjects WebGLRenderer.js:2153",
+    7.625
+   ],
+   [
+    "WebGLRenderer._renderBufferDirect.renderBufferDirect WebGLRenderer.js:1205",
+    5.578
+   ],
+   [
+    "setProgram WebGLRenderer.js:2443",
+    2.701
+   ],
+   [
+    "worldOfDraw slab.js:1535",
+    0.118
+   ],
+   [
+    "worldOf slab.js:1507",
+    0.094
+   ]
+  ]
+ }
+}

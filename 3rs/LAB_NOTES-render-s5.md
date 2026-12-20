@@ -47,3 +47,15 @@ Scratch: `scratch/` in this worktree (not committed).
   Full run started (out/full1.json); load 5-7, another agent's Chrome renderers running from 11:20.
   Harness fix: out.shadow was both the scene flag and the timers object (inherited); now `shadowed`.
   anim.wasm: rebuilt bytes differ from trunk's in a trailing path string only; restored trunk's.
+- 05:40 Coordinator: trunk 1e7f397 (S3: cullShared/cullLast/cullValid gone, renderCurrent, cast/receive in
+  render+27, shadow tables); S3 saw the S4 merge cost ~1.4 ms in the shadow pass at 10k on the Mac; asks for a
+  shadowed scene trunk vs this branch; new SEAM rule: grade on the sync build. Stopped the bench (its trunk was
+  stale), committed, merged 1e7f397. Conflicts: cull.js (CF2 doc, imports, collect arrays, sync), shadow.js (S3's
+  shadowWalk takes `ok`; the resume sites now call userCode() themselves, so my shadowCode() there was dropped; the
+  stock-walk bump stays). Generated wasm taken from trunk, then rebuilt. drawitems / spaces 536 / mirrors PASS;
+  submit differential --dump-last --nodecline 14/14 IDENTICAL; gate trace 25/25, coverage PASS (shadow 100 %).
+  Sync-build rule: my differential and its mutants load the source trees (`src/Three.js`), where the kernel is
+  embedded and present at the first render; each scene's FAST count shows the organ ran (12 of 14 > 0). The
+  bundled-build run of organ/mv's differential (lab note 04:30) ran nothing because its fetched kernel 404'd in my
+  scratch build; it was not used as evidence.
+- 05:50 Full bench restarted against trunk 1e7f397 (out/full2.json).

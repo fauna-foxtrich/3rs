@@ -9,7 +9,8 @@
 //! Where the results go: the object column `mv` (f64 x25 per slot: modelView 16, normal 9), the value user code
 //! sees through the modelViewMatrix / normalMatrix accessors (src/wasm/mv.js) while the slot's state byte
 //! (Meta.mv, `crate::mv_state`) says the column is current for that part (S_CMV / S_CNM). A writer that runs
-//! AHEAD of the draws (a run of the main pass, a shadow walk) may write the column only where that bit is clear:
+//! AHEAD of the draws (`mv_update`: a run of the main pass or of organ mv's shadow path; the shadow organ's walk
+//! writes its own block instead, s4-shadow-cost) may write the column only where that bit is clear:
 //! then the JS Matrix holds the public value and the column is free, and nothing becomes visible until the draw
 //! loop publishes the item at the stock moment (it sets the bit, or copies into a handed-out Matrix). Where the
 //! bit is set the column still holds the public value, which code that three runs inside an earlier draw could
@@ -106,14 +107,6 @@ pub unsafe fn submit_write(i: usize, v: *const f64) -> bool {
     part(S_HMV, S_CMV, 0, 16);
     part(S_HNM, S_CNM, 16, 9);
     copy
-}
-
-/// The shadow walk's writer: `cam * world(i)` for slot i into `target`; returns where it went.
-#[inline(always)]
-pub unsafe fn model_view(cam: &[f64; 16], i: usize, alt: *mut f64) -> *mut f64 {
-    let o = target(i, S_CMV, alt);
-    mul4(cam, crate::world(i), o);
-    o
 }
 
 /// For list position k (slot = list[k]): modelView = CAM * world(slot) and, if `flags & 1`, its normal matrix,

@@ -1,0 +1,240 @@
+== round 1 moving:10000:shadow t1bc 03:50:21
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000:shadow: render 13.89 13.87 13.86 ms, shadow 4.05 4.04 4.04 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000:shadow: render 12.92 12.88 12.89 ms, shadow 4.66 4.65 4.65 ms, calls 20001
+== round 1 moving:10000:shadow t1e7 03:50:39
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000:shadow: render 14.10 14.06 14.06 ms, shadow 4.11 4.09 4.09 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000:shadow: render 14.17 14.12 14.10 ms, shadow 5.92 5.90 5.89 ms, calls 20001
+== round 1 moving:10000:shadow tFix2 03:50:59
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000:shadow: render 13.91 13.89 13.88 ms, shadow 4.04 4.04 4.03 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000:shadow: render 12.63 12.59 12.63 ms, shadow 4.67 4.66 4.67 ms, calls 20001
+== round 2 moving:10000:shadow t1bc 03:51:16
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000:shadow: render 14.04 14.02 14.00 ms, shadow 4.07 4.06 4.06 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000:shadow: render 13.24 13.19 13.18 ms, shadow 4.75 4.73 4.73 ms, calls 20001
+== round 2 moving:10000:shadow t1e7 03:51:35
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000:shadow: render 14.02 14.01 14.00 ms, shadow 4.05 4.04 4.03 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000:shadow: render 14.16 14.09 14.06 ms, shadow 5.95 5.92 5.90 ms, calls 20001
+== round 2 moving:10000:shadow tFix2 03:51:54
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000:shadow: render 13.98 13.98 13.97 ms, shadow 4.10 4.09 4.09 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000:shadow: render 12.48 12.45 12.43 ms, shadow 4.63 4.62 4.61 ms, calls 20001
+== round 1 static:50000:shadow t1bc 03:52:11
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:50000:shadow: render 69.92 69.89 69.91 ms, shadow 20.48 20.43 20.43 ms, calls 100001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:50000:shadow: render 61.73 61.72 61.68 ms, shadow 22.21 22.23 22.23 ms, calls 100001
+== round 1 static:50000:shadow t1e7 03:53:30
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:50000:shadow: render 68.38 68.38 68.36 ms, shadow 20.30 20.28 20.28 ms, calls 100001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:50000:shadow: render 66.77 66.73 66.67 ms, shadow 28.06 28.00 27.97 ms, calls 100001
+== round 1 static:50000:shadow tFix2 03:54:51
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:50000:shadow: render 69.94 69.96 69.92 ms, shadow 20.36 20.36 20.37 ms, calls 100001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:50000:shadow: render 60.20 60.18 60.38 ms, shadow 22.46 22.47 22.55 ms, calls 100001
+== round 2 static:50000:shadow t1bc 03:56:10
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:50000:shadow: render 69.44 68.72 68.73 ms, shadow 20.47 20.32 20.32 ms, calls 100001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:50000:shadow: render 61.88 61.86 61.84 ms, shadow 22.27 22.28 22.27 ms, calls 100001
+== round 2 static:50000:shadow t1e7 03:57:28
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:50000:shadow: render 70.02 70.00 69.98 ms, shadow 20.68 20.69 20.68 ms, calls 100001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:50000:shadow: render 67.26 67.21 67.21 ms, shadow 28.00 27.94 27.92 ms, calls 100001
+== round 2 static:50000:shadow tFix2 03:58:51
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:50000:shadow: render 69.45 69.51 69.49 ms, shadow 20.56 20.61 20.63 ms, calls 100001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:50000:shadow: render 59.78 59.78 59.79 ms, shadow 22.35 22.35 22.37 ms, calls 100001
+== round 1 static:10000 t1bc 04:00:09
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000: render 6.38 6.35 6.36 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000: render 4.76 4.74 4.73 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 static:10000 t1e7 04:00:17
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000: render 6.43 6.41 6.41 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000: render 4.97 4.95 4.95 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 static:10000 tFix2 04:00:26
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000: render 6.39 6.38 6.37 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000: render 4.74 4.71 4.71 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 static:10000 t1bc 04:00:35
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000: render 6.42 6.41 6.41 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000: render 4.79 4.77 4.76 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 static:10000 t1e7 04:00:43
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000: render 6.44 6.40 6.40 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000: render 4.97 4.94 4.94 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 static:10000 tFix2 04:00:52
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000: render 6.38 6.35 6.35 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000: render 4.75 4.72 4.72 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 moving:10000 t1bc 04:01:01
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000: render 7.42 7.40 7.40 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000: render 5.53 5.52 5.51 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 moving:10000 t1e7 04:01:11
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000: render 7.27 7.27 7.27 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000: render 5.89 5.85 5.85 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 moving:10000 tFix2 04:01:21
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000: render 7.40 7.38 7.38 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000: render 5.57 5.55 5.55 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 moving:10000 t1bc 04:01:31
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000: render 7.46 7.46 7.46 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000: render 5.47 5.47 5.46 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 moving:10000 t1e7 04:01:40
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000: render 7.37 7.36 7.37 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000: render 5.88 5.85 5.84 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 moving:10000 tFix2 04:01:50
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock moving:10000: render 7.29 7.28 7.27 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk moving:10000: render 5.53 5.51 5.51 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 multi:10000 t1bc 04:02:00
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock multi:10000: render 19.79 19.78 19.78 ms, shadow 5.66 5.66 5.66 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk multi:10000: render 17.45 17.46 17.44 ms, shadow 5.79 5.78 5.77 ms, calls 20001
+== round 1 multi:10000 t1e7 04:02:24
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock multi:10000: render 19.77 19.75 19.74 ms, shadow 5.71 5.71 5.71 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk multi:10000: render 18.78 18.81 18.75 ms, shadow 7.41 7.43 7.41 ms, calls 20001
+== round 1 multi:10000 tFix2 04:02:49
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock multi:10000: render 19.60 19.48 19.45 ms, shadow 5.68 5.57 5.55 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk multi:10000: render 17.46 17.43 17.51 ms, shadow 5.77 5.76 5.74 ms, calls 20001
+== round 2 multi:10000 t1bc 04:03:13
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock multi:10000: render 19.44 19.44 19.43 ms, shadow 5.57 5.56 5.56 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk multi:10000: render 17.24 17.23 17.19 ms, shadow 5.76 5.76 5.75 ms, calls 20001
+== round 2 multi:10000 t1e7 04:03:37
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock multi:10000: render 19.62 19.65 19.62 ms, shadow 5.70 5.70 5.70 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk multi:10000: render 18.40 18.33 18.31 ms, shadow 7.39 7.36 7.34 ms, calls 20001
+== round 2 multi:10000 tFix2 04:04:02
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock multi:10000: render 19.95 19.97 19.95 ms, shadow 5.72 5.71 5.70 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk multi:10000: render 16.90 16.90 16.86 ms, shadow 5.97 5.95 5.96 ms, calls 20001
+== round 1 mixed:10000 t1bc 04:04:26
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock mixed:10000: render 13.71 7.51 14.16 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk mixed:10000: render 16.12 8.13 16.60 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t1e7 04:04:43
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock mixed:10000: render 14.12 7.61 14.58 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk mixed:10000: render 16.87 8.47 17.69 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 tFix2 04:05:00
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock mixed:10000: render 13.08 7.09 13.48 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk mixed:10000: render 15.29 7.91 16.02 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t1bc 04:05:16
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock mixed:10000: render 13.15 7.15 13.46 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk mixed:10000: render 15.75 8.02 16.51 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t1e7 04:05:32
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock mixed:10000: render 13.13 7.13 13.48 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk mixed:10000: render 16.88 8.59 17.78 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 tFix2 04:05:49
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock mixed:10000: render 13.13 7.21 13.47 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk mixed:10000: render 15.68 7.91 16.13 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 unique:10000 t1bc 04:06:05
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock unique:10000: render 29.30 29.36 29.33 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk unique:10000: render 28.77 28.72 28.74 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 unique:10000 t1e7 04:06:42
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock unique:10000: render 29.63 29.68 29.66 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk unique:10000: render 29.62 29.63 29.59 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 unique:10000 tFix2 04:07:20
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock unique:10000: render 29.60 29.64 29.66 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk unique:10000: render 28.56 28.54 28.53 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 unique:10000 t1bc 04:07:57
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock unique:10000: render 29.48 29.52 29.53 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk unique:10000: render 29.28 29.29 29.29 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 unique:10000 t1e7 04:08:34
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock unique:10000: render 29.69 29.70 29.71 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk unique:10000: render 28.80 28.83 28.81 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 2 unique:10000 tFix2 04:09:12
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock unique:10000: render 29.58 29.59 29.55 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk unique:10000: render 29.15 29.11 29.11 ms, shadow 0.00 0.00 0.00 ms, calls 10000
+== round 1 static:10000:shadow t1bc 04:09:50
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000:shadow: render 12.91 12.91 12.90 ms, shadow 4.07 4.07 4.07 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.47 12.43 12.44 ms, shadow 4.58 4.57 4.57 ms, calls 20001
+== round 1 static:10000:shadow t1e7 04:10:07
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000:shadow: render 12.83 12.80 12.80 ms, shadow 4.08 4.06 4.06 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 14.41 14.37 14.35 ms, shadow 6.30 6.28 6.25 ms, calls 20001
+== round 1 static:10000:shadow tFix2 04:10:25
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000:shadow: render 13.09 13.07 13.07 ms, shadow 4.16 4.15 4.15 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 11.98 11.98 11.96 ms, shadow 4.56 4.55 4.56 ms, calls 20001
+== round 2 static:10000:shadow t1bc 04:10:42
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000:shadow: render 13.01 12.97 12.96 ms, shadow 4.08 4.06 4.06 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.42 12.38 12.38 ms, shadow 4.57 4.57 4.56 ms, calls 20001
+== round 2 static:10000:shadow t1e7 04:10:59
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000:shadow: render 12.91 12.89 12.88 ms, shadow 4.07 4.07 4.06 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 13.36 13.31 13.28 ms, shadow 5.84 5.82 5.81 ms, calls 20001
+== round 2 static:10000:shadow tFix2 04:11:17
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== stock static:10000:shadow: render 12.97 12.94 12.93 ms, shadow 4.13 4.13 4.12 ms, calls 20001
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 11.97 11.95 11.94 ms, shadow 4.58 4.58 4.58 ms, calls 20001
