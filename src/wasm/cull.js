@@ -651,6 +651,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 }
 
+// SCAFFOLD: remove when the draw organ lands (render items exist because renderObjects is still JS)
 function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix ) {
 
 	const objs = c.objs, posGeometry = c.posGeometry, posMaterial = c.posMaterial;
@@ -720,6 +721,7 @@ function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frust
 let _pos = new Uint32Array( 1024 );
 const _tmp = [];
 
+// SCAFFOLD: remove when the draw organ lands
 // items[ 0 .. m ) become the kernel's m entries in sorted order, the rest keep their relative order
 // after them; returns true if there is a rest
 function arrange( items, sorted, m ) {

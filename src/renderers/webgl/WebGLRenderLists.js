@@ -144,6 +144,7 @@ function WebGLRenderList() {
 	}
 
 	// 3rs cull: a render item whose fields the kernel already knows; writes exactly what push() writes
+	// SCAFFOLD: remove when the draw organ lands
 	// list: 0 opaque, 1 transmissive, 2 transparent
 
 	function pushItem( id, object, geometry, material, groupOrder, renderOrder, z, list ) {

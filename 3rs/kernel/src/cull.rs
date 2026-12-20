@@ -49,6 +49,7 @@ struct Cols {
     mflags: *const u8,
     mstamp: *const u32,
     gos: *mut f64,      // scratch: groupOrder per order position
+    // SCAFFOLD: remove when the draw organ lands (vis, vz, vgo, sorted exist to hand the lists to JS)
     vis: *mut u32,      // out: order position | entry flags, in traversal order
     vz: *mut f64,       // out: z per entry
     vgo: *mut f64,      // out: groupOrder per entry
