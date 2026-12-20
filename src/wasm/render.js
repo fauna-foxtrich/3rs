@@ -33,7 +33,7 @@
 // Nothing here runs on import (SEAM.md, bundle rules): the frame contexts' address is fetched on the first
 // render(), the spaces are made on first use, the stock defaults are captured through a pure expression.
 
-import { slab, MEM_U32 } from './slab.js';
+import { slab, MEM_U32, kI } from './slab.js';
 import { Material } from '../materials/Material.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
@@ -207,5 +207,260 @@ export function materialSpace() {
 	}
 
 	return M.space;
+
+}
+
+// ---- the DrawItem table (RENDER-SEAM §5, stage S2) ---------------------------------------------------
+// One per three WebGLRenderList object (`list[ kDrawItems ]`, made by the cull glue on the first render it
+// handles for that list; nested renders use other list objects, so they get their own tables), and one per
+// shadow (light, viewport) pass (`shadowDrawItems`, made on first use; adopted by shadow at S3). Rust:
+// render::DrawItems, the same header.
+//
+//   header  a 96-byte block (address stable for the table's life; this.h):
+//     u32 cap, n (rows written), nk (rows [0, nk) written by the cull kernel), stamp (render stamp the table was
+//     built at; 0 not valid), epoch (user epoch when it was finished), depth, len[3] (items per list = perm
+//     segment lengths), flags (DI_LIVE rows complete, DI_PERM perm is final), then 13 column addresses
+//   columns one SoA block of 55 bytes per row, grown by doubling (copied), shrunk when a 128-render window
+//     never used a quarter of it; both blocks belong to the owner (slab.mallocFor: freed when it is collected).
+//
+//   column  type  content                                                     written by
+//   GO      f64   groupOrder                                                  cull kernel; cull glue (stock rows)
+//   RO      f64   renderOrder                                                 same
+//   Z       f64   z, sign flipped for a reversed depth buffer (as push)      same
+//   OSLOT   u32   object slot (0xffffffff: an object without one)            same
+//   OPOS    u32   position in the scene order (0xffffffff: none known)       same
+//   GEO     u32   geometry slot (0: resolve from the side array)             same
+//   MAT     u32   material slot (0: resolve from the side array)             same
+//   GROUP   i32   index into geometry.groups, -1 none                        same
+//   OID     u32   object.id                                                   same
+//   PERM    u32   rows in draw order: list 0 at [0, len0), 1, then 2        kernel sort; glue after a JS sort
+//   LIST    u8    0 opaque, 1 transmissive, 2 transparent, 3 not an item     kernel; glue
+//   FL      u8    FL_ESC (built by stock code: this.side[ row ] is its RenderItem), FL_TWO_PASS (reserved, S5),
+//                 FL_STOCKPOS (kernel entry decided by stock code), FL_UPDATE (kernel: first user of its geometry)
+//   VAR     u8    materialVariant                                             same as GO
+//
+// Rows are entries, not draw order: the kernel writes one per entry of its walk (items, and entries that are not
+// items), the glue appends a row for each item stock code built. PERM is the order. SCAFFOLD (§9 item 9): the
+// side array holds RenderItems because three still builds them; it becomes object / geometry / material / group.
+
+export const LIST_NONE = 3;
+export const FL_ESC = 1, FL_TWO_PASS = 2, FL_STOCKPOS = 4, FL_UPDATE = 8;
+export const DI_LIVE = 1, DI_PERM = 2;
+export const NO_SLOT = 0xffffffff;
+/** The row a RenderItem was given in its list's table this render (set on every item of a table that is built). */
+export const kRow = Symbol( '3rs_row' );
+export const kDrawItems = Symbol( '3rs_drawItems' );
+const kShadowItems = Symbol( '3rs_shadowItems' );
+
+const H_BYTES = 96, ROW_BYTES = 55, MIN_ROWS = 64, WINDOW = 128;
+const H_CAP = 0, H_N = 1, H_NK = 2, H_STAMP = 3, H_EPOCH = 4, H_DEPTH = 5, H_LEN = 6, H_FLAGS = 9, H_COLS = 10;
+
+export class DrawItems {
+
+	constructor( owner ) {
+
+		this.owner = owner;
+		this.h = 0; // header byte address
+		this.block = 0;
+		this.cap = 0;
+		this.n = 0;
+		this.len = [ 0, 0, 0 ];
+		this.live = false; // rows complete for this render
+		this.perm = false; // PERM final
+		this.side = [];
+		this.peak = 0; this.renders = 0;
+		// element indices of the columns (F64 for GO, RO, Z; U32 / I32; byte address for LIST, FL, VAR)
+		this.GO = 0; this.RO = 0; this.Z = 0; this.OSLOT = 0; this.OPOS = 0; this.GEO = 0; this.MAT = 0; this.GROUP = 0;
+		this.OID = 0; this.PERM = 0; this.LIST = 0; this.FL = 0; this.VAR = 0;
+
+	}
+
+	/** Starts a render's table: no rows, not valid. Applies the shrink policy. False if there is no header (memory full). */
+	begin() {
+
+		if ( this.h === 0 ) {
+
+			try { this.h = slab.mallocFor( this.owner, H_BYTES ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return false; throw e; }
+
+		}
+
+		if ( this.n > this.peak ) this.peak = this.n;
+		if ( ++ this.renders >= WINDOW ) {
+
+			// a quarter of the rows unused for a whole window: give the rest back (memory stays the slab's)
+			const want = Math.max( MIN_ROWS, this.peak * 2 );
+			if ( this.cap >= 4 * want ) { this.n = 0; let c = MIN_ROWS; while ( c < want ) c *= 2; this.resize( c ); }
+			this.peak = 0; this.renders = 0;
+
+		}
+
+		this.n = 0; this.live = false; this.perm = false;
+		this.len[ 0 ] = this.len[ 1 ] = this.len[ 2 ] = 0;
+		const U32 = slab.U32, h = this.h >>> 2;
+		U32[ h + H_N ] = 0; U32[ h + H_NK ] = 0; U32[ h + H_STAMP ] = 0; U32[ h + H_FLAGS ] = 0;
+		return true;
+
+	}
+
+	/** Not valid for the render under way (the visibility pass went to stock code). */
+	drop() {
+
+		this.live = false; this.perm = false;
+		if ( this.h !== 0 ) { const U32 = slab.U32, h = this.h >>> 2; U32[ h + H_STAMP ] = 0; U32[ h + H_FLAGS ] = 0; }
+
+	}
+
+	/** Room for `rows` rows, keeping the first this.n. False if the memory is full. */
+	reserve( rows ) {
+
+		if ( rows <= this.cap ) return true;
+		let cap = Math.max( MIN_ROWS, this.cap * 2 );
+		while ( cap < rows ) cap *= 2;
+		return this.resize( cap );
+
+	}
+
+	resize( cap ) {
+
+		let b;
+		try { b = slab.mallocFor( this.owner, cap * ROW_BYTES ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return false; throw e; }
+
+		const o = this.block, oc = this.cap, n = this.n, U8 = slab.U8;
+
+		if ( o !== 0 ) {
+
+			// columns of 8, 4 and 1 bytes: f64 x3, u32 x7 (PERM included: unshift may grow a finished table), u8 x3
+			for ( let c = 0; c < 3; c ++ ) U8.copyWithin( b + c * 8 * cap, o + c * 8 * oc, o + c * 8 * oc + n * 8 );
+			for ( let c = 0; c < 7; c ++ ) U8.copyWithin( b + 24 * cap + c * 4 * cap, o + 24 * oc + c * 4 * oc, o + 24 * oc + c * 4 * oc + n * 4 );
+			for ( let c = 0; c < 3; c ++ ) U8.copyWithin( b + 52 * cap + c * cap, o + 52 * oc + c * oc, o + 52 * oc + c * oc + n );
+			slab.free( o );
+
+		}
+
+		this.block = b; this.cap = cap;
+		this.GO = b >>> 3; this.RO = this.GO + cap; this.Z = this.RO + cap;
+		const u = ( b + 24 * cap ) >>> 2;
+		this.OSLOT = u; this.OPOS = u + cap; this.GEO = u + 2 * cap; this.MAT = u + 3 * cap; this.GROUP = u + 4 * cap;
+		this.OID = u + 5 * cap; this.PERM = u + 6 * cap;
+		this.LIST = b + 52 * cap; this.FL = this.LIST + cap; this.VAR = this.FL + cap;
+
+		const U32 = slab.U32, h = this.h >>> 2;
+		U32[ h + H_CAP ] = cap;
+		U32[ h + H_COLS ] = b; U32[ h + H_COLS + 1 ] = b + 8 * cap; U32[ h + H_COLS + 2 ] = b + 16 * cap;
+		for ( let c = 0; c < 7; c ++ ) U32[ h + H_COLS + 3 + c ] = b + 24 * cap + c * 4 * cap;
+		U32[ h + H_COLS + 10 ] = this.LIST; U32[ h + H_COLS + 11 ] = this.FL; U32[ h + H_COLS + 12 ] = this.VAR;
+		return true;
+
+	}
+
+	/** The rows the kernel wrote (it keeps the header's n; the glue mirrors it). */
+	kernelRows() { this.n = slab.U32[ ( this.h >>> 2 ) + H_N ]; }
+
+	/**
+	 * A row for a RenderItem built by stock code (FL_ESC), list 0, 1 or 2; `opos` its scene-order position or
+	 * NO_SLOT. False if the memory is full (the table is then not valid for this render).
+	 */
+	addStock( item, list, opos ) {
+
+		const r = this.n;
+		if ( r >= this.cap && this.reserve( r + 1 ) === false ) return false;
+		const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32, U8 = slab.U8;
+		const object = item.object, geometry = item.geometry, group = item.group;
+		const slot = object[ kI ];
+		F64[ this.GO + r ] = item.groupOrder; F64[ this.RO + r ] = item.renderOrder; F64[ this.Z + r ] = item.z;
+		U32[ this.OSLOT + r ] = slot === undefined ? NO_SLOT : slot;
+		U32[ this.OPOS + r ] = opos;
+		U32[ this.GEO + r ] = 0; U32[ this.MAT + r ] = 0;
+		I32[ this.GROUP + r ] = group === null ? - 1 : ( geometry !== null && typeof geometry === 'object' && Array.isArray( geometry.groups ) ? geometry.groups.indexOf( group ) : - 1 );
+		U32[ this.OID + r ] = item.id;
+		U8[ this.LIST + r ] = list; U8[ this.FL + r ] = FL_ESC; U8[ this.VAR + r ] = item.materialVariant;
+		const side = this.side;
+		while ( side.length < r ) side.push( undefined ); // dense
+		side[ r ] = item;
+		item[ kRow ] = r;
+		this.n = r + 1;
+		return true;
+
+	}
+
+	/** PERM from the lists as they are (after a JS sort, or unsorted): each item's row, list by list. */
+	permFrom( opaque, transmissive, transparent ) {
+
+		const U32 = slab.U32, n = this.n;
+		let j = this.PERM;
+		const lists = [ opaque, transmissive, transparent ];
+
+		for ( let l = 0; l < 3; l ++ ) {
+
+			const items = lists[ l ];
+			for ( let i = 0, il = items.length; i < il; i ++ ) {
+
+				const r = items[ i ][ kRow ];
+				if ( ! ( r < n ) ) { this.drop(); return false; } // an item this table never saw: not valid
+				U32[ j ++ ] = r;
+
+			}
+
+			this.len[ l ] = items.length;
+
+		}
+
+		this.perm = true;
+		this.publish();
+		return true;
+
+	}
+
+	/** An item was put at the front of list `l` after PERM was final (background.addToRenderList). */
+	unshifted( l, item ) {
+
+		if ( this.perm === false ) return;
+		if ( this.addStock( item, l, NO_SLOT ) === false ) { this.drop(); return; }
+		const U32 = slab.U32, len = this.len;
+		const at = this.PERM + ( l > 0 ? len[ 0 ] : 0 ) + ( l > 1 ? len[ 1 ] : 0 ), end = this.PERM + len[ 0 ] + len[ 1 ] + len[ 2 ];
+		U32.copyWithin( at + 1, at, end );
+		U32[ at ] = this.n - 1;
+		len[ l ] ++;
+		this.publish();
+
+	}
+
+	/** Writes the header: rows complete (and PERM if final) for render `stamp` at `depth`. */
+	finish( stamp, depth ) {
+
+		this.live = true;
+		const U32 = slab.U32, h = this.h >>> 2;
+		U32[ h + H_STAMP ] = stamp; U32[ h + H_DEPTH ] = depth; U32[ h + H_EPOCH ] = userEpoch;
+		this.publish();
+
+	}
+
+	publish() {
+
+		const U32 = slab.U32, h = this.h >>> 2;
+		U32[ h + H_N ] = this.n;
+		U32[ h + H_LEN ] = this.len[ 0 ]; U32[ h + H_LEN + 1 ] = this.len[ 1 ]; U32[ h + H_LEN + 2 ] = this.len[ 2 ];
+		U32[ h + H_FLAGS ] = ( this.live ? DI_LIVE : 0 ) | ( this.perm ? DI_PERM : 0 );
+
+	}
+
+}
+
+/** The DrawItem table of a render list, if it is complete for the render under way; else null. */
+export function drawItemsOf( list ) {
+
+	const t = list[ kDrawItems ];
+	return t !== undefined && t.live === true ? t : null;
+
+}
+
+/** The table of a shadow (light, viewport) pass (`shadow` is the LightShadow), made on first use. Not used before S3. */
+export function shadowDrawItems( shadow, viewport ) {
+
+	let a = shadow[ kShadowItems ];
+	if ( a === undefined ) a = shadow[ kShadowItems ] = [];
+	let t = a[ viewport ];
+	if ( t === undefined ) t = a[ viewport ] = new DrawItems( shadow );
+	return t;
 
 }

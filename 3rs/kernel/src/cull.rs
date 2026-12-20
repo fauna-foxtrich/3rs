@@ -16,12 +16,8 @@ const K_GROUP: u8 = 1;
 pub(super) const K_FAST: u8 = 2; // Mesh / Line / Points with a geometry sphere and a single material
 pub(super) const K_ESC: u8 = 3; // decided by stock JS (lights, sprites, skinned/instanced/batched, overrides)
 
-// entry flags, in the top byte of a VIS entry
-const E_ESC: u32 = 1 << 24;
-const E_TRANSMISSIVE: u32 = 2 << 24;
-const E_TRANSPARENT: u32 = 4 << 24;
-const E_NOITEM: u32 = 8 << 24; // material.visible is falsy: geometry is still updated, nothing is pushed
-const E_UPDATE: u32 = 16 << 24; // first entry of this render to use its geometry: JS calls objects.update()
+// entry flags: the DrawItem table's `fl` and `list` columns (render seam)
+use crate::render::{DrawItems, FL_STOCKPOS, FL_UPDATE, LIST_NONE};
 
 // material flags (the material space's M_FLAGS column)
 use crate::render::{space_cols, MF_TRANSMISSIVE, MF_TRANSPARENT, MF_VISIBLE};
@@ -80,21 +76,26 @@ pub struct Params {
     cam_mask: i32,
     flags: u32,
     stamp: u32,
-    // out
-    nvis: u32,
+    // out (in and out across a continued call)
+    nvis: u32,          // rows written (also the table's `n`)
     nopaque: u32,
     ntransmissive: u32,
     ntransparent: u32,
-    sorted_ok: u32, // 1 if `sorted` holds the three lists in stock order
-    // scratch and output, each with room for `count` positions (one slab.malloc block, owned by the glue)
-    gos: *mut f64,    // scratch: groupOrder per order position
-    // SCAFFOLD: remove when the draw organ lands (vis, vz, vgo, sorted exist to hand the lists to JS)
-    vis: *mut u32,    // out: order position | entry flags, in traversal order
-    vz: *mut f64,     // out: z per entry
-    vgo: *mut f64,    // out: groupOrder per entry
-    sorted: *mut u32, // out: entry indices, opaque then transmissive then transparent
-    keys: *mut u8,    // scratch for the sort: 52 bytes per position, 16-aligned
+    sorted_ok: u32, // 1 if the table's `perm` holds the three lists in stock order
+    gos: *mut f64,  // scratch: groupOrder per order position, room for `count` (one slab.malloc block, the glue's)
+    items: *mut DrawItems, // the render list's DrawItem table: one row per entry, `perm` from the sort
+    keys: *mut u8,  // scratch for the sort: KEY_BYTES per row, 16-aligned
+    keys_cap: u32,  // rows `keys` has room for
+    start: u32,     // in: order position to walk from (0 on a first call; `count` when only the sort is left)
+    status: u32,    // out: 0 done, NEED_ROWS (the table is full at `start`), NEED_KEYS (sort scratch too small)
+    sortable: u32,  // in / out: sorting here is still possible (no NaN key seen so far)
 }
+
+/// Bytes of sort scratch per row: (z, id, row) keys twice (ping-pong) and material.id. (cull.js KEY_BYTES)
+#[allow(dead_code)]
+pub const KEY_BYTES: usize = 36;
+const NEED_ROWS: u32 = 1;
+const NEED_KEYS: u32 = 2;
 
 /// crate::world_sphere for a slot whose local sphere is to be the geometry's `local` (center xyz, radius): stored
 /// first if the slot holds a different one (compared by bits) or none, so the seam recomputes the world sphere.
@@ -147,10 +148,63 @@ fn ord(x: f64) -> u64 {
     }
 }
 
+// the columns of a DrawItem table, hoisted (valid for one call: the glue re-points them only between calls)
+#[derive(Clone, Copy)]
+struct Rows {
+    go: *mut f64,
+    ro: *mut f64,
+    z: *mut f64,
+    oslot: *mut u32,
+    opos: *mut u32,
+    geo: *mut u32,
+    mat: *mut u32,
+    group: *mut i32,
+    oid: *mut u32,
+    perm: *mut u32,
+    list: *mut u8,
+    fl: *mut u8,
+    var: *mut u8,
+}
+
+impl Rows {
+    #[inline(always)]
+    unsafe fn of(t: &DrawItems) -> Rows {
+        Rows {
+            go: t.go,
+            ro: t.ro,
+            z: t.z,
+            oslot: t.oslot,
+            opos: t.opos,
+            geo: t.geo,
+            mat: t.mat,
+            group: t.group,
+            oid: t.oid,
+            perm: t.perm,
+            list: t.list,
+            fl: t.fl,
+            var: t.var,
+        }
+    }
+
+    /// A row for an entry that is not an item: stock code decides position `k` (FL_STOCKPOS), or the material is
+    /// invisible (fl 0 or FL_UPDATE).
+    #[inline(always)]
+    unsafe fn entry(self, n: usize, slot: u32, k: u32, go: f64, fl: u8) {
+        *self.oslot.add(n) = slot;
+        *self.opos.add(n) = k;
+        *self.go.add(n) = go;
+        *self.list.add(n) = LIST_NONE;
+        *self.fl.add(n) = fl;
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let pr = &mut *p;
-    let (c_gos, c_vis, c_vz, c_vgo) = (pr.gos, pr.vis, pr.vz, pr.vgo);
+    let c_gos = pr.gos;
+    let t = &mut *pr.items;
+    let rw = Rows::of(t);
+    let cap = t.cap as usize;
     let order = pr.order;
     let count = pr.count as usize;
     let cam_mask = pr.cam_mask;
@@ -160,15 +214,29 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let pl = pr.planes;
     let pj = pr.proj;
 
-    let mut n = 0usize;
-    let (mut n_op, mut n_tm, mut n_tp) = (0u32, 0u32, 0u32);
-    let mut sortable = pr.flags & R_SORT != 0;
+    // a continued call picks the walk up where the last one stopped
+    let mut n = pr.nvis as usize;
+    let (mut n_op, mut n_tm, mut n_tp) = (pr.nopaque, pr.ntransmissive, pr.ntransparent);
+    let mut sortable = pr.sortable != 0 && pr.flags & R_SORT != 0;
+    pr.status = 0;
 
     // resource columns, hoisted (render seam spaces)
     let sc = space_cols();
 
-    let mut k = 0usize;
+    let mut k = pr.start as usize;
     while k < count {
+        if n >= cap {
+            // the table is full: the glue grows it and calls again from here (position k not yet looked at)
+            pr.start = k as u32;
+            pr.status = NEED_ROWS;
+            pr.nvis = n as u32;
+            t.n = n as u32;
+            pr.nopaque = n_op;
+            pr.ntransmissive = n_tm;
+            pr.ntransparent = n_tp;
+            pr.sortable = sortable as u32;
+            return;
+        }
         let ent = order.add(k * 3);
         let i = *ent as usize;
         let o = rec(i);
@@ -183,8 +251,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             if kind == K_GROUP {
                 go = (*o).ro;
             } else if kind == K_ESC {
-                *c_vis.add(n) = k as u32 | E_ESC;
-                *c_vgo.add(n) = go;
+                rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
                 n += 1;
             } else {
                 // K_FAST
@@ -198,8 +265,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     esc = true; // no current sphere for this geometry: stock computes it
                 }
                 if esc {
-                    *c_vis.add(n) = k as u32 | E_ESC;
-                    *c_vgo.add(n) = go;
+                    rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
                     n += 1;
                 } else {
                     let s = sc.g_sphere.at(g) as *const f64;
@@ -208,8 +274,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     let ws = if culled || want_z { world_sphere_of(i, s) } else { core::ptr::null() };
                     let inside = if (culled || want_z) && ws.is_null() {
                         // no sphere column (cannot happen once the glue has registered it): stock decides
-                        *c_vis.add(n) = k as u32 | E_ESC;
-                        *c_vgo.add(n) = go;
+                        rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
                         n += 1;
                         false
                     } else {
@@ -221,8 +286,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                         && if m != 0 && *(sc.m_stamp.at(m) as *const u32) == stamp {
                             true
                         } else {
-                            *c_vis.add(n) = k as u32 | E_ESC;
-                            *c_vgo.add(n) = go;
+                            rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
                             n += 1;
                             false
                         };
@@ -258,20 +322,20 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             }
                         }
                         let mf = *(sc.m_flags.at(m) as *const u32);
-                        let mut fl = 0u32;
+                        let mut li = 0u8;
                         if mf & MF_VISIBLE == 0 {
-                            fl = E_NOITEM;
+                            li = LIST_NONE;
                         } else if mf & MF_TRANSMISSIVE != 0 {
-                            fl = E_TRANSMISSIVE;
+                            li = 1;
                             n_tm += 1;
                         } else if mf & MF_TRANSPARENT != 0 {
-                            fl = E_TRANSPARENT;
+                            li = 2;
                             n_tp += 1;
                         } else {
                             n_op += 1;
                         }
-                        if fl & E_NOITEM == 0 && sortable {
-                            let ro = (*o).ro;
+                        let ro = (*o).ro;
+                        if li != LIST_NONE && sortable {
                             // a NaN key makes the stock comparator inconsistent (engine-defined order):
                             // leave the sort to the engine
                             if zv != zv || ro != ro || go != go {
@@ -279,18 +343,30 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             }
                         }
                         // WebGLObjects.update() works once per geometry per frame; flag the first user
+                        let mut fl = 0u8;
                         if g == 0 {
-                            fl |= E_UPDATE;
+                            fl = FL_UPDATE;
                         } else {
                             let seen = sc.g_seen.at(g) as *mut u32;
                             if *seen != stamp {
-                                fl |= E_UPDATE;
+                                fl = FL_UPDATE;
                                 *seen = stamp;
                             }
                         }
-                        *c_vis.add(n) = k as u32 | fl;
-                        *c_vz.add(n) = zv;
-                        *c_vgo.add(n) = go;
+                        // the row: what WebGLRenderList.push writes into a render item (z with its sign flipped
+                        // for a reversed depth buffer, as push does)
+                        *rw.oslot.add(n) = i as u32;
+                        *rw.opos.add(n) = k as u32;
+                        *rw.go.add(n) = go;
+                        *rw.list.add(n) = li;
+                        *rw.fl.add(n) = fl;
+                        *rw.geo.add(n) = g as u32;
+                        *rw.mat.add(n) = m as u32;
+                        *rw.group.add(n) = -1;
+                        *rw.ro.add(n) = ro;
+                        *rw.z.add(n) = if reversed { -zv } else { zv };
+                        *rw.oid.add(n) = (*o).oid;
+                        *rw.var.add(n) = 0;
                         n += 1;
                     }
                 }
@@ -300,12 +376,20 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         k += 1;
     }
 
+    pr.start = count as u32;
     pr.nvis = n as u32;
+    t.n = n as u32;
+    t.nk = n as u32;
     pr.nopaque = n_op;
     pr.ntransmissive = n_tm;
     pr.ntransparent = n_tp;
+    pr.sortable = sortable as u32;
     pr.sorted_ok = 0;
     if !sortable {
+        return;
+    }
+    if n > pr.keys_cap as usize {
+        pr.status = NEED_KEYS; // the glue grows the scratch and calls again: the walk is done, the sort is left
         return;
     }
 
@@ -316,14 +400,11 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     // same for the whole list (in most scenes: all of renderOrder and groupOrder, the top bytes of
     // id and z, and all but one byte of material.id). No comparisons, so no NaN or -0 questions:
     // NaN keys never get here and ord() folds -0 into +0.
+    // Rows are the sort's entries; the result goes to the table's `perm`, list by list.
     let keys = pr.keys;
-    let c_sorted = pr.sorted;
-    let ka = keys as *mut Zk; // (z, id, entry)
+    let ka = keys as *mut Zk; // (z, id, row)
     let kb = keys.add(n * 16) as *mut Zk;
-    let ero = keys.add(n * 32) as *mut u64; // ord(renderOrder) per entry
-    let em = keys.add(n * 40) as *mut u32; // material.id per entry
-    let ia = keys.add(n * 44) as *mut u32;
-    let ib = keys.add(n * 48) as *mut u32;
+    let em = keys.add(n * 32) as *mut u32; // material.id per row
     let base = [0usize, n_op as usize, (n_op + n_tm) as usize];
     let len = [n_op as usize, n_tm as usize, n_tp as usize];
     let mut fill = base;
@@ -342,24 +423,16 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let mut lastmid = 0u32;
     let mut e = 0usize;
     while e < n {
-        let v = *c_vis.add(e);
-        if v & (E_ESC | E_NOITEM) == 0 {
-            let o = &*rec(*order.add((v & 0xff_ffff) as usize * 3) as usize);
-            let z = *c_vz.add(e);
-            let zs = if reversed { -z } else { z };
-            let l = if v & E_TRANSMISSIVE != 0 {
-                1
-            } else if v & E_TRANSPARENT != 0 {
-                2
-            } else {
-                0
-            };
+        let l = *rw.list.add(e) as usize;
+        if l < 3 {
+            // z is stored with push's sign flip for a reversed depth buffer: the key stock compares
+            let zs = *rw.z.add(e);
             let hi = if l == 0 { ord(zs) } else { !ord(zs) };
-            let id = o.oid;
+            let id = *rw.oid.add(e);
             let lo = ((id as u64) << 32) | e as u64;
-            let mid = if l == 0 { *(sc.m_id.at(o.mat as usize) as *const u32) } else { 0 };
-            let ro = ord(o.ro);
-            let go = ord(*c_vgo.add(e));
+            let mid = if l == 0 { *(sc.m_id.at(*rw.mat.add(e) as usize) as *const u32) } else { 0 };
+            let ro = ord(*rw.ro.add(e));
+            let go = ord(*rw.go.add(e));
             let j = fill[l];
             if j == base[l] {
                 first[l] = (mid, ro, go, lo, hi);
@@ -382,22 +455,22 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             himask[l] |= hi ^ first[l].4;
             *ka.add(j) = Zk { lo, hi };
             *em.add(e) = mid;
-            *ero.add(e) = ro;
             fill[l] = j + 1;
         }
         e += 1;
     }
+    let (r_ro, r_go) = (rw.ro, rw.go);
     let mut l = 0;
     while l < 3 {
         let m = len[l];
-        // (z, id): the key travels with the entry index
+        // (z, id): the key travels with the row index
         let mut src = ka.add(base[l]);
         let mut dst = kb.add(base[l]);
         let by_mid = l == 0 && midasc;
         if by_mid {
-            // entry order is the order of (material.id, z, id)
+            // row order is the order of (material.id, z, id)
         } else if m <= 32 {
-            // insertion sort; (hi, lo) is unique per entry
+            // insertion sort; (hi, lo) is unique per row
             let mut a = 1;
             while a < m {
                 let k = *src.add(a);
@@ -453,31 +526,50 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                 pass += 1;
             }
         }
-        // material.id (opaque only), renderOrder, groupOrder: by entry index
-        let mut isrc = ia.add(base[l]);
-        let mut idst = ib.add(base[l]);
+        // material.id (opaque only), renderOrder, groupOrder: by row index, ping-ponging between the dead (z, id)
+        // buffer and this list's segment of `perm`, started so that the last pass lands in `perm`
+        let live_pass = |pass: usize| -> bool {
+            if pass < 4 {
+                l == 0 && !by_mid && (mmask >> (pass * 8)) & 0xff != 0
+            } else if pass < 12 {
+                (romask[l] >> ((pass - 4) * 8)) & 0xff != 0
+            } else {
+                (gomask[l] >> ((pass - 12) * 8)) & 0xff != 0
+            }
+        };
+        let mut lives = 0;
+        let mut pass = 0;
+        while pass < 20 {
+            if live_pass(pass) {
+                lives += 1;
+            }
+            pass += 1;
+        }
+        let pseg = rw.perm.add(base[l]);
+        let spare = dst as *mut u32; // 16 bytes per row, dead once the (z, id) sort is done
+        let (mut isrc, mut idst) = if lives & 1 == 0 { (pseg, spare) } else { (spare, pseg) };
         let mut j = 0;
         while j < m {
             *isrc.add(j) = (*src.add(j)).lo as u32;
             j += 1;
         }
-        let mut pass = 0;
+        pass = 0;
         while pass < 20 {
-            let (word, shift, live) = if pass < 4 {
-                (0, pass * 8, l == 0 && !by_mid && (mmask >> (pass * 8)) & 0xff != 0)
-            } else if pass < 12 {
-                (1, (pass - 4) * 8, (romask[l] >> ((pass - 4) * 8)) & 0xff != 0)
-            } else {
-                (2, (pass - 12) * 8, (gomask[l] >> ((pass - 12) * 8)) & 0xff != 0)
-            };
-            if live {
+            if live_pass(pass) {
+                let (word, shift) = if pass < 4 {
+                    (0, pass * 8)
+                } else if pass < 12 {
+                    (1, (pass - 4) * 8)
+                } else {
+                    (2, (pass - 12) * 8)
+                };
                 let mut count = [0u32; 256];
                 let digit = |e: u32| -> usize {
                     let e = e as usize;
                     (match word {
                         0 => (*em.add(e) >> shift) as usize,
-                        1 => (*ero.add(e) >> shift) as usize,
-                        _ => (ord(*c_vgo.add(e)) >> shift) as usize,
+                        1 => (ord(*r_ro.add(e)) >> shift) as usize,
+                        _ => (ord(*r_go.add(e)) >> shift) as usize,
                     }) & 0xff
                 };
                 let mut j = 0;
@@ -505,7 +597,6 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             }
             pass += 1;
         }
-        core::ptr::copy_nonoverlapping(isrc, c_sorted.add(base[l]), m);
         l += 1;
     }
     pr.sorted_ok = 1;
