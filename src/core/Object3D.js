@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D as cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { Matrix3 } from '../math/Matrix3.js';
@@ -1362,7 +1362,7 @@ class Object3D extends EventDispatcher {
 		}
 
 		// 3rs: three's own code drove a slab-backed object (pivot, or a parent with a replaced matrix)
-		if ( this[ kI ] !== undefined && this[ kForeign ] === false ) absorb( this );
+		if ( this[ kI ] !== undefined ) { _matrixCoverage.declined ++; if ( this[ kForeign ] === false ) absorb( this ); }
 
 		// make sure descendants are updated if required
 
@@ -1430,7 +1430,7 @@ class Object3D extends EventDispatcher {
 		}
 
 		// 3rs: three's own code drove a slab-backed object (pivot, or a parent with a replaced matrix)
-		if ( this[ kI ] !== undefined && this[ kForeign ] === false ) absorb( this );
+		if ( this[ kI ] !== undefined ) { _matrixCoverage.declined ++; if ( this[ kForeign ] === false ) absorb( this ); }
 
 		// make sure descendants are updated
 

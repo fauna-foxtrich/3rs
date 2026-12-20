@@ -15,7 +15,7 @@
 // that cannot tell base from base cannot certify anything; rerun on a quiet machine.
 import path from 'node:path';
 import os from 'node:os';
-import { launch, serve, geomean, GATE_DIR } from './common.mjs';
+import { launch, serve, geomean, GATE_DIR, portAt } from './common.mjs';
 
 export const NOISE_MARGIN = 0.05;
 export const FLOOR_MS = 0.05;
@@ -28,7 +28,7 @@ export async function speed( ctx ) {
 	const res = { status: 'pass', renderer: gpu.webgl, software: gpu.software, authoritative: ! gpu.software, margin: NOISE_MARGIN, floorMs: FLOOR_MS, rounds: ctx.speedRounds || ROUNDS, frames: FRAMES, warmup: WARMUP, cpu: os.cpus()[ 0 ].model, load: os.loadavg()[ 0 ] };
 	if ( gpu.software && ! ctx.allowSoftware ) return { ...res, status: 'fail', summary: `not run: the renderer is "${gpu.webgl}", not a GPU (--allow-software for an advisory run)` };
 	const scenes = ctx.speedScenes || SCENES;
-	const srv = await serve( [ [ '/@gate/', path.join( GATE_DIR, 'pages' ) ], [ '/@base/', 'git:' + ctx.base.sha ], [ '/@base2/', 'git:' + ctx.base.sha ], [ '/@stock/', ctx.tree ], [ '/@rust/', ctx.tree ] ], ctx.port + 7, { isolate: true, gitDir: ctx.tree } );
+	const srv = await serve( [ [ '/@gate/', path.join( GATE_DIR, 'pages' ) ], [ '/@base/', 'git:' + ctx.base.sha ], [ '/@base2/', 'git:' + ctx.base.sha ], [ '/@stock/', ctx.tree ], [ '/@rust/', ctx.tree ] ], portAt( ctx, 7 ), { isolate: true, gitDir: ctx.tree } );
 	const browser = await launch( ctx, gpu.software ? 'swiftshader' : 'gpu', { viewport: { width: 1280, height: 720 }, args: [ '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--window-size=1400,900' ] } );
 	let raw;
 	try {

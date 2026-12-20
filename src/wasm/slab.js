@@ -67,6 +67,17 @@ export function organOff( name ) {
 
 }
 
+// ---- escape-hatch coverage (3rs/gate/README.md, "coverage") ------------------------------------
+// Every organ module exports one `coverage` object: `handled` counts the units of work its wasm path did,
+// `declined` the units it handed to three's stock JS (escape hatch, size policy, unsupported input). Plain
+// integer increments where the decision is made; nothing reads them but the gate. The matrix organ's unit is
+// one node visited by an updateMatrixWorld / updateWorldMatrix pass: kernel-covered positions of a traversal
+// order are `handled`, a slab-backed node that three's own code drove (barrier, pivot, replaced matrix) is
+// `declined` (counted in Object3D.js).
+
+/** Matrix organ coverage: nodes updated by the kernel / slab-backed nodes driven by stock JS. */
+export const coverage = { handled: 0, declined: 0 };
+
 let _offSeen, _offMatrix = false;
 
 /** organOff( 'matrix' ), cached on the identity of the `off` value (called per Object3D construction). */
@@ -1208,7 +1219,7 @@ function buildOrder( root, c ) {
 
 	if ( c === undefined ) {
 
-		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
+		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
 		segRegistry.register( c, c.seg );
 
 	}
@@ -1227,6 +1238,9 @@ function buildOrder( root, c ) {
 
 	const count = _n, nb = _barriers.length;
 	c.objs.length = count;
+	let covered = count; // positions the kernel pass itself updates: all but the barrier subtrees
+	for ( let j = 0; j < nb; j ++ ) covered -= _bend[ j ] - _bat[ j ];
+	c.covered = covered;
 
 	if ( c.seg.cap < 3 * count ) {
 
@@ -1355,6 +1369,7 @@ export function updateTree( root, force, viaUWM ) {
 
 	if ( root.children.length === 0 ) {
 
+		coverage.handled ++;
 		updateLeaf( root, rh, f );
 		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 		return;
@@ -1365,6 +1380,7 @@ export function updateTree( root, force, viaUWM ) {
 	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.e.length > 0 ) ) c = buildOrder( root, c );
 
 	const count = c.count, p = c.seg.ptr;
+	coverage.handled += c.covered;
 	const exl = c.ex, late = c.late, barriers = c.barriers;
 	const nex = exl.e.length;
 
@@ -1473,6 +1489,7 @@ export function updateOne( o, force ) {
 	const pm = ( rf - 12 ) >>> 2;
 	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; }
 	U8[ ANY ] = 1; // a single-node update can leave children behind their parent: no tree may call itself quiet
+	coverage.handled ++;
 	return ( updateLeaf( o, h, force ? 1 : 0 ) & 1 ) !== 0;
 
 }

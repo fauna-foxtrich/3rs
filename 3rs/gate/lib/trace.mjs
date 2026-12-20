@@ -14,7 +14,7 @@
 // deterministic injection (test/e2e/deterministic-injection.js: frozen clock, seeded Math.random, one rAF).
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, serve, GATE_DIR } from './common.mjs';
+import { launch, serve, GATE_DIR, portAt } from './common.mjs';
 import { ensureBuild } from './size.mjs';
 
 export const SCENES = [ [ 'static', 300 ], [ 'moving', 300 ], [ 'hierarchy', 300 ], [ 'multi', 300 ], [ 'culled', 300 ], [ 'transparent', 300 ], [ 'churn', 300 ] ];
@@ -140,7 +140,7 @@ export async function trace( ctx ) {
 
 	}
 
-	const srv = await serve( routes, ctx.port + 5, { gitDir: ctx.tree } );
+	const srv = await serve( routes, portAt( ctx, 5 ), { gitDir: ctx.tree } );
 	const browser = await launch( ctx, 'swiftshader' );
 	try {
 

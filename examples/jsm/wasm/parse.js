@@ -22,6 +22,13 @@ export const parseStats = { crossings: 0, files: 0 };
 // this; such files are left to it so that the outcome is the same.
 const MAX_STRING = 0x1FFFFFE8;
 
+/**
+ * Escape-hatch coverage (3rs/gate/README.md): parse() calls of STLLoader, PLYLoader and OBJLoader that the
+ * kernel answered / handed back to the stock code (below the first-parse size, unsupported format, too large).
+ */
+export const coverage = { handled: 0, declined: 0 };
+function tally( r ) { if ( r === false || r === null || r === undefined ) coverage.declined ++; else coverage.handled ++; return r; }
+
 // organ switch, read on every call so one page can run A/B
 export function parseOn() {
 
@@ -244,7 +251,8 @@ const STL_CHUNK = 1 << 11; // faces per kernel call for binary STL: 250 kB of sc
 // typed arrays in an ASCII description are views onto scratch memory and die when build returns.
 // The exported entry points are small on purpose: an input the first-parse policy leaves to stock
 // must not pay for the engine compiling the large function behind them.
-export function stlParse( data, linearize, build ) {
+export function stlParse( data, linearize, build ) { return tally( stlParse_( data, linearize, build ) ); }
+function stlParse_( data, linearize, build ) {
 
 	// nothing warm and under every STL threshold: stock, whatever kind of STL this turns out to be
 	if ( ! warm.stlBinary && ! warm.stlAscii && data.byteLength < FIRST_BYTES.stlBinaryColor && data.byteLength < FIRST_BYTES.stlAscii && ! forced() ) return null;
@@ -442,7 +450,8 @@ const plyType = name => ( typeof name === 'string' && Object.prototype.hasOwnPro
 // data: ArrayBuffer; header: PLYLoader's parsed header; describe: its getAttributeDescriptor;
 // color: { linearize( r, g, b ), scale( type ) } (the loader's Color.setRGB and getColorScale);
 // build( buffer ): the loader's post-processing, fed typed-array views that die when it returns.
-export function plyParse( data, header, customPropertyMapping, describe, color, build ) {
+export function plyParse( data, header, customPropertyMapping, describe, color, build ) { return tally( plyParse_( data, header, customPropertyMapping, describe, color, build ) ); }
+function plyParse_( data, header, customPropertyMapping, describe, color, build ) {
 
 	const kind = header.format === 'ascii' ? 'plyAscii' : 'plyBinary';
 	if ( ! warm[ kind ] && data.byteLength < FIRST_BYTES[ kind ] && ! forced() ) return null;
@@ -738,7 +747,8 @@ let encoder = null;
 // arrays as Float32Array views onto scratch memory. cb: { linearize( r, g, b ), usemap(), unexpected( line ) }.
 // Returns true when the state is ready for the loader's assembly code (which must call
 // parseRelease() when it has copied the arrays), false when the stock loop must run instead.
-export function objParse( text, state, cb ) {
+export function objParse( text, state, cb ) { return tally( objParse_( text, state, cb ) ); }
+function objParse_( text, state, cb ) {
 
 	if ( ! warm.obj && text.length < FIRST_BYTES.obj && ! forced() ) return false;
 	return objKernel( text, state, cb );

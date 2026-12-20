@@ -45,6 +45,14 @@ const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === t
 // crossings: wasm calls made; stock: inputs handed back to three's JS; traps: kernel traps caught
 export const shapeStats = { crossings: 0, stock: 0, traps: 0, resets: 0 };
 
+/**
+ * Escape-hatch coverage (3rs/gate/README.md): calls through a door (earcut, shape / extrude / tube buffers,
+ * sub-path classification, curve sampling) that the kernel answered, and those handed back to stock (null),
+ * including the size checks in front of the doors.
+ */
+export const coverage = { handled: 0, declined: 0 };
+function declined() { coverage.declined ++; return null; }
+
 export function shapeOn() {
 
 	return slab.kernel !== null && organOff( 'shape' ) === false;
@@ -142,13 +150,16 @@ function door( fn ) {
 
 		try {
 
-			return fn( a, b, c, d, e );
+			const r = fn( a, b, c, d, e );
+			if ( r === null || r === undefined || r === false ) coverage.declined ++; else coverage.handled ++;
+			return r;
 
 		} catch ( err ) {
 
 			if ( err !== NO_MEMORY ) throw err;
 			if ( mark >= 0 ) free( mark );
 			shapeStats.stock ++;
+			coverage.declined ++;
 			return null;
 
 		}
@@ -1550,7 +1561,8 @@ const earcutDoor = /*@__PURE__*/ door( earcutFlat_ );
 export function earcutFlat( data, holeIndices, dim ) {
 
 	if ( dim !== 2 || ( Array.isArray( data ) === false && ! ( data instanceof Float64Array ) && ! ( data instanceof Float32Array ) ) ) return null;
-	if ( data.length < MIN_EARCUT * 2 || shapeOn() === false ) return null;
+	if ( data.length < MIN_EARCUT * 2 ) return declined();
+	if ( shapeOn() === false ) return null;
 	return earcutDoor( data, holeIndices, dim );
 
 }
@@ -1563,7 +1575,8 @@ export function triangulateRings( contour, holes ) {
 	if ( Array.isArray( contour ) === false || Array.isArray( holes ) === false ) return null;
 	let n = contour.length;
 	for ( let i = 0, nh = holes.length; i < nh && n < MIN_EARCUT_RINGS; i ++ ) n += holes[ i ] ? holes[ i ].length | 0 : 0;
-	if ( n < MIN_EARCUT_RINGS || shapeOn() === false ) return null;
+	if ( n < MIN_EARCUT_RINGS ) return declined();
+	if ( shapeOn() === false ) return null;
 	return ringsDoor( contour, holes );
 
 }
@@ -1608,10 +1621,10 @@ function pathWorth( path, divisions ) {
 
 }
 
-const curvePointsHook = ( c, d ) => curveWorth( c, d, MIN_POINTS, MIN_POINTS_K ) && shapeOn() ? curvePoints( c, d ) : null;
-const curveLengthsHook = ( c, d ) => curveWorth( c, d, MIN_LENGTHS, MIN_LENGTHS_K ) && shapeOn() ? curveLengths( c, d ) : null;
-const curveSpacedHook = ( c, d ) => curveWorth( c, d, MIN_SPACED, MIN_SPACED_K ) && shapeOn() ? curveSpaced( c, d ) : null;
-const pathPointsHook = ( p, d ) => pathWorth( p, d ) && shapeOn() ? pathPoints( p, d ) : null;
+const curvePointsHook = ( c, d ) => curveWorth( c, d, MIN_POINTS, MIN_POINTS_K ) ? ( shapeOn() ? curvePoints( c, d ) : null ) : declined();
+const curveLengthsHook = ( c, d ) => curveWorth( c, d, MIN_LENGTHS, MIN_LENGTHS_K ) ? ( shapeOn() ? curveLengths( c, d ) : null ) : declined();
+const curveSpacedHook = ( c, d ) => curveWorth( c, d, MIN_SPACED, MIN_SPACED_K ) ? ( shapeOn() ? curveSpaced( c, d ) : null ) : declined();
+const pathPointsHook = ( p, d ) => pathWorth( p, d ) ? ( shapeOn() ? pathPoints( p, d ) : null ) : declined();
 
 // Curve.js cannot import this module (it imports the curve classes), so the curve samplers are handed to it
 // through its `_3rs` slots: on the first call through any door of this organ, never on import (SEAM.md bundle
