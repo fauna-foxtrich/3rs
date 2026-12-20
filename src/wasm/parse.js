@@ -13,7 +13,12 @@
 
 import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
 
-export const parseStats = { crossings: 0, files: 0, stock: 0 };
+// crossings: calls into the kernel (allocation calls included); files: inputs the kernel path completed
+export const parseStats = { crossings: 0, files: 0 };
+
+// V8's longest string. Stock decodes an ASCII STL or PLY into one string first and throws beyond
+// this; such files are left to it so that the outcome is the same.
+const MAX_STRING = 0x1FFFFFE8;
 
 // organ switch, read on every call so one page can run A/B
 export function parseOn() {
@@ -306,6 +311,7 @@ export function stlParse( data, linearize, build ) {
 
 		} else {
 
+			if ( len > MAX_STRING ) return null;
 			const inp = copyIn( u8 );
 			if ( inp === 0 ) return null;
 
@@ -362,6 +368,8 @@ const plyType = name => ( typeof name === 'string' && Object.prototype.hasOwnPro
 export function plyParse( data, header, customPropertyMapping, describe, color, build ) {
 
 	if ( held ) return null;
+
+	if ( header.format === 'ascii' && data.byteLength > MAX_STRING ) return null;
 
 	const prog = [ header.format === 'ascii' ? 0 : ( header.format === 'binary_little_endian' ? 1 : 2 ), header.headerLength, header.elements.length, 0 ];
 	const customNames = Object.keys( customPropertyMapping );

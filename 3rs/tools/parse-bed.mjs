@@ -2,6 +2,8 @@
 //   PORT=8332 node 3rs/tools/parse-bed.mjs diff <format> [count=300] [seed=1]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs bench <format> [sizes=100000,1000000,5000000]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs mem <format> [sizes]
+//   PORT=8332 node 3rs/tools/parse-bed.mjs cold <format> [sizes=1000000]
+// SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
 // Run from the repository root. Chrome comes from PUPPETEER_EXECUTABLE_PATH (headless).
 import puppeteer from 'puppeteer';
 import { execSync } from 'child_process';
@@ -83,6 +85,48 @@ try {
 
 		}
 
+	} else if ( mode === 'cold' ) {
+
+		// the very first parse a page ever does: no JIT warm-up on either side (wasm starts in its
+		// baseline tier and a single long call never leaves it), fresh memory. Fresh process per sample.
+		const sizes = ( a3 || '1000000' ).split( ',' ).map( Number );
+		let variants;
+		{
+
+			const { browser, page } = await open();
+			variants = await page.evaluate( f => window.bed.benches( f ), format );
+			await browser.close();
+
+		}
+
+		const med = a => a.sort( ( x, y ) => x - y )[ a.length >> 1 ];
+
+		for ( const variant of variants ) for ( const n of sizes ) {
+
+			const t = { stock: [], ours: [] };
+
+			for ( let rep = 0; rep < 3; rep ++ ) for ( const which of [ 'stock', 'ours' ] ) {
+
+				const { browser, page } = await open();
+
+				try {
+
+					await page.evaluate( ( f, v, n ) => window.bed.makeBench( f, v, n ), format, variant, n );
+					const r = await page.evaluate( w => window.bed.runBench( 1, 0, w ), which );
+					t[ which ].push( r[ which ] );
+
+				} finally {
+
+					await browser.close();
+
+				}
+
+			}
+
+			console.log( `${format} ${variant} ${n} tris, cold first parse (median of 3 fresh processes): stock ${med( t.stock ).toFixed( 1 )} ms, kernel ${med( t.ours ).toFixed( 1 )} ms, x${( med( t.stock ) / med( t.ours ) ).toFixed( 2 )}` );
+
+		}
+
 	} else if ( mode === 'bench' || mode === 'mem' ) {
 
 		const sizes = ( a3 || '100000,1000000,5000000' ).split( ',' ).map( Number );
@@ -108,7 +152,9 @@ try {
 					const info = await page.evaluate( ( f, v, n ) => window.bed.makeBench( f, v, n ), format, variant, n );
 					const reps = n >= 5000000 ? 5 : n >= 1000000 ? 9 : 21;
 					const r = await page.evaluate( ( reps ) => window.bed.runBench( reps, 1 ), reps );
-					console.log( `${format} ${variant} ${n} tris (${( info.bytes / 1048576 ).toFixed( 1 )} MB): stock ${r.stock.toFixed( 1 )} ms, kernel ${r.ours.toFixed( 1 )} ms, x${( r.stock / r.ours ).toFixed( 2 )} | first parse: stock ${r.first.stock.toFixed( 1 )}, kernel ${r.first.ours.toFixed( 1 )}, x${( r.first.stock / r.first.ours ).toFixed( 2 )}  [reps ${reps}; stock ${r.stockAll.map( x => x.toFixed( 0 ) )}; kernel ${r.oursAll.map( x => x.toFixed( 0 ) )}]` );
+					const ms = x => x === null || Number.isNaN( x ) ? 'threw' : x.toFixed( 1 );
+					const ratio = ( a, b ) => a === null || b === null || Number.isNaN( a ) || Number.isNaN( b ) ? 'n/a' : ( a / b ).toFixed( 2 );
+					console.log( `${format} ${variant} ${n} tris (${( info.bytes / 1048576 ).toFixed( 1 )} MB): stock ${ms( r.stock )} ms, kernel ${ms( r.ours )} ms, x${ratio( r.stock, r.ours )} | first parse: stock ${ms( r.first.stock )}, kernel ${ms( r.first.ours )}, x${ratio( r.first.stock, r.first.ours )}  [reps ${reps}; stock ${r.stockAll.map( x => x.toFixed( 0 ) )}; kernel ${r.oursAll.map( x => x.toFixed( 0 ) )}]` );
 
 				} finally {
 
