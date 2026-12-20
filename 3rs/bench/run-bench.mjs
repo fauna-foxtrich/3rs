@@ -41,7 +41,7 @@ const median = a => { const s = [ ...a ].sort( ( x, y ) => x - y ); return s.len
 const medianCI = a => { const s = [ ...a ].sort( ( x, y ) => x - y ), n = s.length, d = 0.98 * Math.sqrt( n ); return [ s[ Math.max( 0, Math.floor( n / 2 - d ) ) ], s[ Math.min( n - 1, Math.ceil( n / 2 + d ) ) ] ]; };
 
 // ms per frame, from one cpuprofile: [ inside WebGLRenderer.render, the mv phase ]
-const MATH = new Set( [ 'multiplyMatrices', 'getNormalMatrix', 'setFromMatrix4', 'invert', 'transpose', 'set' ] );
+const MATH = new Set( [ 'worldOf', 'multiplyMatrices', 'getNormalMatrix', 'setFromMatrix4', 'invert', 'transpose', 'set' ] );
 const GLUE = new Set( [ 'mvRun', 'mvShadowFlush', 'mvPublish', 'mvPublishShadow', 'mvUserCode' ] );
 const LOOPS = new Set( [ 'renderObject', 'renderObjects', 'collectCasters', 'flushCasters' ] );
 function analyse( profile, frames ) {

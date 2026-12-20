@@ -200,7 +200,7 @@ export function build( THREE, name, n, renderer, R ) {
 		const rt = new THREE.WebGLRenderTarget( 128, 128 );
 		const cam2 = new THREE.OrthographicCamera( - side, side, side, - side, 0.1, 5000 ); cam2.position.set( 0, 40, side * 2 ); cam2.lookAt( 0, 0, 0 ); cam2.layers.enable( 1 );
 		const override = new THREE.MeshNormalMaterial();
-		override.onBeforeRender = function ( r, s, c, g, object ) { read( 116, object ); const o = meshes[ ( ix( object ) * 31 ) % n ]; read( 118, o ); if ( ix( object ) % 50 === 0 ) { o.position.z += 0.125; o.updateMatrixWorld(); } };
+		override.onBeforeRender = function ( r, s, c, g, object ) { read( 116, object ); const o = meshes[ ( ix( object ) * 31 ) % n ]; read( 118, o ); if ( ix( object ) % 5 === 0 ) for ( let d = 0; d < 6; d ++ ) { const q = meshes[ ( ix( object ) * 31 + d * 17 ) % n ]; q.position.z += 0.125; q.updateMatrixWorld(); } };
 		frame = f => {
 
 			moveSome( f );
@@ -222,6 +222,8 @@ export function build( THREE, name, n, renderer, R ) {
 		populate( n - 400, mats );
 		const multi = [ mats[ 0 ], mats[ 1 ], mats[ 0 ], mats[ 2 ], mats[ 5 ], mats[ 1 ] ];
 		for ( let i = 0; i < 100; i ++ ) { const m = new THREE.Mesh( box, multi ); grid( i * 7, 2, m.position ); m.position.z = 6; weirdScale( m ); scene.add( m ); meshes.push( m ); }
+		// objects born while the matrix organ is switched off: stock Object3Ds with no slot, in a page where mv is on
+		{ const cfg = globalThis.__3RS; globalThis.__3RS = { ...cfg, off: [ 'matrix' ] }; for ( let i = 0; i < 60; i ++ ) { const m = new THREE.Mesh( pick( geos ), mats[ i % 4 ] ); grid( i * 13 + 5, 2, m.position ); m.position.z = 3; m.rotation.set( rnd(), rnd(), rnd() ); scene.add( m ); meshes.push( m ); } globalThis.__3RS = cfg; }
 		const sm = new THREE.SpriteMaterial( { color: 0xffaa00 } );
 		for ( let i = 0; i < 100; i ++ ) { const s = new THREE.Sprite( sm ); grid( i * 11, 2, s.position ); s.position.z = 8; s.scale.set( 1 + rnd(), 0.5 + rnd(), 1 ); scene.add( s ); meshes.push( s ); }
 		const im = new THREE.InstancedMesh( box, mats[ 1 ], 16 ); const tmp = new THREE.Matrix4();
@@ -289,7 +291,7 @@ export function build( THREE, name, n, renderer, R ) {
 		populate( n, mats.slice( 0, 4 ), false );
 		const poke = ( tag, i ) => {
 
-			for ( let k = ( i * 7 ) % 13; k < n; k += 13 ) { const e = meshes[ k ].matrixWorld.elements; e[ 12 ] += 0.5; e[ 0 ] *= 1.25; e[ 5 ] = - e[ 5 ]; }
+			for ( let k = i % 4; k < n; k += 13 ) { const e = meshes[ k ].matrixWorld.elements; e[ 12 ] += 0.5; e[ 0 ] *= 1.25; e[ 5 ] = - e[ 5 ]; }
 			R.add( tag, [ i ] );
 
 		};

@@ -19,7 +19,7 @@ const M = [
 	[ 'hooked objects treated as plain', 'hooks:5000', 'core', 'object.onBeforeRender !== OBR || object.onAfterRender !== OAR || ', '' ],
 	[ 'material.onBeforeRender ignored', 'hooks:5000', 'core', 'material.onBeforeRender !== MBR || ', '' ],
 	[ 'layer test skipped in the run', 'multicam:4000', 'core', 'if ( object.layers.test( layers ) === false ) continue;', '' ],
-	[ 'foreign world matrix treated as slab', 'mixed:3000', 'core', 'if ( object[ kForeign ] !== false ) return false;', '' ],
+	[ 'objects without a slot (born with the matrix organ off) treated as slab-backed', 'mixed:3000', 'core', 'if ( object[ kForeign ] !== false ) return false;', '' ],
 	[ 'handed-out world matrix, written by user code, read from the slab', 'exposed:2000', 'core', 'if ( ( U8[ object[ kF ] + 1 ] & X_W ) === 0 ) return true;', 'return true;' ],
 	[ 'shadow pass also writes the normal matrix', 'shadows:3000', 'module', 'if ( batched === true ) mvPublishShadow( object );', 'if ( batched === true ) mvPublish( object );' ],
 	[ 'shadow hooks treated as plain', 'shadows:3000', 'core', 'return object.onBeforeShadow === OBS && object.onAfterShadow === OAS && ', 'return ' ],
@@ -28,7 +28,7 @@ const M = [
 		'for ( let j = k + 1; j < count; j ++ ) _queue[ j ].modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, _queue[ j ].matrixWorld );' ],
 	[ 'shadow: in-draw user code not noticed', 'shadowuser:2000', 'module', 'if ( epoch !== mvEpoch ) {\n\n\t\t\t\t// user code ran', 'if ( false ) {\n\n\t\t\t\t// user code ran' ],
 	[ 'upload callbacks not treated as user code', 'shadowuser:2000', 'core', 'if ( f !== AUC && f !== IUC ) mvUserCode();', '' ],
-	[ 'one element of one matrix per run off by one ulp', 'flat:1000', 'core', '_kernel.mv_update( bLIST, count, 1 | flagF32 );', '_kernel.mv_update( bLIST, count, 1 | flagF32 ); F64[ OUT + 12 ] *= 1 + 2 ** -52;' ],
+	[ 'one element of one matrix per run off by one ulp', 'flat:1000', 'core', 'ex.mv_update( bLIST, count, 1 | flagF32 );', 'ex.mv_update( bLIST, count, 1 | flagF32 ); F64[ OUT + 12 ] *= 1 + 2 ** -52;' ],
 	[ 'override material ignored in the run', 'multicam:4000', 'core', 'if ( material.allowOverride === true && overrideMaterial !== null ) material = overrideMaterial;\n\n\t\tif ( object.onBeforeRender', 'if ( object.onBeforeRender' ]
 ];
 
