@@ -12,3 +12,4 @@
 - ~23:59 mutation check: twin's compose off by 1e-15 relative in one entry -> 2370 mismatched records (matrix-dirty, cull-lists). Restored, twin fuzz 0 mismatches again.
 2026-12-20 00:00 gate run started on e249dd4
 - 2026-12-20 00:10 gate PASS on e249dd4 (+ LAB_NOTES line uncommitted): oracle, size, bundle (+798 B max), unit, diff 11 scenarios 1,217,181,067 cases 0 mismatches (async.scenario included), trace 25/25, coverage unchanged, churn. Report written; TTF and sizes re-measured with the twin moved (see report).
+- 2026-12-20 00:16 gate PASS again on clean f14280d; recorded in report.

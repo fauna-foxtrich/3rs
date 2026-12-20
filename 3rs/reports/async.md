@@ -153,3 +153,7 @@ The twin runs only in the few frames before the kernel arrives (two in the bench
 
 PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
 ```
+
+### Final gate run (clean tree, f14280d)
+
+`GATE_PORT=8500 node 3rs/gate/run.mjs --quick --base 7e89746` printed **PASS**: deviations, oracle (4985 × 3 bit-exact), size, bundle (+798 B max), unit +0 −0, diff (11 scenarios, 1,217,181,067 cases, 0 mismatches), trace 25/25, coverage unchanged, churn. The only commit after f14280d adds this paragraph.
