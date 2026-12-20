@@ -8,6 +8,8 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
+mod anim; // organ/anim: Skeleton.update, skinning bounds, AnimationMixer evaluation
+
 // ---- shared math ---------------------------------------------------------------------------
 
 #[inline(always)]

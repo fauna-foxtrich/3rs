@@ -28,11 +28,15 @@ export const ALWAYS_WASM = CFG.alwaysWasm === true; // route even childless node
 const USE_FINALIZER = CFG.finalizer !== false;
 
 const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4;
-const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) ) / 65536 );
+// organ/anim: a tail region for organ-owned data (bone inverses, keyframes, mixer buffers). Reserved, not
+// committed: untouched wasm pages cost address space only. Organs sub-allocate it themselves (see anim.js).
+const ORGAN_HEAP_BYTES = ( CFG.organHeapMB !== undefined ? CFG.organHeapMB : 512 ) << 20;
+const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) + ORGAN_HEAP_BYTES ) / 65536 );
 const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
 
 const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
-const ex = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory } } ).exports;
+// organ/anim: the kernel calls the host's own Math.sin / Math.acos (slerp), so results match the host bit for bit
+const ex = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory, sin: Math.sin, acos: Math.acos } } ).exports;
 
 const F64 = new Float64Array( memory.buffer );
 const I32 = new Int32Array( memory.buffer );
@@ -52,6 +56,11 @@ const ARENA = Math.ceil( ( FLAGS + N ) / 4 ); // u32 index
 const ARENA_END = ARENA + ARENA_U32;
 
 ex.a_init( POS * 8, QUAT * 8, SCALE * 8, LOCAL * 8, WORLD * 8, PARENT * 4, FLAGS );
+
+// organ/anim: [ORGAN_HEAP, ORGAN_HEAP_END) byte range after the order arena, 8-byte aligned
+export const ORGAN_HEAP = ( ARENA_END * 4 + 7 ) & ~ 7;
+export const ORGAN_HEAP_END = ORGAN_HEAP + ORGAN_HEAP_BYTES;
+export { memory as MEMORY };
 
 export const F_AUTO = 1, F_NEEDS = 2, F_WAUTO = 4, F_UPDATED = 8;
 
