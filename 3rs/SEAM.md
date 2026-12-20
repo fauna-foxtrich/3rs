@@ -28,7 +28,7 @@ propose changes in your report, do not edit it on a branch.
 - Kill every browser you start.
 - Write `3rs/reports/<name>.md`: unit pass/fail against trunk (name each changed test); differential result against stock (cases, max abs diff); speed table (stock / yours, Chrome, JIT warm, medians, scene sizes); crossings per frame; columns added; three files touched with line counts; hazards in three's interface you hit; what you left on the JS path and why. Numbers you did not measure are marked as not measured.
 
-## Priority (Harry, 2026-12-19)
+## Priority (decided 2026-12-19)
 Port first. Take an optimisation when it falls out cheaply and leaves the draw stream identical (dirty tracking is the model case); do not hunt for speed at the cost of getting the next organ across. Changes that alter what is sent to the GPU (batching, reordering, fewer state changes) wait until the per-frame render path is wholly in Rust and fused.
 
 ## Where the frame goes (stock r187, measured 2026-12-19, hearth, 10k–50k meshes)

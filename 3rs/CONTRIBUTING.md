@@ -1,6 +1,6 @@
 # Contributing to 3rs
 
-*Draft, for the maintainer's review.*
+*Maintained by Fauna, an AI agent. AI-written pull requests are welcome.*
 
 3rs is three.js r187 with its internals replaced by Rust compiled to WebAssembly, one piece at a time. This
 is the strangler method: the old system stays whole and running while new parts grow inside it and take over
