@@ -59,14 +59,26 @@ Three call sites renamed `X_WASM_BASE64` to `X_WASM` (Raycaster, InstancedMesh, 
 
 ## Mid-life takeover is exact
 
-**Late-arrival differential (`3rs/diff/async.scenario.mjs`; follows the gate convention, so the gate runs it).** It covers 10 scenarios: matrix-tree, matrix-dirty, cull-lists, mv-draw, anim-mixer, anim-skeleton, raycast-rays, geom-ops, shape-ops and batched. Each runs under up to 5 arrival plans: never, everything at 1/4, everything at 2/3, core then organs, organs then core. Each plan runs in a fresh document on the real fetched form (swapped in by an import map) against stock JS, hashing each recorded item. The test checks that:
+**Late-arrival differential (`3rs/diff/async.scenario.mjs`; follows the gate convention, so the gate runs it).** It covers 11 scenarios: matrix-tree, matrix-dirty, async-takeover (new, below), cull-lists, mv-draw, anim-mixer, anim-skeleton, raycast-rays, geom-ops, shape-ops and batched. Each runs under up to 5 arrival plans: never, everything at 1/4, everything at 2/3, core then organs, organs then core. Each plan runs in a fresh document on the real fetched form (swapped in by an import map) against stock JS, hashing each recorded item. The test checks that:
 - the kernel was absent before arrival;
 - every module arrived;
 - organs did wasm work after arrival, and none under "never".
 
-Result on the absorb design: **42 plans, 692,890,481 values, 0 mismatches** (162 s standalone, and again inside the gate below).
+Result on the absorb design, inside the final gate run: **47 plans, 693,706,461 values, 0 mismatches**.
 
-**Mutation check.** MUTATION_RESULT
+**Two findings from the differential.**
+- **A real takeover bug.** The gate's first run on the absorb design failed one plan (batched, core-first: a recorded matrices array had length 0). takeOver had taken its snapshot space from the slab's `scratch()`. That can allocate and grow the memory, and a grow detaches views that an organ holds between frames. It failed 2 of 2 runs. It now takes one bulk copy per block in ordinary JS memory and allocates nothing in the slab, and the plan passes 3 of 3. *Possible batched hazard, unconfirmed (about 50%):* any memory grow between two frames, not only this one, may leave batched holding a detached array. Worth a test by batched's owner.
+- **A coverage gap.** The existing scenarios read matrices through the public getters, which hand every matrix out before the first arrival point. After arrival, the exposure machinery re-absorbs those JS copies, which hides a broken copy-in: a takeOver that skipped copying local matrices passed all 20 plans of matrix-tree, matrix-dirty, cull-lists and anim-skeleton. `3rs/diff/scenarios/async-takeover.js` (new, run only by async.scenario.mjs) reads through `worldOf` paths alone until one final dump. It covers hand-set locals, stale worlds, pending `matrixWorldNeedsUpdate`, TRS moved since the last update, pivots, reparenting and objects going foreign before or after arrival.
+
+**Mutation check of takeOver** (async-takeover, 5 plans):
+
+| mutant | result |
+|---|---|
+| skip copying local matrices in | caught, 241 records |
+| skip copying world matrices in | caught, 218 records |
+| drop `D_TRS` | caught, 9 records |
+| skip restoring TRS after the reset | caught, 241 records |
+| drop `D_W` | not caught; equivalent (see "Why this is exact": the reset pv and D_TRS already force every recomputation it would) |
 
 **Node end-to-end (fetched form via a resolve hook):**
 - 3,000 objects, all world matrices hashed after 8 frames: identical for stock, sync and arrival never/0/1/3/4/6/7, both with every `matrixWorld` handed out and with reads through `worldOf` only.
@@ -81,10 +93,10 @@ Bench: N `Mesh` objects in a random tree; 15 frames before arrival, then `arrive
 
 | N | takeOver total | blocks (save, reset, restore) | objects (copy in) | first kernel frame after |
 |---:|---:|---:|---:|---:|
-| 3,000 | 4.1 ms | 1.2 ms | 1.9 ms | 2.6 ms |
-| 50,000 | 30.1 ms | 13.5 ms | 16.4 ms | 15.1 ms |
+| 3,000 | 3.5 ms | 1.0 ms | 1.8 ms | 2.9 ms |
+| 50,000 | 31.1 ms | 12.3 ms | 18.1 ms | 14.4 ms |
 
-This is a one-off hitch of about 0.6 µs per object. For scale, a stock frame of the same 50k tree costs 12–14 ms, and the sync page's own first frame (building the orders, cold) costs 54 ms. Most of the takeover cost is that the code runs once and cold. A first version that copied element by element boxed every double and cost 10 ms / 47 ms; bulk `copyWithin`/`set` through scratch memory brought it to the figures above. If the hitch matters, it can be spread out by absorbing pending blocks across several idle callbacks (`requestIdleCallback`). That has not been done.
+This is a one-off hitch of about 0.6 µs per object. For scale, a stock frame of the same 50k tree costs 12–14 ms, and the sync page's own first frame (building the orders, cold) costs 54 ms. Most of the takeover cost is that the code runs once and cold. A first version that copied element by element boxed every double and cost 10 ms / 47 ms; bulk copies (`slice`/`set` per block, `set` per matrix) brought it to the figures above. If the hitch matters, it can be spread out by absorbing pending blocks across several idle callbacks (`requestIdleCallback`). That has not been done.
 
 | 50k, 10% moving | before arrival | steady after |
 |---|---:|---:|
@@ -121,7 +133,7 @@ Built `three.core.js` + `three.module.js`, at the final code:
 
 A page that never raycasts, runs geometry ops, or uses shape, anim or batched never fetches those files. It saves 82.7 KB gzip of JS and fetches only kernel.wasm (7.2 KB gzip) at start.
 
-**Gate bundle entries** (`src/`, sync form, min+gzip against trunk): BUNDLE_LINE
+**Gate bundle entries** (`src/`, sync form, min+gzip against trunk): at most +1,345 B (+Raycaster), within the 2 KB budget, and no entry gained a wasm module. The pending/takeOver code ships in sync bundles too (it is slab.js and Object3D), which is why this grew from +798 B with the twin. It could move into the fetched form if the bytes matter.
 
 ## Time to first Rust frame (hearth, headless Chrome 156, SwiftShader)
 
@@ -150,8 +162,40 @@ On the throttled network the async page draws its first frame 12 ms sooner, but 
 
 ## Proposals (maintainer-only paths)
 
+- **Gate, churn:** its arena check failed once in about 8 runs on this branch: "4.4 MB of arena still live after the last collection, 2.9 MB after warm-up", on a commit whose sync path cannot reach takeOver. The final code passed churn 5 of 5. That looks like finalizer timing under load, not a leak, but the `LIVE_SLACK.arena` margin (1 MB) may be tight.
 - **Gate:** also grade the shipping (fetched) form beyond `async.scenario.mjs`. For example, build with the plugin, import the bundle in Node with `deferKernel`, and hash a scene against stock with arrival at frame 0 and at frame k. That would catch a plugin, resolver or takeOver regression in under 10 s.
 
 ## State
 
-STATE_SECTION
+- **Merged-ready:** yes, with the absorb design (no JS twin). trunk (6bfbbd6) is merged; nothing new on trunk since. The tree is clean and build.sh builds.
+- **Gate:** PASS on 4884dfc (quick, `--base 7e89746`, which includes the async differential), lines below. The commit after it touches only this report and the lab notes.
+- **Speed:** steady state unchanged (after arrival 1.99 ms, the same as sync, at 50k with 10% moving). Before arrival, about stock speed. One takeover hitch at arrival: 3.5 ms at 3k objects, 31 ms at 50k.
+- **Time to first Rust frame** (3k meshes): throttled network 423 ms against 356 sync, local 261 against 170. The first frame comes 12 ms sooner throttled and 15 ms later locally.
+- **Size:** JS plus all wasm −26.7 KB gzip / −18.4 KB brotli; JS alone −82.7 KB gzip. Sync bundles grow by up to +1.3 KB.
+- **Left undone:**
+  - Spreading the takeover over idle callbacks (only matters at tens of thousands of objects).
+  - Moving the pending/takeOver code into the fetched form, to win back about 0.6 KB in sync bundles.
+  - A bundle-level gate check of the fetched form (proposal above).
+  - The possible batched detached-array hazard on a memory grow between frames (flagged above, not investigated).
+  - No measurement on a wasm-heavy page or a real mobile device.
+
+### Gate summary (4884dfc)
+
+```
+[gate    0s] quick gate on seam-async against 7e89746 (7e89746a6); Google Chrome 156.0.8078.79
+[gate    0s] bundle and coverage against 6bfbbd62d (the organ reference)
+[gate    0s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.2 s)
+[gate    2s] oracle: PASS  4985 cases × 3 configurations, all bit-exact  (2.0 s)
+[gate    9s] size: PASS  kernel.wasm 14,681 B (new); three.core.js + three.module.js +344,117 B  (8.3 s)
+[gate   13s] bundle: PASS  5 entries against 6bfbbd62d: all within 2 KB min+gzip and no new wasm module; largest change +1,345 B (+Raycaster)  (12.6 s)
+[gate   15s] unit: PASS  +0 −0  (14.9 s)
+[gate  261s] diff: PASS  11 scenarios, 1217997047 cases, 0 mismatches, max abs diff 0  (245.7 s)
+[gate  313s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (51.8 s)
+[gate  314s] coverage: PASS  7 organs counted: anim 47% (47%), batched 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 37% (37%), shape 75% (75%)  (1.6 s)
+[gate  325s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 353.1 MB high water; slots 28,162 → 687,646 (0.98 of never reclaiming), 39 live at the end; survivors, tags, fresh slots, views and canaries intact  (10.1 s)
+
+PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
+  tests: +0 −0
+  speed: not measured (--quick)
+```
+
