@@ -23,3 +23,12 @@ Mac copy: `~/3rs/wt-shadow-draws` (rsync of the worktree), before-tree `~/3rs/wt
   0.05 ms at 10k, but stock re-reads matrixWorld after getProgram, which can run user code: not exact for free).
 - 09:15 gate --quick (port 8540) started on ddb35ac. 09:33 Mac whole-frame run started (go.sh: full after,
   full before, then fresh pages for 5 scenes x {after, before}); Mac load average 5.6 to 6.9 at start (others).
+- 09:24 gate --quick on ddb35ac: PASS (diff 0 mismatches, trace 25/25 identical, coverage shadow 100%).
+- 09:56 full-after done; 10:20 full-before done (Mac load briefly 21: Spotlight indexing my copies + a scraper);
+  10:30 fresh pages done. Long run geomean whole frame x1.059 -> x1.092; static 10k +shadow 0.91 -> 1.01,
+  moving 10k +shadow 0.97 -> 1.07, moving 50k +shadow 1.01 -> 1.09. Fresh: 0.88 -> 1.05, 0.92 -> 1.07, 0.99 -> 1.15.
+- 10:35 Page-history profile (PRE=mixed,multi,unique-moving+shadow,static): stock shadow 6.37, trunk 7.79 ms.
+  Extra is mostly self time on the setProgram call line in renderBufferDirect (2.07 vs 1.15). trace-opt/deopt:
+  same deopt kinds and counts for both builds. Stopped here; the residual and the structural lever are in the report.
+- 10:40 Killed my two orphan chrome_crashpad_handler processes on the Mac, removed ~/3rs/wt-shadow-draws-before.
+  ~/3rs/wt-shadow-draws stays (results copied back into 3rs/bench/shadow-draws/wf-results).
