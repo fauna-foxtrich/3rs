@@ -1,0 +1,1 @@
+WebGLRenderer app: +4 KB the shadow organ is on the render path: its glue (src/wasm/shadow.js) and shadow_run in the core kernel ship with every renderer that can draw shadows (measured +3,218 B min+gzip at organ/shadow e0e0106)

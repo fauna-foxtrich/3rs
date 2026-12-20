@@ -14,6 +14,7 @@ import { Frustum } from '../../math/Frustum.js';
 import { DepthTexture } from '../../textures/DepthTexture.js';
 import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 
+import { shadowBegin, shadowWalk } from '../../wasm/shadow.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
@@ -92,6 +93,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 	let _previousType = this.type;
 
 	this.render = function ( lights, scene, camera ) {
+
+		const culled = shadowBegin(); // 3rs: what the cull organ left for this render, or null
 
 		if ( scope.enabled === false ) return;
 		if ( scope.autoUpdate === false && scope.needsUpdate === false ) return;
@@ -312,7 +315,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 					}
 
-					_lightPositionWorld.setFromMatrixPosition( light.matrixWorld );
+					_lightPositionWorld.setFromMatrixPosition( worldOf( light ) ); // 3rs: read without handing the matrix out
 					camera.position.copy( _lightPositionWorld );
 
 					_lookTarget.copy( camera.position );
@@ -359,7 +362,12 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 				_frustum = shadow.getFrustum( face );
 
-				renderCasters( scene, camera, shadowCamera, light, layers, this.type ); // 3rs organ/mv (stock: renderObject)
+				// 3rs: walk and cull in the kernel, one call per (light, viewport); false = not taken
+				if ( shadowWalk( culled, scene, camera, shadowCamera, light, layers, this.type, _frustum, _3rs ) === false ) {
+
+					renderCasters( scene, camera, shadowCamera, light, layers, this.type ); // 3rs organ/mv (stock: renderObject)
+
+				}
 
 			}
 
@@ -782,6 +790,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		}
 
 	}
+
+	const _3rs = { renderer, objects, getDepthMaterial, renderObject };
 
 	function onMaterialDispose( event ) {
 

@@ -1,0 +1,32 @@
+GPU: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)
+setup done 10000 dir
+warm stock {"render":52.45250000059605,"shadow":15.894999995827675,"draws":20001,"crossings":0}
+warm cull {"render":50.445000007748604,"shadow":16.632499992847443,"draws":20001,"crossings":0}
+warm rust {"render":48.804999992251396,"shadow":15.922499999403954,"draws":20001,"crossings":1}
+n=10000 dir draws/frame=20001 crossings/frame=1 | shadow pass ms stock 15.38 cull 16.53 rust 15.35 (1.00x) | render ms stock 50.75 cull 49.72 rust 46.84 (1.08x)
+setup done 10000 spot4
+warm stock {"render":119.23499999940395,"shadow":76.69999998807907,"draws":49636,"crossings":0}
+warm cull {"render":114.25999999046326,"shadow":75.00249999761581,"draws":49636,"crossings":0}
+warm rust {"render":111.51250000298023,"shadow":72.79749999940395,"draws":49636,"crossings":4}
+n=10000 spot4 draws/frame=49636 crossings/frame=4 | shadow pass ms stock 73.30 cull 71.57 rust 69.59 (1.05x) | render ms stock 113.37 cull 108.31 rust 106.42 (1.07x)
+setup done 10000 point
+warm stock {"render":74.40250000357628,"shadow":33.95499999821186,"draws":20332,"crossings":0}
+warm cull {"render":70.32999999821186,"shadow":33.867499992251396,"draws":20332,"crossings":0}
+warm rust {"render":64.93500000238419,"shadow":28.09749999642372,"draws":20332,"crossings":6}
+n=10000 point draws/frame=20332 crossings/frame=6 | shadow pass ms stock 33.59 cull 33.37 rust 27.95 (1.20x) | render ms stock 73.17 cull 70.01 rust 64.38 (1.14x)
+GPU: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)
+setup done 50000 dir
+warm stock {"render":263.372499987483,"shadow":79.01999999582767,"draws":100001,"crossings":0}
+warm cull {"render":248.8974999934435,"shadow":79.78249998390675,"draws":100001,"crossings":0}
+warm rust {"render":250.0649999976158,"shadow":82.52750000357628,"draws":100001,"crossings":1}
+n=50000 dir draws/frame=100001 crossings/frame=1 | shadow pass ms stock 76.64 cull 77.81 rust 80.59 (0.95x) | render ms stock 257.80 cull 243.35 rust 244.23 (1.06x)
+setup done 50000 spot4
+warm stock {"render":590.2425000071526,"shadow":376.2250000089407,"draws":248143,"crossings":0}
+warm cull {"render":576.2624999880791,"shadow":378.01749999821186,"draws":248143,"crossings":0}
+warm rust {"render":558.3425000160933,"shadow":360.3049999922514,"draws":248143,"crossings":4}
+n=50000 spot4 draws/frame=248143 crossings/frame=4 | shadow pass ms stock 379.65 cull 388.63 rust 365.98 (1.04x) | render ms stock 597.40 cull 592.54 rust 577.10 (1.04x)
+setup done 50000 point
+warm stock {"render":412.3774999976158,"shadow":176.80750000476837,"draws":100733,"crossings":0}
+warm cull {"render":384.4949999898672,"shadow":176.8725000023842,"draws":100733,"crossings":0}
+warm rust {"render":345.0274999886751,"shadow":142.08500000834465,"draws":100733,"crossings":6}
+n=50000 point draws/frame=100733 crossings/frame=6 | shadow pass ms stock 174.31 cull 170.40 rust 138.90 (1.25x) | render ms stock 389.30 cull 365.59 rust 332.73 (1.17x)

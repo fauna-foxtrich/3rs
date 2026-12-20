@@ -1,0 +1,1132 @@
+{
+ "scenarios": 62,
+ "failed": 0,
+ "tot": {
+  "calls": 5829692,
+  "draws": 1150725,
+  "walks": 1425,
+  "crossings": 1223,
+  "stock": 202,
+  "casters": 743618,
+  "escapes": 340433,
+  "resumes": 60
+ },
+ "rows": [
+  {
+   "name": "d pcf lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 27333,
+   "draws": 5004,
+   "hookLog": 0,
+   "stats": {
+    "walks": 6,
+    "crossings": 6,
+    "stock": 0,
+    "casters": 1579,
+    "escapes": 568,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "s pcf lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 29180,
+   "draws": 5429,
+   "hookLog": 0,
+   "stats": {
+    "walks": 6,
+    "crossings": 6,
+    "stock": 0,
+    "casters": 1764,
+    "escapes": 590,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p pcf lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 40312,
+   "draws": 7254,
+   "hookLog": 0,
+   "stats": {
+    "walks": 36,
+    "crossings": 36,
+    "stock": 0,
+    "casters": 6471,
+    "escapes": 3600,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ds pcf lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 35320,
+   "draws": 6191,
+   "hookLog": 0,
+   "stats": {
+    "walks": 10,
+    "crossings": 10,
+    "stock": 0,
+    "casters": 2920,
+    "escapes": 1163,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 55265,
+   "draws": 9492,
+   "hookLog": 0,
+   "stats": {
+    "walks": 46,
+    "crossings": 46,
+    "stock": 0,
+    "casters": 9632,
+    "escapes": 4971,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd pcf lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 63967,
+   "draws": 11569,
+   "hookLog": 0,
+   "stats": {
+    "walks": 52,
+    "crossings": 52,
+    "stock": 0,
+    "casters": 11521,
+    "escapes": 5318,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d basic lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 29724,
+   "draws": 5492,
+   "hookLog": 0,
+   "stats": {
+    "walks": 6,
+    "crossings": 6,
+    "stock": 0,
+    "casters": 1683,
+    "escapes": 593,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "s basic lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 31243,
+   "draws": 5809,
+   "hookLog": 0,
+   "stats": {
+    "walks": 6,
+    "crossings": 6,
+    "stock": 0,
+    "casters": 1896,
+    "escapes": 621,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p basic lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 44169,
+   "draws": 8315,
+   "hookLog": 0,
+   "stats": {
+    "walks": 36,
+    "crossings": 36,
+    "stock": 0,
+    "casters": 6597,
+    "escapes": 3576,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ds basic lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 37930,
+   "draws": 6666,
+   "hookLog": 0,
+   "stats": {
+    "walks": 10,
+    "crossings": 10,
+    "stock": 0,
+    "casters": 2924,
+    "escapes": 1212,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp basic lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 50282,
+   "draws": 8904,
+   "hookLog": 0,
+   "stats": {
+    "walks": 46,
+    "crossings": 46,
+    "stock": 0,
+    "casters": 9013,
+    "escapes": 4810,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd basic lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 62183,
+   "draws": 11255,
+   "hookLog": 0,
+   "stats": {
+    "walks": 52,
+    "crossings": 52,
+    "stock": 0,
+    "casters": 10831,
+    "escapes": 5553,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d vsm lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 31634,
+   "draws": 5770,
+   "hookLog": 0,
+   "stats": {
+    "walks": 6,
+    "crossings": 6,
+    "stock": 0,
+    "casters": 2050,
+    "escapes": 755,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "s vsm lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 33258,
+   "draws": 6336,
+   "hookLog": 0,
+   "stats": {
+    "walks": 6,
+    "crossings": 6,
+    "stock": 0,
+    "casters": 2068,
+    "escapes": 674,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p vsm lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 22855,
+   "draws": 4368,
+   "hookLog": 0,
+   "stats": {
+    "walks": 0,
+    "crossings": 0,
+    "stock": 0,
+    "casters": 0,
+    "escapes": 0,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ds vsm lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 36186,
+   "draws": 6896,
+   "hookLog": 0,
+   "stats": {
+    "walks": 10,
+    "crossings": 10,
+    "stock": 0,
+    "casters": 3354,
+    "escapes": 1401,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp vsm lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 40433,
+   "draws": 7107,
+   "hookLog": 0,
+   "stats": {
+    "walks": 10,
+    "crossings": 10,
+    "stock": 0,
+    "casters": 3599,
+    "escapes": 1556,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd vsm lod",
+   "n": 1000,
+   "frames": 6,
+   "calls": 45022,
+   "draws": 8612,
+   "hookLog": 0,
+   "stats": {
+    "walks": 16,
+    "crossings": 16,
+    "stock": 0,
+    "casters": 5463,
+    "escapes": 2092,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ssss pcf",
+   "n": 1000,
+   "frames": 6,
+   "calls": 46855,
+   "draws": 8704,
+   "hookLog": 0,
+   "stats": {
+    "walks": 22,
+    "crossings": 22,
+    "stock": 0,
+    "casters": 6440,
+    "escapes": 2410,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "pp pcf",
+   "n": 1000,
+   "frames": 6,
+   "calls": 58712,
+   "draws": 10642,
+   "hookLog": 0,
+   "stats": {
+    "walks": 60,
+    "crossings": 60,
+    "stock": 0,
+    "casters": 12832,
+    "escapes": 7392,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ddd pcf",
+   "n": 1000,
+   "frames": 6,
+   "calls": 41394,
+   "draws": 7782,
+   "hookLog": 0,
+   "stats": {
+    "walks": 16,
+    "crossings": 16,
+    "stock": 0,
+    "casters": 4686,
+    "escapes": 1848,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf hooks",
+   "n": 1000,
+   "frames": 6,
+   "calls": 59913,
+   "draws": 10325,
+   "hookLog": 328,
+   "stats": {
+    "walks": 46,
+    "crossings": 6,
+    "stock": 40,
+    "casters": 1696,
+    "escapes": 115,
+    "resumes": 6
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp vsm hooks",
+   "n": 1000,
+   "frames": 6,
+   "calls": 39139,
+   "draws": 7179,
+   "hookLog": 144,
+   "stats": {
+    "walks": 10,
+    "crossings": 6,
+    "stock": 4,
+    "casters": 2007,
+    "escapes": 33,
+    "resumes": 6
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dp pcf hooks",
+   "n": 1000,
+   "frames": 6,
+   "calls": 41326,
+   "draws": 6746,
+   "hookLog": 8140,
+   "stats": {
+    "walks": 40,
+    "crossings": 6,
+    "stock": 34,
+    "casters": 1301,
+    "escapes": 14,
+    "resumes": 6
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ddd pcf csm",
+   "n": 1000,
+   "frames": 6,
+   "calls": 36661,
+   "draws": 6563,
+   "hookLog": 0,
+   "stats": {
+    "walks": 16,
+    "crossings": 16,
+    "stock": 0,
+    "casters": 3519,
+    "escapes": 1796,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ddd vsm csm",
+   "n": 1000,
+   "frames": 6,
+   "calls": 38213,
+   "draws": 6563,
+   "hookLog": 0,
+   "stats": {
+    "walks": 16,
+    "crossings": 16,
+    "stock": 0,
+    "casters": 4197,
+    "escapes": 2260,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf manual",
+   "n": 1000,
+   "frames": 8,
+   "calls": 48646,
+   "draws": 8048,
+   "hookLog": 0,
+   "stats": {
+    "walks": 22,
+    "crossings": 22,
+    "stock": 0,
+    "casters": 2765,
+    "escapes": 341,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf mapAuto",
+   "n": 1000,
+   "frames": 8,
+   "calls": 47609,
+   "draws": 7955,
+   "hookLog": 0,
+   "stats": {
+    "walks": 23,
+    "crossings": 23,
+    "stock": 0,
+    "casters": 2918,
+    "escapes": 348,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ds pcf typeFlip",
+   "n": 1000,
+   "frames": 8,
+   "calls": 50535,
+   "draws": 8632,
+   "hookLog": 0,
+   "stats": {
+    "walks": 14,
+    "crossings": 14,
+    "stock": 0,
+    "casters": 3976,
+    "escapes": 1222,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf odd",
+   "n": 1000,
+   "frames": 6,
+   "calls": 54587,
+   "draws": 9521,
+   "hookLog": 0,
+   "stats": {
+    "walks": 46,
+    "crossings": 0,
+    "stock": 46,
+    "casters": 0,
+    "escapes": 0,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf clip",
+   "n": 1000,
+   "frames": 6,
+   "calls": 53194,
+   "draws": 9199,
+   "hookLog": 0,
+   "stats": {
+    "walks": 46,
+    "crossings": 46,
+    "stock": 0,
+    "casters": 8930,
+    "escapes": 4450,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp vsm lod+hooks",
+   "n": 30,
+   "frames": 6,
+   "calls": 4224,
+   "draws": 223,
+   "hookLog": 4,
+   "stats": {
+    "walks": 10,
+    "crossings": 9,
+    "stock": 1,
+    "casters": 99,
+    "escapes": 38,
+    "resumes": 1
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d pcf lod",
+   "n": 5000,
+   "frames": 4,
+   "calls": 92687,
+   "draws": 18000,
+   "hookLog": 0,
+   "stats": {
+    "walks": 4,
+    "crossings": 4,
+    "stock": 0,
+    "casters": 6281,
+    "escapes": 2757,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf",
+   "n": 5000,
+   "frames": 4,
+   "calls": 169516,
+   "draws": 33241,
+   "hookLog": 0,
+   "stats": {
+    "walks": 32,
+    "crossings": 32,
+    "stock": 0,
+    "casters": 38689,
+    "escapes": 23028,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd vsm",
+   "n": 5000,
+   "frames": 4,
+   "calls": 142314,
+   "draws": 30794,
+   "hookLog": 0,
+   "stats": {
+    "walks": 12,
+    "crossings": 12,
+    "stock": 0,
+    "casters": 22280,
+    "escapes": 10178,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ssss basic",
+   "n": 5000,
+   "frames": 4,
+   "calls": 153430,
+   "draws": 32903,
+   "hookLog": 0,
+   "stats": {
+    "walks": 16,
+    "crossings": 16,
+    "stock": 0,
+    "casters": 24983,
+    "escapes": 11252,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p pcf hooks",
+   "n": 5000,
+   "frames": 4,
+   "calls": 135356,
+   "draws": 25825,
+   "hookLog": 24,
+   "stats": {
+    "walks": 24,
+    "crossings": 19,
+    "stock": 5,
+    "casters": 12616,
+    "escapes": 1719,
+    "resumes": 4
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d pcf lod",
+   "n": 20000,
+   "frames": 4,
+   "calls": 360906,
+   "draws": 71986,
+   "hookLog": 0,
+   "stats": {
+    "walks": 4,
+    "crossings": 4,
+    "stock": 0,
+    "casters": 24950,
+    "escapes": 11313,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp pcf",
+   "n": 20000,
+   "frames": 4,
+   "calls": 656033,
+   "draws": 134493,
+   "hookLog": 0,
+   "stats": {
+    "walks": 32,
+    "crossings": 32,
+    "stock": 0,
+    "casters": 154192,
+    "escapes": 90703,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd vsm",
+   "n": 20000,
+   "frames": 4,
+   "calls": 529935,
+   "draws": 117792,
+   "hookLog": 0,
+   "stats": {
+    "walks": 12,
+    "crossings": 12,
+    "stock": 0,
+    "casters": 88121,
+    "escapes": 41147,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ssss basic",
+   "n": 20000,
+   "frames": 4,
+   "calls": 599785,
+   "draws": 131062,
+   "hookLog": 0,
+   "stats": {
+    "walks": 16,
+    "crossings": 16,
+    "stock": 0,
+    "casters": 101364,
+    "escapes": 44930,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p pcf hooks",
+   "n": 20000,
+   "frames": 4,
+   "calls": 509730,
+   "draws": 99535,
+   "hookLog": 324,
+   "stats": {
+    "walks": 24,
+    "crossings": 4,
+    "stock": 20,
+    "casters": 18204,
+    "escapes": 387,
+    "resumes": 4
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d pcf lod+hooks+csm",
+   "n": 300,
+   "frames": 8,
+   "calls": 12185,
+   "draws": 2003,
+   "hookLog": 0,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 435,
+    "escapes": 83,
+    "resumes": 1
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "s vsm lod+hooks+csm",
+   "n": 390,
+   "frames": 8,
+   "calls": 16153,
+   "draws": 2970,
+   "hookLog": 0,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 971,
+    "escapes": 286,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p basic lod+hooks+csm",
+   "n": 480,
+   "frames": 8,
+   "calls": 26737,
+   "draws": 4627,
+   "hookLog": 0,
+   "stats": {
+    "walks": 48,
+    "crossings": 48,
+    "stock": 0,
+    "casters": 3774,
+    "escapes": 1914,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ds pcf lod+hooks+csm",
+   "n": 570,
+   "frames": 8,
+   "calls": 27471,
+   "draws": 4409,
+   "hookLog": 0,
+   "stats": {
+    "walks": 14,
+    "crossings": 14,
+    "stock": 0,
+    "casters": 1950,
+    "escapes": 754,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp vsm lod+hooks+csm",
+   "n": 660,
+   "frames": 8,
+   "calls": 35007,
+   "draws": 5954,
+   "hookLog": 172,
+   "stats": {
+    "walks": 14,
+    "crossings": 8,
+    "stock": 6,
+    "casters": 1686,
+    "escapes": 97,
+    "resumes": 8
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd basic lod+hooks+csm",
+   "n": 750,
+   "frames": 8,
+   "calls": 54758,
+   "draws": 9765,
+   "hookLog": 0,
+   "stats": {
+    "walks": 70,
+    "crossings": 70,
+    "stock": 0,
+    "casters": 9161,
+    "escapes": 4275,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d pcf lod+hooks+csm",
+   "n": 840,
+   "frames": 8,
+   "calls": 32358,
+   "draws": 5990,
+   "hookLog": 0,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 1777,
+    "escapes": 558,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "s vsm lod+hooks+csm",
+   "n": 930,
+   "frames": 8,
+   "calls": 38493,
+   "draws": 7443,
+   "hookLog": 0,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 2524,
+    "escapes": 702,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p basic lod+hooks+csm",
+   "n": 1020,
+   "frames": 8,
+   "calls": 54501,
+   "draws": 10343,
+   "hookLog": 496,
+   "stats": {
+    "walks": 48,
+    "crossings": 8,
+    "stock": 40,
+    "casters": 1430,
+    "escapes": 13,
+    "resumes": 8
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ds pcf lod+hooks+csm",
+   "n": 1110,
+   "frames": 8,
+   "calls": 52196,
+   "draws": 9399,
+   "hookLog": 0,
+   "stats": {
+    "walks": 14,
+    "crossings": 14,
+    "stock": 0,
+    "casters": 4023,
+    "escapes": 1393,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp vsm lod+hooks+csm",
+   "n": 1200,
+   "frames": 8,
+   "calls": 53355,
+   "draws": 10368,
+   "hookLog": 0,
+   "stats": {
+    "walks": 14,
+    "crossings": 14,
+    "stock": 0,
+    "casters": 4828,
+    "escapes": 1762,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd basic lod+hooks+csm",
+   "n": 1290,
+   "frames": 8,
+   "calls": 97536,
+   "draws": 19209,
+   "hookLog": 0,
+   "stats": {
+    "walks": 70,
+    "crossings": 70,
+    "stock": 0,
+    "casters": 18040,
+    "escapes": 7624,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d pcf lod+hooks+csm",
+   "n": 1380,
+   "frames": 8,
+   "calls": 53660,
+   "draws": 10217,
+   "hookLog": 206,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 2848,
+    "escapes": 56,
+    "resumes": 8
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "s vsm lod+hooks+csm",
+   "n": 1470,
+   "frames": 8,
+   "calls": 62617,
+   "draws": 12369,
+   "hookLog": 0,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 4054,
+    "escapes": 1109,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "p basic lod+hooks+csm",
+   "n": 1560,
+   "frames": 8,
+   "calls": 82890,
+   "draws": 15802,
+   "hookLog": 0,
+   "stats": {
+    "walks": 48,
+    "crossings": 48,
+    "stock": 0,
+    "casters": 11654,
+    "escapes": 5520,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "ds pcf lod+hooks+csm",
+   "n": 1650,
+   "frames": 8,
+   "calls": 72430,
+   "draws": 13516,
+   "hookLog": 0,
+   "stats": {
+    "walks": 14,
+    "crossings": 14,
+    "stock": 0,
+    "casters": 5529,
+    "escapes": 2064,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dsp vsm lod+hooks+csm",
+   "n": 1740,
+   "frames": 8,
+   "calls": 78994,
+   "draws": 15319,
+   "hookLog": 722,
+   "stats": {
+    "walks": 14,
+    "crossings": 8,
+    "stock": 6,
+    "casters": 4264,
+    "escapes": 134,
+    "resumes": 8
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "dspd basic lod+hooks+csm",
+   "n": 1830,
+   "frames": 8,
+   "calls": 141457,
+   "draws": 27231,
+   "hookLog": 0,
+   "stats": {
+    "walks": 70,
+    "crossings": 70,
+    "stock": 0,
+    "casters": 24942,
+    "escapes": 10709,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "d pcf lod+hooks+csm",
+   "n": 1920,
+   "frames": 8,
+   "calls": 71043,
+   "draws": 13824,
+   "hookLog": 0,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 4057,
+    "escapes": 1198,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  },
+  {
+   "name": "s vsm lod+hooks+csm",
+   "n": 2010,
+   "frames": 8,
+   "calls": 78855,
+   "draws": 15785,
+   "hookLog": 0,
+   "stats": {
+    "walks": 8,
+    "crossings": 8,
+    "stock": 0,
+    "casters": 5260,
+    "escapes": 1448,
+    "resumes": 0
+   },
+   "cullStock": 0,
+   "differences": {}
+  }
+ ]
+}
