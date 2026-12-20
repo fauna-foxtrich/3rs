@@ -19,7 +19,7 @@ import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
 import { worldOf } from '../../wasm/slab.js';
-import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN } from '../../wasm/mv.js';
+import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN, mvW } from '../../wasm/mv.js';
 
 const _cubeDirections = [
 	/*@__PURE__*/ new Vector3( 1, 0, 0 ), /*@__PURE__*/ new Vector3( - 1, 0, 0 ), /*@__PURE__*/ new Vector3( 0, 1, 0 ),
@@ -591,7 +591,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 					flushCasters( camera, shadowCamera, light, type );
 					if ( _resume !== null ) return;
 
-					object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
+					mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: not handed out (mv.js)
 					drawCaster( object, camera, shadowCamera, light, type );
 
 				}
@@ -629,7 +629,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 			_queue[ k ] = null; // hold no objects between passes
 
 			if ( batched === true ) mvPublishShadow( object ); // computed ahead by the kernel, published at the stock moment
-			else object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
+			else mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: not handed out (mv.js)
 
 			drawCaster( object, camera, shadowCamera, light, type );
 
@@ -737,7 +737,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
 
-				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
+				mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: not handed out (mv.js)
 
 				const geometry = objects.update( object );
 				const material = object.material;

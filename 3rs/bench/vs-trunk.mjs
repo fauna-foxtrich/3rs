@@ -93,12 +93,19 @@ try {
 	for ( const s of scenes ) {
 
 		const [ kind, n ] = s.split( ':' );
-		const libs = [ ...REFS.map( l => [ l, l, [ false ] ] ), [ 'mv', 'mv', [ [ 'mv-main' ] ] ], [ 'mvAll', 'mv', [ false ] ] ];
+		// --ship: every page as shipped (main passes stock, off: [ 'mv-main' ]), refs included; --null adds a second trunk
+		// page (trunkB) as a control for page-order bias; --rotate turns the page order by one each round.
+		const M = args.includes( '--ship' ) ? [ [ 'mv-main' ] ] : [ false ];
+		const libs = [ ...REFS.map( l => [ l, l, M ] ), ...( args.includes( '--null' ) ? [ [ 'trunkB', 'trunk', M ] ] : [] ), [ 'mv', 'mv', [ [ 'mv-main' ] ] ], ...( args.includes( '--ship' ) ? [] : [ [ 'mvAll', 'mv', [ false ] ] ] ) ];
 		const pages = [];
 		for ( const [ name, lib, modes ] of libs ) { const page = await open( lib, kind, n ); await run( page, WARMUP, false, modes ); pages.push( [ name, page, modes ] ); }
 		const med = {}; for ( const [ name ] of libs ) med[ name ] = [];
 
-		for ( let r = 0; r < REPS; r ++ ) for ( const [ name, page, modes ] of pages ) { await page.bringToFront(); const [ a ] = await run( page, BLOCK, true, modes ); med[ name ].push( median( a.render ) ); }
+		for ( let r = 0; r < REPS; r ++ ) for ( let j = 0; j < pages.length; j ++ ) {
+
+			const [ name, page, modes ] = pages[ ( j + ( args.includes( '--rotate' ) ? r : 0 ) ) % pages.length ]; await page.bringToFront(); const [ a ] = await run( page, BLOCK, true, modes ); med[ name ].push( median( a.render ) );
+
+		}
 
 		for ( const [ , page ] of pages ) await page.close();
 		const base = med[ REFS[ 0 ] ], f = x => x.toFixed( 3 );
