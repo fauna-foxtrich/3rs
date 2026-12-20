@@ -646,8 +646,23 @@ function WebGLBindingStates( gl, attributes ) {
 
 	}
 
+	// 3rs SPIKE(submit): let the submit organ rebind a binding state it has already validated
+	function getCurrentState() { return currentState; }
+	function bindState( state ) {
+
+		if ( currentState !== state ) {
+
+			currentState = state;
+			bindVertexArrayObject( currentState.object );
+
+		}
+
+	}
+
 	return {
 
+		getCurrentState: getCurrentState,
+		bindState: bindState,
 		setup: setup,
 		reset: reset,
 		resetDefaultState: resetDefaultState,

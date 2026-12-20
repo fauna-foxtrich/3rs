@@ -1,0 +1,67 @@
+{
+ "date": "2026-12-20T01:19:14.104Z",
+ "chrome": "Chrome/156.0.8078.79",
+ "task": "identity",
+ "scenes": {
+  "mixed:3000": {
+   "glCallsPerFrame": [
+    21236,
+    19803,
+    19844,
+    20012,
+    19847,
+    20098,
+    20070,
+    21271,
+    20176
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "jsc": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 1183,
+      "stock": 2303,
+      "sync": 0,
+      "setup": 693,
+      "bindFast": 155,
+      "crossings": 0
+     }
+    }
+   }
+  },
+  "multi:10000": {
+   "glCallsPerFrame": [
+    80752,
+    79268,
+    79268,
+    79268,
+    79268,
+    79268,
+    79268,
+    79268,
+    79268
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "jsc": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9950,
+      "stock": 51,
+      "sync": 0,
+      "setup": 50,
+      "bindFast": 9184,
+      "crossings": 0
+     }
+    }
+   }
+  }
+ }
+}

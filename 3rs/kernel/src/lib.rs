@@ -3,6 +3,8 @@
 //! (left-associated, no FMA) so results are bit-identical to the JS implementation.
 #![no_std]
 
+pub mod submit; // SPIKE: per-draw submit decisions
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}

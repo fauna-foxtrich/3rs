@@ -1,0 +1,693 @@
+{
+ "date": "2026-12-20T01:12:13.853Z",
+ "chrome": "Chrome/156.0.8078.79",
+ "task": "identity",
+ "scenes": {
+  "static:1000": {
+   "glCallsPerFrame": [
+    3105,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "static:10000": {
+   "glCallsPerFrame": [
+    30105,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "static:50000": {
+   "glCallsPerFrame": [
+    150105,
+    150001,
+    150001,
+    150001,
+    150001,
+    150001,
+    150001,
+    150001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 49999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 49999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 49999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "moving:1000": {
+   "glCallsPerFrame": [
+    3105,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "moving:10000": {
+   "glCallsPerFrame": [
+    30105,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "moving:50000": {
+   "glCallsPerFrame": [
+    150105,
+    150001,
+    150001,
+    150001,
+    150001,
+    150001,
+    150001,
+    150001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 49999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 49999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 49999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "hierarchy:10000": {
+   "glCallsPerFrame": [
+    30105,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001,
+    30001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "multi:10000": {
+   "glCallsPerFrame": [
+    80752,
+    79268,
+    79268,
+    79268,
+    79268,
+    79268,
+    79268,
+    79268
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9950,
+      "stock": 51,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9950,
+      "stock": 51,
+      "sync": 50,
+      "setup": 50,
+      "bindFast": 9184,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 9950,
+      "stock": 51,
+      "sync": 50,
+      "setup": 0,
+      "bindFast": 9234,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "culled:10000": {
+   "glCallsPerFrame": [
+    3105,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001,
+    3001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 1,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 999,
+      "stock": 1,
+      "sync": 1,
+      "setup": 0,
+      "bindFast": 1,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "unique:10000": {
+   "glCallsPerFrame": [
+    40104,
+    40001,
+    40001,
+    40001,
+    40001,
+    40001,
+    40001,
+    40001
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 0,
+      "stock": 10000,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 0,
+      "stock": 10000,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    },
+    "cmdT": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 0,
+      "stock": 10000,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 1
+     }
+    }
+   }
+  },
+  "mixed:3000": {
+   "glCallsPerFrame": [
+    21236,
+    19803,
+    19844,
+    20012,
+    19847,
+    20098,
+    20070,
+    21271
+   ],
+   "stockDeterministic": true,
+   "modes": {
+    "mv": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 1159,
+      "stock": 2331,
+      "sync": 0,
+      "setup": 0,
+      "bindFast": 0,
+      "crossings": 2
+     }
+    },
+    "cmd": {
+     "identical": true,
+     "pixelsEqual": true,
+     "infoEqual": true,
+     "firstDiff": null,
+     "lastFrame": {
+      "fast": 1159,
+      "stock": 2331,
+      "sync": 354,
+      "setup": 686,
+      "bindFast": 177,
+      "crossings": 2
+     }
+    },
+    "cmdT": {
+     "identical": false,
+     "pixelsEqual": false,
+     "infoEqual": false,
+     "firstDiff": {
+      "frame": 2,
+      "index": 3245,
+      "stockCalls": 19844,
+      "modeCalls": 19844,
+      "stock": [
+       "3233 drawArrays(4, 0, 36)",
+       "3234 uniformMatrix4fv(#87:WebGLUniformLocation, false, [-0.6290556788444519,-0.444448322057724,0.6377732157707214,0,-0.07469925284385681,0.8511984944343567,0.5195009112358093,0,0.7737628817558289,-0.2791537940502167,0.5686511993408203,0,-44,-22,-126.35873413085938,1])",
+       "3235 uniformMatrix3fv(#88:WebGLUniformLocation, false, [-0.6290556788444519,-0.444448322057724,0.6377732157707214,-0.07469925284385681,0.8511984944343567,0.5195009112358093,0.7737628817558289,-0.2791537940502167,0.5686511993408203])",
+       "3236 uniformMatrix4fv(#89:WebGLUniformLocation, false, [-0.6290556788444519,-0.444448322057724,0.6377732157707214,0,-0.07469925284385681,0.8511984944343567,0.5195009112358093,0,0.7737628817558289,-0.2791537940502167,0.5686511993408203,0,-44,-22,1.990005373954773,1])",
+       "3237 frontFace(2304)",
+       "3238 bindVertexArray(#90:WebGLVertexArrayObject)",
+       "3239 drawElements(4, 36, 5123, 0)",
+       "3240 uniformMatrix4fv(#87:WebGLUniformLocation, false, [0.8036946058273315,0.5698462128639221,0.1713193655014038,0,-0.433517187833786,0.36352014541625977,0.8245701789855957,0,0.40760013461112976,-0.736972451210022,0.5391973257064819,0,-14,-50,-126.35945129394531,1])",
+       "3241 uniformMatrix3fv(#88:WebGLUniformLocation, false, [0.8036946058273315,0.5698462128639221,0.1713193655014038,-0.433517187833786,0.36352014541625977,0.8245701789855957,0.40760013461112976,-0.736972451210022,0.5391973257064819])",
+       "3242 uniformMatrix4fv(#89:WebGLUniformLocation, false, [0.8036946058273315,0.5698462128639221,0.1713193655014038,0,-0.433517187833786,0.36352014541625977,0.8245701789855957,0,0.40760013461112976,-0.736972451210022,0.5391973257064819,0,-14,-50,1.9892895221710205,1])",
+       "3243 frontFace(2305)",
+       "3244 bindVertexArray(#94:WebGLVertexArrayObject)",
+       "3245 drawElements(4, 30, 5123, 12)",
+       "3246 uniformMatrix4fv(#87:WebGLUniformLocation, false, [-0.5359237790107727,-0.45085397362709045,0.7138041853904724,0,-0.18448202311992645,0.8875778913497925,0.422104150056839,0,0.8238641023635864,-0.09453161805868149,0.5588485598564148,0,16,2,-126.36563110351562,1])",
+       "3247 uniformMatrix3fv(#88:WebGLUniformLocation, false, [-0.5359237790107727,-0.45085397362709045,0.7138041853904724,-0.18448202311992645,0.8875778913497925,0.422104150056839,0.8238641023635864,-0.09453161805868149,0.5588485598564148])",
+       "3248 uniformMatrix4fv(#89:WebGLUniformLocation, false, [-0.5359237790107727,-0.45085397362709045,0.7138041853904724,0,-0.18448202311992645,0.8875778913497925,0.422104150056839,0,0.8238641023635864,-0.09453161805868149,0.5588485598564148,0,16,2,1.9831078052520752,1])",
+       "3249 frontFace(2304)",
+       "3250 bindVertexArray(#90:WebGLVertexArrayObject)",
+       "3251 drawElements(4, 36, 5123, 0)",
+       "3252 uniformMatrix4fv(#87:WebGLUniformLocation, false, [0.9710431098937988,0.22640618681907654,-0.07625953108072281,0,-0.12297593802213669,0.7473627924919128,0.6529362797737122,0,0.2048223465681076,-0.6246511936187744,0.7535640001296997,0,-44,-6,-126.36705017089844,1])",
+       "3253 uniformMatrix3fv(#88:WebGLUniformLocation, false, [0.9710431098937988,0.22640618681907654,-0.07625953108072281,-0.12297593802213669,0.7473627924919128,0.6529362797737122,0.2048223465681076,-0.6246511936187744,0.7535640001296997])",
+       "3254 uniformMatrix4fv(#89:WebGLUniformLocation, false, [0.9710431098937988,0.22640618681907654,-0.07625953108072281,0,-0.12297593802213669,0.7473627924919128,0.6529362797737122,0,0.2048223465681076,-0.6246511936187744,0.7535640001296997,0,-44,-6,1.981689214706421,1])",
+       "3255 frontFace(2305)",
+       "3256 bindVertexArray(#91:WebGLVertexArrayObject)",
+       "3257 drawArrays(4, 0, 36)"
+      ],
+      "mode": [
+       "3233 drawArrays(4, 0, 36)",
+       "3234 uniformMatrix4fv(#87:WebGLUniformLocation, false, [-0.6290556788444519,-0.444448322057724,0.6377732157707214,0,-0.07469925284385681,0.8511984944343567,0.5195009112358093,0,0.7737628817558289,-0.2791537940502167,0.5686511993408203,0,-44,-22,-126.35873413085938,1])",
+       "3235 uniformMatrix3fv(#88:WebGLUniformLocation, false, [-0.6290556788444519,-0.444448322057724,0.6377732157707214,-0.07469925284385681,0.8511984944343567,0.5195009112358093,0.7737628817558289,-0.2791537940502167,0.5686511993408203])",
+       "3236 uniformMatrix4fv(#89:WebGLUniformLocation, false, [-0.6290556788444519,-0.444448322057724,0.6377732157707214,0,-0.07469925284385681,0.8511984944343567,0.5195009112358093,0,0.7737628817558289,-0.2791537940502167,0.5686511993408203,0,-44,-22,1.990005373954773,1])",
+       "3237 frontFace(2304)",
+       "3238 bindVertexArray(#90:WebGLVertexArrayObject)",
+       "3239 drawElements(4, 36, 5123, 0)",
+       "3240 uniformMatrix4fv(#87:WebGLUniformLocation, false, [0.8036946058273315,0.5698462128639221,0.1713193655014038,0,-0.433517187833786,0.36352014541625977,0.8245701789855957,0,0.40760013461112976,-0.736972451210022,0.5391973257064819,0,-14,-50,-126.35945129394531,1])",
+       "3241 uniformMatrix3fv(#88:WebGLUniformLocation, false, [0.8036946058273315,0.5698462128639221,0.1713193655014038,-0.433517187833786,0.36352014541625977,0.8245701789855957,0.40760013461112976,-0.736972451210022,0.5391973257064819])",
+       "3242 uniformMatrix4fv(#89:WebGLUniformLocation, false, [0.8036946058273315,0.5698462128639221,0.1713193655014038,0,-0.433517187833786,0.36352014541625977,0.8245701789855957,0,0.40760013461112976,-0.736972451210022,0.5391973257064819,0,-14,-50,1.9892895221710205,1])",
+       "3243 frontFace(2305)",
+       "3244 bindVertexArray(#94:WebGLVertexArrayObject)",
+       "3245 drawElements(4, 240, 5123, 0)",
+       "3246 uniformMatrix4fv(#87:WebGLUniformLocation, false, [-0.5359237790107727,-0.45085397362709045,0.7138041853904724,0,-0.18448202311992645,0.8875778913497925,0.422104150056839,0,0.8238641023635864,-0.09453161805868149,0.5588485598564148,0,16,2,-126.36563110351562,1])",
+       "3247 uniformMatrix3fv(#88:WebGLUniformLocation, false, [-0.5359237790107727,-0.45085397362709045,0.7138041853904724,-0.18448202311992645,0.8875778913497925,0.422104150056839,0.8238641023635864,-0.09453161805868149,0.5588485598564148])",
+       "3248 uniformMatrix4fv(#89:WebGLUniformLocation, false, [-0.5359237790107727,-0.45085397362709045,0.7138041853904724,0,-0.18448202311992645,0.8875778913497925,0.422104150056839,0,0.8238641023635864,-0.09453161805868149,0.5588485598564148,0,16,2,1.9831078052520752,1])",
+       "3249 frontFace(2304)",
+       "3250 bindVertexArray(#90:WebGLVertexArrayObject)",
+       "3251 drawElements(4, 36, 5123, 0)",
+       "3252 uniformMatrix4fv(#87:WebGLUniformLocation, false, [0.9710431098937988,0.22640618681907654,-0.07625953108072281,0,-0.12297593802213669,0.7473627924919128,0.6529362797737122,0,0.2048223465681076,-0.6246511936187744,0.7535640001296997,0,-44,-6,-126.36705017089844,1])",
+       "3253 uniformMatrix3fv(#88:WebGLUniformLocation, false, [0.9710431098937988,0.22640618681907654,-0.07625953108072281,-0.12297593802213669,0.7473627924919128,0.6529362797737122,0.2048223465681076,-0.6246511936187744,0.7535640001296997])",
+       "3254 uniformMatrix4fv(#89:WebGLUniformLocation, false, [0.9710431098937988,0.22640618681907654,-0.07625953108072281,0,-0.12297593802213669,0.7473627924919128,0.6529362797737122,0,0.2048223465681076,-0.6246511936187744,0.7535640001296997,0,-44,-6,1.981689214706421,1])",
+       "3255 frontFace(2305)",
+       "3256 bindVertexArray(#91:WebGLVertexArrayObject)",
+       "3257 drawArrays(4, 0, 36)"
+      ]
+     },
+     "lastFrame": {
+      "fast": 1159,
+      "stock": 2331,
+      "sync": 354,
+      "setup": 11,
+      "bindFast": 852,
+      "crossings": 2
+     }
+    }
+   }
+  }
+ }
+}

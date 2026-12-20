@@ -55,6 +55,7 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
+import { createSubmit } from '../wasm/submit.js'; // 3rs SPIKE(submit)
 
 /**
  * This renderer uses WebGL 2 to display scenes.
@@ -304,6 +305,9 @@ class WebGLRenderer {
 		let _isContextLost = false;
 		let _nodesHandler = null;
 
+		// 3rs SPIKE(submit): _pre >= 0 while a draw is fed with Rust-computed matrices (mode 'mv')
+		let _submit = null, _pre = - 1, _preOff = 0, _preF32 = null;
+
 		let _scratchFramebuffer = null;
 		let _srcFramebuffer = null;
 		let _dstFramebuffer = null;
@@ -479,6 +483,13 @@ class WebGLRenderer {
 			background = new WebGLBackground( _this, environments, state, objects, _alpha, premultipliedAlpha );
 			shadowMap = new WebGLShadowMap( _this, objects, capabilities );
 			uniformsGroups = new WebGLUniformsGroups( _gl, info, capabilities, state );
+
+			// 3rs SPIKE(submit)
+			_submit = createSubmit( {
+				gl: _gl, state, bindingStates, properties, attributes, info, renderObject, renderObjectPre,
+				gated: scene => _clippingEnabled === true || ( scene.isScene === true && scene.overrideMaterial !== null )
+			} );
+			_this._3rsSubmit = _submit;
 
 			bufferRenderer = new WebGLBufferRenderer( _gl, extensions, info );
 			indexedBufferRenderer = new WebGLIndexedBufferRenderer( _gl, extensions, info );
@@ -1201,7 +1212,7 @@ class WebGLRenderer {
 
 			if ( scene === null ) scene = _emptyScene; // renderBufferDirect second parameter used to be fog (could be null)
 
-			const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
+			const frontFaceCW = _pre >= 0 ? ( _pre & 16 ) !== 0 : ( object.isMesh && object.matrixWorld.determinantAffine() < 0 ); // 3rs SPIKE(submit)
 
 			const program = setProgram( camera, scene, geometry, material, object );
 
@@ -2138,7 +2149,30 @@ class WebGLRenderer {
 
 		}
 
+		// 3rs SPIKE(submit): route the list through the submit organ when a mode is selected
 		function renderObjects( renderList, scene, camera ) {
+
+			const t = performance.now();
+
+			if ( _submit === null || _submit.mode === 0 || _submit.route( renderList, scene, camera, renderObjectsStock ) === false ) {
+
+				renderObjectsStock( renderList, scene, camera );
+
+			}
+
+			if ( _submit !== null ) _submit.tSubmit += performance.now() - t;
+
+		}
+
+		function renderObjectPre( object, scene, camera, geometry, material, group, bits, off, f32 ) {
+
+			_pre = bits; _preOff = off; _preF32 = f32;
+			renderObject( object, scene, camera, geometry, material, group );
+			_pre = - 1;
+
+		}
+
+		function renderObjectsStock( renderList, scene, camera ) {
 
 			const overrideMaterial = scene.isScene === true ? scene.overrideMaterial : null;
 
@@ -2170,8 +2204,12 @@ class WebGLRenderer {
 			if ( _nodesHandler !== null && material.isNodeMaterial ) _nodesHandler.setObject( object, material );
 			object.onBeforeRender( _this, scene, camera, geometry, material, group );
 
-			object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
-			object.normalMatrix.getNormalMatrix( object.modelViewMatrix );
+			if ( _pre < 0 ) { // 3rs SPIKE(submit)
+
+				object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
+				object.normalMatrix.getNormalMatrix( object.modelViewMatrix );
+
+			}
 
 			material.onBeforeRender( _this, scene, camera, geometry, object, group );
 
@@ -2833,9 +2871,21 @@ class WebGLRenderer {
 
 			// common matrices
 
-			p_uniforms.setValue( _gl, 'modelViewMatrix', object.modelViewMatrix );
-			p_uniforms.setValue( _gl, 'normalMatrix', object.normalMatrix );
-			p_uniforms.setValue( _gl, 'modelMatrix', object.matrixWorld );
+			if ( _pre >= 0 ) { // 3rs SPIKE(submit): values and "differs from previous draw" bits come from Rust
+
+				const map = p_uniforms.map;
+				let u;
+				if ( ( _pre & 1 ) !== 0 && ( u = map.modelViewMatrix ) !== undefined ) _gl.uniformMatrix4fv( u.addr, false, _preF32, _preOff, 16 );
+				if ( ( _pre & 2 ) !== 0 && ( u = map.normalMatrix ) !== undefined ) _gl.uniformMatrix3fv( u.addr, false, _preF32, _preOff + 16, 9 );
+				if ( ( _pre & 4 ) !== 0 && ( u = map.modelMatrix ) !== undefined ) _gl.uniformMatrix4fv( u.addr, false, _preF32, _preOff + 25, 16 );
+
+			} else {
+
+				p_uniforms.setValue( _gl, 'modelViewMatrix', object.modelViewMatrix );
+				p_uniforms.setValue( _gl, 'normalMatrix', object.normalMatrix );
+				p_uniforms.setValue( _gl, 'modelMatrix', object.matrixWorld );
+
+			}
 
 			// UBOs
 

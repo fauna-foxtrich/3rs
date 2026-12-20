@@ -27,7 +27,9 @@ const ARENA_U32 = MAX_NODES * 4;
 export const ALWAYS_WASM = CFG.alwaysWasm === true; // route even childless nodes through wasm (tests)
 const USE_FINALIZER = CFG.finalizer !== false;
 
-const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4;
+// SPIKE(submit): scratch region after the arena for the submit spike's item / command / payload buffers.
+export const EXTRA_BYTES = CFG.submitOff === true ? 0 : ( 26 << 20 );
+const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4 + EXTRA_BYTES + 64;
 const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) ) / 65536 );
 const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
 
@@ -50,6 +52,8 @@ const PARENT = ( ( WORLD + 16 * N ) * 8 ) >> 2; // i32 index
 const FLAGS = ( PARENT + N ) * 4; // byte index
 const ARENA = Math.ceil( ( FLAGS + N ) / 4 ); // u32 index
 const ARENA_END = ARENA + ARENA_U32;
+export const EXTRA_BASE = ( ARENA_END * 4 + 15 ) & ~ 7; // SPIKE(submit): byte offset, 8-aligned
+export { memory };
 
 ex.a_init( POS * 8, QUAT * 8, SCALE * 8, LOCAL * 8, WORLD * 8, PARENT * 4, FLAGS );
 

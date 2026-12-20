@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>3rs submit spike bench</title>
+<style>body{margin:0;background:#000}canvas{display:block}</style>
+</head>
+<body>
+<script type="module">
+// Submit-spike bench. Scenes a-e are copied from 3rs-three-r187/3rs-bench/bench.html (same seed, same construction);
+// 'unique' and 'mixed' are new. Imports three from src/ (this worktree), not from build/.
+// URL: bench.html?scene=static|moving|hierarchy|multi|culled|unique|mixed&n=10000[&record=1&mode=stock|mv|cmd|cmdT][&dump=frame,index]
+import * as THREE from '../../src/Three.js';
+import { MODES } from '../../src/wasm/submit.js';
+
+const q = new URLSearchParams( location.search );
+const kind = q.get( 'scene' ) || 'static';
+const N = parseInt( q.get( 'n' ) || '1000' );
+const RECORD = q.get( 'record' ) === '1';
+const DUMP = q.get( 'dump' ) ? q.get( 'dump' ).split( ',' ).map( Number ) : null;
+const W = 1280, H = 720;
+
+let seed = 12345;
+const rnd = () => ( seed = ( seed * 1664525 + 1013904223 ) >>> 0 ) / 4294967296;
+
+// ---- GL call recorder (identity check only) ------------------------------------------------------
+const canvas = document.createElement( 'canvas' );
+const rawGl = canvas.getContext( 'webgl2', { antialias: false, powerPreference: 'high-performance', alpha: true, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false } );
+const rec = { frames: [], cur: null, dump: [] };
+let context = rawGl;
+
+if ( RECORD ) {
+
+	const ids = new WeakMap(); let nextId = 1;
+	const f64 = new Float64Array( 1 ), u32 = new Uint32Array( f64.buffer );
+	const nameIds = new Map();
+	const VEC = /^uniform(Matrix)?([234]x[234]|[1234])(f|i|ui)v$/;
+	const mix = ( h, x ) => Math.imul( h ^ x, 16777619 ) >>> 0;
+	const hashNum = ( h, v ) => { f64[ 0 ] = v; return mix( mix( h, u32[ 0 ] ), u32[ 1 ] ); };
+	const hashView = ( h, a, from, to ) => {
+
+		if ( a instanceof Float32Array || a instanceof Float64Array ) { for ( let i = from; i < to; i ++ ) h = hashNum( h, Math.fround( a[ i ] ) ); return h; }
+		if ( Array.isArray( a ) || a instanceof Int32Array || a instanceof Uint32Array || a instanceof Uint16Array || a instanceof Int16Array ) { for ( let i = from; i < to; i ++ ) h = hashNum( h, a[ i ] ); return h; }
+		const b = new Uint8Array( a.buffer, a.byteOffset, a.byteLength );
+		for ( let i = 0; i < b.length; i ++ ) h = mix( h, b[ i ] );
+		return h;
+
+	};
+	const hashArg = ( h, a ) => {
+
+		if ( typeof a === 'number' ) return hashNum( h, a );
+		if ( typeof a === 'boolean' ) return mix( h, a ? 0x7001 : 0x7000 );
+		if ( a === null || a === undefined ) return mix( h, 0x7002 );
+		if ( typeof a === 'string' ) { for ( let i = 0; i < a.length; i ++ ) h = mix( h, a.charCodeAt( i ) ); return h; }
+		if ( ArrayBuffer.isView( a ) ) return hashView( h, a, 0, a.length );
+		if ( Array.isArray( a ) ) return hashView( h, a, 0, a.length );
+		if ( a instanceof ArrayBuffer ) return hashView( h, new Uint8Array( a ), 0, 0 );
+		let id = ids.get( a ); if ( id === undefined ) { id = nextId ++; ids.set( a, id ); }
+		return mix( h, 0x8000000 + id );
+
+	};
+	const show = a => typeof a === 'number' || typeof a === 'boolean' || a === null || a === undefined ? String( a )
+		: ArrayBuffer.isView( a ) || Array.isArray( a ) ? '[' + Array.from( a ).slice( 0, 16 ).map( x => Math.fround( x ) ).join( ',' ) + ( a.length > 16 ? ',..' + a.length : '' ) + ']'
+		: typeof a === 'string' ? JSON.stringify( a.slice( 0, 30 ) ) : '#' + ( ids.get( a ) || '?' ) + ':' + ( a.constructor && a.constructor.name );
+
+	const record = ( name, args ) => {
+
+		const c = rec.cur; if ( c === null ) return;
+		let nid = nameIds.get( name ); if ( nid === undefined ) { nid = nameIds.size + 1; nameIds.set( name, nid ); for ( let i = 0; i < name.length; i ++ ) nid = mix( nid, name.charCodeAt( i ) ); nameIds.set( name, nid ); }
+		let h = mix( 2166136261, nid );
+		const m = VEC.exec( name );
+		let shown = args;
+
+		if ( m !== null ) {
+
+			// canonical form: the (data, srcOffset, srcLength) overloads hash the same as a tight array
+			const di = m[ 1 ] ? 2 : 1, data = args[ di ], so = args[ di + 1 ] || 0, sl = args[ di + 2 ] || ( data.length - so );
+			for ( let i = 0; i < di; i ++ ) h = hashArg( h, args[ i ] );
+			h = hashView( h, data, so, so + sl );
+			if ( DUMP ) shown = [ ...args.slice( 0, di ), Array.prototype.slice.call( data, so, so + sl ) ];
+
+		} else {
+
+			for ( let i = 0; i < args.length; i ++ ) h = hashArg( h, args[ i ] );
+
+		}
+
+		if ( DUMP && rec.frames.length === DUMP[ 0 ] && Math.abs( c.n - DUMP[ 1 ] ) <= 12 ) rec.dump.push( c.n + ' ' + name + '(' + shown.map( show ).join( ', ' ) + ')' );
+		if ( c.n < c.hashes.length ) c.hashes[ c.n ] = h;
+		c.n ++; c.digest = mix( c.digest, h );
+
+	};
+
+	const wrappers = new Map();
+	context = new Proxy( rawGl, {
+		get( t, k ) {
+
+			const v = t[ k ];
+			if ( typeof v !== 'function' ) return v;
+			let w = wrappers.get( k );
+			if ( w === undefined ) { w = function ( ...args ) { record( k, args ); return v.apply( t, args ); }; wrappers.set( k, w ); }
+			return w;
+
+		}
+	} );
+
+}
+
+const renderer = new THREE.WebGLRenderer( { canvas, context, antialias: false, powerPreference: 'high-performance' } );
+renderer.setPixelRatio( 1 );
+renderer.setSize( W, H );
+document.body.appendChild( renderer.domElement );
+const gl = rawGl;
+const dbg = gl.getExtension( 'WEBGL_debug_renderer_info' );
+const submit = renderer._3rsSubmit;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color( 0x202428 );
+const camera = new THREE.PerspectiveCamera( 50, W / H, 1, 20000 );
+
+const sharedGeo = new THREE.BoxGeometry( 1, 1, 1 );
+const sharedMat = new THREE.MeshStandardMaterial( { color: 0x88aacc, roughness: 0.6, metalness: 0.1 } );
+
+function baseLights() {
+
+	scene.add( new THREE.AmbientLight( 0xffffff, 0.4 ) );
+	const d = new THREE.DirectionalLight( 0xffffff, 2 );
+	d.position.set( 1, 2, 3 );
+	scene.add( d );
+
+}
+
+function gridPos( i, side, spacing, out ) {
+
+	out.set( ( ( i % side ) - ( side - 1 ) / 2 ) * spacing, ( Math.floor( i / side ) - ( side - 1 ) / 2 ) * spacing, 0 );
+
+}
+
+function fitCamera( side, spacing ) {
+
+	const half = side * spacing / 2 + 2;
+	const dist = half / Math.tan( THREE.MathUtils.degToRad( 25 ) ) * 1.05;
+	camera.position.set( 0, 0, dist );
+	camera.lookAt( 0, 0, 0 );
+
+}
+
+let mutate = null;
+const meshes = [];
+
+if ( kind === 'static' || kind === 'moving' || kind === 'unique' ) {
+
+	baseLights();
+	const side = Math.ceil( Math.sqrt( N ) );
+	for ( let i = 0; i < N; i ++ ) {
+
+		// 'unique': every mesh has its own material (one shared program), so no draw continues a material run
+		const mat = kind === 'unique' ? new THREE.MeshStandardMaterial( { color: new THREE.Color().setHSL( ( i % 97 ) / 97, 0.6, 0.55 ), roughness: 0.6, metalness: 0.1 } ) : sharedMat;
+		const m = new THREE.Mesh( sharedGeo, mat );
+		gridPos( i, side, 2, m.position );
+		m.rotation.set( rnd(), rnd(), rnd() );
+		scene.add( m ); meshes.push( m );
+
+	}
+
+	fitCamera( side, 2 );
+
+	if ( kind === 'moving' ) {
+
+		const movers = meshes.filter( ( _, i ) => i % 10 === 0 );
+		mutate = f => {
+
+			for ( let i = 0; i < movers.length; i ++ ) {
+
+				const m = movers[ i ];
+				m.position.z = Math.sin( f * 0.05 + i ) * 2;
+				m.rotation.x += 0.01;
+
+			}
+
+		};
+
+	}
+
+} else if ( kind === 'hierarchy' ) {
+
+	baseLights();
+	const depth = 20, chains = Math.floor( N / depth ), side = Math.ceil( Math.sqrt( chains ) );
+	const roots = [];
+	for ( let c = 0; c < chains; c ++ ) {
+
+		let parent = scene;
+		for ( let d = 0; d < depth; d ++ ) {
+
+			const m = new THREE.Mesh( sharedGeo, sharedMat );
+			if ( d === 0 ) { gridPos( c, side, 14, m.position ); roots.push( m ); } else { m.position.set( 0.25, 0.25, 0.1 ); m.rotation.z = 0.1; }
+			m.scale.setScalar( d === 0 ? 1 : 0.97 );
+			parent.add( m ); parent = m; meshes.push( m );
+
+		}
+
+	}
+
+	fitCamera( side, 14 );
+	mutate = f => { for ( let i = 0; i < roots.length; i ++ ) roots[ i ].rotation.z = f * 0.01 + i; };
+
+} else if ( kind === 'multi' ) {
+
+	scene.add( new THREE.AmbientLight( 0xffffff, 0.2 ) );
+	const side = Math.ceil( Math.sqrt( N ) ), ext = side;
+	for ( let i = 0; i < 4; i ++ ) {
+
+		const p = new THREE.PointLight( [ 0xff8866, 0x66ff88, 0x6688ff, 0xffff88 ][ i ], 4000, 0, 1.2 );
+		p.position.set( ( i % 2 ? 1 : - 1 ) * ext * 0.5, ( i < 2 ? 1 : - 1 ) * ext * 0.5, 40 );
+		scene.add( p );
+
+	}
+
+	const sun = new THREE.DirectionalLight( 0xffffff, 2 );
+	sun.position.set( ext * 0.3, ext * 0.4, ext * 1.5 );
+	sun.castShadow = true;
+	sun.shadow.mapSize.set( 2048, 2048 );
+	const sc = sun.shadow.camera; sc.left = sc.bottom = - ext * 1.1; sc.right = sc.top = ext * 1.1; sc.near = 1; sc.far = ext * 4;
+	scene.add( sun );
+	renderer.shadowMap.enabled = true;
+
+	const geos = [], mats = [];
+	for ( let i = 0; i < 50; i ++ ) {
+
+		const t = i % 5, s = 0.4 + ( i % 7 ) * 0.05;
+		geos.push( t === 0 ? new THREE.BoxGeometry( s * 2, s * 2, s * 2 )
+			: t === 1 ? new THREE.SphereGeometry( s, 8 + ( i % 4 ), 6 )
+			: t === 2 ? new THREE.CylinderGeometry( s, s, s * 2, 8 + ( i % 4 ) )
+			: t === 3 ? new THREE.ConeGeometry( s, s * 2, 8 + ( i % 4 ) )
+			: new THREE.TorusGeometry( s, s * 0.35, 6, 10 + ( i % 4 ) ) );
+		mats.push( new THREE.MeshStandardMaterial( { color: new THREE.Color().setHSL( i / 50, 0.6, 0.55 ), roughness: 0.2 + ( i % 5 ) * 0.15, metalness: ( i % 3 ) * 0.3 } ) );
+
+	}
+
+	const floor = new THREE.Mesh( new THREE.PlaneGeometry( ext * 2.4, ext * 2.4 ), new THREE.MeshStandardMaterial( { color: 0x666666 } ) );
+	floor.position.z = - 2; floor.receiveShadow = true; scene.add( floor );
+
+	for ( let i = 0; i < N; i ++ ) {
+
+		const m = new THREE.Mesh( geos[ Math.floor( rnd() * 50 ) ], mats[ Math.floor( rnd() * 50 ) ] );
+		gridPos( i, side, 2, m.position );
+		m.rotation.set( rnd(), rnd(), rnd() );
+		m.castShadow = true; m.receiveShadow = true;
+		scene.add( m ); meshes.push( m );
+
+	}
+
+	fitCamera( side, 2 );
+
+} else if ( kind === 'culled' ) {
+
+	baseLights();
+	const vis = Math.floor( N / 10 ), side = Math.ceil( Math.sqrt( vis ) ), side2 = Math.ceil( Math.sqrt( N - vis ) );
+	for ( let i = 0; i < N; i ++ ) {
+
+		const m = new THREE.Mesh( sharedGeo, sharedMat );
+		if ( i < vis ) gridPos( i, side, 2, m.position );
+		else { gridPos( i - vis, side2, 2, m.position ); m.position.z = 5000; }
+		m.rotation.set( rnd(), rnd(), rnd() );
+		scene.add( m ); meshes.push( m );
+
+	}
+
+	fitCamera( side, 2 );
+
+} else if ( kind === 'mixed' ) {
+
+	// Identity torture scene: eligible meshes interleaved with everything the fast path must hand back to three,
+	// plus mid-run mutations (material values, needsUpdate, geometry attribute swap, drawRange, visibility).
+	scene.add( new THREE.AmbientLight( 0xffffff, 0.3 ) );
+	const sun = new THREE.DirectionalLight( 0xffffff, 2 );
+	sun.position.set( 20, 30, 80 ); sun.castShadow = true; sun.shadow.mapSize.set( 512, 512 );
+	const sc = sun.shadow.camera; sc.left = sc.bottom = - 80; sc.right = sc.top = 80; sc.near = 1; sc.far = 300;
+	scene.add( sun );
+	scene.add( new THREE.PointLight( 0xff8866, 400, 0, 1.2 ) );
+	renderer.shadowMap.enabled = true;
+
+	const tex = new THREE.DataTexture( new Uint8Array( 64 ).map( ( _, i ) => ( i * 37 ) & 255 ), 4, 4 ); tex.needsUpdate = true;
+	const box = new THREE.BoxGeometry( 1, 1, 1 ), sph = new THREE.SphereGeometry( 0.6, 8, 6 ), cone = new THREE.ConeGeometry( 0.5, 1, 8 );
+	const nonIndexed = new THREE.BoxGeometry( 1, 1, 1 ).toNonIndexed();
+	const col3 = new THREE.BoxGeometry( 1, 1, 1 ); col3.setAttribute( 'color', new THREE.BufferAttribute( new Float32Array( col3.attributes.position.count * 3 ).fill( 0.7 ), 3 ) );
+	const col4 = new THREE.BoxGeometry( 1, 1, 1 ); col4.setAttribute( 'color', new THREE.BufferAttribute( new Float32Array( col4.attributes.position.count * 4 ).fill( 0.7 ), 4 ) );
+	const grouped = new THREE.BoxGeometry( 1, 1, 1 ); // BoxGeometry has 6 groups
+	const ranged = new THREE.SphereGeometry( 0.6, 8, 6 );
+	const swapped = new THREE.ConeGeometry( 0.5, 1, 8 );
+	const mStd = new THREE.MeshStandardMaterial( { color: 0x88aacc } );
+	const mStd2 = new THREE.MeshStandardMaterial( { color: 0xcc8844, roughness: 0.3 } );
+	const mLam = new THREE.MeshLambertMaterial( { color: 0xffffff, map: tex } );
+	const mBas = new THREE.MeshBasicMaterial( { color: 0x44cc66 } );
+	const mVC = new THREE.MeshStandardMaterial( { vertexColors: true } );
+	const mBack = new THREE.MeshLambertMaterial( { color: 0x9944cc, side: THREE.BackSide } );
+	const mTrans = new THREE.MeshBasicMaterial( { color: 0xff0000, transparent: true, opacity: 0.5 } );
+	const mTrans2 = new THREE.MeshStandardMaterial( { color: 0x00ffff, transparent: true, opacity: 0.5, side: THREE.DoubleSide } );
+	const mShader = new THREE.ShaderMaterial( { uniforms: { c: { value: new THREE.Color( 0xffff00 ) } }, vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: 'uniform vec3 c; void main(){ gl_FragColor = vec4( c, 1.0 ); }' } );
+	const mPhong = new THREE.MeshPhongMaterial( { color: 0x336699 } );
+	const mWire = new THREE.MeshBasicMaterial( { color: 0xffffff, wireframe: true } );
+	const mPts = new THREE.PointsMaterial( { size: 3, sizeAttenuation: false } ), mLine = new THREE.LineBasicMaterial( { color: 0xffffff } );
+	const inst = new THREE.InstancedMesh( box, mStd, 4 );
+	for ( let i = 0; i < 4; i ++ ) inst.setMatrixAt( i, new THREE.Matrix4().makeTranslation( i * 1.5, 0, 3 ) );
+	scene.add( inst );
+
+	const side = Math.ceil( Math.sqrt( N ) );
+	const hooked = [], flippers = [], movers = [];
+
+	for ( let i = 0; i < N; i ++ ) {
+
+		const k = i % 23;
+		let o;
+		if ( k === 0 ) o = new THREE.Mesh( box, mStd2 );
+		else if ( k === 1 ) o = new THREE.Mesh( sph, mLam );
+		else if ( k === 2 ) o = new THREE.Mesh( cone, mBas );
+		else if ( k === 3 ) { o = new THREE.Mesh( box, mStd ); o.onBeforeRender = function () { hooked.n = ( hooked.n || 0 ) + 1; mStd2.roughness = 0.3 + ( hooked.n % 5 ) * 0.1; }; hooked.push( o ); }
+		else if ( k === 4 ) o = new THREE.Points( sph, mPts );
+		else if ( k === 5 ) o = new THREE.LineSegments( box, mLine );
+		else if ( k === 6 ) o = new THREE.Mesh( box, mTrans );
+		else if ( k === 7 ) o = new THREE.Mesh( sph, mTrans2 );
+		else if ( k === 8 ) o = new THREE.Mesh( grouped, [ mStd, mBas, mStd, mLam, mStd, mBas ] );
+		else if ( k === 9 ) o = new THREE.Mesh( col3, mVC );
+		else if ( k === 10 ) o = new THREE.Mesh( col4, mVC );
+		else if ( k === 11 ) { o = new THREE.Mesh( box, mStd ); o.scale.x = - 1; }
+		else if ( k === 12 ) { o = new THREE.Mesh( box, mStd ); o.layers.set( 1 ); }
+		else if ( k === 13 ) o = new THREE.Mesh( sph, mShader );
+		else if ( k === 14 ) o = new THREE.Mesh( nonIndexed, mStd );
+		else if ( k === 15 ) o = new THREE.Mesh( ranged, mStd );
+		else if ( k === 16 ) o = new THREE.Mesh( swapped, mLam );
+		else if ( k === 17 ) o = new THREE.Mesh( cone, mBack );
+		else if ( k === 18 ) o = new THREE.Mesh( box, mPhong );
+		else if ( k === 19 ) o = new THREE.Mesh( sph, mWire );
+		else o = new THREE.Mesh( [ box, sph, cone ][ i % 3 ], mStd );
+
+		gridPos( i, side, 2, o.position );
+		// every 7th object duplicates its predecessor's transform exactly (three skips the uniform upload when equal)
+		if ( i % 7 === 6 && meshes.length ) { o.position.copy( meshes[ meshes.length - 1 ].position ); o.rotation.copy( meshes[ meshes.length - 1 ].rotation ); } else o.rotation.set( rnd(), rnd(), rnd() );
+		o.castShadow = i % 3 === 0; o.receiveShadow = i % 4 !== 0;
+		if ( i % 29 === 0 ) { o.matrixAutoUpdate = false; o.updateMatrix(); }
+		if ( i % 31 === 0 ) flippers.push( o );
+		if ( i % 5 === 0 ) movers.push( o );
+		scene.add( o ); meshes.push( o );
+
+	}
+
+	fitCamera( side, 2 );
+	mutate = f => {
+
+		for ( let i = 0; i < movers.length; i ++ ) { movers[ i ].position.z = Math.sin( f * 0.3 + i ) * 2; movers[ i ].rotation.x += 0.02; }
+		for ( let i = 0; i < flippers.length; i ++ ) flippers[ i ].visible = ( ( f + i ) % 3 ) !== 0;
+		mBas.color.setHSL( ( f % 10 ) / 10, 0.7, 0.5 ); // plain value change, no needsUpdate
+		if ( f === 2 ) ranged.setDrawRange( 6, 30 );
+		if ( f === 3 ) { mStd.flatShading = true; mStd.needsUpdate = true; }
+		if ( f === 4 ) swapped.setAttribute( 'position', swapped.attributes.position.clone() );
+		if ( f === 5 ) { mLam.side = THREE.BackSide; mStd2.depthTest = false; }
+		if ( f === 6 ) { for ( let i = 0; i < meshes.length; i += 11 ) meshes[ i ].receiveShadow = ! meshes[ i ].receiveShadow; }
+		if ( f === 7 ) scene.remove( scene.children.find( c => c.isPointLight ) ); // lights version changes: every lit program is re-selected
+
+	};
+
+} else throw new Error( 'unknown scene ' + kind );
+
+// ---- instrumentation ----
+let tUMW = 0;
+const origUMW = scene.updateMatrixWorld;
+scene.updateMatrixWorld = function sceneUpdateMatrixWorld_timed( force ) { const t = performance.now(); origUMW.call( this, force ); tUMW += performance.now() - t; };
+
+let frameNo = 0;
+function setMode( name ) {
+
+	submit.geoTrust = name === 'cmdT';
+	submit.mode = MODES[ name === 'cmdT' ? 'cmd' : name ];
+	submit.replayCursor = 0;
+
+}
+
+function benchFrame( out ) {
+
+	if ( mutate !== null ) mutate( frameNo );
+	tUMW = 0; submit.tSubmit = submit.tPack = submit.tBuild = submit.tReplay = 0; submit.replayCursor = 0;
+	const t1 = performance.now();
+	renderer.render( scene, camera );
+	const t2 = performance.now();
+	frameNo ++;
+	if ( out ) { out.render.push( t2 - t1 ); out.submit.push( submit.tSubmit ); out.pack.push( submit.tPack ); out.build.push( submit.tBuild ); out.replay.push( submit.tReplay ); out.umw.push( tUMW ); }
+
+}
+
+const raf = () => new Promise( r => requestAnimationFrame( r ) );
+async function runFrames( n, out ) { for ( let i = 0; i < n; i ++ ) { await raf(); benchFrame( out ); } }
+const blank = () => ( { render: [], submit: [], pack: [], build: [], replay: [], umw: [] } );
+
+function pixelHash() {
+
+	const px = new Uint8Array( W * H * 4 );
+	gl.readPixels( 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px );
+	let h = 2166136261;
+	const w = new Uint32Array( px.buffer );
+	for ( let i = 0; i < w.length; i ++ ) h = Math.imul( h ^ w[ i ], 16777619 ) >>> 0;
+	return h;
+
+}
+
+window.bench = {
+	info: () => ( {
+		scene: kind, n: N, objects: meshes.length,
+		glRenderer: dbg ? gl.getParameter( dbg.UNMASKED_RENDERER_WEBGL ) : gl.getParameter( gl.RENDERER ),
+		drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+		programs: renderer.info.programs.length, crossOriginIsolated: self.crossOriginIsolated
+	} ),
+
+	// identity: render `frames` frames in one mode through the recording proxy
+	identity: ( mode, frames ) => {
+
+		setMode( mode );
+		const res = [];
+		for ( let f = 0; f < frames; f ++ ) {
+
+			rec.cur = { n: 0, digest: 2166136261, hashes: new Uint32Array( 1 << 20 ) };
+			submit.nFast = submit.nStock = submit.nSync = submit.nSetup = submit.nBindFast = 0; submit.crossings = 0;
+			benchFrame( null );
+			const c = rec.cur; rec.cur = null;
+			rec.frames.push( c );
+			res.push( { n: c.n, digest: c.digest, pixels: pixelHash(), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, fast: submit.nFast, stock: submit.nStock, sync: submit.nSync, setup: submit.nSetup, bindFast: submit.nBindFast, crossings: submit.crossings } );
+
+		}
+
+		return res;
+
+	},
+	plain: async ( mode, frames ) => { setMode( mode ); await runFrames( frames, null ); },
+	hashes: ( frame, from, to ) => Array.from( rec.frames[ frame ].hashes.subarray( from, to ) ),
+	dump: () => rec.dump,
+
+	// timing: modes alternate EVERY FRAME (round-robin), so machine noise hits all modes alike.
+	// plan = { warm, modes: [...], pre, frames }.  'replay' = pure replay of a recorded stock frame (the ceiling).
+	timing: async plan => {
+
+		const rr = async ( modes, frames ) => {
+
+			const out = {}; for ( const m of modes ) out[ m ] = blank();
+			for ( let f = 0; f < frames; f ++ ) for ( const m of modes ) { setMode( m ); await raf(); benchFrame( out[ m ] ); }
+			return out;
+
+		};
+
+		for ( const m of plan.modes ) { setMode( m ); await runFrames( plan.warm, null ); }
+		const pre = await rr( [ 'stock', 'cmd' ], plan.pre ); // control: before WebGL2RenderingContext.prototype is touched
+
+		setMode( 'stock' ); await runFrames( 3, null );
+		submit.startRecord(); submit.mode = MODES.record; benchFrame( null ); submit.mode = 0; submit.stopRecord();
+		const recInfo = submit.recording.map( r => ( { glCalls: r.n, draws: r.draws, generic: r.generic, opWords: r.ops.length } ) );
+		setMode( 'replay' ); await runFrames( plan.warm, null );
+
+		const out = await rr( [ ...plan.modes, 'replay' ], plan.frames );
+
+		const counters = {};
+		for ( const m of plan.modes ) {
+
+			setMode( m ); submit.nFast = submit.nStock = submit.nSync = submit.nSetup = submit.nBindFast = 0; submit.crossings = 0;
+			await runFrames( 1, null );
+			counters[ m ] = { fast: submit.nFast, stock: submit.nStock, sync: submit.nSync, setup: submit.nSetup, bindFast: submit.nBindFast, crossings: submit.crossings, calls: renderer.info.render.calls };
+
+		}
+
+		setMode( 'stock' );
+		return { out, pre, counters, recInfo };
+
+	}
+};
+</script>
+</body>
+</html>
