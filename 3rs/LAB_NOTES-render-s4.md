@@ -30,3 +30,23 @@ S2 (cull.js, WebGLRenderLists, DrawItem table) runs in parallel: those files are
   stored into a double array on its unoptimized path; my copy happens at the first upload instead of at
   publication. Trunk with --dump-last: no raw difference. Tried restoring the pre-S4 Rust arithmetic verbatim
   (in case LLVM commuted NaN operands): no change, so it is the JS copy. ECMAScript leaves NaN bits open; noted.
+- 02:25 commit 7519520 (WIP). mirrors.mjs 29/29; mv differential 14/14 (and --dump-last 14/14); mutate 18/18 caught after updating patterns that S1 had left stale (hook sites renamed, bundle renames userEpoch) and dropping two that S4 makes harmless or unreachable (see report). Gate 1 started.
+- (clock check: the times above are about 40 minutes ahead; hearth said 01:42 when gate 1 ran.)
+- 01:45 Gate 1 on 7519520 (+ lab notes): PASS, 673 s (scoreboard in 3rs/gate/out). oracle, size (kernel 18,182 B),
+  bundle (largest +494 B), unit +0 -0, diff 12 scenarios 0 mismatches, trace 25/25, coverage, churn 30.3 = 30.3 MB.
+  Note: the scratchpad directory is shared with sibling agents of the same parent; another gate wrote into my log
+  file name (its tail said "failing: bundle"). Logs now under scratchpad/s4/.
+- 01:55 Node micro-benchmarks, trunk vs this tree interleaved (3rs/bench-render-seam/s4run.mjs), load ~14.
+- 01:50 Micro, separate processes interleaved (s4run.mjs, load 14-17): too noisy (drawJS x1.09..1.16, ranges
+  0.65..1.73). Wrote s4pair.mjs: both trees in ONE process (two module graphs, two slabs), alternated per rep.
+  First version called the S4 functions through the module namespace (MV.mvNormal etc.): drawJS x1.22 with tight
+  quartiles. That was the bench, not the code: namespace reads of exported `let` bindings are slow; the renderer
+  uses import bindings. Loops now generated per tree as modules with static imports, written as the renderer
+  writes them: drawJS x0.965, drawRust x1.010, drawShadow x0.860 (60 rep pairs, load 10).
+- Renderer now calls mvBoth (renderObject: one state read for both matrices, normal in the `mvNormal` binding) and
+  mvSync (setProgram: both brought up to date, `mvCurrent` / `nmCurrent`) instead of mvW+nmW / mvR+nmR.
+  mirrors.mjs 31/31. Differential 14/14 in both modes (full dump: raw NaN only in shadows, as trunk).
+- shake-report (unminified) trunk 8bc567a -> here: Object3D only 331,374 -> 334,686 (+3,312), Scene+Mesh 681,508
+  -> 684,824, +Raycaster 721,835 -> 725,151, +AnimationMixer 496,660 -> 499,976; no new wasm module. Gate bundle
+  (min+gzip): +418 B Object3D only, largest +494 B.
+- trunk moved to 2f8eb2b (a report only); merge before the final gate.

@@ -57,7 +57,7 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvW, nmW, mvR, nmR } from '../wasm/mv.js';
+import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvNormal, mvSync, mvCurrent, nmCurrent } from '../wasm/mv.js';
 import { renderBegin, hookProgram } from '../wasm/render.js';
 
 /**
@@ -2211,9 +2211,9 @@ class WebGLRenderer {
 
 			} else {
 
-				const modelViewMatrix = mvW( object ); // 3rs S4: the two matrices without handing them out (mv.js)
+				const modelViewMatrix = mvBoth( object ); // 3rs S4: the two matrices without handing them out (mv.js)
 				modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOf( object ) );
-				nmW( object ).getNormalMatrix( modelViewMatrix );
+				mvNormal.getNormalMatrix( modelViewMatrix );
 
 			}
 
@@ -2879,8 +2879,9 @@ class WebGLRenderer {
 
 			// common matrices
 
-			p_uniforms.setValue( _gl, 'modelViewMatrix', mvR( object ) ); // 3rs S4: current value, not handed out (mv.js)
-			p_uniforms.setValue( _gl, 'normalMatrix', nmR( object ) );
+			mvSync( object ); // 3rs S4: both up to date, not handed out (mv.js)
+			p_uniforms.setValue( _gl, 'modelViewMatrix', mvCurrent );
+			p_uniforms.setValue( _gl, 'normalMatrix', nmCurrent );
 			p_uniforms.setValue( _gl, 'modelMatrix', worldOf( object ) );
 
 			// UBOs

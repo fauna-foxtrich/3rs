@@ -5,9 +5,9 @@
   "frames": 3,
   "draws": 3513,
   "uploads": 6498,
-  "hookReads": 2008,
-  "values": 111686,
-  "nan": 2048,
+  "hookReads": 6024,
+  "values": 161886,
+  "nan": 3054,
   "identical": true,
   "rawBitsIdentical": true,
   "expectedToDiffer": false,
@@ -16,14 +16,14 @@
   "batched": 3000,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "99ca2aa7af4f5421",
-   "off": "99ca2aa7af4f5421",
-   "on": "99ca2aa7af4f5421"
+   "stock": "5bb1c0aa9d8d8e34",
+   "off": "5bb1c0aa9d8d8e34",
+   "on": "5bb1c0aa9d8d8e34"
   },
   "raw": {
-   "stock": "14695055",
-   "off": "14695055",
-   "on": "14695055"
+   "stock": "a3113d9a",
+   "off": "a3113d9a",
+   "on": "a3113d9a"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -33,25 +33,25 @@
   "frames": 3,
   "draws": 35076,
   "uploads": 64470,
-  "hookReads": 20008,
-  "values": 1110938,
-  "nan": 20262,
+  "hookReads": 60024,
+  "values": 1611138,
+  "nan": 30203,
   "identical": true,
-  "rawBitsIdentical": false,
+  "rawBitsIdentical": true,
   "expectedToDiffer": false,
   "crossings": 237,
   "shadowResumes": 0,
   "batched": 30000,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "54243b2559d44326",
-   "off": "54243b2559d44326",
-   "on": "54243b2559d44326"
+   "stock": "176fe950c59d6f43",
+   "off": "176fe950c59d6f43",
+   "on": "176fe950c59d6f43"
   },
   "raw": {
-   "stock": "b171aee7",
-   "off": "b171aee7",
-   "on": "3171aee7"
+   "stock": "7d45e08a",
+   "off": "7d45e08a",
+   "on": "7d45e08a"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -61,25 +61,25 @@
   "frames": 3,
   "draws": 175443,
   "uploads": 323521,
-  "hookReads": 100008,
-  "values": 5565333,
-  "nan": 108532,
+  "hookReads": 300024,
+  "values": 8065533,
+  "nan": 160952,
   "identical": true,
-  "rawBitsIdentical": false,
+  "rawBitsIdentical": true,
   "expectedToDiffer": false,
   "crossings": 1176,
   "shadowResumes": 0,
   "batched": 150000,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "ff0f0b435c62ca8e",
-   "off": "ff0f0b435c62ca8e",
-   "on": "ff0f0b435c62ca8e"
+   "stock": "5316c3932c5878d9",
+   "off": "5316c3932c5878d9",
+   "on": "5316c3932c5878d9"
   },
   "raw": {
-   "stock": "75c850df",
-   "off": "75c850df",
-   "on": "f5c850df"
+   "stock": "b766436d",
+   "off": "b766436d",
+   "on": "b766436d"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -89,8 +89,8 @@
   "frames": 3,
   "draws": 28827,
   "uploads": 53672,
-  "hookReads": 20008,
-  "values": 963764,
+  "hookReads": 60024,
+  "values": 1463964,
   "nan": 0,
   "identical": true,
   "rawBitsIdentical": true,
@@ -100,14 +100,14 @@
   "batched": 24594,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "ada50c2230ca9e87",
-   "off": "ada50c2230ca9e87",
-   "on": "ada50c2230ca9e87"
+   "stock": "8ca1b169124feb6c",
+   "off": "8ca1b169124feb6c",
+   "on": "8ca1b169124feb6c"
   },
   "raw": {
-   "stock": "f062957c",
-   "off": "f062957c",
-   "on": "f062957c"
+   "stock": "ad68f145",
+   "off": "ad68f145",
+   "on": "ad68f145"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -117,9 +117,9 @@
   "frames": 4,
   "draws": 66317,
   "uploads": 75032,
-  "hookReads": 18928,
-  "values": 1442424,
-  "nan": 12156,
+  "hookReads": 37096,
+  "values": 1669524,
+  "nan": 16161,
   "identical": true,
   "rawBitsIdentical": false,
   "expectedToDiffer": false,
@@ -128,14 +128,14 @@
   "batched": 54511,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "33df25e86cb13078",
-   "off": "33df25e86cb13078",
-   "on": "33df25e86cb13078"
+   "stock": "3944054e8f67a7f9",
+   "off": "3944054e8f67a7f9",
+   "on": "3944054e8f67a7f9"
   },
   "raw": {
-   "stock": "387d39ee",
-   "off": "387d39ee",
-   "on": "b87d39ee"
+   "stock": "351a0d7c",
+   "off": "351a0d7c",
+   "on": "b51a0d7c"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -145,25 +145,25 @@
   "frames": 4,
   "draws": 11708,
   "uploads": 14603,
-  "hookReads": 3960,
-  "values": 274479,
-  "nan": 3092,
+  "hookReads": 10128,
+  "values": 351579,
+  "nan": 4601,
   "identical": true,
-  "rawBitsIdentical": false,
+  "rawBitsIdentical": true,
   "expectedToDiffer": false,
   "crossings": 211,
   "shadowResumes": 0,
   "batched": 7656,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "674d10bd66c437b3",
-   "off": "674d10bd66c437b3",
-   "on": "674d10bd66c437b3"
+   "stock": "1201d9512f576d4d",
+   "off": "1201d9512f576d4d",
+   "on": "1201d9512f576d4d"
   },
   "raw": {
-   "stock": "72043e31",
-   "off": "72043e31",
-   "on": "f2043e31"
+   "stock": "f4832baf",
+   "off": "f4832baf",
+   "on": "f4832baf"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -173,9 +173,9 @@
   "frames": 3,
   "draws": 11943,
   "uploads": 22468,
-  "hookReads": 5430,
-  "values": 365631,
-  "nan": 6469,
+  "hookReads": 13446,
+  "values": 465831,
+  "nan": 8422,
   "identical": true,
   "rawBitsIdentical": true,
   "expectedToDiffer": false,
@@ -184,14 +184,14 @@
   "batched": 9132,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "ad60c0615e24bb65",
-   "off": "ad60c0615e24bb65",
-   "on": "ad60c0615e24bb65"
+   "stock": "16140d41f27de7ff",
+   "off": "16140d41f27de7ff",
+   "on": "16140d41f27de7ff"
   },
   "raw": {
-   "stock": "192aab32",
-   "off": "192aab32",
-   "on": "192aab32"
+   "stock": "1b9496e",
+   "off": "1b9496e",
+   "on": "1b9496e"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -201,9 +201,9 @@
   "frames": 4,
   "draws": 22796,
   "uploads": 42250,
-  "hookReads": 37624,
-  "values": 1032918,
-  "nan": 17337,
+  "hookReads": 67648,
+  "values": 1408218,
+  "nan": 24100,
   "identical": true,
   "rawBitsIdentical": true,
   "expectedToDiffer": false,
@@ -212,14 +212,14 @@
   "batched": 14114,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "f1daaf2be5d97c99",
-   "off": "f1daaf2be5d97c99",
-   "on": "f1daaf2be5d97c99"
+   "stock": "2d0bed47e46e6ec5",
+   "off": "2d0bed47e46e6ec5",
+   "on": "2d0bed47e46e6ec5"
   },
   "raw": {
-   "stock": "89c28525",
-   "off": "89c28525",
-   "on": "89c28525"
+   "stock": "8b57fe99",
+   "off": "8b57fe99",
+   "on": "8b57fe99"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -229,9 +229,9 @@
   "frames": 4,
   "draws": 73452,
   "uploads": 135717,
-  "hookReads": 50624,
-  "values": 2444809,
-  "nan": 39269,
+  "hookReads": 122696,
+  "values": 3345709,
+  "nan": 53489,
   "identical": true,
   "rawBitsIdentical": true,
   "expectedToDiffer": false,
@@ -240,14 +240,14 @@
   "batched": 57606,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "4fe8ef1e821fd303",
-   "off": "4fe8ef1e821fd303",
-   "on": "4fe8ef1e821fd303"
+   "stock": "de2c561d17dedb63",
+   "off": "de2c561d17dedb63",
+   "on": "de2c561d17dedb63"
   },
   "raw": {
-   "stock": "9ca40f26",
-   "off": "9ca40f26",
-   "on": "9ca40f26"
+   "stock": "7e5957b5",
+   "off": "7e5957b5",
+   "on": "7e5957b5"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -257,9 +257,9 @@
   "frames": 3,
   "draws": 19348,
   "uploads": 33678,
-  "hookReads": 6190,
-  "values": 530935,
-  "nan": 9741,
+  "hookReads": 18534,
+  "values": 685235,
+  "nan": 12197,
   "identical": true,
   "rawBitsIdentical": true,
   "expectedToDiffer": false,
@@ -268,14 +268,14 @@
   "batched": 16303,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "6888d86f0d55fd78",
-   "off": "6888d86f0d55fd78",
-   "on": "6888d86f0d55fd78"
+   "stock": "646674ea824a1e9f",
+   "off": "646674ea824a1e9f",
+   "on": "646674ea824a1e9f"
   },
   "raw": {
-   "stock": "a899024e",
-   "off": "a899024e",
-   "on": "a899024e"
+   "stock": "761f4ebd",
+   "off": "761f4ebd",
+   "on": "761f4ebd"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -285,8 +285,8 @@
   "frames": 4,
   "draws": 8000,
   "uploads": 14356,
-  "hookReads": 4033,
-  "values": 243704,
+  "hookReads": 16057,
+  "values": 394004,
   "nan": 0,
   "identical": true,
   "rawBitsIdentical": true,
@@ -296,14 +296,14 @@
   "batched": 8516,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "ac735ff0943827d3",
-   "off": "ac735ff0943827d3",
-   "on": "ac735ff0943827d3"
+   "stock": "ccc6885c326d860d",
+   "off": "ccc6885c326d860d",
+   "on": "ccc6885c326d860d"
   },
   "raw": {
-   "stock": "18107162",
-   "off": "18107162",
-   "on": "18107162"
+   "stock": "9ee98e72",
+   "off": "9ee98e72",
+   "on": "9ee98e72"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -313,8 +313,8 @@
   "frames": 4,
   "draws": 4000,
   "uploads": 7176,
-  "hookReads": 9158,
-  "values": 211059,
+  "hookReads": 15182,
+  "values": 286359,
   "nan": 0,
   "identical": true,
   "rawBitsIdentical": true,
@@ -324,14 +324,14 @@
   "batched": 4974,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "c494d5c4739c6743",
-   "off": "c494d5c4739c6743",
-   "on": "c494d5c4739c6743"
+   "stock": "81a7c9d9387234e6",
+   "off": "81a7c9d9387234e6",
+   "on": "81a7c9d9387234e6"
   },
   "raw": {
-   "stock": "9a82bad1",
-   "off": "9a82bad1",
-   "on": "9a82bad1"
+   "stock": "bc816c68",
+   "off": "bc816c68",
+   "on": "bc816c68"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -341,8 +341,8 @@
   "frames": 5,
   "draws": 42473,
   "uploads": 46488,
-  "hookReads": 9222,
-  "values": 872926,
+  "hookReads": 25262,
+  "values": 1073426,
   "nan": 0,
   "identical": true,
   "rawBitsIdentical": true,
@@ -352,14 +352,14 @@
   "batched": 36892,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "98765e132b73f4c7",
-   "off": "98765e132b73f4c7",
-   "on": "98765e132b73f4c7"
+   "stock": "f24dfadba4b79af3",
+   "off": "f24dfadba4b79af3",
+   "on": "f24dfadba4b79af3"
   },
   "raw": {
-   "stock": "e3b3aa8b",
-   "off": "e3b3aa8b",
-   "on": "e3b3aa8b"
+   "stock": "1bae5b01",
+   "off": "1bae5b01",
+   "on": "1bae5b01"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  },
@@ -369,8 +369,8 @@
   "frames": 3,
   "draws": 12000,
   "uploads": 16196,
-  "hookReads": 4810,
-  "values": 301880,
+  "hookReads": 12826,
+  "values": 402080,
   "nan": 0,
   "identical": true,
   "rawBitsIdentical": true,
@@ -380,14 +380,14 @@
   "batched": 6850,
   "crossingsOff": 0,
   "hashes": {
-   "stock": "45d07e068d33bbff",
-   "off": "45d07e068d33bbff",
-   "on": "45d07e068d33bbff"
+   "stock": "8da5ce2f389c6308",
+   "off": "8da5ce2f389c6308",
+   "on": "8da5ce2f389c6308"
   },
   "raw": {
-   "stock": "9cbdf833",
-   "off": "9cbdf833",
-   "on": "9cbdf833"
+   "stock": "aa31e430",
+   "off": "aa31e430",
+   "on": "aa31e430"
   },
   "gl": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)"
  }

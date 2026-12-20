@@ -250,6 +250,46 @@ export function nmR( o ) {
 }
 
 /**
+ * The draw loop's JS path (WebGLRenderer.renderObject): both matrices are about to be overwritten whole by three's own
+ * math. Returns the modelViewMatrix; the normalMatrix is left in `mvNormal` (one state read for both, no hand-out).
+ */
+export let mvNormal = null;
+export function mvBoth( o ) {
+
+	const f = o[ kF ];
+	if ( f === undefined ) { mvNormal = o.normalMatrix; return o.modelViewMatrix; }
+	const s = MEM_U8[ f + 3 ];
+	if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
+	mvNormal = o[ kNM ] || newNM( o );
+	return o[ kMV ] || newMV( o );
+
+}
+
+/**
+ * setProgram's upload of both: brings the two matrices up to date (from the column where a kernel published the last
+ * value) and leaves them in `mvCurrent` / `nmCurrent`. No hand-out.
+ */
+export let mvCurrent = null, nmCurrent = null;
+export function mvSync( o ) {
+
+	const f = o[ kF ];
+	if ( f === undefined ) { mvCurrent = o.modelViewMatrix; nmCurrent = o.normalMatrix; return; }
+	const m = o[ kMV ] || newMV( o ), n = o[ kNM ] || newNM( o ), s = MEM_U8[ f + 3 ];
+
+	if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) {
+
+		const b = MVCOL.at( o[ kI ] );
+		if ( ( s & S_CMV ) !== 0 ) out16( m.elements, b );
+		if ( ( s & S_CNM ) !== 0 ) out9( n.elements, b + 16 );
+		MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
+
+	}
+
+	mvCurrent = m; nmCurrent = n;
+
+}
+
+/**
  * A kernel computed this object's modelView (and, if `normal`, normal matrix) into its column: publish it at the
  * stock moment. Sets the C bits, or copies into a matrix user code holds.
  */

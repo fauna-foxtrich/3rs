@@ -14,7 +14,7 @@ const core = fs.readFileSync( path.join( src, 'three.core.js' ), 'utf8' ), mod =
 const M = [
 	[ 'matrices published (column bits set, held matrices filled) as soon as the run is computed (early)', 'userread:1000', 'core', 'next = 0;\n\tmvComputed = true;',
 		'next = 0; for ( let q = i; q < j; q ++ ) if ( list[ q ].object.layers.test( layers ) ) publishColumn( list[ q ].object, true );\n\tmvComputed = true;' ],
-	[ 'S4: the uniform upload ignores a column the kernel published (uploads the stale Matrix4)', 'flat:1000', 'core', /(function mvR\( o \) \{[\s\S]*?)if \( \( s & S_CMV \) !== 0 \) \{/, '$1if ( false ) {' ],
+	[ 'S4: the uniform upload ignores a column the kernel published (uploads the stale Matrix4)', 'flat:1000', 'core', /(function mvSync\( o \) \{[\s\S]*?)if \( \( s & S_CMV \) !== 0 \) out16/, '$1if ( false ) out16' ],
 	// (S4: a held matrix that publication marks instead of filling is only visible to code between publication and the
 	// upload, which no scene has; mirrors.mjs checks it)
 	[ 'texture.onUpdate not treated as user code', 'usercode:2000', 'core', 'if ( texture.onUpdate ) userCode();', '' ],
