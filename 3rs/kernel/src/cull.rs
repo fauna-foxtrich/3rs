@@ -5,14 +5,14 @@
 //! Plane.distanceToPoint, Vector4.applyMatrix4), so every cull decision and every z is bit-identical.
 //! Anything this module cannot decide exactly is emitted as an ESC entry and decided by stock JS.
 
-use super::A_WORLD;
-
-// per-object flags (column CFLAGS, written by the JS accessors)
+// per-object flags (Rec.cf, written by the JS accessors)
 const CF_VISIBLE: u8 = 1; // object.visible !== false
 const CF_FRUSTUM: u8 = 2; // object.frustumCulled is truthy
+const CF_STALE: u8 = 32; // this render only: user code wrote the world Matrix4 it holds, the slab is behind
 
-// object kind (column KIND, written when the order is built)
+// object kind (Rec.kind, written when the order is built)
 const K_GROUP: u8 = 1;
+#[allow(dead_code)]
 const K_FAST: u8 = 2; // Mesh / Line / Points with a geometry sphere and a single material
 const K_ESC: u8 = 3; // decided by stock JS (lights, sprites, skinned/instanced/batched, overrides)
 
@@ -23,7 +23,7 @@ const E_TRANSPARENT: u32 = 4 << 24;
 const E_NOITEM: u32 = 8 << 24; // material.visible is falsy: geometry is still updated, nothing is pushed
 const E_UPDATE: u32 = 16 << 24; // first entry of this render to use its geometry: JS calls objects.update()
 
-// material flags (column MFLAGS)
+// material flags (MatRec.flags)
 const MF_VISIBLE: u8 = 1;
 const MF_TRANSMISSIVE: u8 = 2;
 const MF_TRANSPARENT: u8 = 4;
@@ -33,57 +33,45 @@ const R_Z: u32 = 1; // renderer.sortObjects: compute z
 const R_SORT: u32 = 2; // sort here (no custom sort function installed)
 const R_REVERSED: u32 = 4; // camera.reversedDepth
 
+/// One slot of the seam column "cull" (32 bytes). Layout shared with src/wasm/cull.js.
 #[repr(C)]
-#[derive(Clone, Copy)]
-struct Cols {
-    cflags: *const u8,
-    kind: *const u8,
-    layers: *const i32,
-    rorder: *const f64,
-    oid: *const u32,
-    geom: *const u32,
-    mat: *const u32,
-    gsphere: *const f64, // 4 per geometry slot: center xyz, radius
-    gstamp: *const u32,
-    mid: *const u32,
-    mflags: *const u8,
-    mstamp: *const u32,
-    gos: *mut f64,      // scratch: groupOrder per order position
-    // SCAFFOLD: remove when the draw organ lands (vis, vz, vgo, sorted exist to hand the lists to JS)
-    vis: *mut u32,      // out: order position | entry flags, in traversal order
-    vz: *mut f64,       // out: z per entry
-    vgo: *mut f64,      // out: groupOrder per entry
-    sorted: *mut u32,   // out: entry indices, opaque then transmissive then transparent
-    keys: *mut u8,      // scratch for the sort: 52 bytes per position, 16-aligned
-    gseen: *mut u32,    // per geometry slot: stamp of the render that last flagged it E_UPDATE
+struct Rec {
+    ro: f64,     // object.renderOrder
+    layers: i32, // object.layers.mask
+    oid: u32,    // object.id
+    geom: u32,   // address of the geometry's GeomRec, 0 = none
+    mat: u32,    // address of the material's MatRec, 0 = none or an array
+    cf: u8,
+    kind: u8,
 }
 
-static mut C: Cols = Cols {
-    cflags: core::ptr::null(),
-    kind: core::ptr::null(),
-    layers: core::ptr::null(),
-    rorder: core::ptr::null(),
-    oid: core::ptr::null(),
-    geom: core::ptr::null(),
-    mat: core::ptr::null(),
-    gsphere: core::ptr::null(),
-    gstamp: core::ptr::null(),
-    mid: core::ptr::null(),
-    mflags: core::ptr::null(),
-    mstamp: core::ptr::null(),
-    gos: core::ptr::null_mut(),
-    vis: core::ptr::null_mut(),
-    vz: core::ptr::null_mut(),
-    vgo: core::ptr::null_mut(),
-    sorted: core::ptr::null_mut(),
-    keys: core::ptr::null_mut(),
-    gseen: core::ptr::null_mut(),
-};
+/// Per BufferGeometry (slab.malloc, 40 bytes).
+#[repr(C)]
+struct GeomRec {
+    sphere: [f64; 4], // boundingSphere center xyz, radius
+    stamp: u32,       // render stamp of the last sync from JS
+    seen: u32,        // render stamp of the last E_UPDATE (written here)
+}
 
-/// `cols` points at 19 u32 byte offsets in the order of `Cols`.
+/// Per Material (slab.malloc, 16 bytes).
+#[repr(C)]
+struct MatRec {
+    id: u32,
+    stamp: u32,
+    flags: u8,
+}
+
+static mut COL: usize = 0;
+
+/// `col` is the id of the seam column "cull".
 #[no_mangle]
-pub unsafe extern "C" fn cull_init(cols: *const u32) {
-    C = *(cols as *const Cols);
+pub unsafe extern "C" fn cull_init(col: usize) {
+    COL = col;
+}
+
+#[inline(always)]
+unsafe fn rec(i: usize) -> *const Rec {
+    crate::col(COL, i) as *const Rec
 }
 
 // sort key of the first radix stage: hi = z (inverted for the back-to-front lists), lo = id << 32 | entry
@@ -109,7 +97,15 @@ pub struct Params {
     nopaque: u32,
     ntransmissive: u32,
     ntransparent: u32,
-    sorted: u32, // 1 if `sorted` holds the three lists in stock order
+    sorted_ok: u32, // 1 if `sorted` holds the three lists in stock order
+    // scratch and output, each with room for `count` positions (one slab.malloc block, owned by the glue)
+    gos: *mut f64,    // scratch: groupOrder per order position
+    // SCAFFOLD: remove when the draw organ lands (vis, vz, vgo, sorted exist to hand the lists to JS)
+    vis: *mut u32,    // out: order position | entry flags, in traversal order
+    vz: *mut f64,     // out: z per entry
+    vgo: *mut f64,    // out: groupOrder per entry
+    sorted: *mut u32, // out: entry indices, opaque then transmissive then transparent
+    keys: *mut u8,    // scratch for the sort: 52 bytes per position, 16-aligned
 }
 
 // Math.max over three operands, NaN-propagating like JS
@@ -126,73 +122,20 @@ fn js_max3(a: f64, b: f64, c: f64) -> f64 {
     }
 }
 
-/// Frustum.intersectsSphere for a sphere at (cx, cy, cz) with radius `r * sqrt(m)`, where stock
-/// computes `radius = r * Math.sqrt( m )` and tests `distance < - radius` per plane.
-///
-/// Stable no_std Rust has no f64 sqrt, so the comparison is made on squares, and only when the
-/// answer cannot depend on rounding: stock's `r * sqrt(m)` carries a relative error below 2.3e-16,
-/// its square below 4.6e-16, and `d*d`, `r*r*m` below 3.4e-16 each; a 1e-14 guard band covers them
-/// with room. Inside the band (or with subnormal, infinite or NaN operands) the verdict is 2 and
-/// the object is tested by stock JS. `d` itself is computed exactly as stock computes it.
+/// Sphere.applyMatrix4's radius and Frustum.intersectsSphere, as stock computes them:
+/// `radius = r * Math.sqrt( m )`, then per plane `if ( distance < - radius ) return false`.
 #[inline(always)]
-fn sphere_verdict(pl: &[f64; 24], cx: f64, cy: f64, cz: f64, r: f64, m: f64) -> u32 {
-    const BIG: f64 = 1.0e300;
-    const TINY: f64 = 1.0e-280;
-    const HI: f64 = 1.0 + 1.0e-14;
-    const LO: f64 = 1.0 - 1.0e-14;
-    // finite, non-NaN operands only
-    if !(r > -BIG && r < BIG && m >= 0.0 && m < BIG) {
-        return 2;
-    }
+fn sphere_inside(pl: &[f64; 24], cx: f64, cy: f64, cz: f64, r: f64, m: f64) -> bool {
+    let neg = -(r * crate::exact::sqrt(m));
     let mut q = 0;
-    if r == 0.0 || m == 0.0 {
-        // radius is +-0: `d < -radius` is `d < 0`
-        while q < 24 {
-            let d = pl[q] * cx + pl[q + 1] * cy + pl[q + 2] * cz + pl[q + 3];
-            if d < 0.0 {
-                return 0;
-            }
-            q += 4;
-        }
-        return 1;
-    }
-    let rr = r * r;
-    let rm = rr * m;
-    if !(rr > TINY && rr < BIG && rm > TINY && rm < BIG) {
-        return 2;
-    }
-    let mut verdict = 1;
     while q < 24 {
         let d = pl[q] * cx + pl[q + 1] * cy + pl[q + 2] * cz + pl[q + 3];
-        let d2 = d * d;
-        if r > 0.0 {
-            // threshold is negative: outside iff d < 0 and d^2 > r^2 m
-            if d < 0.0 {
-                if d2 > rm * HI {
-                    return 0;
-                }
-                if !(d2 < rm * LO) {
-                    verdict = 2;
-                }
-            } // d >= 0 or NaN: not outside
-        } else {
-            // negative radius (three's empty Sphere has radius -1): threshold is positive,
-            // outside iff d <= 0 or d^2 < r^2 m
-            if d <= 0.0 {
-                return 0;
-            }
-            if d > 0.0 {
-                if d2 < rm * LO {
-                    return 0;
-                }
-                if !(d2 > rm * HI) {
-                    verdict = 2;
-                }
-            }
+        if d < neg {
+            return false;
         }
         q += 4;
     }
-    verdict
+    true
 }
 
 // order-preserving map of a non-NaN f64 onto u64; -0 and +0 map to the same key (JS: -0 === 0)
@@ -208,9 +151,8 @@ fn ord(x: f64) -> u64 {
 
 #[no_mangle]
 pub unsafe extern "C" fn cull_run(p: *mut Params) {
-    let c = C;
-    let world = A_WORLD as *const f64;
     let pr = &mut *p;
+    let (c_gos, c_vis, c_vz, c_vgo) = (pr.gos, pr.vis, pr.vz, pr.vgo);
     let order = pr.order;
     let count = pr.count as usize;
     let cam_mask = pr.cam_mask;
@@ -226,40 +168,40 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
 
     let mut k = 0usize;
     while k < count {
-        let rec = order.add(k * 3);
-        let i = *rec as usize;
-        let cf = *c.cflags.add(i);
+        let ent = order.add(k * 3);
+        let i = *ent as usize;
+        let o = &*rec(i);
+        let cf = o.cf;
         if cf & CF_VISIBLE == 0 {
-            k = *rec.add(1) as usize; // skip the subtree
+            k = *ent.add(1) as usize; // skip the subtree
             continue;
         }
-        let mut go = if k == 0 { pr.go0 } else { *c.gos.add(*rec.add(2) as usize) };
-        let kind = *c.kind.add(i);
-        if kind != 0 && (*c.layers.add(i) & cam_mask) != 0 {
+        let mut go = if k == 0 { pr.go0 } else { *c_gos.add(*ent.add(2) as usize) };
+        let kind = o.kind;
+        if kind != 0 && (o.layers & cam_mask) != 0 {
             if kind == K_GROUP {
-                go = *c.rorder.add(i);
+                go = o.ro;
             } else if kind == K_ESC {
-                *c.vis.add(n) = k as u32 | E_ESC;
-                *c.vgo.add(n) = go;
+                *c_vis.add(n) = k as u32 | E_ESC;
+                *c_vgo.add(n) = go;
                 n += 1;
             } else {
                 // K_FAST
-                let g = *c.geom.add(i) as usize;
-                let m = *c.mat.add(i) as usize;
+                let g = o.geom as usize as *mut GeomRec;
+                let m = o.mat as usize as *const MatRec;
                 let culled = cf & CF_FRUSTUM != 0;
-                let mut esc = m == 0 || *c.mstamp.add(m) != stamp;
-                if (culled || want_z) && (g == 0 || *c.gstamp.add(g) != stamp) {
+                let mut esc = cf & CF_STALE != 0 || m.is_null() || (*m).stamp != stamp;
+                if (culled || want_z) && (g.is_null() || (*g).stamp != stamp) {
                     esc = true; // no current sphere for this geometry: stock computes it
                 }
                 if esc {
-                    *c.vis.add(n) = k as u32 | E_ESC;
-                    *c.vgo.add(n) = go;
+                    *c_vis.add(n) = k as u32 | E_ESC;
+                    *c_vgo.add(n) = go;
                     n += 1;
                 } else {
-                    let s = c.gsphere.add(g * 4);
-                    let e = world.add(i * 16);
-                    // 0 = outside, 1 = inside, 2 = too close to call without three's own sqrt
-                    let mut verdict = 1u32;
+                    let s = g as *const f64;
+                    let e = crate::world(i) as *const f64;
+                    let mut inside = true;
                     if culled {
                         // Sphere.applyMatrix4: center.applyMatrix4( m ); radius *= m.getMaxScaleOnAxis()
                         let (x, y, z) = (*s, *s.add(1), *s.add(2));
@@ -277,14 +219,8 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                         let sx = *e * *e + *e.add(1) * *e.add(1) + *e.add(2) * *e.add(2);
                         let sy = *e.add(4) * *e.add(4) + *e.add(5) * *e.add(5) + *e.add(6) * *e.add(6);
                         let sz = *e.add(8) * *e.add(8) + *e.add(9) * *e.add(9) + *e.add(10) * *e.add(10);
-                        verdict = sphere_verdict(&pl, cx, cy, cz, *s.add(3), js_max3(sx, sy, sz));
+                        inside = sphere_inside(&pl, cx, cy, cz, *s.add(3), js_max3(sx, sy, sz));
                     }
-                    if verdict == 2 {
-                        *c.vis.add(n) = k as u32 | E_ESC;
-                        *c.vgo.add(n) = go;
-                        n += 1;
-                    }
-                    let inside = verdict == 1;
                     if inside {
                         let mut zv = 0.0;
                         if want_z {
@@ -296,7 +232,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             let w1 = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15) * 1.0;
                             zv = pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1;
                         }
-                        let mf = *c.mflags.add(m);
+                        let mf = (*m).flags;
                         let mut fl = 0u32;
                         if mf & MF_VISIBLE == 0 {
                             fl = E_NOITEM;
@@ -310,7 +246,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             n_op += 1;
                         }
                         if fl & E_NOITEM == 0 && sortable {
-                            let ro = *c.rorder.add(i);
+                            let ro = o.ro;
                             // a NaN key makes the stock comparator inconsistent (engine-defined order):
                             // leave the sort to the engine
                             if zv != zv || ro != ro || go != go {
@@ -318,19 +254,21 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             }
                         }
                         // WebGLObjects.update() works once per geometry per frame; flag the first user
-                        if g == 0 || *c.gseen.add(g) != stamp {
+                        if g.is_null() {
                             fl |= E_UPDATE;
-                            *c.gseen.add(g) = stamp;
+                        } else if (*g).seen != stamp {
+                            fl |= E_UPDATE;
+                            (*g).seen = stamp;
                         }
-                        *c.vis.add(n) = k as u32 | fl;
-                        *c.vz.add(n) = zv;
-                        *c.vgo.add(n) = go;
+                        *c_vis.add(n) = k as u32 | fl;
+                        *c_vz.add(n) = zv;
+                        *c_vgo.add(n) = go;
                         n += 1;
                     }
                 }
             }
         }
-        *c.gos.add(k) = go;
+        *c_gos.add(k) = go;
         k += 1;
     }
 
@@ -338,7 +276,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     pr.nopaque = n_op;
     pr.ntransmissive = n_tm;
     pr.ntransparent = n_tp;
-    pr.sorted = 0;
+    pr.sorted_ok = 0;
     if !sortable {
         return;
     }
@@ -350,12 +288,14 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     // same for the whole list (in most scenes: all of renderOrder and groupOrder, the top bytes of
     // id and z, and all but one byte of material.id). No comparisons, so no NaN or -0 questions:
     // NaN keys never get here and ord() folds -0 into +0.
-    let ka = c.keys as *mut Zk; // (z, id, entry)
-    let kb = c.keys.add(n * 16) as *mut Zk;
-    let ero = c.keys.add(n * 32) as *mut u64; // ord(renderOrder) per entry
-    let em = c.keys.add(n * 40) as *mut u32; // material.id per entry
-    let ia = c.keys.add(n * 44) as *mut u32;
-    let ib = c.keys.add(n * 48) as *mut u32;
+    let keys = pr.keys;
+    let c_sorted = pr.sorted;
+    let ka = keys as *mut Zk; // (z, id, entry)
+    let kb = keys.add(n * 16) as *mut Zk;
+    let ero = keys.add(n * 32) as *mut u64; // ord(renderOrder) per entry
+    let em = keys.add(n * 40) as *mut u32; // material.id per entry
+    let ia = keys.add(n * 44) as *mut u32;
+    let ib = keys.add(n * 48) as *mut u32;
     let base = [0usize, n_op as usize, (n_op + n_tm) as usize];
     let len = [n_op as usize, n_tm as usize, n_tp as usize];
     let mut fill = base;
@@ -369,10 +309,10 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let mut lastid = [0u32; 3];
     let mut e = 0usize;
     while e < n {
-        let v = *c.vis.add(e);
+        let v = *c_vis.add(e);
         if v & (E_ESC | E_NOITEM) == 0 {
-            let i = *order.add((v & 0xff_ffff) as usize * 3) as usize;
-            let z = *c.vz.add(e);
+            let o = &*rec(*order.add((v & 0xff_ffff) as usize * 3) as usize);
+            let z = *c_vz.add(e);
             let zs = if reversed { -z } else { z };
             let l = if v & E_TRANSMISSIVE != 0 {
                 1
@@ -382,11 +322,11 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                 0
             };
             let hi = if l == 0 { ord(zs) } else { !ord(zs) };
-            let id = *c.oid.add(i);
+            let id = o.oid;
             let lo = ((id as u64) << 32) | e as u64;
-            let mid = if l == 0 { *c.mid.add(*c.mat.add(i) as usize) } else { 0 };
-            let ro = ord(*c.rorder.add(i));
-            let go = ord(*c.vgo.add(e));
+            let mid = if l == 0 { (*(o.mat as usize as *const MatRec)).id } else { 0 };
+            let ro = ord(o.ro);
+            let go = ord(*c_vgo.add(e));
             let j = fill[l];
             if j == base[l] {
                 first[l] = (mid, ro, go, lo, hi);
@@ -493,7 +433,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     (match word {
                         0 => (*em.add(e) >> shift) as usize,
                         1 => (*ero.add(e) >> shift) as usize,
-                        _ => (ord(*c.vgo.add(e)) >> shift) as usize,
+                        _ => (ord(*c_vgo.add(e)) >> shift) as usize,
                     }) & 0xff
                 };
                 let mut j = 0;
@@ -521,8 +461,8 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             }
             pass += 1;
         }
-        core::ptr::copy_nonoverlapping(isrc, c.sorted.add(base[l]), m);
+        core::ptr::copy_nonoverlapping(isrc, c_sorted.add(base[l]), m);
         l += 1;
     }
-    pr.sorted = 1;
+    pr.sorted_ok = 1;
 }

@@ -4,8 +4,8 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, matrixView, matrixWorldView, flagsOffset, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, ALWAYS_WASM, bumpTopology, updateTree } from '../wasm/slab.js';
-import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D } from '../wasm/cull.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, bumpTopology, updateTree, updateOne, registerObject3D } from '../wasm/slab.js';
+import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, registerObject3D as cullRegisterObject3D } from '../wasm/cull.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
@@ -57,6 +57,97 @@ const _childaddedEvent = { type: 'childadded', child: null };
  */
 const _childremovedEvent = { type: 'childremoved', child: null };
 
+// ---- 3rs seam -------------------------------------------------------------------------------
+// A slab-backed Object3D keeps position / quaternion / scale, its matrices and its three matrix flags in wasm
+// memory (src/wasm/slab.js). The six properties below are accessors on the prototype for those objects (own
+// data properties in stock). They are installed when the first slab-backed object is constructed: a page that
+// runs with the matrix organ switched off never sees them.
+// - flags live in the slab so the kernel reads them without a per-node JS loop
+// - matrix / matrixWorld are ordinary Matrix4 objects, filled from the slab when they are first asked for. From
+//   then on user code may write them at any time, so the seam compares them with the slab before every pass
+// - assigning matrix / matrixWorld (helpers alias matrix to another object's matrixWorld) drops the object
+//   to the JS path, as does a pivot
+
+let _slabInstalled = false;
+
+function _installSlabAccessors() {
+
+	_slabInstalled = true;
+
+	// An instance (or subclass prototype) that is assigned its own updateMatrixWorld / updateWorldMatrix must be
+	// driven from JS from then on. Assignment cannot be observed on a plain method, so these two become accessors
+	// that hand out the same functions; assigning defines an ordinary data property, as it would in stock.
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix' ] ) {
+
+		const method = Object3D.prototype[ name ];
+		Object.defineProperty( Object3D.prototype, name, {
+			configurable: true,
+			get() { return method; },
+			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); bumpTopology(); }
+		} );
+
+	}
+
+	Object.defineProperties( Object3D.prototype, {
+		matrix: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) === 0 ) exposeLocal( this ); return this[ kMatrix ]; },
+			set( v ) { if ( this[ kForeign ] === false ) goForeign( this ); this[ kMatrix ] = v; }
+		},
+		matrixWorld: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 2 ) === 0 ) exposeWorld( this ); return this[ kMatrixWorld ]; },
+			set( v ) { if ( this[ kForeign ] === false ) goForeign( this ); this[ kMatrixWorld ] = v; }
+		},
+		matrixAutoUpdate: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) !== 0; },
+			set( v ) { setFlag( this, F_AUTO, v ); }
+		},
+		matrixWorldAutoUpdate: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_WAUTO ) !== 0; },
+			set( v ) { setFlag( this, F_WAUTO, v ); }
+		},
+		matrixWorldNeedsUpdate: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; },
+			set( v ) { setFlag( this, F_NEEDS, v ); }
+		},
+		pivot: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { return this[ kPivot ]; },
+			set( v ) {
+
+				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { bumpTopology(); mark( this, D_TRS | D_W ); }
+				this[ kPivot ] = v;
+
+			}
+		}
+	} );
+
+}
+
+// a stock object born after the accessors went onto the prototype shadows them with plain data properties
+const _stockProp = { value: undefined, writable: true, enumerable: true, configurable: true };
+
+function _stock( object, name, value ) {
+
+	_stockProp.value = value;
+	Object.defineProperty( object, name, _stockProp );
+	_stockProp.value = undefined;
+
+}
+
+// can this slab-backed object's matrices be computed by the kernel?
+function _kernelDriven( object ) {
+
+	if ( object[ kForeign ] !== false || object[ kPivot ] !== null ) return false;
+	const parent = object.parent;
+	return parent === null || parent[ kForeign ] === false;
+
+}
+
 /**
  * This is the base class for most objects in three.js and provides a set of
  * properties and methods for manipulating objects in 3D space.
@@ -72,15 +163,23 @@ class Object3D extends EventDispatcher {
 
 		super();
 
-		// 3rs: transform storage for this object lives in the wasm slab
-		const _slot = allocSlot( F_WAUTO );
-		this[ kI ] = _slot.i;
-		this[ kF ] = flagsOffset( _slot );
-		this[ kSlot ] = _slot;
-		this[ kOrder ] = undefined;
-		this[ kForeign ] = false;
-		this[ kPivot ] = null;
-		cullInit( this ); // 3rs cull: visible, frustumCulled, renderOrder and layers.mask live in the slab too
+		// 3rs: transform storage for this object lives in the wasm slab, unless the matrix organ is
+		// switched off (globalThis.__3RS.off), in which case this is a stock Object3D in every respect.
+		const _slot = matrixOff() ? null : allocSlot( F_WAUTO );
+
+		if ( _slot !== null ) {
+
+			if ( _slabInstalled === false ) _installSlabAccessors();
+			this[ kI ] = _slot.i;
+			this[ kF ] = _slot.f;
+			this[ kSlot ] = _slot;
+			this[ kOrder ] = undefined;
+			this[ kForeign ] = false;
+			this[ kPivot ] = null;
+			initMirrors( this );
+			cullInit( this, _slot ); // 3rs cull: visible, frustumCulled, renderOrder and layers.mask live in the slab too
+
+		}
 
 		/**
 		 * This flag can be used for type testing.
@@ -149,10 +248,10 @@ class Object3D extends EventDispatcher {
 		 */
 		this.up = Object3D.DEFAULT_UP.clone();
 
-		const position = positionView( _slot );
+		const position = _slot !== null ? positionView( _slot ) : new Vector3();
 		const rotation = new Euler();
-		const quaternion = quaternionView( _slot );
-		const scale = scaleView( _slot );
+		const quaternion = _slot !== null ? quaternionView( _slot ) : new Quaternion();
+		const scale = _slot !== null ? scaleView( _slot ) : new Vector3( 1, 1, 1 );
 
 		function onRotationChange() {
 
@@ -242,7 +341,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Matrix4}
 		 */
-		this[ kMatrix ] = matrixView( _slot );
+		if ( _slot === null ) { if ( _slabInstalled ) _stock( this, 'matrix', new Matrix4() ); else this.matrix = new Matrix4(); }
 
 		/**
 		 * Represents the object's transformation matrix in world space.
@@ -250,7 +349,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Matrix4}
 		 */
-		this[ kMatrixWorld ] = matrixWorldView( _slot );
+		if ( _slot === null ) { if ( _slabInstalled ) _stock( this, 'matrixWorld', new Matrix4() ); else this.matrixWorld = new Matrix4(); }
 
 		/**
 		 * When set to `true`, the engine automatically computes the local matrix from position,
@@ -262,7 +361,7 @@ class Object3D extends EventDispatcher {
 		 * @type {boolean}
 		 * @default true
 		 */
-		this.matrixAutoUpdate = Object3D.DEFAULT_MATRIX_AUTO_UPDATE;
+		if ( _slot === null && _slabInstalled ) _stock( this, 'matrixAutoUpdate', Object3D.DEFAULT_MATRIX_AUTO_UPDATE ); else this.matrixAutoUpdate = Object3D.DEFAULT_MATRIX_AUTO_UPDATE;
 
 		/**
 		 * When set to `true`, the engine automatically computes the world matrix from the current local
@@ -274,7 +373,7 @@ class Object3D extends EventDispatcher {
 		 * @type {boolean}
 		 * @default true
 		 */
-		this.matrixWorldAutoUpdate = Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE; // checked by the renderer
+		if ( _slot === null && _slabInstalled ) _stock( this, 'matrixWorldAutoUpdate', Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE ); else this.matrixWorldAutoUpdate = Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE; // checked by the renderer
 
 		/**
 		 * When set to `true`, it calculates the world matrix in that frame and resets this property
@@ -283,7 +382,7 @@ class Object3D extends EventDispatcher {
 		 * @type {boolean}
 		 * @default false
 		 */
-		this.matrixWorldNeedsUpdate = false;
+		if ( _slot === null && _slabInstalled ) _stock( this, 'matrixWorldNeedsUpdate', false ); else this.matrixWorldNeedsUpdate = false;
 
 		/**
 		 * The layer membership of the 3D object. The 3D object is only visible if it has
@@ -292,7 +391,7 @@ class Object3D extends EventDispatcher {
 		 *
 		 * @type {Layers}
 		 */
-		this[ kLayers ] = layersView( _slot );
+		if ( _slot !== null ) this[ kLayers ] = layersView( this ); else this.layers = new Layers();
 
 		/**
 		 * When set to `true`, the 3D object gets rendered.
@@ -397,6 +496,8 @@ class Object3D extends EventDispatcher {
 		 * @type {?Vector3}
 		 * @default null
 		 */
+		if ( _slot === null ) { if ( _slabInstalled ) _stock( this, 'pivot', null ); else this.pivot = null; }
+
 	}
 
 	/**
@@ -681,7 +782,7 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		return vector.applyMatrix4( this.matrixWorld );
+		return vector.applyMatrix4( worldOf( this ) );
 
 	}
 
@@ -695,7 +796,7 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		return vector.applyMatrix4( _m1.copy( this.matrixWorld ).invert() );
+		return vector.applyMatrix4( _m1.copy( worldOf( this ) ).invert() );
 
 	}
 
@@ -726,7 +827,7 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		_position.setFromMatrixPosition( this.matrixWorld );
+		_position.setFromMatrixPosition( worldOf( this ) );
 
 		if ( this.isCamera || this.isLight ) {
 
@@ -742,7 +843,7 @@ class Object3D extends EventDispatcher {
 
 		if ( parent ) {
 
-			_m1.extractRotation( parent.matrixWorld );
+			_m1.extractRotation( worldOf( parent ) );
 			_q1.setFromRotationMatrix( _m1 );
 			this.quaternion.premultiply( _q1.invert() );
 
@@ -787,6 +888,7 @@ class Object3D extends EventDispatcher {
 			object.parent = this;
 			this.children.push( object );
 			bumpTopology();
+			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _addedEvent );
 
@@ -834,6 +936,7 @@ class Object3D extends EventDispatcher {
 			object.parent = null;
 			this.children.splice( index, 1 );
 			bumpTopology();
+			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 			object.dispatchEvent( _removedEvent );
 
@@ -898,13 +1001,13 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		_m1.copy( this.matrixWorld ).invert();
+		_m1.copy( worldOf( this ) ).invert();
 
 		if ( object.parent !== null ) {
 
 			object.parent.updateWorldMatrix( true, false );
 
-			_m1.multiply( object.parent.matrixWorld );
+			_m1.multiply( worldOf( object.parent ) );
 
 		}
 
@@ -914,6 +1017,7 @@ class Object3D extends EventDispatcher {
 		object.parent = this;
 		this.children.push( object );
 		bumpTopology();
+		if ( object[ kI ] !== undefined ) mark( object, D_W );
 
 		object.updateWorldMatrix( false, true );
 
@@ -1017,7 +1121,7 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		return target.setFromMatrixPosition( this.matrixWorld );
+		return target.setFromMatrixPosition( worldOf( this ) );
 
 	}
 
@@ -1031,7 +1135,7 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		this.matrixWorld.decompose( _position, target, _scale );
+		worldOf( this ).decompose( _position, target, _scale );
 
 		return target;
 
@@ -1047,7 +1151,7 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		this.matrixWorld.decompose( _position, _quaternion, target );
+		worldOf( this ).decompose( _position, _quaternion, target );
 
 		return target;
 
@@ -1063,7 +1167,7 @@ class Object3D extends EventDispatcher {
 
 		this.updateWorldMatrix( true, false );
 
-		const e = this.matrixWorld.elements;
+		const e = worldOf( this ).elements;
 
 		return target.set( e[ 8 ], e[ 9 ], e[ 10 ] ).normalize();
 
@@ -1160,27 +1264,8 @@ class Object3D extends EventDispatcher {
 
 	}
 
-	// 3rs: flags live in the slab so the kernel can read them without a per-node JS loop
-
-	get matrixAutoUpdate() { return ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) !== 0; }
-	set matrixAutoUpdate( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_AUTO; else FLAG_BYTES[ this[ kF ] ] &= ~ F_AUTO; }
-
-	get matrixWorldNeedsUpdate() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; }
-	set matrixWorldNeedsUpdate( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_NEEDS; else FLAG_BYTES[ this[ kF ] ] &= ~ F_NEEDS; }
-
-	get matrixWorldAutoUpdate() { return ( FLAG_BYTES[ this[ kF ] ] & F_WAUTO ) !== 0; }
-	set matrixWorldAutoUpdate( v ) { if ( v ) FLAG_BYTES[ this[ kF ] ] |= F_WAUTO; else FLAG_BYTES[ this[ kF ] ] &= ~ F_WAUTO; }
-
-	// 3rs: user code may replace these objects (helpers alias matrix to another object's matrixWorld);
-	// a replaced matrix is no longer a slab view, so the node drops to the JS path.
-
-	get matrix() { return this[ kMatrix ]; }
-	set matrix( v ) { this[ kMatrix ] = v; if ( this[ kForeign ] === false ) { this[ kForeign ] = true; bumpTopology(); } }
-
-	get matrixWorld() { return this[ kMatrixWorld ]; }
-	set matrixWorld( v ) { this[ kMatrixWorld ] = v; if ( this[ kForeign ] === false ) { this[ kForeign ] = true; bumpTopology(); } }
-
-	// 3rs cull: read by the kernel's visibility pass
+	// 3rs cull: read by the kernel's visibility pass. On an object without a slot (matrix organ off) the
+	// setters define the plain own property stock has.
 
 	get visible() { return this[ kVisible ]; }
 	set visible( v ) { setVisible( this, v ); }
@@ -1194,23 +1279,27 @@ class Object3D extends EventDispatcher {
 	get layers() { return this[ kLayers ]; }
 	set layers( v ) { setLayers( this, v ); }
 
-	get pivot() { return this[ kPivot ]; }
-	set pivot( v ) { if ( ( v === null ) !== ( this[ kPivot ] === null ) ) bumpTopology(); this[ kPivot ] = v; }
-
 	/**
 	 * Updates the transformation matrix in local space by computing it from the current
 	 * position, rotation and scale values.
 	 */
 	updateMatrix() {
 
-		this.matrix.compose( this.position, this.quaternion, this.scale );
+		// 3rs: a slab-backed object without a pivot composes straight into the slab
+		if ( this[ kForeign ] === false && this[ kPivot ] === null ) { composeLocal( this ); return; }
+
+		// with a pivot: into its own Matrix4, without handing it out
+		const slabbed = this[ kForeign ] === false;
+		const matrix = slabbed ? this[ kMatrix ] : this.matrix;
+
+		matrix.compose( this.position, this.quaternion, this.scale );
 
 		const pivot = this.pivot;
 
 		if ( pivot !== null ) {
 
 			const px = pivot.x, py = pivot.y, pz = pivot.z;
-			const te = this.matrix.elements;
+			const te = matrix.elements;
 
 			te[ 12 ] += px - te[ 0 ] * px - te[ 4 ] * py - te[ 8 ] * pz;
 			te[ 13 ] += py - te[ 1 ] * px - te[ 5 ] * py - te[ 9 ] * pz;
@@ -1218,7 +1307,7 @@ class Object3D extends EventDispatcher {
 
 		}
 
-		this.matrixWorldNeedsUpdate = true;
+		if ( slabbed ) localRewritten( this, pivot === null ); else this.matrixWorldNeedsUpdate = true;
 
 	}
 
@@ -1235,11 +1324,11 @@ class Object3D extends EventDispatcher {
 	 */
 	updateMatrixWorld( force ) {
 
-		// 3rs: whole-subtree update in one wasm call. JS path remains for childless nodes and for
-		// nodes whose matrices are not slab views (reassigned matrix/matrixWorld) or that use a pivot.
-		if ( this[ kForeign ] === false && this[ kPivot ] === null && ( ALWAYS_WASM === true || this.children.length > 0 ) && ( this.parent === null || this.parent[ kForeign ] === false ) ) {
+		// 3rs: one wasm call for this node and everything below it. The stock code below remains for stock
+		// objects (matrix organ off) and for objects with a replaced matrix / matrixWorld or a pivot.
+		if ( this[ kI ] !== undefined && _kernelDriven( this ) ) {
 
-			updateTree( this, force, Object3D.prototype.updateMatrixWorld );
+			updateTree( this, force, false );
 			return;
 
 		}
@@ -1267,6 +1356,9 @@ class Object3D extends EventDispatcher {
 			force = true;
 
 		}
+
+		// 3rs: three's own code drove a slab-backed object (pivot, or a parent with a replaced matrix)
+		if ( this[ kI ] !== undefined && this[ kForeign ] === false ) absorb( this );
 
 		// make sure descendants are updated if required
 
@@ -1301,6 +1393,14 @@ class Object3D extends EventDispatcher {
 
 		}
 
+		// 3rs: as in updateMatrixWorld()
+		if ( this[ kI ] !== undefined && _kernelDriven( this ) ) {
+
+			if ( updateChildren === true ) updateTree( this, force, true ); else updateOne( this, force );
+			return;
+
+		}
+
 		if ( this.matrixAutoUpdate ) this.updateMatrix();
 
 		if ( this.matrixWorldNeedsUpdate || force ) {
@@ -1324,6 +1424,9 @@ class Object3D extends EventDispatcher {
 			force = true;
 
 		}
+
+		// 3rs: three's own code drove a slab-backed object (pivot, or a parent with a replaced matrix)
+		if ( this[ kI ] !== undefined && this[ kForeign ] === false ) absorb( this );
 
 		// make sure descendants are updated
 
@@ -1684,8 +1787,17 @@ class Object3D extends EventDispatcher {
 
 		this.pivot = ( source.pivot !== null ) ? source.pivot.clone() : null;
 
-		this.matrix.copy( source.matrix );
-		this.matrixWorld.copy( source.matrixWorld );
+		if ( this[ kForeign ] === false ) {
+
+			// 3rs: copy without handing out either object's matrices
+			copyMatrices( this, source );
+
+		} else {
+
+			this.matrix.copy( source.matrix );
+			this.matrixWorld.copy( source.matrixWorld );
+
+		}
 
 		this.matrixAutoUpdate = source.matrixAutoUpdate;
 
@@ -1776,5 +1888,6 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
 registerObject3D( Object3D.prototype );
+cullRegisterObject3D( Object3D.prototype );
 
 export { Object3D };
