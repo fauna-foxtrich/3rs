@@ -1459,7 +1459,12 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 			sourceProperties.__version = source.version;
 
-			if ( texture.onUpdate ) { mvUserCode(); texture.onUpdate( texture ); } // 3rs organ/mv: user code inside a draw
+			if ( texture.onUpdate ) {
+
+				mvUserCode(); // 3rs organ/mv: user code inside a draw
+				texture.onUpdate( texture );
+
+			}
 
 		}
 
@@ -1721,7 +1726,12 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 			sourceProperties.__version = source.version;
 
-			if ( texture.onUpdate ) { mvUserCode(); texture.onUpdate( texture ); } // 3rs organ/mv: user code inside a draw
+			if ( texture.onUpdate ) {
+
+				mvUserCode(); // 3rs organ/mv: user code inside a draw
+				texture.onUpdate( texture );
+
+			}
 
 		}
 

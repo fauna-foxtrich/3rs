@@ -1,3 +1,5 @@
+import { mvUploadCallback } from '../../wasm/mv.js';
+
 function WebGLAttributes( gl ) {
 
 	const buffers = new WeakMap();
@@ -13,6 +15,7 @@ function WebGLAttributes( gl ) {
 		gl.bindBuffer( bufferType, buffer );
 		gl.bufferData( bufferType, array, usage );
 
+		mvUploadCallback( attribute ); // 3rs organ/mv: user code inside a draw
 		attribute.onUploadCallback();
 
 		let type;
@@ -148,6 +151,7 @@ function WebGLAttributes( gl ) {
 
 		}
 
+		mvUploadCallback( attribute ); // 3rs organ/mv: user code inside a draw
 		attribute.onUploadCallback();
 
 	}
