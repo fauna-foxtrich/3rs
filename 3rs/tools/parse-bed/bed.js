@@ -21,6 +21,7 @@ function snap( v, depth = 0 ) {
 		o.type = v.type; o.name = v.name; o.visible = v.visible; o.userData = snap( v.userData, depth + 1 );
 		o.matrix = Float64Array.from( v.matrix.elements );
 		o.position = [ v.position.x, v.position.y, v.position.z ];
+		if ( v.materialLibraries !== undefined ) o.materialLibraries = snap( v.materialLibraries, depth + 1 );
 		if ( v.geometry !== undefined ) o.geometry = snap( v.geometry, depth + 1 );
 		if ( v.material !== undefined ) o.material = snap( v.material, depth + 1 );
 		o.children = v.children.map( x => snap( x, depth + 1 ) );
@@ -156,7 +157,8 @@ async function diffFiles( format ) {
 
 	for ( const url of fmt.files ) {
 
-		const data = await ( await fetch( url ) ).arrayBuffer();
+		const response = await fetch( url );
+		const data = fmt.text ? await response.text() : await response.arrayBuffer();
 		results.push( { name: url, ...compareCase( fmt, { data } ) } );
 
 	}
@@ -203,7 +205,7 @@ function makeBench( format, variant, triangles ) {
 	const fmt = formats[ format ];
 	const c = fmt.bench[ variant ]( triangles );
 	window.__bench = { parse: c.parse || fmt.parse, data: c.data };
-	return { bytes: c.data.byteLength };
+	return { bytes: typeof c.data === 'string' ? c.data.length : c.data.byteLength };
 
 }
 

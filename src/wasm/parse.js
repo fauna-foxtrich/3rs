@@ -164,6 +164,8 @@ const SOLID = [ 115, 111, 108, 105, 100 ];
 // typed arrays in an ASCII description are views onto scratch memory and die when build returns.
 export function stlParse( data, linearize, build ) {
 
+	if ( held ) return null;
+
 	const len = data.byteLength;
 	if ( len < 84 ) return null; // stock throws a RangeError; let it
 
@@ -320,6 +322,8 @@ const plyType = name => ( typeof name === 'string' && Object.prototype.hasOwnPro
 // color: { linearize( r, g, b ), scale( type ) } (the loader's Color.setRGB and getColorScale);
 // build( buffer ): the loader's post-processing, fed typed-array views that die when it returns.
 export function plyParse( data, header, customPropertyMapping, describe, color, build ) {
+
+	if ( held ) return null;
 
 	const prog = [ header.format === 'ascii' ? 0 : ( header.format === 'binary_little_endian' ? 1 : 2 ), header.headerLength, header.elements.length, 0 ];
 	const customNames = Object.keys( customPropertyMapping );
@@ -572,5 +576,164 @@ function plyColorTable( color, typeName, type, vertex ) {
 	}
 
 	return table;
+
+}
+
+// ---- OBJ ---------------------------------------------------------------------------------------------
+
+// OBJ hands the loader views onto scratch memory and gets them back through parseRelease().
+// While they are out, every entry point takes the stock path (a material creator that loads
+// another model from inside OBJLoader.parse() must not pull the memory from under it).
+let held = false;
+
+export function parseRelease() {
+
+	if ( held ) {
+
+		held = false;
+		scratchReset();
+
+	}
+
+}
+
+let encoder = null;
+
+// text: the OBJ source. state: the loader's ParserState, which this fills exactly as the loader's
+// line loop would: objects, materials and libraries through the state's own methods, the geometry
+// arrays as Float32Array views onto scratch memory. cb: { linearize( r, g, b ), usemap(), unexpected( line ) }.
+// Returns true when the state is ready for the loader's assembly code (which must call
+// parseRelease() when it has copied the arrays), false when the stock loop must run instead.
+export function objParse( text, state, cb ) {
+
+	if ( held ) return false;
+
+	let done = false;
+
+	try {
+
+		const len = text.length;
+		const inp = scratchAlloc( len );
+		if ( inp === 0 ) return false;
+
+		// one byte per character or it is not ASCII; then Unicode whitespace and case rules could matter
+		if ( encoder === null ) encoder = new TextEncoder();
+		const encoded = encoder.encodeInto( text, new Uint8Array( memory.buffer, inp, len ) );
+		if ( encoded.read !== len || encoded.written !== len ) return false;
+
+		parseStats.crossings ++;
+		if ( ex.parse_obj( inp, len ) !== 0 ) return false;
+
+		const R = Array.from( new Uint32Array( memory.buffer, RES << 2, 17 ) );
+		const objectCount = R[ 5 ], vertexCount = R[ 9 ], coloured = R[ 13 ];
+		const noPrimitives = objectCount === 1 && new Uint32Array( memory.buffer, R[ 4 ], 6 )[ 0 ] === 0;
+
+		// a file of bare vertices becomes one point cloud; if only some of them carry a colour, stock
+		// builds the colour attribute from an array with undefined in it
+		if ( noPrimitives && vertexCount > 0 && R[ 16 ] === 1 && coloured !== vertexCount ) return false;
+
+		if ( coloured > 0 ) {
+
+			const raw = new Float64Array( memory.buffer, R[ 10 ], vertexCount * 3 );
+			const flag = new Uint8Array( memory.buffer, R[ 11 ], vertexCount );
+			const lin = new Float32Array( memory.buffer, R[ 12 ], vertexCount * 3 );
+
+			for ( let i = 0, j = 0; i < vertexCount; i ++, j += 3 ) {
+
+				if ( flag[ i ] === 0 ) continue;
+				const c = cb.linearize( raw[ j ], raw[ j + 1 ], raw[ j + 2 ] );
+				lin[ j ] = c.r;
+				lin[ j + 1 ] = c.g;
+				lin[ j + 2 ] = c.b;
+
+			}
+
+			parseStats.crossings ++;
+			ex.parse_obj_colors();
+
+		}
+
+		let points = 0;
+
+		if ( noPrimitives && vertexCount > 0 ) {
+
+			parseStats.crossings ++;
+			points = ex.parse_obj_points() >>> 0;
+			if ( points === 0 ) return false;
+
+		}
+
+		// nothing below can fail: the state is ours to fill now
+
+		const buffer = memory.buffer;
+		const u8 = new Uint8Array( buffer, inp, R[ 15 ] );
+		const events = new Uint32Array( buffer, R[ 6 ], R[ 7 ] * 4 );
+
+		for ( let e = 0; e < events.length; e += 4 ) {
+
+			const a = events[ e + 1 ], b = events[ e + 2 ];
+
+			// the state's methods close material groups at the current object's vertex count
+			state.object.geometry.vertices = { length: events[ e + 3 ] };
+
+			switch ( events[ e ] ) {
+
+				case 1: state.startObject( ascii( u8, a, b ) ); break;
+				case 2: state.object.startMaterial( ascii( u8, a, b ), state.materialLibraries ); break;
+				case 3: state.materialLibraries.push( ascii( u8, a, b ) ); break;
+				case 4: cb.usemap(); break;
+				case 5: {
+
+					state.object.smooth = a !== 0;
+					const material = state.object.currentMaterial();
+					if ( material ) material.smooth = state.object.smooth;
+					break;
+
+				}
+
+				default: cb.unexpected( ascii( u8, a, b ) );
+
+			}
+
+		}
+
+		if ( state.objects.length !== objectCount ) throw new Error( '3rs parse: OBJ object count mismatch' );
+
+		const table = new Uint32Array( buffer, R[ 4 ], objectCount * 6 );
+		let p = 0, n = 0, c = 0, t = 0;
+
+		for ( let k = 0; k < objectCount; k ++ ) {
+
+			const o = k * 6;
+			const geometry = state.objects[ k ].geometry;
+			geometry.vertices = new Float32Array( buffer, R[ 0 ] + p * 4, table[ o ] - p );
+			geometry.normals = new Float32Array( buffer, R[ 1 ] + n * 4, table[ o + 1 ] - n );
+			geometry.colors = new Float32Array( buffer, R[ 2 ] + c * 4, table[ o + 2 ] - c );
+			geometry.uvs = new Float32Array( buffer, R[ 3 ] + t * 4, table[ o + 3 ] - t );
+			if ( table[ o + 4 ] === 1 ) geometry.type = 'Points';
+			if ( table[ o + 4 ] === 2 ) geometry.type = 'Line';
+			geometry.hasUVIndices = table[ o + 5 ] !== 0;
+			p = table[ o ]; n = table[ o + 1 ]; c = table[ o + 2 ]; t = table[ o + 3 ];
+
+		}
+
+		if ( noPrimitives ) {
+
+			state.vertices = vertexCount > 0 ? new Float32Array( buffer, points, vertexCount * 3 ) : [];
+			state.colors = R[ 16 ] === 1 ? new Float32Array( buffer, R[ 12 ], vertexCount * 3 ) : [];
+
+		}
+
+		parseStats.files ++;
+		held = true;
+		done = true;
+		queueMicrotask( parseRelease ); // backstop, should the loader throw before releasing
+		return true;
+
+	} finally {
+
+		if ( ! done ) scratchReset();
+
+	}
 
 }

@@ -1481,3 +1481,764 @@ pub unsafe extern "C" fn parse_ply(inp: *const u8, len: usize, prog: *const u32,
     res(61, needs32 as usize);
     0
 }
+
+// ---- OBJ --------------------------------------------------------------------------------------
+
+/// Index of the first `\n` at or after `from`, or `hay.len()`.
+#[target_feature(enable = "simd128")]
+unsafe fn find_newline(hay: &[u8], from: usize) -> usize {
+    use core::arch::wasm32::*;
+    let n = hay.len();
+    let ptr = hay.as_ptr();
+    let nl = u8x16_splat(b'\n');
+    let mut i = from;
+    while i + 16 <= n {
+        let m = u8x16_bitmask(u8x16_eq(v128_load(ptr.add(i) as *const v128), nl)) as u32;
+        if m != 0 {
+            return i + m.trailing_zeros() as usize;
+        }
+        i += 16;
+    }
+    while i < n && hay[i] != b'\n' {
+        i += 1;
+    }
+    i
+}
+
+/// IEEE square root (the scalar instruction's intrinsic is not stable Rust; the vector one is).
+#[target_feature(enable = "simd128")]
+unsafe fn sqrt(x: f64) -> f64 {
+    use core::arch::wasm32::*;
+    f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
+}
+
+/// JS `parseInt(s, 10)` of an ASCII byte string without leading whitespace.
+#[inline(always)]
+fn parse_int10(s: &[u8]) -> f64 {
+    let n = s.len();
+    let mut i = 0;
+    let mut neg = false;
+    if i < n && (s[i] == b'+' || s[i] == b'-') {
+        neg = s[i] == b'-';
+        i += 1;
+    }
+    let st = i;
+    let mut v: u64 = 0;
+    while i < n && is_digit(s[i]) && i - st < 18 {
+        v = v * 10 + (s[i] - b'0') as u64;
+        i += 1;
+    }
+    if i == st {
+        return f64::NAN;
+    }
+    let mag = if i < n && is_digit(s[i]) {
+        let mut j = i;
+        while j < n && is_digit(s[j]) {
+            j += 1;
+        }
+        decimal(&s[st..j], &[], 0)
+    } else {
+        v as f64
+    };
+    if neg {
+        -mag
+    } else {
+        mag
+    }
+}
+
+/// OBJLoader's parseVertexIndex / parseNormalIndex / parseUVIndex: 1-based, negative counts back
+/// from the `n` elements defined so far. usize::MAX when it names nothing (stock then reads
+/// undefined, and the bits that become in a Float32Array are the engine's: such files go to stock).
+#[inline(always)]
+fn obj_resolve(idx: f64, n: usize) -> usize {
+    let k = if idx >= 0.0 { idx - 1.0 } else { idx + n as f64 };
+    if k >= 0.0 && k < n as f64 {
+        k as usize
+    } else {
+        usize::MAX
+    }
+}
+
+#[inline(always)]
+fn skip_ws(l: &[u8], mut p: usize) -> usize {
+    while p < l.len() && is_ws(l[p]) {
+        p += 1;
+    }
+    p
+}
+
+#[inline(always)]
+fn skip_token(l: &[u8], mut p: usize) -> usize {
+    while p < l.len() && !is_ws(l[p]) {
+        p += 1;
+    }
+    p
+}
+
+/// parseFloat of the whitespace-delimited token at `p` (NaN when there is none); returns the
+/// token's end.
+#[inline(always)]
+fn obj_float(l: &[u8], p: usize) -> (usize, f64) {
+    if p >= l.len() {
+        return (p, f64::NAN);
+    }
+    let (_, v) = scan_decimal(l, p);
+    let e = skip_token(l, p);
+    if v != v {
+        return (e, parse_float(&l[p..e])); // Infinity, or really NaN
+    }
+    (e, v)
+}
+
+fn trim_range(l: &[u8], mut a: usize, mut b: usize) -> (usize, usize) {
+    while a < b && is_ws(l[a]) {
+        a += 1;
+    }
+    while b > a && is_ws(l[b - 1]) {
+        b -= 1;
+    }
+    (a, b)
+}
+
+struct ObjCounts {
+    nv: usize,
+    nn: usize,
+    nt: usize,
+    tris: usize,
+    line_tokens: usize,
+    points: usize,
+    objects: usize,
+    events: usize,
+    continued: bool,
+}
+
+/// Line ends: `nl` is the index of the terminating `\n` (or the text length). When `strip` (the
+/// text still has its `\r\n` pairs), one `\r` directly before the `\n` is not part of the line.
+#[inline(always)]
+fn obj_line_end(data: &[u8], start: usize, nl: usize, strip: bool) -> usize {
+    if strip && nl < data.len() && nl > start && data[nl - 1] == b'\r' {
+        nl - 1
+    } else {
+        nl
+    }
+}
+
+/// Counts what the text can produce at most, so the output arrays can be allocated once.
+unsafe fn obj_count(data: &[u8], strip: bool) -> ObjCounts {
+    let mut c = ObjCounts { nv: 0, nn: 0, nt: 0, tris: 0, line_tokens: 0, points: 0, objects: 1, events: 0, continued: false };
+    let len = data.len();
+    let mut at = 0;
+    while at <= len {
+        let nl = find_newline(data, at);
+        let end = obj_line_end(data, at, nl, strip);
+        if nl < len && end > at && data[end - 1] == b'\\' {
+            c.continued = true;
+        }
+        let p = skip_ws(data, at);
+        if p < end {
+            let first = data[p];
+            match first {
+                b'#' => {}
+                b'v' => {
+                    let second = if p + 1 < end { data[p + 1] } else { b' ' };
+                    match second {
+                        b'n' => c.nn += 1,
+                        b't' => c.nt += 1,
+                        _ => c.nv += 1,
+                    }
+                }
+                b'f' | b'l' | b'p' => {
+                    let l = &data[..end];
+                    let mut q = p + 1;
+                    let mut tokens = 0usize;
+                    loop {
+                        q = skip_ws(l, q);
+                        if q >= end {
+                            break;
+                        }
+                        tokens += 1;
+                        q = skip_token(l, q);
+                    }
+                    match first {
+                        b'f' => c.tris += if tokens > 2 { tokens - 2 } else { 0 },
+                        b'l' => c.line_tokens += tokens,
+                        _ => c.points += tokens,
+                    }
+                }
+                b'o' | b'g' => {
+                    c.objects += 1;
+                    c.events += 1;
+                }
+                _ => c.events += 1,
+            }
+        }
+        at = nl + 1;
+    }
+    c
+}
+
+/// text.replace( /\r\n/g, '\n' ) then text.replace( /\\\n/g, '' ), in place. Returns the new length.
+unsafe fn obj_normalise(buf: &mut [u8]) -> usize {
+    let n = buf.len();
+    let mut w = 0;
+    let mut i = 0;
+    while i < n {
+        if buf[i] == b'\r' && i + 1 < n && buf[i + 1] == b'\n' {
+            i += 1;
+        }
+        buf[w] = buf[i];
+        w += 1;
+        i += 1;
+    }
+    let n = w;
+    w = 0;
+    i = 0;
+    while i < n {
+        if buf[i] == b'\\' && i + 1 < n && buf[i + 1] == b'\n' {
+            i += 2;
+            continue;
+        }
+        buf[w] = buf[i];
+        w += 1;
+        i += 1;
+    }
+    w
+}
+
+/// One `v[/vt[/vn]]` reference of a face, resolved against what is defined so far.
+#[derive(Clone, Copy)]
+struct ObjRef {
+    v: usize,
+    t: usize,
+    n: usize,
+    has_t: bool, // the uv part is present and not empty
+    has_n: bool,
+}
+
+#[inline(always)]
+fn obj_ref(tok: &[u8], nv: usize, nt: usize, nn: usize) -> ObjRef {
+    let n = tok.len();
+    let mut a = 0;
+    while a < n && tok[a] != b'/' {
+        a += 1;
+    }
+    let mut r = ObjRef { v: obj_resolve(parse_int10(&tok[..a]), nv), t: usize::MAX, n: usize::MAX, has_t: false, has_n: false };
+    if a < n {
+        let mut b = a + 1;
+        while b < n && tok[b] != b'/' {
+            b += 1;
+        }
+        if b > a + 1 {
+            r.has_t = true;
+            r.t = obj_resolve(parse_int10(&tok[a + 1..b]), nt);
+        }
+        if b < n {
+            let mut c = b + 1;
+            while c < n && tok[c] != b'/' {
+                c += 1;
+            }
+            if c > b + 1 {
+                r.has_n = true;
+                r.n = obj_resolve(parse_int10(&tok[b + 1..c]), nn);
+            }
+        }
+    }
+    r
+}
+
+/// OBJ text (the line loop of OBJLoader.parse). The buffers are filled here; the object/material
+/// state machine is replayed in JS from the event list.
+/// Returns 0 on success, 1 when the stock path must be taken.
+/// RES: [0] positions f32* [1] normals f32* [2] colours* [3] uvs f32*
+///      [4] object table u32* (per object: cumulative float counts of positions, normals,
+///          colours, uvs; type 0 none / 1 Points / 2 Line; hasUVIndices)   [5] object count
+///      [6] events u32* (kind, a, b, floats in the current object's positions)   [7] event count
+///          kinds: 1 o/g (name at a, length b)  2 usemtl (name)  3 mtllib (name)  4 usemap
+///                 5 s (a: smooth)  6 unexpected line (text at a, length b)
+///      [8] vertex table f64* (x, y, z as parsed)   [9] vertex count
+///      [10] raw vertex colours f64* (3 per vertex)   [11] colour flags u8* (1: vertex has one)
+///      [12] converted vertex colours f32* (3 per vertex; JS fills it)   [13] coloured vertices
+///      [14] colour slots written to [2] (each 3 words, word 0 = vertex number until
+///           parse_obj_colors() replaces it with the converted colour)   [15] text length
+///      [16] first vertex has a colour
+#[no_mangle]
+pub unsafe extern "C" fn parse_obj(inp: *mut u8, len: usize) -> u32 {
+    if has_non_ascii(from_raw_parts(inp, len)) {
+        return 1;
+    }
+    let mut len = len;
+    let mut strip = true;
+    let mut counts = obj_count(from_raw_parts(inp, len), true);
+    if counts.continued {
+        len = obj_normalise(from_raw_parts_mut(inp, len));
+        strip = false;
+        counts = obj_count(from_raw_parts(inp, len), false);
+    }
+    let data = from_raw_parts(inp, len);
+
+    let corners = counts.tris * 3 + counts.line_tokens * 2 + counts.points;
+    let cap_pos = corners * 3;
+    let cap_nor = counts.tris * 9;
+    let cap_col = (counts.tris * 3 + counts.points) * 3;
+    let cap_uv = counts.tris * 6 + counts.line_tokens * 4;
+
+    macro_rules! alloc {
+        ($bytes:expr, $t:ty) => {{
+            let p = parse_alloc($bytes) as *mut $t;
+            if p.is_null() {
+                return 1;
+            }
+            p
+        }};
+    }
+    let vtab = alloc!(counts.nv * 24, f64);
+    let ntab = alloc!(counts.nn * 12, f32);
+    let ttab = alloc!(counts.nt * 8, f32);
+    let craw = alloc!(counts.nv * 24, f64);
+    let cflag = alloc!(counts.nv, u8);
+    let clin = alloc!(counts.nv * 12, f32);
+    let pos = alloc!(cap_pos * 4, f32);
+    let nor = alloc!(cap_nor * 4, f32);
+    let col = alloc!(cap_col * 4, u32);
+    let uv = alloc!(cap_uv * 4, f32);
+    let objs = alloc!(counts.objects * 24, u32);
+    let evs = alloc!((counts.events + 1) * 16, u32);
+    core::ptr::write_bytes(cflag, 0, counts.nv);
+
+    let (mut nv, mut nn, mut nt) = (0usize, 0usize, 0usize);
+    let (mut npos, mut nnor, mut ncol, mut nuv) = (0usize, 0usize, 0usize, 0usize);
+    let mut ncoloured = 0usize;
+    let mut nobj = 0usize;
+    let mut nev = 0usize;
+    let mut declared = false;
+    let mut obj_pos_start = 0usize;
+    let mut obj_type = 0u32;
+    let mut obj_has_uv = 0u32;
+
+    macro_rules! event {
+        ($kind:expr, $a:expr, $b:expr) => {{
+            if nev > counts.events {
+                return 1;
+            }
+            let e = evs.add(nev * 4);
+            *e = $kind;
+            *e.add(1) = $a as u32;
+            *e.add(2) = $b as u32;
+            *e.add(3) = (npos - obj_pos_start) as u32;
+            nev += 1;
+        }};
+    }
+    macro_rules! close_object {
+        () => {{
+            if nobj >= counts.objects {
+                return 1;
+            }
+            let o = objs.add(nobj * 6);
+            *o = npos as u32;
+            *o.add(1) = nnor as u32;
+            *o.add(2) = ncol as u32;
+            *o.add(3) = nuv as u32;
+            *o.add(4) = obj_type;
+            *o.add(5) = obj_has_uv;
+            nobj += 1;
+        }};
+    }
+    // a position (and its colour, if the vertex has one) for corner `k`
+    macro_rules! push_vertex {
+        ($k:expr, $with_colour:expr) => {{
+            let k = $k;
+            if npos + 3 > cap_pos {
+                return 1;
+            }
+            let s = vtab.add(k * 3);
+            *pos.add(npos) = *s as f32;
+            *pos.add(npos + 1) = *s.add(1) as f32;
+            *pos.add(npos + 2) = *s.add(2) as f32;
+            npos += 3;
+            if $with_colour && *cflag.add(k) != 0 {
+                if ncol + 3 > cap_col {
+                    return 1;
+                }
+                *col.add(ncol) = k as u32;
+                ncol += 3;
+            }
+        }};
+    }
+
+    let mut at = 0usize;
+    while at <= len {
+        let nl = find_newline(data, at);
+        let end = obj_line_end(data, at, nl, strip);
+        let p0 = skip_ws(&data[..end], at);
+        at = nl + 1;
+        if p0 >= end {
+            continue;
+        }
+        let l = &data[p0..end]; // the line, trimStart()ed
+        let n = l.len();
+        let first = l[0];
+        if first == b'#' {
+            continue;
+        }
+        if first == b'v' {
+            // data = line.split( /\s+/ ); a trailing separator leaves one empty string at the end
+            let e0 = skip_token(l, 0);
+            let which = if e0 == 1 {
+                0
+            } else if e0 == 2 && l[1] == b'n' {
+                1
+            } else if e0 == 2 && l[1] == b't' {
+                2
+            } else {
+                continue;
+            };
+            let mut vals = [f64::NAN; 6];
+            let want = if which == 0 { 6 } else if which == 1 { 3 } else { 2 };
+            let mut pieces = 1usize; // data.length so far
+            let mut p = e0;
+            let mut got = 0;
+            while got < want {
+                let q = skip_ws(l, p);
+                if q == p {
+                    break; // end of line
+                }
+                pieces += 1; // a token, or the empty string after trailing whitespace
+                if q >= n {
+                    break;
+                }
+                let (e, v) = obj_float(l, q);
+                vals[got] = v;
+                got += 1;
+                p = e;
+            }
+            match which {
+                0 => {
+                    if nv >= counts.nv {
+                        return 1;
+                    }
+                    let d = vtab.add(nv * 3);
+                    *d = vals[0];
+                    *d.add(1) = vals[1];
+                    *d.add(2) = vals[2];
+                    // if ( data.length >= 7 ): 'v' plus six more pieces
+                    if got == 6 || (pieces >= 7) {
+                        let c = craw.add(nv * 3);
+                        *c = vals[3];
+                        *c.add(1) = vals[4];
+                        *c.add(2) = vals[5];
+                        *cflag.add(nv) = 1;
+                        ncoloured += 1;
+                    }
+                    nv += 1;
+                }
+                1 => {
+                    if nn >= counts.nn {
+                        return 1;
+                    }
+                    let d = ntab.add(nn * 3);
+                    *d = vals[0] as f32;
+                    *d.add(1) = vals[1] as f32;
+                    *d.add(2) = vals[2] as f32;
+                    nn += 1;
+                }
+                _ => {
+                    if nt >= counts.nt {
+                        return 1;
+                    }
+                    let d = ttab.add(nt * 2);
+                    *d = vals[0] as f32;
+                    *d.add(1) = vals[1] as f32;
+                    nt += 1;
+                }
+            }
+            continue;
+        }
+        if first == b'f' {
+            // a fan over the whitespace-separated references after the 'f'
+            let mut p = 1usize;
+            let mut count = 0usize;
+            let mut r0 = ObjRef { v: 0, t: 0, n: 0, has_t: false, has_n: false };
+            let mut prev = r0;
+            loop {
+                p = skip_ws(l, p);
+                if p >= n {
+                    break;
+                }
+                let e = skip_token(l, p);
+                let r = obj_ref(&l[p..e], nv, nt, nn);
+                p = e;
+                if count == 0 {
+                    r0 = r;
+                } else if count >= 2 {
+                    let tri = [r0, prev, r];
+                    if tri[0].v == usize::MAX || tri[1].v == usize::MAX || tri[2].v == usize::MAX {
+                        return 1;
+                    }
+                    for c in &tri {
+                        push_vertex!(c.v, true);
+                    }
+                    if nnor + 9 > cap_nor || nuv + 6 > cap_uv {
+                        return 1;
+                    }
+                    if r0.has_n {
+                        for c in &tri {
+                            if !c.has_n || c.n == usize::MAX {
+                                return 1;
+                            }
+                            let s = ntab.add(c.n * 3);
+                            *nor.add(nnor) = *s;
+                            *nor.add(nnor + 1) = *s.add(1);
+                            *nor.add(nnor + 2) = *s.add(2);
+                            nnor += 3;
+                        }
+                    } else {
+                        // addFaceNormal: ( C - B ) x ( A - B ), normalised as Vector3 does it
+                        let a = vtab.add(tri[0].v * 3);
+                        let b = vtab.add(tri[1].v * 3);
+                        let c = vtab.add(tri[2].v * 3);
+                        let (cbx, cby, cbz) = (*c - *b, *c.add(1) - *b.add(1), *c.add(2) - *b.add(2));
+                        let (abx, aby, abz) = (*a - *b, *a.add(1) - *b.add(1), *a.add(2) - *b.add(2));
+                        let x = cby * abz - cbz * aby;
+                        let y = cbz * abx - cbx * abz;
+                        let z = cbx * aby - cby * abx;
+                        let length = sqrt(x * x + y * y + z * z);
+                        let s = 1.0 / (if length == 0.0 || length != length { 1.0 } else { length });
+                        let (x, y, z) = ((x * s) as f32, (y * s) as f32, (z * s) as f32);
+                        for _ in 0..3 {
+                            *nor.add(nnor) = x;
+                            *nor.add(nnor + 1) = y;
+                            *nor.add(nnor + 2) = z;
+                            nnor += 3;
+                        }
+                    }
+                    if r0.has_t {
+                        for c in &tri {
+                            if !c.has_t || c.t == usize::MAX {
+                                return 1;
+                            }
+                            let s = ttab.add(c.t * 2);
+                            *uv.add(nuv) = *s;
+                            *uv.add(nuv + 1) = *s.add(1);
+                            nuv += 2;
+                        }
+                        obj_has_uv = 1;
+                    } else {
+                        for _ in 0..6 {
+                            *uv.add(nuv) = 0.0;
+                            nuv += 1;
+                        }
+                    }
+                }
+                prev = r;
+                count += 1;
+            }
+            continue;
+        }
+        if first == b'l' {
+            obj_type = 2;
+            let mut has_slash = false;
+            for &c in l {
+                has_slash |= c == b'/';
+            }
+            // vertices: consecutive pairs of the references' first parts
+            let mut p = 1usize;
+            let mut count = 0usize;
+            let mut prev = usize::MAX;
+            let mut ucount = 0usize;
+            let mut uprev = usize::MAX;
+            loop {
+                p = skip_ws(l, p);
+                if p >= n {
+                    break;
+                }
+                let e = skip_token(l, p);
+                let tok = &l[p..e];
+                p = e;
+                let mut a = 0;
+                while a < tok.len() && tok[a] != b'/' {
+                    a += 1;
+                }
+                // without any '/' on the line every token is a vertex; with one, empty first
+                // parts are dropped and second parts (even missing ones) form the uv list
+                if !has_slash || a > 0 {
+                    let k = obj_resolve(parse_int10(&tok[..a]), nv);
+                    if count >= 1 {
+                        if prev == usize::MAX || k == usize::MAX {
+                            return 1;
+                        }
+                        push_vertex!(prev, false);
+                        push_vertex!(k, false);
+                    }
+                    prev = k;
+                    count += 1;
+                }
+                if has_slash {
+                    let mut b = if a < tok.len() { a + 1 } else { a };
+                    let b0 = b;
+                    while b < tok.len() && tok[b] != b'/' {
+                        b += 1;
+                    }
+                    // parts[ 1 ] !== '': a missing part is undefined and still listed
+                    if a >= tok.len() || b > b0 {
+                        let k = if a >= tok.len() { usize::MAX } else { obj_resolve(parse_int10(&tok[b0..b]), nt) };
+                        if ucount >= 1 {
+                            if uprev == usize::MAX || k == usize::MAX {
+                                return 1;
+                            }
+                            if nuv + 4 > cap_uv {
+                                return 1;
+                            }
+                            for &u in &[uprev, k] {
+                                let s = ttab.add(u * 2);
+                                *uv.add(nuv) = *s;
+                                *uv.add(nuv + 1) = *s.add(1);
+                                nuv += 2;
+                            }
+                        }
+                        uprev = k;
+                        ucount += 1;
+                    }
+                }
+            }
+            continue;
+        }
+        if first == b'p' {
+            obj_type = 1;
+            let mut p = skip_ws(l, 1);
+            if p >= n {
+                return 1; // stock pushes one undefined vertex for a bare "p"
+            }
+            loop {
+                p = skip_ws(l, p);
+                if p >= n {
+                    break;
+                }
+                let e = skip_token(l, p);
+                let k = obj_resolve(parse_int10(&l[p..e]), nv);
+                p = e;
+                if k == usize::MAX {
+                    return 1;
+                }
+                push_vertex!(k, true);
+            }
+            continue;
+        }
+        let base = p0; // offset of the line in the text
+        if first == b'o' || first == b'g' {
+            // /^[og]\s*(.+)?/ then .slice( 1 ).trim(): from the first non-space after the letter to
+            // the last non-space before a carriage return or the end of the line
+            let a = skip_ws(l, 1);
+            let mut b = a;
+            while b < n && l[b] != b'\r' && l[b] != b'\n' {
+                b += 1;
+            }
+            let (a, b) = trim_range(l, a, b);
+            event!(1, base + a, b - a);
+            if !declared {
+                declared = true; // the first declaration names the object the file started in
+            } else {
+                close_object!();
+                obj_pos_start = npos;
+                obj_type = 0;
+                obj_has_uv = 0;
+            }
+            continue;
+        }
+        if n >= 7 && &l[..7] == b"usemtl " {
+            let (a, b) = trim_range(l, 7, n);
+            event!(2, base + a, b - a);
+            continue;
+        }
+        if n >= 7 && &l[..7] == b"mtllib " {
+            let (a, b) = trim_range(l, 7, n);
+            event!(3, base + a, b - a);
+            continue;
+        }
+        if n >= 7 && &l[..7] == b"usemap " {
+            event!(4, 0, 0);
+            continue;
+        }
+        if first == b's' {
+            // result = line.split( ' ' ); value = result[ 1 ].trim().toLowerCase()
+            let mut a = 0;
+            while a < n && l[a] != b' ' {
+                a += 1;
+            }
+            let mut smooth = 1u32;
+            if a < n {
+                let mut b = a + 1;
+                while b < n && l[b] != b' ' {
+                    b += 1;
+                }
+                let (x, y) = trim_range(l, a + 1, b);
+                let v = &l[x..y];
+                let is_zero = v.len() == 1 && v[0] == b'0';
+                let is_off = v.len() == 3 && (v[0] | 0x20) == b'o' && (v[1] | 0x20) == b'f' && (v[2] | 0x20) == b'f';
+                if is_zero || is_off {
+                    smooth = 0;
+                }
+            }
+            event!(5, smooth, 0);
+            continue;
+        }
+        if n == 1 && first == 0 {
+            continue; // line === '\0'
+        }
+        event!(6, base, n);
+    }
+    close_object!();
+
+    res(0, pos as usize);
+    res(1, nor as usize);
+    res(2, col as usize);
+    res(3, uv as usize);
+    res(4, objs as usize);
+    res(5, nobj);
+    res(6, evs as usize);
+    res(7, nev);
+    res(8, vtab as usize);
+    res(9, nv);
+    res(10, craw as usize);
+    res(11, cflag as usize);
+    res(12, clin as usize);
+    res(13, ncoloured);
+    res(14, ncol / 3);
+    res(15, len);
+    res(16, if nv > 0 { *cflag as usize } else { 0 });
+    0
+}
+
+/// Replaces the vertex numbers `parse_obj` left in the colour stream by the converted colours
+/// (RES[12], filled by JS with Color.setRGB of each raw colour).
+#[no_mangle]
+pub unsafe extern "C" fn parse_obj_colors() {
+    let r = core::ptr::addr_of!(RES) as *const u32;
+    let col = *r.add(2) as usize as *mut u32;
+    let clin = *r.add(12) as usize as *const u32;
+    let slots = *r.add(14) as usize;
+    for i in 0..slots {
+        let c = col.add(i * 3);
+        let s = clin.add(*c as usize * 3);
+        *c = *s;
+        *c.add(1) = *s.add(1);
+        *c.add(2) = *s.add(2);
+    }
+}
+
+/// The vertex table as a Float32Array's worth of positions (a file with vertices and nothing
+/// else becomes a point cloud of all of them). Returns the pointer.
+#[no_mangle]
+pub unsafe extern "C" fn parse_obj_points() -> *const f32 {
+    let r = core::ptr::addr_of!(RES) as *const u32;
+    let vtab = *r.add(8) as usize as *const f64;
+    let n = *r.add(9) as usize * 3;
+    let out = parse_alloc(n * 4) as *mut f32;
+    if out.is_null() {
+        return out;
+    }
+    for i in 0..n {
+        *out.add(i) = *vtab.add(i) as f32;
+    }
+    out
+}

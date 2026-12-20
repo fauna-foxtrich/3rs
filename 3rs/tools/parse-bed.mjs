@@ -23,6 +23,7 @@ async function open() {
 	const page = await browser.newPage();
 	page.on( 'console', m => console.log( 'page:', m.text() ) );
 	page.on( 'pageerror', e => console.log( 'page error:', e.message ) );
+	page.on( 'error', e => { console.log( 'PAGE CRASHED:', e.message ); browser.close().finally( () => process.exit( 2 ) ); } );
 	await page.goto( `http://localhost:${port}/3rs/tools/parse-bed/index.html` );
 	await page.waitForFunction( 'window.bedReady === true', { timeout: 60000 } );
 	return { browser, page };
@@ -52,13 +53,14 @@ try {
 		try {
 
 			const out = [ await page.evaluate( f => window.bed.diffFiles( f ), format ) ];
-			const sets = await page.evaluate( f => window.bed.sets( f ), format );
+			let sets = await page.evaluate( f => window.bed.sets( f ), format );
+			if ( process.env.SETS ) sets = sets.filter( s => process.env.SETS.split( ',' ).includes( s ) );
 
 			for ( const set of sets ) {
 
-				const n = /Sizes$/.test( set ) ? Math.min( count, 9 ) : count;
+				const n = /sizes$/i.test( set ) ? Math.min( count, Number( process.env.SIZES || 9 ) ) : count;
 				// in slices, so a huge case does not pin its neighbours in memory
-				const step = /Sizes$/.test( set ) ? 1 : 100;
+				const step = /sizes$/i.test( set ) ? 1 : 100;
 				const parts = [];
 				for ( let i = 0; i < n; i += step ) parts.push( await page.evaluate( ( f, s, sd, c, i ) => window.bed.diffSet( f, s, sd + i, c ), format, set, seed + i, Math.min( step, n - i ), i ) );
 				out.push( parts.reduce( ( acc, p ) => ( { set: p.set, cases: acc.cases + p.cases, identical: acc.identical + p.identical, fastPath: acc.fastPath + p.fastPath, stockThrew: acc.stockThrew + p.stockThrew, failures: acc.failures.concat( p.failures ).slice( 0, 8 ) } ) ) );
