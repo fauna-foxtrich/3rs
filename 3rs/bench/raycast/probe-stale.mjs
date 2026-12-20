@@ -1,11 +1,14 @@
 // Hazard probe: positions edited in place WITHOUT `needsUpdate = true`. Stock reads the live array on every
-// ray; the organ's copy is only refreshed when version / array / count / drawRange / bounding sphere change or
-// one of 16 sampled vertices differs. Counts how often a stale copy changes the answer.
+// ray. By default the organ compares the live data with its copy on every ray; with RC_TRUST=true it only looks at
+// version / array / count / drawRange / bounding sphere and 16 sampled vertices; with RC_TRUST=task it compares once
+// per task turn (this whole script is one turn). Counts how often a stale copy changes the answer.
 //   node --import ./3rs/bench/raycast/node-three.mjs 3rs/bench/raycast/probe-stale.mjs
 import * as THREE from 'three';
 let a = 99; const R = () => { a = ( a + 0x6D2B79F5 ) | 0; let t = Math.imul( a ^ ( a >>> 15 ), 1 | a ); t = ( t + Math.imul( t ^ ( t >>> 7 ), 61 | t ) ) ^ t; return ( ( t ^ ( t >>> 14 ) ) >>> 0 ) / 4294967296; };
 const U = () => new THREE.Vector3( R() - 0.5, R() - 0.5, R() - 0.5 ).normalize();
 const rc = new THREE.Raycaster();
+if ( process.env.RC_TRUST ) rc.params.Mesh.trustVersion = process.env.RC_TRUST === 'true' ? true : process.env.RC_TRUST; // unset: the default
+console.log( 'raycaster.params.Mesh.trustVersion =', rc.params.Mesh.trustVersion );
 const key = hs => hs.map( h => h.faceIndex + ':' + h.distance ).join( ',' );
 function probe( label, edit ) {
 	let bad = 0, n = 0;

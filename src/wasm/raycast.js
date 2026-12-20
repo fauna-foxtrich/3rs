@@ -96,7 +96,11 @@ const registry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationR
 
 // The microtask checkpoint is the earliest moment code outside the current synchronous run can execute.
 let epoch = 1, epochQueued = false;
-const nextEpoch = () => { epoch ++; epochQueued = false; };
+const nextEpoch = () => {
+
+	epoch ++; epochQueued = false;
+
+};
 
 // "c's copies were equal to the live data at some point in this synchronous run"
 function stamp( c ) {
@@ -503,7 +507,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 			if ( fresh === false ) stats.stale ++;
 			else if ( trust === 'task' ) stamp( c );
 
-		}
+		} else fresh = untouched( c, geometry ); // compared earlier in this turn: the cheap checks only
 
 	}
 

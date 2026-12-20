@@ -65,7 +65,7 @@ window.runMesh = function ( tris, nStock, nOrgan, runs ) {
 	const sphere = geometry.boundingSphere.clone().applyMatrix4( mesh.matrixWorld );
 	const r = rng( tris );
 	const raysO = makeRays( r, sphere, nOrgan ), raysS = raysO.slice( 0, nStock );
-	const out = { triangles: geometry.index.count / 3, vertices: geometry.attributes.position.count, nStock, nOrgan };
+	const out = { triangles: geometry.index.count / 3, vertices: geometry.attributes.position.count, nStock, nOrgan, trust: String( rc.params.Mesh.trustVersion ) };
 
 	// first raycast on the organ path = copy + BVH build + one query
 	G.off = undefined;
@@ -225,6 +225,8 @@ window.runPicking = function ( nMesh, unique, picks, runs ) {
 
 };
 
+// how far the organ trusts its copies: undefined (compare on every ray), 'task', true
+window.setTrust = v => { rc.params.Mesh.trustVersion = v; return String( rc.params.Mesh.trustVersion ); };
 window.runDiff = scale => { const rep = runDiff( THREE, organ, { scale } ); rep.stats = organ.raycastStats(); return rep; };
 window.sink = () => sink;
 window.ready = true;
