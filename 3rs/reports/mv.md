@@ -1,6 +1,7 @@
 # organ/mv: modelView and normal matrices of the draw loop
 
-Branch `organ/mv` (worktree `3rs-wt/mv`), trunk 770f938 merged in (the seam, the gate). 2026-12-19.
+Branch `organ/mv` (worktree `3rs-wt/mv`), trunk 8a7f8c0 merged in (seam2 kernel split, cull, publish). 2026-12-19,
+finishing round in the evening (merge, bundle rules, whole-frame numbers: marked *finishing round*).
 Chrome 156, ANGLE Vulkan on the RTX 3060, i3-10100F. Kernel part: `3rs/kernel/src/mv.rs`. Glue: `src/wasm/mv.js`.
 
 ## What it is, and the result in one paragraph
@@ -11,9 +12,14 @@ into a scratch block; the draw loop copies each item's 25 numbers into the objec
 would have computed them. It is bit-identical to stock on every scene tested, including hooks that read and write
 matrices mid-frame. **It is a speed-up in the shadow pass (4% of the pass, 1.4% of render() on `multi:10000`) and a
 slow-down in the main passes on the merged seam (render() +1.5 to +5.5%), so the main passes ship switched off**
-(opt-in: `globalThis.__3RS.mvMain = true`) and the shadow pass ships on. The larger gain on this branch is not the
-matrix math at all: routing the renderer's own `object.matrixWorld` reads through `worldOf()` stops every visible
-object from being handed out, which is worth XXVS of render() against trunk (table in §3).
+(opt-in: `globalThis.__3RS.mvMain = true`) and the shadow pass ships on. *Finishing round:* trunk now routes the
+renderer's own world-matrix reads through `worldOf()` itself, so the `worldOf` gain this branch used to show against
+trunk is trunk's; what this branch adds on top of trunk 8a7f8c0 is the shadow pass only. Whole frame against trunk on
+a loaded box (§3a): no scene measurably slower; on the shadowed scene `multi:10000` render() x0.962 by the block bench
+and, paired frame by frame on one page, shadow pass -0.905 ms [-1.420, -0.100] of 28.7 ms (-3.2%), render()
+-0.448 ms [-1.485, +0.925] (not resolved on this box). **The quick gate fails on this branch, and the failure is trunk's cull organ, not mv**
+(§1): the mv gate scenario has a scene that cull draws differently from stock; with cull off on the Rust side the same
+scenario is bit-exact.
 
 Why the main passes lose now when they won 1 to 2% before the merge: the phase is bound by memory, not arithmetic.
 Since the seam made `matrixWorld` a plain `Matrix4` mirror, three's own multiply reads the mirror, which the same draw
@@ -28,14 +34,43 @@ and stays in the tree behind the switch.
 `node 3rs/diff/unit.mjs --cfg='{}'`: UnitTests.html 1982 pass, 0 fail, 1 todo; UnitTestsAddons.html 145 pass, 0 fail.
 Same as trunk; no test changed, nothing under `test/` touched.
 
-Gate, `node 3rs/gate/run.mjs --quick --base trunk`:
+*Finishing round* gate, `GATE_PORT=8440 node 3rs/gate/run.mjs --quick --base 7e89746` on commit 4c24021 (code identical
+to the final commit; later commits touch only reports, test harness options and bench results):
 
 ```
-XXGATE
+[gate    7s] oracle: PASS  4985 cases × 3 configurations, all bit-exact  (4.2 s)
+[gate   19s] size: PASS  kernel.wasm 14,226 B (new); three.core.js + three.module.js +367,887 B  (16.0 s)
+[gate   35s] unit: PASS  +0 −0  (34.0 s)
+[gate  214s] diff: FAIL  8 scenarios, 440150096 cases, 18632 mismatches, max abs diff 36.79722785949707  (178.9 s)
+[gate  285s] trace: PASS  20/20 call streams identical to base (7 scenes × 6 frames, 13 examples, 54,363 GL calls)  (71.4 s)
+deviations: PASS
+FAIL: must not merge   tests: +0 −0   failing: diff
+| mv | 1,438,668 | 18,632 | 36.79722785949707 | mv-draw seed 933: record count 145100 vs 145097 |
+(anim, batched, cull, geom, matrix, raycast, slab scenarios: 0 mismatches)
 ```
 
-The trace and unit gates run the shipped configuration (main passes stock). With the main passes also on (before they
-were made opt-in) the same gate passed with the same lines, trace 20/20 identical.
+**The failing scenario is this branch's own (`3rs/diff/mv.scenario.mjs`), and what it catches is trunk's cull organ.**
+Evidence, all on the merged tree:
+
+- `node 3rs/diff/run.mjs --seeds=1 --entry=/src/Three.js --cfg='{"mvMain":true}' mv-draw.js` (side B everything on):
+  DIFFERS, 18,632 numbers, record count 145100 vs 145097, exactly the gate's line.
+- Same with `--off-b=cull` (mv main and shadow passes on, cull stock): **BIT-EXACT**, 1,438,668 numbers.
+- The full-size harness: `shadowuser:2000` is the only scene that differs, and stock differs from both this tree with
+  mv off and this tree with mv on (hashes f24dfadb / d5c1d97d / d5c1d97d). Trunk 8a7f8c0's own bundle
+  (`MV_BUILD=<trunk bundle> node 3rs/test/mv/run.mjs --only shadowuser:2000`) gives the same d5c1d97d. `--off true`,
+  `--off cull` and `--off matrix` make it identical.
+- Narrowed by editing the scene in a scratch copy (not committed): of the five things its in-draw user code does
+  (toggle `visible`, `castShadow`, `layers`, move an object, toggle `frustumCulled`), only the `frustumCulled` toggle
+  is needed; it still differs when the toggle is deferred to between frames (so it is not "user code inside a draw");
+  it disappears when the ten geometries with upload callbacks (`box.clone()`, `position.needsUpdate` every other
+  frame, assigned to far-left meshes) are not used, and precomputing every geometry's bounding sphere does not fix it.
+  First divergence at record 41,531 of 114,223, inside a run of modelView uploads without normal matrices; stock ends
+  with one draw fewer.
+
+Trunk's gate does not see this because no trunk scenario toggles `frustumCulled` on such a scene. The cull organ is
+being reworked in parallel and its files are off-limits on this branch, so this is a proposal (§10.5), not a fix.
+I did not weaken the scenario. Before this round (trunk 770f938, before cull merged) the same gate passed with the
+main passes on, trace 20/20.
 
 ## 2. Differential against stock
 
@@ -55,19 +90,23 @@ a marker per draw call, everything a hook read, and both matrices of every objec
 | multicam:4000 (ArrayCamera with layers, render target, override material with a hook) | 73,452 | 135,717 | 122,696 | 3.35M | identical |
 | mixed:3000 (sprites, InstancedMesh, lines, points, multi-material, replaced matrixWorld, LOD, nested render in a hook, objects born with `matrix` off) | 19,348 | 33,678 | 18,534 | 0.69M | identical |
 | usercode:2000 / userread:1000 (onBeforeCompile, customProgramCacheKey, texture.onUpdate inside a draw) | 8,000 / 4,000 | 14,356 / 7,176 | 16,057 / 15,182 | 0.39M / 0.29M | identical |
-| shadowuser:2000 (upload callbacks, texture.onUpdate, onBeforeCompile inside shadow draws, flipping visibility of later casters) | 42,473 | 46,488 | 25,262 | 1.07M | identical |
+| shadowuser:2000 (upload callbacks, texture.onUpdate, onBeforeCompile inside shadow draws, flipping visibility of later casters) | 42,473 | 46,488 | 25,262 | 1.07M | identical before cull merged; on trunk 8a7f8c0 stock differs from mv off and mv on alike (cull, §1) |
 | exposed:2000 (world matrices handed to user code and written in place behind the slab) | 12,000 | 16,196 | 12,826 | 0.40M | identical |
 
-14 of 14 identical to stock and to the off path: 0 mismatches, max abs diff 0. Also identical with runs of 5 and of
-65,536 items (`--chunk`). Results in `3rs/reports/mv-diff.json`.
+Before cull merged: 14 of 14 identical to stock and to the off path, 0 mismatches, max abs diff 0; also identical with
+runs of 5 and of 65,536 items (`--chunk`). *Finishing round* (merged tree, final code): 13 of 14 identical; in
+`shadowuser:2000` the mv-on page equals the mv-off page bit for bit and both differ from stock, as trunk does (§1).
+The organ adds no difference. Results in `3rs/reports/mv-diff.json`. `run.mjs --off <organs>` sets what the middle page
+switches off (default `mv`), which is how cull was isolated.
 
 - **Is the test sensitive?** `node 3rs/test/mv/mutate.mjs` breaks one thing at a time in a copy of the bundle (publish
   early, ignore a hook kind, ignore in-draw user code, skip the layer test, read a written hand-out from the slab,
-  one ulp, ...). 16 of 16 mutants are reported DIFFERENT.
+  one ulp, ...). 16 of 16 mutants are reported DIFFERENT (finishing round: two patterns updated for the renamed
+  hand-out bit and a now-ambiguous layer-test line; all 16 caught on the final code).
 - **Gate scenario**: `3rs/diff/mv.scenario.mjs` (adapter `gate.mjs`, scenario `scenarios/mv-draw.js`) runs the same 12
   scene kinds small, stock side against Rust side in one page: 144,301 records, 1,430,335 numbers, 0 mismatches;
-  `--selftest` detects the flipped bit.
-- **f32 output**: `node 3rs/test/mv/f32.mjs`, 20,000 objects, 500,000 numbers: kernel f64 against three's own math 0
+  `--selftest` detects the flipped bit. On trunk 8a7f8c0 it fails because of cull and passes with `--off-b=cull` (§1).
+- **f32 output** (rerun this round, same result): `node 3rs/test/mv/f32.mjs`, 20,000 objects, 500,000 numbers: kernel f64 against three's own math 0
   mismatches, kernel f32 against `Math.fround( f64 )` 0 mismatches.
 - **NaN note.** The comparison above treats all NaNs as equal. Raw bits are also equal in 13 of 14 scenes. In
   `shadows:3000` three normal-matrix uploads of 75,032 carry a NaN whose sign bit differs from stock (element 0 only;
@@ -83,17 +122,50 @@ agents the whole time (load average 5 to 10), so every comparison is paired in t
 
 ### 3a. This branch against trunk and stock (what a user gets)
 
-`node 3rs/bench/vs-trunk.mjs`: the pages are open together and take turns in blocks of 40 frames, 10 rounds; the
-ratio is the median over rounds of (page / trunk page in the same round). `mv` is what ships (shadow pass in the
-kernel, main passes stock, renderer reads through `worldOf`). `mv, main on` adds `mvMain`.
+*Finishing round*, merged tree against trunk 8a7f8c0 and stock, Chrome 156 / RTX 3060, load average 9 to 12 the whole
+run. `PORT=8441 node 3rs/bench/vs-trunk.mjs --refs trunk,stock --block 40 --reps 10`: the pages are open together and
+take turns in blocks of 40 frames, 10 rounds; the ratio is the median over rounds of (page / trunk page in the same
+round). `mv` is what ships (shadow pass in the kernel, main passes stock); `mv + main` adds `mvMain`. render() median ms
+(includes `updateMatrixWorld`). Raw: `3rs/bench/results/mv-vs-trunk.json`.
 
-XXVSTABLE
+| scene | trunk | stock (x trunk) | mv as shipped (x trunk, range over rounds) | mv + main passes (x trunk) |
+|---|---|---|---|---|
+| static:1000 | 2.545 | 2.770 (x1.150) | 2.330 (x0.931, 0.795..1.425) | 2.585 (x1.057) |
+| static:10000 | 21.246 | 23.461 (x1.135) | 21.814 (x1.006, 0.900..1.137) | 21.125 (x0.990) |
+| static:50000 | 109.945 | 114.361 (x1.118) | 102.953 (x0.946, 0.796..1.338) | 101.287 (x0.981) |
+| moving:1000 | 2.201 | 2.535 (x1.179) | 2.193 (x1.018, 0.672..1.868) | 2.308 (x1.053) |
+| moving:10000 | 21.858 | 27.376 (x1.222) | 23.746 (x1.072, 0.913..1.228) | 25.074 (x1.164) |
+| moving:50000 | 73.256 | 90.895 (x1.247) | 94.146 (x0.967, 0.802..1.465) | 79.090 (x1.092) |
+| hierarchy:10000 | 24.935 | 26.079 (x1.077) | 24.848 (x0.924, 0.608..2.378) | 26.982 (x1.063) |
+| multi:1000 | 10.317 | 9.041 (x0.902) | 10.199 (x0.996, 0.855..1.232) | 9.927 (x1.006) |
+| multi:10000 | 76.434 | 68.136 (x0.924) | 72.633 (x0.962, 0.615..1.216) | 70.013 (x0.919) |
+| culled:10000 | 2.843 | 6.772 (x2.462) | 2.742 (x0.954, 0.711..1.312) | 2.911 (x1.013) |
 
-The gain against trunk is the `worldOf` routing. On trunk the renderer reads `object.matrixWorld` for every visible
-object (sort depth, frustum test, front face, `modelMatrix`), which hands the matrix out, and a handed-out matrix is
-copied out of the slab on every update pass. `scene.updateMatrixWorld()` inside render(), median ms, from the full
-run: static:10000 trunk 0.940, this branch 0.005; moving:10000 1.015 against 0.215; moving:50000 5.48 against 0.91;
-hierarchy:10000 1.32 against 0.49.
+How to read it: only `multi` has shadows, so on the other eight scenes the shipped page runs exactly trunk's code
+(the mv shadow path is never entered; the main passes are off). Their spread, x0.924 to x1.072, is this box's noise
+for a block bench at this load; nothing below 7% is resolved by this table. On `multi:10000` the shipped page is
+x0.962 of trunk. Two things worth the maintainer's eye that are not mv: **stock beats trunk on the shadowed scenes**
+(x0.902, x0.924), and trunk beats stock by 8 to 25% elsewhere (x2.46 on `culled:10000`).
+
+Paired, one page, the switch flipped every frame (`PORT=8441 node 3rs/bench/run-bench.mjs --only multi:1000,multi:10000
+--refs trunk --frames 400`; delta = median of (frame minus the mv-off frame beside it), 95% interval of the median;
+raw `3rs/bench/results/mv-bench.json`):
+
+| scene | mv off render ms | shipped (shadow on) render delta | shipped shadow-pass delta (of the pass) | main passes alone, render delta | crossings/frame |
+|---|---|---|---|---|---|
+| multi:1000 | 10.712 | +0.042 [-0.385, +0.380] | -0.045 [-0.235, +0.175] of 4.40 | +0.173 | 16 (both passes on) |
+| multi:10000 | 69.468 | -0.448 [-1.485, +0.925] | **-0.905 [-1.420, -0.100] of 28.71 (-3.2%)** | +0.083 | 158 (both passes on) |
+
+The shadow pass is faster at 10,000 casters and indistinguishable from stock at 1,000 (79 and 8 crossings per frame for
+the shadow pass alone). I found no case where the shipped configuration measures slower than stock; the main passes,
+which did, are off by default. Runs shorter than 3 items take stock's code (`MIN_RUN`, checked before any staging).
+
+Earlier results, kept for the record (before this round's merge; trunk 770f938 still handed `matrixWorld` out from
+the renderer, so the comparison below is mostly the `worldOf` routing that trunk has since adopted):
+
+`node 3rs/bench/vs-trunk.mjs`, blocks of 40 frames, 10 rounds, before the merge with 7558fce: not kept as a table (the
+draft had a placeholder); `scene.updateMatrixWorld()` inside render(), median ms: static:10000 trunk 0.940, this branch
+0.005; moving:10000 1.015 against 0.215; moving:50000 5.48 against 0.91; hierarchy:10000 1.32 against 0.49.
 
 ### 3b. The organ itself: kernel path against three's JS on the same page
 
@@ -179,7 +251,8 @@ draw loop no longer walks JS objects (submit).
 
 ## 5. Columns and memory
 
-No per-object column. Scratch, allocated once with `slab.alloc`, per position of the current run (128 entries):
+No per-object column. Scratch, allocated with `slab.alloc` on first use (the first `mvOff()` a draw loop makes, or a
+direct `mvRun()`), per position of the current run (128 entries):
 
 | name | type | written by | read by |
 |---|---|---|---|
@@ -189,6 +262,25 @@ No per-object column. Scratch, allocated once with `slab.alloc`, per position of
 | CAM | f64 x16 | glue | kernel: `camera.matrixWorldInverse` |
 
 42 KB in total. World matrices are read with `crate::world( slot )`; the hand-out bit with `crate::col( COL_META, slot )`.
+
+**Bundle rules (finishing round).** At the start of this round `mv.js` allocated its scratch, called `mv_init`,
+registered a growth listener and read `globalThis.__3RS` on import, and `Object3D.js` ended with a module-level
+`mvDefaultHooks( Object3D.prototype )`; together they kept the whole renderer-side glue, `Material` and the geometry
+module in an "Object3D only" bundle. Now: nothing on import. The scratch, config and growth listener are set up on
+first use; Object3D's four empty hooks are taken in `Object3D.js`'s existing pure `_organStock` (when the module loads,
+so an app that patches the prototype later is still seen as user code) and handed over in `_bindOrgans()` on the
+first construction; Material's and the attributes' defaults are a `/*@__PURE__*/` expression in `mv.js`. mv is a
+render-path organ and stays in the core kernel. `node 3rs/shake-report.mjs` (bytes, unminified):
+
+| entry | trunk 8a7f8c0 | branch before this round | branch final |
+|---|---|---|---|
+| Object3D only | 296,613 (KERNEL) | 377,272 (KERNEL GEOM) | 299,365 (KERNEL) |
+| Scene+Mesh+BoxGeometry+camera | 637,937 (KERNEL GEOM) | 645,344 | 640,689 (KERNEL GEOM) |
+| +Raycaster | 678,116 (KERNEL GEOM RAYCAST) | 685,521 | 680,868 (KERNEL GEOM RAYCAST) |
+| +AnimationMixer | 461,066 (KERNEL ANIM) | 541,543 (KERNEL ANIM GEOM) | 463,820 (KERNEL ANIM) |
+
+The remaining +2,752 B is the core kernel's base64 growing by 2,444 B for `mv.rs` (kernel.wasm.js 16,639 -> 19,083 B)
+plus `mvDefaultHooks` and its four variables.
 Typed arrays over the memory are re-read in a `slab.onGrow` listener, never cached across growth
 (`3rs/test/mv/f32.mjs` grows the memory while the organ is live).
 
@@ -221,18 +313,18 @@ Typed arrays over the memory are re-read in a `slab.onGrow` listener, never cach
 
 | file | + | - | what |
 |---|---|---|---|
-| `src/renderers/WebGLRenderer.js` | 48 | 10 | run loop in `renderObjects`, publish in `renderObject`, 5 world reads through `worldOf`, `mvCompile` in `getProgram`, `mvDisable` in `setNodesHandler` |
+| `src/renderers/WebGLRenderer.js` | 43 | 6 | run loop in `renderObjects`, publish in `renderObject`, `mvCompile` in `getProgram`, `mvDisable` in `setNodesHandler`, keep the original `renderBufferDirect` (the `worldOf` reads are trunk's now) |
 | `src/renderers/webgl/WebGLShadowMap.js` | 204 | 2 | `renderCasters` and helpers beside the untouched stock `renderObject`; 3 world reads through `worldOf` |
 | `src/renderers/webgl/WebGLTextures.js` | 13 | 2 | `mvUserCode()` before both `texture.onUpdate` calls |
 | `src/renderers/webgl/WebGLAttributes.js` | 4 | 0 | `mvUploadCallback()` before both `onUploadCallback` calls |
 | `src/renderers/webgl/WebGLProgram.js` | 2 | 0 | `mvUserCode()` before `debug.onShaderError` |
-| `src/math/Frustum.js` | 4 | 3 | `intersectsObject` / `intersectsSprite` read through `worldOf` |
-| `src/core/Object3D.js` | 3 | 0 | `mvDefaultHooks( Object3D.prototype )`: three's own empty hooks, captured before user code can patch them |
-| `3rs/kernel/src/lib.rs` | 2 | 0 | `mod mv;` |
+| `src/core/Object3D.js` | 3 | 1 | import; the four hook names added to `_organStock`; `mvDefaultHooks( _organStock )` in `_bindOrgans()` |
+| `3rs/kernel/src/lib.rs` | 2 | 0 | `#[cfg(feature = "core")] mod mv;` |
 
-New: `src/wasm/mv.js` (glue), `3rs/kernel/src/mv.rs`. `src/wasm/slab.js` is trunk's, unchanged. kernel.wasm +1.8 KB.
-`WebGLRenderer.js` lines 1911 and 1951 (sort depth in `projectObject`) are in `organ/cull`'s function: two one-token
-edits there, expect a trivial conflict.
+Numbers are `git diff --numstat trunk`. New: `src/wasm/mv.js` (glue), `3rs/kernel/src/mv.rs`. `src/wasm/slab.js` and
+`src/math/Frustum.js` are trunk's, unchanged. kernel.wasm +1.8 KB. The generated `src/wasm/*.wasm.js` were rebuilt
+with `3rs/build.sh`, never merged by hand (`anim.wasm.js` came out with different bytes at the same size).
+Merge notes: trunk now imports `worldOf` in `WebGLRenderer.js` itself, so this branch's second import was dropped.
 
 ## 8. What stays on the JS path, and why
 
@@ -259,7 +351,8 @@ submit remove them). The main passes as a whole, unless `__3RS.mvMain`.
 
 - **Two copies of the world matrix.** Since the seam, the truth for a handed-out `matrixWorld` is the JS Matrix4, and for
   the rest the slab. An organ that reads the slab must check the hand-out bit and compare (`slabWorld()` in mv.js;
-  the `exposed` scene and its mutant test it). The bit `X_W` is not exported by `slab.js`; mv.js repeats the constant.
+  the `exposed` scene and its mutant test it). Trunk's `slab.js` now exports the bit as `HANDED_WORLD` (and
+  `isHandedOut()`); mv.js uses it instead of repeating the constant.
 - **A handed-out matrix can be written at any time**, including by a hook of another object in the middle of the list
   being drawn. Checking once per frame is not enough; the check is per run.
 - **User code inside a draw.** Five call sites, listed above. Any organ that computes ahead of the draw loop needs
@@ -287,10 +380,23 @@ an exception thrown mid-list (the matrices of items not yet reached are simply n
    once the list is in linear memory.
 2. Rule: an organ whose output is a public field publishes it at the moment stock would write it, or behind an
    accessor; "computed early" is observable by hooks.
-3. Seam API: export `X_W` or a `worldInSlab( obj )`; a shared user-code epoch with the five call sites; hook and layer
-   bits as a per-slot column kept by accessors, so that finding a run needs no JS scan.
+3. Seam API: `X_W` is now exported (`HANDED_WORLD`, done on trunk). Still proposed: a `worldInSlab( obj )` that
+   answers "may the kernel read this object's world matrix from the slab" (foreign, handed out and written since);
+   a shared user-code epoch with the five call sites; hook and layer bits as a per-slot column kept by accessors, so
+   that finding a run needs no JS scan. None of these is on trunk yet; cull (`fastFlags` / `CF_STALE`) and mv
+   (`slabWorld`) each carry their own copy of the hand-out comparison.
 4. "Found the hard way": a second copy of per-object data that the next phase still reads from the first copy makes
    the phase slower, however fast the kernel is. Measure the phase on the merged tree, not the kernel in isolation.
+5. **For cull (its files are off-limits here):** `shadowuser:2000` in `3rs/test/mv/scenes.js` (and the gate's
+   `mv-draw`) draws differently from stock with cull on. Minimal condition found: toggling `frustumCulled` on meshes of
+   that scene, between frames or inside draws, while ten `box.clone()` geometries with `position.onUpload` callbacks
+   and `needsUpdate` every other frame are assigned to meshes outside the camera view but inside the shadow frusta.
+   Stock draws one fewer object over the run. Repro: `MV_BUILD=<trunk bundle> node 3rs/test/mv/run.mjs --only
+   shadowuser:2000 --log` (first difference printed), or `node 3rs/diff/run.mjs --seeds=1 --entry=/src/Three.js
+   mv-draw.js` with and without `--off-b=cull`. Suggest the cull rework adds this scene (or `mv-draw`) to its own runs.
+6. Bundle rules: the gate's size check passed while this branch kept 80 KB and the geometry module in an
+   "Object3D only" bundle. A gate line that runs `shake-report.mjs` against base and fails on a new wasm module kept,
+   or on growth beyond the kernel's own, would have caught it.
 
 ## How to run
 
@@ -302,3 +408,28 @@ node 3rs/bench/run-bench.mjs ; node 3rs/bench/vs-trunk.mjs ; node 3rs/bench/view
 ```
 
 `3rs/bench/.out/trunk` is a bundle of trunk built with the same rollup config (`OUT=... npx rollup -c` from the trunk tree).
+
+## State (finishing round, 2026-12-19)
+
+- **Merged-ready: no, blocked by trunk's cull organ, not by mv.** The quick gate fails only in the `mv` differential
+  scenario, and that scenario is bit-exact with cull off on the Rust side (§1). Everything else is done: trunk 8a7f8c0
+  merged (the 7558fce merge concluded first), working tree clean, `3rs/build.sh` builds, wasm rebuilt not hand-merged,
+  bundle rules met (§5).
+- Gate (`GATE_PORT=8440 node 3rs/gate/run.mjs --quick --base 7e89746`): oracle PASS, size PASS, unit PASS +0 -0,
+  trace PASS 20/20, deviations PASS, **diff FAIL** (mv-draw: 18,632 of 1,438,668 numbers, record count 145100 vs 145097;
+  all other organs' scenarios 0). Commit graded: GATEHASH.
+- Own tests on the final code: differential 13/14 identical, the 14th (`shadowuser:2000`) differs from stock exactly
+  as trunk does, mv on == mv off; mutants 16/16 caught; f32 0/500,000 mismatches.
+- Speed (render() ms, Chrome 156, RTX 3060, loaded box): what ships changes only the shadow pass.
+
+  | scene | stock | trunk | this branch (shipped) | paired, shadow pass |
+  |---|---|---|---|---|
+  | multi:10000 | 68.1 | 76.4 | 72.6 (x0.962 of trunk) | -0.905 ms [-1.42, -0.10] of 28.7 (-3.2%) |
+  | multi:1000 | 9.04 | 10.32 | 10.20 (x0.996) | -0.045 [-0.24, +0.18] (no effect resolved) |
+  | eight scenes without shadows | | | trunk's code path; x0.92..x1.07 = noise | n/a |
+
+  Main passes (opt-in `__3RS.mvMain`): +0.08 to +0.17 ms on `multi` this round, +1.5 to +5.5% earlier; off by default.
+- Left undone: the cull divergence (proposal §10.5, needs cull's files); a quiet-box whole-frame run (this box sat at
+  load 9 to 12, so the block bench resolves nothing under ~7%); Firefox/Safari; the `worldInSlab` / user-code-epoch
+  seam API (proposals §10.3).
+

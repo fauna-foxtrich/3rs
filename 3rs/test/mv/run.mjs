@@ -37,7 +37,7 @@ const browser = await puppeteer.launch( {
 	protocolTimeout: 0, userDataDir: path.join( tree, '3rs/bench/.profile-diff' )
 } );
 
-const configs = [ [ 'stock', '/stock/three.module.js', '' ], [ 'off', '/mv/three.module.js', 'mv' ], [ 'on', '/mv/three.module.js', '' ] ];
+const configs = [ [ 'stock', '/stock/three.module.js', '' ], [ 'off', '/mv/three.module.js', opt( 'off', 'mv' ) ], [ 'on', '/mv/three.module.js', '' ] ];
 const list = opt( 'only', null ) ? opt( 'only' ).split( ',' ).map( s => s.split( ':' ) ) : Object.entries( SCENES ).flatMap( ( [ k, ns ] ) => ns.map( n => [ k, n ] ) );
 const out = [];
 let bad = 0;
