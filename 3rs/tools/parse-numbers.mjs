@@ -1,6 +1,6 @@
 // Differential test of the kernel's parseFloat / parseInt against the JS engine's.
 // usage: node 3rs/tools/parse-numbers.mjs [millions=4] [seed=1]
-import { parseTestNumbers } from '../../src/wasm/parse.js';
+import { parseTestNumbers } from '../../examples/jsm/wasm/parse.js';
 
 const MILLIONS = Number( process.argv[ 2 ] || 4 );
 let seed = Number( process.argv[ 3 ] || 1 ) >>> 0;

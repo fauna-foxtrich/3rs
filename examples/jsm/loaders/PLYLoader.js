@@ -14,7 +14,7 @@ import {
 	SRGBColorSpace
 } from 'three';
 
-import { parseOn, plyParse } from '../../../src/wasm/parse.js'; // 3rs organ "parse"
+import { parseOn, plyParse } from '../wasm/parse.js'; // 3rs organ "parse"
 
 const _color = new Color();
 

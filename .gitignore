@@ -27,5 +27,6 @@ test/unit/build
 **/node_modules
 node_modules
 3rs/kernel/target
+3rs/kernel-addons/target
 3rs/oracle/node_modules
 .puppeteer_profile_parse

@@ -9,7 +9,7 @@ import {
 	SRGBColorSpace
 } from 'three';
 
-import { parseOn, stlParse } from '../../../src/wasm/parse.js'; // 3rs organ "parse"
+import { parseOn, stlParse } from '../wasm/parse.js'; // 3rs organ "parse"
 
 /**
  * A loader for the STL format, as created by Solidworks and other CAD programs.

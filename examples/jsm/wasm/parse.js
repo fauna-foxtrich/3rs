@@ -1,4 +1,4 @@
-// 3rs organ "parse": load-time parsing of mesh files in the kernel (3rs/kernel/src/parse.rs).
+// 3rs organ "parse": load-time parsing of mesh files in the addons kernel (3rs/kernel-addons/src/parse.rs).
 //
 // One wasm call per file. The file's bytes are copied into scratch memory once, the kernel writes
 // the output buffers next to them, and they are copied out once into the typed arrays the stock
@@ -6,12 +6,13 @@
 // Each entry point returns null when the stock path must run instead (organ switched off, input the
 // kernel does not reproduce exactly, or a case where stock throws or logs).
 //
-// This module imports nothing from three: loaders under examples/jsm import it by relative path and
-// must not drag in a second copy of the core.
+// This module imports nothing from three and nothing in three's core imports it: only the loaders
+// under examples/jsm do, so a page without them carries neither this glue nor the addons wasm. The
+// wasm is decoded, compiled and instantiated on the first parse, not at import.
 //
 // Columns: none. This organ has no per-object state.
 
-import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
+import { KERNEL_ADDONS_WASM_BASE64 } from './kernel-addons.wasm.js';
 
 // crossings: calls into the kernel (allocation calls included); files: inputs the kernel path completed
 export const parseStats = { crossings: 0, files: 0 };
@@ -31,10 +32,12 @@ export function parseOn() {
 }
 
 // ---- scratch memory ------------------------------------------------------------------------------
-// SCAFFOLD: remove when the seam's shared growable arena lands. The slab's memory is fixed-size, so
-// this organ runs a second instance of the kernel on its own growable WebAssembly.Memory. Everything
-// below allocates through scratchAlloc() / scratchReset() only (the kernel side through
-// parse_alloc / parse_reset only).
+// The rule for load-time organs: scratch is a separate growable WebAssembly.Memory owned by this
+// module, not the slab's shared arena. Parsing needs hundreds of megabytes once; wasm memory never
+// shrinks, so on the shared arena one large file would enlarge the slab for the life of the page.
+// Here the instance and its memory are dropped after use (see scratchReset). Everything below
+// allocates through scratchAlloc() / scratchReset() only (the kernel side through parse_alloc /
+// parse_reset only).
 
 const SCRATCH_LIMIT = 0xF0000000; // refuse beyond this many bytes for one file; stock path takes over
 const SCRATCH_KEEP = 64 << 20; // an instance that grew past this is dropped once no file has followed for SCRATCH_GRACE ms
@@ -50,28 +53,13 @@ function boot() {
 
 	if ( wasmModule === null ) {
 
-		const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
+		const bin = Uint8Array.from( atob( KERNEL_ADDONS_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
 		wasmModule = new WebAssembly.Module( bin );
 
 	}
 
 	memory = new WebAssembly.Memory( { initial: 32 } );
-	const imports = { env: { memory } };
-
-	// host functions other organs import (trig and the like) are not used by this organ
-	for ( const imp of WebAssembly.Module.imports( wasmModule ) ) {
-
-		if ( imp.kind !== 'function' ) continue;
-		if ( imports[ imp.module ] === undefined ) imports[ imp.module ] = {};
-		imports[ imp.module ][ imp.name ] = () => {
-
-			throw new Error( '3rs parse: unexpected host call ' + imp.name );
-
-		};
-
-	}
-
-	ex = new WebAssembly.Instance( wasmModule, imports ).exports;
+	ex = new WebAssembly.Instance( wasmModule, { env: { memory } } ).exports;
 	RES = ex.parse_res() >>> 2;
 
 }

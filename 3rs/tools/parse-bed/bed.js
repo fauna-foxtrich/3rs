@@ -2,7 +2,7 @@
 // Every case is parsed twice on the same bytes, organ off (stock) and organ on, and the two
 // outcomes (result tree, thrown error, console output) are compared bit for bit.
 
-import { parseStats } from '/src/wasm/parse.js';
+import { parseStats } from '/examples/jsm/wasm/parse.js';
 import { formats } from './formats.js';
 
 // ---- snapshot and compare ---------------------------------------------------------------------

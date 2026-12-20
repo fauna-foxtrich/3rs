@@ -16,7 +16,7 @@ import {
 	SRGBColorSpace
 } from 'three';
 
-import { parseOn, objParse, parseRelease } from '../../../src/wasm/parse.js'; // 3rs organ "parse"
+import { parseOn, objParse, parseRelease } from '../wasm/parse.js'; // 3rs organ "parse"
 
 // o object_name | g group_name
 const _object_pattern = /^[og]\s*(.+)?/;

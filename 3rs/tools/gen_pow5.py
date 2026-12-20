@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generates 3rs/kernel/src/parse_pow5.rs: 128-bit normalised powers of five, 5^-342 .. 5^308,
+# Generates 3rs/kernel-addons/src/parse_pow5.rs: 128-bit normalised powers of five, 5^-342 .. 5^308,
 # for the Eisel-Lemire decimal->double algorithm (same construction as fast_float's table).
 out = []
 for q in range(-342, 0):

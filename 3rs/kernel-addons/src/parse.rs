@@ -14,9 +14,10 @@ use pow5::POW5;
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 
 // ---- scratch memory ---------------------------------------------------------------------------
-// SCAFFOLD: remove when the seam's shared growable arena lands. All allocation in this organ goes
-// through `parse_alloc` / `parse_reset`; nothing else touches memory size. The glue runs this organ
-// in its own kernel instance with its own growable memory, so the slab's fixed memory never grows.
+// The rule for load-time organs: scratch lives in this wasm's own growable memory, never in the
+// slab's shared arena (wasm memory cannot shrink, so one large file would enlarge the slab for the
+// life of the page). The glue drops the whole instance, memory included, after use. All allocation
+// goes through `parse_alloc` / `parse_reset`; nothing else touches memory size.
 
 extern "C" {
     static __heap_base: u8;
