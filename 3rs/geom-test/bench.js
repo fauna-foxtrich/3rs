@@ -155,7 +155,7 @@ async function time( fn, opts = {} ) {
 
 }
 
-async function warm( THREE, BGU, list, born, log ) {
+async function warm( THREE, BGU, list, born, log, side = 'both' ) {
 
 	// both paths, mid-size inputs, enough calls for the optimising tier
 	const B = benches( THREE, BGU, born );
@@ -164,7 +164,7 @@ async function warm( THREE, BGU, list, born, log ) {
 
 		for ( const n of [ 3000, 60000 ] ) {
 
-			for ( const off of [ true, undefined ] ) {
+			for ( const off of side === 'stock' ? [ true ] : side === 'organ' ? [ undefined ] : [ true, undefined ] ) {
 
 				const state = B[ name ].setup( n );
 				cfg().off = off;
@@ -184,7 +184,7 @@ async function warm( THREE, BGU, list, born, log ) {
 
 }
 
-export async function speed( THREE, BGU, sizes, only, log ) {
+export async function speed( THREE, BGU, sizes, only, log, side = 'both' ) { // side: 'stock' | 'organ' | 'both'
 
 	const arena = organ().arena;
 	const rows = [];
@@ -194,7 +194,7 @@ export async function speed( THREE, BGU, sizes, only, log ) {
 
 		const B = benches( THREE, BGU, born );
 		const list = Object.keys( B ).filter( ( k, i ) => only.length === 0 || only.includes( String( i ) ) || only.some( o => k.startsWith( o ) ) );
-		await warm( THREE, BGU, list, born, log );
+		await warm( THREE, BGU, list, born, log, side );
 
 		for ( const n of sizes ) {
 
@@ -205,13 +205,14 @@ export async function speed( THREE, BGU, sizes, only, log ) {
 				const before = Object.assign( {}, organ().stats );
 				const o = { budget: n >= 1000000 ? 2500 : 1200, minSamples: 5 };
 
+				const none = { ms: NaN, min: NaN, samples: 0, batch: 0 };
 				cfg().off = true;
-				const stock = await time( () => b.run( state ), o );
+				const stock = side === 'organ' ? none : await time( () => b.run( state ), o );
 				cfg().off = undefined;
 				const c0 = organ().stats.crossings;
-				b.run( state );
+				if ( side !== 'stock' ) b.run( state );
 				const crossings = organ().stats.crossings - c0;
-				const mine = await time( () => b.run( state ), o );
+				const mine = side === 'stock' ? none : await time( () => b.run( state ), o );
 
 				const row = { op: name, n, born, stock: stock.ms, organ: mine.ms, stockMin: stock.min, organMin: mine.min, ratio: stock.ms / mine.ms, crossings, samples: [ stock.samples * stock.batch, mine.samples * mine.batch ] };
 				rows.push( row );

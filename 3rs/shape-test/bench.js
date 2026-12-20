@@ -11,6 +11,7 @@ import { shapeStats, _areaKernel } from '../../src/wasm/shape.js';
 import { Earcut } from '../../src/extras/Earcut.js';
 
 const C = globalThis.__3RS;
+let SIDE = 'both'; // arg.side 'stock' | 'organ': time one path only (for a page with one module graph, e.g. ?three=pristine)
 const median = a => {
 
 	const s = a.slice().sort( ( x, y ) => x - y ); const m = s.length >> 1; return s.length & 1 ? s[ m ] : ( s[ m - 1 ] + s[ m ] ) / 2;
@@ -38,7 +39,7 @@ function ab( f, opts = {} ) {
 
 	const samples = opts.samples || 15;
 	// calibrate batch size on the stock path
-	run( true );
+	run( SIDE !== 'organ' );
 	let k = 1;
 	for ( ;; ) {
 
@@ -50,7 +51,8 @@ function ab( f, opts = {} ) {
 	const warm = opts.warm || Math.max( 3, Math.min( 2000, Math.ceil( 400 / ( 25 / k ) / k ) ) );
 	for ( let w = 0; w < warm; w ++ ) {
 
-		run( true ); sample( f, k ); run( false ); sample( f, k );
+		if ( SIDE !== 'organ' ) { run( true ); sample( f, k ); }
+		if ( SIDE !== 'stock' ) { run( false ); sample( f, k ); }
 
 	}
 
@@ -60,22 +62,32 @@ function ab( f, opts = {} ) {
 
 	for ( let s = 0; s < samples; s ++ ) {
 
-		if ( globalThis.gc ) globalThis.gc();
-		run( true ); a.push( sample( f, k ) );
-		if ( globalThis.gc ) globalThis.gc();
-		run( false ); b.push( sample( f, k ) ); calls += k;
+		if ( SIDE !== 'organ' ) {
+
+			if ( globalThis.gc ) globalThis.gc();
+			run( true ); a.push( sample( f, k ) );
+
+		}
+
+		if ( SIDE !== 'stock' ) {
+
+			if ( globalThis.gc ) globalThis.gc();
+			run( false ); b.push( sample( f, k ) ); calls += k;
+
+		}
 
 	}
 
 	run( false );
-	const stock = median( a ), mine = median( b );
-	return { stock, mine, speedup: stock / mine, batch: k, samples, crossingsPerCall: ( shapeStats.crossings - c0 ) / calls };
+	const stock = a.length ? median( a ) : NaN, mine = b.length ? median( b ) : NaN;
+	return { stock, mine, speedup: stock / mine, batch: k, samples, crossingsPerCall: calls ? ( shapeStats.crossings - c0 ) / calls : 0 };
 
 }
 
 export async function run( arg ) {
 
 	const rows = [];
+	SIDE = arg.side || 'both';
 	const only = arg.only ? new RegExp( arg.only ) : null;
 	const row = ( group, name, f, opts ) => {
 

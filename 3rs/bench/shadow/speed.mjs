@@ -13,11 +13,12 @@ const tree = path.resolve( here, '../../..' );
 const port = Number( process.env.PORT || 8332 );
 const rounds = Number( process.argv[ 2 ] || 5 );
 const nodraw = !! process.env.NODRAW; // renderBufferDirect stubbed: the pass without its draws
+// STOCK=<tree>: serve the `stock` variant from that checkout (pristine r187) instead of this tree with __3RS.off; `off` = this tree, __3RS.off, own graph; `nomv` = this tree with only organ mv off
 // TRUNK=<tree>: a fourth variant, another checkout (trunk) with every organ on
 const variants = process.env.VARIANTS ? process.env.VARIANTS.split( ',' ) : process.env.TRUNK ? [ 'stock', 'cull', 'rust', 'trunk' ] : [ 'stock', 'cull', 'rust' ];
 const med = a => a.slice().sort( ( x, y ) => x - y )[ a.length >> 1 ];
 
-const server = await serve( { stock: tree, cull: tree, rust: tree, seam: tree, ...( process.env.TRUNK ? { trunk: path.resolve( process.env.TRUNK ) } : {} ), bench: here }, port );
+const server = await serve( { stock: process.env.STOCK ? path.resolve( process.env.STOCK ) : tree, off: tree, nomv: tree, cull: tree, rust: tree, seam: tree, ...( process.env.TRUNK ? { trunk: path.resolve( process.env.TRUNK ) } : {} ), bench: here }, port );
 // GPU_ICD=/usr/share/vulkan/icd.d/nvidia_icd.json: Linux (hearth) on the real GPU through ANGLE/Vulkan, as the gate does
 const icd = process.env.GPU_ICD;
 const browser = await puppeteer.launch( { headless: true, protocolTimeout: 0,
@@ -53,7 +54,7 @@ try {
 		const row = { n, lights, first: true };
 		for ( const v of variants ) { row[ v + 'Shadow' ] = med( acc[ v ].shadow ); row[ v + 'Render' ] = med( acc[ v ].render ); row[ v + 'ShadowAll' ] = acc[ v ].shadow.map( x => + x.toFixed( 2 ) ); }
 		results.push( row );
-		const f = x => x.toFixed( 2 );
+		const f = x => x === undefined ? '-' : x.toFixed( 2 );
 		console.log( `FIRST n=${n} ${lights} | shadow pass ms stock ${f( row.stockShadow )} cull ${f( row.cullShadow )} rust ${f( row.rustShadow )} (${f( row.stockShadow / row.rustShadow )}x) | render ms stock ${f( row.stockRender )} cull ${f( row.cullRender )} rust ${f( row.rustRender )} (${f( row.stockRender / row.rustRender )}x)` );
 
 	}
@@ -78,10 +79,10 @@ try {
 		}
 
 		await page.evaluate( () => globalThis.speedTeardown() );
-		const row = { n, lights, draws: info[ variants[ 0 ] ].draws, crossings: info.rust.crossings };
+		const row = { n, lights, draws: info[ variants[ 0 ] ].draws, crossings: info.rust ? info.rust.crossings : 0 };
 		for ( const v of variants ) { row[ v + 'Shadow' ] = med( acc[ v ].shadow ); row[ v + 'Render' ] = med( acc[ v ].render ); row[ v + 'ShadowAll' ] = acc[ v ].shadow.map( x => + x.toFixed( 2 ) ); }
 		results.push( row );
-		const f = x => x.toFixed( 2 );
+		const f = x => x === undefined ? '-' : x.toFixed( 2 );
 		console.log( `n=${n} ${lights} draws/frame=${row.draws} crossings/frame=${row.crossings} | shadow pass ms stock ${f( row.stockShadow )} cull ${f( row.cullShadow )} rust ${f( row.rustShadow )} (${f( row.stockShadow / row.rustShadow )}x)${row.seamShadow ? ' seam ' + f( row.seamShadow ) : ''}${row.trunkShadow ? ' trunk ' + f( row.trunkShadow ) + ' (' + f( row.stockShadow / row.trunkShadow ) + 'x)' : ''} | render ms stock ${f( row.stockRender )} cull ${f( row.cullRender )} rust ${f( row.rustRender )} (${f( row.stockRender / row.rustRender )}x)${row.seamRender ? ' seam ' + f( row.seamRender ) : ''}${row.trunkRender ? ' trunk ' + f( row.trunkRender ) + ' (' + f( row.stockRender / row.trunkRender ) + 'x)' : ''}` );
 
 	}

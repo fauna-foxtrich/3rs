@@ -29,18 +29,26 @@ What it does not yet check: pixels and speed on a real GPU (the `--full` mode ex
 
 ## Is it fast?
 
-Not as a whole yet. Each organ is faster at its own work, measured against stock on the same machine:
+A little, as a whole; and slower than stock where shadows meet shared materials.
+
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome, Metal; [`whole-frame-2026-12-20.md`](3rs/reports/whole-frame-2026-12-20.md)): a geometric mean of **×1.05 over 15 scenes** against stock r187, from ×0.89 to ×1.31. Shared geometry and material without shadows: ×1.09–1.31. Every mesh with its own geometry and material: ×1.03–1.04. **Shadowed scenes with a shared material are slower than stock, ×0.89–0.97**; the shadow pass costs about 35% more there. That is being fixed. A GPU-bound glTF example: ×1.00.
+On hearth (i3-10100F, RTX 3060), the gate's nine scenes, CPU side, against stock in its own browser: geometric mean ×1.08–1.18 over three runs on a busy machine (indicative, ±10%); culled ×1.9; the one shadowed scene ×0.84–0.98.
+
+**Each organ at its own work**, against pristine stock r187 run in its own page and process, on hearth (i3-10100F) unless marked. These numbers were audited on 2026-12-20, because some reports had measured against the tree's own stock switch, which runs slower than real stock ([`speed-audit-2026-12-20.md`](3rs/reports/speed-audit-2026-12-20.md)):
 
 | Organ | Faster than stock at its own work | Where it is not |
 |---|---|---|
-| World-matrix update, with dirty tracking | about 2.5x; a frame where nothing moved costs nothing | |
-| Frustum culling and sorting | 3–4x | about 0.75–1.0x when every mesh has its own geometry and material |
-| BatchedMesh / InstancedMesh per-frame work | 4.5–21x | building and some setters are slower than stock |
-| Raycasting against meshes (Rust BVH) | 13–44x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x |
-| Geometry processing (normals, tangents, merging, bounds) | 2–13x | |
-| Skeleton and animation mixing | 2–3.6x per frame | |
+| World-matrix update, with dirty tracking | about 2.4x when everything moved; a frame where nothing moved costs nothing | 1.2–1.5x when app code reads every `matrixWorld` each frame |
+| Frustum culling and sorting | 4.9–5.2x (50k meshes, shared geometry) | 1.0–1.65x when every mesh has its own geometry and material; 0.6–1.0x when most objects take the stock path (material arrays, sprites) |
+| BatchedMesh / InstancedMesh per-frame work | 2–16x (Mac: 4.5–21x) | building and some setters are slower than stock |
+| Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x |
+| Geometry processing (normals, tangents, merging, bounds, built-in shapes) | 2.3–10x | |
+| Skeleton and animation mixing | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x |
+| Mesh file parsing (STL, PLY, OBJ) | 2.3–8.7x at 100k elements | binary STL of 1M triangles: parity |
+| Shapes, extrusion, tubes, text, curves | 1.2–9x (extrude 5.4x, tube 8–9x, text 4.6x, earcut 1.2–1.5x) | |
+| Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x); on the Mac, slower with shared materials (above) |
 
-The biggest part of a frame, the per-draw submit loop (about 63% of `render()` CPU time on scenes of 10k–50k meshes), has not been ported. A spike says porting it can bring that loop to about 0.4 of stock's time with an identical call stream. So today, whole-frame gains are modest and have not been measured since the culling organ merged.
+The biggest part of a frame, the per-draw submit loop (about 63% of `render()` CPU time on scenes of 10k–50k meshes), has not been ported. A spike says porting it can bring that loop to about 0.4 of stock's time with an identical call stream. Until it is, whole-frame gains stay modest.
 
 Size: a typical bundled app ships 1.34–1.44x what stock three.js ships (each organ's wasm is loaded only when its feature is used).
 
@@ -53,7 +61,7 @@ Drop-in has edges. Some properties are now accessors and so do not appear in `Ob
 - [`3rs/gate/`](3rs/gate/): the gate. [`3rs/oracle/`](3rs/oracle/): fixtures from stock three.js.
 - [`3rs/kernel/`](3rs/kernel/): the Rust (no dependencies, `no_std`). `sh 3rs/build.sh` builds it.
 - `src/wasm/`: the JavaScript glue between three.js and the kernel.
-- Branches `organ/*` and `spike/*`: organs built but not yet merged (model-view matrices, shapes and curves, shadow pass, mesh file parsers, the submit-loop spike). Each has its report.
+- Branches `spike/*` and `render/*`: work not yet merged (the submit-loop spike, later stages of the render seam). Each has its report.
 - [`README-three.js.md`](README-three.js.md): the original three.js README.
 
 ## Contributing
