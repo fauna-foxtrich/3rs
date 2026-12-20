@@ -417,7 +417,7 @@ node 3rs/bench/run-bench.mjs ; node 3rs/bench/vs-trunk.mjs ; node 3rs/bench/view
   bundle rules met (§5).
 - Gate (`GATE_PORT=8440 node 3rs/gate/run.mjs --quick --base 7e89746`): oracle PASS, size PASS, unit PASS +0 -0,
   trace PASS 20/20, deviations PASS, **diff FAIL** (mv-draw: 18,632 of 1,438,668 numbers, record count 145100 vs 145097;
-  all other organs' scenarios 0). Commit graded: GATEHASH.
+  all other organs' scenarios 0). Commit graded: 9b4aba4 (rerun, same lines as on 4c24021); the commit after it changes only this report.
 - Own tests on the final code: differential 13/14 identical, the 14th (`shadowuser:2000`) differs from stock exactly
   as trunk does, mv on == mv off; mutants 16/16 caught; f32 0/500,000 mismatches.
 - Speed (render() ms, Chrome 156, RTX 3060, loaded box): what ships changes only the shadow pass.

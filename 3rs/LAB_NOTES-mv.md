@@ -8,3 +8,4 @@
 - 2026-12-19 21:20 starting vs-trunk bench (refs trunk,stock; block 40, reps 10), log in scratchpad
 - 2026-12-19 21:44 vs-trunk done (load 10-12; rounds spread 0.6..2.4, no-shadow scenes run identical code to trunk so their 0.92..1.07 is noise). multi:10000 mv x0.962, multi:1000 x0.996. Stock beats trunk on multi (x0.90/0.92). Starting run-bench paired on multi:1000,10000.
 - 2026-12-19 21:57 run-bench paired: multi:10000 shipped shadow pass -0.905 [-1.42,-0.10] of 28.7 ms; render -0.448 [-1.485,0.925]; multi:1000 no effect resolved. Report rewritten (gate section, 3a table, bundle table, files, proposals 5-6, State). Rerunning gate on the committed tree.
+- 2026-12-19 22:01 gate rerun on 9b4aba4: same (diff FAIL in mv-draw only, everything else PASS).
