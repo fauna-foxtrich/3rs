@@ -12,7 +12,7 @@
 
 pub const MAX_DEPTH: usize = 32;
 
-/// One render() nesting depth. Layout shared with src/wasm/render.js (5 u32).
+/// One render() nesting depth. Layout shared with src/wasm/render.js (6 u32).
 #[repr(C)]
 pub struct Frame {
     pub stamp: u32,  // render stamp of this depth's current render() (0: none yet)
@@ -20,9 +20,10 @@ pub struct Frame {
     pub synced: u32, // 1 once a sync used `stamp` (a second sync at the same depth takes a fresh stamp)
     pub order: u32,  // byte address of the scene order the sync was made for (orderOf( scene ).ptr)
     pub count: u32,  // its number of positions
+    pub ostamp: u32, // its build stamp (orderOf( scene ).stamp: the block is rebuilt in place when the tree changes)
 }
 
-static mut FRAMES: [Frame; MAX_DEPTH] = [const { Frame { stamp: 0, epoch: 0, synced: 0, order: 0, count: 0 } }; MAX_DEPTH];
+static mut FRAMES: [Frame; MAX_DEPTH] = [const { Frame { stamp: 0, epoch: 0, synced: 0, order: 0, count: 0, ostamp: 0 } }; MAX_DEPTH];
 
 #[repr(C)]
 struct Cols {

@@ -10,7 +10,7 @@
 const T = await import( '../../../src/Three.Core.js' );
 const { slab, SPACE_SLOTS } = await import( '../../../src/wasm/slab.js' );
 const R = await import( '../../../src/wasm/render.js' );
-const { cullShared } = await import( '../../../src/wasm/cull.js' );
+const { slotMaterials } = await import( '../../../src/wasm/cull.js' );
 
 let fails = 0, checks = 0;
 const ok = ( c, msg ) => { checks ++; if ( ! c ) { fails ++; console.log( 'FAIL', msg ); } };
@@ -43,7 +43,7 @@ ok( GS.gen( sg ) === ( gen0 + 2 ) >>> 0, 'each dispose bumps GEN' );
 const frozen = Object.freeze( new T.MeshBasicMaterial() );
 ok( MS.slotOf( frozen ) === 0, 'frozen material: slot 0' );
 const fm = new T.Mesh( new T.BoxGeometry(), frozen );
-ok( cullShared !== undefined && fm.material === frozen, 'mesh with a frozen material binds' );
+ok( slotMaterials !== undefined && fm.material === frozen, 'mesh with a frozen material binds' );
 
 // finalization and reuse
 const N = 500, slots = new Set();
@@ -133,6 +133,27 @@ ok( sb !== sa && sb !== 0, 'second sync at the same depth: fresh stamp' );
 R.renderBegin( 1 );
 ok( R.renderFrame( 0 ).stamp === sb && R.renderFrame( 1 ).stamp !== sb, 'depths keep their own context' );
 ok( R.renderSync( 40, 0, 0 ) === 0, 'no context past the last depth' );
+
+// renderCurrent (S3): the shadow pass's validity
+const ownerA = {}, ownerB = {}, ordA = { ptr: 64, count: 5, stamp: 7 };
+R.renderBegin( 0 );
+const s0 = R.renderSync( 0, 64, 5, 7, ownerA );
+ok( R.renderCurrent( ownerA, ordA ) === 0 && R.renderStampNow() === s0, 'current after its own sync' );
+ok( R.renderCurrent( ownerB, ordA ) === - 1, 'another renderer: not current' );
+ok( R.renderCurrent( ownerA, { ptr: 64, count: 5, stamp: 8 } ) === - 1, 'order rebuilt in place: not current' );
+ok( R.renderCurrent( ownerA, { ptr: 64, count: 6, stamp: 7 } ) === - 1, 'order of another size: not current' );
+R.userCode();
+ok( R.renderCurrent( ownerA, ordA ) === - 1, 'user code since the sync: not current' );
+R.renderBegin( 0 ); R.renderSync( 0, 64, 5, 7, ownerA );
+R.renderBegin( 1 ); // a nested render began (and did not sync)
+ok( R.renderCurrent( ownerA, ordA ) === - 1, 'a render began since: not current' );
+R.renderSync( 1, 64, 5, 7, ownerA );
+ok( R.renderCurrent( ownerA, ordA ) === 1, 'the latest sync is the current one' );
+R.renderBegin( 0 ); R.renderBegin( 1 ); // outer render, then a nested one before the outer sync
+const so = R.renderSync( 0, 64, 5, 7, ownerA );
+ok( R.renderCurrent( ownerA, ordA ) === 0 && so === R.renderStampNow(), 'a sync after a nested render takes a fresh stamp and is current' );
+R.renderUnsync( 0 );
+ok( R.renderCurrent( ownerA, ordA ) === - 1, 'unsync: not current' );
 
 console.log( ( fails === 0 ? 'PASS' : 'FAIL' ) + ' ' + ( checks - fails ) + '/' + checks );
 process.exit( fails === 0 ? 0 : 1 );

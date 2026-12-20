@@ -1,0 +1,18 @@
+== round 1 wt-shadow-draws 03:20:24
+== stock static:10000:shadow: render 12.92 12.90 12.91 ms, shadow 4.11 4.11 4.10 ms, calls 20001
+== trunk static:10000:shadow: render 12.42 12.39 12.40 ms, shadow 4.56 4.55 4.56 ms, calls 20001
+== round 1 wt-s3-trunk 03:20:41
+== stock static:10000:shadow: render 12.84 12.83 12.81 ms, shadow 4.08 4.07 4.07 ms, calls 20001
+== trunk static:10000:shadow: render 13.59 13.51 13.51 ms, shadow 6.02 5.98 5.98 ms, calls 20001
+== round 1 wt-s3 03:20:59
+== stock static:10000:shadow: render 12.89 13.26 13.10 ms, shadow 4.08 4.17 4.12 ms, calls 20001
+== trunk static:10000:shadow: render 13.72 13.66 13.65 ms, shadow 6.07 6.04 6.03 ms, calls 20001
+== round 2 wt-shadow-draws 03:21:17
+== stock static:10000:shadow: render 12.97 13.01 12.94 ms, shadow 4.10 4.11 4.10 ms, calls 20001
+== trunk static:10000:shadow: render 12.50 12.50 12.51 ms, shadow 4.59 4.61 4.61 ms, calls 20001
+== round 2 wt-s3-trunk 03:21:34
+== stock static:10000:shadow: render 13.18 13.09 13.16 ms, shadow 4.13 4.11 4.13 ms, calls 20001
+== trunk static:10000:shadow: render 13.90 13.83 13.77 ms, shadow 6.07 6.03 5.99 ms, calls 20001
+== round 2 wt-s3 03:21:52
+== stock static:10000:shadow: render 13.20 13.14 13.15 ms, shadow 4.13 4.14 4.14 ms, calls 20001
+== trunk static:10000:shadow: render 13.74 13.69 13.67 ms, shadow 6.04 6.03 6.01 ms, calls 20001

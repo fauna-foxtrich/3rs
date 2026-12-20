@@ -1,65 +1,67 @@
 // 3rs organ "shadow": the scene walk of the shadow pass (WebGLShadowMap.renderObject), one wasm call
 // per (light, viewport) (kernel: 3rs/kernel/src/shadow.rs).
 //
-// The kernel walks the cull organ's cached pre-order of the scene and reads visible / layers /
-// castShadow / receiveShadow / frustumCulled / world matrix / geometry sphere from linear memory. It
-// returns, in stock's traversal order, the objects that pass every test stock makes before it draws.
-// JS then does, per caster and exactly as stock: modelViewMatrix (published, mv.js), objects.update (first user of a
-// geometry only), getDepthMaterial, renderBufferDirect. Entries the kernel marks ESC get three's own
-// per-object code. The first caster with an onBeforeShadow / onAfterShadow hook (or its own
-// intersectsFrustum) hands the rest of that walk, and of that render's shadow pass, to stock.
+// The kernel walks the seam's pre-order of the scene and reads visible / layers / castShadow / receiveShadow /
+// frustumCulled / world matrix / geometry sphere from linear memory. It writes, in stock's traversal order, one
+// row of the pass's DrawItem table (render seam, RENDER-SEAM §5: `shadowDrawItems( light.shadow, face )`) per
+// object that passes every test stock makes before it draws, and one (FL_STOCKPOS) per object stock code must
+// decide. JS then does, per caster and exactly as stock: modelViewMatrix, objects.update (first user of a
+// geometry only), getDepthMaterial, renderBufferDirect. FL_STOCKPOS rows get three's own per-object code. The
+// first caster with an onBeforeShadow / onAfterShadow hook (or its own intersectsFrustum) hands the rest of that
+// walk to stock and bumps the user epoch, so the rest of that render's shadow pass is stock's too.
 //
-// Runs only in a render whose visibility pass the cull organ took (same order cache, same geometry
-// sphere sync); every scene cull sends to stock goes stock here too.
+// Validity (render seam S3): the frame context, not a handover from cull. A walk is taken only if the per-render
+// sync of the render under way is still the last thing that happened (render.js renderCurrent: no render()
+// began since, no user code ran since, same renderer, same scene order). Every scene cull sends to stock goes
+// stock here too (no sync). Objects whose handed-out world Matrix4 differed from the slab keep cull's CF_STALE
+// bit until cull's next pass, so the kernel reads cull's verdict directly.
 //
 // Switch: globalThis.__3RS = { off: [ 'shadow' ] } (or off: true, or 'cull' off), read per walk.
 //
 // State owned by this organ (contract §10):
 //
-//   seam column "shadow", 1 byte per Object3D slot (zeroed by the seam when a slot is recycled):
-//        1 castShadow is truthy, 2 receiveShadow is truthy
-//        writes: Object3D accessors castShadow / receiveShadow      reads: kernel
-//   one parameter block, slab.alloc( 352 ), and one output block, slab.malloc, 128 bytes per position of the
-//   largest order seen, both made on the first walk. The kernel writes each caster's modelViewMatrix into the
-//   object column `mv` (organ mv's mirrors, src/wasm/mv.js, RENDER-SEAM S4) and publication makes it public at
-//   the stock moment; only a caster whose column holds a value not yet read (E_MVS) gets it in the output block.
+//   object column (the cull organ's record, RENDER-SEAM §2.2 `render`), byte +27 (cull.js R_SF):
+//        1 castShadow is truthy, 2 receiveShadow is truthy        writes: Object3D accessors (here)
+//        4 one of them is shadowed (class or own property)        writes: cull.js classify     reads: kernel
+//   one parameter block, slab.alloc( 360 ), made on the first walk
+//   per (light, viewport): its DrawItem table (render.js shadowDrawItems, owned by the LightShadow; rows carry
+//        OSLOT, OPOS, LF, and for items GEO, MAT, GROUP -1; list 0 or LIST_NONE | FL_STOCKPOS; FL_UPDATE; rows are
+//        in draw order, PERM is not written) and an output block of 16 f64 per row of the table's capacity
+//        (the modelViewMatrix of an item row whose object's `mv` column was not free: FL_MVS), slab.mallocFor
+//        the LightShadow. The kernel writes each caster's modelViewMatrix into the object column `mv` (organ mv's
+//        mirrors, src/wasm/mv.js, RENDER-SEAM S4); publication makes it public at the stock moment.
 //
-// Read from the cull organ: its "cull" column (visible, frustumCulled, kind, layers, geometry slot), the render
-// seam's geometry space (G_SPHERE, G_STAMP at cull's sync stamp; G_SEEN, the first-use mark, is written with
-// cull's meaning and stamp; src/wasm/render.js), the
-// order block of the scene, and cull's output scratch (free once cullProject has returned), which holds this
-// organ's output list. The stale bit cull sets for one kernel call is set again for each of ours.
+// Read from the render seam: the frame context (render.js), the geometry space (G_SPHERE, G_STAMP at the sync's
+// stamp; G_SEEN, the first-use mark, written with cull's meaning and stamp), the scene's order (orderOf).
+// Read from the cull organ: its record of each object (visible, frustumCulled, kind, layers, geometry and
+// material slots, CF_STALE), and by slot the JS geometry / material its accessors bound (slotGeometries / slotMaterials).
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
-import { kI, MEM_U8, MEM_U32, slab, organOff, worldOf } from './slab.js';
-import { cullShared, cullLast, cullValid } from './cull.js';
+import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
+import { recordOf, R_SF, SF_CAST, SF_RECEIVE, slotGeometries, slotMaterials, kStockFrustum } from './cull.js';
+import { renderCurrent, renderStampNow, shadowDrawItems, userCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvColumn, mvPublishShadowAt } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
 
 export const kCastShadow = Symbol( '3rs_castShadow' );
 export const kReceiveShadow = Symbol( '3rs_receiveShadow' );
-const kS = Symbol( '3rs_shadowFlags' ); // byte address of the object's flags in the "shadow" column
 
 let ex = null; // the kernel, once it is there (a fetched kernel arrives later: src/wasm/slab.js, "loading"); until then stock
-let COL = null; // the seam column, added when the first slab-backed object is given its flags (nothing on import)
 
-// parameter block (made on the first walk): f64 planes[ 24 ] @0, u32 order count mask flags stamp n vis mv @192,
-// f64 matrixWorldInverse[ 16 ] @224
+// parameter block (made on the first walk): f64 planes[ 24 ] @0, u32 order count mask flags stamp start status
+// items mv @192, f64 matrixWorldInverse[ 16 ] @232
 let bPARAMS = 0, P_F64 = 0, P_U32 = 0, P_MVI = 0;
-let bMV = 0, mvCap = 0; // output block: 16 f64 per position
-
-const { kStock, R_CF, CF_STALE } = cullShared;
-
-const SF_CAST = 1, SF_RECEIVE = 2;
-const E_ESC = 1 << 24, E_UPDATE = 16 << 24, E_MVS = 32 << 24, E_POS = 0xffffff;
+const NEED_ROWS = 1;
+const FL_MVS = 64; // shadow.rs: the item row's modelViewMatrix is in the walk's block, not the `mv` column
+const kMV = Symbol( '3rs_shadowMV' ); // on a DrawItems table: { b, cap } its output block
 
 // escape-hatch coverage (3rs/gate/README.md): the unit is one shadow walk, a (light, viewport) of a shadow pass.
-// handled: the kernel walked it; declined: it went to three's JS (cull not taken, user code ran since the last
-// pass, a shadowed castShadow, an unusual frustum, memory full). Not counted while the organ is switched off.
+// handled: the kernel walked it; declined: it went to three's JS (no current sync, user code ran since the
+// sync, an unusual frustum, memory full). Not counted while the organ is switched off.
 export const coverage = { handled: 0, declined: 0 };
 
-export const shadowStats = { walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0 };
+export const shadowStats = { walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0 };
 
 // ---- Object3D state --------------------------------------------------------------------------
 
@@ -74,110 +76,43 @@ function own( o, name, v ) {
 
 }
 
-// address of the object's flags (constant for the life of its slot), - 1 for an object without a slot
-function flagsOf( o ) {
-
-	const i = o[ kI ];
-	if ( i === undefined ) return - 1;
-
-	if ( COL === null ) {
-
-		COL = slab.addColumn( 'shadow', Uint8Array, 1 ); // the column needs no kernel; the kernel learns of it when it is there
-		slab.onKernel( k => { k.shadow_init( COL.id ); ex = k; } );
-
-	}
-
-	return o[ kS ] = COL.ptr( i );
-
-}
-
 export function setCastShadow( o, v ) {
 
-	let p = o[ kS ];
-	if ( p === undefined && ( p = flagsOf( o ) ) === - 1 ) { own( o, 'castShadow', v ); return; }
+	const p = recordOf( o );
+	if ( p === undefined ) { own( o, 'castShadow', v ); return; }
 	o[ kCastShadow ] = v;
-	if ( v ) MEM_U8[ p ] |= SF_CAST; else MEM_U8[ p ] &= ~ SF_CAST;
+	if ( v ) MEM_U8[ p + R_SF ] |= SF_CAST; else MEM_U8[ p + R_SF ] &= ~ SF_CAST;
 
 }
 
 export function setReceiveShadow( o, v ) {
 
-	let p = o[ kS ];
-	if ( p === undefined && ( p = flagsOf( o ) ) === - 1 ) { own( o, 'receiveShadow', v ); return; }
+	const p = recordOf( o );
+	if ( p === undefined ) { own( o, 'receiveShadow', v ); return; }
 	o[ kReceiveShadow ] = v;
-	if ( v ) MEM_U8[ p ] |= SF_RECEIVE; else MEM_U8[ p ] &= ~ SF_RECEIVE;
+	if ( v ) MEM_U8[ p + R_SF ] |= SF_RECEIVE; else MEM_U8[ p + R_SF ] &= ~ SF_RECEIVE;
 
 }
 
-let getCast = null, getReceive = null, noopBefore = null, noopAfter = null;
+let noopBefore = null, noopAfter = null;
 
 export function shadowRegister( proto ) {
 
-	getCast = Object.getOwnPropertyDescriptor( proto, 'castShadow' ).get;
-	getReceive = Object.getOwnPropertyDescriptor( proto, 'receiveShadow' ).get;
 	noopBefore = proto.onBeforeShadow;
 	noopAfter = proto.onAfterShadow;
 
 }
 
-// a class or an object that shadows castShadow / receiveShadow leaves the column blind: such a scene is stock's
 const hasOwn = Object.prototype.hasOwnProperty;
-const protoOK = new Map();
-
-function lookup( proto, name ) {
-
-	let p = proto, d;
-	while ( p !== null && ( d = Object.getOwnPropertyDescriptor( p, name ) ) === undefined ) p = Object.getPrototypeOf( p );
-	return d !== undefined ? d.get : undefined;
-
-}
-
-function check( c ) {
-
-	const objs = c.objs;
-	let ok = true;
-
-	for ( let k = 0, l = c.count; k < l; k ++ ) {
-
-		const o = objs[ k ];
-		const proto = Object.getPrototypeOf( o );
-		let p = protoOK.get( proto );
-
-		if ( p === undefined ) {
-
-			p = lookup( proto, 'castShadow' ) === getCast && lookup( proto, 'receiveShadow' ) === getReceive;
-			protoOK.set( proto, p );
-
-		}
-
-		if ( p === false || hasOwn.call( o, 'castShadow' ) || hasOwn.call( o, 'receiveShadow' ) ) { ok = false; break; }
-
-	}
-
-	c.shadowRec = c.rec; // cull makes a new record list at every build of the order
-	c.shadowOK = ok;
-	return ok;
-
-}
 
 // ---- per render ------------------------------------------------------------------------------
 
-let _hookStamp = 0; // stamp of the render in which user code ran inside the shadow walk
-let _epochSeen = 0; // mvEpoch when the last shadow pass began
-
-// first statement of WebGLShadowMap.render: the cull organ's cache of its last render, or null.
-// shadowWalk refuses it unless it was made in this render of this renderer for this scene.
+// First statement of WebGLShadowMap.render. Nothing to hand over any more (S3): each walk asks the frame
+// context. Returns whether the organ can run at all (the kernel is there).
 export function shadowBegin() {
 
-	if ( ex === null ) return null;
-
-	// three called user code since the last shadow pass began (an attribute's upload callback inside the main
-	// pass's objects.update, onBeforeCompile, ...: organ/mv's sites bump mvEpoch). It may have changed what cull
-	// synced at the start of this render (a geometry's bounding sphere, a handed-out matrix): this render is stock's.
-	// (A cull resume alone is not a reason: the columns the kernel reads here are written live by the accessors,
-	// LOD.update's `visible` flips included, and the order is validated by its stamp.)
-	if ( mvEpoch !== _epochSeen ) { _epochSeen = mvEpoch; return null; }
-	return cullLast();
+	if ( ex === null ) ex = slab.kernel;
+	return ex !== null;
 
 }
 
@@ -233,26 +168,28 @@ function stockOne( object, camera, shadowCamera, light, layers, type, frustum, r
 
 // User code is about to run at order position k (a hook, or an intersectsFrustum of the user's): from
 // here on stock's own recursive walk finishes this traversal, so whatever that code changes is seen
-// exactly as stock sees it. The path down to k is taken from the order arena before anything runs.
-function resume( c, k, camera, shadowCamera, light, layers, type, ctx ) {
+// exactly as stock sees it. The path down to k is taken from the order arena before anything runs. The
+// user epoch moves first (RENDER-SEAM §7.1): nothing synced before this stands for the rest of the render.
+function resume( ord, k, camera, shadowCamera, light, layers, type, ctx ) {
 
-	_hookStamp = c.stamp;
 	shadowStats.resumes ++;
 
-	const objs = c.objs, ord = c.ptr / 4, U32 = MEM_U32; // nothing allocates before the path is read
+	const objs = ord.objs, at = ord.ptr >>> 2, U32 = slab.U32; // nothing allocates before the path is read
 	const chain = [];
 
 	for ( let pos = k; pos !== 0; ) {
 
-		const parentPos = U32[ ord + pos * 3 + 2 ];
+		const parentPos = U32[ at + pos * 3 + 2 ];
 		let index = 0;
-		for ( let q = parentPos + 1; q !== pos; q = U32[ ord + q * 3 + 1 ] ) index ++;
+		for ( let q = parentPos + 1; q !== pos; q = U32[ at + q * 3 + 1 ] ) index ++;
 
 		const children = objs[ parentPos ].children;
 		chain.push( children, index, children.length );
 		pos = parentPos;
 
 	}
+
+	userCode();
 
 	const renderObject = ctx.renderObject;
 
@@ -272,24 +209,47 @@ function resume( c, k, camera, shadowCamera, light, layers, type, ctx ) {
 
 }
 
+// the walk's output block: 16 f64 per row of the table's capacity, the first `keep` rows kept
+function ensureMV( t, keep ) {
+
+	let m = t[ kMV ];
+	if ( m === undefined ) m = t[ kMV ] = { b: 0, cap: 0 };
+	if ( m.cap >= t.cap ) return true;
+
+	let b;
+	try { b = slab.mallocFor( t.owner, t.cap * 128 ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return false; throw e; }
+	if ( m.b !== 0 ) { if ( keep > 0 ) slab.U8.copyWithin( b, m.b, m.b + keep * 128 ); slab.free( m.b ); }
+	m.b = b; m.cap = t.cap;
+	return true;
+
+}
+
 /**
  * The scene walk of the shadow pass for one light and one viewport (cube face, cascade).
  *
- * Returns false if nothing was done (the caller runs stock renderObject on the scene), true if
- * every caster has been drawn.
+ * `ok` is what shadowBegin returned. Returns false if nothing was done (the caller runs stock renderObject on
+ * the scene), true if every caster has been drawn.
  */
-export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
+export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
 	if ( organOff( 'shadow' ) ) return false;
-	if ( c === null || COL === null || ex === null ) { coverage.declined ++; return false; }
+	if ( ok !== true ) { coverage.declined ++; return false; }
 
 	shadowStats.walks ++;
 
+	// which viewport (cube face, cascade) of its light this walk is: the walks of a LightShadow in one render() come
+	// in face order (WebGLShadowMap: for face < _viewportCount), declined ones included
+	const shadow = light.shadow, now = renderStampNow();
+	let face = 0;
+	if ( shadow[ kFaceStamp ] === now ) face = ++ shadow[ kFace ]; else { shadow[ kFaceStamp ] = now; shadow[ kFace ] = 0; }
+
 	const renderer = ctx.renderer, objects = ctx.objects, getDepthMaterial = ctx.getDepthMaterial;
 
-	if ( c.stamp === _hookStamp || cullValid( c, scene, objects, renderer.info.render.frame ) === false ||
-		( c.shadowRec !== c.rec ? check( c ) : c.shadowOK ) === false ||
-		Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
+	// the frame context: the sync of the render under way, by this renderer, for this scene as it is now
+	const ord = orderOf( scene );
+	const depth = ord === null || ord.partial === true ? - 1 : renderCurrent( objects, ord );
+
+	if ( depth < 0 || Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
 
 		shadowStats.stock ++;
 		coverage.declined ++;
@@ -297,29 +257,29 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 	}
 
+	const stamp = now; // renderCurrent: the stamp last issued is this sync's
+
 	if ( bPARAMS === 0 ) {
 
-		bPARAMS = slab.tryMalloc( 352 );
+		bPARAMS = slab.tryMalloc( 360 );
 		if ( bPARAMS === 0 ) { shadowStats.stock ++; coverage.declined ++; return false; }
-		P_F64 = bPARAMS / 8; P_U32 = ( bPARAMS + 192 ) / 4; P_MVI = ( bPARAMS + 224 ) / 8;
+		P_F64 = bPARAMS / 8; P_U32 = ( bPARAMS + 192 ) / 4; P_MVI = ( bPARAMS + 232 ) / 8;
 
 	}
 
-	if ( mvCap < c.count ) {
+	// this (light, viewport)'s table: rows of the last walk are what it needs (the kernel asks for more)
+	const t = shadowDrawItems( shadow, face );
+	if ( t.begin() === false || t.reserve( 64 ) === false || ensureMV( t, 0 ) === false ) {
 
-		const cap = Math.ceil( c.count * 1.25 ), b = slab.tryMalloc( cap * 128 );
-		if ( b === 0 ) { shadowStats.stock ++; coverage.declined ++; return false; } // memory full: this walk is stock's
-		if ( bMV !== 0 ) slab.free( bMV );
-		bMV = b; mvCap = cap;
+		t.drop(); shadowStats.stock ++; coverage.declined ++; return false; // memory full: this walk is stock's
 
 	}
 
 	mvColumn(); // the object column the kernel writes the casters' modelView into (registered once; may allocate)
 
-	// parameters. Nothing below allocates until the kernel has returned: the arrays stay valid.
+	// parameters
 
-	const F64 = slab.F64, I32 = slab.I32, U8 = MEM_U8;
-	let U32 = MEM_U32, gen = slab.generation;
+	let F64 = slab.F64, U32 = slab.U32;
 	const planes = frustum.planes;
 
 	for ( let j = 0; j < 6; j ++ ) {
@@ -329,77 +289,94 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 	}
 
-	const bVIS = cullShared.vis();
-
-	U32[ P_U32 ] = c.ptr;
-	U32[ P_U32 + 1 ] = c.count;
-	I32[ P_U32 + 2 ] = layers.mask;
+	U32[ P_U32 ] = ord.ptr;
+	U32[ P_U32 + 1 ] = ord.count;
+	slab.I32[ P_U32 + 2 ] = layers.mask;
 	U32[ P_U32 + 3 ] = type === VSMShadowMap ? 1 : 0;
-	U32[ P_U32 + 4 ] = c.stamp;
-	U32[ P_U32 + 6 ] = bVIS;
-	U32[ P_U32 + 7 ] = bMV;
+	U32[ P_U32 + 4 ] = stamp;
+	U32[ P_U32 + 5 ] = 0; // walk from the root
+	U32[ P_U32 + 7 ] = t.h;
+	U32[ P_U32 + 8 ] = t[ kMV ].b;
 	const mvi = shadowCamera.matrixWorldInverse.elements;
 	for ( let j = 0; j < 16; j ++ ) F64[ P_MVI + j ] = mvi[ j ];
 
-	// fast objects whose world Matrix4, held by user code, differed from the slab when cull looked: stock's
-	const stale = c.lastStale, rec = c.rec;
-	if ( stale !== null ) for ( let j = 0, l = stale.length; j < l; j ++ ) U8[ rec[ stale[ j ] ] + R_CF ] |= CF_STALE;
+	for ( ; ; ) {
 
-	ex.shadow_run( bPARAMS );
-	shadowStats.crossings ++;
-	slab.crossings ++;
+		ex.shadow_run( bPARAMS );
+		shadowStats.crossings ++;
+		slab.crossings ++;
+		if ( slab.U32[ P_U32 + 6 ] !== NEED_ROWS ) break;
+		// the table is full: grow it (and the output block, keeping its rows), the kernel goes on where it stopped
+		t.kernelRows();
+		if ( t.reserve( t.cap * 2 ) === false || ensureMV( t, t.n ) === false ) {
+
+			// memory full mid-walk: nothing has been drawn yet, so the whole walk is stock's
+			t.drop(); shadowStats.stock ++; coverage.declined ++; return false;
+
+		}
+
+		shadowStats.grows ++;
+		slab.U32[ P_U32 + 8 ] = t[ kMV ].b;
+
+	}
+
 	coverage.handled ++;
+	t.kernelRows();
+	t.len[ 0 ] = slab.U32[ ( t.h >>> 2 ) + 6 ];
+	t.finish( stamp, depth );
 
-	if ( stale !== null ) for ( let j = 0, l = stale.length; j < l; j ++ ) U8[ rec[ stale[ j ] ] + R_CF ] &= ~ CF_STALE;
+	// Nothing above allocated after the kernel's last return; three's own code below may (objects.update, the
+	// stock path of an escape), which replaces the arrays: they are re-read when slab.generation moves.
 
-	const n = U32[ P_U32 + 5 ];
-	const VIS = bVIS / 4;
-	const objs = c.objs, geometryAt = cullShared.geometryAt, materialAt = cullShared.materialAt;
+	const n = t.n;
+	U32 = slab.U32;
+	let U8 = MEM_U8, gen = slab.generation;
+	const objs = ord.objs, SG = slotGeometries, SM = slotMaterials;
+	const OSLOT = t.OSLOT, OPOS = t.OPOS, LF = t.LF, mvAt = t[ kMV ].b >>> 3;
 	const epoch = mvEpoch;
 
 	shadowStats.casters += n;
 
-	for ( let e = 0; e < n; e ++ ) {
+	for ( let r = 0; r < n; r ++ ) {
 
-		// three's own code runs inside this loop (objects.update, the stock path of an escape) and may allocate
-		// slab memory, which replaces the arrays
-		if ( slab.generation !== gen ) { U32 = MEM_U32; gen = slab.generation; }
+		if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
 
-		const v = U32[ VIS + e ];
-		const k = v & E_POS;
+		const k = U32[ OPOS + r ];
+		const lf = U8[ LF + r ];
 		const object = objs[ k ];
 
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter ) {
 
-			resume( c, k, camera, shadowCamera, light, layers, type, ctx );
+			resume( ord, k, camera, shadowCamera, light, layers, type, ctx );
 			return true;
 
 		}
 
-		if ( ( v & E_ESC ) !== 0 ) {
+		if ( ( lf & FL_STOCKPOS ) !== 0 ) {
 
-			if ( ( object.isMesh || object.isLine || object.isPoints ) && object.intersectsFrustum[ kStock ] !== true ) {
+			if ( ( object.isMesh || object.isLine || object.isPoints ) && object.intersectsFrustum[ kStockFrustum ] !== true ) {
 
-				resume( c, k, camera, shadowCamera, light, layers, type, ctx );
+				resume( ord, k, camera, shadowCamera, light, layers, type, ctx );
 				return true;
 
 			}
 
 			shadowStats.escapes ++;
 			stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial );
-			if ( epoch !== mvEpoch ) { resumeAfter( c, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
+			if ( epoch !== mvEpoch ) { resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
 			continue;
 
 		}
 
 		// the kernel has made stock's tests; what follows is the body of stock's `if`. The kernel has also
 		// computed object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ) into the
-		// object's `mv` column (or, E_MVS, into this walk's block): made public here, at the stock moment (mv.js)
+		// object's `mv` column (or, FL_MVS, into this walk's block): made public here, at the stock moment (mv.js)
 
-		mvPublishShadowAt( object, ( v & E_MVS ) === 0 ? - 1 : ( bMV >>> 3 ) + e * 16 );
+		mvPublishShadowAt( object, ( lf & FL_MVS ) === 0 ? - 1 : mvAt + r * 16 );
 
-		const geometry = ( v & E_UPDATE ) !== 0 ? objects.update( object ) : geometryAt( c, k ); // a no-op for every later user of the same geometry
-		const material = materialAt( c, k );
+		const slot = U32[ OSLOT + r ];
+		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry
+		const material = SM[ slot ];
 
 		if ( Array.isArray( material ) ) {
 
@@ -428,9 +405,9 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 		}
 
-		// three ran user code inside that caster's update or draw (an upload callback, onBeforeCompile, ...;
-		// organ/mv's sites bump mvEpoch): nothing the kernel decided ahead of it stands
-		if ( epoch !== mvEpoch ) { resumeAfter( c, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
+		// three ran user code inside that caster's update or draw (an upload callback, onBeforeCompile, ...:
+		// the render seam's sites bump the user epoch): nothing the kernel decided ahead of it stands
+		if ( epoch !== mvEpoch ) { resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
 
 	}
 
@@ -438,15 +415,16 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 }
 
+const kFaceStamp = Symbol( '3rs_shadowFaceStamp' ), kFace = Symbol( '3rs_shadowFace' );
+
 // User code ran inside the update or draw of `node`: stock's recursive walk takes over right after it (its
 // children, then the later siblings of it and of each ancestor), read live, since that code may have changed
-// the tree. The remaining walks of this render are stock's.
-function resumeAfter( c, node, camera, shadowCamera, light, layers, type, ctx ) {
+// the tree. The epoch has moved already, so the remaining walks of this render are stock's.
+function resumeAfter( ord, node, camera, shadowCamera, light, layers, type, ctx ) {
 
-	_hookStamp = c.stamp;
 	shadowStats.resumes ++;
 
-	const renderObject = ctx.renderObject, root = c.objs[ 0 ];
+	const renderObject = ctx.renderObject, root = ord.objs[ 0 ];
 	const children = node.children;
 
 	for ( let i = 0, l = children.length; i < l; i ++ ) renderObject( children[ i ], camera, shadowCamera, light, layers, type );
@@ -455,7 +433,6 @@ function resumeAfter( c, node, camera, shadowCamera, light, layers, type, ctx ) 
 
 		const parent = node.parent;
 		if ( parent === null ) return; // detached by that code
-
 		const siblings = parent.children;
 		for ( let i = siblings.indexOf( node ) + 1, l = siblings.length; i < l; i ++ ) renderObject( siblings[ i ], camera, shadowCamera, light, layers, type );
 		node = parent;
