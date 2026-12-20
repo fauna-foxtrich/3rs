@@ -7,7 +7,8 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { DataTexture } from '../textures/DataTexture.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { warn } from '../utils.js';
-import { allocBoneMatrices, skeletonUpdate } from '../wasm/anim.js';
+import { skeletonUpdate } from '../wasm/anim.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _offsetMatrix = /*@__PURE__*/ new Matrix4();
 const _identityMatrix = /*@__PURE__*/ new Matrix4();
@@ -112,7 +113,7 @@ class Skeleton {
 		const bones = this.bones;
 		const boneInverses = this.boneInverses;
 
-		this.boneMatrices = allocBoneMatrices( bones.length * 16 ); // 3rs: a view onto wasm linear memory
+		this.boneMatrices = new Float32Array( bones.length * 16 );
 
 		// calculate inverse bone matrices if necessary
 
@@ -223,7 +224,8 @@ class Skeleton {
 		const boneTexture = this.boneTexture;
 
 		// 3rs: the whole skeleton in one wasm call; the stock loop below remains for skeletons the kernel
-		// cannot honour (foreign bones or boneMatrices) and for `__3RS.off`.
+		// cannot honour (foreign bones or boneMatrices) and for `__3RS.off`. (worldOf: a read that
+		// does not hand the bone's matrixWorld out, which would cost the matrix pass a copy per frame.)
 		if ( skeletonUpdate( this ) === false ) {
 
 			// flatten bone matrices to array
@@ -232,7 +234,7 @@ class Skeleton {
 
 				// compute the offset between the current and the original transform
 
-				const matrix = bones[ i ] ? bones[ i ].matrixWorld : _identityMatrix;
+				const matrix = bones[ i ] ? worldOf( bones[ i ] ) : _identityMatrix;
 
 				_offsetMatrix.multiplyMatrices( matrix, boneInverses[ i ] );
 				_offsetMatrix.toArray( boneMatrices, i * 16 );
@@ -278,7 +280,7 @@ class Skeleton {
 		size = Math.ceil( size / 4 ) * 4;
 		size = Math.max( size, 4 );
 
-		const boneMatrices = allocBoneMatrices( size * size * 4 ); // 4 floats per RGBA pixel (3rs: in wasm linear memory)
+		const boneMatrices = new Float32Array( size * size * 4 ); // 4 floats per RGBA pixel
 		boneMatrices.set( this.boneMatrices ); // copy current values
 
 		const boneTexture = new DataTexture( boneMatrices, size, size, RGBAFormat, FloatType );

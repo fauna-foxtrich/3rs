@@ -1,6 +1,7 @@
 // Differential: Skeleton.update, stock JS (`__3RS.off = ['skeleton']`) against the kernel, bit for bit.
 import * as THREE from 'three';
 import { stats } from '../../../src/wasm/anim.js';
+import { slab } from '../../../src/wasm/slab.js';
 import { mulberry32, bitDiff } from './util.js';
 import { makeRig, randTRS } from './rig.js';
 
@@ -153,11 +154,37 @@ export default async function ( q ) {
 
 		}
 
-		{ // user-owned boneMatrices
+		{ // user-owned boneMatrices: any Float32Array is the kernel's since the seam adoption (results are copied out)
 
 			const { skeleton } = makeRig( rand, 30 );
 			skeleton.boneMatrices = new Float32Array( 30 * 16 );
+			res.push( compare( skeleton, true ) );
+
+		}
+
+		{ // a bone's matrixWorld written by hand after it was handed out: stock reads the Matrix4, so must we
+
+			const { skeleton, bones, root } = makeRig( rand, 30 );
+			bones[ 7 ].matrixWorld.elements[ 12 ] = 5.5;
 			res.push( compare( skeleton, false ) );
+			root.updateMatrixWorld(); // the pass overwrites the hand-written value, as stock does
+			res.push( compare( skeleton, true ) );
+			for ( const bone of bones ) bone.matrixWorld.elements[ 0 ]; // every bone handed out, none written
+			res.push( compare( skeleton, true ) );
+
+		}
+
+		{ // the wasm memory grows between updates (typed arrays over it are replaced)
+
+			const { skeleton, bones, root } = makeRig( rand, 40 );
+			res.push( compare( skeleton, true ) );
+			const before = slab.generation;
+			slab.free( slab.malloc( slab.buffer.byteLength + 65536 ) );
+			if ( slab.growth === 'grow' && slab.generation === before ) throw new Error( 'memory did not grow' );
+			bones[ 3 ].position.x += 1; root.updateMatrixWorld();
+			res.push( compare( skeleton, true ) );
+			skeleton.computeBoneTexture();
+			res.push( compare( skeleton, true ) );
 
 		}
 
@@ -185,7 +212,7 @@ export default async function ( q ) {
 
 		}
 
-		record( 'escape hatch: foreign bone, user boneMatrices, short boneMatrices, non-Object3D bone, empty', res );
+		record( 'escape hatch and edges: foreign bone, user boneMatrices, hand-written matrixWorld, memory growth, short boneMatrices, non-Object3D bone, empty', res );
 
 	}
 

@@ -1,5 +1,5 @@
 import { Quaternion } from '../math/Quaternion.js';
-import { mixerBuffer, kPMA, kPMW } from '../wasm/anim.js';
+import { mixerBuffer, mixerBufferView, kPMA, kPMW, kPMV, kPMGen, HEAP_F64, HEAP_GEN, PRIVATE } from '../wasm/anim.js';
 
 /**
  * Buffered scene graph property that allows weighted accumulation; used internally.
@@ -56,7 +56,7 @@ class PropertyMixer {
 				mixFunctionAdditive = this._slerpAdditive;
 				setIdentity = this._setAdditiveIdentityQuaternion;
 
-				this.buffer = mixerBuffer( this, typeName, valueSize * 6 ); // 3rs: a Float64Array view onto wasm linear memory
+				mixerBuffer( this, typeName, valueSize * 6 ); // 3rs: `buffer` is a Float64Array view onto wasm memory
 				this._workIndex = 5;
 				break;
 
@@ -70,7 +70,7 @@ class PropertyMixer {
 
 				setIdentity = this._setAdditiveIdentityOther;
 
-				this.buffer = mixerBuffer( this, typeName, valueSize * 5 ); // 3rs: still a plain Array
+				mixerBuffer( this, typeName, valueSize * 5 ); // 3rs: `buffer` is still a plain Array
 				break;
 
 			default:
@@ -78,7 +78,7 @@ class PropertyMixer {
 				mixFunctionAdditive = this._lerpAdditive;
 				setIdentity = this._setAdditiveIdentityNumeric;
 
-				this.buffer = mixerBuffer( this, typeName, valueSize * 5 ); // 3rs: a Float64Array view onto wasm linear memory
+				mixerBuffer( this, typeName, valueSize * 5 ); // 3rs: `buffer` is a Float64Array view onto wasm memory
 
 		}
 
@@ -122,27 +122,51 @@ class PropertyMixer {
 
 	}
 
-	// 3rs: the cumulative weights live next to the buffer in linear memory, where the kernel reads and resets them
+	// 3rs: the buffer and the cumulative weights live in wasm memory, where the kernel reads and writes them.
+	// Typed arrays over that memory are replaced when it grows, so the buffer's view is made again then, and
+	// the weights are read through the memory's current Float64Array.
+
+	/**
+	 * The buffer: [ incoming | accu0 | accu1 | orig | addAccu | (optional work) ].
+	 *
+	 * @type {Float64Array|Array}
+	 */
+	get buffer() {
+
+		const gen = this[ kPMGen ];
+		return ( gen === HEAP_GEN || gen === PRIVATE ) ? this[ kPMV ] : mixerBufferView( this );
+
+	}
+	set buffer( v ) {
+
+		this[ kPMV ] = v;
+		this[ kPMGen ] = PRIVATE; // user code's own array: stock JS from here on
+
+	}
 
 	get cumulativeWeight() {
 
-		return this[ kPMA ][ this[ kPMW ] ];
+		const a = this[ kPMA ];
+		return a === null ? HEAP_F64[ this[ kPMW ] ] : a[ 0 ];
 
 	}
 	set cumulativeWeight( v ) {
 
-		this[ kPMA ][ this[ kPMW ] ] = v;
+		const a = this[ kPMA ];
+		if ( a === null ) HEAP_F64[ this[ kPMW ] ] = v; else a[ 0 ] = v;
 
 	}
 
 	get cumulativeWeightAdditive() {
 
-		return this[ kPMA ][ this[ kPMW ] + 1 ];
+		const a = this[ kPMA ];
+		return a === null ? HEAP_F64[ this[ kPMW ] + 1 ] : a[ 1 ];
 
 	}
 	set cumulativeWeightAdditive( v ) {
 
-		this[ kPMA ][ this[ kPMW ] + 1 ] = v;
+		const a = this[ kPMA ];
+		if ( a === null ) HEAP_F64[ this[ kPMW ] + 1 ] = v; else a[ 1 ] = v;
 
 	}
 

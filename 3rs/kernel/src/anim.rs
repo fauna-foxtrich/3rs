@@ -3,7 +3,9 @@
 //! Exports are prefixed `anim_`. All pointers are byte offsets into linear memory, supplied by
 //! src/wasm/anim.js, which owns allocation.
 
-use super::{mul, A_WORLD};
+use super::{mark_trs_written, mul, world};
+use super::exact::sqrt;
+use super::host::{js_acos, js_sin};
 
 const F_NEEDS: u8 = 2;
 
@@ -20,7 +22,7 @@ unsafe fn bone_world(slot: u32) -> *const f64 {
     if slot == NO_BONE {
         IDENTITY.as_ptr()
     } else {
-        A_WORLD.add(slot as usize * 16) as *const f64
+        world(slot as usize) as *const f64
     }
 }
 
@@ -47,18 +49,6 @@ pub unsafe extern "C" fn anim_skel_update(table: *const u32, n: usize, out: *mut
 // The host's Math.sin / Math.acos. Engines disagree in the last bit (Chrome 156 and Node 22 differ for
 // sin), so the only sin that matches the host's JS is the host's. The names must not be `sin` / `acos`:
 // those link silently against compiler-builtins' own libm instead of becoming imports.
-#[link(wasm_import_module = "env")]
-extern "C" {
-    fn js_sin(x: f64) -> f64;
-    fn js_acos(x: f64) -> f64;
-}
-
-extern "C" {
-    // resolved inside the module (compiler-builtins), where it is the f64.sqrt instruction: correctly
-    // rounded, like Math.sqrt. core's own sqrt is not yet stable in no_std.
-    fn sqrt(x: f64) -> f64;
-}
-
 #[inline(always)]
 unsafe fn sin(x: f64) -> f64 {
     js_sin(x)
@@ -168,6 +158,7 @@ pub struct Apply {
     dest: *mut f64,  // position / quaternion / scale of the target in the slab
     flags: *mut u8,  // the target's slab flag byte
     stale: *mut u8,  // ROT_STALE byte of the target when dest is its quaternion, else null
+    slot: u32,       // the target's slot, for the seam's dirty tracking
     stride: u8,
     mix: u8,
     _pad: u16,
@@ -525,6 +516,7 @@ pub unsafe extern "C" fn anim_mix(cmds: *const Command, ncmd: usize, apply: *con
                     *a.dest.offset(j) = *buf.offset(offset + j);
                 }
                 *a.flags |= F_NEEDS; // targetObject.matrixWorldNeedsUpdate = true
+                mark_trs_written(a.slot as usize); // or the matrix pass skips the object
                 if !a.stale.is_null() {
                     *a.stale = 1; // quaternion changed: the object's Euler is recomputed on its next read
                 }
