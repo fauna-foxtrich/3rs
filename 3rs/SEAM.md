@@ -1,0 +1,29 @@
+# 3rs: the seam contract
+
+3rs is three.js with its organs replaced by Rust, one at a time (the strangler method).
+three.js r187 is the scaffold and its public interface is the interface. Fauna keeps this file;
+propose changes in your report, do not edit it on a branch.
+
+## What never changes
+1. **The public API of three.js r187.** Same exports, signatures, semantics, sync import. User code must not be able to tell, except by the clock.
+2. **The grader is three's own.** `test/unit` (1983 tests), `test/e2e` screenshots, plus `3rs/oracle` fixtures (bit-exact dumps from stock three). A change to any file under `test/` is a *deviation*: list it in `3rs/TEST-DEVIATIONS.md` with the reason. The goal for that file is empty.
+3. **The stock path stays alive.** Every organ keeps three's original JS behind a runtime switch (`globalThis.__3RS = { off: [...organ names] }` or `{ off: true }`), so one page can run A/B and so a differential test can compare Rust against stock on the same inputs.
+
+## How an organ is shaped
+4. **An organ is a whole per-frame phase**, not a class or a small function (a wasm call per `Vector3.add` is slower than JS). One wasm call per phase per frame: crossings are O(1) in object count. Count them (`slab.crossings`) and report the number.
+5. **State lives in wasm linear memory; JS objects are views onto it.** Never copy per node per frame (measured: copying TRS of 100k objects out of JS costs 5 ms, 65% of stock's whole matrix update). Every Object3D has a slot index (`obj[kSlot]`), stable for its life; columns are struct-of-arrays indexed by slot. See `src/wasm/slab.js`.
+6. **Escape hatch, not heroics.** Anything the Rust path cannot honour exactly (an overridden method, a reassigned matrix, a user callback) drops that object to the stock JS path. Correct first; widen the fast path later.
+7. **Results are bit-exact with stock** in f64 unless the report states a tolerance and why. Rust on wasm32 emits no FMA and does not reorder; keep three's operation order.
+
+## Where code goes
+8. **One kernel crate** `3rs/kernel` (`no_std`, no wasm-bindgen, plain `cargo build --target wasm32-unknown-unknown`, embedded as base64 by `3rs/build.sh`, instantiated synchronously). One Rust module per organ: `3rs/kernel/src/<organ>.rs`, exports prefixed `<organ>_`. Organs call each other in Rust; they never round-trip through JS to do so.
+9. **One JS glue module per organ**: `src/wasm/<organ>.js`. Edits to three's own files are the minimum needed to route to it; report files and line counts.
+10. **Columns.** If your organ needs per-object data that is not in the slab yet, allocate it in your own glue module, declare it in a header comment (name, type, width, who writes, who reads), and list it in your report. Do not edit the core layout in `slab.js` on an organ branch (the `seam` branch owns it); Fauna merges columns into the core at fusion.
+11. **Scaffolding is marked.** An export that exists only because a neighbouring phase is still JS gets a `// SCAFFOLD: remove when <organ> lands` comment. Fusion deletes them.
+
+## Branch and report
+- Work in your own git worktree on branch `organ/<name>` cut from `trunk`. Commit as you go. No remotes, no pushes.
+- Each test run needs its own port: `PORT=<n> npm run test-unit` (use the port given in your brief). Chromium: `PUPPETEER_EXECUTABLE_PATH=/opt/pw-browsers/chromium PUPPETEER_SKIP_DOWNLOAD=1`. Headless SwiftShader lies about pixels; use it for unit tests only.
+- Disk is tight on hearth. The kernel has no dependencies, keep it that way; never run a debug build of a large crate.
+- Kill every browser you start.
+- Write `3rs/reports/<name>.md`: unit pass/fail against trunk (name each changed test); differential result against stock (cases, max abs diff); speed table (stock / yours, Chrome, JIT warm, medians, scene sizes); crossings per frame; columns added; three files touched with line counts; hazards in three's interface you hit; what you left on the JS path and why. Numbers you did not measure are marked as not measured.

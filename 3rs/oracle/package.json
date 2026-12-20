@@ -1,0 +1,15 @@
+{
+  "name": "3rs-oracle",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Ground-truth fixture generator for 3rs: runs real three.js and dumps JSON fixtures.",
+  "type": "module",
+  "scripts": {
+    "dump": "node dump.mjs",
+    "verify": "node verify.mjs",
+    "all": "node dump.mjs && node verify.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}

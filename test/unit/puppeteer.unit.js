@@ -10,7 +10,7 @@
 import puppeteer from 'puppeteer';
 
 const networkTimeout = 5; // 5 minutes, set to 0 to disable
-const port = 1234;
+const port = Number( process.env.PORT || 1234 );
 
 let browser;
 
@@ -188,7 +188,7 @@ function main() {
 		for ( const failure of failures ) {
 
 			red( `not ok - ${failure.name}` );
-			for ( const message of failure.messages ) red( `    ${message.replace( /\n/g, '\n    ' )}` );
+			for ( const message of failure.messages ) red( `    ${String( message ).replace( /\n/g, '\n    ' )}` );
 
 		}
 
