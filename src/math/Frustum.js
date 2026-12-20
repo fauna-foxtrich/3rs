@@ -3,6 +3,7 @@ import { Vector2 } from './Vector2.js';
 import { Vector3 } from './Vector3.js';
 import { Sphere } from './Sphere.js';
 import { Plane } from './Plane.js';
+import { worldOf } from '../wasm/slab.js'; // 3rs: reads the world matrix without handing it out
 
 const _sphere = /*@__PURE__*/ new Sphere();
 const _defaultSpriteCenter = /*@__PURE__*/ new Vector2( 0.5, 0.5 );
@@ -149,7 +150,7 @@ class Frustum {
 
 			if ( object.boundingSphere === null ) object.computeBoundingSphere();
 
-			_sphere.copy( object.boundingSphere ).applyMatrix4( object.matrixWorld );
+			_sphere.copy( object.boundingSphere ).applyMatrix4( worldOf( object ) );
 
 		} else {
 
@@ -157,7 +158,7 @@ class Frustum {
 
 			if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
 
-			_sphere.copy( geometry.boundingSphere ).applyMatrix4( object.matrixWorld );
+			_sphere.copy( geometry.boundingSphere ).applyMatrix4( worldOf( object ) );
 
 		}
 
@@ -178,7 +179,7 @@ class Frustum {
 		const offset = _defaultSpriteCenter.distanceTo( sprite.center );
 
 		_sphere.radius = 0.7071067811865476 + offset;
-		_sphere.applyMatrix4( sprite.matrixWorld );
+		_sphere.applyMatrix4( worldOf( sprite ) );
 
 		return this.intersectsSphere( _sphere );
 

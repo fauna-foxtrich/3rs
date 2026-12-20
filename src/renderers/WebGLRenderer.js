@@ -1,4 +1,5 @@
 import { cullProject } from '../wasm/cull.js';
+import { worldOf } from '../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import {
 	REVISION,
 	BackSide,
@@ -1202,7 +1203,7 @@ class WebGLRenderer {
 
 			if ( scene === null ) scene = _emptyScene; // renderBufferDirect second parameter used to be fog (could be null)
 
-			const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
+			const frontFaceCW = ( object.isMesh && worldOf( object ).determinantAffine() < 0 );
 
 			const program = setProgram( camera, scene, geometry, material, object );
 
@@ -1908,7 +1909,7 @@ class WebGLRenderer {
 
 						if ( sortObjects ) {
 
-							_vector4.setFromMatrixPosition( object.matrixWorld )
+							_vector4.setFromMatrixPosition( worldOf( object ) )
 								.applyMatrix4( _projScreenMatrix );
 
 						}
@@ -1948,7 +1949,7 @@ class WebGLRenderer {
 							}
 
 							_vector4
-								.applyMatrix4( object.matrixWorld )
+								.applyMatrix4( worldOf( object ) )
 								.applyMatrix4( _projScreenMatrix );
 
 						}
@@ -2174,7 +2175,7 @@ class WebGLRenderer {
 			if ( _nodesHandler !== null && material.isNodeMaterial ) _nodesHandler.setObject( object, material );
 			object.onBeforeRender( _this, scene, camera, geometry, material, group );
 
-			object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
+			object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOf( object ) );
 			object.normalMatrix.getNormalMatrix( object.modelViewMatrix );
 
 			material.onBeforeRender( _this, scene, camera, geometry, object, group );
@@ -2839,7 +2840,7 @@ class WebGLRenderer {
 
 			p_uniforms.setValue( _gl, 'modelViewMatrix', object.modelViewMatrix );
 			p_uniforms.setValue( _gl, 'normalMatrix', object.normalMatrix );
-			p_uniforms.setValue( _gl, 'modelMatrix', object.matrixWorld );
+			p_uniforms.setValue( _gl, 'modelMatrix', worldOf( object ) );
 
 			// UBOs
 

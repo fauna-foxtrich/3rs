@@ -305,7 +305,11 @@ function walk( o, parentPos ) {
 			o.isInstancedMesh !== true && o.isSkinnedMesh !== true && o.intersectsFrustum[ kStock ] === true &&
 			hasOwn.call( o, 'geometry' ) === false && hasOwn.call( o, 'material' ) === false ) ? K_FAST : K_ESC;
 
-		if ( kind === K_FAST ) { _fastPos.push( k ); _fastFlags.push( o[ kF ] ); }
+		if ( kind === K_FAST ) {
+
+			_fastPos.push( k ); _fastFlags.push( o[ kF ] ); // the flags address: for the per-render check of handed-out world matrices
+
+		}
 
 	}
 
@@ -335,7 +339,7 @@ function build( root ) {
 
 		c = root[ kCull ] = {
 			version: 0, ptr: 0, cap: 0, token: null, count: 0, objs: [], rec: null, lods: null, stock: false,
-			children: null, childCount: 0, fastPos: [], fastFlags: [], stale: [],
+			children: null, childCount: 0, fastPos: [], fastFlags: [], fastE: new Map(), stale: [],
 			bindVersion: 0, geoms: [], geomRecs: [], mats: [], matRecs: [],
 			posGeometry: [], posMaterial: [] // object.geometry / object.material of the fast objects, by position
 		};
@@ -343,7 +347,7 @@ function build( root ) {
 	}
 
 	const lods = [];
-	c.fastPos.length = 0; c.fastFlags.length = 0;
+	c.fastPos.length = 0; c.fastFlags.length = 0; c.fastE.clear();
 	_n = 0; _objs = c.objs; _lods = lods; _stock = false; _fastPos = c.fastPos; _fastFlags = c.fastFlags; _U32 = slab.U32;
 
 	try {
@@ -608,19 +612,41 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// nothing below allocates until the kernel has returned: the arrays stay valid
 	const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32;
 
-	// world matrices user code holds: one that no longer equals the slab is left to stock for this render
+	// World matrices user code holds (obj.matrixWorld was read): the seam brings Matrix4 and slab together on
+	// each of its passes, but the Matrix4 may have been written since (from scene.onBeforeRender, from an
+	// updateMatrixWorld override, or with scene.matrixWorldAutoUpdate off). One that differs from the slab is
+	// left to stock for this render. ( !== : a NaN counts as different, -0 as equal to +0, as in the seam. )
 
-	const fastFlags = c.fastFlags, stale = c.stale;
+	const fastFlags = c.fastFlags, fastE = c.fastE, stale = c.stale;
 
 	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
 
 		if ( ( U8[ fastFlags[ j ] + 1 ] & X_W ) === 0 ) continue;
 
-		const k = c.fastPos[ j ], o = c.objs[ k ];
-		const e = o[ kMatrixWorld ].elements, b = o[ kSlot ].x + XF_WORLD;
-		let same = true;
-		for ( let q = 0; q < 16; q ++ ) if ( Object.is( e[ q ], F64[ b + q ] ) === false ) { same = false; break; }
-		if ( same === false ) { U8[ c.rec[ k ] + R_CF ] |= CF_STALE; stale.push( k ); }
+		// the object's Matrix4 elements and where its world matrix is in the slab, remembered once seen
+		// (reading the symbol does not hand the matrix out)
+		let x = fastE.get( j );
+
+		if ( x === undefined ) {
+
+			const o = c.objs[ c.fastPos[ j ] ];
+			x = { e: o[ kMatrixWorld ].elements, b: o[ kSlot ].x + XF_WORLD };
+			fastE.set( j, x );
+
+		}
+
+		const e = x.e, b = x.b;
+
+		if ( e[ 12 ] !== F64[ b + 12 ] || e[ 13 ] !== F64[ b + 13 ] || e[ 14 ] !== F64[ b + 14 ] || e[ 0 ] !== F64[ b ] ||
+			e[ 1 ] !== F64[ b + 1 ] || e[ 2 ] !== F64[ b + 2 ] || e[ 3 ] !== F64[ b + 3 ] || e[ 4 ] !== F64[ b + 4 ] ||
+			e[ 5 ] !== F64[ b + 5 ] || e[ 6 ] !== F64[ b + 6 ] || e[ 7 ] !== F64[ b + 7 ] || e[ 8 ] !== F64[ b + 8 ] ||
+			e[ 9 ] !== F64[ b + 9 ] || e[ 10 ] !== F64[ b + 10 ] || e[ 11 ] !== F64[ b + 11 ] || e[ 15 ] !== F64[ b + 15 ] ) {
+
+			const k = c.fastPos[ j ];
+			U8[ c.rec[ k ] + R_CF ] |= CF_STALE;
+			stale.push( k );
+
+		}
 
 	}
 
