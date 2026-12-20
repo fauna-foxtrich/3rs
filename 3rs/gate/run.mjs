@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GATE_DIR, git, gitOk, cleanupSync, dropBaseTree, chromeVersion, probeRenderer } from './lib/common.mjs';
+import { GATE_DIR, git, gitOk, cleanupSync, dropBaseTree, chromeVersion, probeRenderer, portAt } from './lib/common.mjs';
 import { declarations } from './lib/declare.mjs';
 import { deviations } from './lib/deviations.mjs';
 import { unit } from './lib/unit.mjs';
@@ -18,6 +18,9 @@ import { trace } from './lib/trace.mjs';
 import { size } from './lib/size.mjs';
 import { pixels } from './lib/pixels.mjs';
 import { speed } from './lib/speed.mjs';
+import { bundle } from './lib/bundle.mjs';
+import { coverage } from './lib/coverage.mjs';
+import { churn } from './lib/churn.mjs';
 import { markdown } from './lib/scoreboard.mjs';
 
 const argv = process.argv.slice( 2 );
@@ -29,17 +32,19 @@ if ( flag( 'help' ) || flag( 'h' ) ) {
 
 	process.stdout.write( `node 3rs/gate/run.mjs [--quick|--full] [--base <git-ref>]
 
-  --quick                 unit, oracle, differential, GL trace, deviations, size (default; needs no GPU)
+  --quick                 unit, oracle, differential, GL trace, deviations, size, bundle, coverage, churn (default; needs no GPU)
   --full                  --quick plus pixel A/B and speed, on the real GPU (the authoritative run)
   --base <ref>            what to compare against (default: merge-base of HEAD and trunk)
+  --organ-base <ref>      what bundle and coverage compare against (default: merge-base of HEAD and trunk, else --base)
+  --bundle-grows          the change declares bundle growth (or add a line to 3rs/BUNDLE-CHANGES.md)
   --tree <dir>            grade another checkout with this copy of the gate (default: the checkout the gate is in)
-  --only a,b              run only these components: unit oracle diff trace deviations size pixels speed
+  --only a,b              run only these components: unit oracle diff trace deviations size bundle coverage churn pixels speed
   --changes-draw-stream   the change declares that it alters the GL call stream (or add a line to 3rs/DRAW-STREAM-CHANGES.md)
   --examples a,b          pixel A/B on these examples only        --trace-examples a,b|none   examples to trace
   --speed-scenes k:n,...  speed on these scenes only              --speed-rounds N
   --allow-software        run pixels/speed without a GPU (advisory, never authoritative)
   --no-cache  --keep-base  --verbose
-  env: GATE_PORT (first of 10 ports, default 8310), GATE_CHROME, GATE_VK_ICD
+  env: GATE_PORT (first of 10 ports, default 8310) or GATE_PORTS (ten, comma-separated), GATE_CHROME, GATE_VK_ICD
 ` );
 	process.exit( 0 );
 
@@ -56,9 +61,17 @@ if ( ! baseRef ) { process.stderr.write( 'gate: no --base given and no trunk bra
 let baseSha;
 try { baseSha = git( tree, 'rev-parse', '--verify', baseRef + '^{commit}' ).trim(); } catch ( e ) { process.stderr.write( `gate: base ref "${baseRef}" is not a commit in ${tree}\n` ); process.exit( 1 ); }
 
+// The organ reference: 3rs compared with 3rs. With --base 7e89746 (stock r187, no organs) bundle sizes and organ
+// coverage have nothing to be compared with, so they use the change's merge-base with trunk instead. In CI, where
+// --base is already the pull request's base on trunk, the two agree.
+const organRef = opt( 'organ-base' ) || ( gitOk( tree, 'merge-base', 'HEAD', 'trunk' ) || gitOk( tree, 'merge-base', 'HEAD', 'origin/trunk' ) || '' ).trim() || baseSha;
+let organSha;
+try { organSha = git( tree, 'rev-parse', '--verify', organRef + '^{commit}' ).trim(); } catch ( e ) { process.stderr.write( `gate: organ base "${organRef}" is not a commit in ${tree}\n` ); process.exit( 1 ); }
+
 const ctx = {
 	tree, out, mode, gateDir: GATE_DIR, cacheDir: path.join( GATE_DIR, '.cache' ), tmp: [],
 	base: { ref: baseRef, sha: baseSha, tree: null },
+	organBase: { ref: organRef, sha: organSha, label: organSha === baseSha ? 'base' : `${organRef === organSha ? organSha.slice( 0, 9 ) : organRef + ' (' + organSha.slice( 0, 9 ) + ')'}` }, bundleGrows: flag( 'bundle-grows' ),
 	port: Number( process.env.GATE_PORT || 8310 ),
 	noCache: flag( 'no-cache' ), keepBase: flag( 'keep-base' ), verbose: flag( 'verbose' ), allowSoftware: flag( 'allow-software' ),
 	examples: list( 'examples' ) || [], traceExamples: opt( 'trace-examples' ) === 'none' ? [] : list( 'trace-examples' ),
@@ -73,7 +86,7 @@ const chrome = await chromeVersion( ctx );
 ctx.chromeVersion = chrome.version;
 ctx.declared = declarations( ctx, flag( 'changes-draw-stream' ) );
 
-const QUICK = [ 'deviations', 'unit', 'oracle', 'size', 'diff', 'trace' ], FULL = [ ...QUICK, 'pixels', 'speed' ];
+const QUICK = [ 'deviations', 'unit', 'oracle', 'size', 'bundle', 'diff', 'trace', 'coverage', 'churn' ], FULL = [ ...QUICK, 'pixels', 'speed' ];
 const only = list( 'only' );
 const wanted = ( mode === 'full' ? FULL : QUICK ).filter( c => ! only || only.includes( c ) );
 const components = {}, timings = {};
@@ -92,14 +105,17 @@ let gpu = null;
 try {
 
 	log( `${mode} gate on ${head.branch || head.sha.slice( 0, 9 )}${head.dirty ? ' (+' + head.dirty + ' uncommitted)' : ''} against ${baseRef} (${baseSha.slice( 0, 9 )}); ${chrome.version}` );
+	if ( organSha !== baseSha ) log( `bundle and coverage against ${ctx.organBase.label} (the organ reference)` );
 	await run( 'deviations', async c => deviations( c ) );
 	// CPU-only components that do not disturb each other run together
-	await Promise.all( [ run( 'unit', unit ), run( 'oracle', oracle ), run( 'size', size ) ] );
+	await Promise.all( [ run( 'unit', unit ), run( 'oracle', oracle ), run( 'size', size ), run( 'bundle', bundle ) ] );
 	await run( 'diff', differential );
 	await run( 'trace', trace );
+	await run( 'coverage', coverage );
+	await run( 'churn', churn ); // alone: it measures memory
 	if ( mode === 'full' && ( wanted.includes( 'pixels' ) || wanted.includes( 'speed' ) ) ) {
 
-		gpu = ctx.gpu = await probeRenderer( ctx, 'gpu', ctx.port + 8 );
+		gpu = ctx.gpu = await probeRenderer( ctx, 'gpu', portAt( ctx, 8 ) );
 		log( `renderer: ${gpu.webgl}${gpu.software ? '   <-- SOFTWARE, not a GPU' : ''}` );
 		await run( 'pixels', pixels );
 		await run( 'speed', speed ); // alone, last: nothing else of the gate is running while it times
@@ -137,7 +153,7 @@ const board = {
 		render: `${renderGate.by}: ${renderGate.result}`
 	},
 	renderGate, declared: ctx.declared,
-	head, base: { ref: baseRef, sha: baseSha },
+	head, base: { ref: baseRef, sha: baseSha }, organBase: ctx.organBase,
 	env: { node: process.version, chrome: chrome.version, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[ 0 ].model, cores: os.cpus().length, host: os.hostname(),
 		renderer: gpu ? gpu.webgl : 'not probed (--quick uses software rendering, like hosted CI)', webgpuAdapter: gpu ? gpu.webgpu : null, softwareRenderer: gpu ? gpu.software : null },
 	timings, components

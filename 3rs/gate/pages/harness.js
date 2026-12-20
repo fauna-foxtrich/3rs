@@ -20,13 +20,35 @@ async function load( v ) {
 		const THREE = await import( VARIANTS[ v ][ 0 ] + 'src/Three.js' );
 		let slab = null;
 		try { slab = await import( VARIANTS[ v ][ 0 ] + 'src/wasm/slab.js' ); } catch ( e ) { /* stock three has no slab */ }
-		graphs[ v ] = { THREE, slab };
+		graphs[ v ] = { THREE, slab, addons: {} };
 
 	}
 
 	return graphs[ v ];
 
 }
+
+// An addon of this variant's tree (examples/jsm/...), bound to this variant's three: the addon's bare 'three'
+// import is pointed at the graph's own src/Three.js (one document, several graphs, so no import map can do it).
+async function addon( v, file ) {
+
+	const g = await load( v );
+	if ( ! g.addons[ file ] ) {
+
+		const prefix = new URL( VARIANTS[ v ][ 0 ], location.href ).href;
+		const src = await ( await fetch( prefix + file ) ).text();
+		const code = src.replace( /from\s*'three'/g, `from '${prefix}src/Three.js'` );
+		const url = URL.createObjectURL( new Blob( [ code ], { type: 'text/javascript' } ) );
+		try { g.addons[ file ] = await import( url ); } finally { URL.revokeObjectURL( url ); }
+
+	}
+
+	return g.addons[ file ];
+
+}
+
+// scenes that use addons: what to load for them
+const ADDONS = { lensflare: [ 'examples/jsm/objects/Lensflare.js' ], reflector: [ 'examples/jsm/objects/Reflector.js' ] };
 
 // wasm boundary crossings so far, if the tree counts them (SEAM.md rule 4), else null
 function crossings( g ) {
@@ -65,7 +87,9 @@ async function trace( { scenes, frames, variants } ) {
 
 				const { THREE } = await load( v );
 				const first = T.contexts.length;
-				const s = build( THREE, kind, n, { width: 320, height: 180 } );
+				const addons = {};
+				for ( const f of ADDONS[ kind ] || [] ) Object.assign( addons, await addon( v, f ) );
+				const s = build( THREE, kind, n, { width: 320, height: 180, addons } );
 				const rec = T.contexts[ first ];
 				for ( let f = 0; f < frames; f ++ ) { use( v ); if ( s.mutate ) s.mutate( f ); s.renderer.render( s.scene, s.camera ); T.mark( rec ); }
 				entry.variants[ v ] = { ...T.summary( rec ), drawCalls: s.renderer.info.render.calls, contexts: T.contexts.length - first };

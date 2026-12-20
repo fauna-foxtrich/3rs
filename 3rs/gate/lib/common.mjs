@@ -99,6 +99,38 @@ export async function baseTree( ctx ) {
 
 }
 
+// ---- any other commit on disk (the organ reference, see run.mjs --organ-base): same scheme as the base tree
+const refTrees = new Map();
+export async function refTree( ctx, sha ) {
+
+	if ( sha === ctx.base.sha ) return baseTree( ctx );
+	if ( refTrees.has( sha ) ) return refTrees.get( sha );
+	const dir = path.join( ctx.cacheDir, 'wt-' + sha.slice( 0, 12 ) );
+	if ( ! fs.existsSync( path.join( dir, 'package.json' ) ) ) {
+
+		gitOk( ctx.tree, 'worktree', 'prune' );
+		fs.rmSync( dir, { recursive: true, force: true } );
+		git( ctx.tree, 'worktree', 'add', '--detach', dir, sha );
+
+	}
+
+	const nm = path.join( dir, 'node_modules' );
+	if ( ! fs.existsSync( nm ) && fs.existsSync( path.join( ctx.tree, 'node_modules' ) ) ) fs.symlinkSync( fs.realpathSync( path.join( ctx.tree, 'node_modules' ) ), nm );
+	refTrees.set( sha, dir );
+	onCleanup( () => { if ( ctx.keepBase ) return; try { fs.rmSync( nm, { force: true } ); } catch ( e ) { /* not a link */ } gitOk( ctx.tree, 'worktree', 'remove', '--force', dir ); fs.rmSync( dir, { recursive: true, force: true } ); gitOk( ctx.tree, 'worktree', 'prune' ); refTrees.delete( sha ); } );
+	return dir;
+
+}
+
+// Port number k (0..9) of the gate's ten: GATE_PORT + k, or the k-th entry of GATE_PORTS (a comma-separated list,
+// for a machine where the ten in a row are not free; an entry may repeat for stages that never run together).
+export function portAt( ctx, k ) {
+
+	const list = ( process.env.GATE_PORTS || '' ).split( ',' ).map( s => Number( s.trim() ) ).filter( n => n > 0 );
+	return list.length > k ? list[ k ] : ctx.port + k;
+
+}
+
 export function dropBaseTree( ctx ) {
 
 	if ( ! ctx.base.tree || ctx.keepBase ) return;

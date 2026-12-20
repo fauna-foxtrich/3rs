@@ -22,7 +22,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { sh, gpuEnv, baseTree, cacheGet, cacheSet, slug, onCleanup } from './common.mjs';
+import { sh, gpuEnv, baseTree, cacheGet, cacheSet, slug, onCleanup, portAt } from './common.mjs';
 import { ensureBuild } from './size.mjs';
 
 const strip = s => s.replace( /\x1b\[[0-9;]*m/g, '' );
@@ -55,7 +55,7 @@ async function render( ctx, which, outDir, examples ) {
 	const build = await ensureBuild( ctx, which );
 	if ( build.error ) return { error: 'build failed: ' + build.error };
 	fs.rmSync( outDir, { recursive: true, force: true } ); fs.mkdirSync( outDir, { recursive: true } );
-	const script = patchedScript( ctx, tree, ctx.port + 6, outDir );
+	const script = patchedScript( ctx, tree, portAt( ctx, 6 ), outDir );
 	if ( ! script.applied.out ) { fs.rmSync( script.file, { force: true } ); return { error: 'three\'s e2e script no longer writes to examples/screenshots/: the gate\'s substitution needs updating' }; }
 
 	// put the fresh build where three's script and three's server look for it; restore the committed files afterwards

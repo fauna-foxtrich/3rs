@@ -79,6 +79,13 @@ const kOwner = Symbol( '3rs_b_owner' ); // on a texture's image: the state whose
 /** Kernel calls made by this organ since load (O(1) per mesh per phase; 2 when bounds had to be filled in). */
 export const batchedStats = { crossings: 0, adopts: 0, fallbacks: 0 };
 
+/**
+ * Escape-hatch coverage (3rs/gate/README.md): BatchedMesh draw-list updates, bounds and raycast candidate
+ * searches, and InstancedMesh bounds and candidate searches, done by the kernel / handed back to stock.
+ */
+export const coverage = { handled: 0, declined: 0 };
+function tally( r ) { if ( r === false || r === null || r === undefined ) coverage.declined ++; else coverage.handled ++; return r; }
+
 const isOff = () => _wasm === null || organOff( 'batched' ); // also true when the kernel could not be instantiated
 
 // taken at load through a pure expression, so a bundle without BatchedMesh / InstancedMesh drops it (and Mesh with it)
@@ -632,7 +639,8 @@ const _forward = /*@__PURE__*/ new Vector3();
  * The body of BatchedMesh._updateDrawParameters after its early return. Returns false when the
  * call has to take the stock path (nothing has been changed in that case).
  */
-export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
+export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) { return tally( batchedUpdate_( mesh, camera, geometry, material, drawFormat ) ); }
+function batchedUpdate_( mesh, camera, geometry, material, drawFormat ) {
 
 	const st = mesh[ kBatched ];
 	const sort = !! mesh.sortObjects, cull = !! mesh.perObjectFrustumCulled;
@@ -768,7 +776,8 @@ function batchedBounds( mesh, kind ) {
 }
 
 /** BatchedMesh.computeBoundingBox after `this.boundingBox` exists. False: take the stock loop. */
-export function batchedComputeBoundingBox( mesh ) {
+export function batchedComputeBoundingBox( mesh ) { return tally( batchedComputeBoundingBox_( mesh ) ); }
+function batchedComputeBoundingBox_( mesh ) {
 
 	const o = batchedBounds( mesh, 0 );
 	if ( o < 0 ) return false;
@@ -780,7 +789,8 @@ export function batchedComputeBoundingBox( mesh ) {
 }
 
 /** BatchedMesh.computeBoundingSphere after `this.boundingSphere` exists. False: take the stock loop. */
-export function batchedComputeBoundingSphere( mesh ) {
+export function batchedComputeBoundingSphere( mesh ) { return tally( batchedComputeBoundingSphere_( mesh ) ); }
+function batchedComputeBoundingSphere_( mesh ) {
 
 	const o = batchedBounds( mesh, 1 );
 	if ( o < 0 ) return false;
@@ -810,7 +820,8 @@ function writeRay( F64, o, raycaster ) {
  * the gate at the top of Mesh.raycast; stock's per-instance raycast returns there for all others.
  * Null: loop over every instance as stock does. `probe` is the module's scratch Mesh.
  */
-export function batchedRaycastCandidates( mesh, raycaster, probe ) {
+export function batchedRaycastCandidates( mesh, raycaster, probe ) { return tally( batchedRaycastCandidates_( mesh, raycaster, probe ) ); }
+function batchedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	const st = mesh[ kBatched ];
 
@@ -924,7 +935,8 @@ function instancedBounds( mesh, kind, geo ) {
 }
 
 /** InstancedMesh.computeBoundingBox after both boxes exist. False: take the stock loop. */
-export function instancedComputeBoundingBox( mesh ) {
+export function instancedComputeBoundingBox( mesh ) { return tally( instancedComputeBoundingBox_( mesh ) ); }
+function instancedComputeBoundingBox_( mesh ) {
 
 	const o = instancedBounds( mesh, 0, mesh.geometry.boundingBox );
 	if ( o === null ) return false;
@@ -936,7 +948,8 @@ export function instancedComputeBoundingBox( mesh ) {
 }
 
 /** InstancedMesh.computeBoundingSphere after both spheres exist. False: take the stock loop. */
-export function instancedComputeBoundingSphere( mesh ) {
+export function instancedComputeBoundingSphere( mesh ) { return tally( instancedComputeBoundingSphere_( mesh ) ); }
+function instancedComputeBoundingSphere_( mesh ) {
 
 	const o = instancedBounds( mesh, 1, mesh.geometry.boundingSphere );
 	if ( o === null ) return false;
@@ -952,7 +965,8 @@ export function instancedComputeBoundingSphere( mesh ) {
  * the top of Mesh.raycast. Null: loop over every instance as stock does. `probe` is the module's
  * scratch Mesh, already given the geometry and material.
  */
-export function instancedRaycastCandidates( mesh, raycaster, probe ) {
+export function instancedRaycastCandidates( mesh, raycaster, probe ) { return tally( instancedRaycastCandidates_( mesh, raycaster, probe ) ); }
+function instancedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	if ( probe.raycast !== meshRaycast ) return null;
 	const array = instanceMatrices( mesh );

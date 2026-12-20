@@ -206,6 +206,117 @@ export function build( THREE, kind, N, opts = {} ) {
 
 		};
 
+	} else if ( kind === 'mixed' ) {
+
+		// (trace only) every kind of renderable in one list: sprites, an instanced mesh, lines, points, a
+		// multi-material mesh, an LOD that switches levels, plain meshes; the camera moves so the LOD and sort change
+		baseLights();
+		const side = Math.ceil( Math.sqrt( N ) );
+		const spriteMat = new THREE.SpriteMaterial( { color: 0xffcc88 } );
+		const lineMat = new THREE.LineBasicMaterial( { color: 0x88ffcc } ), pointMat = new THREE.PointsMaterial( { color: 0xcc88ff, size: 3, sizeAttenuation: false } );
+		const multiMat = [ sharedMat, new THREE.MeshLambertMaterial( { color: 0xff4444 } ), new THREE.MeshBasicMaterial( { color: 0x44ff44 } ) ];
+		const lineGeo = new THREE.BufferGeometry().setFromPoints( [ new THREE.Vector3( - 0.5, 0, 0 ), new THREE.Vector3( 0, 0.5, 0 ), new THREE.Vector3( 0.5, 0, 0 ) ] );
+		const pointGeo = new THREE.BufferGeometry().setAttribute( 'position', new THREE.Float32BufferAttribute( Array.from( { length: 30 }, () => rnd() - 0.5 ), 3 ) );
+		const lodGeos = [ new THREE.SphereGeometry( 0.5, 16, 12 ), new THREE.SphereGeometry( 0.5, 8, 6 ), new THREE.SphereGeometry( 0.5, 4, 3 ) ];
+		for ( let i = 0; i < N; i ++ ) {
+
+			const k = i % 8;
+			let o;
+			if ( k === 0 ) o = new THREE.Sprite( spriteMat );
+			else if ( k === 1 ) o = new ( [ THREE.Line, THREE.LineSegments, THREE.LineLoop ][ i % 3 ] )( lineGeo, lineMat );
+			else if ( k === 2 ) o = new THREE.Points( pointGeo, pointMat );
+			else if ( k === 3 ) o = new THREE.Mesh( sharedGeo, multiMat );
+			else if ( k === 4 ) { o = new THREE.LOD(); lodGeos.forEach( ( g, l ) => o.addLevel( new THREE.Mesh( g, sharedMat ), l * 15 ) ); }
+			else o = new THREE.Mesh( sharedGeo, k === 5 ? multiMat[ 1 ] : sharedMat );
+			gridPos( i, side, 2, o.position ); o.rotation.set( rnd(), rnd(), rnd() );
+			scene.add( o ); meshes.push( o );
+
+		}
+
+		const inst = new THREE.InstancedMesh( sharedGeo, multiMat[ 1 ], 64 );
+		const m4 = new THREE.Matrix4();
+		for ( let i = 0; i < 64; i ++ ) inst.setMatrixAt( i, m4.makeTranslation( ( rnd() - 0.5 ) * side * 2, ( rnd() - 0.5 ) * side * 2, - 3 ) );
+		scene.add( inst );
+		fitCamera( side, 2 );
+		const z0 = camera.position.z;
+		mutate = f => { camera.position.z = z0 * ( 0.4 + 0.25 * f ); camera.position.x = f; camera.lookAt( 0, 0, 0 ); inst.setMatrixAt( f, m4.makeTranslation( f, - f, 0 ) ); inst.instanceMatrix.needsUpdate = true; };
+
+	} else if ( kind === 'unique' ) {
+
+		// (trace only) every mesh its own geometry and its own material: no two draws share a program state
+		baseLights();
+		const side = Math.ceil( Math.sqrt( N ) );
+		for ( let i = 0; i < N; i ++ ) {
+
+			const g = i % 2 ? new THREE.BoxGeometry( 0.5 + rnd(), 0.5 + rnd(), 0.5 + rnd() ) : new THREE.SphereGeometry( 0.4 + rnd() * 0.4, 6 + ( i % 5 ), 4 + ( i % 3 ) );
+			const mat = i % 3 ? new THREE.MeshStandardMaterial( { color: new THREE.Color( rnd(), rnd(), rnd() ), roughness: rnd() } ) : new THREE.MeshLambertMaterial( { color: new THREE.Color( rnd(), rnd(), rnd() ) } );
+			const m = new THREE.Mesh( g, mat );
+			gridPos( i, side, 2, m.position ); m.rotation.set( rnd(), rnd(), rnd() );
+			scene.add( m ); meshes.push( m );
+
+		}
+
+		fitCamera( side, 2 );
+		mutate = f => { for ( let i = f % 7; i < meshes.length; i += 7 ) meshes[ i ].rotation.y += 0.1; };
+
+	} else if ( kind === 'lensflare' ) {
+
+		// (trace only) three's Lensflare: its onBeforeRender copies the framebuffer and calls renderBufferDirect
+		baseLights();
+		const { Lensflare, LensflareElement } = opts.addons;
+		const side = Math.ceil( Math.sqrt( N ) );
+		for ( let i = 0; i < N; i ++ ) { const m = new THREE.Mesh( sharedGeo, sharedMat ); gridPos( i, side, 2, m.position ); scene.add( m ); meshes.push( m ); }
+		const data = new Uint8Array( 16 * 16 * 4 ); for ( let i = 0; i < data.length; i ++ ) data[ i ] = ( i * 37 ) & 255;
+		const tex = new THREE.DataTexture( data, 16, 16 ); tex.needsUpdate = true;
+		const light = new THREE.PointLight( 0xffffff, 10 ); light.position.set( 0, 0, 4 );
+		const flare = new Lensflare(); flare.addElement( new LensflareElement( tex, 64, 0 ) ); flare.addElement( new LensflareElement( tex, 32, 0.6, new THREE.Color( 0xff8800 ) ) );
+		light.add( flare ); scene.add( light );
+		fitCamera( side, 2 );
+		mutate = f => { light.position.x = ( f - 3 ) * 0.7; light.position.y = Math.sin( f ) * 2; };
+
+	} else if ( kind === 'reflector' ) {
+
+		// (trace only) three's Reflector: its onBeforeRender renders the whole scene again, into a render target
+		baseLights();
+		const { Reflector } = opts.addons;
+		const side = Math.ceil( Math.sqrt( N ) );
+		for ( let i = 0; i < N; i ++ ) { const m = new THREE.Mesh( sharedGeo, sharedMat ); gridPos( i, side, 2, m.position ); m.position.z = 2 + rnd() * 2; scene.add( m ); meshes.push( m ); }
+		const mirror = new Reflector( new THREE.PlaneGeometry( side * 2, side * 2 ), { textureWidth: 128, textureHeight: 128, color: 0x889999 } );
+		scene.add( mirror );
+		fitCamera( side, 2 );
+		camera.position.y = - side * 0.8; camera.lookAt( 0, 0, 0 );
+		mutate = f => { meshes[ f % meshes.length ].position.z += 0.5; mirror.rotation.x = f * 0.02; };
+
+	} else if ( kind === 'hooks' ) {
+
+		// (trace only) user code the render path calls: texture.onUpdate, an attribute's onUploadCallback, a mesh
+		// that changes its draw range and its material's colour from onBeforeRender, and onAfterRender
+		baseLights();
+		const side = Math.ceil( Math.sqrt( N ) );
+		const data = new Uint8Array( 8 * 8 * 4 ).fill( 200 );
+		const tex = new THREE.DataTexture( data, 8, 8 ); let updates = 0;
+		tex.onUpdate = () => { updates ++; data[ 0 ] = updates & 255; };
+		const texMat = new THREE.MeshBasicMaterial( { map: tex } );
+		const ranged = new THREE.SphereGeometry( 0.6, 12, 8 );
+		const freed = new THREE.BoxGeometry(); freed.attributes.uv.onUploadCallback = function () { this.array = null; };
+		const freedMat = new THREE.MeshBasicMaterial( { color: 0x777777 } );
+		for ( let i = 0; i < N; i ++ ) {
+
+			const k = i % 5;
+			const m = new THREE.Mesh( k === 0 ? ranged : k === 1 ? freed : sharedGeo, k === 2 ? texMat : k === 1 ? freedMat : sharedMat );
+			gridPos( i, side, 2, m.position ); m.rotation.set( rnd(), rnd(), rnd() );
+			scene.add( m ); meshes.push( m );
+
+		}
+
+		let frame = 0;
+		const hooked = meshes[ 0 ];
+		hooked.material = new THREE.MeshStandardMaterial( { color: 0x336699 } );
+		hooked.onBeforeRender = function () { this.geometry.setDrawRange( 0, 36 * ( 1 + frame % 4 ) ); this.material.color.setHSL( frame / 6, 0.5, 0.5 ); };
+		meshes[ 5 ].onAfterRender = function () { this.geometry.setDrawRange( 0, Infinity ); };
+		fitCamera( side, 2 );
+		mutate = f => { frame = f; tex.needsUpdate = f % 2 === 0; };
+
 	} else throw new Error( 'unknown scene ' + kind );
 
 	// instrumentation from outside, as an application could do it
