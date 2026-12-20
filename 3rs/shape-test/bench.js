@@ -256,12 +256,12 @@ export async function run( arg ) {
 	for ( const [ name, c ] of Object.entries( curves ) ) {
 
 		for ( const d of arg.divs || [ 5, 12, 50, 200, 1000 ] ) row( 'curve getPoints', `${name}.getPoints( ${d} )`, () => c.getPoints( d ).length );
-		for ( const d of [ 50, 200, 1000 ] ) row( 'curve getLengths', `${name}.getLengths( ${d} ), cold`, () => {
+		for ( const d of arg.lengthDivs || [ 50, 200, 1000 ] ) row( 'curve getLengths', `${name}.getLengths( ${d} ), cold`, () => {
 
 			c.needsUpdate = true; return c.getLengths( d ).length;
 
 		} );
-		for ( const d of [ 5, 12, 50, 200, 1000 ] ) row( 'curve getSpacedPoints', `${name}.getSpacedPoints( ${d} ), warm table`, () => {
+		for ( const d of arg.spacedDivs || [ 5, 12, 50, 200, 1000 ] ) row( 'curve getSpacedPoints', `${name}.getSpacedPoints( ${d} ), warm table`, () => {
 
 			c.getLengths(); return c.getSpacedPoints( d ).length;
 
@@ -299,7 +299,7 @@ export async function run( arg ) {
 
 		};
 
-		for ( const n of [ 1, 2, 4, 8, 20, 100 ] ) {
+		for ( const n of arg.pathCurves || [ 1, 2, 4, 8, 20, 100 ] ) {
 
 			const p = mk( n ); row( 'path getPoints', `Path of ${n} curves: getPoints( 12 )`, () => p.getPoints( 12 ).length );
 

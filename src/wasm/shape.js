@@ -183,7 +183,7 @@ function recover() {
 // Below this many vertices stock JS is at least as fast (measured, 3rs/reports/shape.md). The two
 // doors differ because ShapeUtils.triangulateShape also saves stock its flatten and regroup loops.
 const MIN_EARCUT = ALWAYS ? 0 : 96; // Earcut.triangulate( flat )
-const MIN_EARCUT_RINGS = ALWAYS ? 0 : 8; // ShapeUtils.triangulateShape
+const MIN_EARCUT_RINGS = ALWAYS ? 0 : 12; // ShapeUtils.triangulateShape (8: x1.13 on the Mac, x0.69 and x0.97 on hearth; 12: x1.22 to x1.47)
 
 // Lays out scratch for n vertices and nh holes and runs the kernel. Expects the caller to have
 // written coordinates at F64[ dataPtr >>> 3 ] and hole starts at U32[ holesPtr >>> 2 ] through
@@ -464,14 +464,22 @@ function kindOf( curve ) {
 
 }
 
-// Minimum sample counts below which stock JS is at least as fast (measured, 3rs/reports/shape.md).
-const MIN_POINTS = ALWAYS ? 0 : 12; // slower at 5 (x0.3 to x1.0), faster from 12
-const MIN_LENGTHS = ALWAYS ? 0 : 50; // smallest size measured
-const MIN_SPACED = ALWAYS ? 0 : 5; // smallest size measured
-const MIN_SPACED_ELLIPSE = ALWAYS ? 0 : 12; // x0.95 at 5, x1.4 at 12
-const MIN_SPACED_LINE = ALWAYS ? 0 : 200; // a line's stock getPointAt is a plain lerp; slower below this
-const MIN_FRAMES = ALWAYS ? 0 : 4; // smallest size measured
-const MIN_PATH = ALWAYS ? 0 : 0; // faster from one curve up
+// Minimum sample counts below which stock JS is at least as fast (measured, 3rs/reports/shape.md:
+// the Mac bed, Chrome 159, and hearth, Chrome 156, both in a fresh page where stock's curve code is
+// monomorphic and fast, and after the whole bench; a size is routed only where it won on every run).
+// The first of each pair is a floor checked before anything else; the per-kind table follows.
+const MIN_POINTS = ALWAYS ? 0 : 12;
+const MIN_LENGTHS = ALWAYS ? 0 : 50;
+const MIN_SPACED = ALWAYS ? 0 : 5;
+const MIN_FRAMES = ALWAYS ? 0 : 4; // CatmullRomCurve3: x1.5 to x2.2 at 4
+const MIN_FRAMES_OTHER = ALWAYS ? 0 : 16; // CubicBezierCurve3 at 4: x1.44 Mac, x1.17 / x0.96 / x0.88 hearth; x1.54 at 16
+const MIN_PATH = ALWAYS ? 0 : 24; // staged point bound; a Path of one quadratic (bound 14) was x0.95 on hearth, a lone triangle x0.4 in node
+// indexed by kind (K_LINE2 1 .. K_CATMULL3 14). A line's stock sampling is one lerp per point: on hearth the
+// kernel never won getPoints or getSpacedPoints clearly (x0.3 to x0.7 up to 50 in a fresh page, x0.96 to x1.03
+// at 1000), so a lone line stays on JS for those two (the Mac had x1.7 to x4.3; a tie goes to stock).
+const MIN_POINTS_K = /*@__PURE__*/ ( () => ALWAYS ? [] : [ 0, 1e9, 32, 16, 16, 0, 1e9, 0, 0, 0, 0, 1e9, 32, 16, 12 ] )(); // quadratic x0.97 at 24, x1.01 at 32; never a lone line or ellipse (see curvePoints_)
+const MIN_LENGTHS_K = /*@__PURE__*/ ( () => ALWAYS ? [] : [ 0, 100, 64, 50, 50, 0, 50, 0, 0, 0, 0, 100, 64, 50, 50 ] )(); // line x0.97 / x1.02 at 50, x1.49 at 100; quadratic x0.96 at 32, x0.97 / x1.15 at 50, x1.33 at 100
+const MIN_SPACED_K = /*@__PURE__*/ ( () => ALWAYS ? [] : [ 0, 1e9, 16, 16, 16, 0, 12, 0, 0, 0, 0, 1e9, 16, 16, 5 ] )(); // bezier / spline x0.44 to x0.97 at 5 to 12 after the bench; line x0.85 at 200, x0.89 at 500
 
 function validDiv( d ) {
 
@@ -766,7 +774,7 @@ function curvePoints_( curve, divisions ) {
 
 	if ( validDiv( divisions ) === false || divisions < MIN_POINTS || shapeOn() === false ) return null;
 	const kind = kindOf( curve );
-	if ( kind === 0 ) return null;
+	if ( kind === 0 || divisions < ( MIN_POINTS_K[ kind ] | 0 ) ) return null;
 	if ( kind === K_ELLIPSE2 && ALWAYS === false ) return null; // two host trig calls per point: x0.5 to x1.0 of stock
 	sn = 0;
 	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
@@ -813,7 +821,7 @@ function curveLengths_( curve, divisions ) {
 
 	if ( validDiv( divisions ) === false || divisions < MIN_LENGTHS || shapeOn() === false ) return null;
 	const kind = kindOf( curve );
-	if ( kind === 0 ) return null;
+	if ( kind === 0 || divisions < ( MIN_LENGTHS_K[ kind ] | 0 ) ) return null;
 	sn = 0;
 	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
 
@@ -853,9 +861,7 @@ function curveSpaced_( curve, divisions ) {
 
 	if ( validDiv( divisions ) === false || divisions < MIN_SPACED || shapeOn() === false ) return null;
 	const kind = kindOf( curve );
-	if ( kind === 0 ) return null;
-	if ( ( kind === K_LINE2 || kind === K_LINE3 ) && divisions < MIN_SPACED_LINE ) return null;
-	if ( kind === K_ELLIPSE2 && divisions < MIN_SPACED_ELLIPSE ) return null;
+	if ( kind === 0 || divisions < ( MIN_SPACED_K[ kind ] | 0 ) ) return null;
 	const mode = spacedMode( curve, kind );
 	if ( mode === 0 ) return null;
 
@@ -930,9 +936,10 @@ function framesInScratch( curve, kind, segments, closed ) {
 /** Curve.prototype.computeFrenetFrames. { tangents, normals, binormals } or null for stock. */
 function curveFrames_( curve, segments, closed ) {
 
-	if ( validDiv( segments ) === false || segments < MIN_FRAMES || shapeOn() === false ) return null;
+	if ( validDiv( segments ) === false || segments < MIN_FRAMES ) return null;
 	const kind = kindOf( curve );
 	if ( kind < 10 ) return null; // 2D curves give NaN z in stock: leave them there
+	if ( ( kind !== K_CATMULL3 && segments < MIN_FRAMES_OTHER ) || shapeOn() === false ) return null;
 
 	const base = alloc( 0 );
 
@@ -1373,7 +1380,8 @@ function extrudeBuffers_( shapes, options ) {
 
 // ---- TubeGeometry ----------------------------------------------------------------------------------
 
-const MIN_TUBE = ALWAYS ? 0 : 0;
+const MIN_TUBE = ALWAYS ? 0 : 0; // CatmullRomCurve3 2 x 3 is x4.5, QuadraticBezierCurve3 2 x 3 x2.0 (node, bench-node.mjs)
+const MIN_TUBE_LINE = ALWAYS ? 0 : 16; // a LineCurve3 tube of 2 x 3 measured x0.81 and x1.18, 1 x 3 x0.92; from 3 x 3 (16 vertices) x1.11 up
 
 /**
  * TubeGeometry for a stock 3D curve: frames and buffers.
@@ -1389,7 +1397,7 @@ function tubeBuffers_( path, tubularSegments, radius, radialSegments, closed ) {
 	if ( nv < MIN_TUBE || nv * 56 > MAX_SCRATCH ) return null;
 
 	const kind = kindOf( path );
-	if ( kind < 10 ) return null;
+	if ( kind < 10 || ( kind === K_LINE3 && nv < MIN_TUBE_LINE ) ) return null;
 	const mode = spacedMode( path, kind );
 	if ( mode === 0 ) return null;
 
@@ -1533,8 +1541,33 @@ export function _shapeKernel() {
 
 // ---- doors ---------------------------------------------------------------------------------------
 
-export const earcutFlat = /*@__PURE__*/ door( earcutFlat_ );
-export const triangulateRings = /*@__PURE__*/ door( triangulateRings_ );
+const earcutDoor = /*@__PURE__*/ door( earcutFlat_ );
+
+/**
+ * Earcut.triangulate's door. The size and type checks come before anything else, so that a polygon
+ * under the minimum size costs stock only these few comparisons (it is a 0.2 microsecond call there).
+ */
+export function earcutFlat( data, holeIndices, dim ) {
+
+	if ( dim !== 2 || ( Array.isArray( data ) === false && ! ( data instanceof Float64Array ) && ! ( data instanceof Float32Array ) ) ) return null;
+	if ( data.length < MIN_EARCUT * 2 || shapeOn() === false ) return null;
+	return earcutDoor( data, holeIndices, dim );
+
+}
+
+const ringsDoor = /*@__PURE__*/ door( triangulateRings_ );
+
+/** ShapeUtils.triangulateShape's door: the cheap size check first (see earcutFlat). */
+export function triangulateRings( contour, holes ) {
+
+	if ( Array.isArray( contour ) === false || Array.isArray( holes ) === false ) return null;
+	let n = contour.length;
+	for ( let i = 0, nh = holes.length; i < nh && n < MIN_EARCUT_RINGS; i ++ ) n += holes[ i ] ? holes[ i ].length | 0 : 0;
+	if ( n < MIN_EARCUT_RINGS || shapeOn() === false ) return null;
+	return ringsDoor( contour, holes );
+
+}
+
 export const shapeGeometryBuffers = /*@__PURE__*/ door( shapeGeometryBuffers_ );
 export const extrudeBuffers = /*@__PURE__*/ door( extrudeBuffers_ );
 export const tubeBuffers = /*@__PURE__*/ door( tubeBuffers_ );
@@ -1546,16 +1579,50 @@ const curveSpaced = /*@__PURE__*/ door( curveSpaced_ );
 const curveFrames = /*@__PURE__*/ door( curveFrames_ );
 const pathPoints = /*@__PURE__*/ door( pathPoints_ );
 
+// The hooks Curve.js and CurvePath.js call. Every size and kind check that can decline comes before
+// shapeOn() and the door, so that a declined call costs stock only these comparisons.
+function curveWorth( curve, divisions, floor, table ) {
+
+	if ( validDiv( divisions ) === false || divisions < floor ) return false;
+	const kind = kindOf( curve );
+	return kind !== 0 && divisions >= ( table[ kind ] | 0 );
+
+}
+
+// Lower bound of the points CurvePath.getPoints( divisions ) makes, as stageRing counts them, without staging.
+function pathWorth( path, divisions ) {
+
+	const curves = path.curves;
+	if ( Array.isArray( curves ) === false ) return false;
+	let bound = 1;
+
+	for ( let i = 0, n = curves.length; i < n && bound < MIN_PATH; i ++ ) {
+
+		const c = curves[ i ];
+		if ( c === null || c === undefined ) return false;
+		bound += ( c.isEllipseCurve ? divisions * 2 : ( c.isLineCurve || c.isLineCurve3 ) ? 1 : c.isSplineCurve ? divisions * c.points.length : divisions ) + 1;
+
+	}
+
+	return bound >= MIN_PATH;
+
+}
+
+const curvePointsHook = ( c, d ) => curveWorth( c, d, MIN_POINTS, MIN_POINTS_K ) && shapeOn() ? curvePoints( c, d ) : null;
+const curveLengthsHook = ( c, d ) => curveWorth( c, d, MIN_LENGTHS, MIN_LENGTHS_K ) && shapeOn() ? curveLengths( c, d ) : null;
+const curveSpacedHook = ( c, d ) => curveWorth( c, d, MIN_SPACED, MIN_SPACED_K ) && shapeOn() ? curveSpaced( c, d ) : null;
+const pathPointsHook = ( p, d ) => pathWorth( p, d ) && shapeOn() ? pathPoints( p, d ) : null;
+
 // Curve.js cannot import this module (it imports the curve classes), so the curve samplers are handed to it
 // through its `_3rs` slots: on the first call through any door of this organ, never on import (SEAM.md bundle
 // rules). Until then a lone curve samples on stock JS; results are the same either way, only the clock differs.
 function hookCurves() {
 
 	_hooked = true;
-	_3rs.getPoints = curvePoints;
-	_3rs.getLengths = curveLengths;
-	_3rs.getSpacedPoints = curveSpaced;
+	_3rs.getPoints = curvePointsHook;
+	_3rs.getLengths = curveLengthsHook;
+	_3rs.getSpacedPoints = curveSpacedHook;
 	_3rs.frames = curveFrames;
-	_3rs.pathPoints = pathPoints;
+	_3rs.pathPoints = pathPointsHook;
 
 }

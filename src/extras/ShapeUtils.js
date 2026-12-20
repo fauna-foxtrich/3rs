@@ -1,6 +1,6 @@
 import { Earcut } from './Earcut.js';
 import earcut from './lib/earcut.js';
-import { shapeOn, triangulateRings } from '../wasm/shape.js';
+import { triangulateRings } from '../wasm/shape.js';
 
 /**
  * A class containing utility functions for shapes.
@@ -58,7 +58,7 @@ class ShapeUtils {
 		removeDupEndPts( contour );
 		holes.forEach( removeDupEndPts );
 
-		const routed = Earcut.triangulate === _triangulate && shapeOn(); // 3rs: not when the user swapped the triangulator
+		const routed = Earcut.triangulate === _triangulate; // 3rs: not when the user swapped the triangulator
 
 		if ( routed ) {
 
