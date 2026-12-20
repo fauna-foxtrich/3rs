@@ -35,8 +35,8 @@ import { userEpoch, userCode } from './render.js';
 //
 // ---- modelViewMatrix / normalMatrix as mirrors (RENDER-SEAM S4, the matrixWorld pattern) ----
 // On a slab-backed Object3D the two public matrices are accessors on the prototype (Object3D.js), backed by a
-// Matrix4 / Matrix3 made on first need (kMV / kNM: null until then; objects never drawn or read never get them)
-// and by the object column `mv`. Which of the two holds the current value is said by the slot's state byte
+// Matrix4 / Matrix3 made in the constructor as stock makes them (kMV / kNM; made lazily at the first draw they cost the
+// M1's shadow pass 1.2 ms a frame at 10k casters, 3rs/reports/s4-shadow-cost.md) and by the object column `mv`. Which of the two holds the current value is said by the slot's state byte
 // (Meta.mv, the slot's flags address + 3; zeroed with the slot):
 //
 //   S_HMV / S_HNM  user code has read modelViewMatrix / normalMatrix: it holds the Matrix from now on, and every
@@ -45,16 +45,16 @@ import { userEpoch, userCode } from './render.js';
 //
 // Writers: three's own JS math writes the Matrix (mvW / nmW clear the C bit first); a kernel (a main-pass run,
 // the shadow walk) writes the column AHEAD of the draws, but only where the C bit is clear, so the public value
-// is untouched until the draw loop publishes the item at the moment stock would have computed it (it sets the C
-// bit, or copies into a handed-out Matrix). Where the C bit was set the kernel writes the run's scratch instead
-// (ALT / E_MVS) and publication copies that into the Matrix. Code three runs inside an earlier draw
+// is untouched until the draw loop publishes the item at the moment stock would have computed it (a main-pass run
+// sets the C bit, or copies into a handed-out Matrix; the shadow pass always copies, see mvPublishShadowAt). Where the C bit was set the kernel writes the run's scratch instead
+// (ALT) and publication copies that into the Matrix. Code three runs inside an earlier draw
 // (onBeforeCompile, upload callbacks, ...) therefore never sees a value from its future.
 // Readers: user code through the accessors (mvHand / nmHand: fill the Matrix from the column if the C bit is set,
 // then hand out); three's own upload in setProgram through mvR / nmR (fill, clear the C bit, no hand-out).
 // Objects without a slot (matrix organ off) keep stock's own data properties; mvW / mvR answer those.
 //
 //   column `mv`  f64 x25 per Object3D slot: modelView (16, column-major), normal matrix (9)
-//                writes: kernel (mv_update, shadow_run through mv::model_view)   reads: accessors, mvR / nmR
+//                writes: kernel (mv_update)   reads: accessors, mvR / nmR, publication
 //                registered on the first kernel write (mvColumn), never on import or construction: a page whose
 //                draws are all computed by three's JS never has it. 200 bytes per slot (block-allocated).
 //
@@ -289,38 +289,39 @@ function syncSlow( o, f, s ) {
 }
 
 /**
- * A kernel computed this object's modelView (and, if `normal`, normal matrix) into its column: publish it at the
+ * A kernel computed this object's modelView and normal matrix into its column (a main-pass run): publish them at the
  * stock moment. Sets the C bits, or copies into a matrix user code holds.
  */
-function publishColumn( o, normal ) {
+function publishColumn( o ) {
 
 	const f = o[ kF ];
 	let s = MEM_U8[ f + 3 ];
 
 	if ( ( s & S_HMV ) === 0 ) s |= S_CMV; else out16( o[ kMV ].elements, MVCOL.at( o[ kI ] ) );
 
-	if ( normal === true ) {
-
-		if ( ( s & S_HNM ) === 0 ) s |= S_CNM; else out9( o[ kNM ].elements, MVCOL.at( o[ kI ] ) + 16 );
-
-	}
+	if ( ( s & S_HNM ) === 0 ) s |= S_CNM; else out9( o[ kNM ].elements, MVCOL.at( o[ kI ] ) + 16 );
 
 	MEM_U8[ f + 3 ] = s;
 
 }
 
 /** As publishColumn, for an item the kernel wrote to scratch at F64 index `b` (its column was current then). */
-function publishCopy( o, b, normal ) {
+function publishCopy( o, b ) {
 
 	out16( mvW( o ).elements, b );
-	if ( normal === true ) out9( nmW( o ).elements, b + 16 );
+	out9( nmW( o ).elements, b + 16 );
 
 }
 
-/** The shadow walk's publication (src/wasm/shadow.js): column, or a copy from the walk's own block. */
+/**
+ * The shadow walk's publication (src/wasm/shadow.js): a copy into the Matrix4 from the walk's own block (F64 index
+ * `b`). The shadow pass publishes by copy, not by the column bit: every published caster is uploaded at once, so the
+ * copy is work setProgram would do anyway (mvSync's slow path), and done here it keeps setProgram's mvSync on its small
+ * path (measured on the M1, 3rs/reports/s4-shadow-cost.md). Exact: this is the stock moment.
+ */
 export function mvPublishShadowAt( o, b ) {
 
-	if ( b < 0 ) publishColumn( o, false ); else publishCopy( o, b, false );
+	out16( mvW( o ).elements, b );
 
 }
 
@@ -535,7 +536,7 @@ let next = 0; // run position of the next item to publish
 export function mvPublish( object ) {
 
 	const k = next ++;
-	if ( ( U32[ LIST + k ] & ALT ) === 0 ) publishColumn( object, true ); else publishCopy( object, OUT + k * 25, true );
+	if ( ( U32[ LIST + k ] & ALT ) === 0 ) publishColumn( object ); else publishCopy( object, OUT + k * 25 );
 
 }
 
@@ -570,11 +571,11 @@ export function mvShadowFlush( objects, count, shadowCamera ) {
 
 }
 
-/** As mvPublish, for the shadow pass: the normal matrix keeps whatever it held. */
+/** As mvPublish, for the shadow pass: the normal matrix keeps whatever it held. A copy, as mvPublishShadowAt. */
 export function mvPublishShadow( object ) {
 
 	const k = next ++;
-	if ( ( U32[ LIST + k ] & ALT ) === 0 ) publishColumn( object, false ); else publishCopy( object, OUT + k * 25, false );
+	out16( mvW( object ).elements, ( U32[ LIST + k ] & ALT ) === 0 ? MVCOL.at( object[ kI ] ) : OUT + k * 25 );
 
 }
 

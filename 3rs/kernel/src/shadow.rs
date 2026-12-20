@@ -14,10 +14,6 @@
 use super::cull::{rec, sphere_inside, world_sphere_of, CF_FRUSTUM, CF_STALE, CF_VISIBLE, K_ESC, K_FAST};
 use crate::render::{DrawItems, FL_STOCKPOS, FL_UPDATE, LIST_NONE};
 
-/// LF flag of an item row: its modelViewMatrix is in this walk's `mv` block at the row, not in the slot's `mv`
-/// column (mv.rs `model_view`; render seam S4). Bit 64 of the DrawItem table's LF byte, used by shadow tables only.
-const FL_MVS: u8 = 64;
-
 // the object column's shadow byte (Rec.sf; written by the Object3D accessors and the cull organ's classify)
 const SF_CAST: u8 = 1; // object.castShadow is truthy
 const SF_RECEIVE: u8 = 2; // object.receiveShadow is truthy
@@ -38,7 +34,7 @@ pub struct Params {
     start: u32, // in: order position to walk from (0 on a first call); out: where a full table stopped
     status: u32, // out: 0 done, NEED_ROWS (the table is full at `start`)
     items: *mut DrawItems, // this (light, viewport)'s table: one row per entry, in traversal order
-    mv: *mut f64, // out: 16 f64 per row, object.modelViewMatrix of the item rows with FL_MVS (the others: column `mv`)
+    mv: *mut f64, // out: 16 f64 per row, object.modelViewMatrix of the item rows (the glue copies it at the stock moment)
     mvi: [f64; 16], // shadowCamera.matrixWorldInverse.elements
 }
 
@@ -125,11 +121,10 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                         }
                     }
                     // object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld ),
-                    // into the slot's `mv` column where that is free, published by the glue at the stock moment
-                    let alt = mv.add(n * 16);
-                    if crate::mv::model_view(&mvi, i, alt) == alt {
-                        fl |= FL_MVS;
-                    }
+                    // into this walk's block at the row, sequential; the glue copies it into the object's Matrix4 at the
+                    // stock moment (mv.js mvPublishShadowAt). Not the `mv` column: the copy is made at every draw anyway,
+                    // and the block is read in row order (3rs/reports/s4-shadow-cost.md)
+                    crate::mv::mul4(&mvi, crate::world(i), mv.add(n * 16));
                     *oslot.add(n) = i as u32;
                     *opos.add(n) = k as u32;
                     *geo.add(n) = g as u32;

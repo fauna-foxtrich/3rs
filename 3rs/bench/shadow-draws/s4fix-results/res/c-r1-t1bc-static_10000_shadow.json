@@ -1,0 +1,211 @@
+{
+ "trunk": {
+  "timing": [
+   {
+    "cpu": 12.445000007748604,
+    "shadow": 4.590000003576279,
+    "calls": 20001
+   },
+   {
+    "cpu": 12.42000000178814,
+    "shadow": 4.590000003576279,
+    "calls": 20001
+   },
+   {
+    "cpu": 12.257499992847443,
+    "shadow": 4.504999995231628,
+    "calls": 20001
+   }
+  ],
+  "stats": {
+   "coverage": {
+    "handled": 560,
+    "declined": 0
+   },
+   "shadowStats": {
+    "walks": 560,
+    "crossings": 560,
+    "stock": 0,
+    "casters": 5600560,
+    "escapes": 10560,
+    "resumes": 0
+   }
+  },
+  "top": [
+   [
+    "needsUpdate WebGLBindingStates.js:149",
+    1.528
+   ],
+   [
+    "uniformMatrix4fv :0",
+    1.199
+   ],
+   [
+    "setup WebGLBindingStates.js:13",
+    1.193
+   ],
+   [
+    "setValueM4 WebGLUniforms.js:331",
+    0.939
+   ],
+   [
+    "WebGLRenderer._renderBufferDirect.renderBufferDirect WebGLRenderer.js:1205",
+    0.914
+   ],
+   [
+    "setProgram WebGLRenderer.js:2442",
+    0.879
+   ],
+   [
+    "copyArray WebGLUniforms.js:125",
+    0.789
+   ],
+   [
+    "wasm-function[23] 00011d6a:1",
+    0.512
+   ],
+   [
+    "drawElements :0",
+    0.481
+   ],
+   [
+    "uniformMatrix3fv :0",
+    0.468
+   ],
+   [
+    "wasm-function[44] 00011d6a:1",
+    0.413
+   ],
+   [
+    "renderObjects WebGLRenderer.js:2153",
+    0.303
+   ],
+   [
+    "disable WebGLState.js:472",
+    0.302
+   ],
+   [
+    "renderScene WebGLRenderer.js:2003",
+    0.292
+   ],
+   [
+    "setValueM3 WebGLUniforms.js:304",
+    0.283
+   ],
+   [
+    "shadowWalk shadow.js:279",
+    0.282
+   ],
+   [
+    "(program) :0",
+    0.267
+   ],
+   [
+    "setValueT1Array WebGLUniforms.js:835",
+    0.238
+   ],
+   [
+    "multiplyMatrices Matrix4.js:562",
+    0.201
+   ],
+   [
+    "fill cull.js:1215",
+    0.2
+   ],
+   [
+    "enable WebGLState.js:461",
+    0.191
+   ],
+   [
+    "worldOfDraw slab.js:1534",
+    0.188
+   ],
+   [
+    "setMaterial WebGLState.js:754",
+    0.188
+   ],
+   [
+    "invert Matrix3.js:293",
+    0.143
+   ],
+   [
+    "getDepthMaterial WebGLShadowMap.js:441",
+    0.134
+   ],
+   [
+    "setValue WebGLUniforms.js:1190",
+    0.133
+   ],
+   [
+    "useProgram WebGLState.js:566",
+    0.114
+   ],
+   [
+    "getBindingState WebGLBindingStates.js:70",
+    0.096
+   ],
+   [
+    "arraysEqual WebGLUniforms.js:111",
+    0.076
+   ],
+   [
+    "countLightProbeGrids WebGLRenderer.js:2243",
+    0.075
+   ],
+   [
+    "update WebGLAttributes.js:187",
+    0.073
+   ],
+   [
+    "determinantAffine Matrix4.js:661",
+    0.066
+   ],
+   [
+    "wasm-function[20] 00011d6a:1",
+    0.051
+   ],
+   [
+    "arrange cull.js:1374",
+    0.041
+   ],
+   [
+    "render WebGLIndexedBufferRenderer.js:20",
+    0.04
+   ]
+  ],
+  "inc": [
+   [
+    "WebGLRenderer._renderBufferDirect.renderBufferDirect WebGLRenderer.js:1205",
+    10.656
+   ],
+   [
+    "renderObjects WebGLRenderer.js:2153",
+    7.238
+   ],
+   [
+    "setProgram WebGLRenderer.js:2442",
+    5.314
+   ],
+   [
+    "WebGLShadowMap.render WebGLShadowMap.js:95",
+    4.989
+   ],
+   [
+    "shadowWalk shadow.js:279",
+    4.913
+   ],
+   [
+    "worldOfDraw slab.js:1534",
+    0.188
+   ],
+   [
+    "getDepthMaterial WebGLShadowMap.js:441",
+    0.134
+   ],
+   [
+    "worldOf slab.js:1506",
+    0.001
+   ]
+  ]
+ }
+}
