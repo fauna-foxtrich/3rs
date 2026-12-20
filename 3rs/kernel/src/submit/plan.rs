@@ -248,6 +248,9 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
                 bits |= B_RUN0 | B_DRAW;
                 d = draw;
             }
+            if crate::mv::submit_write(slot, cur.as_ptr()) {
+                bits |= B_PUB;
+            }
             enc.fast(i, bits, d, &cur);
             state = (state & !PS_STOCK) | PS_RUN;
         } else {

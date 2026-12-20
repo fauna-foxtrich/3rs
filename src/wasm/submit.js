@@ -18,7 +18,7 @@
 // compared and, if it moved, the rest of the list is planned again (re-synced facts, current camera, current world
 // matrices), at most MAX_REPLANS times per list, then the rest is three's loop. Object hooks are not in memory yet
 // (SCAFFOLD until S6's hook bits): the replay reads onBeforeRender / onAfterRender of each item it draws (it holds
-// the RenderItem anyway); a hooked item is drawn by three with the epoch bumped first, and the rest is replanned.
+// the RenderItem anyway); a hooked item is drawn by three, then the facts are read again and the rest is replanned.
 //
 // Declining to stock (RENDER-SEAM §6): per list, a plan whose FAST share stays under DECLINE_SHARE (every draw
 // starts a run: `unique`) costs more than it saves; the list then goes to three's loop for PROBE_EVERY renders,
@@ -32,9 +32,9 @@
 // words (CMD_CAP u32), the f32 payload (41 per FAST) and the f64 values (41 per FAST), for FAST_CAP draws per call:
 // about 1 MB. Nothing per object, nothing on import.
 
-import { slab, organOff, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
-import { drawItemsOf, frameStamp, userEpoch, shadowEpoch, userCode, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
-import { stockBeforeRender, stockAfterRender } from './mv.js';
+import { slab, organOff, kF, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
+import { drawItemsOf, frameStamp, userEpoch, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
+import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT } from './mv.js';
 
 /** Escape-hatch coverage (3rs/gate/README.md). Unit: one draw item of a main-pass render list. handled: drawn as a
  * FAST continuation (decided in the kernel); declined: drawn by three's code (a run start, an item the plan cannot
@@ -44,7 +44,7 @@ export const coverage = { handled: 0, declined: 0 };
 export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0 };
 
 const OP_END = 0, OP_STOCK = 1, OP_FAST = 2, OP_SYNC = 3;
-const B_MV = 1, B_NM = 2, B_MM = 4, B_FLIPCHG = 8, B_FLIP = 16, B_GEO = 32, B_DRAW = 64, B_RUN0 = 128;
+const B_MV = 1, B_NM = 2, B_MM = 4, B_FLIPCHG = 8, B_FLIP = 16, B_GEO = 32, B_DRAW = 64, B_RUN0 = 128, B_PUB = 256;
 const W = 41;
 
 const MIN_ITEMS = 4;
@@ -53,6 +53,7 @@ const MAX_REPLANS = 4;
 // 0.1 us per item; a FAST draw saves about 0.6-0.9 us. Below this FAST share a list loses.
 const DECLINE_SHARE = 0.2;
 const PROBE_EVERY = 60;
+let DECLINE = true; // __3RS.submitDecline === false (tests): never decline a list
 
 let FAST_CAP = 2048, CMD_CAP = 4 * 2048 + 16;
 let bP = 0, P = 0, Q = 0, bCMD = 0, CMD = 0, PAY = 0, PUB = 0, ex = null;
@@ -64,6 +65,7 @@ function init() {
 
 	const cfg = globalThis.__3RS;
 	if ( cfg !== undefined && cfg !== null && ( cfg.submitChunk | 0 ) > 0 ) { FAST_CAP = Math.min( 1 << 16, cfg.submitChunk | 0 ); CMD_CAP = 4 * FAST_CAP + 16; }
+	if ( cfg !== undefined && cfg !== null && cfg.submitDecline === false ) DECLINE = false;
 	if ( cfg !== undefined && cfg !== null ) cfg.submitStats = submitStats; // bench / test hook: only when the page set __3RS up
 
 	const bytes = 536 + CMD_CAP * 4 + FAST_CAP * W * 4 + FAST_CAP * W * 8 + 16;
@@ -76,6 +78,7 @@ function init() {
 	const U32 = MEM_U32;
 	U32[ Q + 7 ] = bCMD; U32[ Q + 8 ] = CMD_CAP; U32[ Q + 9 ] = bPAY; U32[ Q + 10 ] = bPUB; U32[ Q + 11 ] = FAST_CAP;
 	ex = slab.kernel;
+	mvColumn(); // the plan writes the `mv` column (may grow the memory: nothing above holds an array)
 	OBR = stockBeforeRender; OAR = stockAfterRender; MBR = stockMaterialHook();
 	return true;
 
@@ -168,7 +171,7 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 	// decline-to-stock, per list of this table
 	let sub = t.sub;
-	if ( sub === null ) sub = t.sub = { skip: [ 0, 0, 0 ], want: [ false, false, false ] };
+	if ( sub === null ) sub = t.sub = { skip: [ 0, 0, 0 ], low: [ 0, 0, 0 ], want: [ true, true, true ] };
 
 	if ( sub.skip[ l ] > 0 ) {
 
@@ -185,8 +188,12 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 	const len = t.len, base = l === 0 ? 0 : ( l === 1 ? len[ 0 ] : len[ 0 ] + len[ 1 ] );
 	const fast = replay( R, t, l, base, list, scene, camera );
 
-	const share = fast / n;
-	if ( share < DECLINE_SHARE ) { sub.skip[ l ] = PROBE_EVERY; sub.want[ l ] = false; submitStats.probes ++; } else sub.want[ l ] = true;
+	// two low plans in a row (a table's first render is all stock-built rows, so one is no evidence)
+	if ( DECLINE === true && fast / n < DECLINE_SHARE ) {
+
+		if ( ++ sub.low[ l ] >= 2 ) { sub.low[ l ] = 0; sub.skip[ l ] = PROBE_EVERY; sub.want[ l ] = false; submitStats.probes ++; }
+
+	} else { sub.low[ l ] = 0; sub.want[ l ] = true; }
 	t.facts = sub.want[ 0 ] || sub.want[ 1 ] || sub.want[ 2 ];
 	submitStats.planned ++;
 	return true;
@@ -255,10 +262,11 @@ function replay( R, t, l, base, list, scene, camera ) {
 
 					// SCAFFOLD (S6: hook bits by accessor): a hook the plan could not see. Three draws it; the rest is replanned.
 					if ( pending ) syncCaches( ctx, last );
-					userCode();
 					renderObject( o, scene, camera, it.geometry, it.material, it.group );
+					t.factsAt = 0; // the hook may have changed anything the facts say: read them again (not a global epoch bump:
+					// trunk's loop runs object hooks without one, and shadowBegin would take the next shadow pass stock)
 					nStock ++;
-					from = pos + 1; replans ++; submitStats.replans ++; U32[ Q + 12 ] = 0;
+					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 					continue outer;
 
 				}
@@ -277,16 +285,9 @@ function replay( R, t, l, base, list, scene, camera ) {
 				const rs = o.receiveShadow;
 				if ( mp.receiveShadow !== rs ) { mp.receiveShadow = rs; ctx.u.setValue( gl, 'receiveShadow', rs ); }
 
-				// SCAFFOLD (remove when S4 lands: the plan writes the `mv` column and the accessors publish): eager
-				// publication of the two public matrices, as renderObject writes them
-				const F = MEM_F64, b = PUB + k * W, me = o.modelViewMatrix.elements, ne = o.normalMatrix.elements;
-				me[ 0 ] = F[ b ]; me[ 1 ] = F[ b + 1 ]; me[ 2 ] = F[ b + 2 ]; me[ 3 ] = F[ b + 3 ];
-				me[ 4 ] = F[ b + 4 ]; me[ 5 ] = F[ b + 5 ]; me[ 6 ] = F[ b + 6 ]; me[ 7 ] = F[ b + 7 ];
-				me[ 8 ] = F[ b + 8 ]; me[ 9 ] = F[ b + 9 ]; me[ 10 ] = F[ b + 10 ]; me[ 11 ] = F[ b + 11 ];
-				me[ 12 ] = F[ b + 12 ]; me[ 13 ] = F[ b + 13 ]; me[ 14 ] = F[ b + 14 ]; me[ 15 ] = F[ b + 15 ];
-				ne[ 0 ] = F[ b + 16 ]; ne[ 1 ] = F[ b + 17 ]; ne[ 2 ] = F[ b + 18 ];
-				ne[ 3 ] = F[ b + 19 ]; ne[ 4 ] = F[ b + 20 ]; ne[ 5 ] = F[ b + 21 ];
-				ne[ 6 ] = F[ b + 22 ]; ne[ 7 ] = F[ b + 23 ]; ne[ 8 ] = F[ b + 24 ];
+				// publication at the stock moment (RENDER-SEAM S4 mirrors): the kernel wrote the slot's `mv` column where
+				// it was free (or found these exact bits there), so making the two matrices public is setting the C bits
+				if ( ( bits & B_PUB ) === 0 ) { const f = o[ kF ] + 3, s = MEM_U8[ f ]; if ( ( s & MV_CURRENT ) !== MV_CURRENT ) MEM_U8[ f ] = s | MV_CURRENT; } else mvPublishFast( o, PUB + k * W );
 
 				const pay = PAY + k * W;
 				if ( ( bits & B_MV ) !== 0 && ctx.mv !== null ) gl.uniformMatrix4fv( ctx.mv, false, MEM_F32, pay, 16 );
@@ -317,7 +318,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 
 					// an attribute's onUploadCallback ran inside setup: the rest is replanned
 					syncCaches( ctx, last );
-					from = pos + 1; replans ++; submitStats.replans ++; U32[ Q + 12 ] = 0;
+					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 					continue outer;
 
 				}
@@ -331,13 +332,15 @@ function replay( R, t, l, base, list, scene, camera ) {
 				if ( o.layers.test( cl ) ) {
 
 					const m = it.material;
-					if ( o.onBeforeRender !== OBR || o.onAfterRender !== OAR || m.onBeforeRender !== MBR ) userCode(); // user code runs in there
+					const hooked = o.onBeforeRender !== OBR || o.onAfterRender !== OAR || m.onBeforeRender !== MBR; // user code runs in there
 					renderObject( o, scene, camera, it.geometry, m, it.group );
 					nStock ++;
 
-					if ( userEpoch !== epoch0 ) {
+					if ( hooked || userEpoch !== epoch0 ) {
 
-						from = pos + 1; replans ++; submitStats.replans ++; U32 = MEM_U32; U32[ Q + 12 ] = 0;
+						if ( hooked ) t.factsAt = 0;
+
+						from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 						continue outer;
 
 					}

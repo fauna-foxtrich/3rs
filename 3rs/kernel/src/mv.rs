@@ -19,7 +19,6 @@
 /// Meta.mv bits. Written by the JS accessors and publication; read here (the hand-out bits by the submit plan, S5).
 #[allow(dead_code)]
 pub const S_HMV: u8 = 1; // user code holds modelViewMatrix: every publication copies into it (and S_CMV stays clear)
-#[allow(dead_code)]
 pub const S_HNM: u8 = 2; // user code holds normalMatrix
 pub const S_CMV: u8 = 4; // the column holds the current modelViewMatrix (the JS Matrix4 is stale)
 pub const S_CNM: u8 = 8; // the column holds the current normalMatrix
@@ -73,6 +72,40 @@ pub unsafe fn target(i: usize, busy: u8, alt: *mut f64) -> *mut f64 {
     } else {
         alt
     }
+}
+
+/// The submit organ's writer (submit/plan.rs), for one FAST draw of slot i: `v` holds its modelView (16) and normal
+/// matrix (9), computed ahead of the draw. Each part goes into the column where that part is not current there (as
+/// `target`), or is left alone where the column already holds exactly these bits (a still object: nothing a reader
+/// could see changes). Returns true where neither holds, or where user code holds the part's Matrix: then the glue
+/// publishes that draw by copying (mv.js mvPublishFast); otherwise publication is setting both C bits.
+#[inline(always)]
+pub unsafe fn submit_write(i: usize, v: *const f64) -> bool {
+    if COL == usize::MAX {
+        return true;
+    }
+    let s = *crate::mv_state(i);
+    let c = crate::col(COL, i) as *mut f64;
+    let mut copy = false;
+    let mut part = |h: u8, cur: u8, o: usize, n: usize| {
+        if s & h != 0 {
+            copy = true;
+        } else if s & cur == 0 {
+            core::ptr::copy_nonoverlapping(v.add(o), c.add(o), n);
+        } else {
+            let mut k = 0;
+            while k < n {
+                if (*v.add(o + k)).to_bits() != (*c.add(o + k)).to_bits() {
+                    copy = true;
+                    break;
+                }
+                k += 1;
+            }
+        }
+    };
+    part(S_HMV, S_CMV, 0, 16);
+    part(S_HNM, S_CNM, 16, 9);
+    copy
 }
 
 /// The shadow walk's writer: `cam * world(i)` for slot i into `target`; returns where it went.

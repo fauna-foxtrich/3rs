@@ -36,6 +36,7 @@ pub const B_FLIPCHG: u32 = 8; // the front face flips (state.setFlipSided)
 pub const B_FLIP: u32 = 16; // ... to this value (CW)
 pub const B_GEO: u32 = 32; // a different geometry: three's bindingStates.setup
 pub const B_DRAW: u32 = 64; // new draw parameters follow (start, count)
+pub const B_PUB: u32 = 256; // publication copies (mv::submit_write): else it sets the slot's two C bits
 pub const B_RUN0: u32 = 128; // first FAST after a STOCK: the glue looks up material, program and uniforms again
 
 /// Payload per FAST draw: f32 x41 (modelView 16, normal 9, model 16), the layout uniformMatrix*fv takes.

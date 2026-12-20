@@ -289,9 +289,11 @@ export function geometrySpace() {
 		G.STAMP = s.addColumn( 'G_STAMP', Uint32Array, 1 );
 		G.SPHERE = s.addColumn( 'G_SPHERE', Float64Array, 4 );
 		G.SEEN = s.addColumn( 'G_SEEN', Uint32Array, 1 );
+		G.DRAW = s.addColumn( 'G_DRAW', Float64Array, 4 );
+		G.FLAGS = s.addColumn( 'G_FLAGS', Uint32Array, 1 );
 		// slots may be handed out before a fetched kernel arrives (they are JS-side only); the kernel learns the
 		// column ids when it does (SEAM.md: onKernel)
-		slab.onKernel( k => { k.render_geometry_cols( G.GEN.id, G.STAMP.id, G.SPHERE.id, G.SEEN.id ); slab.crossings ++; } );
+		slab.onKernel( k => { k.render_geometry_cols( G.GEN.id, G.STAMP.id, G.SPHERE.id, G.SEEN.id, G.DRAW.id, G.FLAGS.id ); slab.crossings ++; } );
 		G.space = s;
 
 	}

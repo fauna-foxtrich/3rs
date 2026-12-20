@@ -16,3 +16,28 @@ Scratch: `scratch/` in this worktree (not committed).
   - Shadow-pass user code (onBeforeShadow / onAfterShadow, stock walk) is not seen by the epoch on trunk: shadow.js
     bumps it where it hands a walk to stock code.
   - Extended facts are synced only for tables whose lists submit will plan next render (decline state).
+  (Correction to the 02:45 note: shadow.js bumps a separate counter, `shadowEpoch`, not the user epoch; see 04:10.)
+
+- 03:40 Wrote src/wasm/submit.js (replay). Coordinator: S4 merged on trunk (3e77c89). Merged it (one conflict,
+  shadow.js imports). Eager publication deleted (my SCAFFOLD). Publication now follows S4's mirrors:
+  `mv::submit_write` (mv.rs) writes each part into the `mv` column where its C bit is clear, leaves it where the
+  column already holds the same bits (still objects), else flags B_PUB. The glue's usual case is setting both C bits
+  (one byte); B_PUB copies (held matrix or busy column, mv.js mvPublishFast). organ/mv's main-pass `mvPublish`
+  stays: it is organ/mv's opt-in path (mvMain), reached only when submit declines.
+- 03:55 Found the geometrySpace part of G_DRAW / G_FLAGS was never written (the cull sync read G.DRAW = null).
+  Added. drawitems 124717/124717, spaces 527/527, mirrors 34/34.
+- 04:00 Trace-only gate: 25/25. Coverage: shadow fell 100 -> 80%. Bisect (submitList returning false): back to 100.
+  Cause: the replay called userCode() before hooked items, which bumps the user epoch (= mvEpoch), and shadowBegin
+  then takes the next shadow pass stock. Trunk's loop runs object hooks without an epoch bump. Fixed: a hooked item
+  is drawn, then the table's facts are invalidated locally (t.factsAt = 0) and the rest replanned.
+- 04:10 submit handled ~0 on every page. Debug (reason code from the kernel): a table's first render has every row
+  FL_ESC (stock-built), so the first plan's FAST share is 0 and the list went to skip for 60 renders. Decline now
+  needs two low plans in a row. Then static 400: 399 FAST / 1 STOCK per render. NB the earlier trace 25/25 proved
+  nothing (everything declined); rerun: 25/25. Mutant (no normal-matrix upload in FAST): trace 17/25, failing
+  static, moving, hierarchy, multi, culled, churn, mixed, hooks; the trace exercises FAST.
+- 04:30 organ/mv's differential (3rs/test/mv) cannot test submit: its pages load a bundle whose kernel is fetched,
+  and the scenes render before it arrives (neither organ runs; its "crossings 0" column). Wrote
+  3rs/test/render/submit/ (source trees, organ/mv's scenes, uploads hashed as sliced, draws with arguments,
+  frontFace): stock r187 vs this tree, --nodecline (test knob __3RS.submitDecline = false):
+  --dump-last 14/14 IDENTICAL, dump every frame 14/14 IDENTICAL (12 of 14 scenes with FAST draws; mixed and
+  shadowuser none). Mutant (FAST publication sets no C bits): 4/4 scenes DIFFERENT.

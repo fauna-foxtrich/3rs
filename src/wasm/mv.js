@@ -324,6 +324,25 @@ export function mvPublishShadowAt( o, b ) {
 
 }
 
+/**
+ * The submit organ's publication of a FAST draw (src/wasm/submit.js) where the kernel flagged a copy (B_PUB: user code
+ * holds a matrix, or the column was busy with another value): its 25 numbers are at F64 index `b` (the plan's
+ * publication block). A held Matrix gets the copy; otherwise the column does, and its C bit is set. The usual case
+ * (the kernel wrote the column, or it already held these bits) is the glue setting both C bits: `S_CMV | S_CNM`.
+ */
+export function mvPublishFast( o, b ) {
+
+	const f = o[ kF ], c = mvColumn().at( o[ kI ] );
+	let s = MEM_U8[ f + 3 ];
+	if ( ( s & S_HMV ) !== 0 ) out16( o[ kMV ].elements, b ); else { MEM_F64.copyWithin( c, b, b + 16 ); s |= S_CMV; }
+	if ( ( s & S_HNM ) !== 0 ) out9( o[ kNM ].elements, b + 16 ); else { MEM_F64.copyWithin( c + 16, b + 16, b + 25 ); s |= S_CNM; }
+	MEM_U8[ f + 3 ] = s;
+
+}
+
+/** The two C bits (the column holds both current matrices): the usual publication of a FAST draw. */
+export const MV_CURRENT = S_CMV | S_CNM;
+
 // ---- for the submit organ ---------------------------------------------------------------------
 // While on, every kernel call also writes OUT32: position k of the run just computed is
 // slab.F32[ ( mvScratch.out32 >> 2 ) + k * 25 .. + 25 ), modelView (16) then normal matrix (9, main passes only),
