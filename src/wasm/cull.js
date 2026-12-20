@@ -1135,7 +1135,10 @@ function permFromRows( t, list, kernel ) {
 // The table is complete for this render: PERM from the kernel when the lists hold only the kernel's items in the
 // kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
 let _pending = null, _pendingOpaque = null; // a table whose PERM waits for the JS sort of its list
-let _shifted = null, _shiftedOpaque = null; // the last table finished (background may unshift into its list)
+// the last table finished (background may unshift into its list later in the same render). Held weakly: a strong
+// reference kept the last frame's table and opaque list, and with them every object of that frame, alive after the
+// scene had dropped them and the renderer had been disposed (the gate's churn check: a whole burst, 13,940 slots).
+let _shifted = null, _shiftedOpaque = null;
 const _kernelLen = [ 0, 0, 0 ];
 
 function finishTable( t, ok, r, list, sortObjects, stamp, depth, marked ) {
@@ -1169,7 +1172,7 @@ function finishTable( t, ok, r, list, sortObjects, stamp, depth, marked ) {
 	}
 
 	t.finish( stamp, depth );
-	_shifted = t; _shiftedOpaque = list.opaque;
+	_shifted = new WeakRef( t ); _shiftedOpaque = new WeakRef( list.opaque );
 	return r;
 
 }
@@ -1185,8 +1188,8 @@ export function cullSorted( opaque, transmissive, transparent ) {
 /** 3RS-HOOK (WebGLRenderList.unshift wrapper): background.addToRenderList put an item at the front of a list. */
 export function cullUnshifted( opaque, transmissive, transparent ) {
 
-	const t = _shifted;
-	if ( t === null || _shiftedOpaque !== opaque || t.live !== true ) return;
+	const t = _shifted === null ? undefined : _shifted.deref();
+	if ( t === undefined || _shiftedOpaque.deref() !== opaque || t.live !== true ) return;
 	const len = t.len;
 	const l = opaque.length === len[ 0 ] + 1 ? 0 : ( transmissive.length === len[ 1 ] + 1 ? 1 : ( transparent.length === len[ 2 ] + 1 ? 2 : - 1 ) );
 	if ( l < 0 ) { t.drop(); return; }
