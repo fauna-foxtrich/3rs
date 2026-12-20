@@ -146,7 +146,8 @@ and increments it where it decides: `handled` for a unit of work its wasm path d
 to three's JS (escape hatch, size floor, unsupported input, out of memory). Plain integer increments; nothing else
 reads them. The gate runs its own fixed workload (a scene graph with every kind of barrier, geometry operations,
 raycasts, animation with skinning, batched and instanced meshes, shapes and curves, the three loaders, a few
-rendered frames with shadows) on the working tree and on the organ reference, then reads `coverage` from every
+rendered frames with shadows; then, after every other organ is read, a scene of 400 meshes sharing four materials
+rendered static, moving and shadowed, read for submit only) on the working tree and on the organ reference, then reads `coverage` from every
 `src/wasm/<organ>.js` and `examples/jsm/wasm/<organ>.js` (`slab.js` is reported as `matrix`). Fails when an organ's
 handled share drops by more than **3 points**, when an organ that counted at the reference no longer exports a
 counter or is no longer reached, or when the workload throws where it did not. An organ without a counter at the
@@ -155,7 +156,8 @@ traversal positions are handled; a slab-backed node three's own code drives is d
 raycast, a `Mesh` raycast; geom, a whole-attribute or whole-geometry operation; anim, a skeleton update, a
 skinned-bounds computation, a track evaluation, a binding applied; batched, a draw-list update, bounds or
 candidate search; shape, a call through a door (earcut, shape / extrude / tube buffers, curve sampling) including
-the size checks in front of it; parse, a `parse()` of the STL, PLY or OBJ loader.
+the size checks in front of it; parse, a `parse()` of the STL, PLY or OBJ loader; submit, a draw item of a main-pass
+render list (handled: drawn as a planned FAST continuation).
 *Your change does less of the workload in wasm than the reference did.*
 
 *Adding a counter to an organ (cull, mv, shadow, submit):* export the object above from the organ's glue module,

@@ -199,16 +199,63 @@ export async function run( t, modules ) {
 
 	} );
 
-	const organs = {};
-	for ( const [ name, url ] of Object.entries( modules ) ) {
+	const read = async names => {
 
-		try {
+		const out = {};
+		for ( const name of names ) {
 
-			const m = await import( url );
-			const c = m.coverage;
-			organs[ name ] = c && Number.isFinite( c.handled ) && Number.isFinite( c.declined ) ? { handled: c.handled, declined: c.declined } : null;
+			try {
 
-		} catch ( e ) { errors.push( name + ' (module): ' + ( e && e.message || e ) ); organs[ name ] = null; }
+				const m = await import( modules[ name ] );
+				const c = m.coverage;
+				out[ name ] = c && Number.isFinite( c.handled ) && Number.isFinite( c.declined ) ? { handled: c.handled, declined: c.declined } : null;
+
+			} catch ( e ) { errors.push( name + ' (module): ' + ( e && e.message || e ) ); out[ name ] = null; }
+
+		}
+
+		return out;
+
+	};
+
+	const organs = await read( Object.keys( modules ) );
+
+	// ---- submit: many meshes sharing few materials (the render step above gives each mesh its own material, which
+	// the submit organ declines by design). Static frames, then 10 % of the meshes moving, then the same scene with a
+	// shadow-casting light. A scene of its own, run after every other organ was read: their numbers are those of the
+	// workload above (cull, shadow and matrix also see these frames, uncounted); only submit is read again.
+	if ( 'submit' in modules ) {
+
+		await step( 'render-shared', () => {
+
+			const canvas = document.createElement( 'canvas' ); canvas.width = canvas.height = 64;
+			const renderer = new T.WebGLRenderer( { canvas } );
+			const s2 = new T.Scene();
+			const cam = new T.PerspectiveCamera( 60, 1, 0.1, 100 ); cam.position.set( 0, 0, 30 );
+			const geos = [ new T.BoxGeometry( 0.5, 0.5, 0.5 ), new T.SphereGeometry( 0.3, 8, 6 ) ];
+			const mats = [ new T.MeshLambertMaterial( { color: 0xff8040 } ), new T.MeshStandardMaterial( { color: 0x4080ff } ), new T.MeshBasicMaterial(),
+				new T.MeshLambertMaterial( { color: 0x80ff40, transparent: true, opacity: 0.5 } ) ];
+			const meshes = [];
+			for ( let i = 0; i < 400; i ++ ) {
+
+				const m = new T.Mesh( geos[ i % 2 ], mats[ ( i >> 1 ) % 4 ] );
+				m.position.set( rnd() * 20 - 10, rnd() * 20 - 10, rnd() * 20 - 10 ); m.rotation.y = rnd() * 6;
+				s2.add( m ); meshes.push( m );
+
+			}
+
+			s2.add( new T.AmbientLight( 0xffffff, 0.5 ) );
+			for ( let f = 0; f < 4; f ++ ) renderer.render( s2, cam );
+			for ( let f = 0; f < 6; f ++ ) { for ( let i = f; i < meshes.length; i += 10 ) { meshes[ i ].position.x += 0.1; meshes[ i ].rotation.z += 0.05; } renderer.render( s2, cam ); }
+			renderer.shadowMap.enabled = true;
+			const light = new T.DirectionalLight(); light.castShadow = true; light.position.set( 3, 5, 2 ); s2.add( light );
+			for ( const m of meshes ) m.castShadow = m.receiveShadow = true;
+			for ( let f = 0; f < 4; f ++ ) { meshes[ f ].position.y += 0.1; renderer.render( s2, cam ); }
+			renderer.dispose();
+
+		} );
+
+		Object.assign( organs, await read( [ 'submit' ] ) );
 
 	}
 

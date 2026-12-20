@@ -1,5 +1,5 @@
 // organ/mv differential: stock three r187 build vs this tree with the organ off vs this tree with it on.
-//   node 3rs/test/mv/run.mjs [--only flat:1000,hooks:5000] [--chunk 128] [--log] [--dump-last]
+//   node 3rs/test/mv/run.mjs [--only flat:1000,hooks:5000] [--chunk 128] [--log] [--dump-last] [--on-off submit]
 // --dump-last: the per-render dump of every object's matrices only after the last frame (S4: earlier frames then run
 // the mirrors' column path, not the copy into a Matrix4 user code holds)      (build first: npx rollup -c 3rs/bench/rollup.config.js)
 // For every scene the three pages must record the identical sequence (uploads of modelViewMatrix / normalMatrix,
@@ -39,7 +39,9 @@ const browser = await puppeteer.launch( {
 	protocolTimeout: 0, userDataDir: path.join( tree, '3rs/bench/.profile-diff' )
 } );
 
-const configs = [ [ 'stock', '/stock/three.module.js', '' ], [ 'off', '/mv/three.module.js', opt( 'off', 'mv' ) ], [ 'on', '/mv/three.module.js', '' ] ];
+const configs = [ [ 'stock', '/stock/three.module.js', '' ], [ 'off', '/mv/three.module.js', opt( 'off', 'mv' ) ], [ 'on', '/mv/three.module.js', opt( 'on-off', '' ) ] ];
+// --on-off submit: the organ-on page with other organs switched off (mutate.mjs: organ/mv's own main-pass run code is
+// reached only for lists the submit organ declines)
 const list = opt( 'only', null ) ? opt( 'only' ).split( ',' ).map( s => s.split( ':' ) ) : Object.entries( SCENES ).flatMap( ( [ k, ns ] ) => ns.map( n => [ k, n ] ) );
 const out = [];
 let bad = 0;

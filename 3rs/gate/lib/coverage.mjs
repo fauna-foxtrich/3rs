@@ -14,7 +14,7 @@ import path from 'node:path';
 import { launch, serve, gitOk, cacheGet, cacheSet, GATE_DIR, portAt } from './common.mjs';
 
 export const TOLERANCE = 0.03; // three points of share
-const VERSION = 1; // of pages/coverage.js: bump when the workload changes, so cached reference results are not reused
+const VERSION = 2; // of pages/coverage.js: bump when the workload changes, so cached reference results are not reused
 
 // organ name -> module path, for a tree on disk or a commit
 export function organModules( files ) {
