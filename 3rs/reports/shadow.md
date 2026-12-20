@@ -2,6 +2,8 @@
 
 Branch `organ/shadow`, cut from `organ/cull` 793453e (not from trunk: it builds on cull's order arena and columns).
 2026-12-19. Edited on hearth, tested on the Mac (M1 Max, Chrome 159, ANGLE Metal, real GPU, muted, headless).
+Finishing round 2026-12-19/20: trunk merged up to 6bfbbd6 (cull round two, mv, gate2), measured on hearth (RTX 3060);
+see "Finishing round" below, which supersedes the speed, files and hazard sections where they differ.
 Lab notes and rerun commands: `3rs/LAB_NOTES-shadow.md`. Bench: `3rs/bench/shadow/`.
 
 ## What it is
@@ -19,6 +21,128 @@ It runs only in a render whose visibility pass the cull organ took: cull hands i
 stamp are reused, with no second walk or sync. Everything cull sends to stock goes stock here.
 
 Switch: `globalThis.__3RS = { off: [ 'shadow' ] }` (or `off: true`, or cull off), read per walk.
+
+## Finishing round (2026-12-19/20, hearth)
+
+### What changed
+
+- **Merges.** The in-progress merge of organ/cull 5c731fe was concluded (97a6575); trunk merged three times as it
+  moved: 8a7f8c0 (056c939), f2254a6 with cull round two and organ/mv (1470b46), 6bfbbd6 with gate2 (e0e0106).
+  Generated `src/wasm/*.wasm.js` were taken from either side and rebuilt with `3rs/build.sh`.
+- **Cull round two adopted, no edit to cull's files.** shadow.rs tests the seam's per-slot world sphere
+  (`world_sphere_of` + `sphere_inside`, as cull does) instead of transforming the geometry sphere itself; the glue
+  reads `cullShared.geometryAt` / `materialAt`. The order is the seam's `orderOf` order (through cull's cache), the
+  sphere the seam's sphere column.
+- **modelViewMatrix in the kernel.** For every fast caster `shadow_run` also writes
+  `shadowCamera.matrixWorldInverse x world` (Matrix4.multiplyMatrices, operation for operation, sums left to right;
+  wasm has no FMA) into an output block; JS copies the 16 numbers into `object.modelViewMatrix.elements`. This
+  removes `worldOf` + the multiply from the per-caster JS (they were 13% + about half of 23% of the profile at 10k,
+  all casters passing, and the reason that case was below stock: 0.84x before, 1.36x after, no draws). This is
+  organ/mv's shadow half for the casters this organ draws; S4 (RENDER-SEAM.md) would replace the 16-number copy with
+  its accessor publish, nothing else.
+- **Fallback is now organ/mv's shadow path.** A walk this organ declines goes to `renderCasters` (trunk's mv path),
+  not to the bare `renderObject`; a walk handed back midway (hooks) still finishes with stock `renderObject`.
+- **User code inside a draw** (old hazard 4): the walk now watches organ/mv's `mvEpoch`, which three's own sites bump
+  before calling user code (upload callbacks, onBeforeCompile, customProgramCacheKey, texture callbacks). If it moves
+  while a caster is updated or drawn, the rest of the walk is stock's, resumed live right after that caster
+  (`resumeAfter`: its children, then the later siblings of it and of each ancestor), and the rest of the render too.
+- **Cull's resume** (cull report, "For organ/shadow"): a render after which `mvEpoch` moved since the previous
+  shadow pass began is stock's here (user code ran in the main pass and may have changed what cull synced, e.g. a
+  geometry's sphere). A cull resume alone is not a reason: what shadow reads after it (visible / layers / cast bits)
+  is written live by the accessors, LOD.update's flips included, and the order is checked by its stamp. A first
+  version declined on every cull resume; that declined every scene with an LOD (cull resumes on LOD.update each
+  frame) and the gate's `shadow-casters` scenario rightly failed it ("kernel was not exercised").
+- **Bundle rules.** The column, the parameter block and the output block are made on first use (the column with
+  the first slab-backed object), so the module does nothing on import; `shadowRegister` moved into Object3D's
+  `_bindOrgans` and takes the stock accessors from `_organStock`.
+- **Coverage.** `coverage = { handled, declined }`, unit = one (light, viewport) walk.
+- **Bench.** `speed.mjs`: `GPU_ICD=` (Linux GPU through ANGLE/Vulkan), `FIRST=1` (frame 0 of a new scene),
+  `VARIANTS=` and `TRUNK=<tree>` (a second checkout as a variant), `seam` variant (slab + matrix only);
+  `profile.mjs` (CPU profile of the pass), `probe-ic.mjs` (fast-properties / deopt probe); `diff.mjs ONLY=<n>`.
+
+### Speed on hearth (i3-10100F, RTX 3060, ANGLE Vulkan, Chrome 156; load 2 to 14 from other agents)
+
+Variants in one page, alternating per round: **stock** `off: true`; **seam** slab + matrix organ only (every other
+organ off; the slab cannot be on without the matrix organ, so the maintainer's rows 2 and 3 are one row here);
+**trunk** the trunk checkout 6bfbbd6^ (f2254a6) with everything on; **shadow** this branch. All numbers are medians
+of per-round medians; `results-hearth-2026-12-20.txt` has every row. Shadow pass = CPU ms of `shadowMap.render`.
+
+Without draws (`NODRAW=1`, renderBufferDirect stubbed: the walk, the tests, matrices, objects.update,
+getDepthMaterial), 7 rounds x 40 frames:
+
+| casters | lights | shadow pass ms: stock | seam | trunk | shadow | shadow / stock | render() ms: stock | seam | trunk | shadow |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10,000 | 1 directional | 2.53 | 4.88 | 4.97 | 1.86 | 1.36x | 13.97 | 20.63 | 12.83 | 8.46 |
+| 10,000 | 4 spot | 12.69 | 20.18 | 18.61 | 9.68 | 1.31x | 25.49 | 35.52 | 27.39 | 18.38 |
+| 10,000 | 1 point | 13.77 | 17.57 | 17.92 | 3.70 | 3.72x | 26.47 | 31.68 | 25.97 | 11.89 |
+| 50,000 | 1 directional | 15.42 | 21.48 | 23.06 | 12.03 | 1.28x | 78.74 | 94.68 | 65.77 | 54.16 |
+| 50,000 | 4 spot | 65.38 | 89.91 | 92.18 | 51.61 | 1.27x | 129.14 | 166.06 | 136.20 | 97.33 |
+| 50,000 | 1 point | 73.09 | 86.63 | 89.57 | 17.96 | 4.07x | 138.06 | 157.34 | 130.76 | 60.69 |
+
+With real draws (5 rounds x 24 frames at 10k, 3 x 8 at 50k):
+
+| casters | lights | shadow pass ms: stock | seam | trunk | shadow | render() ms: stock | seam | trunk | shadow | shadow / stock |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10,000 | 1 directional | 33.06 | 37.13 | 36.65 | 37.58 | 95.56 | 106.22 | 103.13 | 103.91 | 0.92x |
+| 10,000 | 1 directional, rerun 9 rounds | 35.47 | | | 35.52 | 108.81 | | | 105.47 | 1.03x |
+| 10,000 | 4 spot | 119.42 | 130.35 | 124.19 | 125.91 | 183.13 | 195.23 | 184.64 | 188.73 | 0.97x |
+| 10,000 | 1 point | 55.81 | 56.83 | 53.44 | 48.09 | 126.18 | 128.10 | 116.11 | 109.91 | 1.15x |
+| 50,000 | 1 directional | 167.48 | 189.79 | 172.06 | 172.61 | 499.46 | 543.35 | 526.46 | 526.98 | 0.95x |
+| 50,000 | 1 point | 301.19 | 265.25 | 342.14 | 275.12 | 681.49 | 593.68 | 706.78 | 686.86 | 0.99x |
+
+Frame 0 of a new scene (`FIRST=1`, 5 new scenes per variant, real draws, includes shader compiles): shadow pass
+stock / shadow 0.93x to 1.09x, render() 0.91x to 1.04x over the six cases, with this branch's shadow-off column on
+the same side of stock as the shadow column in every case (e.g. 10k point: stock 67.97, shadow off 74.55, shadow
+72.25). Single frames on a shared box; I read it as noise around parity plus the seam's cost (below).
+
+What the tables say:
+
+- **Without draws the organ beats stock in every case** (1.27x to 4.07x on the pass, 1.33x to 2.28x on render()),
+  and it removes trunk's shadow-pass loss entirely: trunk is 0.51x to 0.82x of stock on the pass, this branch
+  1.27x to 4.07x.
+- **With real draws the box cannot resolve 10%.** Per-round values of one variant spread 32 to 57 ms (10k
+  directional, rerun row: stock 32.5 to 56.8, shadow 32.4 to 51.0). The first 10k directional run says 0.92x on
+  render(); the 9-round rerun says 1.03x. Point lights, where the walk matters, are ahead (1.15x at 10k). No real-draw
+  case is outside that noise in either direction except the point rows.
+- **Where trunk's loss is (the maintainer's experiment).** Row "seam" already loses against stock in the shadow
+  pass without draws (4.88 vs 2.53 ms at 10k directional): the loss is present with only the slab + matrix organ
+  on, so it is not phase-boundary waste between organs. CPU profile of the stock `renderObject` on slab-backed
+  objects (`profile.mjs seam 10000 dir`): `worldOf` is the largest self time (21% of the frame), then
+  `Frustum.intersectsObject` (13.5%), `renderObject` (6.8%), the `visible` / `layers` getters (3.3%). Stock's walk
+  calls `worldOf` twice per caster (sphere test, modelViewMatrix), each a handful of symbol-keyed loads, a version
+  compare and, when the object moved, a 16-number copy out of the slab, where stock reads one own property. The IC
+  probe (`probe-ic.mjs`, `--allow-natives-syntax --trace-deopt`): a slab-backed Mesh stays in fast-properties mode
+  (43 own keys, 20 of them symbols, against 37) and nothing deopts in `worldOf`; so it is the work in `worldOf`
+  (megamorphic keyed loads across every class the pass visits, plus the mirror copy), not a dictionary-mode or
+  deopt pathology. Not done: `--trace-ic` log analysis. This organ removes those calls from the walk (the kernel
+  reads the slab and writes modelViewMatrix); the draw path (`renderBufferDirect`) still reads `matrixWorld`
+  through the seam, which is why "seam" and "shadow" stay near each other with real draws.
+- **Declining cannot help any measured case.** The path this organ declines to is the shadow-off column (trunk's
+  mv path over the same slab objects), which is slower than the organ in every no-draw row; the only path faster
+  than the organ is whole-library stock (`off: true`), which a running page cannot switch to per pass.
+
+### Files against trunk 6bfbbd6
+
+`src/wasm/shadow.js` (new, 464 lines), `3rs/kernel/src/shadow.rs` (new, 127), `3rs/kernel/src/lib.rs` (+2, `mod
+shadow` under `feature = "core"`), `src/core/Object3D.js` (+12: import, the two accessors, two names in
+`_organStock`, `shadowRegister` in `_bindOrgans`), `src/renderers/webgl/WebGLShadowMap.js` (+14: `shadowBegin`,
+`shadowWalk` with mv's `renderCasters` as the fallback, the context object), `src/renderers/WebGLRenderer.js` (+1
+argument: the frame number to `cullProject`), generated `kernel.wasm.js` / `anim.wasm.js`, `3rs/BUNDLE-CHANGES.md`,
+`3rs/bench/shadow/*`. No change to cull's files against trunk.
+
+### Bundle (`node 3rs/shake-report.mjs`, unminified; and the gate's min+gzip)
+
+| entry | trunk 6bfbbd6 | this branch | gate min+gzip delta |
+|---|---|---|---|
+| Object3D only | 302,013 | 307,727 | +1,261 B |
+| Scene+Mesh+BoxGeometry+camera | 646,253 | 650,540 | +1,396 B |
+| +Raycaster | 686,468 | 690,719 | +1,364 B |
+| +AnimationMixer | 467,076 | 472,184 | +1,268 B |
+| WebGLRenderer app | | | +3,218 B, declared in `3rs/BUNDLE-CHANGES.md` |
+
+The non-renderer entries carry the two accessors and their setters (castShadow / receiveShadow live in the column
+because Object3D's constructor writes them) and the larger core kernel; shadowWalk and its helpers shake out of
+them. No wasm module was added to any entry.
 
 ## Unit suite (Mac, `PORT=8331 npm run test-unit`)
 
@@ -186,6 +310,9 @@ from the first one on: correct, not fast.
 
 ## Hazards
 
+(Finishing round: 2 is narrowed by `cullValid`'s frame / `objects` check; 4 is handled for the sites organ/mv
+instruments, see "Finishing round". New: 10, 11.)
+
 1. **Two more prototype accessors**: `castShadow`, `receiveShadow` on Object3D. Values round-trip exactly, but
    `Object.keys`, `for in`, spread and `hasOwnProperty` no longer see them (same class as cull's six).
 2. **This organ depends on cull having run in the same render**, through a one-shot handover (`cullTake`). If a
@@ -209,7 +336,24 @@ from the first one on: correct, not fast.
    the GPU; a 50k / 4-spot run of 5 rounds was killed after 20 minutes and rerun with 3. And `rsync --delete` from
    hearth removes result files written on the Mac: copy them back first.
 
+10. **User code in the main pass that mvEpoch does not see**: an object's own `intersectsFrustum` (called by cull's
+    stock per-object path) or `LOD.update` overridden by a subclass could change a geometry's bounding sphere or a
+    handed-out matrix after cull synced them; the shadow kernel would use the synced values. Same class as cull's
+    hazard on late changes.
+11. **The `mvEpoch` decline is per process**, not per renderer: user code in one renderer's draw makes the next shadow
+    pass of any renderer stock's. Costs speed for one pass, never correctness.
+
 ## Proposals for SEAM.md / fusion
+
+- (finishing round) Trunk's shadow-pass loss against stock is the seam's `worldOf` in stock's `renderObject` and
+  draw path, measured with only slab + matrix on (table above). Any pass that stays on three's JS over slab objects
+  pays it; the organ route (kernel reads the slab) is the fix for the walk, and the draw path needs the same for
+  `modelMatrix` / `matrixWorld` reads (submit organ, RENDER-SEAM S5/S7).
+- (finishing round) Cull could expose a per-render "user code ran in my pass" bit (it already watches a write
+  counter, crossings and ANY) and the geometry spheres it re-synced, so shadow need not use mvEpoch as a proxy;
+  RENDER-SEAM S3's frame context is the natural home.
+- (finishing round) `src/wasm/anim.wasm.js` on trunk is not what `3rs/build.sh` produces from trunk's sources here
+  (the rebuild differs); the gate could check generated files are reproducible.
 
 - Correct the frame profile: "shadow pass 34%" is mostly per-draw submit (on the Mac with Metal, about nine tenths).
   The shadow draws belong to the draw organ's loop, and that is where this pass's time is.
@@ -220,3 +364,18 @@ from the first one on: correct, not fast.
 - Have cull sync a geometry's sphere when stock code computes it mid-render, so frame 0 does not escape wholesale.
 - Bed note: a Mac tree cloned with `cp -c -R` from `~/3rs/3rs-trunk` carries a `node_modules` symlink to
   `~/3rs/three-r187`; no `npm ci` needed.
+
+## State
+
+- **Merge-ready: yes.** Branch `organ/shadow`, contains trunk 6bfbbd6; working tree clean; final commit in the
+  maintainer reply (the commit after e0e0106 that adds this section and BUNDLE-CHANGES.md).
+- **Gate** (`GATE_PORT=8450 node 3rs/gate/run.mjs --quick --base 7e89746`): PASS on the final commit, see the lines
+  pasted below. At e0e0106 every check passed but `bundle` (+3,218 B on the WebGLRenderer app), now declared.
+- **Shadow trace differential** (`3rs/bench/shadow/diff.mjs quick` against pristine r187 on hearth): 32 scenarios,
+  1,337,304 GL calls per variant, 0 differences, at 1470b46 + d0b7a3c. The full 62-scenario run was not repeated
+  after the merges (the gate's `shadow-casters` scenario and trace pass).
+- **Speed** (hearth, no draws, pass): 1.27x to 4.07x of stock; trunk 0.51x to 0.82x. With draws: within the box's
+  noise, point lights 1.15x at 10k.
+- **Left undone:** Mac/Metal timing (not rerun: hearth was enough to separate the cases and the Mac rules weigh
+  against long runs); `--trace-ic` analysis; RENDER-SEAM S3 (frame context replacing cullLast / cullValid /
+  cullShared) deliberately not started; the full shadow diff after the last merge.
