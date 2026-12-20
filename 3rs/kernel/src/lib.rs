@@ -3,6 +3,8 @@
 //! (left-associated, no FMA) so results are bit-identical to the JS implementation.
 #![no_std]
 
+mod parse;
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
