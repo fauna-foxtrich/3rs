@@ -17,11 +17,60 @@ import path from 'node:path';
 import { launch, serve, GATE_DIR, portAt } from './common.mjs';
 import { ensureBuild } from './size.mjs';
 
-export const SCENES = [ [ 'static', 300 ], [ 'moving', 300 ], [ 'hierarchy', 300 ], [ 'multi', 300 ], [ 'culled', 300 ], [ 'transparent', 300 ], [ 'churn', 300 ] ];
+export const SCENES = [ [ 'static', 300 ], [ 'moving', 300 ], [ 'hierarchy', 300 ], [ 'multi', 300 ], [ 'culled', 300 ], [ 'transparent', 300 ], [ 'churn', 300 ],
+	[ 'mixed', 300 ], [ 'unique', 300 ], [ 'lensflare', 60 ], [ 'reflector', 60 ], [ 'hooks', 60 ] ];
 export const FRAMES = 6;
 // small, self-contained WebGL examples covering skinning, morphs, instancing, LOD, sprites, lines, points, shadows
 export const EXAMPLES = [ 'webgl_animation_skinning_blending', 'webgl_buffergeometry_lines', 'webgl_camera', 'webgl_clipping', 'webgl_geometry_shapes', 'webgl_instancing_dynamic',
 	'webgl_interactive_cubes', 'webgl_lights_hemisphere', 'webgl_lod', 'webgl_morphtargets', 'webgl_multiple_views', 'webgl_shadow_contact', 'webgl_sprites' ];
+
+// The recorder must record what the GL reads. WebGL2's ( data, srcOffset, srcLength ) overloads read a slice: an
+// upload straight from a view of the whole wasm memory must record exactly as the same values in their own array.
+// Checked on every run, so a recorder that regresses fails the trace instead of passing or failing it wrongly.
+async function recorderSelftest( browser, srv, recorder ) {
+
+	const page = await browser.newPage();
+	try {
+
+		await page.evaluateOnNewDocument( recorder );
+		await page.goto( srv.url + '/@gate/blank.html' );
+		return await page.evaluate( () => {
+
+			const gl = document.createElement( 'canvas' ).getContext( 'webgl2' );
+			if ( ! gl ) return [ 'no WebGL2 context' ];
+			const rec = window.__glTrace.contexts[ window.__glTrace.contexts.length - 1 ];
+			const n0 = rec.texts.length;
+			const own = Float32Array.from( { length: 16 }, ( _, i ) => i * 0.5 - 3 );
+			const big = Float32Array.from( { length: 256 }, ( _, i ) => i * 7 + 0.25 ); big.set( own, 64 );
+			const big2 = big.slice(); big2[ 70 ] += 1;
+			const buf = gl.createBuffer(); gl.bindBuffer( gl.ARRAY_BUFFER, buf ); gl.bufferData( gl.ARRAY_BUFFER, 1024, gl.STATIC_DRAW );
+			const calls = [
+				() => gl.uniformMatrix4fv( null, false, own ), () => gl.uniformMatrix4fv( null, false, big, 64, 16 ), () => gl.uniformMatrix4fv( null, false, big2, 64, 16 ),
+				() => gl.bufferSubData( gl.ARRAY_BUFFER, 0, own ), () => gl.bufferSubData( gl.ARRAY_BUFFER, 0, big, 64, 16 ),
+				() => gl.uniform4fv( null, big.subarray( 192 ) ), () => gl.uniform4fv( null, big, 192 ),
+				() => gl.uniform4fv( null, big, 192, 0 ) ];
+			for ( const c of calls ) c();
+			const t = rec.texts.slice( n0 + 3 ); // after createBuffer, bindBuffer, bufferData
+			const bad = [];
+			if ( t[ 0 ] !== t[ 1 ] ) bad.push( `uniformMatrix4fv with srcOffset/srcLength records ${t[ 1 ]}, its own array ${t[ 0 ]}` );
+			if ( t[ 1 ] === t[ 2 ] ) bad.push( 'uniformMatrix4fv: a change inside the slice is not seen' );
+			if ( t[ 3 ] !== t[ 4 ] ) bad.push( `bufferSubData with srcOffset/length records ${t[ 4 ]}, its own array ${t[ 3 ]}` );
+			if ( t[ 5 ] !== t[ 6 ] || t[ 6 ] !== t[ 7 ] ) bad.push( `uniform4fv with srcOffset (no length / length 0) records ${t[ 6 ]} / ${t[ 7 ]}, the subarray ${t[ 5 ]}` );
+			return bad;
+
+		} );
+
+	} catch ( e ) {
+
+		return [ 'selftest page failed: ' + String( e && e.message || e ).slice( 0, 200 ) ];
+
+	} finally {
+
+		await page.close().catch( () => {} );
+
+	}
+
+}
 
 async function traceScenes( ctx, browser, srv ) {
 
@@ -144,6 +193,8 @@ export async function trace( ctx ) {
 	const browser = await launch( ctx, 'swiftshader' );
 	try {
 
+		const self = await recorderSelftest( browser, srv, fs.readFileSync( path.join( GATE_DIR, 'pages/gl-recorder.js' ), 'utf8' ) );
+		for ( const b of self ) res.errors.push( 'recorder selftest: ' + b );
 		const s = await traceScenes( ctx, browser, srv );
 		res.scenes = s.scenes; res.errors.push( ...s.errors );
 		if ( s.scenes.length !== SCENES.length ) res.errors.push( `only ${s.scenes.length} of ${SCENES.length} scenes ran` );
