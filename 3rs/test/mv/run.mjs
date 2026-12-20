@@ -1,5 +1,7 @@
 // organ/mv differential: stock three r187 build vs this tree with the organ off vs this tree with it on.
-//   node 3rs/test/mv/run.mjs [--only flat:1000,hooks:5000] [--chunk 128] [--log]      (build first: npx rollup -c 3rs/bench/rollup.config.js)
+//   node 3rs/test/mv/run.mjs [--only flat:1000,hooks:5000] [--chunk 128] [--log] [--dump-last]
+// --dump-last: the per-render dump of every object's matrices only after the last frame (S4: earlier frames then run
+// the mirrors' column path, not the copy into a Matrix4 user code holds)      (build first: npx rollup -c 3rs/bench/rollup.config.js)
 // For every scene the three pages must record the identical sequence (uploads of modelViewMatrix / normalMatrix,
 // draw markers, hook observations, a dump of every object's two matrices after each render), compared by hash.
 import puppeteer from 'puppeteer';
@@ -52,7 +54,7 @@ try {
 			const page = await browser.newPage();
 			page.on( 'pageerror', e => console.error( 'PAGEERROR', scene, name, e.message ) );
 			page.on( 'console', m => { if ( m.type() === 'error' && ! /404/.test( m.text() ) ) console.error( 'CONSOLE', scene, name, m.text() ); } );
-			await page.goto( `http://localhost:${ PORT }/t/page.html?lib=${ lib }&off=${ off }&scene=${ scene }&n=${ n }&chunk=${ opt( 'chunk', '' ) }${ LOG ? '&log=1' : '' }${ args.includes( '--probe' ) ? '&probe=1' : '' }`, { waitUntil: 'load' } );
+			await page.goto( `http://localhost:${ PORT }/t/page.html?lib=${ lib }&off=${ off }&scene=${ scene }&n=${ n }&chunk=${ opt( 'chunk', '' ) }${ LOG ? '&log=1' : '' }${ args.includes( '--probe' ) ? '&probe=1' : '' }${ args.includes( '--dump-last' ) ? '&dump=last' : '' }`, { waitUntil: 'load' } );
 			await page.waitForFunction( () => window.ready === true, { timeout: 120000 } );
 			res[ name ] = await page.evaluate( () => window.runDiff() );
 			if ( res[ name ].probe.length ) console.log( 'PROBE', name, res[ name ].probe.join( ' | ' ) );

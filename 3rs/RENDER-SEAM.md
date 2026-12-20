@@ -92,7 +92,7 @@ one (§9).
 | 25 | u8 | kind (none, Group, fast Mesh/Line/Points, stock) | order build | cull, shadow |
 | 26 | u8 | `castShadow`, `receiveShadow` (shadow's two accessors move here) | accessors | shadow, submit (`receiveShadow` upload) |
 | 27 | u8 | own hooks: `onBeforeRender`, `onAfterRender`, `onBeforeShadow`, `onAfterShadow`, `intersectsFrustum` | hook accessors, class check at construction | cull, shadow, submit (stage S6) |
-| 28 | u32 | reserved for mv (handed-out bits of `modelViewMatrix` / `normalMatrix`) | mv accessors | submit |
+| 28 | u32 | cull's AFF on trunk. The `modelViewMatrix` / `normalMatrix` handed-out bits went to the seam's spare meta byte (+15) at S4 | cull | cull |
 
 Plus, at stage S4, column `mv` (f64×25: modelView 16, normal 9), written by Rust at each draw it plans, read by the
 `modelViewMatrix` / `normalMatrix` accessors when user code asks (the `matrixWorld` mirror pattern, §7.3).

@@ -27,7 +27,9 @@
 //   per (light, viewport): its DrawItem table (render.js shadowDrawItems, owned by the LightShadow; rows carry
 //        OSLOT, OPOS, LF, and for items GEO, MAT, GROUP -1; list 0 or LIST_NONE | FL_STOCKPOS; FL_UPDATE; rows are
 //        in draw order, PERM is not written) and an output block of 16 f64 per row of the table's capacity
-//        (the modelViewMatrix of each item row), slab.mallocFor the LightShadow
+//        (the modelViewMatrix of an item row whose object's `mv` column was not free: FL_MVS), slab.mallocFor
+//        the LightShadow. The kernel writes each caster's modelViewMatrix into the object column `mv` (organ mv's
+//        mirrors, src/wasm/mv.js, RENDER-SEAM S4); publication makes it public at the stock moment.
 //
 // Read from the render seam: the frame context (render.js), the geometry space (G_SPHERE, G_STAMP at the sync's
 // stamp; G_SEEN, the first-use mark, written with cull's meaning and stamp), the scene's order (orderOf).
@@ -38,7 +40,7 @@
 import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
 import { recordOf, R_SF, SF_CAST, SF_RECEIVE, slotGeometries, slotMaterials, kStockFrustum } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
-import { mvEpoch } from './mv.js';
+import { mvEpoch, mvW, mvColumn, mvPublishShadowAt } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
 
@@ -51,6 +53,7 @@ let ex = null; // the kernel, once it is there (a fetched kernel arrives later: 
 // items mv @192, f64 matrixWorldInverse[ 16 ] @232
 let bPARAMS = 0, P_F64 = 0, P_U32 = 0, P_MVI = 0;
 const NEED_ROWS = 1;
+const FL_MVS = 64; // shadow.rs: the item row's modelViewMatrix is in the walk's block, not the `mv` column
 const kMV = Symbol( '3rs_shadowMV' ); // on a DrawItems table: { b, cap } its output block
 
 // escape-hatch coverage (3rs/gate/README.md): the unit is one shadow walk, a (light, viewport) of a shadow pass.
@@ -123,7 +126,7 @@ function stockOne( object, camera, shadowCamera, light, layers, type, frustum, r
 
 		if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) ) {
 
-			object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
+			mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: modelViewMatrix without handing it out
 
 			const geometry = objects.update( object );
 			const material = object.material;
@@ -272,6 +275,8 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 
 	}
 
+	mvColumn(); // the object column the kernel writes the casters' modelView into (registered once; may allocate)
+
 	// parameters
 
 	let F64 = slab.F64, U32 = slab.U32;
@@ -324,7 +329,7 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 	// stock path of an escape), which replaces the arrays: they are re-read when slab.generation moves.
 
 	const n = t.n;
-	U32 = slab.U32; F64 = slab.F64;
+	U32 = slab.U32;
 	let U8 = MEM_U8, gen = slab.generation;
 	const objs = ord.objs, SG = slotGeometries, SM = slotMaterials;
 	const OSLOT = t.OSLOT, OPOS = t.OPOS, LF = t.LF, mvAt = t[ kMV ].b >>> 3;
@@ -334,7 +339,7 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 
 	for ( let r = 0; r < n; r ++ ) {
 
-		if ( slab.generation !== gen ) { U32 = slab.U32; F64 = slab.F64; U8 = slab.U8; gen = slab.generation; }
+		if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
 
 		const k = U32[ OPOS + r ];
 		const lf = U8[ LF + r ];
@@ -364,13 +369,10 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 		}
 
 		// the kernel has made stock's tests; what follows is the body of stock's `if`. The kernel has also
-		// written object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ).
+		// computed object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ) into the
+		// object's `mv` column (or, FL_MVS, into this walk's block): made public here, at the stock moment (mv.js)
 
-		const te = object.modelViewMatrix.elements, q = mvAt + r * 16;
-		te[ 0 ] = F64[ q ]; te[ 1 ] = F64[ q + 1 ]; te[ 2 ] = F64[ q + 2 ]; te[ 3 ] = F64[ q + 3 ];
-		te[ 4 ] = F64[ q + 4 ]; te[ 5 ] = F64[ q + 5 ]; te[ 6 ] = F64[ q + 6 ]; te[ 7 ] = F64[ q + 7 ];
-		te[ 8 ] = F64[ q + 8 ]; te[ 9 ] = F64[ q + 9 ]; te[ 10 ] = F64[ q + 10 ]; te[ 11 ] = F64[ q + 11 ];
-		te[ 12 ] = F64[ q + 12 ]; te[ 13 ] = F64[ q + 13 ]; te[ 14 ] = F64[ q + 14 ]; te[ 15 ] = F64[ q + 15 ];
+		mvPublishShadowAt( object, ( lf & FL_MVS ) === 0 ? - 1 : mvAt + r * 16 );
 
 		const slot = U32[ OSLOT + r ];
 		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry

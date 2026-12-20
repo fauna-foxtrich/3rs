@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8"><title>3rs organ/mv differential</title></head>
 <body>
 <script type="module">
-// page.html?lib=/stock/three.module.js&off=mv&scene=flat&n=1000[&log=1]
+// page.html?lib=/stock/three.module.js&off=mv&scene=flat&n=1000[&log=1][&dump=last]
 // Records, in order: every gl.uniformMatrix4fv to `modelViewMatrix` (tag 1), every gl.uniformMatrix3fv to
 // `normalMatrix` (tag 2), a marker per draw call (tag 9), every value a hook read (tags >= 30, f64).
 import { build } from './scenes.js';
@@ -68,7 +68,8 @@ window.runDiff = () => {
 	const per = [];
 	const probe = [];
 	const scan = f => { if ( ! q.get( 'probe' ) ) return; let k = 0; s.scene.traverse( o => { k ++; const e = o.normalMatrix.elements; f64[ 0 ] = e[ 0 ]; const a = u32[ 1 ]; f64[ 0 ] = e[ 1 ]; const b = u32[ 1 ]; if ( e[ 0 ] !== e[ 0 ] && a !== b ) probe.push( [ f, k, o.type, o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender, o.onBeforeShadow !== THREE.Object3D.prototype.onBeforeShadow, o.material && o.material.type, o.material && o.material.transparent, o.castShadow, o.visible, a.toString( 16 ), b.toString( 16 ) ].join( ' ' ) ); } ); };
-	for ( let f = 0; f < s.frames; f ++ ) { s.frame( f ); scan( f ); per.push( ( R.h1 >>> 0 ).toString( 16 ) + ( R.h2 >>> 0 ).toString( 16 ) ); }
+	const lastOnly = q.get( 'dump' ) === 'last';
+	for ( let f = 0; f < s.frames; f ++ ) { R.dumpNow = lastOnly === false || f === s.frames - 1; s.frame( f ); scan( f ); per.push( ( R.h1 >>> 0 ).toString( 16 ) + ( R.h2 >>> 0 ).toString( 16 ) ); }
 	const st = globalThis.__3RS.mvStats;
 	return {
 		hash: ( R.h1 >>> 0 ).toString( 16 ).padStart( 8, '0' ) + ( R.h2 >>> 0 ).toString( 16 ).padStart( 8, '0' ), raw: ( R.r1 >>> 0 ).toString( 16 ),

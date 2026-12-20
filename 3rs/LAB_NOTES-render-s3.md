@@ -12,3 +12,4 @@ Branch `render/s3-shadow`, worktree /home/giblfiz/hearth/3rs-wt/s3, off trunk 1b
   receiveShadow shadowed): such an object is ESC per object instead of the whole scene stock. (4) shadow_run writes
   rows into shadowDrawItems( light.shadow, face ) with the NEED_ROWS continue protocol; no GOS. (5) hooks that run
   user code in a walk bump the user epoch (replaces _hookStamp). Delete cullShared / cullLast / cullValid.
+- 03:01 merged trunk 6b754c1 (S4): took my shadow.rs/shadow.js, re-applied S4's mv column path (E_MVS -> LF bit FL_MVS=64, mvColumn, mvPublishShadowAt, mvW in stockOne). Updated the two S4 shadow mutants in 3rs/test/mv/mutate.mjs to the table loop. Note: test/mv needs rollup.sync.config.js (fetched kernel = all stock, mutants then look 'missed').
