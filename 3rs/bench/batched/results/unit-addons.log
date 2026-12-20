@@ -1,0 +1,10 @@
+
+> three@0.187.0 test-unit-addons
+> node test/unit/puppeteer.unit.js --testPage=UnitTestsAddons.html --mode=headless
+
+[31mERROR: Failed to load resource: the server responded with a status of 404 (Not Found) [39m
+[37m1..145[39m
+[32m# pass 145[39m
+[33m# skip 0[39m
+[36m# todo 0[39m
+[31m# fail 0[39m

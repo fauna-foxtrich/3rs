@@ -17,6 +17,7 @@
 //!   `crate::host::js_sin` ...             the host's Math functions (see `host`);  `crate::exact::sqrt` ... (see `exact`)
 #![no_std]
 
+mod batched;
 mod raycast;
 mod geom;
 
