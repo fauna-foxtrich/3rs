@@ -65,7 +65,7 @@ Three call sites renamed `X_WASM_BASE64` to `X_WASM` (Raycaster, InstancedMesh, 
 - every module arrived;
 - each scenario's own organ did wasm work after arrival (per organ: a sum over all organs had let the silent shadow organ pass; trunk's shadow.js fails this check in 4 plans), and no organ did any under "never".
 
-Result on the absorb design, inside the final gate run: **47 plans, 693,706,461 values, 0 mismatches**.
+Result on the absorb design, inside the final gate run: **52 plans, 697,317,531 values, 0 mismatches**.
 
 **Two findings from the differential.**
 - **A real takeover bug.** The gate's first run on the absorb design failed one plan (batched, core-first: a recorded matrices array had length 0). takeOver had taken its snapshot space from the slab's `scratch()`. That can allocate and grow the memory, and a grow detaches views that an organ holds between frames. It failed 2 of 2 runs. It now takes one bulk copy per block in ordinary JS memory and allocates nothing in the slab, and the plan passes 3 of 3. *Possible batched hazard, unconfirmed (about 50%):* any memory grow between two frames, not only this one, may leave batched holding a detached array. Worth a test by batched's owner.
@@ -134,7 +134,7 @@ Built `three.core.js` + `three.module.js`, at the final code:
 
 A page that never raycasts, runs geometry ops, or uses shape, anim or batched never fetches those files. It saves 82.7 KB gzip of JS and fetches only kernel.wasm (7.2 KB gzip) at start.
 
-**Gate bundle entries** (`src/`, sync form, min+gzip against trunk): at most +1,345 B (+Raycaster), within the 2 KB budget, and no entry gained a wasm module. The pending/takeOver code ships in sync bundles too (it is slab.js and Object3D), which is why this grew from +798 B with the twin. It could move into the fetched form if the bytes matter.
+**Gate bundle entries** (`src/`, sync form, min+gzip against trunk): at most +1,377 B (Scene+Mesh+BoxGeometry+camera, against trunk 76512fb), within the 2 KB budget, and no entry gained a wasm module. The pending/takeOver code ships in sync bundles too (it is slab.js and Object3D), which is why this grew from +798 B with the twin. It could move into the fetched form if the bytes matter.
 
 ## Time to first Rust frame (hearth, headless Chrome 156, SwiftShader)
 
@@ -168,11 +168,11 @@ On the throttled network the async page draws its first frame 12 ms sooner, but 
 
 ## State
 
-- **Merged-ready:** yes, with the absorb design (no JS twin). trunk (6bfbbd6) is merged; nothing new on trunk since. The tree is clean and build.sh builds.
-- **Gate:** PASS on 4884dfc (quick, `--base 7e89746`, which includes the async differential), lines below. The commit after it touches only this report and the lab notes.
+- **Merged-ready:** yes, with the absorb design (no JS twin). trunk (76512fb, organ/shadow) is merged; shadow.js was made to wait for a fetched kernel (above). The tree is clean and build.sh builds.
+- **Gate:** PASS on 4533cb6 (quick, `--base 7e89746`, which includes the async differential), lines below. The commits after it touch only this report and the lab notes.
 - **Speed:** steady state unchanged (after arrival 1.99 ms, the same as sync, at 50k with 10% moving). Before arrival, about stock speed. One takeover hitch at arrival: 3.5 ms at 3k objects, 31 ms at 50k.
 - **Time to first Rust frame** (3k meshes): throttled network 423 ms against 356 sync, local 261 against 170. The first frame comes 12 ms sooner throttled and 15 ms later locally.
-- **Size:** JS plus all wasm −26.7 KB gzip / −18.4 KB brotli; JS alone −82.7 KB gzip. Sync bundles grow by up to +1.3 KB.
+- **Size:** JS plus all wasm −26.7 KB gzip / −18.4 KB brotli; JS alone −82.7 KB gzip. Sync bundles grow by up to +1.4 KB against trunk.
 - **Left undone:**
   - Spreading the takeover over idle callbacks (only matters at tens of thousands of objects).
   - Moving the pending/takeOver code into the fetched form, to win back about 0.6 KB in sync bundles.
@@ -180,23 +180,22 @@ On the throttled network the async page draws its first frame 12 ms sooner, but 
   - The possible batched detached-array hazard on a memory grow between frames (flagged above, not investigated).
   - No measurement on a wasm-heavy page or a real mobile device.
 
-### Gate summary (4884dfc)
+### Gate summary (4533cb6)
 
 ```
 [gate    0s] quick gate on seam-async against 7e89746 (7e89746a6); Google Chrome 156.0.8078.79
-[gate    0s] bundle and coverage against 6bfbbd62d (the organ reference)
-[gate    0s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.2 s)
-[gate    2s] oracle: PASS  4985 cases × 3 configurations, all bit-exact  (2.0 s)
-[gate    9s] size: PASS  kernel.wasm 14,681 B (new); three.core.js + three.module.js +344,117 B  (8.3 s)
-[gate   13s] bundle: PASS  5 entries against 6bfbbd62d: all within 2 KB min+gzip and no new wasm module; largest change +1,345 B (+Raycaster)  (12.6 s)
-[gate   15s] unit: PASS  +0 −0  (14.9 s)
-[gate  261s] diff: PASS  11 scenarios, 1217997047 cases, 0 mismatches, max abs diff 0  (245.7 s)
-[gate  313s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (51.8 s)
-[gate  314s] coverage: PASS  7 organs counted: anim 47% (47%), batched 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 37% (37%), shape 75% (75%)  (1.6 s)
-[gate  325s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 353.1 MB high water; slots 28,162 → 687,646 (0.98 of never reclaiming), 39 live at the end; survivors, tags, fresh slots, views and canaries intact  (10.1 s)
+[gate    0s] bundle and coverage against 76512fb1f (the organ reference)
+[gate    1s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.3 s)
+[gate    3s] oracle: PASS  4985 cases × 3 configurations, all bit-exact  (2.7 s)
+[gate   12s] size: PASS  kernel.wasm 16,524 B (new); three.core.js + three.module.js +362,943 B  (11.0 s)
+[gate   17s] bundle: PASS  5 entries against 76512fb1f: all within 2 KB min+gzip and no new wasm module; largest change +1,377 B (Scene+Mesh+BoxGeometry+camera)  (16.5 s)
+[gate   19s] unit: PASS  +0 −0  (18.8 s)
+[gate  281s] diff: PASS  12 scenarios, 1223038869 cases, 0 mismatches, max abs diff 0  (261.6 s)
+[gate  330s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (49.5 s)
+[gate  334s] coverage: PASS  8 organs counted: anim 47% (47%), batched 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 37% (37%), shadow 100% (100%), shape 75% (75%)  (4.0 s)
+[gate  343s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 282.4 MB high water; slots 28,162 → 563,144 (0.79 of never reclaiming), 39 live at the end; survivors, tags, fresh slots, views and canaries intact  (8.7 s)
 
 PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
   tests: +0 −0
   speed: not measured (--quick)
 ```
-
