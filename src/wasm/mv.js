@@ -24,7 +24,7 @@
 //
 // Switch (contract §3): globalThis.__3RS = { off: true } or { off: [ 'mv' ] } (both passes),
 // { off: [ 'mv-main' ] } / { off: [ 'mv-shadow' ] } (one of them). Read at every render list, so one
-// page can run A/B.
+// page can run A/B. The main passes are additionally OFF unless globalThis.__3RS.mvMain === true (see mvOff).
 //
 // No per-object column. Scratch owned by this organ (slab.alloc, never moves), per position of the
 // current run (CHUNK entries, default 128):
@@ -109,7 +109,20 @@ let disabled = false;
 /** Is the named organ ('mv-main', 'mv-shadow') switched off? Called once per render list, not per object. */
 export function mvOff( name ) {
 
-	return disabled === true || organOff( 'mv' ) || organOff( name );
+	if ( disabled === true || organOff( 'mv' ) || organOff( name ) ) return true;
+
+	// The main passes are opt-in ( globalThis.__3RS.mvMain = true ): measured on trunk 770f938 they make render() 1.5 to 5.5%
+	// SLOWER than three's own per-object math, which reads the world matrix from the Matrix4 mirror that the rest of the
+	// draw (front face, modelMatrix upload) needs anyway, where the kernel has to pull in the slab's copy as well.
+	// They are the base of the submit organ, which takes those reads off the mirror. The shadow pass is on: it measures faster.
+	if ( name === 'mv-main' ) {
+
+		const c = globalThis.__3RS;
+		return c === undefined || c === null || c.mvMain !== true;
+
+	}
+
+	return false;
 
 }
 
@@ -204,7 +217,7 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 		let material = item.material;
 		if ( material.allowOverride === true && overrideMaterial !== null ) material = overrideMaterial;
 
-		if ( object.onBeforeRender !== OBR || object.onAfterRender !== OAR || material.onBeforeRender !== MBR || slabWorld( object ) === false ) break;
+		if ( object.onBeforeRender !== OBR || object.onAfterRender !== OAR || material.onBeforeRender !== MBR || object[ kForeign ] !== false ) break;
 
 		U32[ p ++ ] = object[ kI ];
 
@@ -222,11 +235,39 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 	const ce = camera.matrixWorldInverse.elements;
 	for ( let k = 0; k < 16; k ++ ) F64[ CAM + k ] = ce[ k ];
 
-	ex.mv_update( bLIST, count, 1 | flagF32 );
+	const exposed = ex.mv_update( bLIST, count, 1 | flagF32 );
 
-	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
+	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++;
 	next = OUT;
 	mvComputed = true;
+
+	if ( exposed !== 0 ) {
+
+		// User code holds the world Matrix4 of some of these objects. Stock reads that Matrix4, whatever was written into
+		// it; the kernel read the slab. The run stands up to the first object where the two differ.
+		let k = 0;
+
+		for ( let q = i; q < j; q ++ ) {
+
+			const object = list[ q ].object;
+			if ( object.layers.test( layers ) === false ) continue;
+
+			if ( slabWorld( object ) === false ) {
+
+				mvStats.batched += k;
+				if ( k !== 0 ) return q;
+				mvComputed = false; // that object: stock path
+				return q + 1;
+
+			}
+
+			k ++;
+
+		}
+
+	}
+
+	mvStats.batched += count;
 	return j;
 
 }

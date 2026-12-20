@@ -11,7 +11,7 @@
 // library choice and an in-page A-B-A-B switch of the organ.
 // URL: bench.html?lib=/mv/three.module.js&scene=static|moving|hierarchy|multi|culled&n=10000
 // window.bench = { info(), run( frames, record, modes ) }   modes: values for globalThis.__3RS.off, cycled per frame
-globalThis.__3RS = { off: false, mvChunk: parseInt( new URLSearchParams( location.search ).get( 'chunk' ) || '0' ) };
+globalThis.__3RS = { off: false, mvMain: true, mvChunk: parseInt( new URLSearchParams( location.search ).get( 'chunk' ) || '0' ) };
 const THREE = await import( new URLSearchParams( location.search ).get( 'lib' ) );
 
 const q = new URLSearchParams( location.search );

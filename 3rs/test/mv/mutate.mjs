@@ -11,15 +11,15 @@ fs.mkdirSync( dst, { recursive: true } );
 const core = fs.readFileSync( path.join( src, 'three.core.js' ), 'utf8' ), mod = fs.readFileSync( path.join( src, 'three.module.js' ), 'utf8' );
 
 const M = [
-	[ 'matrices published into the objects as soon as the run is computed (early)', 'userread:1000', 'core', 'mvStats.batched += count;\n\tnext = OUT;\n\tmvComputed = true;',
-		'mvStats.batched += count; for ( let k = i, q = 0; k < j; k ++ ) { const o = list[ k ].object; if ( o.layers.test( layers ) === false ) continue; for ( let e = 0; e < 16; e ++ ) o.modelViewMatrix.elements[ e ] = F64[ OUT + q * 25 + e ]; q ++; }\n\tnext = OUT;\n\tmvComputed = true;' ],
+	[ 'matrices published into the objects as soon as the run is computed (early)', 'userread:1000', 'core', 'mvStats.runs ++;\n\tnext = OUT;\n\tmvComputed = true;',
+		'mvStats.runs ++; for ( let k = i, q = 0; k < j; k ++ ) { const o = list[ k ].object; if ( o.layers.test( layers ) === false ) continue; for ( let e = 0; e < 16; e ++ ) o.modelViewMatrix.elements[ e ] = F64[ OUT + q * 25 + e ]; q ++; }\n\tnext = OUT;\n\tmvComputed = true;' ],
 	[ 'texture.onUpdate not treated as user code', 'usercode:2000', 'module', /mvUserCode\(\); \/\/ 3rs organ\/mv: user code inside a draw\n(\s*texture\.onUpdate\( texture \);)/g, '$1' ],
 	[ 'onBeforeCompile / customProgramCacheKey not treated as user code', 'usercode:2000', 'core', 'if ( material.onBeforeCompile !== MBC || material.customProgramCacheKey !== MCK ) mvUserCode();', '' ],
 	[ 'no new run after in-draw user code', 'usercode:2000', 'module', '( computed === true && epoch !== mvEpoch )', 'false' ],
 	[ 'hooked objects treated as plain', 'hooks:5000', 'core', 'object.onBeforeRender !== OBR || object.onAfterRender !== OAR || ', '' ],
 	[ 'material.onBeforeRender ignored', 'hooks:5000', 'core', 'material.onBeforeRender !== MBR || ', '' ],
 	[ 'layer test skipped in the run', 'multicam:4000', 'core', 'if ( object.layers.test( layers ) === false ) continue;', '' ],
-	[ 'objects without a slot (born with the matrix organ off) treated as slab-backed', 'mixed:3000', 'core', 'if ( object[ kForeign ] !== false ) return false;', '' ],
+	[ 'objects without a slot (born with the matrix organ off) treated as slab-backed', 'mixed:3000', 'core', ' || object[ kForeign ] !== false ) break;', ' ) break;' ],
 	[ 'handed-out world matrix, written by user code, read from the slab', 'exposed:2000', 'core', 'if ( ( U8[ object[ kF ] + 1 ] & X_W ) === 0 ) return true;', 'return true;' ],
 	[ 'shadow pass also writes the normal matrix', 'shadows:3000', 'module', 'if ( batched === true ) mvPublishShadow( object );', 'if ( batched === true ) mvPublish( object );' ],
 	[ 'shadow hooks treated as plain', 'shadows:3000', 'core', 'return object.onBeforeShadow === OBS && object.onAfterShadow === OAS && ', 'return ' ],

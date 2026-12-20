@@ -1,0 +1,425 @@
+{
+ "date": "2026-12-20T02:35:11.431Z",
+ "chrome": "Chrome/156.0.8078.79",
+ "frames": 300,
+ "block": 60,
+ "reps": 2,
+ "warmup": 200,
+ "chunk": "",
+ "scenes": {
+  "static:10000": {
+   "ref": {},
+   "info": {
+    "scene": "static",
+    "n": 10000,
+    "objects": 10000,
+    "glRenderer": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)",
+    "drawCalls": 10000,
+    "triangles": 120000,
+    "crossOriginIsolated": true,
+    "stats": {
+     "crossings": 39500,
+     "batched": 5000000,
+     "runs": 39500,
+     "resumes": 0
+    }
+   },
+   "timing": {
+    "off": {
+     "render": 13.770000010728836,
+     "shadow": 0,
+     "umw": 0.004999995231628418,
+     "pairedRenderDelta": 0,
+     "pairedRenderDeltaCI": [
+      0,
+      0
+     ],
+     "pairedShadowDelta": 0,
+     "pairedShadowDeltaCI": [
+      0,
+      0
+     ],
+     "renderP25": 11.48999997973442
+    },
+    "on": {
+     "render": 14.10750000178814,
+     "shadow": 0,
+     "umw": 0.004999995231628418,
+     "pairedRenderDelta": 0.3749999850988388,
+     "pairedRenderDeltaCI": [
+      0.24500003457069397,
+      0.5099999904632568
+     ],
+     "pairedShadowDelta": 0,
+     "pairedShadowDeltaCI": [
+      0,
+      0
+     ],
+     "renderP25": 11.900000005960464
+    }
+   },
+   "perFrame": {
+    "crossings": 79,
+    "objects": 10000,
+    "runs": 79
+   },
+   "profile": {
+    "off": {
+     "render": 16.901958333333333,
+     "phase": 1.7471916666666667,
+     "wasm": 0,
+     "share": 0.10340527622067444,
+     "runs": [
+      {
+       "render": 15.446566666666659,
+       "phase": 1.6031999999999997,
+       "wasm": 0
+      },
+      {
+       "render": 18.357350000000004,
+       "phase": 1.8911833333333337,
+       "wasm": 0
+      }
+     ]
+    },
+    "on": {
+     "render": 15.74644166666667,
+     "phase": 1.6825249999999996,
+     "wasm": 0.6034916666666669,
+     "share": 0.10796718929122556,
+     "runs": [
+      {
+       "render": 18.897266666666674,
+       "phase": 1.934883333333333,
+       "wasm": 0.6576500000000003
+      },
+      {
+       "render": 12.595616666666665,
+       "phase": 1.4301666666666661,
+       "wasm": 0.5493333333333335
+      }
+     ]
+    }
+   }
+  },
+  "moving:10000": {
+   "ref": {},
+   "info": {
+    "scene": "moving",
+    "n": 10000,
+    "objects": 10000,
+    "glRenderer": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)",
+    "drawCalls": 10000,
+    "triangles": 120000,
+    "crossOriginIsolated": true,
+    "stats": {
+     "crossings": 39500,
+     "batched": 5000000,
+     "runs": 39500,
+     "resumes": 0
+    }
+   },
+   "timing": {
+    "off": {
+     "render": 19.37000000476837,
+     "shadow": 0,
+     "umw": 0.20500001311302185,
+     "pairedRenderDelta": 0,
+     "pairedRenderDeltaCI": [
+      0,
+      0
+     ],
+     "pairedShadowDelta": 0,
+     "pairedShadowDeltaCI": [
+      0,
+      0
+     ],
+     "renderP25": 13.849999994039536
+    },
+    "on": {
+     "render": 18.49500000476837,
+     "shadow": 0,
+     "umw": 0.20500001311302185,
+     "pairedRenderDelta": 0.28999999165534973,
+     "pairedRenderDeltaCI": [
+      0.08500000834465027,
+      0.4300000071525574
+     ],
+     "pairedShadowDelta": 0,
+     "pairedShadowDeltaCI": [
+      0,
+      0
+     ],
+     "renderP25": 14.28999999165535
+    }
+   },
+   "perFrame": {
+    "crossings": 79,
+    "objects": 10000,
+    "runs": 79
+   },
+   "profile": {
+    "off": {
+     "render": 14.068766666666658,
+     "phase": 1.4618833333333319,
+     "wasm": 0,
+     "share": 0.10390977285506897,
+     "runs": [
+      {
+       "render": 14.063149999999991,
+       "phase": 1.4588333333333314,
+       "wasm": 0
+      },
+      {
+       "render": 14.074383333333326,
+       "phase": 1.464933333333332,
+       "wasm": 0
+      }
+     ]
+    },
+    "on": {
+     "render": 21.678283333333333,
+     "phase": 2.1583166666666678,
+     "wasm": 0.8015833333333335,
+     "share": 0.09983854349248175,
+     "runs": [
+      {
+       "render": 23.403816666666675,
+       "phase": 2.255066666666667,
+       "wasm": 0.8053500000000003
+      },
+      {
+       "render": 19.952749999999988,
+       "phase": 2.061566666666668,
+       "wasm": 0.7978166666666666
+      }
+     ]
+    }
+   }
+  },
+  "hierarchy:10000": {
+   "ref": {},
+   "info": {
+    "scene": "hierarchy",
+    "n": 10000,
+    "objects": 10000,
+    "glRenderer": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)",
+    "drawCalls": 10000,
+    "triangles": 120000,
+    "crossOriginIsolated": true,
+    "stats": {
+     "crossings": 39500,
+     "batched": 5000000,
+     "runs": 39500,
+     "resumes": 0
+    }
+   },
+   "timing": {
+    "off": {
+     "render": 17.349999994039536,
+     "shadow": 0,
+     "umw": 0.4749999940395355,
+     "pairedRenderDelta": 0,
+     "pairedRenderDeltaCI": [
+      0,
+      0
+     ],
+     "pairedShadowDelta": 0,
+     "pairedShadowDeltaCI": [
+      0,
+      0
+     ],
+     "renderP25": 16.354999989271164
+    },
+    "on": {
+     "render": 18.469999998807907,
+     "shadow": 0,
+     "umw": 0.4749999940395355,
+     "pairedRenderDelta": 0.9624999910593033,
+     "pairedRenderDeltaCI": [
+      0.7800000309944153,
+      1.155000001192093
+     ],
+     "pairedShadowDelta": 0,
+     "pairedShadowDeltaCI": [
+      0,
+      0
+     ],
+     "renderP25": 17.28999999165535
+    }
+   },
+   "perFrame": {
+    "crossings": 79,
+    "objects": 10000,
+    "runs": 79
+   },
+   "profile": {
+    "off": {
+     "render": 17.424016666666663,
+     "phase": 2.069183333333334,
+     "wasm": 0,
+     "share": 0.11873218459622592,
+     "runs": [
+      {
+       "render": 16.96428333333333,
+       "phase": 1.9997500000000015,
+       "wasm": 0
+      },
+      {
+       "render": 17.883749999999996,
+       "phase": 2.138616666666667,
+       "wasm": 0
+      }
+     ]
+    },
+    "on": {
+     "render": 17.89754999999999,
+     "phase": 3.3295249999999985,
+     "wasm": 1.2657916666666653,
+     "share": 0.18596293609300224,
+     "runs": [
+      {
+       "render": 18.176516666666654,
+       "phase": 3.461216666666664,
+       "wasm": 1.3250166666666645
+      },
+      {
+       "render": 17.618583333333326,
+       "phase": 3.1978333333333326,
+       "wasm": 1.2065666666666661
+      }
+     ]
+    }
+   }
+  },
+  "multi:10000": {
+   "ref": {},
+   "info": {
+    "scene": "multi",
+    "n": 10000,
+    "objects": 10000,
+    "glRenderer": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA)",
+    "drawCalls": 20001,
+    "triangles": 1204046,
+    "crossOriginIsolated": true,
+    "stats": {
+     "crossings": 118500,
+     "batched": 15001000,
+     "runs": 118500,
+     "resumes": 0
+    }
+   },
+   "timing": {
+    "off": {
+     "render": 40.875,
+     "shadow": 13.56750001013279,
+     "umw": 0.05500000715255737,
+     "pairedRenderDelta": 0,
+     "pairedRenderDeltaCI": [
+      0,
+      0
+     ],
+     "pairedShadowDelta": 0,
+     "pairedShadowDeltaCI": [
+      0,
+      0
+     ],
+     "renderP25": 38.82499998807907
+    },
+    "on": {
+     "render": 41.46000000834465,
+     "shadow": 13.127500012516975,
+     "umw": 0.05500000715255737,
+     "pairedRenderDelta": 0.2900000065565109,
+     "pairedRenderDeltaCI": [
+      0.13999998569488525,
+      0.6199999749660492
+     ],
+     "pairedShadowDelta": -0.5300000011920929,
+     "pairedShadowDeltaCI": [
+      -0.5999999940395355,
+      -0.4649999737739563
+     ],
+     "renderP25": 39.13499999046326
+    },
+    "mainOnly": {
+     "render": 41.94750000536442,
+     "shadow": 13.672500014305115,
+     "umw": 0.05500000715255737,
+     "pairedRenderDelta": 0.8850000202655792,
+     "pairedRenderDeltaCI": [
+      0.4699999988079071,
+      1.2200000286102295
+     ],
+     "pairedShadowDelta": 0.037500008940696716,
+     "pairedShadowDeltaCI": [
+      -0.04499998688697815,
+      0.11500000953674316
+     ],
+     "renderP25": 39.73999997973442
+    }
+   },
+   "perFrame": {
+    "crossings": 158,
+    "objects": 20001,
+    "runs": 158
+   },
+   "profile": {
+    "off": {
+     "render": 46.42631666666668,
+     "phase": 2.9617666666666675,
+     "wasm": 0,
+     "share": 0.06379529226661146,
+     "runs": [
+      {
+       "render": 46.40765000000002,
+       "phase": 2.9948333333333355,
+       "wasm": 0
+      },
+      {
+       "render": 46.44498333333333,
+       "phase": 2.9287,
+       "wasm": 0
+      }
+     ]
+    },
+    "on": {
+     "render": 45.93467500000003,
+     "phase": 4.296333333333337,
+     "wasm": 1.8272500000000014,
+     "share": 0.09353840967771761,
+     "runs": [
+      {
+       "render": 44.62750000000001,
+       "phase": 4.1854166666666694,
+       "wasm": 1.6982000000000006
+      },
+      {
+       "render": 47.241850000000035,
+       "phase": 4.407250000000003,
+       "wasm": 1.9563000000000021
+      }
+     ]
+    },
+    "mainOnly": {
+     "render": 47.91535833333336,
+     "phase": 4.4701166666666685,
+     "wasm": 1.4226333333333336,
+     "share": 0.09327665218877489,
+     "runs": [
+      {
+       "render": 46.94315000000002,
+       "phase": 4.343333333333335,
+       "wasm": 1.3244166666666672
+      },
+      {
+       "render": 48.8875666666667,
+       "phase": 4.596900000000002,
+       "wasm": 1.5208500000000003
+      }
+     ]
+    }
+   }
+  }
+ }
+}

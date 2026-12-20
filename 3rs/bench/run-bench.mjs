@@ -112,8 +112,9 @@ try {
 		}
 
 		const page = await open( 'mv', kind, n );
-		const names = kind === 'multi' ? [ 'off', 'on', 'mainOnly' ] : [ 'off', 'on' ];
-		const modes = kind === 'multi' ? [ [ 'mv' ], false, [ 'mv-shadow' ] ] : [ [ 'mv' ], false ];
+		// 'shadowOnly' is what ships: the main passes are opt-in ( __3RS.mvMain, set by bench.html )
+		const names = kind === 'multi' ? [ 'off', 'on', 'mainOnly', 'shadowOnly' ] : [ 'off', 'on' ];
+		const modes = kind === 'multi' ? [ [ 'mv' ], false, [ 'mv-shadow' ], [ 'mv-main' ] ] : [ [ 'mv' ], false ];
 		await run( page, WARMUP, false, modes ); // JIT warm on every path
 
 		const recs = await run( page, FRAMES, true, modes ); // A B A B ... one frame each
@@ -158,7 +159,7 @@ try {
 
 		out.scenes[ s ] = r;
 		const f = x => x.toFixed( 3 ), t = r.timing;
-		console.log( `${ s.padEnd( 16 ) } render ms: ${ REFS.map( l => l + ' ' + f( r.ref[ l ].render ) ).join( ' ' ) } | off ${ f( t.off.render ) } on ${ f( t.on.render ) }, paired on-off ${ f( t.on.pairedRenderDelta ) } [${ t.on.pairedRenderDeltaCI.map( f ) }] (${ ( t.on.pairedRenderDelta / t.off.render * 100 ).toFixed( 1 ) }%)${ t.mainOnly ? ', mainOnly-off ' + f( t.mainOnly.pairedRenderDelta ) + ', shadow on-off ' + f( t.on.pairedShadowDelta ) + ' [' + t.on.pairedShadowDeltaCI.map( f ) + ']' : '' } | phase ms: off ${ f( r.profile.off.phase ) } (${ ( r.profile.off.share * 100 ).toFixed( 1 ) }% of render) on ${ f( r.profile.on.phase ) } (${ ( r.profile.on.share * 100 ).toFixed( 1 ) }%, wasm ${ f( r.profile.on.wasm ) }) | crossings/frame ${ r.perFrame.crossings } for ${ r.perFrame.objects } objects` );
+		console.log( `${ s.padEnd( 16 ) } render ms: ${ REFS.map( l => l + ' ' + f( r.ref[ l ].render ) ).join( ' ' ) } | off ${ f( t.off.render ) } on ${ f( t.on.render ) }, paired on-off ${ f( t.on.pairedRenderDelta ) } [${ t.on.pairedRenderDeltaCI.map( f ) }] (${ ( t.on.pairedRenderDelta / t.off.render * 100 ).toFixed( 1 ) }%)${ t.mainOnly ? ', mainOnly-off ' + f( t.mainOnly.pairedRenderDelta ) + ', shadow on-off ' + f( t.on.pairedShadowDelta ) + ' [' + t.on.pairedShadowDeltaCI.map( f ) + '], shadowOnly(default)-off render ' + f( t.shadowOnly.pairedRenderDelta ) + ' [' + t.shadowOnly.pairedRenderDeltaCI.map( f ) + '] shadow ' + f( t.shadowOnly.pairedShadowDelta ) + ' [' + t.shadowOnly.pairedShadowDeltaCI.map( f ) + '] of ' + f( t.off.shadow ) : '' } | phase ms: off ${ f( r.profile.off.phase ) } (${ ( r.profile.off.share * 100 ).toFixed( 1 ) }% of render) on ${ f( r.profile.on.phase ) } (${ ( r.profile.on.share * 100 ).toFixed( 1 ) }%, wasm ${ f( r.profile.on.wasm ) }) | crossings/frame ${ r.perFrame.crossings } for ${ r.perFrame.objects } objects` );
 
 	}
 

@@ -18,13 +18,15 @@ pub unsafe extern "C" fn mv_init(cam: *const f64, out: *mut f64, out32: *mut f32
 }
 
 /// For list position k (slot = list[k]): OUT[k] = CAM * world(slot) and, if `flags & 1`, its normal matrix.
+/// Returns the number of slots whose world Matrix4 has been handed out to user code: the glue then checks that
+/// those still say what the slab says (stock reads the Matrix4), which it need not do for a run that has none.
 /// `flags & 2`: also write both to OUT32 as f32 (f64 -> f32 demotion rounds to nearest even, exactly what a
 /// Float32Array store does), for a submit loop that uploads straight from linear memory.
 /// The results go to the run's scratch, not to the objects' columns: the glue copies each one into the
 /// object's modelViewMatrix / normalMatrix at the moment stock would have computed it, so nothing can
 /// observe a value early. The shadow pass passes normal = 0 (stock computes no normal matrix there).
 #[no_mangle]
-pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, flags: u32) {
+pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, flags: u32) -> u32 {
     let (out, out32) = (OUT, OUT32);
     let a = core::ptr::read(CAM as *const [f64; 16]);
     let (a11, a12, a13, a14) = (a[0], a[4], a[8], a[12]);
@@ -33,9 +35,11 @@ pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, flags: u32) {
     let (a41, a42, a43, a44) = (a[3], a[7], a[11], a[15]);
     let normal = flags & 1 != 0;
     let single = flags & 2 != 0;
+    let mut exposed = 0u32; // how many of the slots have their world Matrix4 handed out to user code
 
     for k in 0..count {
         let i = *list.add(k) as usize;
+        exposed += (*crate::col(crate::COL_META, i).add(13) >> 1 & 1) as u32; // Meta.exposed, bit 2 (X_W)
         let b = core::ptr::read(crate::world(i) as *const [f64; 16]);
         let o = out.add(k * 25);
         let (b11, b12, b13, b14) = (b[0], b[4], b[8], b[12]);
@@ -109,4 +113,5 @@ pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, flags: u32) {
             }
         }
     }
+    exposed
 }

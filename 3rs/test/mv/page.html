@@ -9,7 +9,7 @@ import { build } from './scenes.js';
 
 const q = new URLSearchParams( location.search );
 const off = q.get( 'off' );
-globalThis.__3RS = { off: off ? ( off === 'true' ? true : off.split( ',' ) ) : false, mvChunk: parseInt( q.get( 'chunk' ) || '0' ) };
+globalThis.__3RS = { off: off ? ( off === 'true' ? true : off.split( ',' ) ) : false, mvChunk: parseInt( q.get( 'chunk' ) || '0' ), mvMain: q.get( 'main' ) !== '0' };
 const THREE = await import( q.get( 'lib' ) );
 
 const f64 = new Float64Array( 1 ), u32 = new Uint32Array( f64.buffer );
