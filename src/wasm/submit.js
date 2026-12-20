@@ -22,8 +22,10 @@
 //
 // Declining to stock (RENDER-SEAM §6): per list, a plan whose FAST share stays under DECLINE_SHARE (every draw
 // starts a run: `unique`) costs more than it saves; the list then goes to three's loop for PROBE_EVERY renders,
-// then is planned once more. While all of a table's lists decline, cull syncs none of this organ's facts
-// (DrawItems.facts). Whole lists also go to three's loop when: the organ is off (__3RS.off: true or [ 'submit' ]),
+// then is planned once more (one plan; each probe that stays low doubles the wait, to PROBE_MAX). Cull syncs this
+// organ's facts (DrawItems.facts) only for a render in which some list of the table will be planned: a declined
+// list, an empty one (three does not call renderObjects for it) or one not taken asks for none, so a declined
+// table pays what trunk pays (render seam S5 decline report, 3rs/reports/s5-decline.md). Whole lists also go to three's loop when: the organ is off (__3RS.off: true or [ 'submit' ]),
 // the kernel is not there yet, the table is not complete for this render (cull did not take it, ArrayCamera / XR),
 // the list was edited after the sort (length guard), clipping planes, an override material, a WebGLNodesHandler,
 // a replaced renderer.renderBufferDirect, or fewer than MIN_ITEMS items.
@@ -54,7 +56,7 @@ const MAX_REPLANS = 4;
 // 80 ns per item; a FAST draw saves about 1.1 us. Planned / declined: x1.03 at FAST share 0, x1.01 at 0.10, x0.97
 // at 0.20 (break-even about 0.13). Below this share the list goes to three's loop (margin on the stock side).
 const DECLINE_SHARE = 0.15;
-const PROBE_EVERY = 60;
+const PROBE_EVERY = 60, PROBE_MAX = 480;
 
 let FAST_CAP = 2048, CMD_CAP = 4 * 2048 + 16;
 let bP = 0, P = 0, Q = 0, bCMD = 0, CMD = 0, PAY = 0, PUB = 0, ex = null;
@@ -170,17 +172,24 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 	const t = drawItemsOf( lists );
 	let l = - 1;
 	if ( t !== null && t.perm === true ) l = list === lists.opaque ? 0 : ( list === lists.transmissive ? 1 : ( list === lists.transparent ? 2 : - 1 ) );
-	if ( l < 0 || t.len[ l ] !== n || gated === true || n < MIN_ITEMS || t.stamp === 0 || frameStamp( t.depth ) !== t.stamp ) return declineList( n );
+	if ( l < 0 || t.len[ l ] !== n || gated === true || n < MIN_ITEMS || t.stamp === 0 || frameStamp( t.depth ) !== t.stamp ) {
 
-	// decline-to-stock, per list of this table
+		// a list not taken wants no facts: cull's sync of them is for lists this organ plans (if it is planned
+		// again, the replay re-reads its rows' facts itself: resync)
+		if ( l >= 0 && t.facts === true ) { if ( t.sub === null ) t.facts = false; else { const w = t.sub.want; w[ l ] = false; t.facts = w[ 0 ] || w[ 1 ] || w[ 2 ]; } }
+		return declineList( n );
+
+	}
+
+	// decline-to-stock, per list of this table. `want`: cull syncs this organ's facts at the next render (some list
+	// is planned then). A list that is never planned (three skips empty lists) never asks for them.
 	let sub = t.sub;
-	if ( sub === null ) sub = t.sub = { skip: [ 0, 0, 0 ], low: [ 0, 0, 0 ], want: [ true, true, true ] };
+	if ( sub === null ) sub = t.sub = { skip: [ 0, 0, 0 ], low: [ 0, 0, 0 ], want: [ false, false, false ], wait: [ PROBE_EVERY, PROBE_EVERY, PROBE_EVERY ] };
 
 	if ( sub.skip[ l ] > 0 ) {
 
 		const s = -- sub.skip[ l ];
-		sub.want[ l ] = s === 0; // planned at the next render: cull syncs the facts for it
-		t.facts = sub.want[ 0 ] || sub.want[ 1 ] || sub.want[ 2 ];
+		if ( s === 0 ) { sub.want[ l ] = true; t.facts = true; } // planned at the next render: cull syncs the facts for it
 		submitStats.skipped ++;
 		return declineList( n );
 
@@ -191,13 +200,26 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 	const len = t.len, base = l === 0 ? 0 : ( l === 1 ? len[ 0 ] : len[ 0 ] + len[ 1 ] );
 	const fast = replay( R, t, l, base, list, scene, camera );
 
-	// two low plans in a row (a table's first render is all stock-built rows, so one is no evidence)
+	// two low plans in a row (a table's first render is all stock-built rows, so one is no evidence); a probe after
+	// a decline is one plan (its rows are the kernel's), and each probe that stays low doubles the wait (to
+	// PROBE_MAX): a list whose materials are all distinct pays a plan about once every 8 s at 60 fps
 	if ( fast / n < DECLINE_SHARE && noDecline() === false ) {
 
-		if ( ++ sub.low[ l ] >= 2 ) { sub.low[ l ] = 0; sub.skip[ l ] = PROBE_EVERY; sub.want[ l ] = false; submitStats.probes ++; }
+		if ( ++ sub.low[ l ] >= 2 ) {
 
-	} else { sub.low[ l ] = 0; sub.want[ l ] = true; }
-	t.facts = sub.want[ 0 ] || sub.want[ 1 ] || sub.want[ 2 ];
+			const wt = sub.wait[ l ];
+			sub.low[ l ] = 1; sub.skip[ l ] = wt; sub.wait[ l ] = Math.min( wt * 2, PROBE_MAX ); sub.want[ l ] = false;
+			t.facts = sub.want[ 0 ] || sub.want[ 1 ] || sub.want[ 2 ];
+			submitStats.probes ++;
+
+		}
+
+	} else {
+
+		sub.low[ l ] = 0; sub.wait[ l ] = PROBE_EVERY;
+		if ( sub.want[ l ] === false ) { sub.want[ l ] = true; t.facts = true; }
+
+	}
 	submitStats.planned ++;
 	return true;
 

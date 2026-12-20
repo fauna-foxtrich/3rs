@@ -2893,8 +2893,9 @@ class WebGLRenderer {
 
 			// common matrices
 
-			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object, p_uniforms.map.normalMatrix !== undefined ) ); // 3rs S4: up to date, not handed out; the normal matrix only where uploaded (mv.js)
-			p_uniforms.setValue( _gl, 'normalMatrix', object[ kNM ] );
+			const _nmU = p_uniforms.map.normalMatrix; // 3rs: one lookup serves mvSync's question and the upload (WebGLUniforms.setValue's body)
+			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object, _nmU !== undefined ) ); // 3rs S4: up to date, not handed out; the normal matrix only where uploaded (mv.js)
+			if ( _nmU !== undefined ) _nmU.setValue( _gl, object[ kNM ] );
 			p_uniforms.setValue( _gl, 'modelMatrix', worldOfDraw( object ) );
 
 			// UBOs
