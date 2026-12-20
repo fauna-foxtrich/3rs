@@ -1,0 +1,14 @@
+Failed to load resource: the server responded with a status of 404 (Not Found)
+THREE.WARNING: Multiple instances of Three.js being imported.
+  render transparent, sorted, frame 0: 142994 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render transparent, sorted, frame 1: 139713 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render transparent, sorted, frame 2: 143788 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render transparent, sorted, frame 3: 147349 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render transparent, sorted, frame 4: 136604 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render opaque, frame 0: 142994 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render opaque, frame 1: 139713 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render opaque, frame 2: 143788 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render opaque, frame 3: 147349 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  render opaque, frame 4: 136604 of 147456 pixels drawn; pristine/off 0 bytes differ; pristine/wasm 0 bytes differ
+  GPU: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version); WEBGL_multi_draw: true; 0 failing frames
+UA Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36

@@ -1,0 +1,102 @@
+{
+ "rows": [
+  {
+   "op": "new SphereGeometry",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.7000000004967054,
+   "organ": 0.06455696213848983,
+   "stockMin": 0.6749999995032946,
+   "organMin": 0.044936708823035035,
+   "ratio": 10.843137243587163,
+   "crossings": 1,
+   "samples": [
+    300,
+    3950
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 1000000,
+   "born": "three",
+   "stock": 68,
+   "organ": 4,
+   "stockMin": 61.80000001192093,
+   "organMin": 3.7999999970197678,
+   "ratio": 17,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 5000000,
+   "born": "three",
+   "stock": 358,
+   "organ": 356.80000001192093,
+   "stockMin": 351.19999998807907,
+   "organMin": 353.90000000596046,
+   "ratio": 1.0033632286660286,
+   "crossings": 0,
+   "samples": [
+    7,
+    7
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.728571429848671,
+   "organ": 0.04541284406403883,
+   "stockMin": 0.6499999995742526,
+   "organMin": 0.044954128358342234,
+   "ratio": 16.04329006175604,
+   "crossings": 1,
+   "samples": [
+    350,
+    5450
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 1000000,
+   "born": "user",
+   "stock": 60.19999998807907,
+   "organ": 3.8333333333333335,
+   "stockMin": 57.69999998807907,
+   "organMin": 3.8000000019868216,
+   "ratio": 15.704347822977148,
+   "crossings": 1,
+   "samples": [
+    25,
+    75
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 5000000,
+   "born": "user",
+   "stock": 326.90000000596046,
+   "organ": 328.1499999910593,
+   "stockMin": 323.69999998807907,
+   "organMin": 310.2000000178814,
+   "ratio": 0.9961907664631026,
+   "crossings": 0,
+   "samples": [
+    8,
+    8
+   ]
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 10643,
+  "copiedIn": 0,
+  "copiedOut": 115920
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

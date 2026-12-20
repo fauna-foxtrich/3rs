@@ -1,0 +1,86 @@
+Failed to load resource: the server responded with a status of 404 (Not Found)
+THREE.WARNING: Multiple instances of Three.js being imported.
+  batched seed 1 n=1000/1108 geos=3 sort=true cull=true transparent=false wireframe=false: 16 frames, max drawn 798, 30 ray hits, identical
+  batched seed 2 n=1000/1108 geos=4 sort=false cull=true transparent=false wireframe=false: 16 frames, max drawn 923, 48 ray hits, identical
+  batched seed 3 n=1000/1108 geos=5 sort=true cull=false transparent=false wireframe=false: 16 frames, max drawn 1000, 30 ray hits, identical
+  batched seed 4 n=1000/1108 geos=6 sort=false cull=false transparent=false wireframe=false: 16 frames, max drawn 1000, 42 ray hits, identical
+  batched seed 5 n=1000/1108 geos=7 sort=true cull=true transparent=true wireframe=false: 16 frames, max drawn 795, 45 ray hits, identical
+  batched seed 6 n=1000/1108 geos=8 sort=false cull=true transparent=true wireframe=true: 16 frames, max drawn 993, 27 ray hits, identical
+  batched seed 7 n=1000/1108 geos=3 sort=true cull=false transparent=true wireframe=false: 16 frames, max drawn 1000, 66 ray hits, identical
+  batched seed 8 n=1000/1108 geos=4 sort=false cull=false transparent=true wireframe=false: 16 frames, max drawn 1000, 27 ray hits, identical
+  instanced seed 9 n=1000: 494 values, 28 ray hits, identical
+  batched seed 10 n=3000/3308 geos=3 sort=true cull=true transparent=false wireframe=false: 16 frames, max drawn 2193, 141 ray hits, identical
+  batched seed 11 n=3000/3308 geos=4 sort=false cull=true transparent=false wireframe=false: 16 frames, max drawn 1895, 75 ray hits, identical
+  batched seed 12 n=3000/3308 geos=5 sort=true cull=false transparent=false wireframe=false: 16 frames, max drawn 3000, 96 ray hits, identical
+  batched seed 13 n=3000/3308 geos=6 sort=false cull=false transparent=false wireframe=false: 16 frames, max drawn 3000, 51 ray hits, identical
+  batched seed 14 n=3000/3308 geos=7 sort=true cull=true transparent=true wireframe=false: 16 frames, max drawn 2349, 90 ray hits, identical
+  batched seed 15 n=3000/3308 geos=8 sort=false cull=true transparent=true wireframe=true: 16 frames, max drawn 2300, 99 ray hits, identical
+  batched seed 16 n=3000/3308 geos=3 sort=true cull=false transparent=true wireframe=false: 16 frames, max drawn 3000, 48 ray hits, identical
+  batched seed 17 n=3000/3308 geos=4 sort=false cull=false transparent=true wireframe=false: 16 frames, max drawn 3000, 54 ray hits, identical
+  instanced seed 18 n=3000: 1236 values, 81 ray hits, identical
+  batched seed 19 n=10000/11008 geos=3 sort=true cull=true transparent=false wireframe=false: 16 frames, max drawn 5723, 204 ray hits, identical
+  batched seed 20 n=10000/11008 geos=4 sort=false cull=true transparent=false wireframe=false: 16 frames, max drawn 6997, 285 ray hits, identical
+  batched seed 21 n=10000/11008 geos=5 sort=true cull=false transparent=false wireframe=false: 16 frames, max drawn 10000, 174 ray hits, identical
+  batched seed 22 n=10000/11008 geos=6 sort=false cull=false transparent=false wireframe=false: 16 frames, max drawn 10000, 138 ray hits, identical
+  batched seed 23 n=10000/11008 geos=7 sort=true cull=true transparent=true wireframe=false: 16 frames, max drawn 9348, 150 ray hits, identical
+  batched seed 24 n=10000/11008 geos=8 sort=false cull=true transparent=true wireframe=true: 16 frames, max drawn 9996, 228 ray hits, identical
+  batched seed 25 n=10000/11008 geos=3 sort=true cull=false transparent=true wireframe=false: 16 frames, max drawn 10000, 150 ray hits, identical
+  batched seed 26 n=10000/11008 geos=4 sort=false cull=false transparent=true wireframe=false: 16 frames, max drawn 10000, 144 ray hits, identical
+  instanced seed 27 n=10000: 284 values, 13 ray hits, identical
+  batched seed 28 n=30000/33008 geos=3 sort=true cull=true transparent=false wireframe=false: 16 frames, max drawn 17038, 153 ray hits, identical
+  batched seed 29 n=30000/33008 geos=4 sort=false cull=true transparent=false wireframe=false: 16 frames, max drawn 19339, 159 ray hits, identical
+  batched seed 30 n=30000/33008 geos=5 sort=true cull=false transparent=false wireframe=false: 16 frames, max drawn 30000, 303 ray hits, identical
+  batched seed 31 n=30000/33008 geos=6 sort=false cull=false transparent=false wireframe=false: 16 frames, max drawn 30000, 306 ray hits, identical
+  batched seed 32 n=30000/33008 geos=7 sort=true cull=true transparent=true wireframe=false: 16 frames, max drawn 26384, 303 ray hits, identical
+  batched seed 33 n=30000/33008 geos=8 sort=false cull=true transparent=true wireframe=true: 16 frames, max drawn 22826, 387 ray hits, identical
+  batched seed 34 n=30000/33008 geos=3 sort=true cull=false transparent=true wireframe=false: 16 frames, max drawn 30000, 321 ray hits, identical
+  batched seed 35 n=30000/33008 geos=4 sort=false cull=false transparent=true wireframe=false: 16 frames, max drawn 30000, 276 ray hits, identical
+  instanced seed 36 n=30000: 550 values, 32 ray hits, identical
+  batched seed 37 n=100000/110008 geos=3 sort=true cull=true transparent=false wireframe=false: 12 frames, max drawn 87263, 309 ray hits, identical
+  batched seed 38 n=100000/110008 geos=4 sort=false cull=true transparent=false wireframe=false: 12 frames, max drawn 67403, 141 ray hits, identical
+  batched seed 39 n=100000/110008 geos=5 sort=true cull=false transparent=false wireframe=false: 12 frames, max drawn 100000, 186 ray hits, identical
+  batched seed 40 n=100000/110008 geos=6 sort=false cull=false transparent=false wireframe=false: 12 frames, max drawn 100000, 249 ray hits, identical
+  batched seed 41 n=100000/110008 geos=7 sort=true cull=true transparent=true wireframe=false: 12 frames, max drawn 72029, 111 ray hits, identical
+  batched seed 42 n=100000/110008 geos=8 sort=false cull=true transparent=true wireframe=true: 12 frames, max drawn 75845, 216 ray hits, identical
+  batched seed 43 n=100000/110008 geos=3 sort=true cull=false transparent=true wireframe=false: 12 frames, max drawn 100000, 81 ray hits, identical
+  batched seed 44 n=100000/110008 geos=4 sort=false cull=false transparent=true wireframe=false: 12 frames, max drawn 100000, 159 ray hits, identical
+  instanced seed 45 n=100000: 1874 values, 130 ray hits, identical
+  batched seed 46 n=200000/220008 geos=3 sort=true cull=true transparent=false wireframe=false: 12 frames, max drawn 145645, 351 ray hits, identical
+  batched seed 47 n=200000/220008 geos=4 sort=false cull=true transparent=false wireframe=false: 12 frames, max drawn 199926, 165 ray hits, identical
+  batched seed 48 n=200000/220008 geos=5 sort=true cull=false transparent=false wireframe=false: 12 frames, max drawn 200000, 252 ray hits, identical
+  batched seed 49 n=200000/220008 geos=6 sort=false cull=false transparent=false wireframe=false: 12 frames, max drawn 200000, 690 ray hits, identical
+  batched seed 50 n=200000/220008 geos=7 sort=true cull=true transparent=true wireframe=false: 12 frames, max drawn 190691, 132 ray hits, identical
+  batched seed 51 n=200000/220008 geos=8 sort=false cull=true transparent=true wireframe=true: 12 frames, max drawn 157924, 333 ray hits, identical
+  batched seed 52 n=200000/220008 geos=3 sort=true cull=false transparent=true wireframe=false: 12 frames, max drawn 200000, 174 ray hits, identical
+  batched seed 53 n=200000/220008 geos=4 sort=false cull=false transparent=true wireframe=false: 12 frames, max drawn 200000, 279 ray hits, identical
+  instanced seed 54 n=200000: 3904 values, 275 ray hits, identical
+seeded cases: kernel calls 2506, adopts 48, fallbacks to stock 0
+  precision: lattice along 1,1,0 scale 1 offset 0 rotation 0: 121278 values, identical
+  precision: lattice along 1,1,1 scale 0.3 offset 0.1 rotation 0: 165894 values, identical
+  precision: lattice along 1,-2,1 scale 1.7 offset 0 rotation 0: 124762 values, identical
+  precision: lattice along 0,0,-1 scale 1 offset 0 rotation 0: 97442 values, identical
+  precision: lattice along 3,1,2 scale 1 offset 0.37 rotation 0: 160302 values, identical
+  precision: lattice along 1,1,0 scale 1 offset 0.21 rotation 0.7: 122194 values, identical
+  precision: lattice along 1,1,1 scale 0.3 offset 0.33 rotation 1.9: 165894 values, identical
+  precision: lattice along 2,-1,3 scale 0.9 offset 0.11 rotation 2.6: 165022 values, identical
+  precision: signed zero and equal depths: 36006 values, identical
+  precision: spheres touching the frustum planes: 21255 values, identical
+  precision: ray tangent to bounding spheres: 15488 values, identical
+  precision: commutation twins: 50950 values, identical
+  precision: spheres within one step of a frustum plane: 3123 values, identical
+  precision: spheres within one step of a frustum plane, untranslated instances around the frustum apex: 1683 values, identical
+  edge: custom sort callback: 3657 values, identical
+  edge: NaN in a matrix (depth NaN): 3657 values, identical
+  edge: Infinity in a matrix: 5485 values, identical
+  edge: non-boolean visibility: 3661 values, identical
+  edge: setInstanceCount grow, shrink, refill: 10394 values, identical
+  edge: setGeometrySize, setGeometryAt, many geometries: 5495 values, identical
+  edge: clone and copy: 5506 values, identical
+  edge: toJSON and ObjectLoader round trip: 4287 values, identical
+  edge: subclass overriding getBoundingSphereAt: 3657 values, identical
+  edge: empty mesh and single instance: 14 values (throws: Cannot read properties of null (reading 'image')), identical
+  edge: lazy bounds caching (which geometries get bounds, and when): 41 values, identical
+  edge: validateInstanceId errors: 1833 values, identical
+54 seeded cases + edge cases; 0 differences
+kernel calls 2693, adopts 111, fallbacks to stock 12
+UA Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36

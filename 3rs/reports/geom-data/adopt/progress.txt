@@ -1,0 +1,10 @@
+== diff 17:57:09 load 19.93 10.85 8.64
+== diff-arena 17:57:32 load 24.18 12.63 9.35
+== diff-big 17:57:52 load 21.03 12.72 9.46
+== iso-speed-copy 18:03:57 load 21.40 19.52 13.87
+== iso-speed-arena 18:06:15 load 15.97 19.90 14.96
+== iso-cross-copy 18:10:48 load 7.18 14.56 13.99
+== iso-cross-arena 18:12:19 load 13.36 15.56 14.48
+== speed-copy 18:13:48 load 6.34 12.61 13.44
+== done 18:15:51
+ALLDONE

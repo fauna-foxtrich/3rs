@@ -15,6 +15,7 @@ import { DepthTexture } from '../../textures/DepthTexture.js';
 import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 
 import { shadowBegin, shadowWalk } from '../../wasm/shadow.js';
+import { worldOf } from '../../wasm/slab.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
@@ -313,7 +314,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 					}
 
-					_lightPositionWorld.setFromMatrixPosition( light.matrixWorld );
+					_lightPositionWorld.setFromMatrixPosition( worldOf( light ) ); // 3rs: read without handing the matrix out
 					camera.position.copy( _lightPositionWorld );
 
 					_lookTarget.copy( camera.position );
@@ -535,7 +536,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
 
-				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs: as above
 
 				const geometry = objects.update( object );
 				const material = object.material;

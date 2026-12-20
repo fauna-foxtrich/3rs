@@ -5,19 +5,18 @@
 //! `castShadow || ( receiveShadow && VSM )` and the shadow frustum. JS then picks the depth material
 //! and draws. Anything not decided exactly here is emitted with E_ESC and decided by stock JS.
 
-use super::cull::{js_max3, sphere_verdict, C, CF_FRUSTUM, CF_VISIBLE, K_ESC, K_FAST};
-use super::A_WORLD;
+use super::cull::{js_max3, rec, sphere_inside, GeomRec, CF_FRUSTUM, CF_STALE, CF_VISIBLE, K_ESC, K_FAST};
 
 const E_ESC: u32 = 1 << 24; // JS runs three's own per-object code (from the isMesh test on)
 const E_UPDATE: u32 = 16 << 24; // first user of its geometry this render: JS calls objects.update()
 
-// column SF (written by the Object3D accessors)
+// seam column "shadow" (1 byte per slot, written by the Object3D accessors)
 const SF_CAST: u8 = 1; // object.castShadow is truthy
 const SF_RECEIVE: u8 = 2; // object.receiveShadow is truthy
 
 const R_VSM: u32 = 1; // shadowMap.type === VSMShadowMap
 
-static mut SF: *const u8 = core::ptr::null();
+static mut COL: usize = 0;
 
 #[repr(C)]
 pub struct Params {
@@ -29,19 +28,20 @@ pub struct Params {
     stamp: u32, // the cull organ's render stamp (geometry spheres, first-use marks)
     // out
     n: u32,
+    vis: *mut u32, // out: order position | entry flags, in traversal order (cull's scratch block)
 }
 
+/// `col` is the id of the seam column "shadow".
 #[no_mangle]
-pub unsafe extern "C" fn shadow_init(sf: *const u8) {
-    SF = sf;
+pub unsafe extern "C" fn shadow_init(col: usize) {
+    COL = col;
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn shadow_run(p: *mut Params) {
-    let c = C;
-    let sf = SF;
-    let world = A_WORLD as *const f64;
     let pr = &mut *p;
+    let col = COL;
+    let vis = pr.vis;
     let order = pr.order;
     let count = pr.count as usize;
     let mask = pr.mask;
@@ -53,29 +53,30 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
     let mut n = 0usize;
     let mut k = 0usize;
     while k < count {
-        let rec = order.add(k * 3);
-        let i = *rec as usize;
-        let cf = *c.cflags.add(i);
+        let ent = order.add(k * 3);
+        let i = *ent as usize;
+        let o = &*rec(i);
+        let cf = o.cf;
         if cf & CF_VISIBLE == 0 {
-            k = *rec.add(1) as usize; // skip the subtree
+            k = *ent.add(1) as usize; // skip the subtree
             continue;
         }
-        let kind = *c.kind.add(i);
-        if kind >= K_FAST && (*c.layers.add(i) & mask) != 0 && *sf.add(i) & want != 0 {
-            if kind == K_ESC {
-                *c.vis.add(n) = k as u32 | E_ESC;
+        let kind = o.kind;
+        if kind >= K_FAST && (o.layers & mask) != 0 && *crate::col(col, i) & want != 0 {
+            if kind == K_ESC || cf & CF_STALE != 0 {
+                *vis.add(n) = k as u32 | E_ESC;
                 n += 1;
             } else {
-                let g = *c.geom.add(i) as usize;
+                let g = o.geom as usize as *mut GeomRec;
                 let mut fl = 0u32;
                 let mut inside = true;
                 if cf & CF_FRUSTUM != 0 {
-                    if g == 0 || *c.gstamp.add(g) != stamp {
+                    if g.is_null() || (*g).stamp != stamp {
                         fl = E_ESC; // no current sphere for this geometry: stock computes it
                     } else {
                         // Sphere.applyMatrix4: center.applyMatrix4( m ); radius *= m.getMaxScaleOnAxis()
-                        let s = c.gsphere.add(g * 4);
-                        let e = world.add(i * 16);
+                        let s = g as *const f64;
+                        let e = crate::world(i) as *const f64;
                         let (x, y, z) = (*s, *s.add(1), *s.add(2));
                         let den = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15);
                         let mut cx = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12);
@@ -90,22 +91,20 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                         let sx = *e * *e + *e.add(1) * *e.add(1) + *e.add(2) * *e.add(2);
                         let sy = *e.add(4) * *e.add(4) + *e.add(5) * *e.add(5) + *e.add(6) * *e.add(6);
                         let sz = *e.add(8) * *e.add(8) + *e.add(9) * *e.add(9) + *e.add(10) * *e.add(10);
-                        match sphere_verdict(&pl, cx, cy, cz, *s.add(3), js_max3(sx, sy, sz)) {
-                            0 => inside = false,
-                            1 => {}
-                            _ => fl = E_ESC, // too close to call without three's own sqrt
-                        }
+                        inside = sphere_inside(&pl, cx, cy, cz, *s.add(3), js_max3(sx, sy, sz));
                     }
                 }
                 if inside {
-                    if fl == 0 && (g == 0 || *c.gseen.add(g) != stamp) {
+                    if fl == 0 {
                         // WebGLObjects.update() works once per geometry per frame; flag the first user
-                        fl = E_UPDATE;
-                        if g != 0 {
-                            *c.gseen.add(g) = stamp;
+                        if g.is_null() {
+                            fl = E_UPDATE;
+                        } else if (*g).seen != stamp {
+                            fl = E_UPDATE;
+                            (*g).seen = stamp;
                         }
                     }
-                    *c.vis.add(n) = k as u32 | fl;
+                    *vis.add(n) = k as u32 | fl;
                     n += 1;
                 }
             }

@@ -7,6 +7,8 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { DataTexture } from '../textures/DataTexture.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { warn } from '../utils.js';
+import { skeletonUpdate } from '../wasm/anim.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _offsetMatrix = /*@__PURE__*/ new Matrix4();
 const _identityMatrix = /*@__PURE__*/ new Matrix4();
@@ -155,7 +157,7 @@ class Skeleton {
 
 			if ( this.bones[ i ] ) {
 
-				inverse.copy( this.bones[ i ].matrixWorld ).invert();
+				inverse.copy( worldOf( this.bones[ i ] ) ).invert(); // 3rs: worldOf reads without handing the matrix out
 
 			}
 
@@ -194,7 +196,7 @@ class Skeleton {
 
 				if ( bone.parent && bone.parent.isBone ) {
 
-					bone.matrix.copy( bone.parent.matrixWorld ).invert();
+					bone.matrix.copy( worldOf( bone.parent ) ).invert();
 					bone.matrix.multiply( bone.matrixWorld );
 
 				} else {
@@ -221,16 +223,23 @@ class Skeleton {
 		const boneMatrices = this.boneMatrices;
 		const boneTexture = this.boneTexture;
 
-		// flatten bone matrices to array
+		// 3rs: the whole skeleton in one wasm call; the stock loop below remains for skeletons the kernel
+		// cannot honour (foreign bones or boneMatrices) and for `__3RS.off`. (worldOf: a read that
+		// does not hand the bone's matrixWorld out, which would cost the matrix pass a copy per frame.)
+		if ( skeletonUpdate( this ) === false ) {
 
-		for ( let i = 0, il = bones.length; i < il; i ++ ) {
+			// flatten bone matrices to array
 
-			// compute the offset between the current and the original transform
+			for ( let i = 0, il = bones.length; i < il; i ++ ) {
 
-			const matrix = bones[ i ] ? bones[ i ].matrixWorld : _identityMatrix;
+				// compute the offset between the current and the original transform
 
-			_offsetMatrix.multiplyMatrices( matrix, boneInverses[ i ] );
-			_offsetMatrix.toArray( boneMatrices, i * 16 );
+				const matrix = bones[ i ] ? worldOf( bones[ i ] ) : _identityMatrix;
+
+				_offsetMatrix.multiplyMatrices( matrix, boneInverses[ i ] );
+				_offsetMatrix.toArray( boneMatrices, i * 16 );
+
+			}
 
 		}
 

@@ -1,0 +1,9 @@
+1..1983
+# pass 1978
+# skip 0
+# todo 1
+# fail 4
+not ok - Core > Object3D > translateOnAxis
+not ok - Core > Object3D > updateMatrix
+not ok - Core > Object3D > updateMatrixWorld
+not ok - Core > Object3D > updateWorldMatrix

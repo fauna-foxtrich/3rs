@@ -49,6 +49,8 @@ if ( process.argv[ 2 ] === 'odd' ) {
 
 	scenarios.length = 0;
 	for ( const odd of [ 'layers', 'field', 'order', 'children', 'getter' ] ) for ( const pure of [ false, true ] ) scenarios.push( { n: 1500, seed: seed ++, frames: 5, odd, pure, transmission: true } );
+	for ( const noauto of [ false, true ] ) for ( const pure of [ false, true ] ) scenarios.push( { n: 1500, seed: seed ++, frames: 6, odd: 'hand', noauto, pure, transmission: true } );
+	for ( const pure of [ false, true ] ) scenarios.push( { n: 1500, seed: seed ++, frames: 5, odd: 'stockborn', pure, transmission: true } );
 
 }
 
@@ -93,7 +95,7 @@ const server = await serve( { trunk, cull: tree, bench: here }, port );
 const browser = await puppeteer.launch( { headless: true, executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome', args: [ '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist' ], protocolTimeout: 0 } );
 
 let failed = 0, items = 0, cases = 0;
-const totals = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, escapes: 0, jsSorts: 0, kernelSorts: 0 };
+const totals = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0 };
 
 try {
 

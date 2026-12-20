@@ -220,6 +220,37 @@ export function diffScene( T, o ) {
 		for ( let i = 0; i < 6; i ++ ) { const x = new Own( geoms[ i ] ); place( x ); pick( parents ).add( x ); }
 		for ( let i = 0; i < 6; i ++ ) { const x = new T.Mesh( geoms[ i ], mats[ i ] ); Object.defineProperty( x, 'geometry', { value: geoms[ 5 ], writable: true, enumerable: true } ); place( x ); pick( parents ).add( x ); }
 
+	} else if ( o.odd === 'hand' ) {
+
+		// world matrices that user code holds and writes by hand: some on objects three no longer updates
+		// (the write stays), some from scene.onBeforeRender, after the renderer's own matrix pass
+		const R2 = prng( o.seed + 7 );
+		const some = [];
+		for ( let i = 0; i < 60; i ++ ) some.push( pick( renderables ) );
+		for ( let i = 0; i < 10; i ++ ) some[ i ].matrixWorldAutoUpdate = false;
+		for ( let i = 40; i < 60; i ++ ) some[ i ].matrixWorld; // only read
+		if ( o.noauto ) scene.matrixWorldAutoUpdate = false;
+
+		scene.onBeforeRender = () => {
+
+			for ( let i = 0; i < 40; i += 2 ) {
+
+				const e = some[ i ].matrixWorld.elements;
+				e[ 12 + ( i % 3 ) ] += ( R2() - 0.5 ) * 80;
+				if ( i % 8 === 0 ) e[ 0 ] *= 0.5 + R2();
+
+			}
+
+		};
+
+	} else if ( o.odd === 'stockborn' ) {
+
+		// objects born while the matrix organ is switched off are stock objects, in the same scene
+		const keep = globalThis.__3RS;
+		globalThis.__3RS = { ...( keep || {} ), off: [ 'matrix' ] };
+		for ( let i = 0; i < 6; i ++ ) { const x = new T.Mesh( pick( geoms ), pick( mats ) ); place( x ); x.add( new T.Mesh( pick( geoms ), pick( mats ) ) ); pick( parents ).add( x ); all.push( x ); renderables.push( x ); }
+		globalThis.__3RS = keep;
+
 	}
 	if ( o.nan ) {
 
@@ -265,6 +296,7 @@ export function diffScene( T, o ) {
 
 		}
 
+		if ( o.noauto && step % 2 === 0 ) scene.updateMatrixWorld();
 		camera.position.set( ( R() - 0.5 ) * 20, ( R() - 0.5 ) * 20, 30 + R() * 30 );
 		camera.rotation.set( ( R() - 0.5 ) * 0.5, ( R() - 0.5 ) * 0.5, 0 );
 		if ( step % 3 === 2 ) camera.layers.toggle( 2 );
@@ -307,8 +339,8 @@ function edgeCases( T, scene, camera, R ) {
 
 		} else {
 
-			// around the edge of the kernel's guard band (1e-14, relative): just inside it the object
-			// is handed to stock, just outside the kernel decides
+			// a relative distance from the plane of the order of rounding error and a little more
+			// (these straddled the guard band the kernel had before it could take an exact sqrt)
 			const rel = [ 0.5e-14, 0.9e-14, 1.1e-14, 2e-14, 1e-13, 1e-12, 1e-9 ][ ( i >> 1 ) % 7 ] * ( ( i >> 4 ) % 2 ? 1 : - 1 );
 			p.addScaledVector( plane.normal, Math.abs( target ) * rel );
 

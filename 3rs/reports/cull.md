@@ -214,3 +214,151 @@ did work for), render item creation, LOD.update (run up front for each reachable
 - Decide the sqrt policy for the kernel (hazard 2).
 - A `slab.crossings` counter and a shared `__3RS.off` reader; trunk has neither.
 - Box note: Chrome is `/usr/bin/google-chrome` here, `/opt/pw-browsers` does not exist.
+
+---
+
+# Adoption (seam round)
+
+2026-12-19 evening, hearth, Chrome 156 headless. Head `545358d` plus this report, merged with trunk `fe575eb`
+(seam, gate, raycast, geom, anim, batched, seam2 a, b, c1). Trunk moved five times while I worked; I merged
+each time, so the branch merges into trunk with no conflict as of `fe575eb`. Sections above describe the
+branch before the seam; where they disagree with this one, this one holds (hazards 1, 2 and 8 are gone, the
+unit numbers are replaced).
+
+## What changed
+
+- **slab.js**: my edits are dropped, trunk's file is taken whole. `cull.js` exports the same names as before.
+  One signature changed: `cullInit( object, slotHandle )` and `layersView( object )`.
+- **Columns, nothing sized by MAX_NODES.** Per-object state is one seam column, `cull`, 32 bytes per slot
+  (renderOrder f64, layers mask i32, object id u32, geometry record address u32, material record address u32,
+  flags u8, kind u8). The geometry and material slot tables are gone: each geometry (40 bytes) and material
+  (16 bytes) gets one `slab.mallocFor` record, and the object's record holds its address. Each scene's cached
+  order is a `mallocFor` block of its own. Scratch and output are one `slab.malloc` block, 84 bytes per position
+  of the largest order seen. Memory use now follows the scene: about 6 MB at 50k objects (by arithmetic, not measured), where the old
+  layout would have reserved 704 MB at the new MAX_NODES.
+- **No cached typed arrays.** Accessors use the seam's live bindings (`MEM_U8` ...); per-render code fetches
+  `slab.F64` etc. after its last allocation and re-fetches when `slab.generation` moves across a call into
+  three's own code. No statement of the form `U32[ i ] = slab.alloc( n )`.
+- **`crate::exact::sqrt`**: the guard band and the "too close to call" verdict are deleted. The frustum test is
+  now a transcription of `Sphere.applyMatrix4` + `Frustum.intersectsSphere`. Escapes in the full differential
+  fell from 466,698 to 453,296.
+- **World matrices**: the kernel reads `crate::world( slot )`; `cull.js` uses `worldOf( object )` in its copy of
+  the per-object stock path. No `obj.matrixWorld` read is left in the organ.
+- **Handed-out matrices.** A world Matrix4 that user code holds can be written by hand after the seam's pass
+  (from `scene.onBeforeRender`, from an `updateMatrixWorld` override, or with `scene.matrixWorldAutoUpdate` off),
+  and stock renders with what it holds. Before each kernel call the glue compares every handed-out world matrix
+  of a fast object with the slab, and one that differs goes to stock JS for that render. Covered by four new
+  `hand` scenarios; with the check disabled, three of them fail.
+- **Objects born with the matrix organ off** have no slot. The accessors give them the plain own property stock
+  has, and a scene that contains one takes the stock path. Two new `stockborn` scenarios.
+- **Out of memory**: a failed allocation sends the object, or the scene, to the stock path.
+- **Dirty tracking**: the organ writes nothing the matrix update depends on, so it calls no mark function. The
+  three "this scene must go stock" invalidations use `treeChanged( object )`.
+- **Outside the organ, five one-line edits in `WebGLRenderer.js`**: `object.matrixWorld` became
+  `worldOf( object )` in `projectObject` (2), `renderObject`, `renderBufferDirect` and `setProgram`. Without
+  them every drawn object is handed out on the first frame. Trunk's sweep had not touched that file. GL call
+  trace is identical. Revert them if the draw organ wants those lines.
+
+## Grades
+
+| check | result |
+|---|---|
+| unit, `UnitTests.html` | 1982 pass, 0 fail, 1 todo; same with `off: ['cull']` and `off: true` |
+| unit, `UnitTestsAddons.html` | 145 pass, 0 fail; same with both switches |
+| differential, full, against trunk | 105 scenarios, 981,548 draw items, 0 mismatches |
+| differential, `odd` (16 scenarios now), against trunk and against stock r187 | 26,475 draw items, 0 mismatches each |
+| differential, `quick`, against stock r187 | 39 scenarios, 120,566 draw items, 0 mismatches |
+| gate scenario `cull` (`3rs/diff/cull.scenario.mjs`) | 824,304 numbers, 0 mismatches, 3 runs |
+
+The unit runs and the full differential were made one merge earlier (`fb7b758`, trunk `f2e2bdc`). On the final
+tree I reran `odd`, `quick` and the gate, which runs both unit suites.
+
+Gate, `node 3rs/gate/run.mjs --quick --base trunk`, head `545358d`, base `fe575eb`, exit 0:
+
+    PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
+      tests: +0 −0
+      speed: not measured (--quick)
+      render: GL call trace equality: pass
+    unit tests     PASS  +0 −0  (core 1982 / 0 / 1, addons 145 / 0 / 0, base the same)
+    oracle         PASS  4985 cases × 3 configurations, all bit-exact
+    differential   PASS  7 scenarios, 438,711,424 cases, 0 mismatches (cull: 824,304)
+    GL call trace  PASS  20/20 call streams identical to base (54,363 GL calls)
+    deviations     PASS  no file under test/ differs from base
+    size           PASS  kernel.wasm 80,880 B (+5,253); three.core.js + three.module.js +38,531 B
+
+## Speed after adoption
+
+Same method as above (visibility + sort phase, median of 5 interleaved rounds of 80 frames, JIT warm), against
+**stock r187** (`7e89746`), measured at `fb7b758`. Load average 3 to 6 from other agents; treat single cells as
+±20%. Not re-measured after the last merge (seam2 b, c1); the node micro-benchmark did not move across it.
+
+| scene | objects | in frustum | stock ms | cull ms | speed-up |
+|---|---|---|---|---|---|
+| shared | 1,000 | 10% | 0.130 | 0.040 | 3.3× |
+| shared | 1,000 | 50% | 0.205 | 0.130 | 1.6× |
+| shared | 1,000 | 100% | 0.365 | 0.140 | 2.6× |
+| shared | 10,000 | 10% | 1.835 | 0.460 | 4.0× |
+| shared | 10,000 | 50% | 3.745 | 1.305 | 2.9× |
+| shared | 10,000 | 100% | 5.435 | 1.295 | 4.2× |
+| shared | 50,000 | 10% | 8.620 | 3.095 | 2.8× |
+| shared | 50,000 | 50% | 19.520 | 4.800 | 4.1× |
+| shared | 50,000 | 100% | 31.180 | 7.540 | 4.1× |
+| unique geometry + material | 50,000 | 10% | 11.955 | 11.520 | 1.0× |
+| unique geometry + material | 50,000 | 50% | 21.220 | 23.625 | 0.90× |
+| unique geometry + material | 50,000 | 100% | 32.330 | 42.895 | 0.75× |
+| groups of 10 | 50,000 | 10% | 11.610 | 2.760 | 4.2× |
+| groups of 10 | 50,000 | 100% | 39.320 | 7.450 | 5.3× |
+| sortObjects = false | 50,000 | 10% | 7.290 | 2.205 | 3.3× |
+| sortObjects = false | 50,000 | 100% | 11.070 | 3.790 | 2.9× |
+| every `matrixWorld` read by user code | 50,000 | 10% | 9.155 | 7.485 | 1.2× |
+| every `matrixWorld` read by user code | 50,000 | 100% | 37.455 | 11.725 | 3.2× |
+| one add + remove per frame | 50,000 | 50% | 20.820 | 18.150 | 1.15× |
+
+Against trunk's own stock path (same phase, trunk `23dfdf0`, one merge earlier still) the shared rows were 2.8×
+to 4.6× and the unique rows 1.1× to 1.4×; data in `3rs/bench/cull/results-speed-vs-trunk.json`.
+
+Reading it:
+- Shared scenes are where they were before the seam (2.8× to 4.8× then, on the same box under similar load).
+- **Handed-out matrices cost about 90 ns per object per render** (4.5 ms at 50k, memory-bound: one scattered
+  JS array and one slab record each). With every matrix handed out and 10% in the frustum that leaves 1.2×.
+  Any three read site that still says `obj.matrixWorld` for scene objects puts a scene on those rows.
+  `WebGLShadowMap` is one; `organ/shadow` should take it.
+- Unique geometry and material per mesh is still parity at best, and behind at 100% in this run (0.75×; the run
+  against trunk had 1.1×). The per-geometry and per-material sync is 4.5 ms at 50k.
+- The kernel's walk got no faster: the world matrix now sits inside a 336-byte record instead of a dense
+  128-byte array, which offsets what the exact sqrt saved.
+
+Crossings: still 1 `cull_run` per render, 0 when the scene goes stock. Counted in `slab.crossings` as well.
+
+## Seam API: missing or awkward
+
+Fixed on trunk while I was working (seam2), so listed only for the record: `mallocFor` + `free` could free a
+block twice after reuse; signed address arithmetic; no live bindings other than `FLAG_BYTES`; no name for the
+handed-out bit.
+
+Still open:
+1. **No way to learn that a handed-out matrix was written.** This is the 90 ns above. The seam compares the same
+   matrices on its own pass moments earlier. Either the contract says a hand-write between the renderer's
+   `updateMatrixWorld` and the cull is not honoured (then the check can be skipped when that pass just ran and
+   no user hook or override ran since), or the seam exposes its handed-out list so organs do not keep a second.
+2. `isHandedOut( object )` needs the object. A per-render scan wants the byte address; I read
+   `flags address + 1` directly, which is the seam's private layout.
+3. `registerObject3D` is exported by both `slab.js` and `cull.js`. Object3D.js imports mine under an alias.
+4. Gate adapter: both sides share one page, so three's id counters and module-level resources (the one Sprite
+   geometry) differ between sides. A scenario that records ids has to normalise them; worth a line in `gate.mjs`.
+5. `gate-check.mjs` and `run.mjs` default to `Three.Core.js`; a renderer organ must pass `entry: 'src/Three.js'`.
+6. Trunk's reference tree changed under running measurements. A tag per fusion step would let an organ say
+   exactly what it was graded against.
+
+Not used yet, landed on trunk in seam2 (b) after my port: the shared order (`orderOf`), per-root invalidation
+and the world-sphere column. They are what I asked for in the first report. Using them would remove my own
+walk (the 12 ms rebuild in the churn row) and the world-matrix read (about half the kernel's walk). Next step
+for this organ; not started.
+
+## Files touched in three's tree, against trunk `fe575eb`
+
+`src/wasm/cull.js` new, 860 lines; `3rs/kernel/src/cull.rs` new, 468 lines; `lib.rs` +1; `Object3D.js` +19 −1;
+`Mesh.js`, `Line.js`, `Points.js` +11 each; `WebGLRenderer.js` +12 −7 (the cull call,
+the sort condition, five `worldOf` reads); `WebGLRenderLists.js` +45 (`pushItem`, SCAFFOLD);
+`kernel.wasm.js` regenerated. Nothing under `test/`. New for the gate: `3rs/diff/cull.scenario.mjs`,
+`3rs/diff/scenarios/cull-lists.js`.

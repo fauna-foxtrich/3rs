@@ -11,6 +11,7 @@ import { Frustum } from '../math/Frustum.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Color } from '../math/Color.js';
 import { FrustumArray } from '../math/FrustumArray.js';
+import { kBatched, batchedRegister, batchedInit, batchedNewInfo, plainInstanceInfo, batchedUpdate, batchedComputeBoundingBox, batchedComputeBoundingSphere, batchedRaycastCandidates, worldOf } from '../wasm/batched.js';
 
 function ascIdSort( a, b ) {
 
@@ -138,7 +139,7 @@ function copyArrayContents( src, target ) {
 
 		// if the arrays use the same data layout we can use a fast block copy
 		const len = Math.min( src.length, target.length );
-		target.set( new src.constructor( src.buffer, 0, len ) );
+		target.set( new src.constructor( src.buffer, src.byteOffset, len ) ); // 3rs: src may be a view into wasm memory
 
 	}
 
@@ -295,6 +296,10 @@ class BatchedMesh extends Mesh {
 
 		this._initMatricesTexture();
 		this._initIndirectTexture();
+
+		// 3rs: instance state (matrices, draw lists, visibility, geometry ids) moves into wasm memory;
+		// null when the organ is switched off
+		this[ kBatched ] = batchedInit( this );
 
 	}
 
@@ -521,6 +526,8 @@ class BatchedMesh extends Mesh {
 		const boundingBox = this.boundingBox;
 		const instanceInfo = this._instanceInfo;
 
+		if ( this[ kBatched ] !== null && batchedComputeBoundingBox( this ) ) return; // 3rs
+
 		boundingBox.makeEmpty();
 		for ( let i = 0, l = instanceInfo.length; i < l; i ++ ) {
 
@@ -550,6 +557,8 @@ class BatchedMesh extends Mesh {
 
 		const boundingSphere = this.boundingSphere;
 		const instanceInfo = this._instanceInfo;
+
+		if ( this[ kBatched ] !== null && batchedComputeBoundingSphere( this ) ) return; // 3rs
 
 		boundingSphere.makeEmpty();
 		for ( let i = 0, l = instanceInfo.length; i < l; i ++ ) {
@@ -583,12 +592,6 @@ class BatchedMesh extends Mesh {
 
 		}
 
-		const instanceInfo = {
-			visible: true,
-			active: true,
-			geometryIndex: geometryId,
-		};
-
 		let drawId = null;
 
 		// Prioritize using previously freed instance ids
@@ -597,12 +600,27 @@ class BatchedMesh extends Mesh {
 			this._availableInstanceIds.sort( ascIdSort );
 
 			drawId = this._availableInstanceIds.shift();
-			this._instanceInfo[ drawId ] = instanceInfo;
 
 		} else {
 
 			drawId = this._instanceInfo.length;
+
+		}
+
+		// 3rs: the info object is a view onto the wasm columns (created once the id is known)
+		const instanceInfo = this[ kBatched ] !== null ? batchedNewInfo( this, drawId, geometryId ) : {
+			visible: true,
+			active: true,
+			geometryIndex: geometryId,
+		};
+
+		if ( drawId === this._instanceInfo.length ) {
+
 			this._instanceInfo.push( instanceInfo );
+
+		} else {
+
+			this._instanceInfo[ drawId ] = instanceInfo;
 
 		}
 
@@ -1419,7 +1437,7 @@ class BatchedMesh extends Mesh {
 
 		const instanceInfo = this._instanceInfo;
 		const geometryInfoList = this._geometryInfo;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read without handing the matrix out
 		const batchGeometry = this.geometry;
 
 		// iterate over each geometry
@@ -1438,7 +1456,13 @@ class BatchedMesh extends Mesh {
 
 		}
 
-		for ( let i = 0, l = instanceInfo.length; i < l; i ++ ) {
+		// 3rs: one wasm call finds the instances that pass Mesh.raycast's bounding sphere gate;
+		// null means test every instance, as stock does
+		const candidates = batchedRaycastCandidates( this, raycaster, _mesh );
+
+		for ( let k = 0, l = candidates !== null ? candidates.length : instanceInfo.length; k < l; k ++ ) {
+
+			const i = candidates !== null ? candidates[ k ] : k;
 
 			if ( ! instanceInfo[ i ].visible || ! instanceInfo[ i ].active ) {
 
@@ -1493,7 +1517,7 @@ class BatchedMesh extends Mesh {
 			boundingBox: info.boundingBox !== null ? info.boundingBox.clone() : null,
 			boundingSphere: info.boundingSphere !== null ? info.boundingSphere.clone() : null,
 		} ) );
-		this._instanceInfo = source._instanceInfo.map( info => ( { ...info } ) );
+		this._instanceInfo = source._instanceInfo.map( plainInstanceInfo ); // 3rs: `{ ...info }`, also for views
 
 		this._availableInstanceIds = source._availableInstanceIds.slice();
 		this._availableGeometryIds = source._availableGeometryIds.slice();
@@ -1587,6 +1611,9 @@ class BatchedMesh extends Mesh {
 			return;
 
 		}
+
+		// 3rs: cull + sort + draw list in one wasm call; false when this call needs the stock path below
+		if ( this[ kBatched ] !== null && batchedUpdate( this, camera, geometry, material, drawFormat ) ) return;
 
 		// the indexed version of the multi draw function requires specifying the start
 		// offset in bytes.
@@ -1823,5 +1850,7 @@ class BatchedMesh extends Mesh {
 	}
 
 }
+
+batchedRegister( BatchedMesh );
 
 export { BatchedMesh };

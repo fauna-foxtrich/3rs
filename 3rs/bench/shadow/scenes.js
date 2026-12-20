@@ -74,7 +74,8 @@ function skinned( T, material ) {
 /**
  * o: { seed, n, lights: [ 'dir' | 'spot' | 'point', ... ], type: 'pcf' | 'basic' | 'vsm', extent,
  *      hooks, csm, manual (shadow.autoUpdate=false on the lights, needsUpdate now and then), mapAuto
- *      (shadowMap.autoUpdate=false), odd (class field named castShadow), typeFlip, mapSize }
+ *      (shadowMap.autoUpdate=false), odd (class field named castShadow), typeFlip, mapSize, hand (world
+ *      matrices written by hand), idBase (subtracted from the material ids the hooks log) }
  */
 export function diffScene( T, renderer, o ) {
 
@@ -139,7 +140,7 @@ export function diffScene( T, renderer, o ) {
 
 	class OddMesh extends T.Mesh { castShadow = true; } // shadows the accessor: the scene is stock's
 
-	const objects = [], groups = [ scene ], log = [];
+	const objects = [], groups = [ scene ], log = [], hand = [];
 	let hookCount = 0;
 
 	const place = m => {
@@ -200,13 +201,16 @@ export function diffScene( T, renderer, o ) {
 
 		if ( m.isMesh && R() < 0.03 ) { m.customDepthMaterial = customDepth; m.customDistanceMaterial = customDistance; }
 
+		// user code reads the world matrix and later writes into it by hand (the seam calls it handed out)
+		if ( o.hand && m.isMesh && ! m.isSkinnedMesh && R() < 0.1 ) { m.updateMatrix(); m.matrixAutoUpdate = false; hand.push( m ); }
+
 		if ( o.hooks && m.isMesh && R() < o.hooks ) {
 
 			// user code inside the walk: it records, and it changes what stock has not walked yet
 			const id = hookCount ++;
 			m.onBeforeShadow = function ( rnd, obj, cam, shadowCam, geometry, depthMaterial, group ) {
 
-				log.push( 'b', id, depthMaterial.id, group ? 1 : 0 );
+				log.push( 'b', id, depthMaterial.id - ( o.idBase || 0 ), group ? 1 : 0 );
 				const victim = objects[ ( id * 7919 + log.length ) % objects.length ];
 				if ( id % 3 === 0 ) victim.visible = ! victim.visible;
 				else if ( id % 3 === 1 ) victim.castShadow = ! victim.castShadow;
@@ -252,6 +256,8 @@ export function diffScene( T, renderer, o ) {
 			else if ( m.isMesh && ! m.isSkinnedMesh && ! m.isInstancedMesh && m.geometry !== grouped ) m.geometry = pick( geoms );
 
 		}
+
+		for ( let j = 0; j < hand.length; j ++ ) if ( ( j + f ) % 3 === 0 ) { const e = hand[ j ].matrixWorld.elements; e[ 12 ] += 3; e[ 13 ] += 1; }
 
 		for ( const m of objects ) if ( m.userData.bone ) m.userData.bone.rotation.z = Math.sin( f * 0.7 ) * 0.5;
 

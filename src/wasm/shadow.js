@@ -14,36 +14,36 @@
 //
 // Switch: globalThis.__3RS = { off: [ 'shadow' ] } (or off: true, or 'cull' off), read per walk.
 //
-// Columns owned by this organ (contract §10), allocated with slab.organAlloc():
+// State owned by this organ (contract §10):
 //
-//   SF   u8, per Object3D slot (MAX_NODES entries)
+//   seam column "shadow", 1 byte per Object3D slot (zeroed by the seam when a slot is recycled):
 //        1 castShadow is truthy, 2 receiveShadow is truthy
 //        writes: Object3D accessors castShadow / receiveShadow      reads: kernel
+//   one parameter block, slab.alloc( 224 )
 //
-// Read from the cull organ (not written, except GSEEN and VIS): CF, KIND, LAY, GEOM, GS, GST, the
-// order arena; GSEEN (first-use mark per geometry, same meaning as in cull); VIS (cull's output
-// scratch, free once cullProject has returned) holds this organ's output list.
+// Read from the cull organ: its "cull" column (visible, frustumCulled, kind, layers, geometry record), the
+// geometry records (sphere, sync stamp; the first-use mark is written, with cull's meaning and stamp), the
+// order block of the scene, and cull's output scratch (free once cullProject has returned), which holds this
+// organ's output list. The stale bit cull sets for one kernel call is set again for each of ours.
+// World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
-import { kI, MAX_NODES, MEMORY, organAlloc, _kernel as ex } from './slab.js';
-import { cullShared, cullTake, cullValid } from './cull.js';
+import { kI, MEM_U8, MEM_U32, slab, organOff, worldOf } from './slab.js';
+import { cullShared, cullLast, cullValid } from './cull.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
 
 export const kCastShadow = Symbol( '3rs_castShadow' );
 export const kReceiveShadow = Symbol( '3rs_receiveShadow' );
+const kS = Symbol( '3rs_shadowFlags' ); // byte address of the object's flags in the "shadow" column
 
-const U8 = new Uint8Array( MEMORY.buffer );
-const U32 = new Uint32Array( MEMORY.buffer );
-const I32 = new Int32Array( MEMORY.buffer );
-const F64 = new Float64Array( MEMORY.buffer );
+const ex = slab.kernel; // null if the kernel could not be instantiated: everything is stock
+const COL = ex !== null ? slab.addColumn( 'shadow', Uint8Array, 1 ) : null;
+const bPARAMS = ex !== null ? slab.alloc( 224 ) : 0;
+const P_F64 = bPARAMS / 8, P_U32 = ( bPARAMS + 192 ) / 4;
 
-const SF = organAlloc( MAX_NODES );
-const bPARAMS = organAlloc( 216 );
-const P_F64 = bPARAMS >> 3, P_U32 = ( bPARAMS + 192 ) >> 2;
+if ( ex !== null ) ex.shadow_init( COL.id );
 
-ex.shadow_init( SF );
-
-const { bORD, ORD, VIS, kStock } = cullShared;
+const { kStock, R_CF, CF_STALE } = cullShared;
 
 const SF_CAST = 1, SF_RECEIVE = 2;
 const E_ESC = 1 << 24, E_UPDATE = 16 << 24, E_POS = 0xffffff;
@@ -52,17 +52,41 @@ export const shadowStats = { walks: 0, crossings: 0, stock: 0, casters: 0, escap
 
 // ---- Object3D state --------------------------------------------------------------------------
 
+// an object without a slot (matrix organ off) gets the plain own property stock has
+const _ownProp = { value: undefined, writable: true, enumerable: true, configurable: true };
+
+function own( o, name, v ) {
+
+	_ownProp.value = v;
+	Object.defineProperty( o, name, _ownProp );
+	_ownProp.value = undefined;
+
+}
+
+// address of the object's flags (constant for the life of its slot), - 1 for an object without a slot
+function flagsOf( o ) {
+
+	const i = o[ kI ];
+	if ( i === undefined || COL === null ) return - 1;
+	return o[ kS ] = COL.ptr( i );
+
+}
+
 export function setCastShadow( o, v ) {
 
+	let p = o[ kS ];
+	if ( p === undefined && ( p = flagsOf( o ) ) === - 1 ) { own( o, 'castShadow', v ); return; }
 	o[ kCastShadow ] = v;
-	if ( v ) U8[ SF + o[ kI ] ] |= SF_CAST; else U8[ SF + o[ kI ] ] &= ~ SF_CAST;
+	if ( v ) MEM_U8[ p ] |= SF_CAST; else MEM_U8[ p ] &= ~ SF_CAST;
 
 }
 
 export function setReceiveShadow( o, v ) {
 
+	let p = o[ kS ];
+	if ( p === undefined && ( p = flagsOf( o ) ) === - 1 ) { own( o, 'receiveShadow', v ); return; }
 	o[ kReceiveShadow ] = v;
-	if ( v ) U8[ SF + o[ kI ] ] |= SF_RECEIVE; else U8[ SF + o[ kI ] ] &= ~ SF_RECEIVE;
+	if ( v ) MEM_U8[ p ] |= SF_RECEIVE; else MEM_U8[ p ] &= ~ SF_RECEIVE;
 
 }
 
@@ -111,6 +135,7 @@ function check( c ) {
 
 	}
 
+	c.shadowRec = c.rec; // cull makes a new record list at every build of the order
 	c.shadowOK = ok;
 	return ok;
 
@@ -120,15 +145,16 @@ function check( c ) {
 
 let _hookStamp = 0; // stamp of the render in which user code ran inside the shadow walk
 
-// first statement of WebGLShadowMap.render: the cull organ's cache for this render, or null
+// first statement of WebGLShadowMap.render: the cull organ's cache of its last render, or null.
+// shadowWalk refuses it unless it was made in this render of this renderer for this scene.
 export function shadowBegin() {
 
-	return cullTake();
+	return ex !== null ? cullLast() : null;
 
 }
 
 // WebGLShadowMap.renderObject for one object that is visible and whose ancestors are, without the
-// descent into its children (r187, verbatim apart from the names of the shadow map's internals)
+// descent into its children (r187, verbatim apart from the names of the shadow map's internals and worldOf( object ) for object.matrixWorld)
 function stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ) {
 
 	const visible = object.layers.test( layers );
@@ -137,7 +163,7 @@ function stockOne( object, camera, shadowCamera, light, layers, type, frustum, r
 
 		if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) ) {
 
-			object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+			object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
 
 			const geometry = objects.update( object );
 			const material = object.material;
@@ -185,7 +211,7 @@ function resume( c, k, camera, shadowCamera, light, layers, type, ctx ) {
 	_hookStamp = c.stamp;
 	shadowStats.resumes ++;
 
-	const objs = c.objs, ord = ORD + c.ptr * 3;
+	const objs = c.objs, ord = c.ptr / 4, U32 = MEM_U32; // nothing allocates before the path is read
 	const chain = [];
 
 	for ( let pos = k; pos !== 0; ) {
@@ -226,14 +252,14 @@ function resume( c, k, camera, shadowCamera, light, layers, type, ctx ) {
  */
 export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
-	if ( c === null ) return false;
-
-	const cfg = globalThis.__3RS;
-	if ( cfg !== undefined && ( cfg.off === true || ( Array.isArray( cfg.off ) && cfg.off.includes( 'shadow' ) ) ) ) return false;
+	if ( c === null || organOff( 'shadow' ) ) return false;
 
 	shadowStats.walks ++;
 
-	if ( c.stamp === _hookStamp || cullValid( c, scene ) === false || ( c.shadowOK === undefined ? check( c ) : c.shadowOK ) === false ||
+	const renderer = ctx.renderer, objects = ctx.objects, getDepthMaterial = ctx.getDepthMaterial;
+
+	if ( c.stamp === _hookStamp || cullValid( c, scene, objects, renderer.info.render.frame ) === false ||
+		( c.shadowRec !== c.rec ? check( c ) : c.shadowOK ) === false ||
 		Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
 
 		shadowStats.stock ++;
@@ -241,8 +267,10 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 	}
 
-	// parameters
+	// parameters. Nothing below allocates until the kernel has returned: the arrays stay valid.
 
+	const F64 = slab.F64, I32 = slab.I32, U8 = MEM_U8;
+	let U32 = MEM_U32, gen = slab.generation;
 	const planes = frustum.planes;
 
 	for ( let j = 0; j < 6; j ++ ) {
@@ -252,22 +280,36 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 	}
 
-	U32[ P_U32 ] = bORD + c.ptr * 12;
+	const bVIS = cullShared.vis();
+
+	U32[ P_U32 ] = c.ptr;
 	U32[ P_U32 + 1 ] = c.count;
 	I32[ P_U32 + 2 ] = layers.mask;
 	U32[ P_U32 + 3 ] = type === VSMShadowMap ? 1 : 0;
 	U32[ P_U32 + 4 ] = c.stamp;
+	U32[ P_U32 + 6 ] = bVIS;
+
+	// fast objects whose world Matrix4, held by user code, differed from the slab when cull looked: stock's
+	const stale = c.lastStale, rec = c.rec;
+	if ( stale !== null ) for ( let j = 0, l = stale.length; j < l; j ++ ) U8[ rec[ stale[ j ] ] + R_CF ] |= CF_STALE;
 
 	ex.shadow_run( bPARAMS );
 	shadowStats.crossings ++;
+	slab.crossings ++;
+
+	if ( stale !== null ) for ( let j = 0, l = stale.length; j < l; j ++ ) U8[ rec[ stale[ j ] ] + R_CF ] &= ~ CF_STALE;
 
 	const n = U32[ P_U32 + 5 ];
+	const VIS = bVIS / 4;
 	const objs = c.objs, posGeometry = c.posGeometry, posMaterial = c.posMaterial;
-	const renderer = ctx.renderer, objects = ctx.objects, getDepthMaterial = ctx.getDepthMaterial;
 
 	shadowStats.casters += n;
 
 	for ( let e = 0; e < n; e ++ ) {
+
+		// three's own code runs inside this loop (objects.update, the stock path of an escape) and may allocate
+		// slab memory, which replaces the arrays
+		if ( slab.generation !== gen ) { U32 = MEM_U32; gen = slab.generation; }
 
 		const v = U32[ VIS + e ];
 		const k = v & E_POS;
@@ -297,7 +339,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 		// the kernel has made stock's tests; what follows is the body of stock's `if`
 
-		object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+		object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
 
 		const geometry = ( v & E_UPDATE ) !== 0 ? objects.update( object ) : posGeometry[ k ]; // a no-op for every later user of the same geometry
 		const material = posMaterial[ k ];

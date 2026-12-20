@@ -1,6 +1,20 @@
-// 3rs spike, design A ("views"): Object3D transform storage lives in wasm linear memory.
-// position/quaternion/scale/matrix/matrixWorld of every Object3D are views onto one slab;
-// Object3D.updateMatrixWorld() on a tree becomes one wasm call.
+// 3rs seam: Object3D transform state lives in wasm linear memory ("the slab"), and
+// Object3D.updateMatrixWorld() on a tree is one wasm call that recomputes only what changed.
+//
+// position / quaternion / scale are views: their components are accessors that read and write the slab.
+// matrix / matrixWorld are ordinary Matrix4 objects ("mirrors"). The slab holds the truth; a mirror is filled
+// from it when somebody asks for it. Once user code has been handed a mirror (`obj.matrixWorld`), it may write
+// it at any time, so from then on the glue compares it with the slab before every pass and copies it back out
+// after, which is what makes direct writes to `matrix.elements` behave as in stock.
+//
+// Layout. Per-object state is kept in columns indexed by slot (obj[ kI ]). A column is a list of blocks of
+// BLOCK_SLOTS slots; blocks are allocated as slots are handed out and never move, so every address and every
+// index stays valid when the slab grows. Core columns (owned by this file and 3rs/kernel/src/lib.rs):
+//   XF    Float64 x42  position 3, quaternion 4, scale 3, local matrix 16, world matrix 16
+//         writers: JS views (TRS), kernel (matrices), JS (matrices written by hand). readers: everyone.
+//   META  16 bytes     parent slot i32, world version u32, parent version u32, flags u8, exposed u8, local version u8
+//         writers: JS (parent, flags, exposed), kernel (versions, flags). readers: kernel, organs (parent, flags).
+// Organs add their own columns with slab.addColumn( name, ArrayType, width ); see the `slab` export.
 
 import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -8,9 +22,9 @@ import { Quaternion } from '../math/Quaternion.js';
 import { Matrix4 } from '../math/Matrix4.js';
 
 // internal fields are symbol-keyed: invisible to for-in / Object.keys / JSON / QUnit.deepEqual
-export const kI = Symbol( '3rs_i' );
-export const kF = Symbol( '3rs_f' );
-export const kSlot = Symbol( '3rs_slot' );
+export const kI = Symbol( '3rs_i' ); // slot index
+export const kF = Symbol( '3rs_f' ); // byte address of the slot's flags
+export const kSlot = Symbol( '3rs_slot' ); // slot handle { i, x, f }: x = Float64 index of the slot's XF record
 export const kOrder = Symbol( '3rs_order' );
 export const kForeign = Symbol( '3rs_foreign' );
 export const kPivot = Symbol( '3rs_pivot' );
@@ -18,45 +32,570 @@ export const kMatrixWorld = Symbol( '3rs_matrixWorld' );
 export const kMatrix = Symbol( '3rs_matrix' );
 export const kO = Symbol( '3rs_o' );
 export const kH = Symbol( '3rs_h' );
+const kWV = Symbol( '3rs_wv' ); // world version the matrixWorld mirror was filled at
 
+// Static configuration, read once when this module loads (the `off` switch below is read live):
+//   maxNodes   hard cap on live Object3Ds. Default 4,194,304 when the slab can grow, 524,288 when it is pre-reserved.
+//   growth     'grow' (default): memory.grow(), typed arrays over the memory are replaced (see slab.generation)
+//              'resizable': memory.toResizableBuffer(), typed arrays stay valid but every access is slower
+//              'fixed': everything reserved up front (maxNodes, organHeapMB), nothing ever grows or is replaced
+//   trustMatrices  true: assume user code never writes into a matrix that three overwrites on the next update
+//              (matrixWorld of an object with both auto-update flags, matrix of one with matrixAutoUpdate). Saves
+//              copying every handed-out matrix on every pass; such a write then stays in the Matrix4 until the
+//              object next moves, where stock would have overwritten it at once. Default false (exact).
+//   organHeapMB  'fixed' only: bytes reserved for slab.malloc / slab.alloc / organ columns (default 256)
+//   finalizer  false: never recycle slots (for measuring)
+//   verifyTopology  true: rebuild the traversal order on every update (finds code that edits .children directly)
 const CFG = globalThis.__3RS || {};
 
-// The slab is pre-reserved and the memory never grows, so views are never detached.
-export const MAX_NODES = CFG.maxNodes || ( 1 << 19 );
-const ARENA_U32 = MAX_NODES * 4;
-export const ALWAYS_WASM = CFG.alwaysWasm === true; // route even childless nodes through wasm (tests)
+// ---- kill switch (contract §3) --------------------------------------------------------------
+// globalThis.__3RS = { off: true } or { off: [ 'matrix', ... ] }. Read live: an Object3D is born on
+// one path and stays there, so one page can hold stock and slab-backed objects side by side.
+// Replace the object or the array to change it; mutating the array in place is not noticed.
+
+let wasmBroken = false; // set if the kernel could not be instantiated: everything stays stock
+
+/** Is the named organ switched off? Organs call this once per phase, not per object. */
+export function organOff( name ) {
+
+	if ( wasmBroken === true ) return true;
+	const c = globalThis.__3RS;
+	if ( c === undefined || c === null ) return false;
+	const off = c.off;
+	if ( off === undefined || off === false ) return false;
+	return off === true || ( Array.isArray( off ) && off.includes( name ) );
+
+}
+
+let _offSeen, _offMatrix = false;
+
+/** organOff( 'matrix' ), cached on the identity of the `off` value (called per Object3D construction). */
+export function matrixOff() {
+
+	const c = globalThis.__3RS;
+	const off = ( c === undefined || c === null ) ? undefined : c.off;
+	if ( off !== _offSeen ) { _offSeen = off; _offMatrix = organOff( 'matrix' ); }
+	return _offMatrix || wasmBroken;
+
+}
+
+// ---- memory ---------------------------------------------------------------------------------
+
+const BLOCK_SHIFT = 12, BLOCK_SLOTS = 1 << BLOCK_SHIFT, BLOCK_MASK = BLOCK_SLOTS - 1;
+const MAX_BLOCKS = 1024, MAX_COLS = 64, ABI = 4;
+const PAGE = 65536;
+const XF_BYTES = 42 * 8, META_BYTES = 16;
+
+/** Float64 offsets inside a slot's XF record: F64[ obj[ kSlot ].x + XF_WORLD + 12 ] is the world x translation. */
+export const XF_POS = 0, XF_QUAT = 3, XF_SCALE = 7, XF_LOCAL = 10, XF_WORLD = 26;
+
+export const F_AUTO = 1, F_NEEDS = 2, F_WAUTO = 4, F_UPDATED = 8; // F_UPDATED: unused since ABI 2
+/** dirty bits in the flags byte; see 3rs/kernel/src/lib.rs */
+export const D_TRS = 16, D_LX = 32, D_WX = 64, D_W = 128;
+const X_L = 1, X_W = 2; // the `exposed` byte (flags address + 1): user code holds the local / world Matrix4
+
+// Transcendental functions are not correctly rounded and differ between engines and from Rust's libm in the last
+// bit (organ/anim measured ~3% of Math.sin and ~5.5% of Math.acos calls). A Rust organ that must match stock
+// therefore calls the host's own: `crate::host::js_sin( x )` and friends. (sqrt, abs, floor, ceil, trunc, min/max
+// with JS semantics aside, are exact in wasm and need no import.)
+const HOST_MATH = {
+	js_sin: Math.sin, js_cos: Math.cos, js_tan: Math.tan, js_asin: Math.asin, js_acos: Math.acos, js_atan: Math.atan,
+	js_atan2: Math.atan2, js_pow: Math.pow, js_exp: Math.exp, js_log: Math.log, js_log2: Math.log2, js_log10: Math.log10,
+	js_sinh: Math.sinh, js_cosh: Math.cosh, js_tanh: Math.tanh, js_cbrt: Math.cbrt, js_hypot: Math.hypot, js_expm1: Math.expm1, js_log1p: Math.log1p
+};
+
+let memory = null, ex = null, buf = null;
+let growMode = 'fixed';
+let memBytes = 0, heapTop = 0, heapHigh = 0, generation = 0;
+const growListeners = [];
+
+try {
+
+	const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
+	const mod = new WebAssembly.Module( bin );
+	growMode = CFG.growth === 'fixed' || CFG.growth === 'resizable' ? CFG.growth : 'grow';
+	if ( growMode === 'resizable' && typeof WebAssembly.Memory.prototype.toResizableBuffer !== 'function' ) throw new Error( 'WebAssembly.Memory.prototype.toResizableBuffer is not available' );
+
+	if ( growMode === 'fixed' ) {
+
+		// Untouched pages cost address space, not RAM.
+		const n = CFG.maxNodes || ( 1 << 19 );
+		const organ = ( CFG.organHeapMB !== undefined ? CFG.organHeapMB : 256 ) * 1048576;
+		const pages = Math.min( 65536, Math.ceil( ( n * ( XF_BYTES + META_BYTES + 96 ) + ( 8 << 20 ) + organ ) / PAGE ) );
+		memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
+		buf = memory.buffer;
+
+	} else {
+
+		memory = new WebAssembly.Memory( { initial: 32, maximum: 65536 } );
+		// A resizable buffer is not detached by memory.grow(): typed arrays over it simply see more memory.
+		buf = growMode === 'resizable' ? memory.toResizableBuffer() : memory.buffer;
+
+	}
+
+	ex = new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
+	if ( ex.seam_abi() !== ABI ) throw new Error( 'kernel ABI ' + ex.seam_abi() + ', glue expects ' + ABI + ' (run 3rs/build.sh)' );
+	memBytes = buf.byteLength;
+	heapTop = ( ex.__heap_base.value + 7 ) & ~ 7;
+
+} catch ( e ) {
+
+	wasmBroken = true;
+	buf = new ArrayBuffer( 8 );
+	console.warn( '3rs: wasm kernel unavailable, running stock three.js code paths. ' + e );
+
+}
+
+const growable = wasmBroken === false && growMode !== 'fixed';
+export const MAX_NODES = wasmBroken ? 0 : Math.min( MAX_BLOCKS * BLOCK_SLOTS, CFG.maxNodes || ( growable ? MAX_BLOCKS * BLOCK_SLOTS : 1 << 19 ) );
+export const ALWAYS_WASM = true; // kept for trunk compatibility: childless nodes go through the kernel too
 const USE_FINALIZER = CFG.finalizer !== false;
+const VERIFY_TOPOLOGY = CFG.verifyTopology === true;
+const ALWAYS_COPY = CFG.trustMatrices === true ? 0 : 1;
 
-// organ column region (contract §10): organ glue modules bump-allocate their own columns from the
-// tail of the same linear memory with organAlloc(); the core layout below is untouched.
-const ORGAN_BYTES = CFG.organBytes !== undefined ? CFG.organBytes : MAX_NODES * 176 + 65536;
-const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4 + ORGAN_BYTES;
-const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) ) / 65536 );
-const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
+// Views over the whole memory. In 'grow' mode they are replaced when the memory grows (the old ones are
+// detached), so nothing outside this module may keep one across a call that can allocate: read slab.F64 etc.
+// again, or watch slab.generation. Code in this module always goes through these bindings.
+let F64, F32, I32, U32, U16, I16, U8, I8;
 
-const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
-const ex = new WebAssembly.Instance( new WebAssembly.Module( bin ), { env: { memory } } ).exports;
+function makeViews() {
 
-const F64 = new Float64Array( memory.buffer );
-const I32 = new Int32Array( memory.buffer );
-const U32 = new Uint32Array( memory.buffer );
-const U8 = new Uint8Array( memory.buffer );
+	F64 = new Float64Array( buf ); F32 = new Float32Array( buf );
+	I32 = new Int32Array( buf ); U32 = new Uint32Array( buf );
+	U16 = new Uint16Array( buf ); I16 = new Int16Array( buf );
+	U8 = new Uint8Array( buf ); I8 = new Int8Array( buf );
 
-// struct-of-arrays layout (f64 indices)
-const N = MAX_NODES;
-const POS = Math.ceil( ex.__heap_base.value / 8 );
-const QUAT = POS + 3 * N;
-const SCALE = QUAT + 4 * N;
-const LOCAL = SCALE + 3 * N;
-const WORLD = LOCAL + 16 * N;
-const PARENT = ( ( WORLD + 16 * N ) * 8 ) >> 2; // i32 index
-const FLAGS = ( PARENT + N ) * 4; // byte index
-const ARENA = Math.ceil( ( FLAGS + N ) / 4 ); // u32 index
-const ARENA_END = ARENA + ARENA_U32;
+}
 
-ex.a_init( POS * 8, QUAT * 8, SCALE * 8, LOCAL * 8, WORLD * 8, PARENT * 4, FLAGS );
+makeViews();
 
-export const F_AUTO = 1, F_NEEDS = 2, F_WAUTO = 4, F_UPDATED = 8;
+const DIR = wasmBroken ? 0 : ex.seam_dir(); // byte address: u32 base[ MAX_COLS ][ MAX_BLOCKS ], then u32 width[ MAX_COLS ]
+const ANY = wasmBroken ? 0 : ex.seam_any(); // byte: something changed since the last update pass looked
+
+/**
+ * Thrown by slab.alloc / malloc / mallocFor / scratch / addColumn, and by `new Object3D`, when the wasm memory
+ * cannot hold the request (4 GiB reached, the engine refusing to grow, or the 'fixed' reservation used up).
+ * Nothing is changed when it is thrown. An organ catches it (or uses slab.tryMalloc) and takes the stock path.
+ */
+export class SlabOutOfMemory extends RangeError {
+
+	constructor( message ) { super( message ); this.name = 'SlabOutOfMemory'; this.code = '3RS_OOM'; }
+
+}
+
+function heapAlloc( bytes ) {
+
+	const p = heapTop, end = p + Math.ceil( bytes / 8 ) * 8; // no bit operations on addresses: they pass 2^31
+
+	if ( end > memBytes ) {
+
+		// at least what is asked, and a quarter more than there is, so growth stays rare
+		const pages = Math.min( 65536 - memBytes / PAGE, Math.max( Math.ceil( ( end - memBytes ) / PAGE ), Math.ceil( memBytes / PAGE / 4 ), 16 ) );
+		if ( growable === false || memBytes + pages * PAGE < end ) throw new SlabOutOfMemory( '3rs: slab memory exhausted (' + Math.round( memBytes / 1048576 ) + ' MB' + ( growable ? '' : ', reserved up front: raise globalThis.__3RS.maxNodes / organHeapMB before three loads' ) + ')' );
+
+		try {
+
+			memory.grow( pages );
+
+		} catch ( e ) { // the engine refused (address space, a memory cap): nothing has changed
+
+			throw new SlabOutOfMemory( '3rs: could not grow the slab memory past ' + Math.round( memBytes / 1048576 ) + ' MB (' + e.message + ')' );
+
+		}
+
+		memBytes += pages * PAGE;
+
+		if ( growMode === 'grow' ) {
+
+			buf = memory.buffer;
+			makeViews();
+			generation ++;
+			for ( let i = 0; i < growListeners.length; i ++ ) growListeners[ i ]();
+
+		}
+
+	}
+
+	// memory above heapHigh has never been handed out and is zero; below it, a block freed off the top may have left bytes
+	if ( p < heapHigh ) U8.fill( 0, p, Math.min( end, heapHigh ) );
+	if ( end > heapHigh ) heapHigh = end;
+	heapTop = end;
+	return p;
+
+}
+
+// ---- shared arena -----------------------------------------------------------------------------
+// One memory for the seam and every organ. malloc / free hand out variable-size blocks that never move.
+// Size classes are quarter-octave steps (at most 25% slack), one free list per class. A request that finds its
+// own list empty takes a larger free block and splits it; neighbours are never merged back, so memory that was
+// cut small stays small. That is enough for BVHs, keyframe tables and traversal orders, which come and go in a
+// few recurring sizes; it is not a general-purpose allocator.
+
+const _freeLists = [];
+const _blockClass = new Map(); // ptr -> class, for live blocks
+let _arenaLive = 0;
+
+// arithmetic, not shifts, wherever a size can pass 2^31
+function _classOf( bytes ) {
+
+	if ( ! ( bytes < 4294967296 ) ) throw new SlabOutOfMemory( '3rs: slab.malloc of ' + bytes + ' bytes (the memory is 4 GiB at most)' );
+	if ( bytes <= 32 ) return 0;
+	const e = 31 - Math.clz32( bytes - 1 ) - 2; // bytes in ( 4 * 2^e, 8 * 2^e ]
+	return e * 4 + ( Math.floor( ( bytes - 1 ) / 2 ** e ) - 4 ) + 1 - 3 * 4;
+
+}
+
+function _classBytes( cls ) {
+
+	if ( cls === 0 ) return 32;
+	const c = cls - 1 + 3 * 4, e = c >> 2, m = c & 3;
+	return ( 5 + m ) * 2 ** e;
+
+}
+
+function malloc( bytes, raw ) {
+
+	const cls = _classOf( bytes );
+	const list = _freeLists[ cls ];
+	let ptr;
+
+	if ( list !== undefined && list.length > 0 ) {
+
+		ptr = list.pop();
+		if ( raw !== true ) U8.fill( 0, ptr, ptr + bytes );
+
+	} else {
+
+		// a larger free block, split: its head serves this request, its tail goes back onto the lists
+		let from = - 1;
+		for ( let c = cls + 1; c < _freeLists.length; c ++ ) { const l = _freeLists[ c ]; if ( l !== undefined && l.length > 0 ) { from = c; break; } }
+
+		if ( from >= 0 ) {
+
+			ptr = _freeLists[ from ].pop();
+			giveBack( ptr + _classBytes( cls ), _classBytes( from ) - _classBytes( cls ) );
+			if ( raw !== true ) U8.fill( 0, ptr, ptr + bytes );
+
+		} else {
+
+			ptr = heapAlloc( _classBytes( cls ) );
+
+		}
+
+	}
+
+	_blockClass.set( ptr, cls );
+	_arenaLive += _classBytes( cls );
+	return ptr;
+
+}
+
+// cut [ at, at + left ) into free blocks of the arena's classes, largest first
+function giveBack( at, left ) {
+
+	while ( left >= 32 ) {
+
+		let c = _classOf( left ); // the smallest class that holds `left`: exact, or one too large
+		if ( _classBytes( c ) > left ) c --;
+		const size = _classBytes( c );
+		( _freeLists[ c ] || ( _freeLists[ c ] = [] ) ).push( at );
+		at += size; left -= size;
+
+	}
+
+	// up to 31 bytes at the end stay unused
+
+}
+
+function mallocRaw( bytes ) { return malloc( bytes, true ); }
+
+function tryMalloc( bytes ) {
+
+	try {
+
+		return malloc( bytes );
+
+	} catch ( e ) {
+
+		if ( e instanceof SlabOutOfMemory ) return 0;
+		throw e;
+
+	}
+
+}
+
+function release( ptr, cls ) {
+
+	const size = _classBytes( cls );
+	_arenaLive -= size;
+	// the block at the very top of the heap is simply taken off it: that space can then serve any size again
+	if ( ptr + size === heapTop ) heapTop = ptr;
+	else ( _freeLists[ cls ] || ( _freeLists[ cls ] = [] ) ).push( ptr );
+
+}
+
+function free( ptr ) {
+
+	const cls = _blockClass.get( ptr );
+	if ( cls === undefined ) return; // not ours, or freed already
+	_blockClass.delete( ptr );
+	if ( ptr === _scratchPtr ) { _scratchPtr = 0; _scratchBytes = 0; }
+
+	// a block that was tied to an owner must forget it: the address will be handed out again, and the
+	// old owner's collection must not free whoever holds it then
+	const token = _blockOwner.get( ptr );
+	if ( token !== undefined ) { _blockOwner.delete( ptr ); _ownerRegistry.unregister( token ); }
+
+	release( ptr, cls );
+
+}
+
+/**
+ * Gives back the tail of a block: it keeps its address and at least `bytes`. The freed part is cut into
+ * blocks of the arena's size classes, so less than 32 bytes or less than one class step frees nothing.
+ * Returns the number of bytes given back.
+ */
+function shrink( ptr, bytes ) {
+
+	const cls = _blockClass.get( ptr );
+	if ( cls === undefined ) throw new Error( '3rs: slab.shrink of an address that is not a live block' );
+	const keep = _classOf( bytes );
+	if ( keep >= cls ) return 0;
+	const given = _classBytes( cls ) - _classBytes( keep );
+	_blockClass.set( ptr, keep );
+	_arenaLive -= given;
+	giveBack( ptr + _classBytes( keep ), given );
+	return given;
+
+}
+
+// One block that any organ may use as workspace for the duration of one synchronous call. It only grows.
+let _scratchPtr = 0, _scratchBytes = 0;
+
+function scratch( bytes ) {
+
+	if ( bytes > _scratchBytes ) {
+
+		const ptr = malloc( bytes, true ); // before the old one is let go: a failure changes nothing
+		if ( _scratchPtr !== 0 ) free( _scratchPtr );
+		_scratchPtr = ptr; _scratchBytes = _classBytes( _blockClass.get( ptr ) );
+
+	}
+
+	return _scratchPtr;
+
+}
+
+// owner -> block. The token is what free() uses to cancel the registration; the held value carries it too, so
+// a callback that was already queued when the block was freed cannot touch the address's next holder either.
+const _blockOwner = new Map(); // ptr -> token, for live blocks made by mallocFor
+const _ownerRegistry = new FinalizationRegistry( token => { if ( _blockOwner.get( token.ptr ) === token ) free( token.ptr ); } );
+
+function mallocFor( owner, bytes ) {
+
+	const ptr = malloc( bytes ), token = { ptr };
+	_blockOwner.set( ptr, token );
+	_ownerRegistry.register( owner, token, token );
+	return ptr;
+
+}
+
+// ---- columns --------------------------------------------------------------------------------
+
+const columns = [];
+let nBlocks = 0;
+
+class Column {
+
+	constructor( id, name, type, width ) {
+
+		/** Index of the column in the kernel's directory: pass it to Rust, `crate::col( id, slot )`. */
+		this.id = id;
+		this.name = name;
+		this.type = type;
+		/** Elements per slot. */
+		this.width = width;
+		this.bytesPerSlot = width * type.BYTES_PER_ELEMENT;
+		this._shift = Math.log2( type.BYTES_PER_ELEMENT );
+
+	}
+
+	/** Typed array over the whole wasm memory, of the column's type. Read it afresh after anything that can allocate. */
+	get array() { return viewOf( this.type ); }
+
+	/** Index into `this.array` of the first element of `slot`. Constant for the life of the slot: cache it. */
+	at( slot ) {
+
+		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] >>> this._shift ) + ( slot & BLOCK_MASK ) * this.width;
+
+	}
+
+	/** Byte address of `slot` in wasm memory. */
+	ptr( slot ) {
+
+		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> BLOCK_SHIFT ) ] + ( slot & BLOCK_MASK ) * this.bytesPerSlot;
+
+	}
+
+}
+
+function viewOf( type ) {
+
+	switch ( type ) {
+
+		case Float64Array: return F64;
+		case Float32Array: return F32;
+		case Int32Array: return I32;
+		case Uint32Array: return U32;
+		case Uint16Array: return U16;
+		case Int16Array: return I16;
+		case Uint8Array: return U8;
+		case Int8Array: return I8;
+
+	}
+
+}
+
+function addColumn( name, type, width = 1 ) {
+
+	if ( wasmBroken ) throw new Error( '3rs: no slab (wasm kernel unavailable)' );
+	if ( viewOf( type ) === undefined ) throw new Error( '3rs: addColumn type must be Float64Array, Float32Array, Int32Array, Uint32Array, Uint16Array, Int16Array, Uint8Array or Int8Array' );
+	const have = columns.find( c => c.name === name );
+
+	if ( have !== undefined ) {
+
+		if ( have.type !== type || have.width !== width ) throw new Error( '3rs: column "' + name + '" already exists as ' + have.type.name + ' x' + have.width );
+		return have;
+
+	}
+
+	if ( columns.length === MAX_COLS ) throw new Error( '3rs: out of columns (' + MAX_COLS + ')' );
+	const col = new Column( columns.length, name, type, width );
+	U32[ ( DIR >>> 2 ) + MAX_COLS * MAX_BLOCKS + col.id ] = col.bytesPerSlot;
+	for ( let b = 0; b < nBlocks; b ++ ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
+	columns.push( col );
+	return col;
+
+}
+
+function addBlock() {
+
+	if ( nBlocks * BLOCK_SLOTS >= MAX_NODES ) throw new Error( '3rs: Object3D slab exhausted (' + MAX_NODES + ' live objects; raise globalThis.__3RS.maxNodes before three loads)' );
+	for ( const col of columns ) { const p = heapAlloc( BLOCK_SLOTS * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + nBlocks ] = p; }
+	slab.crossings ++;
+	ex.seam_init_block( nBlocks, F_WAUTO );
+	nBlocks ++;
+
+}
+
+/**
+ * The seam's interface for organ glue modules (src/wasm/<organ>.js).
+ */
+export const slab = {
+
+	/** Number of calls into wasm so far, every kind. Organs: `slab.crossings ++` at each of your own calls. */
+	crossings: 0,
+
+	/**
+	 * Registers a per-object column: `width` elements of `ArrayType` per slot, zero-filled, zeroed again when a
+	 * slot is recycled. Calling it again with the same name returns the same column. May be called at any time.
+	 * JS: `col.array[ col.at( obj[ kI ] ) + k ]`.  Rust: `crate::col( id, slot )`.
+	 *
+	 * @param {string} name
+	 * @param {Function} ArrayType - Float64Array, Float32Array, Int32Array, Uint32Array, Uint16Array, Int16Array, Uint8Array or Int8Array.
+	 * @param {number} [width=1]
+	 * @return {Column} { id, name, type, width, bytesPerSlot, array, at( slot ), ptr( slot ) }
+	 */
+	addColumn,
+
+	/** Looks up a registered column by name ( 'xf' and 'meta' are the core ones ). */
+	column: name => columns.find( c => c.name === name ),
+
+	/** Slots that exist right now (grows in steps of 4096). */
+	get capacity() { return nBlocks * BLOCK_SLOTS; },
+
+	/** One more than the highest slot index ever handed out. */
+	get slotsUsed() { return nextSlot; },
+
+	/** true if the slab grows on demand, false if it was reserved up front for MAX_NODES ( growth: 'fixed' ). */
+	get growable() { return growable; },
+	/** 'grow' | 'resizable' | 'fixed' */
+	get growth() { return growMode; },
+
+	/** The wasm memory and the kernel's exports (organ exports are prefixed `<organ>_`). */
+	get memory() { return memory; },
+	get kernel() { return ex; },
+
+	/**
+	 * The memory's ArrayBuffer and typed arrays over all of it. In the default 'grow' mode these are REPLACED
+	 * when the memory grows (any allocation can do that: slab.malloc, slab.alloc, addColumn, new Object3D), and
+	 * the old ones are detached (length 0). So: read them where you use them (`const F32 = slab.F32;` at the top
+	 * of a function is fine), do not keep them in module variables or on objects. Addresses and indices never change.
+	 */
+	get buffer() { return buf; },
+	get F64() { return F64; },
+	get F32() { return F32; },
+	get I32() { return I32; },
+	get U32() { return U32; },
+	get U16() { return U16; },
+	get I16() { return I16; },
+	get U8() { return U8; },
+	get I8() { return I8; },
+
+	/** Counts replacements of the arrays above. An organ that caches a view checks this before using it. */
+	get generation() { return generation; },
+	/** Calls fn() after each replacement of the arrays above (for organs that would rather be told). */
+	onGrow( fn ) { growListeners.push( fn ); },
+
+	/** Allocates `bytes` of zeroed wasm memory that is never freed or moved (8-aligned); returns its byte address. */
+	alloc: heapAlloc,
+
+	/**
+	 * Shared arena for organ data of any size (BVHs, geometry copies, keyframes, bone tables).
+	 * malloc returns the byte address of a zeroed, 8-aligned block that never moves; free returns it for reuse
+	 * by later malloc calls. Memory is never returned to the page or the OS: a wasm memory cannot shrink. What
+	 * a build needs only while it runs belongs in slab.scratch, or is given back with slab.shrink / slab.free.
+	 * Read and write it through slab.F32 / slab.U32 / ... at index `ptr / BYTES_PER_ELEMENT` (see the note on those).
+	 * mallocFor ties the block to a JS object: it is freed when that object is garbage collected
+	 * (call slab.free yourself in dispose() to give it back sooner; freeing twice is harmless).
+	 *
+	 * When the memory cannot hold the request, malloc / mallocFor / alloc / scratch throw slab.OutOfMemory
+	 * (a RangeError with code '3RS_OOM') and change nothing; tryMalloc returns 0 instead (0 is never a valid
+	 * address). Either way the organ must then do that piece of work on the stock path.
+	 */
+	malloc( bytes ) { return malloc( bytes, false ); },
+	/** malloc without the zero fill, for a block the caller overwrites at once. Contents are whatever was there. */
+	mallocRaw,
+	tryMalloc,
+	free,
+	mallocFor,
+	OutOfMemory: SlabOutOfMemory,
+
+	/** Gives back the tail of a block, keeping at least `bytes` at the same address (after a build that over-allocated). Returns bytes freed. */
+	shrink,
+
+	/**
+	 * Workspace for one synchronous call: at least `bytes`, NOT zeroed, valid until the next slab.scratch()
+	 * call by anyone. Do not hold it across a call into another organ or across an await. It is kept and reused,
+	 * so a build's temporary arrays cost nothing once the build is over.
+	 */
+	scratch,
+
+	/** Tell the seam that position / quaternion / scale of `obj` were written behind the views' back. */
+	markTRS( obj ) { U8[ obj[ kF ] ] |= D_TRS; U8[ ANY ] = 1; },
+
+	/**
+	 * Tell the seam that an organ wrote the local / world matrix of `obj` in the slab (Rust side:
+	 * crate::mark_local_written / mark_world_written). Refreshes the Matrix4 objects user code may hold.
+	 */
+	matricesWritten( obj ) { pullExposed( obj ); },
+
+	organOff
+
+};
+
+const COL_XF = wasmBroken ? null : addColumn( 'xf', Float64Array, 42 );
+const COL_META = wasmBroken ? null : addColumn( 'meta', Uint8Array, META_BYTES );
 
 // ---- slots ----------------------------------------------------------------------------------
 
@@ -69,13 +608,22 @@ const registry = USE_FINALIZER ? new FinalizationRegistry( i => freeSlots.push( 
 export function allocSlot( flags ) {
 
 	let i;
-	if ( freeSlots.length > 0 ) i = freeSlots.pop();
-	else if ( nextSlot < N ) i = nextSlot ++;
-	else throw new Error( '3rs: Object3D slab exhausted (' + N + ' live objects)' );
 
-	ex.a_reset( i, flags );
+	if ( freeSlots.length > 0 ) {
 
-	const handle = { i };
+		i = freeSlots.pop();
+		slab.crossings ++;
+		ex.seam_reset( i, flags );
+
+	} else {
+
+		if ( nextSlot === nBlocks * BLOCK_SLOTS ) addBlock();
+		i = nextSlot ++; // fresh slots were initialised with their block
+
+	}
+
+	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12 };
+	if ( flags !== F_WAUTO ) U8[ handle.f ] = flags;
 	if ( registry !== null ) registry.register( handle, i );
 	return handle;
 
@@ -83,76 +631,509 @@ export function allocSlot( flags ) {
 
 export function slabStats() {
 
-	return { next: nextSlot, free: freeSlots.length, max: N, topoVersion, arenaUsed: arenaTop - ARENA };
+	return { next: nextSlot, free: freeSlots.length, max: MAX_NODES, capacity: nBlocks * BLOCK_SLOTS, growable, memoryBytes: memBytes, heapUsed: heapTop, arenaLive: _arenaLive, columns: columns.map( c => c.name ), topoVersion, crossings: slab.crossings };
 
 }
 
 // ---- views ----------------------------------------------------------------------------------
 
+// A write to position / quaternion / scale marks the slot: its local matrix is stale.
+// (The second store only happens on the first write since the kernel last looked.)
+
+// position and scale carry x / y / z as own enumerable accessors, where stock has own data properties:
+// Object.keys, JSON.stringify, spread, structuredClone and QUnit's propEqual all see what stock shows.
+const _xyz = {
+	x: {
+		get() { return F64[ this[ kO ] ]; },
+		set( v ) { F64[ this[ kO ] ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		enumerable: true, configurable: true
+	},
+	y: {
+		get() { return F64[ this[ kO ] + 1 ]; },
+		set( v ) { F64[ this[ kO ] + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		enumerable: true, configurable: true
+	},
+	z: {
+		get() { return F64[ this[ kO ] + 2 ]; },
+		set( v ) { F64[ this[ kO ] + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		enumerable: true, configurable: true
+	}
+};
+
 function SlabVector3( o, h ) {
 
 	this[ kO ] = o;
+	this[ kF ] = h.f;
 	this[ kH ] = h;
+	Object.defineProperty( this, 'x', _xyz.x );
+	Object.defineProperty( this, 'y', _xyz.y );
+	Object.defineProperty( this, 'z', _xyz.z );
 
 }
 
 SlabVector3.prototype = Object.create( Vector3.prototype, {
-	constructor: { value: Vector3, writable: true, configurable: true }, // clone() yields a plain Vector3
-	x: { get() { return F64[ this[ kO ] ]; }, set( v ) { F64[ this[ kO ] ] = v; }, enumerable: true },
-	y: { get() { return F64[ this[ kO ] + 1 ]; }, set( v ) { F64[ this[ kO ] + 1 ] = v; }, enumerable: true },
-	z: { get() { return F64[ this[ kO ] + 2 ]; }, set( v ) { F64[ this[ kO ] + 2 ] = v; }, enumerable: true }
+	constructor: { value: Vector3, writable: true, configurable: true } // clone() yields a plain Vector3
 } );
 
 function SlabQuaternion( o, h ) {
 
 	this[ kO ] = o;
+	this[ kF ] = h.f;
 	this[ kH ] = h;
 
 }
 
+// _x.._w stay prototype accessors (own data properties in stock): they are private by convention and
+// own accessors cost ~0.3 us each at construction.
 SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 	constructor: { value: Quaternion, writable: true, configurable: true },
 	isQuaternion: { value: true },
-	_x: { get() { return F64[ this[ kO ] ]; }, set( v ) { F64[ this[ kO ] ] = v; } },
-	_y: { get() { return F64[ this[ kO ] + 1 ]; }, set( v ) { F64[ this[ kO ] + 1 ] = v; } },
-	_z: { get() { return F64[ this[ kO ] + 2 ]; }, set( v ) { F64[ this[ kO ] + 2 ] = v; } },
-	_w: { get() { return F64[ this[ kO ] + 3 ]; }, set( v ) { F64[ this[ kO ] + 3 ] = v; } }
+	_x: { get() { return F64[ this[ kO ] ]; }, set( v ) { F64[ this[ kO ] ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_y: { get() { return F64[ this[ kO ] + 1 ]; }, set( v ) { F64[ this[ kO ] + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_z: { get() { return F64[ this[ kO ] + 2 ]; }, set( v ) { F64[ this[ kO ] + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_w: { get() { return F64[ this[ kO ] + 3 ]; }, set( v ) { F64[ this[ kO ] + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
 } );
 
-function SlabMatrix4( elements, h ) {
+export function positionView( h ) { return new SlabVector3( h.x + XF_POS, h ); }
+export function scaleView( h ) { return new SlabVector3( h.x + XF_SCALE, h ); }
+export function quaternionView( h ) { return new SlabQuaternion( h.x + XF_QUAT, h ); }
+// kept for trunk compatibility: the matrices of a slab-backed object are plain Matrix4 mirrors now
+export function matrixView() { return new Matrix4(); }
+export function matrixWorldView() { return new Matrix4(); }
+export function flagsOffset( h ) { return h.f; }
+/** Uint8Array over the wasm memory (a live binding: it is replaced when the memory grows). */
+export { U8 as FLAG_BYTES };
+/**
+ * The whole-memory typed arrays as live bindings (replaced when the memory grows, like `slab.F64` etc., but
+ * without the property load). Import them; never copy one into a variable that outlives a call that can allocate.
+ */
+export { F64 as MEM_F64, F32 as MEM_F32, I32 as MEM_I32, U32 as MEM_U32, U16 as MEM_U16, I16 as MEM_I16, U8 as MEM_U8, I8 as MEM_I8 };
 
-	this.elements = elements; // Float64Array view (stock: plain Array)
-	this[ kH ] = h;
+/** Bits of isHandedOut(). */
+export const HANDED_LOCAL = 1, HANDED_WORLD = 2;
+
+/**
+ * Which matrices of an Object3D user code holds: 0, HANDED_LOCAL, HANDED_WORLD or both. A handed-out matrix
+ * is refreshed after every pass and may be written by JS. Stock and foreign objects answer both.
+ */
+export function isHandedOut( o ) {
+
+	return o[ kForeign ] === false ? U8[ o[ kF ] + 1 ] & 3 : 3;
 
 }
 
-SlabMatrix4.prototype = Object.create( Matrix4.prototype, {
-	constructor: { value: Matrix4, writable: true, configurable: true }
-} );
+/** `obj.matrixWorldNeedsUpdate = true` without the accessor (the JS side of the kernel's mark_needs_update). */
+export function needsWorldUpdate( o ) {
 
-export function positionView( h ) { return new SlabVector3( POS + h.i * 3, h ); }
-export function scaleView( h ) { return new SlabVector3( SCALE + h.i * 3, h ); }
-export function quaternionView( h ) { return new SlabQuaternion( QUAT + h.i * 4, h ); }
-export function matrixView( h ) { const o = LOCAL + h.i * 16; return new SlabMatrix4( F64.subarray( o, o + 16 ), h ); }
-export function matrixWorldView( h ) { const o = WORLD + h.i * 16; return new SlabMatrix4( F64.subarray( o, o + 16 ), h ); }
-export function flagsOffset( h ) { return FLAGS + h.i; }
-export { U8 as FLAG_BYTES };
+	if ( o[ kForeign ] === false ) { U8[ o[ kF ] ] |= F_NEEDS; U8[ ANY ] = 1; } else o.matrixWorldNeedsUpdate = true;
+
+}
+
+// ---- matrix mirrors ---------------------------------------------------------------------------
+
+function out16( e, b ) { // slab -> Matrix4.elements
+
+	e[ 0 ] = F64[ b ]; e[ 1 ] = F64[ b + 1 ]; e[ 2 ] = F64[ b + 2 ]; e[ 3 ] = F64[ b + 3 ];
+	e[ 4 ] = F64[ b + 4 ]; e[ 5 ] = F64[ b + 5 ]; e[ 6 ] = F64[ b + 6 ]; e[ 7 ] = F64[ b + 7 ];
+	e[ 8 ] = F64[ b + 8 ]; e[ 9 ] = F64[ b + 9 ]; e[ 10 ] = F64[ b + 10 ]; e[ 11 ] = F64[ b + 11 ];
+	e[ 12 ] = F64[ b + 12 ]; e[ 13 ] = F64[ b + 13 ]; e[ 14 ] = F64[ b + 14 ]; e[ 15 ] = F64[ b + 15 ];
+
+}
+
+function in16( e, b ) { // Matrix4.elements -> slab
+
+	F64[ b ] = e[ 0 ]; F64[ b + 1 ] = e[ 1 ]; F64[ b + 2 ] = e[ 2 ]; F64[ b + 3 ] = e[ 3 ];
+	F64[ b + 4 ] = e[ 4 ]; F64[ b + 5 ] = e[ 5 ]; F64[ b + 6 ] = e[ 6 ]; F64[ b + 7 ] = e[ 7 ];
+	F64[ b + 8 ] = e[ 8 ]; F64[ b + 9 ] = e[ 9 ]; F64[ b + 10 ] = e[ 10 ]; F64[ b + 11 ] = e[ 11 ];
+	F64[ b + 12 ] = e[ 12 ]; F64[ b + 13 ] = e[ 13 ]; F64[ b + 14 ] = e[ 14 ]; F64[ b + 15 ] = e[ 15 ];
+
+}
+
+// Object.is: -0 and +0 differ (stock would keep the sign), NaN equals NaN
+function same16( e, b ) {
+
+	return Object.is( e[ 0 ], F64[ b ] ) && Object.is( e[ 1 ], F64[ b + 1 ] ) && Object.is( e[ 2 ], F64[ b + 2 ] ) && Object.is( e[ 3 ], F64[ b + 3 ] ) &&
+		Object.is( e[ 4 ], F64[ b + 4 ] ) && Object.is( e[ 5 ], F64[ b + 5 ] ) && Object.is( e[ 6 ], F64[ b + 6 ] ) && Object.is( e[ 7 ], F64[ b + 7 ] ) &&
+		Object.is( e[ 8 ], F64[ b + 8 ] ) && Object.is( e[ 9 ], F64[ b + 9 ] ) && Object.is( e[ 10 ], F64[ b + 10 ] ) && Object.is( e[ 11 ], F64[ b + 11 ] ) &&
+		Object.is( e[ 12 ], F64[ b + 12 ] ) && Object.is( e[ 13 ], F64[ b + 13 ] ) && Object.is( e[ 14 ], F64[ b + 14 ] ) && Object.is( e[ 15 ], F64[ b + 15 ] );
+
+}
+
+/** Slot fields of a freshly constructed slab-backed Object3D (called by its constructor). */
+export function initMirrors( o ) {
+
+	o[ kMatrix ] = new Matrix4();
+	o[ kMatrixWorld ] = new Matrix4();
+	o[ kWV ] = - 1;
+
+}
+
+// user code wrote an exposed matrix: take it into the slab and leave a note for the kernel
+function absorbWorld( o, h ) {
+
+	const e = o[ kMatrixWorld ].elements, b = h.x + XF_WORLD;
+	if ( same16( e, b ) ) return;
+	in16( e, b );
+	const f = h.f;
+	U8[ f ] |= D_WX;
+	o[ kWV ] = ++ U32[ ( f - 8 ) >>> 2 ]; // children must look
+	U8[ ANY ] = 1;
+
+}
+
+function absorbLocal( o, h ) {
+
+	const e = o[ kMatrix ].elements, b = h.x + XF_LOCAL;
+	if ( same16( e, b ) ) return;
+	in16( e, b );
+	U8[ h.f ] |= D_LX;
+	U8[ ANY ] = 1;
+
+}
+
+// A list of handed-out matrices: parallel arrays, so that a pass touches nothing but the elements themselves.
+//   e  Matrix4.elements      b  Float64 index of the matrix in the slab      f  byte address of the slot's flags
+//   w  1 world, 0 local      s  version of the slab matrix last copied out   pos  position in the traversal order
+function mirrorList() { return { e: [], b: [], f: [], w: [], s: [], pos: [] }; }
+
+function listMirror( list, o, h, world, pos ) {
+
+	list.e.push( ( world ? o[ kMatrixWorld ] : o[ kMatrix ] ).elements );
+	list.b.push( h.x + ( world ? XF_WORLD : XF_LOCAL ) );
+	list.f.push( h.f );
+	list.w.push( world ? 1 : 0 );
+	list.s.push( - 1 );
+	list.pos.push( pos );
+
+}
+
+// Before a kernel pass: take in what user code wrote, where stock would read it. A world matrix of an object
+// with matrixAutoUpdate and matrixWorldAutoUpdate, and a local matrix with matrixAutoUpdate, are overwritten by
+// stock on every pass whatever they hold, so those are not even looked at here (see refreshList).
+function absorbList( list, a, z ) {
+
+	const E = list.e, B = list.b, FA = list.f, W = list.w;
+
+	for ( let j = a; j < z; j ++ ) {
+
+		const f = FA[ j ], fl = U8[ f ];
+
+		if ( W[ j ] === 1 ) {
+
+			if ( ( fl & 5 ) !== 5 ) {
+
+				const e = E[ j ], b = B[ j ];
+				if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_WX; U32[ ( f - 8 ) >>> 2 ] ++; U8[ ANY ] = 1; }
+
+			}
+
+		} else if ( ( fl & 1 ) === 0 ) {
+
+			const e = E[ j ], b = B[ j ];
+			if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_LX; U8[ ANY ] = 1; }
+
+		}
+
+	}
+
+}
+
+// After a kernel pass (or instead of one, when nothing was touched): hand the results out. The matrices stock
+// overwrites on every pass are copied every time, which also undoes anything user code wrote into them.
+function refreshList( list, a, z ) {
+
+	const E = list.e, B = list.b, FA = list.f, W = list.w, S = list.s;
+
+	for ( let j = a; j < z; j ++ ) {
+
+		const f = FA[ j ], fl = U8[ f ];
+
+		if ( W[ j ] === 1 ) {
+
+			if ( ( fl & 5 ) === 5 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
+			else { const v = U32[ ( f - 8 ) >>> 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
+
+		} else if ( ( fl & 1 ) !== 0 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
+		else { const v = U8[ f + 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
+
+	}
+
+}
+
+// the same two steps for one object
+function absorbOne( o, h, xb ) {
+
+	const fl = U8[ h.f ];
+	if ( ( xb & X_W ) !== 0 && ( fl & 5 ) !== 5 ) absorbWorld( o, h );
+	if ( ( xb & X_L ) !== 0 && ( fl & 1 ) === 0 ) absorbLocal( o, h );
+
+}
+
+function refreshOne( o, h, xb ) {
+
+	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = U32[ ( h.f - 8 ) >>> 2 ]; }
+	if ( ( xb & X_L ) !== 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
+
+}
+
+function pullExposed( o ) {
+
+	if ( o[ kForeign ] !== false ) return;
+	const h = o[ kSlot ];
+	refreshOne( o, h, U8[ h.f + 1 ] );
+
+}
+
+// every traversal order that already contains `o` has to learn that it is exposed
+function listExposed( o, h, world ) {
+
+	let a = o, n = 0;
+
+	while ( a !== null && a !== undefined ) {
+
+		const c = a[ kOrder ];
+		if ( c !== undefined && c.version === allOrders ) listMirror( c.late, o, h, world, 0 );
+		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: let the orders be rebuilt instead
+		a = a.parent;
+
+	}
+
+}
+
+/** `obj.matrixWorld` was read: user code holds the Matrix4 from now on. */
+export function exposeWorld( o ) {
+
+	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
+	const v = U32[ ( f - 8 ) >>> 2 ];
+	if ( v !== o[ kWV ] ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); o[ kWV ] = v; }
+	U8[ f + 1 ] = xb | X_W;
+	listExposed( o, h, true );
+
+}
+
+/** `obj.matrix` was read. */
+export function exposeLocal( o ) {
+
+	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
+	out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
+	U8[ f + 1 ] = xb | X_L;
+	listExposed( o, h, false );
+
+}
+
+/** `obj.matrix = m` or `obj.matrixWorld = m`: the object leaves the kernel's care for good (three's own code drives it). */
+export function goForeign( o ) {
+
+	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
+	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
+	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
+	U8[ f + 1 ] = X_L | X_W;
+	o[ kForeign ] = true;
+	treeChanged( o );
+
+}
+
+/**
+ * three's own code computed the matrices of a slab-backed object (pivot, or a parent with a replaced matrix):
+ * take them into the slab, where the kernel (for the children) and the organs read them.
+ */
+export function absorb( o ) {
+
+	const h = o[ kSlot ], xb = U8[ h.f + 1 ];
+	if ( ( xb & X_W ) !== 0 ) absorbWorld( o, h );
+	if ( ( xb & X_L ) !== 0 ) absorbLocal( o, h );
+
+}
+
+// ---- what Object3D calls ----------------------------------------------------------------------
+
+/** Sets or clears one of the public flag bits of a slab-backed Object3D. */
+export function setFlag( o, bit, v ) {
+
+	const f = o[ kF ], b = U8[ f ];
+	let n = v ? ( b | bit ) : ( b & ~ bit );
+
+	if ( n !== b ) {
+
+		if ( bit === F_AUTO && v ) n |= D_TRS; // local may have been written by hand meanwhile: stock composes it again
+		U8[ f ] = n; U8[ ANY ] = 1;
+
+	}
+
+}
+
+/** Sets internal dirty bits (D_*) on a slab-backed Object3D. */
+export function mark( o, bits ) {
+
+	U8[ o[ kF ] ] |= bits;
+	U8[ ANY ] = 1;
+
+}
+
+/**
+ * updateMatrix() by hand on a slab-backed object without a pivot: Matrix4.compose(), operation for operation,
+ * from the slab into the slab (and into the Matrix4 if user code holds it).
+ */
+export function composeLocal( o ) {
+
+	const h = o[ kSlot ], p = h.x, f = h.f, te = p + XF_LOCAL;
+	const x = F64[ p + 3 ], y = F64[ p + 4 ], z = F64[ p + 5 ], w = F64[ p + 6 ];
+	const x2 = x + x,	y2 = y + y, z2 = z + z;
+	const xx = x * x2, xy = x * y2, xz = x * z2;
+	const yy = y * y2, yz = y * z2, zz = z * z2;
+	const wx = w * x2, wy = w * y2, wz = w * z2;
+	const sx = F64[ p + 7 ], sy = F64[ p + 8 ], sz = F64[ p + 9 ];
+
+	F64[ te ] = ( 1 - ( yy + zz ) ) * sx;
+	F64[ te + 1 ] = ( xy + wz ) * sx;
+	F64[ te + 2 ] = ( xz - wy ) * sx;
+	F64[ te + 3 ] = 0;
+
+	F64[ te + 4 ] = ( xy - wz ) * sy;
+	F64[ te + 5 ] = ( 1 - ( xx + zz ) ) * sy;
+	F64[ te + 6 ] = ( yz + wx ) * sy;
+	F64[ te + 7 ] = 0;
+
+	F64[ te + 8 ] = ( xz + wy ) * sz;
+	F64[ te + 9 ] = ( yz - wx ) * sz;
+	F64[ te + 10 ] = ( 1 - ( xx + yy ) ) * sz;
+	F64[ te + 11 ] = 0;
+
+	F64[ te + 12 ] = F64[ p ];
+	F64[ te + 13 ] = F64[ p + 1 ];
+	F64[ te + 14 ] = F64[ p + 2 ];
+	F64[ te + 15 ] = 1;
+
+	if ( ( U8[ f + 1 ] & X_L ) !== 0 ) out16( o[ kMatrix ].elements, te );
+	U8[ f ] = ( U8[ f ] & ~ D_TRS ) | F_NEEDS | D_W;
+	U8[ ANY ] = 1;
+
+}
+
+/** updateMatrix() was run by hand on a slab-backed object (into its local mirror): local is current, world is not. */
+export function localRewritten( o, composed ) {
+
+	const h = o[ kSlot ], f = h.f;
+	in16( o[ kMatrix ].elements, h.x + XF_LOCAL );
+	U8[ f ] = ( composed ? U8[ f ] & ~ D_TRS : U8[ f ] ) | F_NEEDS | D_W;
+	U8[ ANY ] = 1;
+
+}
+
+/** Object3D.copy(): both matrices of slab-backed `o` become those of `source`. */
+export function copyMatrices( o, source ) {
+
+	const h = o[ kSlot ], f = h.f;
+	o[ kMatrix ].copy( localOf( source ) );
+	o[ kMatrixWorld ].copy( worldOf( source ) );
+	in16( o[ kMatrix ].elements, h.x + XF_LOCAL );
+	in16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
+	U8[ f ] |= D_TRS | D_W;
+	o[ kWV ] = ++ U32[ ( f - 8 ) >>> 2 ];
+	U8[ ANY ] = 1;
+
+}
+
+/**
+ * World / local matrix of any Object3D for code that only READS it and does not keep the reference.
+ * Unlike `obj.matrixWorld` this does not hand the matrix out, so the object costs nothing in later passes.
+ */
+export function worldOf( o ) {
+
+	const m = o[ kMatrixWorld ];
+	if ( m === undefined ) return o.matrixWorld;
+
+	if ( o[ kForeign ] === false ) {
+
+		const h = o[ kSlot ], f = h.f;
+
+		if ( ( U8[ f + 1 ] & X_W ) === 0 ) { // a handed-out matrix is kept current, and may hold what user code just wrote
+
+			const v = U32[ ( f - 8 ) >>> 2 ];
+			if ( v !== o[ kWV ] ) { out16( m.elements, h.x + XF_WORLD ); o[ kWV ] = v; }
+
+		}
+
+	}
+
+	return m;
+
+}
+
+export function localOf( o ) {
+
+	const m = o[ kMatrix ];
+	if ( m === undefined ) return o.matrix;
+
+	if ( o[ kForeign ] === false ) {
+
+		const h = o[ kSlot ];
+		if ( ( U8[ h.f + 1 ] & X_L ) === 0 ) out16( m.elements, h.x + XF_LOCAL );
+
+	}
+
+	return m;
+
+}
 
 // ---- tree update ----------------------------------------------------------------------------
 
 let topoVersion = 1;
-let arenaTop = ARENA;
+let allOrders = 1; // an order cache is current if its .version equals this; 0 marks one cache stale
+let orderStamp = 0;
+let epoch = 1; // bumped whenever ANY was found set: "something changed since"
 
-export function bumpTopology() { topoVersion ++; }
+/** Every cached order everywhere is rebuilt at its next use. Prefer treeChanged( o ). */
+export function bumpTopology() { topoVersion ++; allOrders ++; }
+/** Changes whenever any object anywhere is added, removed, given a pivot or a replaced matrix. */
+export function topologyVersion() { return topoVersion; }
 
-const OVERFLOW = {};
-let _base, _n, _end, _barriers;
+/**
+ * Something about the tree at `o` changed (a child added or removed, a pivot, a replaced matrix or method):
+ * only the cached orders that can contain `o`, those of `o` and of its ancestors, are rebuilt at their next use.
+ */
+export function treeChanged( o ) {
 
-function walk( o ) {
+	topoVersion ++;
+	let n = 0;
 
-	if ( _n >= _end ) throw OVERFLOW;
-	const i = o[ kI ];
-	U32[ _n ++ ] = i;
+	for ( let a = o; a !== null && a !== undefined; a = a.parent ) {
+
+		const c = a[ kOrder ];
+		if ( c !== undefined ) c.version = 0;
+		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: rebuild them all instead
+
+	}
+
+}
+
+// order block: (slot, end, parent position) x count. See seam_update in 3rs/kernel/src/lib.rs.
+const OUT_U = wasmBroken ? 0 : ex.seam_out_u() >>> 2;
+const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
+
+let _scratch = new Uint32Array( 3 << 11 );
+let _n, _barriers, _bat, _bend, _ex, _objs, _partial;
+let _baseUMW, _baseUWM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
+
+/** Called once by Object3D.js. */
+export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; }
+
+function enter( o, parentPos ) {
+
+	const k = _n ++;
+	if ( 3 * k + 2 >= _scratch.length ) { const s = new Uint32Array( _scratch.length * 2 ); s.set( _scratch ); _scratch = s; }
+	_scratch[ 3 * k ] = o[ kI ];
+	_scratch[ 3 * k + 2 ] = parentPos;
+	_objs[ k ] = o;
+	return k;
+
+}
+
+function walk( o, parentPos ) {
+
+	const k = enter( o, parentPos ), i = o[ kI ];
+	const xb = U8[ o[ kF ] + 1 ];
+	if ( xb !== 0 ) { const h = o[ kSlot ]; if ( ( xb & X_W ) !== 0 ) listMirror( _ex, o, h, true, k ); if ( ( xb & X_L ) !== 0 ) listMirror( _ex, o, h, false, k ); }
 
 	const children = o.children;
 
@@ -160,116 +1141,325 @@ function walk( o ) {
 
 		const child = children[ c ];
 
-		if ( child[ kForeign ] === true || child[ kPivot ] !== null || child.updateMatrixWorld !== _base ) {
+		if ( child[ kForeign ] !== false || child[ kPivot ] !== null || child.parent !== o || child.updateMatrixWorld !== _baseUMW || child.updateWorldMatrix !== _baseUWM ) {
 
-			// escape hatch: this subtree is driven from JS (its own updateMatrixWorld will batch below it)
+			// escape hatch ("barrier"): this subtree is driven from JS (stock object, replaced matrix, pivot,
+			// overridden method, or a parent pointer that disagrees with the children list). It is called at
+			// this point of the traversal, as in stock, and its own call re-enters the kernel below it. Its
+			// positions are in the order for the other readers; the matrix pass steps over them.
 			_barriers.push( child );
+			_bat.push( _n );
+			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
+			_bend.push( _n );
 
 		} else {
 
-			I32[ PARENT + child[ kI ] ] = i;
-			walk( child );
+			const pm = ( child[ kF ] - 12 ) >>> 2;
+			if ( I32[ pm ] !== i ) { I32[ pm ] = i; U8[ child[ kF ] ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
+			walk( child, k );
 
 		}
 
 	}
+
+	_scratch[ 3 * k + 1 ] = _n;
 
 }
 
-function buildOrder( root, base ) {
+// below a barrier: listed, nothing else
+function walkListed( o, parentPos ) {
 
-	let c = root[ kOrder ];
-	_base = base;
-	_barriers = [];
+	const k = enter( o, parentPos );
+	const children = o.children;
 
-	// try to rebuild in place, else take a fresh arena segment
-	let ptr = ( c !== undefined && c.arenaGen === arenaGen ) ? c.ptr : arenaTop;
-	let end = ( c !== undefined && c.arenaGen === arenaGen ) ? c.ptr + c.cap : ARENA_END;
+	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
-	for ( let attempt = 0; ; attempt ++ ) {
-
-		_n = ptr; _end = end;
-
-		try {
-
-			walk( root );
-			break;
-
-		} catch ( e ) {
-
-			if ( e !== OVERFLOW || attempt > 1 ) throw e.message ? e : new Error( '3rs: order arena too small' );
-			_barriers.length = 0;
-
-			if ( ptr !== arenaTop ) { // in-place segment too small
-
-				ptr = arenaTop; end = ARENA_END;
-
-			} else { // arena full: drop every cached order
-
-				arenaTop = ARENA; arenaGen ++; topoVersion ++;
-				ptr = arenaTop; end = ARENA_END;
-
-			}
-
-		}
+		const child = children[ c ];
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
 
 	}
 
-	const count = _n - ptr;
-	let cap = count;
-	if ( ptr === arenaTop ) arenaTop += count; else cap = end - ptr;
+	_scratch[ 3 * k + 1 ] = _n;
 
-	c = root[ kOrder ] = {
-		version: topoVersion, arenaGen, ptr, cap, count,
-		barriers: _barriers.length > 0 ? _barriers : null,
-		forces: _barriers.length > 0 ? new Uint8Array( _barriers.length ) : null
-	};
-	_barriers = null;
+}
+
+function buildOrder( root, c ) {
+
+	if ( c === undefined ) {
+
+		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
+		segRegistry.register( c, c.seg );
+
+	}
+
+	_n = 0; _barriers = []; _bat = []; _bend = []; _ex = mirrorList(); _objs = c.objs; _partial = false;
+
+	try {
+
+		walk( root, 0 );
+
+	} finally {
+
+		_objs = null;
+
+	}
+
+	const count = _n, nb = _barriers.length;
+	c.objs.length = count;
+
+	if ( c.seg.cap < 3 * count ) {
+
+		if ( c.seg.ptr !== 0 ) { free( c.seg.ptr ); c.seg.ptr = 0; c.seg.cap = 0; }
+		const cap = c.count === 0 ? 3 * count : Math.ceil( 3.75 * count );
+		c.seg.ptr = malloc( 4 * cap ); c.seg.cap = cap;
+
+	}
+
+	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
+	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial;
+	c.barriers = nb > 0 ? _barriers : null;
+	c.bat = _bat; c.bend = _bend; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
+	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
+	c.quietEpoch = - 1;
+	_barriers = null; _bat = null; _bend = null; _ex = null;
 	return c;
 
 }
 
-let arenaGen = 0;
+/**
+ * The shared traversal order of the tree at `root`: the one block the matrix update walks, for every organ
+ * that visits the same nodes (rebuilt here if the tree changed). null for an object without a slot.
+ *
+ *   ptr      byte address of 3 u32 per position, in the order of Object3D.traverse(): slot, position one past the
+ *            node's subtree, position of the parent (0 for the root). Read-only. The address changes only when
+ *            `stamp` does; fetch slab.U32 where you read it.
+ *   count    positions
+ *   objs     the Object3D at each position
+ *   partial  true if something below root is not in the order: an object without a slot (born with the matrix
+ *            organ off), a non-Object3D child, or a child whose .parent is not the node listing it
+ *   stamp    a number no other build of any order has: keep it next to whatever you derive from the order
+ *
+ * Do not hold on to the returned object's other fields. Editing a `children` array directly is not seen
+ * (as for the matrix update): `treeChanged( node )` reports it.
+ */
+export function orderOf( root ) {
 
-export function updateTree( root, force, base ) {
+	if ( root[ kI ] === undefined ) return null;
+	const c = root[ kOrder ];
+	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY ) ? buildOrder( root, c ) : c;
+
+}
+
+// ---- world-space bounding spheres: see world_sphere in 3rs/kernel/src/lib.rs ----------------------
+
+let COL_SPHERE = null;
+
+/**
+ * Gives a slab-backed object a local bounding sphere (its geometry's, usually). From then on its world-space
+ * sphere, Sphere.copy( local ).applyMatrix4( matrixWorld ) bit for bit, is kept per slot and recomputed only
+ * after the object's world matrix changed. Call it again when the local sphere changes.
+ */
+export function setLocalSphere( o, x, y, z, r ) {
+
+	if ( COL_SPHERE === null ) {
+
+		const col = addColumn( 'sphere', Float64Array, 9 ); // local xyz r, world xyz r, u32 world version + u32 state
+		slab.crossings ++;
+		ex.seam_sphere_col( col.id );
+		COL_SPHERE = col;
+
+	}
+
+	const p = COL_SPHERE.at( o[ kI ] );
+	F64[ p ] = x; F64[ p + 1 ] = y; F64[ p + 2 ] = z; F64[ p + 3 ] = r;
+	U32[ 2 * p + 17 ] = 1;
+
+}
+
+export function clearLocalSphere( o ) {
+
+	if ( COL_SPHERE !== null ) U32[ 2 * COL_SPHERE.at( o[ kI ] ) + 17 ] = 0;
+
+}
+
+/**
+ * Index into slab.F64 of the object's world-space sphere (center x, y, z, radius) for the world matrix the
+ * slab holds now, or - 1 if it has no local sphere or its matrix was replaced (kForeign). One wasm call; Rust organs use kernel::world_sphere( slot ).
+ */
+export function worldSphereOf( o ) {
+
+	if ( COL_SPHERE === null || o[ kForeign ] !== false ) return - 1; // a replaced matrix is not in the slab
+	slab.crossings ++;
+	const p = ex.seam_world_sphere( o[ kI ] ) >>> 0;
+	return p === 0 ? - 1 : p / 8;
+
+}
+
+slab.orderOf = orderOf; slab.treeChanged = treeChanged;
+slab.setLocalSphere = setLocalSphere; slab.clearLocalSphere = clearLocalSphere; slab.worldSphereOf = worldSphereOf;
+
+function updateLeaf( o, h, f ) {
+
+	const xb = U8[ h.f + 1 ];
+	if ( xb !== 0 ) absorbOne( o, h, xb );
+	slab.crossings ++;
+	const r = ex.seam_update_one( h.i, f );
+	if ( xb !== 0 ) refreshOne( o, h, xb );
+	return r;
+
+}
+
+/**
+ * updateMatrixWorld( force ) on `root` and everything below it, or, with viaUWM, the equivalent
+ * updateWorldMatrix( false, true, force ). One wasm call plus one per JS-driven child reached, or none at all
+ * if nothing was touched since the last time.
+ */
+export function updateTree( root, force, viaUWM ) {
+
+	const rh = root[ kSlot ], rf = rh.f;
+	const parent = root.parent;
+	let ps = - 1, pw = 0;
+
+	if ( parent !== null ) {
+
+		const ph = parent[ kSlot ];
+		ps = ph.i; pw = ( ph.f - 8 ) >>> 2;
+		if ( ( U8[ ph.f + 1 ] & X_W ) !== 0 ) absorbWorld( parent, ph ); // user code may have written the parent's world
+
+	}
+
+	const pm = ( rf - 12 ) >>> 2;
+	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
+	const f = force ? 1 : 0;
+
+	if ( root.children.length === 0 ) {
+
+		updateLeaf( root, rh, f );
+		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
+		return;
+
+	}
 
 	let c = root[ kOrder ];
-	if ( c === undefined || c.version !== topoVersion ) c = buildOrder( root, base );
+	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.e.length > 0 ) ) c = buildOrder( root, c );
 
-	const parent = root.parent;
-	I32[ PARENT + root[ kI ] ] = parent !== null ? parent[ kI ] : - 1;
+	const count = c.count, p = c.seg.ptr;
+	const exl = c.ex, late = c.late, barriers = c.barriers;
+	const nex = exl.e.length;
 
-	ex.a_update( c.ptr * 4, c.count, force ? 1 : 0 );
+	if ( barriers === null ) {
 
-	const barriers = c.barriers;
+		const nlate = late.e.length;
+		if ( nex > 0 ) absorbList( exl, 0, nex );
+		if ( nlate > 0 ) absorbList( late, 0, nlate );
+		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 
-	if ( barriers !== null ) {
+		if ( c.quietEpoch !== epoch || c.quietForce !== f || ( ps >= 0 && U32[ pw ] !== c.rootPwv ) ) {
 
-		const forces = c.forces;
-		for ( let j = 0; j < barriers.length; j ++ ) forces[ j ] = U8[ FLAGS + barriers[ j ].parent[ kI ] ] & F_UPDATED;
-		for ( let j = 0; j < barriers.length; j ++ ) barriers[ j ].updateMatrixWorld( forces[ j ] !== 0 );
+			slab.crossings ++;
+			const st = ex.seam_update( p, 0, count, f, 0 );
+			if ( ( st & 1 ) === 0 ) { c.quietEpoch = epoch; c.quietForce = f; c.rootPwv = ps >= 0 ? U32[ pw ] : 0; } else c.quietEpoch = - 1;
+
+		}
+
+		if ( nex > 0 ) refreshList( exl, 0, nex );
+		if ( nlate > 0 ) refreshList( late, 0, nlate );
+		return;
+
+	}
+
+	// With JS-driven children the pass comes in pieces: kernel range, child, kernel range, ... Each piece
+	// takes in what user code wrote just before it runs and hands its results out before the child is called.
+	if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
+	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || U32[ pw ] === c.rootPwv );
+	const whole = ! quiet;
+	const bat = c.bat, bend = c.bend, bu = c.bu, epos = exl.pos, nb = barriers.length;
+	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch;
+
+	for ( let j = 0; j <= nb; j ++ ) {
+
+		const at = j < nb ? bat[ j ] : count;
+		let end = cur;
+		while ( end < nex && epos[ end ] < at ) end ++;
+		if ( end > cur ) absorbList( exl, cur, end );
+		if ( late.e.length > 0 ) absorbList( late, 0, late.e.length ); // handed out by a child's code during this pass
+
+		if ( quiet === true && ( U8[ ANY ] !== 0 || epoch !== e0 ) ) {
+
+			// something was touched since this traversal began: the rest of it has to look
+			quiet = false; from = j > 0 ? bend[ j - 1 ] : 0; u = j > 0 ? bu[ j - 1 ] : 0;
+			if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
+
+		}
+
+		if ( quiet === false ) {
+
+			if ( at > from ) {
+
+				slab.crossings ++;
+				st |= ex.seam_update( p, from, at, f, u );
+				u = U32[ OUT_U ];
+
+			}
+
+			if ( j < nb ) bu[ j ] = u;
+
+		}
+
+		if ( end > cur ) refreshList( exl, cur, end );
+		if ( late.e.length > 0 ) refreshList( late, 0, late.e.length );
+
+		cur = end;
+		if ( j === nb ) break;
+
+		// the JS-driven child, at the place stock's traversal reaches it
+		// (its parent is in the updated set, so stock would pass force = true, exactly if the set reaches past here)
+		const forced = at < bu[ j ];
+		from = bend[ j ];
+		e0 = epoch;
+		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
+
+	}
+
+	if ( whole === true && ( st & 1 ) === 0 ) {
+
+		c.quietEpoch = epoch; c.quietForce = f;
+		c.rootPwv = ps >= 0 ? U32[ pw ] : 0;
+
+	} else if ( quiet === false ) {
+
+		c.quietEpoch = - 1;
 
 	}
 
 }
 
-// ---- organ columns (contract §10) -------------------------------------------------------------
+/** The node step of updateWorldMatrix() for a slab-backed object. Returns the `force` stock would pass on. */
+export function updateOne( o, force ) {
 
-let organTop = ARENA_END * 4;
-const ORGAN_END = organTop + ORGAN_BYTES;
+	const h = o[ kSlot ], rf = h.f;
+	const parent = o.parent;
+	let ps = - 1;
 
-// returns a byte offset into MEMORY, 8-aligned, zero-filled, never moved or freed
-export function organAlloc( bytes ) {
+	if ( parent !== null ) {
 
-	const p = ( organTop + 7 ) & ~ 7;
-	if ( p + bytes > ORGAN_END ) throw new Error( '3rs: organ column region exhausted (raise __3RS.organBytes)' );
-	organTop = p + bytes;
-	return p;
+		const ph = parent[ kSlot ];
+		ps = ph.i;
+		if ( ( U8[ ph.f + 1 ] & X_W ) !== 0 ) absorbWorld( parent, ph );
+
+	}
+
+	const pm = ( rf - 12 ) >>> 2;
+	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; }
+	U8[ ANY ] = 1; // a single-node update can leave children behind their parent: no tree may call itself quiet
+	return ( updateLeaf( o, h, force ? 1 : 0 ) & 1 ) !== 0;
 
 }
 
+/** The wasm memory (also slab.memory). MEMORY.buffer changes when the memory grows: see slab.buffer. */
 export { memory as MEMORY };
-export function topologyVersion() { return topoVersion; }
+/** organ/cull's name for slab.alloc. */
+export { heapAlloc as organAlloc };
 
 // test hook
 export const _kernel = ex;

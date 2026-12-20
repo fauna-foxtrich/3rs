@@ -1,6 +1,7 @@
 import { Matrix4 } from '../math/Matrix4.js';
 import { DEG2RAD } from '../math/MathUtils.js';
 import { PerspectiveCamera } from './PerspectiveCamera.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _eyeRight = /*@__PURE__*/ new Matrix4();
 const _eyeLeft = /*@__PURE__*/ new Matrix4();
@@ -136,10 +137,10 @@ class StereoCamera {
 
 		}
 
-		this.cameraL.matrix.copy( camera.matrixWorld ).multiply( _eyeLeft );
+		this.cameraL.matrix.copy( worldOf( camera ) ).multiply( _eyeLeft );
 		this.cameraL.matrixWorldNeedsUpdate = true;
 
-		this.cameraR.matrix.copy( camera.matrixWorld ).multiply( _eyeRight );
+		this.cameraR.matrix.copy( worldOf( camera ) ).multiply( _eyeRight );
 		this.cameraR.matrixWorldNeedsUpdate = true;
 
 	}

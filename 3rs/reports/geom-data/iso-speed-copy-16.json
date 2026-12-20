@@ -1,0 +1,62 @@
+{
+ "rows": [
+  {
+   "op": "new SphereGeometry",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.7166666661699613,
+   "organ": 0.07109374995343387,
+   "stockMin": 0.6833333323399226,
+   "organMin": 0.06953124981373549,
+   "ratio": 10.0805860802022,
+   "crossings": 1,
+   "samples": [
+    300,
+    3200
+   ],
+   "resets": 0
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 1000000,
+   "born": "user",
+   "stock": 68,
+   "organ": 8.300000011920929,
+   "stockMin": 64,
+   "organMin": 8.049999997019768,
+   "ratio": 8.192771072570428,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ],
+   "resets": 0
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 5000000,
+   "born": "user",
+   "stock": 337.04999999701977,
+   "organ": 54.69999998807907,
+   "stockMin": 318.5,
+   "organMin": 52.599999994039536,
+   "ratio": 6.161791591781975,
+   "crossings": 1,
+   "samples": [
+    8,
+    25
+   ],
+   "resets": 27
+  }
+ ],
+ "mode": "copy",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 3746,
+  "copiedIn": 0,
+  "copiedOut": 12451352544,
+  "stock": 0,
+  "resets": 27
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

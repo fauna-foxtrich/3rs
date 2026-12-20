@@ -1,0 +1,777 @@
+{
+ "rows": [
+  {
+   "op": "computeBoundingBox",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.05555555555555555,
+   "organ": 0.01048128343520955,
+   "stockMin": 0.05380116969521283,
+   "organMin": 0.010160427807486631,
+   "ratio": 5.3004535082916435,
+   "crossings": 1,
+   "samples": [
+    4275,
+    23375
+   ]
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.10111111104488373,
+   "organ": 0.019681908560557584,
+   "stockMin": 0.09777777791023254,
+   "organMin": 0.018886679920477135,
+   "ratio": 5.137261497470308,
+   "crossings": 1,
+   "samples": [
+    2250,
+    12575
+   ]
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 10000,
+   "born": "user",
+   "stock": 2.040000003576279,
+   "organ": 0.2222222222222222,
+   "stockMin": 1.9800000011920929,
+   "organMin": 0.21555555529064602,
+   "ratio": 9.180000016093256,
+   "crossings": 1,
+   "samples": [
+    125,
+    1125
+   ]
+  },
+  {
+   "op": "computeVertexNormals (non-indexed)",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.19230769230769232,
+   "organ": 0.048292682810527524,
+   "stockMin": 0.1846153845007603,
+   "organMin": 0.04682926826360749,
+   "ratio": 3.982128991719018,
+   "crossings": 1,
+   "samples": [
+    1300,
+    5125
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.06289308176100629,
+   "organ": 0.02690217384825582,
+   "stockMin": 0.06163522001332457,
+   "organMin": 0.026086956505542217,
+   "ratio": 2.337843852907965,
+   "crossings": 1,
+   "samples": [
+    3975,
+    9200
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.08596491212384742,
+   "organ": 0.037786259564734595,
+   "stockMin": 0.0842105262635047,
+   "organMin": 0.03664122135129594,
+   "ratio": 2.2750310063523016,
+   "crossings": 1,
+   "samples": [
+    2850,
+    6550
+   ]
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.0957894736214688,
+   "organ": 0.038314176245210725,
+   "stockMin": 0.09263157907285188,
+   "organMin": 0.03754789265179543,
+   "ratio": 2.5001052615203356,
+   "crossings": 1,
+   "samples": [
+    2375,
+    6525
+   ]
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.09789473665388007,
+   "organ": 0.04405286343612335,
+   "stockMin": 0.09368421058905751,
+   "organMin": 0.04317180608862822,
+   "ratio": 2.2222105220430777,
+   "crossings": 1,
+   "samples": [
+    2375,
+    5675
+   ]
+  },
+  {
+   "op": "geometry.applyMatrix4 (position+normal, with bounds)",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.35172413751996795,
+   "organ": 0.10752688172043011,
+   "stockMin": 0.34827586186343223,
+   "organMin": 0.10430107514063518,
+   "ratio": 3.271034478935702,
+   "crossings": 4,
+   "samples": [
+    725,
+    2325
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 10000,
+   "born": "user",
+   "stock": 2.1399999976158144,
+   "organ": 0.2450000002980232,
+   "stockMin": 2.060000002384186,
+   "organMin": 0.23500000014901162,
+   "ratio": 8.734693857194584,
+   "crossings": 1,
+   "samples": [
+    125,
+    1000
+   ]
+  },
+  {
+   "op": "toNonIndexed",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.159649122702448,
+   "organ": 0.049238578619690714,
+   "stockMin": 0.1508771928778866,
+   "organMin": 0.04517766485359463,
+   "ratio": 3.2423584753643486,
+   "crossings": 4,
+   "samples": [
+    1425,
+    4925
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 10000,
+   "born": "user",
+   "stock": 4.166666666666667,
+   "organ": 0.46363636444915424,
+   "stockMin": 4.066666662693024,
+   "organMin": 0.45454545454545453,
+   "ratio": 8.986928088820381,
+   "crossings": 5,
+   "samples": [
+    75,
+    550
+   ]
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.35714285714285715,
+   "organ": 0.0843478262424469,
+   "stockMin": 0.3285714292100498,
+   "organMin": 0.07999999989633975,
+   "ratio": 4.234167886156263,
+   "crossings": 1,
+   "samples": [
+    700,
+    2875
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.15230769239939176,
+   "organ": 0.03029315955087494,
+   "stockMin": 0.14615384615384616,
+   "organMin": 0.028664495055760932,
+   "ratio": 5.027791575969591,
+   "crossings": 1,
+   "samples": [
+    1625,
+    7675
+   ]
+  },
+  {
+   "op": "new PlaneGeometry",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.4125000002483527,
+   "organ": 0.06369863001451101,
+   "stockMin": 0.3958333333333333,
+   "organMin": 0.05821917808219178,
+   "ratio": 6.475806467963004,
+   "crossings": 1,
+   "samples": [
+    600,
+    3650
+   ]
+  },
+  {
+   "op": "new BoxGeometry",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.8416666661699613,
+   "organ": 0.0676056337608418,
+   "stockMin": 0.7999999995032946,
+   "organMin": 0.06408450700027842,
+   "ratio": 12.44965277816044,
+   "crossings": 1,
+   "samples": [
+    300,
+    3550
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.7076923067753131,
+   "organ": 0.08416666661699614,
+   "stockMin": 0.6615384610799643,
+   "organMin": 0.07833333338300387,
+   "ratio": 8.408225431995495,
+   "crossings": 1,
+   "samples": [
+    325,
+    3000
+   ]
+  },
+  {
+   "op": "computeBoundingBox",
+   "n": 1000000,
+   "born": "user",
+   "stock": 6.450000002980232,
+   "organ": 1.1,
+   "stockMin": 6.299999997019768,
+   "organMin": 1.0699999988079072,
+   "ratio": 5.863636366345665,
+   "crossings": 1,
+   "samples": [
+    50,
+    250
+   ]
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 1000000,
+   "born": "user",
+   "stock": 10.299999982118607,
+   "organ": 2.019999998807907,
+   "stockMin": 10,
+   "organMin": 1.9600000023841857,
+   "ratio": 5.09900989514708,
+   "crossings": 1,
+   "samples": [
+    25,
+    125
+   ]
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 209.2999999821186,
+   "organ": 22.900000005960464,
+   "stockMin": 158,
+   "organMin": 22.599999994039536,
+   "ratio": 9.139737988106617,
+   "crossings": 1,
+   "samples": [
+    13,
+    25
+   ]
+  },
+  {
+   "op": "computeVertexNormals (non-indexed)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 18.80000001192093,
+   "organ": 5.049999997019768,
+   "stockMin": 18.299999982118607,
+   "organMin": 4.899999991059303,
+   "ratio": 3.722772281785278,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 1000000,
+   "born": "user",
+   "stock": 6.3499999940395355,
+   "organ": 2.774999998509884,
+   "stockMin": 6.299999997019768,
+   "organMin": 2.6749999970197678,
+   "ratio": 2.2882882873691353,
+   "crossings": 1,
+   "samples": [
+    50,
+    100
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 1000000,
+   "born": "user",
+   "stock": 8.549999997019768,
+   "organ": 3.799999992052714,
+   "stockMin": 8.449999988079071,
+   "organMin": 3.6666666666666665,
+   "ratio": 2.2500000039213583,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ]
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 1000000,
+   "born": "user",
+   "stock": 9.449999988079071,
+   "organ": 3.8000000019868216,
+   "stockMin": 9.349999994039536,
+   "organMin": 3.6666666666666665,
+   "ratio": 2.4868421008258315,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ]
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 1000000,
+   "born": "user",
+   "stock": 9.600000008940697,
+   "organ": 4.600000003973643,
+   "stockMin": 9.299999997019768,
+   "organMin": 4.533333331346512,
+   "ratio": 2.086956521879973,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ]
+  },
+  {
+   "op": "geometry.applyMatrix4 (position+normal, with bounds)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 35,
+   "organ": 11,
+   "stockMin": 34.099999994039536,
+   "organMin": 10.5,
+   "ratio": 3.1818181818181817,
+   "crossings": 4,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 1000000,
+   "born": "user",
+   "stock": 267.75,
+   "organ": 26,
+   "stockMin": 246.5,
+   "organMin": 25.299999982118607,
+   "ratio": 10.298076923076923,
+   "crossings": 1,
+   "samples": [
+    10,
+    25
+   ]
+  },
+  {
+   "op": "toNonIndexed",
+   "n": 1000000,
+   "born": "user",
+   "stock": 17,
+   "organ": 5.649999991059303,
+   "stockMin": 16.400000005960464,
+   "organMin": 5.5,
+   "ratio": 3.0088495622834004,
+   "crossings": 4,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 1000000,
+   "born": "user",
+   "stock": 464.1000000089407,
+   "organ": 55.400000005960464,
+   "stockMin": 455.09999999403954,
+   "organMin": 53,
+   "ratio": 8.377256316949609,
+   "crossings": 5,
+   "samples": [
+    6,
+    25
+   ]
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 1000000,
+   "born": "user",
+   "stock": 35.5,
+   "organ": 6.299999997019768,
+   "stockMin": 31.80000001192093,
+   "organMin": 6.0999999940395355,
+   "ratio": 5.63492063758625,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 1000000,
+   "born": "user",
+   "stock": 14.900000005960464,
+   "organ": 2.5749999955296516,
+   "stockMin": 14.5,
+   "organMin": 2.4249999970197678,
+   "ratio": 5.786407779350572,
+   "crossings": 1,
+   "samples": [
+    25,
+    100
+   ]
+  },
+  {
+   "op": "new PlaneGeometry",
+   "n": 1000000,
+   "born": "user",
+   "stock": 44.79999998211861,
+   "organ": 7.800000011920929,
+   "stockMin": 38.30000001192093,
+   "organMin": 7.5999999940395355,
+   "ratio": 5.74358973251919,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "new BoxGeometry",
+   "n": 1000000,
+   "born": "user",
+   "stock": 86.10000002384186,
+   "organ": 7.8499999940395355,
+   "stockMin": 79.2999999821186,
+   "organMin": 7.549999997019768,
+   "ratio": 10.96815287760728,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 1000000,
+   "born": "user",
+   "stock": 70.40000000596046,
+   "organ": 9.400000005960464,
+   "stockMin": 65.19999998807907,
+   "organMin": 8.75,
+   "ratio": 7.489361698012807,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "computeBoundingBox",
+   "n": 5000000,
+   "born": "user",
+   "stock": 32.70000001788139,
+   "organ": 5.549999997019768,
+   "stockMin": 32.19999998807907,
+   "organMin": 5.450000002980232,
+   "ratio": 5.891891898277586,
+   "crossings": 1,
+   "samples": [
+    25,
+    50
+   ]
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 5000000,
+   "born": "user",
+   "stock": 70,
+   "organ": 10.200000017881393,
+   "stockMin": 69.40000000596046,
+   "organMin": 10,
+   "ratio": 6.86274508600829,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "computeVertexNormals (indexed)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 785.6999999880791,
+   "organ": 112.95000000298023,
+   "stockMin": 780.0999999940395,
+   "organMin": 109.7999999821186,
+   "ratio": 6.9561752985156975,
+   "crossings": 1,
+   "samples": [
+    5,
+    22
+   ]
+  },
+  {
+   "op": "computeVertexNormals (non-indexed)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 91,
+   "organ": 24.099999994039536,
+   "stockMin": 88.30000001192093,
+   "organMin": 23.5,
+   "ratio": 3.7759336108923782,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "normalizeNormals",
+   "n": 5000000,
+   "born": "user",
+   "stock": 31.400000005960464,
+   "organ": 13.5,
+   "stockMin": 30.600000023841858,
+   "organMin": 13,
+   "ratio": 2.3259259263674417,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 5000000,
+   "born": "user",
+   "stock": 44.20000001788139,
+   "organ": 18.80000001192093,
+   "stockMin": 43.099999994039536,
+   "organMin": 18.5,
+   "ratio": 2.351063829247581,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "attribute.applyNormalMatrix",
+   "n": 5000000,
+   "born": "user",
+   "stock": 49.30000001192093,
+   "organ": 19.599999994039536,
+   "stockMin": 48.79999998211861,
+   "organMin": 19.299999982118607,
+   "ratio": 2.5153061238221084,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "attribute.transformDirection",
+   "n": 5000000,
+   "born": "user",
+   "stock": 48.599999994039536,
+   "organ": 21.900000005960464,
+   "stockMin": 46.69999998807907,
+   "organMin": 21.5,
+   "ratio": 2.2191780813156257,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "geometry.applyMatrix4 (position+normal, with bounds)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 178.95000000298023,
+   "organ": 53.39999997615814,
+   "stockMin": 175.40000000596046,
+   "organMin": 52.19999998807907,
+   "ratio": 3.3511235970576263,
+   "crossings": 4,
+   "samples": [
+    14,
+    25
+   ]
+  },
+  {
+   "op": "computeTangents",
+   "n": 5000000,
+   "born": "user",
+   "stock": 1343.2999999821186,
+   "organ": 126.40000000596046,
+   "stockMin": 1286,
+   "organMin": 123.30000001192093,
+   "ratio": 10.627373417078912,
+   "crossings": 1,
+   "samples": [
+    5,
+    20
+   ]
+  },
+  {
+   "op": "toNonIndexed",
+   "n": 5000000,
+   "born": "user",
+   "stock": 86.7000000178814,
+   "organ": 28.399999976158142,
+   "stockMin": 82.19999998807907,
+   "organMin": 26.599999994039536,
+   "ratio": 3.052816904600923,
+   "crossings": 4,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "mergeVertices",
+   "n": 5000000,
+   "born": "user",
+   "stock": 2549,
+   "organ": 329.59999999403954,
+   "stockMin": 2380.300000011921,
+   "organMin": 321.7999999821186,
+   "ratio": 7.733616504994223,
+   "crossings": 5,
+   "samples": [
+    3,
+    8
+   ]
+  },
+  {
+   "op": "mergeGeometries",
+   "n": 5000000,
+   "born": "user",
+   "stock": 189.30000001192093,
+   "organ": 28.599999994039536,
+   "stockMin": 177.09999999403954,
+   "organMin": 28.200000017881393,
+   "ratio": 6.6188811206773615,
+   "crossings": 1,
+   "samples": [
+    13,
+    25
+   ]
+  },
+  {
+   "op": "toTrianglesDrawMode (strip)",
+   "n": 5000000,
+   "born": "user",
+   "stock": 101.79999999701977,
+   "organ": 12.399999976158142,
+   "stockMin": 95,
+   "organMin": 11.699999988079071,
+   "ratio": 8.209677434899495,
+   "crossings": 1,
+   "samples": [
+    24,
+    25
+   ]
+  },
+  {
+   "op": "new PlaneGeometry",
+   "n": 5000000,
+   "born": "user",
+   "stock": 236.80000001192093,
+   "organ": 38.29999998211861,
+   "stockMin": 229.60000002384186,
+   "organMin": 37.19999998807907,
+   "ratio": 6.182767627218732,
+   "crossings": 1,
+   "samples": [
+    11,
+    25
+   ]
+  },
+  {
+   "op": "new BoxGeometry",
+   "n": 5000000,
+   "born": "user",
+   "stock": 433.20000000298023,
+   "organ": 38.80000001192093,
+   "stockMin": 428.59999999403954,
+   "organMin": 37.30000001192093,
+   "ratio": 11.164948450254734,
+   "crossings": 1,
+   "samples": [
+    6,
+    25
+   ]
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 5000000,
+   "born": "user",
+   "stock": 345.40000000596046,
+   "organ": 43.900000005960464,
+   "stockMin": 327.90000000596046,
+   "organMin": 42.10000002384186,
+   "ratio": 7.867881548042465,
+   "crossings": 1,
+   "samples": [
+    7,
+    25
+   ]
+  }
+ ],
+ "mode": "copy",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 142730,
+  "copiedIn": 73224363752,
+  "copiedOut": 73938297868
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

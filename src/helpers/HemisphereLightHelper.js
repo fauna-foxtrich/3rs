@@ -5,6 +5,7 @@ import { Mesh } from '../objects/Mesh.js';
 import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { OctahedronGeometry } from '../geometries/OctahedronGeometry.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
+import { worldOf } from '../wasm/slab.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _color1 = /*@__PURE__*/ new Color();
@@ -124,7 +125,7 @@ class HemisphereLightHelper extends Object3D {
 
 		this.light.updateWorldMatrix( true, false );
 
-		mesh.lookAt( _vector.setFromMatrixPosition( this.light.matrixWorld ).negate() );
+		mesh.lookAt( _vector.setFromMatrixPosition( worldOf( this.light ) ).negate() );
 
 	}
 

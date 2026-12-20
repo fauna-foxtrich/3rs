@@ -19,6 +19,7 @@ for ( const n of [ 1000, 10000, 50000 ] ) for ( const inside of [ 0.1, 0.5, 1 ] 
 for ( const inside of [ 0.1, 0.5, 1 ] ) configs.push( { n: 50000, inside, unique: true, label: 'unique geometry+material' } );
 for ( const inside of [ 0.1, 1 ] ) configs.push( { n: 50000, inside, groups: true, label: 'groups of 10' } );
 for ( const inside of [ 0.1, 1 ] ) configs.push( { n: 50000, inside, sort: false, label: 'sortObjects=false' } );
+for ( const inside of [ 0.1, 1 ] ) configs.push( { n: 50000, inside, exposed: true, label: 'every matrixWorld read by user code' } );
 configs.push( { n: 50000, inside: 0.5, churn: true, label: 'one add+remove per frame (order rebuilt)' } );
 
 function run( cfg ) {
@@ -35,6 +36,7 @@ function run( cfg ) {
 	const renderer = globalThis.renderer;
 	renderer.sortObjects = cfg.sort !== false;
 	const sc = S.speedScene( T, cfg );
+	if ( cfg.exposed ) sc.scene.traverse( o => o.matrixWorld ); // handed out: the organ has to compare each with the slab on every render
 
 	if ( cfg.churn ) {
 

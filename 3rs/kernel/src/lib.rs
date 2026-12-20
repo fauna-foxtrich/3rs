@@ -1,8 +1,25 @@
-//! 3rs spike kernel: world-matrix update. no_std, no allocator, never grows memory.
+//! 3rs kernel core (the seam): the Object3D slab and the world-matrix update. no_std, no allocator.
 //! All arithmetic mirrors three.js Matrix4.compose / multiplyMatrices operation-for-operation
 //! (left-associated, no FMA) so results are bit-identical to the JS implementation.
+//!
+//! Memory is owned by JS (src/wasm/slab.js): the kernel never grows it and never allocates.
+//! Per-object state lives in *columns*. A column is a list of blocks of BLOCK_SLOTS slots each, so the slab can
+//! grow without anything ever moving; the directory below maps (column, block) to an address.
+//!
+//! For organ modules (`3rs/kernel/src/<organ>.rs`), the whole interface is:
+//!   `crate::pos(i) quat(i) scale(i) local(i) world(i)`  -> *mut f64   (3, 4, 3, 16, 16 values)
+//!   `crate::parent(i)` -> i32 slot or -1,  `crate::flags(i)` -> u8 (F_* bits)
+//!   `crate::col(id, i)` -> *mut u8        a column registered from JS with `slab.addColumn` (`column.id`)
+//!   `crate::mark_trs_written(i)`          after writing pos / quat / scale of slot i
+//!   `crate::mark_local_written(i)`        after writing the local matrix of a matrixAutoUpdate=false slot
+//!   `crate::mark_world_written(i)`        after writing the world matrix of slot i
+//!   `crate::compose`, `crate::mul`        three's Matrix4.compose / multiplyMatrices, bit-exact
+//!   `crate::host::js_sin` ...             the host's Math functions (see `host`);  `crate::exact::sqrt` ... (see `exact`)
 #![no_std]
 
+mod batched;
+mod raycast;
+mod geom;
 mod cull;
 mod shadow;
 
@@ -11,10 +28,116 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
+mod anim; // organ/anim: Skeleton.update, skinning bounds, AnimationMixer evaluation
+
+/// The host's (JavaScript's) own transcendental functions, imported from src/wasm/slab.js.
+/// Use these, never libm, wherever a result must match stock three bit for bit: they are not correctly
+/// rounded, so engines and libm disagree in the last bit. (Declaring `extern "C" fn sin` does NOT import:
+/// it links compiler-builtins silently. These names are not in compiler-builtins.)
+pub mod host {
+    // without this attribute the first use of any of these fails to link (undefined symbol); found by organ geom
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        pub fn js_sin(x: f64) -> f64;
+        pub fn js_cos(x: f64) -> f64;
+        pub fn js_tan(x: f64) -> f64;
+        pub fn js_asin(x: f64) -> f64;
+        pub fn js_acos(x: f64) -> f64;
+        pub fn js_atan(x: f64) -> f64;
+        pub fn js_atan2(y: f64, x: f64) -> f64;
+        pub fn js_pow(x: f64, y: f64) -> f64;
+        pub fn js_exp(x: f64) -> f64;
+        pub fn js_log(x: f64) -> f64;
+        pub fn js_log2(x: f64) -> f64;
+        pub fn js_log10(x: f64) -> f64;
+        pub fn js_sinh(x: f64) -> f64;
+        pub fn js_cosh(x: f64) -> f64;
+        pub fn js_tanh(x: f64) -> f64;
+        pub fn js_cbrt(x: f64) -> f64;
+        pub fn js_hypot(x: f64, y: f64) -> f64;
+        pub fn js_expm1(x: f64) -> f64;
+        pub fn js_log1p(x: f64) -> f64;
+    }
+}
+
+/// Correctly rounded operations that `core` does not offer without `std`. They compile to single wasm
+/// instructions (the kernel is built with simd128) and equal JavaScript's Math.sqrt / floor / ceil / trunc /
+/// Math.fround(Math.sqrt(x)) bit for bit. Math.min / Math.max / Math.round have JS-specific rules: write those out.
+pub mod exact {
+    use core::arch::wasm32::*;
+    #[inline(always)]
+    pub fn sqrt(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn sqrtf(x: f32) -> f32 {
+        f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(x)))
+    }
+    #[inline(always)]
+    pub fn floor(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_floor(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn ceil(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_ceil(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn trunc(x: f64) -> f64 {
+        f64x2_extract_lane::<0>(f64x2_trunc(f64x2_splat(x)))
+    }
+    #[inline(always)]
+    pub fn abs(x: f64) -> f64 {
+        f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff)
+    }
+}
+
+/// Test hook (3rs/diff/slab-selftest.js): calls host import number `which`, in the order of `host` above, so
+/// one test proves that every import links, is provided by the glue and is the host's own function.
+#[no_mangle]
+pub unsafe extern "C" fn seam_host_call(which: u32, x: f64, y: f64) -> f64 {
+    use host::*;
+    match which {
+        0 => js_sin(x),
+        1 => js_cos(x),
+        2 => js_tan(x),
+        3 => js_asin(x),
+        4 => js_acos(x),
+        5 => js_atan(x),
+        6 => js_atan2(x, y),
+        7 => js_pow(x, y),
+        8 => js_exp(x),
+        9 => js_log(x),
+        10 => js_log2(x),
+        11 => js_log10(x),
+        12 => js_sinh(x),
+        13 => js_cosh(x),
+        14 => js_tanh(x),
+        15 => js_cbrt(x),
+        16 => js_hypot(x, y),
+        17 => js_expm1(x),
+        18 => js_log1p(x),
+        _ => f64::NAN,
+    }
+}
+
+/// Test hook: the `exact` helpers, same idea.
+#[no_mangle]
+pub extern "C" fn seam_exact_call(which: u32, x: f64) -> f64 {
+    match which {
+        0 => exact::sqrt(x),
+        1 => exact::sqrtf(x as f32) as f64,
+        2 => exact::floor(x),
+        3 => exact::ceil(x),
+        4 => exact::trunc(x),
+        5 => exact::abs(x),
+        _ => f64::NAN,
+    }
+}
+
 // ---- shared math ---------------------------------------------------------------------------
 
 #[inline(always)]
-unsafe fn compose(p: *const f64, q: *const f64, s: *const f64, te: *mut f64) {
+pub unsafe fn compose(p: *const f64, q: *const f64, s: *const f64, te: *mut f64) {
     let (x, y, z, w) = (*q, *q.add(1), *q.add(2), *q.add(3));
     let (x2, y2, z2) = (x + x, y + y, z + z);
     let (xx, xy, xz) = (x * x2, x * y2, x * z2);
@@ -43,8 +166,9 @@ unsafe fn compose(p: *const f64, q: *const f64, s: *const f64, te: *mut f64) {
     *te.add(15) = 1.0;
 }
 
+/// a * b, returned by value (three's multiplyMatrices).
 #[inline(always)]
-unsafe fn mul(ae: *const f64, be: *const f64, te: *mut f64) {
+pub unsafe fn mul_to(ae: *const f64, be: *const f64) -> [f64; 16] {
     let a = core::ptr::read(ae as *const [f64; 16]);
     let b = core::ptr::read(be as *const [f64; 16]);
     let (a11, a12, a13, a14) = (a[0], a[4], a[8], a[12]);
@@ -76,178 +200,414 @@ unsafe fn mul(ae: *const f64, be: *const f64, te: *mut f64) {
     t[7] = a41 * b12 + a42 * b22 + a43 * b32 + a44 * b42;
     t[11] = a41 * b13 + a42 * b23 + a43 * b33 + a44 * b43;
     t[15] = a41 * b14 + a42 * b24 + a43 * b34 + a44 * b44;
+    t
+}
+
+/// te = a * b (te may alias a or b).
+#[inline(always)]
+pub unsafe fn mul(ae: *const f64, be: *const f64, te: *mut f64) {
+    let t = mul_to(ae, be);
     core::ptr::write(te as *mut [f64; 16], t);
 }
 
-// flag bits shared by both designs (per-node byte written by JS)
-const F_AUTO: u8 = 1; // matrixAutoUpdate
-const F_NEEDS: u8 = 2; // matrixWorldNeedsUpdate
-const F_WAUTO: u8 = 4; // matrixWorldAutoUpdate
-const F_UPDATED: u8 = 8; // A: scratch, "stock would have set force for my children"
-
-// ---- design A: slab of views ----------------------------------------------------------------
-
-static mut A_POS: *mut f64 = core::ptr::null_mut();
-static mut A_QUAT: *mut f64 = core::ptr::null_mut();
-static mut A_SCALE: *mut f64 = core::ptr::null_mut();
-static mut A_LOCAL: *mut f64 = core::ptr::null_mut();
-static mut A_WORLD: *mut f64 = core::ptr::null_mut();
-static mut A_PARENT: *mut i32 = core::ptr::null_mut();
-static mut A_FLAGS: *mut u8 = core::ptr::null_mut();
-
-#[no_mangle]
-pub unsafe extern "C" fn a_init(
-    pos: *mut f64,
-    quat: *mut f64,
-    scale: *mut f64,
-    local: *mut f64,
-    world: *mut f64,
-    parent: *mut i32,
-    flags: *mut u8,
-) {
-    A_POS = pos;
-    A_QUAT = quat;
-    A_SCALE = scale;
-    A_LOCAL = local;
-    A_WORLD = world;
-    A_PARENT = parent;
-    A_FLAGS = flags;
+/// Bitwise comparison of 16 doubles (so -0 != +0 and a NaN equals only the same NaN).
+#[inline(always)]
+unsafe fn differs(a: *const f64, b: &[f64; 16]) -> bool {
+    let a = a as *const u64;
+    let mut d = 0u64;
+    let mut k = 0;
+    while k < 16 {
+        d |= *a.add(k) ^ b[k].to_bits();
+        k += 1;
+    }
+    d != 0
 }
 
-/// Reset one slot to a freshly constructed Object3D's values.
-#[no_mangle]
-pub unsafe extern "C" fn a_reset(i: usize, flags: u8) {
-    let p = A_POS.add(i * 3);
-    *p = 0.0;
-    *p.add(1) = 0.0;
-    *p.add(2) = 0.0;
-    let q = A_QUAT.add(i * 4);
-    *q = 0.0;
-    *q.add(1) = 0.0;
-    *q.add(2) = 0.0;
-    *q.add(3) = 1.0;
-    let s = A_SCALE.add(i * 3);
-    *s = 1.0;
-    *s.add(1) = 1.0;
-    *s.add(2) = 1.0;
-    const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-    core::ptr::write(A_LOCAL.add(i * 16) as *mut [f64; 16], ID);
-    core::ptr::write(A_WORLD.add(i * 16) as *mut [f64; 16], ID);
-    *A_PARENT.add(i) = -1;
-    *A_FLAGS.add(i) = flags;
+// ---- the slab ------------------------------------------------------------------------------
+
+pub const ABI: u32 = 4;
+pub const BLOCK_SHIFT: usize = 12;
+pub const BLOCK_SLOTS: usize = 1 << BLOCK_SHIFT;
+pub const BLOCK_MASK: usize = BLOCK_SLOTS - 1;
+pub const MAX_BLOCKS: usize = 1024; // 4,194,304 slots
+pub const MAX_COLS: usize = 64;
+
+/// Column directory. `base[c][b]` is the byte address of block `b` of column `c` (0 = not allocated),
+/// `width[c]` the bytes per slot. Written by JS only.
+#[repr(C)]
+pub struct Dir {
+    pub base: [[u32; MAX_BLOCKS]; MAX_COLS],
+    pub width: [u32; MAX_COLS],
 }
 
-/// Whole-subtree update. `order` is a pre-order list of slot indices (parents before children);
-/// order[0] is the node updateMatrixWorld(force) was called on.
+static mut DIR: Dir = Dir { base: [[0; MAX_BLOCKS]; MAX_COLS], width: [0; MAX_COLS] };
+
+/// Set to 1 by anything that changes what the next update pass would do (JS setters do the same).
+static mut ANY: u8 = 0;
+
+// core columns
+pub const COL_XF: usize = 0; // 42 f64 per slot: position 3, quaternion 4, scale 3, local 16, world 16
+pub const COL_META: usize = 1; // 16 bytes per slot, see Meta
+pub const XF_BYTES: usize = 42 * 8;
+pub const XF_QUAT: usize = 3;
+pub const XF_SCALE: usize = 7;
+pub const XF_LOCAL: usize = 10;
+pub const XF_WORLD: usize = 26;
+
+#[repr(C)]
+pub struct Meta {
+    pub parent: i32, // slot of the parent, -1 = none. Written by JS.
+    pub wv: u32,     // world version: bumped whenever this slot's world matrix changes (or may have)
+    pub pv: u32,     // parent's wv at the time this slot's world matrix was last computed
+    pub flags: u8,
+    pub exposed: u8, // JS only: which of the two Matrix4 objects have been handed to user code (1 local, 2 world)
+    pub lv: u8,      // local version: bumped whenever the kernel rewrites this slot's local matrix
+    pub spare: u8,
+}
+
+// flag bits. The low three are three's public flags, written by JS setters.
+pub const F_AUTO: u8 = 1; // matrixAutoUpdate
+pub const F_NEEDS: u8 = 2; // matrixWorldNeedsUpdate
+pub const F_WAUTO: u8 = 4; // matrixWorldAutoUpdate
+pub const F_UPDATED: u8 = 8; // unused since ABI 2 (was a scratch bit)
+pub const D_TRS: u8 = 16; // position / quaternion / scale written since local was last composed
+pub const D_LX: u8 = 32; // JS code wrote the local matrix directly (found by the glue when it compares its copy)
+pub const D_WX: u8 = 64; // JS code wrote the world matrix directly
+pub const D_W: u8 = 128; // world is known to be stale against its inputs (reparented, local rewritten, ...)
+
+#[inline(always)]
+pub unsafe fn col(c: usize, i: usize) -> *mut u8 {
+    (DIR.base[c][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * DIR.width[c] as usize) as *mut u8
+}
+#[inline(always)]
+unsafe fn xf(i: usize) -> *mut f64 {
+    (DIR.base[COL_XF][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * XF_BYTES) as *mut f64
+}
+#[inline(always)]
+unsafe fn meta(i: usize) -> *mut Meta {
+    (DIR.base[COL_META][i >> BLOCK_SHIFT] as usize + (i & BLOCK_MASK) * 16) as *mut Meta
+}
+#[inline(always)]
+pub unsafe fn pos(i: usize) -> *mut f64 {
+    xf(i)
+}
+#[inline(always)]
+pub unsafe fn quat(i: usize) -> *mut f64 {
+    xf(i).add(XF_QUAT)
+}
+#[inline(always)]
+pub unsafe fn scale(i: usize) -> *mut f64 {
+    xf(i).add(XF_SCALE)
+}
+#[inline(always)]
+pub unsafe fn local(i: usize) -> *mut f64 {
+    xf(i).add(XF_LOCAL)
+}
+#[inline(always)]
+pub unsafe fn world(i: usize) -> *mut f64 {
+    xf(i).add(XF_WORLD)
+}
+#[inline(always)]
+pub unsafe fn parent(i: usize) -> i32 {
+    (*meta(i)).parent
+}
+#[inline(always)]
+pub unsafe fn flags(i: usize) -> u8 {
+    (*meta(i)).flags
+}
+#[inline(always)]
+pub unsafe fn mark_trs_written(i: usize) {
+    (*meta(i)).flags |= D_TRS;
+    ANY = 1;
+}
+#[inline(always)]
+pub unsafe fn mark_local_written(i: usize) {
+    (*meta(i)).flags |= F_NEEDS | D_W;
+    ANY = 1;
+}
+/// `matrixWorldNeedsUpdate = true` from an organ: the next pass recomputes this node's world matrix and
+/// its subtree, exactly as the JS setter does.
+#[inline(always)]
+pub unsafe fn mark_needs_update(i: usize) {
+    (*meta(i)).flags |= F_NEEDS;
+    ANY = 1;
+}
+/// Bit 1: user code holds the local Matrix4, bit 2: the world Matrix4. A handed-out matrix is copied back
+/// to JS after every pass and may be written by JS; an organ must not assume it owns such a node.
+#[inline(always)]
+pub unsafe fn handed_out(i: usize) -> u8 {
+    (*meta(i)).exposed
+}
+#[inline(always)]
+pub unsafe fn mark_world_written(i: usize) {
+    let m = meta(i);
+    (*m).wv = (*m).wv.wrapping_add(1);
+    ANY = 1;
+}
+
 #[no_mangle]
-pub unsafe extern "C" fn a_update(order: *const u32, count: usize, force: u32) {
-    let (pos, quat, scale, local, world, parent, flags) =
-        (A_POS, A_QUAT, A_SCALE, A_LOCAL, A_WORLD, A_PARENT, A_FLAGS);
-    for k in 0..count {
-        let i = *order.add(k) as usize;
-        let mut f = *flags.add(i);
-        let l = local.add(i * 16);
-        if f & F_AUTO != 0 {
-            compose(pos.add(i * 3), quat.add(i * 4), scale.add(i * 3), l);
-            f |= F_NEEDS;
-        }
-        let p = *parent.add(i);
-        let forced = if k == 0 { force != 0 } else { *flags.add(p as usize) & F_UPDATED != 0 };
-        if f & F_NEEDS != 0 || forced {
-            if f & F_WAUTO != 0 {
-                let w = world.add(i * 16);
-                if p < 0 {
-                    core::ptr::copy_nonoverlapping(l, w, 16);
-                } else {
-                    mul(world.add(p as usize * 16), l, w);
-                }
-            }
-            f = (f & !F_NEEDS) | F_UPDATED;
-        } else {
-            f &= !F_UPDATED;
-        }
-        *flags.add(i) = f;
+pub extern "C" fn seam_abi() -> u32 {
+    ABI
+}
+#[no_mangle]
+pub unsafe extern "C" fn seam_dir() -> *mut Dir {
+    &raw mut DIR
+}
+#[no_mangle]
+pub unsafe extern "C" fn seam_any() -> *mut u8 {
+    &raw mut ANY
+}
+
+const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+#[inline(always)]
+unsafe fn reset(i: usize, f: u8) {
+    let x = xf(i);
+    core::ptr::write(x as *mut [f64; 10], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+    core::ptr::write(x.add(XF_LOCAL) as *mut [f64; 16], ID);
+    core::ptr::write(x.add(XF_WORLD) as *mut [f64; 16], ID);
+    // wv keeps counting across the lives of a slot, so a recycled parent never looks unchanged to a child
+    let m = meta(i);
+    core::ptr::write(m, Meta { parent: -1, wv: (*m).wv.wrapping_add(1), pv: 0, flags: f, exposed: 0, lv: (*m).lv.wrapping_add(1), spare: 0 });
+}
+
+/// Initialise every slot of a freshly allocated block to a just-constructed Object3D (identity, no parent).
+#[no_mangle]
+pub unsafe extern "C" fn seam_init_block(b: usize, f: u8) {
+    let mut i = b << BLOCK_SHIFT;
+    let end = i + BLOCK_SLOTS;
+    while i < end {
+        reset(i, f);
+        i += 1;
     }
 }
 
-// ---- design B: mirror -----------------------------------------------------------------------
-// JS copies TRS (or the local matrix for matrixAutoUpdate=false nodes) into a per-root dense
-// staging block in pre-order; this computes; JS copies changed matrices back out.
-
-const F_DIRTY: u8 = 16; // B: TRS / local copied in this frame differs from last frame
-const F_WDIRTY: u8 = 32; // B: world copied in (matrixWorldAutoUpdate=false) differs
-
-const S_VALID: u8 = 1;
-const S_STALE: u8 = 2; // local (or parent world) changed since world was last computed
-const S_SU: u8 = 4; // stock would have updated this node this pass (=> force for children)
-const S_CH: u8 = 8; // world value changed this pass
-
-/// Returns number of entries written to `out`; entry = k<<2 | worldComputed<<1 | localComputed.
-/// parent[k] = index in this block, -1 = none, n = the extra slot world[n] (root's outside parent).
+/// Reset one recycled slot, including every organ column (zeroed).
 #[no_mangle]
-pub unsafe extern "C" fn b_update(
-    trs: *const f64,
-    local: *mut f64,
-    world: *mut f64,
-    parent: *const i32,
-    flags: *const u8,
-    state: *mut u8,
-    out: *mut u32,
-    n: usize,
-    force: u32,
-    rp_changed: u32,
-    skip: u32,
-) -> usize {
-    let mut no = 0usize;
-    let skip = skip != 0;
-    for k in 0..n {
-        let f = *flags.add(k);
-        let mut s = *state.add(k);
-        let l = local.add(k * 16);
-        let mut lc = false;
-        if f & F_AUTO != 0 {
-            if f & F_DIRTY != 0 || s & S_VALID == 0 || !skip {
-                let t = trs.add(k * 10);
-                compose(t, t.add(3), t.add(7), l);
-                lc = true;
-                s |= S_STALE;
-            }
-        } else if f & F_DIRTY != 0 || s & S_VALID == 0 {
-            s |= S_STALE;
+pub unsafe extern "C" fn seam_reset(i: usize, f: u8) {
+    reset(i, f);
+    let mut c = 2;
+    while c < MAX_COLS {
+        let w = DIR.width[c] as usize;
+        if w != 0 && DIR.base[c][i >> BLOCK_SHIFT] != 0 {
+            core::ptr::write_bytes(col(c, i), 0, w);
         }
-        let p = *parent.add(k);
-        let pforce = if k == 0 { force != 0 } else { *state.add(p as usize) & S_SU != 0 };
-        let pch = if p < 0 {
-            false
-        } else if p as usize == n {
-            rp_changed != 0
-        } else {
-            *state.add(p as usize) & S_CH != 0
-        };
-        if pch {
-            s |= S_STALE;
-        }
-        let su = f & (F_AUTO | F_NEEDS) != 0 || pforce;
-        let mut ch = false;
-        if su && f & F_WAUTO != 0 && (s & S_STALE != 0 || s & S_VALID == 0 || !skip) {
-            let w = world.add(k * 16);
-            if p < 0 {
-                core::ptr::copy_nonoverlapping(l as *const f64, w, 16);
-            } else {
-                mul(world.add(p as usize * 16), l, w);
-            }
-            ch = true;
-            s &= !S_STALE;
-        }
-        if lc || ch {
-            *out.add(no) = ((k as u32) << 2) | ((ch as u32) << 1) | (lc as u32);
-            no += 1;
-        }
-        if f & F_WAUTO == 0 && f & F_WDIRTY != 0 {
-            ch = true;
-        }
-        s = (s & !(S_SU | S_CH)) | S_VALID | if su { S_SU } else { 0 } | if ch { S_CH } else { 0 };
-        *state.add(k) = s;
+        c += 1;
     }
-    no
+}
+
+// ---- world-matrix update with dirty tracking ---------------------------------------------------
+//
+// Stock three recomputes local (if matrixAutoUpdate) and world for every node of the "updated set" U on
+// every pass: U = nodes with matrixAutoUpdate or matrixWorldNeedsUpdate, plus all their descendants (plus
+// everything when force is given). Both results are pure functions of their inputs, so a recomputation whose
+// inputs are untouched since the last one is skipped here; everything else is done exactly as stock does it.
+// Inputs can change in four ways, each of which leaves a trace:
+//   TRS writes (JS setters / organs)             -> D_TRS
+//   JS code writing a Matrix4 it was handed      -> D_LX / D_WX, set by the glue, which compares the JS copy of
+//                                                   every handed-out matrix with the slab before each pass
+//   a parent's world matrix changing             -> parent.wv != my pv
+//   tracked rewrites (reparenting, updateMatrix by hand, copy) -> D_W / F_NEEDS
+
+const ST_NOTQUIET: u32 = 1; // the next pass over the same nodes could do something even if nothing is touched
+const ST_CHANGED: u32 = 2; // some world matrix changed
+
+/// Process one node. `inherited`: stock would pass force=true into this node. Returns: node is in U.
+#[inline(always)]
+unsafe fn node(i: usize, inherited: bool, _is_root: bool, st: &mut u32) -> bool {
+    let m = meta(i);
+    let f0 = (*m).flags;
+    let mut f = f0;
+    let in_u = inherited || f & (F_AUTO | F_NEEDS) != 0;
+    if f & (D_LX | D_WX | F_NEEDS) != 0 {
+        *st |= ST_NOTQUIET;
+    }
+    if f & D_WX != 0 && !(in_u && f & F_WAUTO != 0) {
+        // world is written by JS only here (stock leaves it alone): it is the truth, and children must look every time
+        (*m).wv = (*m).wv.wrapping_add(1);
+    }
+    if !in_u {
+        if f & (D_LX | D_WX) != 0 {
+            // stock does nothing with this node now; whenever it next updates it, it recomputes world
+            (*m).flags = (f & !(D_LX | D_WX)) | D_W;
+        }
+        return false;
+    }
+    let x = xf(i);
+    let l = x.add(XF_LOCAL);
+    let mut lchanged = false;
+    if f & F_AUTO != 0 {
+        if f & D_TRS != 0 {
+            compose(x, x.add(XF_QUAT), x.add(XF_SCALE), l);
+            (*m).lv = (*m).lv.wrapping_add(1);
+            f &= !D_TRS;
+            lchanged = true;
+        } else if f & D_LX != 0 {
+            // JS wrote local; stock overwrites it now
+            let mut t = [0.0f64; 16];
+            compose(x, x.add(XF_QUAT), x.add(XF_SCALE), t.as_mut_ptr());
+            if differs(l, &t) {
+                core::ptr::write(l as *mut [f64; 16], t);
+                (*m).lv = (*m).lv.wrapping_add(1);
+                lchanged = true;
+            }
+        }
+    } else if f & D_LX != 0 {
+        lchanged = true; // local is user-managed and JS wrote it
+    }
+    let p = (*m).parent;
+    let mut need = lchanged || f & (F_NEEDS | D_W | D_WX) != 0;
+    let mut pwv = 0;
+    if p >= 0 {
+        let pm = meta(p as usize);
+        pwv = (*pm).wv;
+        if (*m).pv != pwv {
+            need = true;
+        }
+    }
+    if need {
+        if f & F_WAUTO != 0 {
+            let w = x.add(XF_WORLD);
+            let t = if p < 0 { core::ptr::read(l as *const [f64; 16]) } else { mul_to(xf(p as usize).add(XF_WORLD), l) };
+            if differs(w, &t) {
+                core::ptr::write(w as *mut [f64; 16], t);
+                (*m).wv = (*m).wv.wrapping_add(1);
+                *st |= ST_CHANGED;
+            }
+            (*m).pv = pwv;
+            f &= !D_W;
+        } else {
+            f |= D_W; // stock does not write world here; remember that it is stale
+        }
+    }
+    f &= !(F_NEEDS | D_LX | D_WX);
+    if f != f0 {
+        (*m).flags = f;
+    }
+    true
+}
+
+const WORK: u8 = F_NEEDS | D_TRS | D_LX | D_WX | D_W;
+
+/// `u_until` after the last seam_update call; JS reads it straight after the call returns.
+static mut OUT_U: u32 = 0;
+
+#[no_mangle]
+pub unsafe extern "C" fn seam_out_u() -> *mut u32 {
+    &raw mut OUT_U
+}
+
+/// Subtree update: positions [from, to) of updateMatrixWorld( force ) on the node order[0].
+/// `order` is the shared order of the root (slab.orderOf in slab.js): 3 u32 per position in pre-order: slot,
+/// position one past the node's subtree, position of the parent. It is only read. JS-driven subtrees
+/// ("barriers") are in the order too, for its other readers; JS leaves their positions out of the ranges it
+/// passes and visits them itself between two calls, at the place stock's traversal would reach them, which is
+/// why a pass can come in pieces: `u_until` carries the one piece of traversal state across (0 for the first
+/// piece). A node at position k is in U exactly if k < u_until once it has been processed. Returns ST_* bits.
+#[no_mangle]
+pub unsafe extern "C" fn seam_update(order: *const u32, from: usize, to: usize, force: u32, u_until: usize) -> u32 {
+    let mut st = 0u32;
+    let mut u_until = u_until;
+    let mut k = from;
+    while k < to {
+        let i = *order.add(3 * k) as usize;
+        let inherited = k < u_until;
+        let m = meta(i);
+        let f = (*m).flags;
+        let in_u;
+        if k != 0
+            && f & WORK == 0
+            && (!(inherited || f & F_AUTO != 0) || f & F_WAUTO == 0 || (*m).pv == (*meta((*m).parent as usize)).wv)
+        {
+            in_u = inherited || f & F_AUTO != 0; // nothing to do for this node
+        } else {
+            in_u = node(i, if k == 0 { force != 0 } else { inherited }, k == 0, &mut st);
+        }
+        if in_u && !inherited {
+            u_until = *order.add(3 * k + 1) as usize;
+        }
+        k += 1;
+    }
+    OUT_U = u_until as u32;
+    st
+}
+
+// ---- world-space bounding spheres ---------------------------------------------------------------
+// A column of its own, registered by the glue the first time an organ gives an object a local sphere
+// (slab.setLocalSphere). Per slot: local center xyz + radius, world center xyz + radius, the world version
+// the world sphere was computed at, a state. The world sphere is a pure function of the local sphere and the
+// world matrix, and every change of a world matrix bumps the slot's world version, so it is recomputed only
+// when asked for after the object moved: Sphere.copy( local ).applyMatrix4( matrixWorld ), operation for operation.
+
+#[repr(C)]
+struct SphereRec {
+    local: [f64; 4],
+    world: [f64; 4],
+    stamp: u32,
+    state: u32, // 0 none, 1 local set, 2 world computed at `stamp`
+}
+
+static mut COL_SPHERE: usize = 0; // 0: not registered
+
+#[no_mangle]
+pub unsafe extern "C" fn seam_sphere_col(c: usize) {
+    COL_SPHERE = c;
+}
+
+// Math.max over three operands, NaN-propagating like JS
+#[inline(always)]
+fn js_max3(a: f64, b: f64, c: f64) -> f64 {
+    if a != a || b != b || c != c {
+        return f64::NAN;
+    }
+    let m = if a > b { a } else { b };
+    if m > c {
+        m
+    } else {
+        c
+    }
+}
+
+/// World-space bounding sphere of a slot (center xyz, radius), current for its world matrix as the slab holds
+/// it now; null if no organ gave the object a local sphere. Valid until the next call that can move memory.
+#[inline]
+pub unsafe fn world_sphere(i: usize) -> *const f64 {
+    if COL_SPHERE == 0 {
+        return core::ptr::null();
+    }
+    let s = col(COL_SPHERE, i) as *mut SphereRec;
+    if (*s).state == 0 {
+        return core::ptr::null();
+    }
+    let wv = (*meta(i)).wv;
+    if (*s).state == 1 || (*s).stamp != wv {
+        let e = world(i) as *const f64;
+        let [x, y, z, r] = (*s).local;
+        let w = 1.0 / (*e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15));
+        let sx = *e * *e + *e.add(1) * *e.add(1) + *e.add(2) * *e.add(2);
+        let sy = *e.add(4) * *e.add(4) + *e.add(5) * *e.add(5) + *e.add(6) * *e.add(6);
+        let sz = *e.add(8) * *e.add(8) + *e.add(9) * *e.add(9) + *e.add(10) * *e.add(10);
+        (*s).world = [
+            (*e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12)) * w,
+            (*e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13)) * w,
+            (*e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14)) * w,
+            r * exact::sqrt(js_max3(sx, sy, sz)),
+        ];
+        (*s).stamp = wv;
+        (*s).state = 2;
+    }
+    (*s).world.as_ptr()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn seam_world_sphere(i: usize) -> *const f64 {
+    world_sphere(i)
+}
+
+/// Single-node update (a childless root, or the node step of updateWorldMatrix). Returns in_u | ST_* << 1.
+#[no_mangle]
+pub unsafe extern "C" fn seam_update_one(i: usize, force: u32) -> u32 {
+    let mut st = 0u32;
+    let in_u = node(i, force != 0, true, &mut st);
+    in_u as u32 | st << 1
 }
