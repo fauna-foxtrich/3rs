@@ -50,3 +50,7 @@ S2 (cull.js, WebGLRenderLists, DrawItem table) runs in parallel: those files are
   -> 684,824, +Raycaster 721,835 -> 725,151, +AnimationMixer 496,660 -> 499,976; no new wasm module. Gate bundle
   (min+gzip): +418 B Object3D only, largest +494 B.
 - trunk moved to 2f8eb2b (a report only); merge before the final gate.
+- 2026-12-20 02:03 report draft written (placeholders for micro/whole/state); vs-trunk at static:50000 of 9 scenes, waiting
+- 02:13 vs-trunk 9 scenes done: mv page x0.96..x1.11 of trunk, 8/9 medians >1 (load 6-17). Bundle verified current (cmp). Rerun static:10000,50000 reps 20 (tag s4b) to resolve
+- 02:28 vs2 (reps 20) mv x1.05 both; added --null/--rotate/--ship to vs-trunk.mjs. Null control (trunkB = same trunk page) x0.935/x0.946: harness resolves ~±6% here. mv x0.970/x1.046, mvAll x1.015/x1.044. Running --ship --null --rotate
+- 02:34 --ship --null --rotate: static10k mv x0.932 (null x1.008), moving10k x1.055 (null x1.107), static50k x1.038 (null x1.009). Not resolvable. Starting s4pair final
