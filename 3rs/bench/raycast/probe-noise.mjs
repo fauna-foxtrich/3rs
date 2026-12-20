@@ -1,3 +1,5 @@
+// Probe of STOCK Ray.intersectTriangle (r187, watertight): how often does it report a hit on a triangle the ray
+// does not come near? Run with the organ off: RC_OFF=1 node --import ./3rs/bench/raycast/node-three.mjs 3rs/bench/raycast/probe-noise.mjs
 import * as THREE from 'three';
 let a = 12345; const R = () => { a = ( a + 0x6D2B79F5 ) | 0; let t = Math.imul( a ^ ( a >>> 15 ), 1 | a ); t = ( t + Math.imul( t ^ ( t >>> 7 ), 61 | t ) ) ^ t; return ( ( t ^ ( t >>> 14 ) ) >>> 0 ) / 4294967296; };
 const f = Math.fround, rr = ( lo, hi ) => lo + ( hi - lo ) * R();
@@ -9,9 +11,9 @@ function trial( name, make, n = 400000 ) {
 	for ( let i = 0; i < n; i ++ ) {
 		const { A, B, C, o, d, miss } = make();
 		ray.origin.copy( o ); ray.direction.copy( d );
-		for ( const cull of [ false, true ] ) if ( ray.intersectTriangle( A, B, C, cull, out ) !== null ) { hits ++; if ( miss > 1e-6 ) { far ++; maxMiss = Math.max( maxMiss, miss ); } }
+		for ( const cull of [ false, true ] ) if ( ray.intersectTriangle( A, B, C, cull, out ) !== null ) { hits ++; if ( miss > 0.01 ) { far ++; maxMiss = Math.max( maxMiss, miss ); } }
 	}
-	console.log( name, 'trials', 2 * n, 'stock hits', hits, 'hits with ray > 1e-6 away from the triangle', far, 'max miss distance', maxMiss );
+	console.log( name, 'trials', 2 * n, 'stock hits', hits, 'of which the ray stays > 0.01 away from the triangle', far, 'max miss distance', maxMiss );
 }
 // 1. collinear f32 triangle, ray through its supporting line at parameter s (outside [0,1])
 trial( 'collinear, ray through line beyond extent', () => {
@@ -31,15 +33,16 @@ trial( 'exactly collinear (lattice), ray through line beyond extent', () => {
 	const o = target.clone().addScaledVector( U(), rr( 1, 20 ) );
 	return { A, B, C, o, d: target.clone().sub( o ).normalize(), miss: Math.abs( s ) * 0.5 };
 } );
-// 2. fat triangle, ray lying in its (skew) plane, passing beside it
-trial( 'coplanar ray passing beside a fat skew triangle', () => {
+// 2. fat triangle, ray lying in its (skew) plane; "miss" is the true distance from the ray to the triangle
+trial( 'coplanar ray in the plane of a fat skew triangle', () => {
 	const A = V(), B = V(), C = V();
 	const e1 = B.clone().sub( A ), e2 = C.clone().sub( A );
-	const p = A.clone().addScaledVector( e1, rr( 3, 50 ) ).addScaledVector( e2, rr( 3, 50 ) ); // in plane, outside
-	const dir = e1.clone().multiplyScalar( rr( - 1, 1 ) ).addScaledVector( e2, rr( - 1, 1 ) ).normalize();
-	// keep only rays whose in-plane line stays clear of the triangle: both far points on the same side is not checked; miss is approximate
-	return { A, B, C, o: p.clone().addScaledVector( dir, - rr( 0, 100 ) ), d: dir, miss: 1 };
-} );
+	const o = A.clone().addScaledVector( e1, rr( - 30, 30 ) ).addScaledVector( e2, rr( - 30, 30 ) );
+	const d = e1.clone().multiplyScalar( rr( - 1, 1 ) ).addScaledVector( e2, rr( - 1, 1 ) ).normalize();
+	ray.origin.copy( o ); ray.direction.copy( d );
+	const miss = Math.sqrt( Math.min( ray.distanceSqToSegment( A, B ), ray.distanceSqToSegment( B, C ), ray.distanceSqToSegment( C, A ) ) );
+	return { A, B, C, o, d, miss };
+}, 200000 );
 // 3. sliver of width w, ray through the long axis beyond the apex
 for ( const w of [ 1e-3, 1e-6, 1e-9, 1e-12 ] ) trial( 'sliver width ' + w + ', ray through long axis beyond apex', () => {
 	const A = V(), e = V(), g = U();
