@@ -30,3 +30,8 @@ Branch `render/s1-spaces`, worktree /home/giblfiz/hearth/3rs-wt/s1, GATE_PORT 84
   Side finding, unexplained: with space finalize doing its zeroing+GEN bump, the page's gc;tick;gc often leaves
   cycle 0's *objects* unreclaimed until cycle 2 (trunk: cycle 1); finalize as a bare free-list push, or timing
   instrumentation, restores cycle 1. No exception thrown (checked pageerror). V8 cleanup scheduling; not pinned.
+- 2026-12-20 01:30 gate on 2b0583c PASS (churn 19.3 = 19.3 MB). Speed after the fix vs trunk 76512fb: shared
+  level, unique 1.16/1.17/1.36x (9 rounds).
+- 01:40 merged trunk 939eac4 (seam-async). RES_MASK from KERNEL_MAP.resMask (build.sh records it); render.js
+  frames() no longer caches "no kernel"; space column ids via slab.onKernel. Gate on 89a350f PASS (335 s; diff
+  12 scenarios incl. async).

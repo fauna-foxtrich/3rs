@@ -1,7 +1,7 @@
 # Render seam, stage S1: resource spaces, frame context, hooks
 
-2026-12-20 (PST), hearth. Branch `render/s1-spaces`, off trunk f2254a6, with trunk 6bfbbd6 (gate2) and 76512fb
-(organ/shadow) merged in. Design: `3rs/RENDER-SEAM.md` §2.1, §2.3, §3, §4, §8, §10 (S1). Lab notes:
+2026-12-20 (PST), hearth. Branch `render/s1-spaces`, off trunk f2254a6, with trunk 6bfbbd6 (gate2), 76512fb
+(organ/shadow) and 939eac4 (seam-async) merged in. Design: `3rs/RENDER-SEAM.md` §2.1, §2.3, §3, §4, §8, §10 (S1). Lab notes:
 `3rs/LAB_NOTES-render-s1.md`. Nothing of S2+ is here.
 
 ## What changed
@@ -86,7 +86,17 @@
    finalization-callback timing (with the space callbacks disabled objects came back one cycle sooner; I could not
    pin the mechanism, instrumenting it changed it). Both patterns pass now; the gate's forced-memory check has
    ~150 KB of headroom on trunk itself, and S2's 80-byte geometry slots will press on it again.
-8. Bench: `3rs/bench/cull/prof-ab.mjs` (phase split per tree in one browser; `churn` option); `micro.mjs` passes
+8. **seam-async** (merge 89a350f). Before a fetched kernel arrives `slab.kernel` is null (SEAM.md rule):
+   - `RES_MASK` comes from the memory map (`KERNEL_MAP.resMask`; `3rs/build.sh` records `seam_res_mask()`, and
+     `install` checks it against the kernel). `Globals` lives in SHARED, never in a data segment, so mask bits a
+     space column sets before arrival survive instantiation. `seam_init_block` (takeOver) resets core columns only.
+   - Spaces need no kernel: slots, blocks, GEN, finalization and `M_ID` are JS writes into the slab's memory, which
+     exists from the start. The column ids reach the kernel through `slab.onKernel` (`render_geometry_cols` /
+     `render_material_cols`), at once if it is there.
+   - `render.js` looks up the frame contexts only once the kernel is there (`renderBegin` does nothing and
+     `renderSync` returns 0 before; cull is stock then anyway). The first version cached "no kernel" for good.
+   - `addBlock` keeps both changes (space columns skipped; pending blocks queued for takeOver).
+9. Bench: `3rs/bench/cull/prof-ab.mjs` (phase split per tree in one browser; `churn` option); `micro.mjs` passes
    the depth (without it cull now declines); `cullStats.msDerive` / `msPre` under `__3RS.prof`.
 
 ## Tests
@@ -127,6 +137,11 @@ Data: `3rs/bench/cull/results-speed-render-s1.json`.
 Node micro (`micro.mjs`, min over 300 frames, cull kernel alone), three alternating runs at 50k/10%: S1 1.076 /
 1.138 / 1.068 ms, trunk 1.107 / 1.149 / 1.094 ms (parity). Churn in node (`--cpu-prof`, 600 frames): collect
 166 vs 160 ms total, derive 1105 vs 1140 ms (parity).
+
+**After the churn fix (1024-slot space blocks, 2b0583c), against trunk 76512fb, same method**: 5 rounds,
+shared 1k-50k all cells 0.95-1.18x (50k: 0.99 / 0.96 / 0.98x; 10k: 0.98 / 0.97 / 0.99x), churn row 1.00x,
+unique-shuffled 1.28x / 1.18x; unique geometry+material re-run alone at 9 rounds 1.16x / 1.17x / 1.36x (a 5-round
+0.90x at 50% did not reproduce). Data: scratch runs, summarised here; the table above is the committed file.
 
 Reading it: unique scenes are faster (no 100k `mallocFor` records and registrations; SoA columns read in slot
 order). Shared scenes at 50-100% are level. **Two cells stay about 5% under trunk in Chrome: shared at 10% in
@@ -186,8 +201,14 @@ the replay never reads the Matrix4). Noted for S5.
 
 ## State
 
-- Merge-ready: **yes**.
-- Gate: see below, on the final code commit.
-- Speed: unique 1.07-1.35x of trunk, shared 50-100% level, shared 10% and churn about 0.95x (see Speed).
+- Merge-ready: **yes**. Not pushed.
+- Gate (`GATE_PORT=8690 node 3rs/gate/run.mjs --quick`, base 939eac4; 8690 because 8495, in this branch's
+  assigned range 8490-8499, is held by an unrelated long-running household service) on **89a350f** (final code;
+  the next commit adds only this report and lab notes): **PASS**, 335 s. deviations PASS; oracle 4985 x 3
+  bit-exact; size kernel.wasm 17,927 B (+1,403); bundle PASS (largest +1,767 B, not flagged); unit +0 -0; diff
+  12 scenarios (incl. async takeover) 0 mismatches; trace 25/25 identical; coverage PASS (cull 100%); churn PASS
+  (30.3 MB after warm-up = forced).
+- Earlier gate on 185194f failed churn (section 7); fixed in 2b0583c (gate PASS there too, 204 s).
+- Speed: unique 1.07-1.36x of trunk; shared level (0.95-1.03x across runs); churn row 0.94-1.00x.
 - Left undone (by design): S2+ (DrawItem table, deleting cullShared/cullLast/cullValid), Rust readers of GEN and
-  the epoch; the two ~5% cells above.
+  the epoch; `worldOf` cost under shadow (noted for S5); RENDER-SEAM text for 1024-slot space blocks (proposal 5).
