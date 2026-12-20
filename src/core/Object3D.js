@@ -348,7 +348,7 @@ class Object3D extends EventDispatcher {
 		// 3rs S4: on a slab-backed object these two are accessors on the prototype (src/wasm/mv.js), backed by these.
 		// Made here, as stock makes them, not on first need: made lazily at the first draw they land away from the object
 		// in memory, and on the M1 that cost the shadow pass 1.2 ms a frame at 10k casters (3rs/reports/s4-shadow-cost.md).
-		if ( _slot !== null ) { this[ kMV ] = new Matrix4(); this[ kNM ] = new Matrix3(); } else Object.defineProperties( this, {
+		if ( _slot !== null ) { this[ kMV ] = _slot.mv = new Matrix4(); this[ kNM ] = _slot.nm = new Matrix3(); } else Object.defineProperties( this, {
 			/**
 			 * Represents the object's model-view matrix.
 			 *
