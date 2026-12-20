@@ -63,13 +63,12 @@ export function shapeOn() {
 
 const _module = new WebAssembly.Module( Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) ) );
 
-let memory = null, ex = null, buf = null, U8, U32, F32, F64;
+let memory = null, ex = null, buf = null, U32, F32, F64;
 let heapBase = 0, top = 0;
 
 function views() {
 
 	buf = memory.buffer;
-	U8 = new Uint8Array( buf );
 	U32 = new Uint32Array( buf );
 	F32 = new Float32Array( buf );
 	F64 = new Float64Array( buf );
@@ -131,7 +130,12 @@ function recover() {
 
 	shapeStats.traps ++;
 	let err = 0;
-	try { err = ex.shape_err(); } catch ( e ) { /* instance unusable */ }
+	try {
+
+		err = ex.shape_err();
+
+	} catch ( e ) { /* instance unusable */ }
+
 	instantiate( false );
 	return err;
 
@@ -139,8 +143,10 @@ function recover() {
 
 // ---- earcut ------------------------------------------------------------------------------------
 
-// Below this many vertices stock JS is at least as fast (measured, 3rs/reports/shape.md).
-const MIN_EARCUT = ALWAYS ? 0 : 0;
+// Below this many vertices stock JS is at least as fast (measured, 3rs/reports/shape.md). The two
+// doors differ because ShapeUtils.triangulateShape also saves stock its flatten and regroup loops.
+const MIN_EARCUT = ALWAYS ? 0 : 96; // Earcut.triangulate( flat )
+const MIN_EARCUT_RINGS = ALWAYS ? 0 : 8; // ShapeUtils.triangulateShape
 
 // Lays out scratch for n vertices and nh holes and runs the kernel. Expects the caller to have
 // written coordinates at F64[ dataPtr >> 3 ] and hole starts at U32[ holesPtr >> 2 ] through
@@ -169,7 +175,16 @@ function runEarcut( n, nh, fill ) {
 		if ( attempt === 0 ) {
 
 			let ok;
-			try { ok = fill( dataPtr, holesPtr ); } catch ( e ) { free( _base ); throw e; } // a throwing getter: stock throws too
+			try {
+
+				ok = fill( dataPtr, holesPtr );
+
+			} catch ( e ) {
+
+				free( _base ); throw e;
+
+			} // a throwing getter: stock throws too
+
 			if ( ok === false ) return - 1;
 
 		}
@@ -302,7 +317,7 @@ export function triangulateRings( contour, holes ) {
 
 	}
 
-	if ( nc < 3 || n < MIN_EARCUT ) return null;
+	if ( nc < 3 || n < MIN_EARCUT_RINGS ) return null;
 
 	const count = runEarcut( n, nh, ( dataPtr, holesPtr ) => {
 
@@ -400,11 +415,12 @@ function kindOf( curve ) {
 }
 
 // Minimum sample counts below which stock JS is at least as fast (measured, 3rs/reports/shape.md).
-const MIN_POINTS = ALWAYS ? 0 : 0;
-const MIN_LENGTHS = ALWAYS ? 0 : 0;
-const MIN_SPACED = ALWAYS ? 0 : 0;
-const MIN_FRAMES = ALWAYS ? 0 : 0;
-const MIN_PATH = ALWAYS ? 0 : 0;
+const MIN_POINTS = ALWAYS ? 0 : 12; // slower at 5 (x0.3 to x1.0), faster from 12
+const MIN_LENGTHS = ALWAYS ? 0 : 50; // smallest size measured
+const MIN_SPACED = ALWAYS ? 0 : 5; // smallest size measured
+const MIN_SPACED_LINE = ALWAYS ? 0 : 200; // a line's stock getPointAt is a plain lerp; slower below this
+const MIN_FRAMES = ALWAYS ? 0 : 4; // smallest size measured
+const MIN_PATH = ALWAYS ? 0 : 0; // faster from one curve up
 
 function validDiv( d ) {
 
@@ -494,7 +510,12 @@ function stageCurve( curve, kind, res ) {
 			for ( let i = 0; i < l; i ++ ) {
 
 				const p = points[ i ];
-				if ( ! isNum2( p ) ) { ok = false; break; }
+				if ( ! isNum2( p ) ) {
+
+					ok = false; break;
+
+				}
+
 				S[ sn ] = p.x; S[ sn + 1 ] = p.y;
 				sn += 2;
 
@@ -563,7 +584,12 @@ function stageCurve( curve, kind, res ) {
 			for ( let i = 0; i < l; i ++ ) {
 
 				const p = points[ i ];
-				if ( ! isNum3( p ) ) { ok = false; break; }
+				if ( ! isNum3( p ) ) {
+
+					ok = false; break;
+
+				}
+
 				S[ o ] = p.x; S[ o + 1 ] = p.y; S[ o + 2 ] = p.z;
 				o += 3;
 
@@ -740,6 +766,7 @@ function curveSpaced( curve, divisions ) {
 	if ( validDiv( divisions ) === false || divisions < MIN_SPACED || shapeOn() === false ) return null;
 	const kind = kindOf( curve );
 	if ( kind === 0 ) return null;
+	if ( ( kind === K_LINE2 || kind === K_LINE3 ) && divisions < MIN_SPACED_LINE ) return null;
 	const mode = spacedMode( curve, kind );
 	if ( mode === 0 ) return null;
 
@@ -1027,7 +1054,8 @@ const MAX_SCRATCH = 1 << 30;
 
 // Stages every shape; fills _offs (word offset of each program), and the maxima / sums the
 // callers size their scratch with. Returns false for stock.
-let _offs = [], _maxPts = 0, _maxHoles = 0, _sumPts = 0, _sumHoles = 0;
+const _offs = [];
+let _maxPts = 0, _maxHoles = 0, _sumPts = 0, _sumHoles = 0;
 
 function stageShapes( shapes, divisions ) {
 
@@ -1122,12 +1150,20 @@ export function shapeGeometryBuffers( shapes, curveSegments ) {
 
 			}
 
-			if ( r < 0 ) { shapeStats.stock ++; return null; }
+			if ( r < 0 ) {
+
+				shapeStats.stock ++; return null;
+
+			}
 
 			const nv = F64[ P + 30 ], ni = F64[ P + 31 ];
 			const i0 = idx >> 2;
 			let need32 = false;
-			for ( let i = i0 + ni - 1; i >= i0; i -- ) if ( U32[ i ] >= 65535 ) { need32 = true; break; } // arrayNeedsUint32
+			for ( let i = i0 + ni - 1; i >= i0; i -- ) if ( U32[ i ] >= 65535 ) {
+
+				need32 = true; break;
+
+			} // arrayNeedsUint32
 
 			const counts = new Array( ns );
 			for ( let i = 0; i < ns; i ++ ) counts[ i ] = U32[ ( results >> 2 ) + i * 2 + 1 ];
@@ -1150,8 +1186,8 @@ export function shapeGeometryBuffers( shapes, curveSegments ) {
 
 }
 
-const MIN_SHAPE = ALWAYS ? 0 : 0;
-const MIN_EXTRUDE = ALWAYS ? 0 : 0;
+const MIN_SHAPE = ALWAYS ? 0 : 8; // total contour points; a triangle or a 4-point glyph is x0.85 to x0.9
+const MIN_EXTRUDE = ALWAYS ? 0 : 0; // faster even for a triangle
 
 // ---- ExtrudeGeometry -------------------------------------------------------------------------------
 
@@ -1286,7 +1322,11 @@ export function extrudeBuffers( shapes, options ) {
 
 			}
 
-			if ( nv < 0 ) { shapeStats.stock ++; return null; }
+			if ( nv < 0 ) {
+
+				shapeStats.stock ++; return null;
+
+			}
 
 			const groups = new Array( ns * 2 );
 
@@ -1430,7 +1470,12 @@ export function classifySubPaths( subPaths, evenodd ) {
 		const out = alloc( n * 12 );
 		shapeStats.crossings ++;
 		const ne = ex.shape_classify( prog, evenodd ? 1 : 0, pts, entries, order, out );
-		if ( ne < 0 ) { shapeStats.stock ++; return null; }
+		if ( ne < 0 ) {
+
+			shapeStats.stock ++; return null;
+
+		}
+
 		return new Int32Array( buf, out, ne * 3 ).slice();
 
 	} finally {
@@ -1447,6 +1492,25 @@ export function adoptArray( attribute, array ) {
 	attribute.array = array;
 	attribute.count = array.length / attribute.itemSize;
 	return attribute;
+
+}
+
+// bench hook: ShapeUtils.area through the kernel (copy in, one call). Not routed: see the report.
+export function _areaKernel( contour ) {
+
+	const n = contour.length;
+	const base = alloc( 0 );
+	const ptr = alloc( n * 16 );
+	let o = ptr >> 3;
+	for ( let i = 0; i < n; i ++, o += 2 ) {
+
+		F64[ o ] = contour[ i ].x; F64[ o + 1 ] = contour[ i ].y;
+
+	}
+
+	const a = ex.shape_area( ptr, n );
+	free( base );
+	return a;
 
 }
 

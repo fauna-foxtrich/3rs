@@ -26,7 +26,7 @@ fn sqrt(x: f64) -> f64 {
 
 // ---- earcut (mapbox/earcut 3.0.2 as vendored in src/extras/lib/earcut.js) ---------------------
 
-/// 48 bytes. Index 0 is the null node.
+/// 48 bytes. Id 0 is the null node.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Node {
@@ -42,7 +42,6 @@ pub struct Node {
     _pad: u32,
 }
 
-static mut ND: *mut Node = core::ptr::null_mut();
 static mut NLEN: u32 = 0;
 static mut NCAP: u32 = 0;
 static mut TRI: *mut u32 = core::ptr::null_mut();
@@ -57,9 +56,11 @@ static mut HASHED: bool = false;
 pub const E_NODES: u32 = 1; // node buffer too small (glue retries with the worst-case size)
 pub const E_TRIS: u32 = 2;
 
+/// A node id is the node's address in this organ's memory (wasm32), 0 = null, so following a
+/// link is one load with no base to reload and no multiply by 48.
 #[inline(always)]
 unsafe fn n(p: u32) -> *mut Node {
-    ND.add(p as usize)
+    p as usize as *mut Node
 }
 
 #[inline(always)]
@@ -69,7 +70,7 @@ unsafe fn create_node(i: u32, x: f64, y: f64) -> u32 {
         unreachable();
     }
     let p = NLEN;
-    NLEN += 1;
+    NLEN += 48;
     *n(p) = Node { x, y, i, prev: 0, next: 0, z: 0, prev_z: 0, next_z: 0, steiner: 0, _pad: 0 };
     p
 }
@@ -874,9 +875,9 @@ pub unsafe fn earcut(
     tcap: u32,
     queue: *mut u32,
 ) -> i32 {
-    ND = nodes;
-    NLEN = 1;
-    NCAP = ncap;
+    // NLEN / NCAP are addresses: next free node, end of the node buffer (slot 0 stays unused)
+    NLEN = nodes as usize as u32 + 48;
+    NCAP = nodes as usize as u32 + ncap * 48;
     TRI = tris;
     TLEN = 0;
     TCAP = tcap as usize;

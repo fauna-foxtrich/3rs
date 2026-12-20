@@ -1,7 +1,7 @@
 // Quick node differential for earcut: stock JS vs the kernel on seeded polygons.
 // usage: node 3rs/shape-test/diff-node.mjs [seed] [cases] [big sizes...]
 globalThis.__3RS = { alwaysWasm: true, shapeTightNodes: process.env.TIGHT === "1" };
-const { polygons, flatten, countVerts } = await import( './gen.mjs' );
+const { polygons, flatten, countVerts } = await import( './gen.js' );
 const { Earcut } = await import( '../../src/extras/Earcut.js' );
 const { ShapeUtils } = await import( '../../src/extras/ShapeUtils.js' );
 const { Vector2 } = await import( '../../src/math/Vector2.js' );
