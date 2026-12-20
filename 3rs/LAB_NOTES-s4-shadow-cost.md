@@ -18,3 +18,9 @@ Mac scratch: `~/3rs/s4fix/` (git-archive trees t1bc = 1bc09ee, t1e7 = 1e7f397, v
 - 11:50 mirrors 35/35; organ/mv differential (sync build) 14/14 IDENTICAL default and --dump-last; mutants 17/18 (the
   same miss S3 recorded: upload callbacks / shadowuser). s4pair construct vs 1bc09ee x0.93, construct3d x0.91 (quartiles cross 1).
 - 11:52 Matrix (8 scenes x t1bc/t1e7/fix2, stock in each pair, 2 rounds) running on the Mac under nohup (matrix.sh).
+- 11:55 Merged trunk 1ab2cf5 (gate-pristine-speed; clean). Rebuilt (no change). Quick gate on 406f78d: PASS (churn 19.3 = 19.3 MB,
+  down from S4's 30.3: the shadow walk no longer registers the `mv` column).
+- 12:12 Mac matrix done (s4fix-results/matrix.log, msum.py): fix >= 1bc09ee on every scene; shadowed frames x1.08-1.18 of pristine.
+  Mac cleaned (~/3rs/s4fix removed, no processes, muted true).
+- 12:30 hearth static 10k + shadow, 1 round (load 3 -> 12): unresolved (pristine moved 31.6 -> 36.0 ms). multi abandoned
+  (>10 min per pair); killed my run.
