@@ -4,7 +4,8 @@
 // one document, several independent module graphs of three (one per URL prefix), so stock and organ run A/B in one page
 import * as S from './scenes.js';
 const G = globalThis.__3RS = {};
-const OFF = { base: true, stock: true, cull: [ 'shadow' ], rust: false };
+const OFF = { base: true, stock: true, cull: [ 'shadow' ], rust: false, trunk: false,
+	seam: [ 'cull', 'shadow', 'anim', 'mixer', 'skeleton', 'skinning', 'geom', 'raycast', 'batched' ] }; // seam: slab + matrix organ only (the slab cannot be on without the matrix organ) // trunk: another checkout, every organ on
 const graphs = {};
 const use = v => { G.off = OFF[ v ]; };
 
@@ -124,6 +125,34 @@ globalThis.speedRound = function ( v, frames ) {
 	}
 
 	return { render: med( total ), shadow: med( shadow ), draws: st.renderer.info.render.calls, crossings: st.stats ? ( st.stats.crossings - c0 ) / frames : 0 };
+
+};
+
+// frame 0: a new scene (new geometries, no bounding spheres yet) per call, its first render timed
+globalThis.speedFirst = async function ( v, cfg ) {
+
+	const { T, stats } = await load( v );
+	let st = speed[ v ];
+	if ( ! st ) {
+
+		const canvas = document.createElement( 'canvas' ); canvas.width = 512; canvas.height = 512;
+		const renderer = new T.WebGLRenderer( { canvas, antialias: false } );
+		st = speed[ v ] = { renderer, shadow: 0, stats, gl: renderer.getContext() };
+		const render = renderer.shadowMap.render;
+		renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); render.call( this, a, b, c ); st.shadow += performance.now() - t; };
+
+	}
+
+	use( v );
+	const s = S.speedScene( T, st.renderer, cfg );
+	if ( cfg.nodraw ) st.renderer.renderBufferDirect = () => {};
+	st.shadow = 0;
+	const t = performance.now();
+	st.renderer.render( s.scene, s.camera );
+	const render = performance.now() - t, shadow = st.shadow;
+	st.gl.finish();
+	s.scene.traverse( o => { if ( o.geometry ) o.geometry.dispose(); } );
+	return { render, shadow };
 
 };
 

@@ -29,6 +29,23 @@ pub struct Params {
     // out
     n: u32,
     vis: *mut u32, // out: order position | entry flags, in traversal order (cull's scratch block)
+    mv: *mut f64,  // out: 16 f64 per entry, object.modelViewMatrix for the entries without E_ESC
+    mvi: [f64; 16], // shadowCamera.matrixWorldInverse.elements
+}
+
+/// Matrix4.multiplyMatrices( a, b ) into `out`, operation for operation (column-major, sums left to right)
+#[inline(always)]
+unsafe fn mul4(a: &[f64; 16], b: *const f64, out: *mut f64) {
+    let mut c = 0;
+    while c < 4 {
+        let (b1, b2, b3, b4) = (*b.add(c * 4), *b.add(c * 4 + 1), *b.add(c * 4 + 2), *b.add(c * 4 + 3));
+        let mut r = 0;
+        while r < 4 {
+            *out.add(c * 4 + r) = a[r] * b1 + a[4 + r] * b2 + a[8 + r] * b3 + a[12 + r] * b4;
+            r += 1;
+        }
+        c += 1;
+    }
 }
 
 /// `col` is the id of the seam column "shadow".
@@ -47,6 +64,8 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
     let mask = pr.mask;
     let stamp = pr.stamp;
     let pl = pr.planes;
+    let mv = pr.mv;
+    let mvi = pr.mvi;
     // castShadow || ( receiveShadow && type === VSMShadowMap )
     let want = if pr.flags & R_VSM != 0 { SF_CAST | SF_RECEIVE } else { SF_CAST };
 
@@ -103,6 +122,10 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                             fl = E_UPDATE;
                             (*g).seen = stamp;
                         }
+                    }
+                    if fl & E_ESC == 0 {
+                        // object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld )
+                        mul4(&mvi, crate::world(i), mv.add(n * 16));
                     }
                     *vis.add(n) = k as u32 | fl;
                     n += 1;

@@ -47,3 +47,5 @@ The rsync deletes result files written on the Mac: copy `3rs/bench/shadow/result
 - An rsync --delete from hearth removed the first results-diff.json on the Mac; the full trace was run again
   (same totals) for the file that is committed.
 - Mac left muted (checked), no process of mine running, .puppeteer_profile removed from ~/3rs/wt-shadow.
+- 21:04 finishing round: merge of cull 5c731fe concluded (97a6575); trunk 8a7f8c0 merged (056c939): lib.rs shadow under feature core, Object3D shadowRegister via _organStock in _bindOrgans; kernel rebuilt
+- 21:39 hearth bench (load avg 10-14): NODRAW 10k dir rust 4.64 vs stock 3.88 (0.84x), the one case below stock; profile: worldOf 13% + multiplyMatrices 23%. Kernel now writes modelViewMatrix (mul4, op for op) into an output block; JS copies 16 numbers. Params/output blocks and the column are made on first use (nothing on import).
