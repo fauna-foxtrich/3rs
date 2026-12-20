@@ -308,10 +308,8 @@ export const MF_FACTS = 8, MF_BACK = 16, MF_DOUBLE = 32, MF_TWO_PASS = 64, MF_HO
 	MF_VCOLORS = 1024, MF_TANUSE = 2048, MF_CLASS_SHIFT = 12;
 export const GF_FACTS = 1, GF_INDEX = 2, GF_POS = 4, GF_COLOR4 = 8, GF_TANGENT = 16, GF_MORPH = 32, GF_INST = 64;
 
-const kMClass = Symbol( '3rs_materialClass' );
-
 // render.rs MF_CLASS_SHIFT: 1 Basic 2 Lambert 3 Phong 4 Standard 5 Physical 6 Toon 7 Depth 8 Distance 9 Shader
-// 10 RawShader 11 Node 15 other. Worked out once per material (a class does not change).
+// 10 RawShader 11 Node 15 other.
 function materialClass( m ) {
 
 	if ( m.isNodeMaterial === true ) return 11;
@@ -339,9 +337,9 @@ export function materialFlags( m ) {
 	if ( m.uniformsGroups !== undefined ) f |= MF_UBO;
 	if ( m.vertexColors === true ) f |= MF_VCOLORS;
 	if ( !! m.normalMap || m.anisotropy > 0 ) f |= MF_TANUSE;
-	let c = m[ kMClass ];
-	if ( c === undefined ) c = m[ kMClass ] = materialClass( m );
-	return f | ( c << MF_CLASS_SHIFT );
+	// worked out at every sync, not cached on the material: a symbol property added to every material made three's
+	// own draw path about 2% slower on the Mac for the rest of the page (3rs/reports/s5-decline.md)
+	return f | ( materialClass( m ) << MF_CLASS_SHIFT );
 
 }
 
@@ -469,9 +467,10 @@ export class DrawItems {
 		this.side = [];
 		this.peak = 0; this.renders = 0;
 		this.stamp = 0; this.depth = 0; // as in the header, for readers in JS
-		// the submit organ's: sync its facts at the next render (cull reads it), the stamp they were synced at,
-		// the user epoch they were last re-synced under (submit), and its per-list decline state
-		this.facts = true; this.factsAt = 0; this.factsEpoch = 0; this.factsShadow = 0; this.sub = null;
+		// the submit organ's: sync its facts at the next render (cull reads it; set by the organ only for a render in
+		// which it will plan a list of this table: off, declined or never called, cull syncs none), the stamp they
+		// were synced at, the user epoch they were last re-synced under (submit), and its per-list decline state
+		this.facts = false; this.factsAt = 0; this.factsEpoch = 0; this.factsShadow = 0; this.sub = null;
 		// element indices of the columns (F64 for GO, RO, Z; U32 / I32; byte address for LF, VAR)
 		this.GO = 0; this.RO = 0; this.Z = 0; this.OSLOT = 0; this.OPOS = 0; this.GEO = 0; this.MAT = 0; this.GROUP = 0;
 		this.OID = 0; this.PERM = 0; this.LF = 0; this.VAR = 0;

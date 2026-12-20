@@ -20,7 +20,9 @@
 // (SCAFFOLD until S6's hook bits): the replay reads onBeforeRender / onAfterRender of each item it draws (it holds
 // the RenderItem anyway); a hooked item is drawn by three, then the facts are read again and the rest is replanned.
 //
-// Declining to stock (RENDER-SEAM §6): per list, a plan whose FAST share stays under DECLINE_SHARE (every draw
+// Declining to stock (RENDER-SEAM §6): first a bound with no kernel call (the share of draws whose material is the
+// previous draw's caps the FAST share; under DECLINE_SHARE the list is not planned, and is checked again after
+// PROBE_EVERY renders). Then per list, a plan whose FAST share stays under DECLINE_SHARE (every draw
 // starts a run: `unique`) costs more than it saves; the list then goes to three's loop for PROBE_EVERY renders,
 // then is planned once more (one plan; each probe that stays low doubles the wait, to PROBE_MAX). Cull syncs this
 // organ's facts (DrawItems.facts) only for a render in which some list of the table will be planned: a declined
@@ -44,7 +46,7 @@ import { kReceiveShadow } from './shadow.js';
  * prove, a hooked item, every item of a list not taken). */
 export const coverage = { handled: 0, declined: 0 };
 
-export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0 };
+export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0, bounded: 0 };
 
 const OP_END = 0, OP_STOCK = 1, OP_FAST = 2, OP_SYNC = 3;
 const B_MV = 1, B_NM = 2, B_MM = 4, B_FLIPCHG = 8, B_FLIP = 16, B_GEO = 32, B_DRAW = 64, B_RUN0 = 128, B_PUB = 256;
@@ -188,10 +190,27 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 	if ( sub.skip[ l ] > 0 ) {
 
-		const s = -- sub.skip[ l ];
-		if ( s === 0 ) { sub.want[ l ] = true; t.facts = true; } // planned at the next render: cull syncs the facts for it
+		sub.skip[ l ] --; // at 0 the next render probes: the replay re-reads its rows' facts itself (resync)
 		submitStats.skipped ++;
 		return declineList( n );
+
+	}
+
+	// The cheap check before any planning: every draw whose material differs from the previous draw's starts a run
+	// (a STOCK draw), so 1 - runs / n bounds the FAST share from above. Below DECLINE_SHARE the list is not planned:
+	// no kernel call, no facts, nothing written to its resources or its objects (3rs/reports/s5-decline.md).
+	// Only where the list is not already planning well (first render, a probe): a planned list's own share decides.
+	if ( sub.want[ l ] === false && noDecline() === false ) {
+
+		let runs = 0, prev = null;
+		for ( let i = 0; i < n; i ++ ) { const m = list[ i ].material; if ( m !== prev ) { runs ++; prev = m; } }
+		if ( 1 - runs / n < DECLINE_SHARE ) {
+
+			sub.skip[ l ] = PROBE_EVERY; sub.low[ l ] = 0;
+			submitStats.bounded ++;
+			return declineList( n );
+
+		}
 
 	}
 
