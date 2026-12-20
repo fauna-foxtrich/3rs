@@ -88,6 +88,49 @@ pub mod exact {
     }
 }
 
+/// Test hook (3rs/diff/slab-selftest.js): calls host import number `which`, in the order of `host` above, so
+/// one test proves that every import links, is provided by the glue and is the host's own function.
+#[no_mangle]
+pub unsafe extern "C" fn seam_host_call(which: u32, x: f64, y: f64) -> f64 {
+    use host::*;
+    match which {
+        0 => js_sin(x),
+        1 => js_cos(x),
+        2 => js_tan(x),
+        3 => js_asin(x),
+        4 => js_acos(x),
+        5 => js_atan(x),
+        6 => js_atan2(x, y),
+        7 => js_pow(x, y),
+        8 => js_exp(x),
+        9 => js_log(x),
+        10 => js_log2(x),
+        11 => js_log10(x),
+        12 => js_sinh(x),
+        13 => js_cosh(x),
+        14 => js_tanh(x),
+        15 => js_cbrt(x),
+        16 => js_hypot(x, y),
+        17 => js_expm1(x),
+        18 => js_log1p(x),
+        _ => f64::NAN,
+    }
+}
+
+/// Test hook: the `exact` helpers, same idea.
+#[no_mangle]
+pub extern "C" fn seam_exact_call(which: u32, x: f64) -> f64 {
+    match which {
+        0 => exact::sqrt(x),
+        1 => exact::sqrtf(x as f32) as f64,
+        2 => exact::floor(x),
+        3 => exact::ceil(x),
+        4 => exact::trunc(x),
+        5 => exact::abs(x),
+        _ => f64::NAN,
+    }
+}
+
 // ---- shared math ---------------------------------------------------------------------------
 
 #[inline(always)]
