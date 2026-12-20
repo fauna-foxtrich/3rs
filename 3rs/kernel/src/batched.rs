@@ -455,7 +455,8 @@ impl Emit {
 }
 
 /// One call per BatchedMesh per render: BatchedMesh._updateDrawParameters from the frustum on.
-/// Returns _multiDrawCount, or a negative R_* code (nothing the caller can see was written).
+/// Returns _multiDrawCount, or a negative R_* code (then the draw lists hold at most a prefix of what
+/// the stock path, which runs next, writes again).
 #[no_mangle]
 #[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_update() -> i32 {
@@ -490,16 +491,21 @@ pub unsafe extern "C" fn batched_update() -> i32 {
 
     let planes = core::ptr::read(q.add(Q_PLANES) as *const [f64; 24]);
     const VA: u8 = F_VISIBLE | F_ACTIVE;
+    let ia: *mut u32 = hp(P_IDX_A);
 
+    // Pass 1 selects the instances to draw (ids, and depth keys when sorting) into scratch columns;
+    // pass 2 writes the draw list. The frustum test evaluates all six planes and feeds the result
+    // into the cursor increment instead of branching: Frustum.intersectsSphere returns at the first
+    // plane that rejects, which is the same answer, but which plane that is varies from instance to
+    // instance and a branch per plane mispredicts about twice per culled instance.
     if sort {
         let cam = core::ptr::read(q.add(Q_CAM) as *const [f64; 3]);
         let fwd = core::ptr::read(q.add(Q_FWD) as *const [f64; 3]);
         let desc = opts & OPT_DESC != 0;
         let ka: *mut u64 = hp(P_KEYS_A);
-        let ia: *mut u32 = hp(P_IDX_A);
         let mut m = 0usize;
 
-        'inst: for i in 0..n {
+        for i in 0..n {
             if *flags.add(i) & VA != VA {
                 continue;
             }
@@ -519,6 +525,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
             let cy = (e1 * x + e5 * y + e9 * z + *e.add(13) as f64) * w;
             let cz = (e2 * x + e6 * y + e10 * z + *e.add(14) as f64) * w;
 
+            let mut culled = false;
             if cull {
                 let sx = e0 * e0 + e1 * e1 + e2 * e2;
                 let sy = e4 * e4 + e5 * e5 + e6 * e6;
@@ -527,23 +534,21 @@ pub unsafe extern "C" fn batched_update() -> i32 {
                 let mut p = 0;
                 while p < 24 {
                     let distance = planes[p] * cx + planes[p + 1] * cy + planes[p + 2] * cz + planes[p + 3];
-                    if distance < neg_radius {
-                        continue 'inst;
-                    }
+                    culled |= distance < neg_radius;
                     p += 4;
                 }
             }
 
             // _temp.subVectors( _sphere.center, _cameraPosition ).dot( _forward )
             let depth = (cx - cam[0]) * fwd[0] + (cy - cam[1]) * fwd[1] + (cz - cam[2]) * fwd[2];
-            if depth != depth {
+            if depth != depth && !culled {
                 return R_JS; // a NaN makes the comparator inconsistent: only the engine's own sort reproduces that
             }
             let bits = (depth + 0.0).to_bits(); // -0 and +0 compare equal
             let key = if bits >> 63 != 0 { !bits } else { bits | (1u64 << 63) };
             *ka.add(m) = if desc { !key } else { key };
             *ia.add(m) = i as u32;
-            m += 1;
+            m += !culled as usize;
         }
 
         let (_, si) = sort_pairs(ka, ia, hp(P_KEYS_B), hp(P_IDX_B), m);
@@ -552,31 +557,44 @@ pub unsafe extern "C" fn batched_update() -> i32 {
             let g = *geom.add(i as usize);
             out.push(gt_i.add(g as usize * 4), i);
         }
-    } else {
-        'inst2: for i in 0..n {
+    } else if cull {
+        let mut m = 0usize;
+        for i in 0..n {
             if *flags.add(i) & VA != VA {
                 continue;
             }
             let g = *geom.add(i);
-            let ge = match geo(gt_i, gcount, g, need) {
-                Ok(e) => e,
-                Err(r) => return missing(r, need, VA),
-            };
-            if cull {
-                let s = gt_f.add(g as usize * 10);
-                let e = load(mats.add(i * 16));
-                let c = sphere_apply(&e, &core::ptr::read(s as *const [f64; 4]));
-                let neg_radius = -c[3];
-                let mut p = 0;
-                while p < 24 {
-                    let distance = planes[p] * c[0] + planes[p + 1] * c[1] + planes[p + 2] * c[2] + planes[p + 3];
-                    if distance < neg_radius {
-                        continue 'inst2;
-                    }
-                    p += 4;
-                }
+            if let Err(r) = geo(gt_i, gcount, g, need) {
+                return missing(r, need, VA);
             }
-            out.push(ge, i as u32);
+            let e = load(mats.add(i * 16));
+            let c = sphere_apply(&e, &core::ptr::read(gt_f.add(g as usize * 10) as *const [f64; 4]));
+            let neg_radius = -c[3];
+            let mut culled = false;
+            let mut p = 0;
+            while p < 24 {
+                let distance = planes[p] * c[0] + planes[p + 1] * c[1] + planes[p + 2] * c[2] + planes[p + 3];
+                culled |= distance < neg_radius;
+                p += 4;
+            }
+            *ia.add(m) = i as u32;
+            m += !culled as usize;
+        }
+        for k in 0..m {
+            let i = *ia.add(k);
+            let g = *geom.add(i as usize);
+            out.push(gt_i.add(g as usize * 4), i);
+        }
+    } else {
+        for i in 0..n {
+            if *flags.add(i) & VA != VA {
+                continue;
+            }
+            let g = *geom.add(i);
+            match geo(gt_i, gcount, g, need) {
+                Ok(e) => out.push(e, i as u32),
+                Err(r) => return r,
+            }
         }
     }
 
