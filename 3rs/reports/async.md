@@ -52,6 +52,7 @@ Node loads the fetched form synchronously (`process.getBuiltinModule('fs').readF
 | shape | `door()` declines and counts it |
 | batched | `noKernel()` gate |
 | raycast | `raycastMesh_` gate |
+| shadow (from trunk 76512fb) | read `slab.kernel` once at import, so in async bundles it never ran, and every object got `castShadow` as an own property. Now the column is made on first use as before, and `shadow_init` and the kernel come through `slab.onKernel` |
 
 Three call sites renamed `X_WASM_BASE64` to `X_WASM` (Raycaster, InstancedMesh, BatchedMesh).
 
@@ -59,10 +60,10 @@ Three call sites renamed `X_WASM_BASE64` to `X_WASM` (Raycaster, InstancedMesh, 
 
 ## Mid-life takeover is exact
 
-**Late-arrival differential (`3rs/diff/async.scenario.mjs`; follows the gate convention, so the gate runs it).** It covers 11 scenarios: matrix-tree, matrix-dirty, async-takeover (new, below), cull-lists, mv-draw, anim-mixer, anim-skeleton, raycast-rays, geom-ops, shape-ops and batched. Each runs under up to 5 arrival plans: never, everything at 1/4, everything at 2/3, core then organs, organs then core. Each plan runs in a fresh document on the real fetched form (swapped in by an import map) against stock JS, hashing each recorded item. The test checks that:
+**Late-arrival differential (`3rs/diff/async.scenario.mjs`; follows the gate convention, so the gate runs it).** It covers 12 scenarios: matrix-tree, matrix-dirty, async-takeover (new, below), cull-lists, shadow-casters, mv-draw, anim-mixer, anim-skeleton, raycast-rays, geom-ops, shape-ops and batched. Each runs under up to 5 arrival plans: never, everything at 1/4, everything at 2/3, core then organs, organs then core. Each plan runs in a fresh document on the real fetched form (swapped in by an import map) against stock JS, hashing each recorded item. The test checks that:
 - the kernel was absent before arrival;
 - every module arrived;
-- organs did wasm work after arrival, and none under "never".
+- each scenario's own organ did wasm work after arrival (per organ: a sum over all organs had let the silent shadow organ pass; trunk's shadow.js fails this check in 4 plans), and no organ did any under "never".
 
 Result on the absorb design, inside the final gate run: **47 plans, 693,706,461 values, 0 mismatches**.
 
