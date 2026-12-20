@@ -55,3 +55,33 @@ Rerun: unit `PORT=8302 node 3rs/diff/unit.mjs --cfg='{}' --page=UnitTests.html` 
 - Mutation check: with the CF_STALE store removed, 3 of the 4 `hand` scenarios fail.
 - Gate scenario: both sides share one page, so three's id counters run on and the Sprite geometry (module-level in
   three) is older than the second side's first id. Ids are recorded relative to the run's first id, older ones as -1.
+
+## Round two (finishing), 2026-12-19 evening / 2026-12-20 UTC
+
+Worktree head 5c731fe had five uncommitted files from an interrupted attempt (shared order, slot-keyed
+geometry/material, world-sphere column). Kept all of it; `world_sphere_of` moved from lib.rs into cull.rs (it
+reaches the seam's private `SphereRec` / `G` as a child module), so lib.rs is trunk's again.
+Rerun: `PORT=8431 TREES='stock=<r187>,before=<snapshot of 8a7f8c0>,after=.' node 3rs/bench/cull/speed-ab.mjs 5`;
+a path ending in `|off` is the same tree with `off: ['cull']`.
+
+- 21:00 PST trunk 8a7f8c0 merged: a fast-forward (5c731fe was already in trunk); stash popped, conflicts only in
+  lib.rs (taken from trunk), cull.js (`_v4` PURE), kernel.wasm.js (rebuilt). "before" = `git archive 8a7f8c0` in
+  the scratchpad, so trunk moving cannot change the baseline.
+- node micro, 50k: kernel at 10% in frustum 1.93 -> 1.30 ms (world sphere instead of the matrix); order rebuilt
+  every frame 14.9 -> 9.2 ms (that 9.2 includes the seam's own rebuild, which a real render does in
+  updateMatrixWorld before the timed span).
+- z from the world sphere: for an affine world matrix (seen at the slot's world version, cached in the record)
+  and a finite center, stock's Vector4 product equals the world sphere's center bit for bit and w is 1, so the
+  matrix is not read for objects that did not move.
+- unique-material regression: opaque material ids ascend in traversal order there, so material.id alone decides
+  the order; the kernel now notices (strictly ascending ids) and skips the z/id and material passes. Kernel
+  4.15 -> 2.4 ms. Browser: unique rows went from 0.78-0.96x to 1.10-1.41x of stock.
+- New bench scenes: unique with shuffled materials, material arrays (25/50/75/100%), all sprites. All-escape
+  scenes were 0.62-0.85x of this tree's own stock path (off) -> decline when more than 7/8 of the drawable
+  objects go to stock per object (75% measured 1.1-1.5x, 100% 0.8x).
+- Lazy init (bundle rule): column, params block, cull_init now on the first cullInit.
+- Shadow handover kept: cullShared / cullLast / cullValid exported, c.stamp is still the render stamp (the order
+  stamp moved to c.ordStamp); posGeometry / posMaterial replaced by cullShared.geometryAt / materialAt.
+- Differential: odd 16 scen. 26,475 items 0 fail; full 105 scen. 981,548 items 0 fail, both against stock r187.
+- 22:10 PST maintainer's bug (mv-draw shadowuser): stock runs user code from inside projectObject (attribute onUpload in objects.update) and it flips frustumCulled / visible of objects later in the walk, which stock then sees; the kernel had decided them all already. Now fill() watches a write counter (cull setters), slab.crossings and the seam's ANY byte around every call into three's code; on a change it finishes that object as stock does and hands the rest of the traversal to stock (resume, list returned unsorted). Second finding on the way (vsm, also on trunk): stock items merged into the kernel's sorted run with a NaN z: stock's comparator then depends on input order; such lists now stay in traversal order. mv-draw: BIT-EXACT, 2 seeds.
+- 23:30 PST final speed run (4 trees, 5 rounds) -> 3rs/bench/cull/results-speed-round2.json; decline threshold moved from 7/8 to 3/4 escaping (75% rows were parity, one cell 0.96x of off). Fresh-page rerun of the declined sprite rows: 0.98x / 1.01x of off (the in-run 0.78x / 0.89x was page history). shake: Object3D only 298,093 B (+1,480).
