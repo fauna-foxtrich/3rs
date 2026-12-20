@@ -50,13 +50,13 @@ const READY = 1, UNSUPPORTED = 2, COOLING = 3;
 let rayPtr = 0, outPtr = 0, outCap = 0, modesPtr = 0, modesCap = 0;
 let scratchPtr = 0, scratchSize = 0;
 
-const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0, verifies: 0, stale: 0, scratchBytes: 0 };
+const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0, verifies: 0, stale: 0, scratchBytes: 0, noMemory: 0 };
 
 function boot() {
 
-	rayPtr = slab.malloc( 48 );
 	outCap = 1024; outPtr = slab.malloc( outCap * 4 );
 	modesCap = 64; modesPtr = slab.malloc( modesCap );
+	rayPtr = slab.malloc( 48 ); // last: non-zero means all three exist
 
 }
 
@@ -66,10 +66,16 @@ function scratch( bytes ) {
 
 	if ( bytes > scratchSize ) {
 
-		if ( scratchPtr !== 0 ) slab.free( scratchPtr );
-		scratchSize = Math.max( bytes, Math.min( scratchSize * 2, 0x40000000 ), 4096 );
-		scratchPtr = slab.malloc( scratchSize );
-		stats.scratchBytes = scratchSize;
+		const size = Math.max( bytes, Math.min( scratchSize * 2, 0x40000000 ), 4096 );
+		const old = scratchPtr;
+		if ( old !== 0 ) {
+
+			slab.free( old ); scratchPtr = 0; scratchSize = 0;
+
+		}
+
+		scratchPtr = slab.malloc( size ); // throws when the memory is exhausted: callers fall back to stock
+		scratchSize = stats.scratchBytes = size;
 
 	}
 
@@ -344,8 +350,6 @@ function plan( c, geometry, multi ) {
 
 function build( c, geometry ) {
 
-	if ( rayPtr === 0 ) boot();
-
 	const t0 = performance.now();
 	const index = geometry.index;
 	const n = c.tris, nr = c.rangeTris.length, nv = c.verts, ni = index !== null ? index.count : 0;
@@ -354,9 +358,25 @@ function build( c, geometry ) {
 	const nodesMax = 2 * n * 32, itemsSize = n * 28;
 	const size = hdrSize + rangesSize + idxSize + posSize + primsSize;
 
-	// both may grow the memory: no view is read before this point
-	const ptr = slab.malloc( size );
-	const work = scratch( nodesMax + itemsSize ), items = work + nodesMax;
+	// These may grow the memory: no view is read before this point. slab.malloc throws when the memory is
+	// exhausted (a fixed-size slab, or the address space): the geometry then stays on the stock path.
+	let ptr = 0, work = 0;
+
+	try {
+
+		if ( rayPtr === 0 ) boot();
+		ptr = slab.malloc( size );
+		work = scratch( nodesMax + itemsSize );
+
+	} catch ( e ) {
+
+		if ( ptr !== 0 ) slab.free( ptr );
+		stats.noMemory ++;
+		return false;
+
+	}
+
+	const items = work + nodesMax;
 	const ranges = ptr + hdrSize, idx = ranges + rangesSize, pos = idx + idxSize, prims = pos + posSize;
 
 	let U32 = slab.U32;
@@ -408,7 +428,20 @@ function build( c, geometry ) {
 
 	// the nodes move from the workspace to a block of their own size
 	const nodesBytes = nNodes * 32;
-	const nodesPtr = slab.malloc( Math.max( nodesBytes, 8 ) ); // may grow the memory
+	let nodesPtr = 0;
+
+	try {
+
+		nodesPtr = slab.malloc( Math.max( nodesBytes, 8 ) ); // may grow the memory
+
+	} catch ( e ) {
+
+		slab.free( ptr );
+		stats.noMemory ++;
+		return false;
+
+	}
+
 	slab.U8.copyWithin( nodesPtr, work, work + nodesBytes );
 	U32 = slab.U32;
 	U32[ h + 8 ] = nodesPtr;
@@ -503,7 +536,16 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 		if ( trust === true ) fresh = untouched( c, geometry );
 		else if ( trust !== 'task' || c.epoch !== epoch ) {
 
-			fresh = identical( c );
+			try {
+
+				fresh = identical( c );
+
+			} catch ( e ) { // no memory for the comparison workspace
+
+				fresh = false; stats.noMemory ++;
+
+			}
+
 			if ( fresh === false ) stats.stale ++;
 			else if ( trust === 'task' ) stamp( c );
 
@@ -582,7 +624,19 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 		if ( nr > modesCap ) {
 
-			slab.free( modesPtr ); modesCap = nr * 2; modesPtr = slab.malloc( modesCap );
+			let p;
+
+			try {
+
+				p = slab.malloc( nr * 2 );
+
+			} catch ( e ) {
+
+				stats.stock ++; stats.noMemory ++; return false;
+
+			}
+
+			slab.free( modesPtr ); modesCap = nr * 2; modesPtr = p;
 
 		}
 
@@ -622,8 +676,20 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	if ( n > outCap ) {
 
+		let p;
+
+		try {
+
+			p = slab.malloc( n * 8 );
+
+		} catch ( e ) {
+
+			stats.stock ++; stats.noMemory ++; return false;
+
+		}
+
 		slab.free( outPtr );
-		outCap = n * 2; outPtr = slab.malloc( outCap * 4 );
+		outCap = n * 2; outPtr = p;
 		stats.crossings ++; slab.crossings ++;
 		n = slab.kernel.raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
 
