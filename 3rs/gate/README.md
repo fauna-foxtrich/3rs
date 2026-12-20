@@ -165,20 +165,27 @@ finds the module by its path; the first change that adds a counter is reported, 
 
 **churn** — burst churn (`lib/churn.mjs`, `pages/churn.js`), on the working tree alone. Wasm memory never shrinks,
 and slots and arena blocks come back only through FinalizationRegistry callbacks. 56 bursts of 12,000 meshes,
-2,000 groups, 2,000 geometries and 1,000 materials (8 with `gc()` forced, via `--js-flags=--expose-gc`, the rest
-left to V8), rendering and running every organ in between (raycast with a BVH rebuild, normals, two animation
-tables, a skeleton rebuilt, extrude and shape, curve sampling, a BatchedMesh, an InstancedMesh), half the
-geometries disposed by hand. After every burst: survivors made before the churn (a matrix chain, raycasts on a
-large mesh, an animation mixer, a skeleton, instanced bounds, 64 `slab.mallocFor` canary blocks) must give the same
-results; every live burst mesh's slab-backed position must equal the tag written into it, and no two live objects
-may share a slot (the signature of a double free or a late finalizer that recycled a slot still in use); 64 new
-objects (most in recycled slots) must start as stock's do; no typed array a survivor holds may be detached. Fails
-also if, with forced collections, the slab memory or the slots ever handed out grow after 3 warm-up bursts (10% of
-memory, 5% of a burst's slots), or if, after a last forced collection, more than 256 slots or 1 MB of arena are
-still live beyond what was live after warm-up (a leak). About 8 s.
-With V8 collecting on its own the high water follows V8's major-collection interval, which a page cannot steer:
-measured on hearth, 115 to 282 MB of slab against 24 MB with forced collections, 0.31 to 0.79 of what never
-reclaiming would need. That is reported, not graded, and the slab never gives it back (see the report gate2.md).
+2,000 groups, 2,000 geometries and 1,000 materials (8 with forced collections, the rest left to V8), rendering and
+running every organ in between (raycast with a BVH rebuild, normals, two animation tables, a skeleton rebuilt,
+extrude and shape, curve sampling, a BatchedMesh, an InstancedMesh), half the geometries disposed by hand. Each
+burst lives in a function of its own, so nothing of it is reachable from the page once it is dropped. A forced
+collection is *settled*: `gc()` until the live arena bytes, free slots and slots handed out are the same twice in
+a row (finalizer callbacks run in tasks after the collection, and one freed block can release another owner).
+After every burst: survivors made before the churn (a matrix chain, raycasts on a large mesh, an animation mixer, a
+skeleton, instanced bounds, 64 `slab.mallocFor` canary blocks) must give the same results; every live burst mesh's
+slab-backed position must equal the tag written into it, and no two live objects may share a slot (the signature
+of a double free or a late finalizer that recycled a slot still in use); 64 new objects (most in recycled slots)
+must start as stock's do; no typed array a survivor holds may be detached. Fails also if, with forced collections
+after 3 warm-up bursts, the slots ever handed out grow by more than 5% of a burst's, or the heap's high water grows
+past a bound read from the slab's own layout (`heapBound`: the object slot blocks those 5% would add, one block of
+every resource space, 256 KB of arena); or if, after a last settled collection, more than 256 slots or 256 KB of
+arena are still live beyond what was live after warm-up (a leak). The slab memory itself is reported, not graded:
+it grows in quarter steps whenever the heap passes it, so a step depends on where warm-up left the heap (render
+seam S1 failed the old 10% memory check on 175 KB of new resource-space blocks, no leak). About 8 s. Measured
+(3rs/reports/robust.md): 32 of 32 runs pass, the final live arena the same to the byte in 30; a mutant that
+never frees batched blocks and one that loses 1 slot in 64 both fail.
+With V8 collecting on its own the high water follows V8's major-collection interval, which a page cannot steer.
+That is reported, not graded, and the slab never gives it back (see the report gate2.md).
 *Your change leaks slots or blocks, frees something twice, or lets a finalizer reach a slot or block that has been
 handed to someone else.*
 
