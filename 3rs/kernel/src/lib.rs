@@ -302,7 +302,7 @@ pub struct Meta {
     pub flags: u8,
     pub exposed: u8, // JS only: which of the two Matrix4 objects have been handed to user code (1 local, 2 world)
     pub lv: u8,      // local version: bumped whenever the kernel rewrites this slot's local matrix
-    pub spare: u8,
+    pub mv: u8,      // organ mv (RENDER-SEAM S4): modelViewMatrix / normalMatrix state, see mv.rs `S_*`
 }
 
 // flag bits. The low three are three's public flags, written by JS setters.
@@ -378,6 +378,12 @@ pub unsafe fn mark_needs_update(i: usize) {
 pub unsafe fn handed_out(i: usize) -> u8 {
     (*meta(i)).exposed
 }
+/// The modelViewMatrix / normalMatrix state byte of slot i (Meta.mv; bits in mv.rs). Written by the mv accessors
+/// in JS and read by the kernel's writers of the `mv` column.
+#[inline(always)]
+pub unsafe fn mv_state(i: usize) -> *mut u8 {
+    core::ptr::addr_of_mut!((*meta(i)).mv)
+}
 #[inline(always)]
 pub unsafe fn mark_world_written(i: usize) {
     let m = meta(i);
@@ -424,7 +430,7 @@ unsafe fn reset(i: usize, f: u8) {
     core::ptr::write(x.add(XF_WORLD) as *mut [f64; 16], ID);
     // wv keeps counting across the lives of a slot, so a recycled parent never looks unchanged to a child
     let m = meta(i);
-    core::ptr::write(m, Meta { parent: -1, wv: (*m).wv.wrapping_add(1), pv: 0, flags: f, exposed: 0, lv: (*m).lv.wrapping_add(1), spare: 0 });
+    core::ptr::write(m, Meta { parent: -1, wv: (*m).wv.wrapping_add(1), pv: 0, flags: f, exposed: 0, lv: (*m).lv.wrapping_add(1), mv: 0 });
 }
 
 /// Initialise every slot of a freshly allocated block to a just-constructed Object3D (identity, no parent).

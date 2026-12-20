@@ -9,6 +9,7 @@ use super::cull::{rec, sphere_inside, world_sphere_of, CF_FRUSTUM, CF_STALE, CF_
 
 const E_ESC: u32 = 1 << 24; // JS runs three's own per-object code (from the isMesh test on)
 const E_UPDATE: u32 = 16 << 24; // first user of its geometry this render: JS calls objects.update()
+const E_MVS: u32 = 32 << 24; // modelViewMatrix is in `mv` at this entry, not in the slot's `mv` column (mv.rs)
 
 // seam column "shadow" (1 byte per slot, written by the Object3D accessors)
 const SF_CAST: u8 = 1; // object.castShadow is truthy
@@ -29,23 +30,8 @@ pub struct Params {
     // out
     n: u32,
     vis: *mut u32, // out: order position | entry flags, in traversal order (cull's scratch block)
-    mv: *mut f64,  // out: 16 f64 per entry, object.modelViewMatrix for the entries without E_ESC
+    mv: *mut f64,  // out: 16 f64 per entry, object.modelViewMatrix of the entries with E_MVS (the others: column `mv`)
     mvi: [f64; 16], // shadowCamera.matrixWorldInverse.elements
-}
-
-/// Matrix4.multiplyMatrices( a, b ) into `out`, operation for operation (column-major, sums left to right)
-#[inline(always)]
-unsafe fn mul4(a: &[f64; 16], b: *const f64, out: *mut f64) {
-    let mut c = 0;
-    while c < 4 {
-        let (b1, b2, b3, b4) = (*b.add(c * 4), *b.add(c * 4 + 1), *b.add(c * 4 + 2), *b.add(c * 4 + 3));
-        let mut r = 0;
-        while r < 4 {
-            *out.add(c * 4 + r) = a[r] * b1 + a[4 + r] * b2 + a[8 + r] * b3 + a[12 + r] * b4;
-            r += 1;
-        }
-        c += 1;
-    }
 }
 
 /// `col` is the id of the seam column "shadow".
@@ -118,8 +104,12 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                         }
                     }
                     if fl & E_ESC == 0 {
-                        // object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld )
-                        mul4(&mvi, crate::world(i), mv.add(n * 16));
+                        // object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld ),
+                        // into the slot's `mv` column where that is free, published by the glue at the stock moment
+                        let alt = mv.add(n * 16);
+                        if crate::mv::model_view(&mvi, i, alt) == alt {
+                            fl |= E_MVS;
+                        }
                     }
                     *vis.add(n) = k as u32 | fl;
                     n += 1;

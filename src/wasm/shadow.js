@@ -4,7 +4,7 @@
 // The kernel walks the cull organ's cached pre-order of the scene and reads visible / layers /
 // castShadow / receiveShadow / frustumCulled / world matrix / geometry sphere from linear memory. It
 // returns, in stock's traversal order, the objects that pass every test stock makes before it draws.
-// JS then does, per caster and exactly as stock: modelViewMatrix, objects.update (first user of a
+// JS then does, per caster and exactly as stock: modelViewMatrix (published, mv.js), objects.update (first user of a
 // geometry only), getDepthMaterial, renderBufferDirect. Entries the kernel marks ESC get three's own
 // per-object code. The first caster with an onBeforeShadow / onAfterShadow hook (or its own
 // intersectsFrustum) hands the rest of that walk, and of that render's shadow pass, to stock.
@@ -20,7 +20,9 @@
 //        1 castShadow is truthy, 2 receiveShadow is truthy
 //        writes: Object3D accessors castShadow / receiveShadow      reads: kernel
 //   one parameter block, slab.alloc( 352 ), and one output block, slab.malloc, 128 bytes per position of the
-//   largest order seen (the modelViewMatrix of each emitted caster), both made on the first walk
+//   largest order seen, both made on the first walk. The kernel writes each caster's modelViewMatrix into the
+//   object column `mv` (organ mv's mirrors, src/wasm/mv.js, RENDER-SEAM S4) and publication makes it public at
+//   the stock moment; only a caster whose column holds a value not yet read (E_MVS) gets it in the output block.
 //
 // Read from the cull organ: its "cull" column (visible, frustumCulled, kind, layers, geometry slot), the render
 // seam's geometry space (G_SPHERE, G_STAMP at cull's sync stamp; G_SEEN, the first-use mark, is written with
@@ -31,7 +33,7 @@
 
 import { kI, MEM_U8, MEM_U32, slab, organOff, worldOf } from './slab.js';
 import { cullShared, cullLast, cullValid } from './cull.js';
-import { mvEpoch } from './mv.js';
+import { mvEpoch, mvW, mvColumn, mvPublishShadowAt } from './mv.js';
 import { shadowCode } from './render.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
@@ -51,7 +53,7 @@ let bMV = 0, mvCap = 0; // output block: 16 f64 per position
 const { kStock, R_CF, CF_STALE } = cullShared;
 
 const SF_CAST = 1, SF_RECEIVE = 2;
-const E_ESC = 1 << 24, E_UPDATE = 16 << 24, E_POS = 0xffffff;
+const E_ESC = 1 << 24, E_UPDATE = 16 << 24, E_MVS = 32 << 24, E_POS = 0xffffff;
 
 // escape-hatch coverage (3rs/gate/README.md): the unit is one shadow walk, a (light, viewport) of a shadow pass.
 // handled: the kernel walked it; declined: it went to three's JS (cull not taken, user code ran since the last
@@ -190,7 +192,7 @@ function stockOne( object, camera, shadowCamera, light, layers, type, frustum, r
 
 		if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) ) {
 
-			object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
+			mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: modelViewMatrix without handing it out
 
 			const geometry = objects.update( object );
 			const material = object.material;
@@ -321,6 +323,8 @@ function walk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx
 
 	}
 
+	mvColumn(); // the object column the kernel writes the casters' modelView into (registered once; may allocate)
+
 	// parameters. Nothing below allocates until the kernel has returned: the arrays stay valid.
 
 	const F64 = slab.F64, I32 = slab.I32, U8 = MEM_U8;
@@ -358,7 +362,6 @@ function walk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx
 	if ( stale !== null ) for ( let j = 0, l = stale.length; j < l; j ++ ) U8[ rec[ stale[ j ] ] + R_CF ] &= ~ CF_STALE;
 
 	const n = U32[ P_U32 + 5 ];
-	let F = slab.F64;
 	const VIS = bVIS / 4;
 	const objs = c.objs, geometryAt = cullShared.geometryAt, materialAt = cullShared.materialAt;
 	const epoch = mvEpoch;
@@ -369,7 +372,7 @@ function walk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx
 
 		// three's own code runs inside this loop (objects.update, the stock path of an escape) and may allocate
 		// slab memory, which replaces the arrays
-		if ( slab.generation !== gen ) { U32 = MEM_U32; F = slab.F64; gen = slab.generation; }
+		if ( slab.generation !== gen ) { U32 = MEM_U32; gen = slab.generation; }
 
 		const v = U32[ VIS + e ];
 		const k = v & E_POS;
@@ -401,13 +404,10 @@ function walk( c, scene, camera, shadowCamera, light, layers, type, frustum, ctx
 		}
 
 		// the kernel has made stock's tests; what follows is the body of stock's `if`. The kernel has also
-		// written object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ).
+		// computed object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ) into the
+		// object's `mv` column (or, E_MVS, into this walk's block): made public here, at the stock moment (mv.js)
 
-		const te = object.modelViewMatrix.elements, q = ( bMV >>> 3 ) + e * 16;
-		te[ 0 ] = F[ q ]; te[ 1 ] = F[ q + 1 ]; te[ 2 ] = F[ q + 2 ]; te[ 3 ] = F[ q + 3 ];
-		te[ 4 ] = F[ q + 4 ]; te[ 5 ] = F[ q + 5 ]; te[ 6 ] = F[ q + 6 ]; te[ 7 ] = F[ q + 7 ];
-		te[ 8 ] = F[ q + 8 ]; te[ 9 ] = F[ q + 9 ]; te[ 10 ] = F[ q + 10 ]; te[ 11 ] = F[ q + 11 ];
-		te[ 12 ] = F[ q + 12 ]; te[ 13 ] = F[ q + 13 ]; te[ 14 ] = F[ q + 14 ]; te[ 15 ] = F[ q + 15 ];
+		mvPublishShadowAt( object, ( v & E_MVS ) === 0 ? - 1 : ( bMV >>> 3 ) + e * 16 );
 
 		const geometry = ( v & E_UPDATE ) !== 0 ? objects.update( object ) : geometryAt( c, k ); // a no-op for every later user of the same geometry
 		const material = materialAt( c, k );

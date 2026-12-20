@@ -1,5 +1,7 @@
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff } from './slab.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff, MEM_U8, MEM_F64 } from './slab.js';
 import { Material } from '../materials/Material.js';
+import { Matrix4 } from '../math/Matrix4.js';
+import { Matrix3 } from '../math/Matrix3.js';
 import { userEpoch, userCode } from './render.js';
 
 // 3rs organ "mv": the per-object matrix math of the draw loop, one wasm call per run of render items
@@ -31,12 +33,36 @@ import { userEpoch, userCode } from './render.js';
 // { off: [ 'mv-main' ] } / { off: [ 'mv-shadow' ] } (one of them). Read at every render list, so one
 // page can run A/B. The main passes are additionally OFF unless globalThis.__3RS.mvMain === true (see mvOff).
 //
-// No per-object column. Scratch owned by this organ (slab.alloc, never moves), per position of the
-// current run (CHUNK entries, default 128):
+// ---- modelViewMatrix / normalMatrix as mirrors (RENDER-SEAM S4, the matrixWorld pattern) ----
+// On a slab-backed Object3D the two public matrices are accessors on the prototype (Object3D.js), backed by a
+// Matrix4 / Matrix3 made on first need (kMV / kNM: null until then; objects never drawn or read never get them)
+// and by the object column `mv`. Which of the two holds the current value is said by the slot's state byte
+// (Meta.mv, the slot's flags address + 3; zeroed with the slot):
 //
-//   LIST   u32      slot of the item's object                           writes: glue     reads: kernel
-//   OUT    f64 x25  modelView (16) and normal matrix (9) of that item    writes: kernel   reads: glue (mvPublish)
-//   OUT32  f32 x25  the same numbers rounded to f32 (what gl.uniformMatrix*fv receives); only written
+//   S_HMV / S_HNM  user code has read modelViewMatrix / normalMatrix: it holds the Matrix from now on, and every
+//                  draw a kernel computed copies the value into it at the stock moment (handed out for good)
+//   S_CMV / S_CNM  the column holds the current value and the Matrix is stale (never set while handed out)
+//
+// Writers: three's own JS math writes the Matrix (mvW / nmW clear the C bit first); a kernel (a main-pass run,
+// the shadow walk) writes the column AHEAD of the draws, but only where the C bit is clear, so the public value
+// is untouched until the draw loop publishes the item at the moment stock would have computed it (it sets the C
+// bit, or copies into a handed-out Matrix). Where the C bit was set the kernel writes the run's scratch instead
+// (ALT / E_MVS) and publication copies that into the Matrix. Code three runs inside an earlier draw
+// (onBeforeCompile, upload callbacks, ...) therefore never sees a value from its future.
+// Readers: user code through the accessors (mvHand / nmHand: fill the Matrix from the column if the C bit is set,
+// then hand out); three's own upload in setProgram through mvR / nmR (fill, clear the C bit, no hand-out).
+// Objects without a slot (matrix organ off) keep stock's own data properties; mvW / mvR answer those.
+//
+//   column `mv`  f64 x25 per Object3D slot: modelView (16, column-major), normal matrix (9)
+//                writes: kernel (mv_update, shadow_run through mv::model_view)   reads: accessors, mvR / nmR
+//                registered on the first kernel write (mvColumn), never on import or construction: a page whose
+//                draws are all computed by three's JS never has it. 200 bytes per slot (block-allocated).
+//
+// Scratch owned by this organ (slab.alloc, never moves), per position of the current run (CHUNK entries, default 128):
+//
+//   LIST   u32      slot of the item's object; bit 31 (ALT) set by the kernel if it wrote OUT, not the column
+//   OUT    f64 x25  modelView (16) and normal matrix (9) of the ALT items  writes: kernel   reads: glue (mvPublish)
+//   OUT32  f32 x25  every item's numbers rounded to f32 (what gl.uniformMatrix*fv receives); only written
 //                   while mvEmitF32( true )                             writes: kernel   reads: the submit organ
 //   CAM    f64 x16  camera.matrixWorldInverse of the run                writes: glue     reads: kernel
 // World matrices are read by the kernel straight from the seam's slab ( crate::world( slot ) ).
@@ -73,7 +99,7 @@ function init() {
 
 	bLIST = slab.alloc( CHUNK * 4 ); bOUT = slab.alloc( CHUNK * 200 );
 	bOUT32 = slab.alloc( CHUNK * 100 ); bCAM = slab.alloc( 128 );
-	LIST = bLIST >> 2; OUT = bOUT >> 3; CAM = bCAM >> 3; next = OUT;
+	LIST = bLIST >> 2; OUT = bOUT >> 3; CAM = bCAM >> 3; next = 0;
 	LIST_END = LIST + CHUNK;
 	mvScratch.list = bLIST; mvScratch.out = bOUT; mvScratch.out32 = bOUT32; mvScratch.cam = bCAM; mvScratch.capacity = CHUNK;
 
@@ -85,6 +111,216 @@ function init() {
 		F64 = slab.F64; U32 = slab.U32; U8 = slab.U8;
 
 	} );
+
+}
+
+// ---- the accessors (RENDER-SEAM S4) ----------------------------------------------------------
+
+export const kMV = Symbol( '3rs_modelViewMatrix' );
+export const kNM = Symbol( '3rs_normalMatrix' );
+const S_HMV = 1, S_HNM = 2, S_CMV = 4, S_CNM = 8;
+const ALT = 0x80000000;
+
+let MVCOL = null; // the object column `mv`, once a kernel writer has asked for it
+
+/** Registers the column `mv` with the kernel (first kernel write of a run or walk; the kernel is there). */
+export function mvColumn() {
+
+	if ( MVCOL === null ) {
+
+		MVCOL = slab.addColumn( 'mv', Float64Array, 25 ); // may grow the memory: callers read their arrays after this
+		slab.kernel.mv_column( MVCOL.id );
+
+	}
+
+	return MVCOL;
+
+}
+
+function out16( e, b ) {
+
+	const F = MEM_F64;
+	e[ 0 ] = F[ b ]; e[ 1 ] = F[ b + 1 ]; e[ 2 ] = F[ b + 2 ]; e[ 3 ] = F[ b + 3 ];
+	e[ 4 ] = F[ b + 4 ]; e[ 5 ] = F[ b + 5 ]; e[ 6 ] = F[ b + 6 ]; e[ 7 ] = F[ b + 7 ];
+	e[ 8 ] = F[ b + 8 ]; e[ 9 ] = F[ b + 9 ]; e[ 10 ] = F[ b + 10 ]; e[ 11 ] = F[ b + 11 ];
+	e[ 12 ] = F[ b + 12 ]; e[ 13 ] = F[ b + 13 ]; e[ 14 ] = F[ b + 14 ]; e[ 15 ] = F[ b + 15 ];
+
+}
+
+function out9( e, b ) {
+
+	const F = MEM_F64;
+	e[ 0 ] = F[ b ]; e[ 1 ] = F[ b + 1 ]; e[ 2 ] = F[ b + 2 ];
+	e[ 3 ] = F[ b + 3 ]; e[ 4 ] = F[ b + 4 ]; e[ 5 ] = F[ b + 5 ];
+	e[ 6 ] = F[ b + 6 ]; e[ 7 ] = F[ b + 7 ]; e[ 8 ] = F[ b + 8 ];
+
+}
+
+// Both are made together, so that `o[ kMV ] !== null` implies `o[ kNM ] !== null` (the renderer reads `object[ kNM ]`
+// right after mvBoth / mvSync, which make only what is missing through kMV).
+function newMV( o ) { if ( o[ kNM ] === null ) o[ kNM ] = new Matrix3(); return o[ kMV ] = new Matrix4(); }
+function newNM( o ) { if ( o[ kMV ] === null ) o[ kMV ] = new Matrix4(); return o[ kNM ] = new Matrix3(); }
+
+/** `object.modelViewMatrix` of a slab-backed object (the accessor): from now on user code holds the Matrix4. */
+export function mvHand( o ) {
+
+	const m = o[ kMV ] || newMV( o ), f = o[ kF ], s = MEM_U8[ f + 3 ];
+
+	if ( ( s & S_HMV ) === 0 ) {
+
+		if ( ( s & S_CMV ) !== 0 ) out16( m.elements, MVCOL.at( o[ kI ] ) );
+		MEM_U8[ f + 3 ] = ( s & ~ S_CMV ) | S_HMV;
+
+	}
+
+	return m;
+
+}
+
+/** `object.normalMatrix` of a slab-backed object (the accessor). */
+export function nmHand( o ) {
+
+	const m = o[ kNM ] || newNM( o ), f = o[ kF ], s = MEM_U8[ f + 3 ];
+
+	if ( ( s & S_HNM ) === 0 ) {
+
+		if ( ( s & S_CNM ) !== 0 ) out9( m.elements, MVCOL.at( o[ kI ] ) + 16 );
+		MEM_U8[ f + 3 ] = ( s & ~ S_CNM ) | S_HNM;
+
+	}
+
+	return m;
+
+}
+
+/** The modelViewMatrix three's own code is about to overwrite whole (multiplyMatrices): no hand-out. */
+export function mvW( o ) {
+
+	const f = o[ kF ];
+	if ( f === undefined ) return o.modelViewMatrix;
+	const s = MEM_U8[ f + 3 ];
+	if ( ( s & S_CMV ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ S_CMV;
+	return o[ kMV ] || newMV( o );
+
+}
+
+/** The normalMatrix three's own code is about to overwrite whole (getNormalMatrix): no hand-out. */
+export function nmW( o ) {
+
+	const f = o[ kF ];
+	if ( f === undefined ) return o.normalMatrix;
+	const s = MEM_U8[ f + 3 ];
+	if ( ( s & S_CNM ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ S_CNM;
+	return o[ kNM ] || newNM( o );
+
+}
+
+/** The modelViewMatrix three's own code reads (the uniform upload): current, no hand-out. */
+export function mvR( o ) {
+
+	const f = o[ kF ];
+	if ( f === undefined ) return o.modelViewMatrix;
+	const m = o[ kMV ] || newMV( o ), s = MEM_U8[ f + 3 ];
+
+	if ( ( s & S_CMV ) !== 0 ) {
+
+		out16( m.elements, MVCOL.at( o[ kI ] ) );
+		MEM_U8[ f + 3 ] = s & ~ S_CMV;
+
+	}
+
+	return m;
+
+}
+
+/** The normalMatrix three's own code reads: current, no hand-out. */
+export function nmR( o ) {
+
+	const f = o[ kF ];
+	if ( f === undefined ) return o.normalMatrix;
+	const m = o[ kNM ] || newNM( o ), s = MEM_U8[ f + 3 ];
+
+	if ( ( s & S_CNM ) !== 0 ) {
+
+		out9( m.elements, MVCOL.at( o[ kI ] ) + 16 );
+		MEM_U8[ f + 3 ] = s & ~ S_CNM;
+
+	}
+
+	return m;
+
+}
+
+/**
+ * The draw loop's JS path (WebGLRenderer.renderObject): both matrices are about to be overwritten whole by three's own
+ * math. Clears both column bits with one state read and returns the modelViewMatrix; the normalMatrix is then
+ * `object[ kNM ]` (made with it). No hand-out. Objects without a slot carry their own matrices under kMV / kNM too.
+ * (Measured, s4pair: a module `let` for the second matrix, or the `f === undefined` early return with the own
+ * properties, cost the JS path some 7 to 15 % per draw against reading the two properties.)
+ */
+export function mvBoth( o ) {
+
+	const f = o[ kF ];
+	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM ); }
+	return o[ kMV ] || newMV( o );
+
+}
+
+/**
+ * setProgram's upload of both: brings the two matrices up to date (from the column where a kernel published the last
+ * value) and returns the modelViewMatrix; the normalMatrix is then `object[ kNM ]`. No hand-out. The column copy is
+ * out of line so that the usual case (nothing published since three's own math, or already synced) stays small.
+ */
+export function mvSync( o ) {
+
+	const f = o[ kF ];
+	if ( f !== undefined ) { const s = MEM_U8[ f + 3 ]; if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s ); }
+	return o[ kMV ] || newMV( o );
+
+}
+
+function syncSlow( o, f, s ) {
+
+	const b = MVCOL.at( o[ kI ] );
+	if ( ( s & S_CMV ) !== 0 ) out16( ( o[ kMV ] || newMV( o ) ).elements, b );
+	if ( ( s & S_CNM ) !== 0 ) out9( ( o[ kNM ] || newNM( o ) ).elements, b + 16 );
+	MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
+
+}
+
+/**
+ * A kernel computed this object's modelView (and, if `normal`, normal matrix) into its column: publish it at the
+ * stock moment. Sets the C bits, or copies into a matrix user code holds.
+ */
+function publishColumn( o, normal ) {
+
+	const f = o[ kF ];
+	let s = MEM_U8[ f + 3 ];
+
+	if ( ( s & S_HMV ) === 0 ) s |= S_CMV; else out16( o[ kMV ].elements, MVCOL.at( o[ kI ] ) );
+
+	if ( normal === true ) {
+
+		if ( ( s & S_HNM ) === 0 ) s |= S_CNM; else out9( o[ kNM ].elements, MVCOL.at( o[ kI ] ) + 16 );
+
+	}
+
+	MEM_U8[ f + 3 ] = s;
+
+}
+
+/** As publishColumn, for an item the kernel wrote to scratch at F64 index `b` (its column was current then). */
+function publishCopy( o, b, normal ) {
+
+	out16( mvW( o ).elements, b );
+	if ( normal === true ) out9( nmW( o ).elements, b + 16 );
+
+}
+
+/** The shadow walk's publication (src/wasm/shadow.js): column, or a copy from the walk's own block. */
+export function mvPublishShadowAt( o, b ) {
+
+	if ( b < 0 ) publishColumn( o, false ); else publishCopy( o, b, false );
 
 }
 
@@ -253,13 +489,15 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 
 	}
 
+	if ( MVCOL === null ) mvColumn(); // may grow the memory: F64 / U32 follow through onGrow
+
 	const ce = camera.matrixWorldInverse.elements;
 	for ( let k = 0; k < 16; k ++ ) F64[ CAM + k ] = ce[ k ];
 
 	const exposed = ex.mv_update( bLIST, count, 1 | flagF32 );
 
 	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++;
-	next = OUT;
+	next = 0;
 	mvComputed = true;
 
 	if ( exposed !== 0 ) {
@@ -293,23 +531,14 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 
 }
 
-let next = 0; // scratch position of the next item to publish
+let next = 0; // run position of the next item to publish
 
-/** The next computed item is being drawn: put its matrices where stock would have computed them just now. */
-// SCAFFOLD: remove when the draw loop lands: the kernel then writes the columns itself as it reaches each item.
+/** The next computed item is being drawn: make its matrices public where stock would have computed them just now. */
+// SCAFFOLD: remove when the draw loop lands: the submit replay then publishes from the plan.
 export function mvPublish( object ) {
 
-	const s = next, m = object.modelViewMatrix.elements, n = object.normalMatrix.elements;
-	next = s + 25;
-
-	m[ 0 ] = F64[ s ]; m[ 1 ] = F64[ s + 1 ]; m[ 2 ] = F64[ s + 2 ]; m[ 3 ] = F64[ s + 3 ];
-	m[ 4 ] = F64[ s + 4 ]; m[ 5 ] = F64[ s + 5 ]; m[ 6 ] = F64[ s + 6 ]; m[ 7 ] = F64[ s + 7 ];
-	m[ 8 ] = F64[ s + 8 ]; m[ 9 ] = F64[ s + 9 ]; m[ 10 ] = F64[ s + 10 ]; m[ 11 ] = F64[ s + 11 ];
-	m[ 12 ] = F64[ s + 12 ]; m[ 13 ] = F64[ s + 13 ]; m[ 14 ] = F64[ s + 14 ]; m[ 15 ] = F64[ s + 15 ];
-
-	n[ 0 ] = F64[ s + 16 ]; n[ 1 ] = F64[ s + 17 ]; n[ 2 ] = F64[ s + 18 ];
-	n[ 3 ] = F64[ s + 19 ]; n[ 4 ] = F64[ s + 20 ]; n[ 5 ] = F64[ s + 21 ];
-	n[ 6 ] = F64[ s + 22 ]; n[ 7 ] = F64[ s + 23 ]; n[ 8 ] = F64[ s + 24 ];
+	const k = next ++;
+	if ( ( U32[ LIST + k ] & ALT ) === 0 ) publishColumn( object, true ); else publishCopy( object, OUT + k * 25, true );
 
 }
 
@@ -330,6 +559,8 @@ export function mvShadowPlain( object ) {
 /** modelView matrices of objects[ 0 .. count ) against the shadow camera, in one kernel call. The caller then calls mvPublishShadow() per caster, in order. */
 export function mvShadowFlush( objects, count, shadowCamera ) {
 
+	if ( MVCOL === null ) mvColumn();
+
 	for ( let k = 0; k < count; k ++ ) U32[ LIST + k ] = objects[ k ][ kI ];
 
 	const ce = shadowCamera.matrixWorldInverse.elements;
@@ -338,19 +569,15 @@ export function mvShadowFlush( objects, count, shadowCamera ) {
 	ex.mv_update( bLIST, count, flagF32 );
 
 	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
-	next = OUT;
+	next = 0;
 
 }
 
 /** As mvPublish, for the shadow pass: the normal matrix keeps whatever it held. */
 export function mvPublishShadow( object ) {
 
-	const s = next, m = object.modelViewMatrix.elements;
-	next = s + 25;
-
-	m[ 0 ] = F64[ s ]; m[ 1 ] = F64[ s + 1 ]; m[ 2 ] = F64[ s + 2 ]; m[ 3 ] = F64[ s + 3 ];
-	m[ 4 ] = F64[ s + 4 ]; m[ 5 ] = F64[ s + 5 ]; m[ 6 ] = F64[ s + 6 ]; m[ 7 ] = F64[ s + 7 ];
-	m[ 8 ] = F64[ s + 8 ]; m[ 9 ] = F64[ s + 9 ]; m[ 10 ] = F64[ s + 10 ]; m[ 11 ] = F64[ s + 11 ];
-	m[ 12 ] = F64[ s + 12 ]; m[ 13 ] = F64[ s + 13 ]; m[ 14 ] = F64[ s + 14 ]; m[ 15 ] = F64[ s + 15 ];
+	const k = next ++;
+	if ( ( U32[ LIST + k ] & ALT ) === 0 ) publishColumn( object, false ); else publishCopy( object, OUT + k * 25, false );
 
 }
+
