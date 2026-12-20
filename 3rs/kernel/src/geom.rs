@@ -113,55 +113,45 @@ struct B3 {
     max: [f64; 3],
 }
 
-/// Box3.setFromBufferAttribute: a Math.min / Math.max fold from the empty box. The fold is
-/// order-independent (NaN is sticky, -0 sorts below +0), so it runs in f32 with the NaN and
-/// zero-sign cases resolved after the loop.
+/// Maps f32 bits to an i32 whose signed order is the order Math.min / Math.max use, extended to
+/// NaN: -NaN < -Infinity < ... < -0 < +0 < ... < +Infinity < +NaN. Its own inverse.
+#[inline(always)]
+fn order_key(bits: u32) -> i32 {
+    (bits ^ (((bits as i32) >> 31) as u32 >> 1)) as i32
+}
+
+const KEY_INF: i32 = 0x7F80_0000;
+const KEY_NEG_INF: i32 = 0x807F_FFFFu32 as i32;
+
+/// Box3.setFromBufferAttribute: a Math.min / Math.max fold from the empty box. The fold does not
+/// depend on order (NaN is sticky, -0 sorts below +0), so it runs as an integer min / max over
+/// order keys; a key beyond an infinity's means some component was NaN.
 #[inline(always)]
 unsafe fn box_of(p: *const f32, count: usize, stride: usize) -> B3 {
-    let mut mn = [f32::INFINITY; 3];
-    let mut mx = [f32::NEG_INFINITY; 3];
-    let mut nan = [false; 3];
-    let mut q = p;
+    let mut mn = [KEY_INF; 3];
+    let mut mx = [KEY_NEG_INF; 3];
+    let mut q = p as *const u32;
     for _ in 0..count {
         for c in 0..3 {
-            let v = *q.add(c);
-            if v < mn[c] {
-                mn[c] = v;
+            let k = order_key(*q.add(c));
+            if k < mn[c] {
+                mn[c] = k;
             }
-            if v > mx[c] {
-                mx[c] = v;
+            if k > mx[c] {
+                mx[c] = k;
             }
-            nan[c] |= v != v;
         }
         q = q.add(stride);
     }
     let mut b = B3 { min: [0.0; 3], max: [0.0; 3] };
     for c in 0..3 {
-        if nan[c] {
+        if mx[c] > KEY_INF || mn[c] < KEY_NEG_INF {
             b.min[c] = f64::NAN;
             b.max[c] = f64::NAN;
-            continue;
+        } else {
+            b.min[c] = f32::from_bits(order_key(mn[c] as u32) as u32) as f64;
+            b.max[c] = f32::from_bits(order_key(mx[c] as u32) as u32) as f64;
         }
-        // a zero extreme takes the sign Math.min / Math.max would have left: min is -0 if any -0
-        // was seen, max is +0 if any +0 was seen
-        if mn[c] == 0.0 || mx[c] == 0.0 {
-            let (mut neg, mut pos) = (false, false);
-            let mut q = p.add(c);
-            for _ in 0..count {
-                let bits = (*q).to_bits();
-                neg |= bits == 0x8000_0000;
-                pos |= bits == 0;
-                q = q.add(stride);
-            }
-            if mn[c] == 0.0 {
-                mn[c] = if neg { -0.0 } else { 0.0 };
-            }
-            if mx[c] == 0.0 {
-                mx[c] = if pos { 0.0 } else { -0.0 };
-            }
-        }
-        b.min[c] = mn[c] as f64;
-        b.max[c] = mx[c] as f64;
     }
     b
 }
@@ -218,18 +208,19 @@ pub unsafe extern "C" fn geom_bounds(
         ((b.min[0] + b.max[0]) * 0.5, (b.min[1] + b.max[1]) * 0.5, (b.min[2] + b.max[2]) * 0.5)
     };
 
-    // maxRadiusSq = Math.max( maxRadiusSq, d ): d is never -0, NaN is sticky
-    let mut r = 0.0f64;
-    let mut nan = false;
+    // maxRadiusSq = Math.max( maxRadiusSq, d ). d is a sum of squares: never negative, never -0,
+    // so with the sign bit cleared its bits order like its value and any NaN sorts above
+    // Infinity. An unsigned max over those bits is the same fold, NaN-sticky included.
+    const ABS: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    let mut r = 0u64;
     let mut q = p;
     for _ in 0..count {
         let (x, y, z) = v3(q);
         let (dx, dy, dz) = (cx - x, cy - y, cz - z);
-        let d = dx * dx + dy * dy + dz * dz;
+        let d = (dx * dx + dy * dy + dz * dz).to_bits() & ABS;
         if d > r {
             r = d;
         }
-        nan |= d != d;
         q = q.add(stride);
     }
     for m in 0..nmorph {
@@ -247,18 +238,17 @@ pub unsafe extern "C" fn geom_bounds(
                 q = q.add(stride);
             }
             let (dx, dy, dz) = (cx - x, cy - y, cz - z);
-            let d = dx * dx + dy * dy + dz * dz;
+            let d = (dx * dx + dy * dy + dz * dz).to_bits() & ABS;
             if d > r {
                 r = d;
             }
-            nan |= d != d;
             mp = mp.add(ms);
         }
     }
     *out.add(6) = cx;
     *out.add(7) = cy;
     *out.add(8) = cz;
-    *out.add(9) = if nan { f64::NAN } else { f64_sqrt(r) };
+    *out.add(9) = if r > 0x7FF0_0000_0000_0000 { f64::NAN } else { f64_sqrt(f64::from_bits(r)) };
 }
 
 // ---- normals --------------------------------------------------------------------------------
