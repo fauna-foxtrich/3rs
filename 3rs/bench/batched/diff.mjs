@@ -491,6 +491,172 @@ export function edgeCases( impls, log ) {
 
 }
 
+// Directed cases where the result hangs on the last bit: depths that are equal in exact arithmetic
+// (order decided by rounding, or by the tie rule, or by the sign of zero), spheres that touch a
+// frustum plane exactly, a ray tangent to a bounding sphere. A kernel that rounds differently
+// anywhere in the chain reorders or re-culls these.
+export function precisionCases( impls, log ) {
+
+	const fails = [];
+
+	const run = ( name, fn ) => {
+
+		const res = impls.map( impl => { use( impl ); const out = []; fn( impl.T, out, impl ); return out; } );
+		let ok = true;
+		for ( let i = 1; i < impls.length; i ++ ) { const f = []; cmpArray( `precision "${name}" ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], f ); if ( f.length ) { ok = false; fails.push( ...f ); } }
+		log( `  precision: ${name}: ${res[ 0 ].length} values, ${ok ? 'identical' : 'DIFFERENT'}` );
+
+	};
+
+	const draw = ( mesh, cam, out, material ) => {
+
+		mesh.onBeforeRender( {}, null, cam, mesh.geometry, material );
+		out.push( mesh._multiDrawCount, ...mesh._indirectTexture.image.data.subarray( 0, mesh._multiDrawCount ), ...mesh._multiDrawStarts.subarray( 0, mesh._multiDrawCount ) );
+
+	};
+
+	// a lattice seen along its diagonals: whole anti-diagonals have the same exact depth
+	for ( const [ dir, scale, off, rot ] of [ [ [ 1, 1, 0 ], 1, 0, 0 ], [ [ 1, 1, 1 ], 0.3, 0.1, 0 ], [ [ 1, - 2, 1 ], 1.7, 0, 0 ], [ [ 0, 0, - 1 ], 1, 0, 0 ], [ [ 3, 1, 2 ], 1, 0.37, 0 ], [ [ 1, 1, 0 ], 1, 0.21, 0.7 ], [ [ 1, 1, 1 ], 0.3, 0.33, 1.9 ], [ [ 2, - 1, 3 ], 0.9, 0.11, 2.6 ] ] ) {
+
+		run( `lattice along ${dir} scale ${scale} offset ${off} rotation ${rot}`, ( T, out ) => {
+
+			const g = new T.BoxGeometry( 1, 1, 1 ); if ( off ) g.translate( off, - off, off * 2 );
+			const n = 24;
+			const m = new T.Matrix4();
+
+			for ( const transparent of [ false, true ] ) {
+
+				const material = new T.MeshBasicMaterial( { transparent } );
+				const mesh = new T.BatchedMesh( n * n * n, 100, 100, material );
+				const gid = mesh.addGeometry( g );
+				for ( let i = 0; i < n; i ++ ) for ( let j = 0; j < n; j ++ ) for ( let k = 0; k < n; k ++ ) {
+
+					if ( rot ) m.makeRotationFromEuler( new T.Euler( rot, rot * 0.7, - rot * 1.3 ) ).scale( new T.Vector3( 1.3, 0.7, 1.1 ) ); else m.identity();
+					mesh.setMatrixAt( mesh.addInstance( gid ), m.setPosition( ( i - 11 ) * scale, ( j - 12 ) * scale, ( k - 9 ) * scale ) );
+
+				}
+
+				mesh.updateMatrixWorld( true );
+				const cam = new T.PerspectiveCamera( 50, 1, 0.1, 1000 );
+				cam.position.set( 0, 0, 0 ); cam.lookAt( dir[ 0 ], dir[ 1 ], dir[ 2 ] ); cam.updateMatrixWorld( true );
+				mesh.perObjectFrustumCulled = false;
+				draw( mesh, cam, out, material );
+				cam.position.set( - dir[ 0 ] * 7, - dir[ 1 ] * 7, - dir[ 2 ] * 7 ); cam.updateMatrixWorld( true );
+				mesh.perObjectFrustumCulled = true;
+				draw( mesh, cam, out, material );
+				mesh.scale.setScalar( 1 / 3 ); mesh.rotation.set( 0.3, 0.2, 0.1 ); mesh.updateMatrixWorld( true );
+				draw( mesh, cam, out, material );
+
+			}
+
+		} );
+
+	}
+
+	run( 'signed zero and equal depths', ( T, out ) => {
+
+		const g = new T.BoxGeometry( 1, 1, 1 );
+		const m = new T.Matrix4();
+
+		for ( const transparent of [ false, true ] ) {
+
+			const material = new T.MeshBasicMaterial( { transparent } );
+			const mesh = new T.BatchedMesh( 4000, 100, 100, material );
+			const gid = mesh.addGeometry( g );
+			const rnd = mulberry32( 31 );
+			// z = 0 with every sign pattern of x and y gives depths +0 and -0; a few exact repeats elsewhere
+			for ( let i = 0; i < 3000; i ++ ) mesh.setMatrixAt( mesh.addInstance( gid ), m.makeTranslation( ( i % 5 - 2 ) * ( 1 + ( i % 3 ) ), ( i % 7 - 3 ) * 0.5, i % 4 === 0 ? - Math.floor( rnd() * 3 ) : 0 ) );
+			mesh.updateMatrixWorld( true );
+			mesh.perObjectFrustumCulled = false;
+			const cam = new T.PerspectiveCamera( 50, 1, 0.1, 1000 ); cam.updateMatrixWorld( true );
+			draw( mesh, cam, out, material );
+			cam.rotation.set( 0, Math.PI, 0 ); cam.updateMatrixWorld( true ); // looking down +z
+			draw( mesh, cam, out, material );
+			cam.rotation.set( 0, Math.PI / 2, 0 ); cam.updateMatrixWorld( true ); // sideways: forward has tiny or zero components
+			draw( mesh, cam, out, material );
+
+		}
+
+	} );
+
+	run( 'spheres touching the frustum planes', ( T, out ) => {
+
+		const rnd = mulberry32( 99 );
+		const material = new T.MeshBasicMaterial();
+		const mesh = new T.BatchedMesh( 6000, 200, 200, material );
+		const gids = [];
+
+		for ( const r of [ 1, 2, 0.5, 0.75 ] ) {
+
+			const g = new T.BoxGeometry( 0.2, 0.2, 0.2 );
+			g.boundingSphere = new T.Sphere( new T.Vector3( 0, 0, 0 ), r ); // user-supplied bounds, exact radius
+			gids.push( [ mesh.addGeometry( g ), r ] );
+
+		}
+
+		const m = new T.Matrix4(), f = Math.fround;
+
+		for ( let i = 0; i < 6000; i ++ ) {
+
+			const [ gid, r ] = gids[ i % 4 ];
+			const s = i % 3 === 0 ? 1 : [ 0.5, 2, 0.25, 1.5, 0.3, 1.1 ][ i % 6 ];
+			// centre placed so the scaled sphere touches a plane of the box x,y in [-8,8], z in [-1,-41] to within a few f32 steps
+			const side = i % 6, jitter = ( Math.floor( rnd() * 5 ) - 2 );
+			let x = ( rnd() - 0.5 ) * 10, y = ( rnd() - 0.5 ) * 10, z = - 5 - rnd() * 30;
+			const nudge = ( v ) => { let u = f( v ); for ( let k = 0; k < Math.abs( jitter ); k ++ ) u = jitter > 0 ? f( u + Math.abs( u ) * 6e-8 + 1e-45 ) : f( u - Math.abs( u ) * 6e-8 - 1e-45 ); return u; };
+			if ( side === 0 ) x = nudge( 8 + r * s ); else if ( side === 1 ) x = nudge( - 8 - r * s );
+			else if ( side === 2 ) y = nudge( 8 + r * s ); else if ( side === 3 ) y = nudge( - 8 - r * s );
+			else if ( side === 4 ) z = nudge( - 1 + r * s ); else z = nudge( - 41 - r * s );
+			m.makeScale( s, s, s ).setPosition( x, y, z );
+			mesh.setMatrixAt( mesh.addInstance( gid ), m );
+
+		}
+
+		mesh.updateMatrixWorld( true );
+		const cam = new T.OrthographicCamera( - 8, 8, 8, - 8, 1, 41 ); cam.updateMatrixWorld( true );
+		for ( const sort of [ false, true ] ) { mesh.sortObjects = sort; draw( mesh, cam, out, material ); }
+		const pc = new T.PerspectiveCamera( 90, 1, 1, 41 ); pc.updateMatrixWorld( true );
+		draw( mesh, pc, out, material );
+
+	} );
+
+	run( 'ray tangent to bounding spheres', ( T, out ) => {
+
+		// one triangle whose edge x = 1 lies on the unit bounding sphere's tangent line
+		const g = new T.BufferGeometry();
+		g.setAttribute( 'position', new T.BufferAttribute( new Float32Array( [ 1, - 1, 0, 1, 1, 0, 0, 0, 0 ] ), 3 ) );
+		g.setIndex( [ 0, 1, 2 ] );
+		g.boundingSphere = new T.Sphere( new T.Vector3( 0, 0, 0 ), 1 );
+		const material = new T.MeshBasicMaterial( { side: T.DoubleSide } );
+		const bm = new T.BatchedMesh( 512, 16, 16, material );
+		const gid = bm.addGeometry( g );
+		const im = new T.InstancedMesh( g, material, 512 );
+		const m = new T.Matrix4();
+
+		for ( let i = 0; i < 512; i ++ ) {
+
+			const s = [ 1, 2, 0.5, 4 ][ i % 4 ];
+			m.makeScale( s, s, s ).setPosition( - s + ( i % 16 === 5 ? 1e-7 : 0 ), 0, - i * 8 ); // the edge x = s lands on world x = 0
+			bm.setMatrixAt( bm.addInstance( gid ), m ); im.setMatrixAt( i, m );
+
+		}
+
+		bm.updateMatrixWorld( true ); im.updateMatrixWorld( true );
+
+		for ( const [ o, far ] of [ [ [ 0, 0, 10 ], Infinity ], [ [ 0, 0.25, 10 ], 1000 ], [ [ 0, 0, 10 ], 10 + 8 * 100 ], [ [ 1e-7, 0, 10 ], Infinity ] ] ) {
+
+			const rc = new T.Raycaster( new T.Vector3( ...o ), new T.Vector3( 0, 0, - 1 ), 0, far );
+			let hits = []; bm.raycast( rc, hits ); out.push( hits.length, ...flattenHits( hits, 'batchId' ) );
+			hits = []; im.raycast( rc, hits ); out.push( hits.length, ...flattenHits( hits, 'instanceId' ) );
+
+		}
+
+	} );
+
+	return fails;
+
+}
+
 export const SIZES = [ 1000, 3000, 10000, 30000, 100000, 200000 ];
 
 export function runAll( impls, log, opts = {} ) {
@@ -520,6 +686,7 @@ export function runAll( impls, log, opts = {} ) {
 	}
 
 	if ( opts.afterSeeded ) opts.afterSeeded();
+	fails.push( ...precisionCases( impls, log ) );
 	fails.push( ...edgeCases( impls, log ) );
 	log( `${cases} seeded cases + edge cases; ${fails.length} differences` );
 	for ( const f of fails.slice( 0, 40 ) ) log( '  FAIL ' + f );
