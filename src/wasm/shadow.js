@@ -29,7 +29,8 @@
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
 import { kI, MEM_U8, MEM_U32, slab, organOff, worldOf } from './slab.js';
-import { cullShared, cullLast, cullValid } from './cull.js';
+import { cullShared, cullLast, cullValid, cullStats } from './cull.js';
+import { mvEpoch } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
 
@@ -154,12 +155,19 @@ function check( c ) {
 // ---- per render ------------------------------------------------------------------------------
 
 let _hookStamp = 0; // stamp of the render in which user code ran inside the shadow walk
+let _cullResumes = 0; // cullStats.resumes when the last shadow pass began
 
 // first statement of WebGLShadowMap.render: the cull organ's cache of its last render, or null.
 // shadowWalk refuses it unless it was made in this render of this renderer for this scene.
 export function shadowBegin() {
 
-	return ex !== null ? cullLast() : null;
+	if ( ex === null ) return null;
+
+	// cull's main pass can hand a render to stock midway when user code changes something it can see (its
+	// resume); the verdicts and syncs of that render are then not to be reused here
+	const r = cullStats.resumes;
+	if ( r !== _cullResumes ) { _cullResumes = r; return null; }
+	return cullLast();
 
 }
 
@@ -332,7 +340,8 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 	const n = U32[ P_U32 + 5 ];
 	let F = slab.F64;
 	const VIS = bVIS / 4;
-	const objs = c.objs, posGeometry = c.posGeometry, posMaterial = c.posMaterial;
+	const objs = c.objs, geometryAt = cullShared.geometryAt, materialAt = cullShared.materialAt;
+	const epoch = mvEpoch;
 
 	shadowStats.casters += n;
 
@@ -364,6 +373,7 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 			shadowStats.escapes ++;
 			stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial );
+			if ( epoch !== mvEpoch ) { resumeAfter( c, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
 			continue;
 
 		}
@@ -377,8 +387,8 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 		te[ 8 ] = F[ q + 8 ]; te[ 9 ] = F[ q + 9 ]; te[ 10 ] = F[ q + 10 ]; te[ 11 ] = F[ q + 11 ];
 		te[ 12 ] = F[ q + 12 ]; te[ 13 ] = F[ q + 13 ]; te[ 14 ] = F[ q + 14 ]; te[ 15 ] = F[ q + 15 ];
 
-		const geometry = ( v & E_UPDATE ) !== 0 ? objects.update( object ) : posGeometry[ k ]; // a no-op for every later user of the same geometry
-		const material = posMaterial[ k ];
+		const geometry = ( v & E_UPDATE ) !== 0 ? objects.update( object ) : geometryAt( c, k ); // a no-op for every later user of the same geometry
+		const material = materialAt( c, k );
 
 		if ( Array.isArray( material ) ) {
 
@@ -407,8 +417,38 @@ export function shadowWalk( c, scene, camera, shadowCamera, light, layers, type,
 
 		}
 
+		// three ran user code inside that caster's update or draw (an upload callback, onBeforeCompile, ...;
+		// organ/mv's sites bump mvEpoch): nothing the kernel decided ahead of it stands
+		if ( epoch !== mvEpoch ) { resumeAfter( c, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
+
 	}
 
 	return true;
+
+}
+
+// User code ran inside the update or draw of `node`: stock's recursive walk takes over right after it (its
+// children, then the later siblings of it and of each ancestor), read live, since that code may have changed
+// the tree. The remaining walks of this render are stock's.
+function resumeAfter( c, node, camera, shadowCamera, light, layers, type, ctx ) {
+
+	_hookStamp = c.stamp;
+	shadowStats.resumes ++;
+
+	const renderObject = ctx.renderObject, root = c.objs[ 0 ];
+	const children = node.children;
+
+	for ( let i = 0, l = children.length; i < l; i ++ ) renderObject( children[ i ], camera, shadowCamera, light, layers, type );
+
+	while ( node !== root ) {
+
+		const parent = node.parent;
+		if ( parent === null ) return; // detached by that code
+
+		const siblings = parent.children;
+		for ( let i = siblings.indexOf( node ) + 1, l = siblings.length; i < l; i ++ ) renderObject( siblings[ i ], camera, shadowCamera, light, layers, type );
+		node = parent;
+
+	}
 
 }

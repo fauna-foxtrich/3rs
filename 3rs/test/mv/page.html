@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>3rs organ/mv differential</title></head>
+<body>
+<script type="module">
+// page.html?lib=/stock/three.module.js&off=mv&scene=flat&n=1000[&log=1]
+// Records, in order: every gl.uniformMatrix4fv to `modelViewMatrix` (tag 1), every gl.uniformMatrix3fv to
+// `normalMatrix` (tag 2), a marker per draw call (tag 9), every value a hook read (tags >= 30, f64).
+import { build } from './scenes.js';
+
+const q = new URLSearchParams( location.search );
+const off = q.get( 'off' );
+globalThis.__3RS = { off: off ? ( off === 'true' ? true : off.split( ',' ) ) : false, mvChunk: parseInt( q.get( 'chunk' ) || '0' ), mvMain: q.get( 'main' ) !== '0' };
+const THREE = await import( q.get( 'lib' ) );
+
+const f64 = new Float64Array( 1 ), u32 = new Uint32Array( f64.buffer );
+const R = {
+	h1: 0x811c9dc5 | 0, h2: 0x1234567 | 0, r1: 0x811c9dc5 | 0, count: 0, values: 0, nan: 0, uploads: 0, draws: 0, hookReads: 0,
+	log: q.get( 'log' ) ? [] : null,
+	add( tag, arr ) {
+
+		let h1 = Math.imul( this.h1 ^ tag, 16777619 ), h2 = Math.imul( this.h2 + tag, 0x9E3779B1 ), r1 = this.r1;
+		for ( let i = 0, l = arr.length; i < l; i ++ ) {
+
+			const v = arr[ i ];
+			f64[ 0 ] = v;
+			let lo = u32[ 0 ], hi = u32[ 1 ];
+			r1 = Math.imul( r1 ^ lo, 16777619 ); r1 = Math.imul( r1 ^ hi, 16777619 ); // raw bits, NaN payload included
+			if ( v !== v ) { lo = 0; hi = 0x7ff80000; this.nan ++; } // canonical NaN
+			h1 = Math.imul( h1 ^ lo, 16777619 ); h1 = Math.imul( h1 ^ hi, 16777619 );
+			h2 = Math.imul( ( h2 << 5 | h2 >>> 27 ) ^ lo, 0x9E3779B1 ); h2 = Math.imul( ( h2 << 5 | h2 >>> 27 ) ^ hi, 0x85EBCA77 );
+
+		}
+
+		this.h1 = h1; this.h2 = h2; this.r1 = r1; this.count ++; this.values += arr.length;
+		if ( tag >= 30 ) this.hookReads ++;
+		if ( this.log !== null ) this.log.push( tag + ':' + Array.from( arr, v => { f64[ 0 ] = v; return u32[ 1 ].toString( 16 ) + '.' + u32[ 0 ].toString( 16 ); } ).join( ',' ) );
+
+	}
+};
+
+const canvas = document.createElement( 'canvas' );
+document.body.appendChild( canvas );
+const renderer = new THREE.WebGLRenderer( { canvas, antialias: false } );
+renderer.setPixelRatio( 1 );
+renderer.setSize( 640, 360 );
+const gl = renderer.getContext();
+
+const names = new WeakMap();
+const gul = gl.getUniformLocation;
+gl.getUniformLocation = function ( program, name ) { const loc = gul.call( gl, program, name ); if ( loc !== null ) names.set( loc, name ); return loc; };
+const m4 = gl.uniformMatrix4fv, m3 = gl.uniformMatrix3fv;
+gl.uniformMatrix4fv = function ( loc, t, v ) { if ( names.get( loc ) === 'modelViewMatrix' ) { R.add( 1, v ); R.uploads ++; } return m4.call( gl, loc, t, v ); };
+gl.uniformMatrix3fv = function ( loc, t, v ) { if ( names.get( loc ) === 'normalMatrix' ) { R.add( 2, v ); R.uploads ++; } return m3.call( gl, loc, t, v ); };
+const mark = [ 0 ];
+for ( const fn of [ 'drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced' ] ) {
+
+	const orig = gl[ fn ];
+	gl[ fn ] = function ( ...a ) { R.add( 9, mark ); R.draws ++; return orig.apply( gl, a ); };
+
+}
+
+const errors = [];
+window.addEventListener( 'error', e => errors.push( String( e.message ) ) );
+
+window.runDiff = () => {
+
+	const s = build( THREE, q.get( 'scene' ), parseInt( q.get( 'n' ) ), renderer, R );
+	const per = [];
+	const probe = [];
+	const scan = f => { if ( ! q.get( 'probe' ) ) return; let k = 0; s.scene.traverse( o => { k ++; const e = o.normalMatrix.elements; f64[ 0 ] = e[ 0 ]; const a = u32[ 1 ]; f64[ 0 ] = e[ 1 ]; const b = u32[ 1 ]; if ( e[ 0 ] !== e[ 0 ] && a !== b ) probe.push( [ f, k, o.type, o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender, o.onBeforeShadow !== THREE.Object3D.prototype.onBeforeShadow, o.material && o.material.type, o.material && o.material.transparent, o.castShadow, o.visible, a.toString( 16 ), b.toString( 16 ) ].join( ' ' ) ); } ); };
+	for ( let f = 0; f < s.frames; f ++ ) { s.frame( f ); scan( f ); per.push( ( R.h1 >>> 0 ).toString( 16 ) + ( R.h2 >>> 0 ).toString( 16 ) ); }
+	const st = globalThis.__3RS.mvStats;
+	return {
+		hash: ( R.h1 >>> 0 ).toString( 16 ).padStart( 8, '0' ) + ( R.h2 >>> 0 ).toString( 16 ).padStart( 8, '0' ), raw: ( R.r1 >>> 0 ).toString( 16 ),
+		perFrame: per, records: R.count, values: R.values, nan: R.nan, uploads: R.uploads, draws: R.draws, hookReads: R.hookReads,
+		calls: renderer.info.render.calls, frames: s.frames, stats: st ? { ...st } : null, errors, log: R.log, probe,
+		glRenderer: gl.getParameter( gl.getExtension( 'WEBGL_debug_renderer_info' ).UNMASKED_RENDERER_WEBGL )
+	};
+
+};
+window.ready = true;
+</script>
+</body></html>

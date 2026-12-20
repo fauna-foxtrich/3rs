@@ -10,6 +10,10 @@ import { warn } from '../../utils.js';
  *
  * @abstract
  */
+// 3rs: bulk samplers, installed by src/wasm/shape.js (it imports the curve classes, so they cannot
+// import it). Each returns null when the kernel cannot honour the curve exactly; stock runs then.
+const _3rs = { getPoints: null, getSpacedPoints: null, getLengths: null, frames: null, pathPoints: null };
+
 class Curve {
 
 	/**
@@ -96,6 +100,13 @@ class Curve {
 	 */
 	getPoints( divisions = 5 ) {
 
+		if ( _3rs.getPoints !== null ) {
+
+			const fast = _3rs.getPoints( this, divisions );
+			if ( fast !== null ) return fast;
+
+		}
+
 		const points = [];
 
 		for ( let d = 0; d <= divisions; d ++ ) {
@@ -119,6 +130,13 @@ class Curve {
 	 * @return {Array<(Vector2|Vector3)>} An array holding the sampled curve values. The number of points is `divisions + 1`.
 	 */
 	getSpacedPoints( divisions = 5 ) {
+
+		if ( _3rs.getSpacedPoints !== null ) {
+
+			const fast = _3rs.getSpacedPoints( this, divisions );
+			if ( fast !== null ) return fast;
+
+		}
 
 		const points = [];
 
@@ -161,6 +179,19 @@ class Curve {
 		}
 
 		this.needsUpdate = false;
+
+		if ( _3rs.getLengths !== null ) {
+
+			const fast = _3rs.getLengths( this, divisions );
+
+			if ( fast !== null ) {
+
+				this.cacheArcLengths = fast;
+				return fast;
+
+			}
+
+		}
 
 		const cache = [];
 		let current, last = this.getPoint( 0 );
@@ -336,6 +367,13 @@ class Curve {
 	 * @return {{tangents: Array<Vector3>, normals: Array<Vector3>, binormals: Array<Vector3>}} The Frenet Frames.
 	 */
 	computeFrenetFrames( segments, closed = false ) {
+
+		if ( _3rs.frames !== null ) {
+
+			const fast = _3rs.frames( this, segments, closed );
+			if ( fast !== null ) return fast;
+
+		}
 
 		// see http://www.cs.indiana.edu/pub/techreports/TR425.pdf
 
@@ -518,4 +556,4 @@ class Curve {
 }
 
 
-export { Curve };
+export { Curve, _3rs };

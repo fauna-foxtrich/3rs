@@ -59,7 +59,7 @@ globalThis.runDiff = async function ( cfg, frames, variants ) {
 		if ( before && v === 'rust' ) {
 
 			out.stats = Object.fromEntries( Object.keys( before ).map( k => [ k, stats[ k ] - before[ k ] ] ) );
-			out.cullStock = cstats.stock - cb.stock;
+			out.cullStock = cstats.stock - cb.stock; out.cullResumes = cstats.resumes - cb.resumes; out.cullCalls = cstats.calls - cb.calls;
 
 		}
 

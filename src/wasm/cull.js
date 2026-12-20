@@ -1,41 +1,48 @@
 // 3rs organ "cull": the visibility pass of WebGLRenderer (projectObject) and the render-list sort,
 // one wasm call per render (kernel: 3rs/kernel/src/cull.rs).
 //
-// The kernel walks a cached pre-order of the scene, reads visible / layers / frustumCulled / kind /
-// world matrix / geometry sphere / material class from linear memory and returns the entries that
-// survive, with z and groupOrder, plus the three lists in stock sort order. JS then does only the
-// per-visible-object work that needs JS (objects.update, pushing render items) and runs three's own
-// per-object code for every entry the kernel marks ESC.
+// The kernel walks the seam's shared pre-order of the scene (orderOf, the order the matrix update walks), reads
+// visible / layers / frustumCulled / kind / geometry sphere / material class from linear memory, tests the
+// seam's per-slot world sphere against the frustum and returns the entries that survive, with z and groupOrder,
+// plus the three lists in stock sort order. JS then does only the per-visible-object work that needs JS
+// (objects.update, pushing render items) and runs three's own per-object code for every entry the kernel marks ESC.
 //
 // Switch: globalThis.__3RS = { off: [ 'cull' ] } (or off: true) is read on every render and sends the
 // render down three's stock projectObject + sort. __3RS.prof = true splits the time into cullStats.ms*.
 //
-// State owned by this organ (contract §10). Nothing is sized by MAX_NODES.
+// State owned by this organ (contract §10). Nothing is sized by MAX_NODES; nothing is allocated on import.
 //
 //   seam column "cull", 32 bytes per Object3D slot (zeroed by the seam when a slot is recycled):
 //     +0  f64 RO    object.renderOrder                      writes: Object3D accessor            reads: kernel
 //     +8  i32 LAY   object.layers.mask (ToInt32)            writes: Layers view of the object    reads: kernel
-//     +12 u32 OID   object.id                               writes: build                        reads: kernel (sort)
+//     +12 u32 OID   object.id                               writes: classify                     reads: kernel (sort)
 //     +16 u32 GEOM  address of the geometry's record, 0 = none      writes: Mesh/Line/Points accessor   reads: kernel
 //     +20 u32 MAT   address of the material's record, 0 = none or an array   writes: accessor    reads: kernel
-//     +24 u8  CF    1 visible !== false, 2 frustumCulled truthy, 4 renderOrder is not a number, 8 object is in
-//                   a cached order, 16 layers was reassigned, 32 (one render) the world Matrix4 user code holds
-//                   differs from the slab            writes: Object3D accessors, build, per-render check   reads: kernel, glue
-//     +25 u8  KIND  0 none, 1 Group, 2 fast Mesh/Line/Points, 3 stock JS per object   writes: build   reads: kernel
+//     +24 u8  CF    1 visible !== false, 2 frustumCulled truthy, 4 renderOrder is not a number, 8 kind and OID are
+//                   known (classified), 16 layers was reassigned, 32 (one render) the world Matrix4 user code holds
+//                   differs from the slab, 64 an LOD, 128 one of the four properties is shadowed
+//                   writes: Object3D accessors, classify, per-render check   reads: kernel, glue
+//     +25 u8  KIND  0 none, 1 Group, 2 fast Mesh/Line/Points, 3 stock JS per object   writes: classify   reads: kernel
+//     +26 u8  CF2   1 (glue) the slot's geometry / material are kept in SG / SM, 2 (kernel) AFF is valid
+//     +28 u32 AFF   (kernel) the seam's world version at which the slot's world matrix was seen to be affine
 //
-//   per BufferGeometry, slab.mallocFor( handle, 40 ): f64 x4 boundingSphere center xyz + radius, u32 render stamp
-//     of the last sync (writes: per-render sync), u32 render stamp of the last E_UPDATE (writes: kernel)
+//   per BufferGeometry, slab.mallocFor( handle, 48 ): f64 x4 boundingSphere center xyz + radius, u32 render stamp
+//     of the last sync (writes: per-render sync), u32 render stamp of the last E_UPDATE (writes: kernel),
+//     u32 collect mark (glue)
 //   per Material, slab.mallocFor( handle, 16 ): u32 material.id, u32 render stamp of the last sync, u8 flags
-//     1 visible, 2 transmission > 0, 4 transparent === true (writes: per-render sync)
-//   per cached order, slab.mallocFor: 3 x u32 per position: slot, subtree end position, parent position
+//     1 visible, 2 transmission > 0, 4 transparent === true (writes: per-render sync), u32 collect mark (glue)
 //   one scratch / output block, slab.malloc, 84 bytes per position of the largest order seen:
 //     GOS f64, VIS u32, VZ f64, VGO f64, SORTED u32, KEYS 52 bytes
 //
-// World matrices are read from the slab by the kernel ( crate::world( slot ) ). An object whose world Matrix4
-// was handed to user code may have been written by hand since the seam last looked; those are compared with
-// the slab before each call, and one that differs is decided by stock JS for that render.
+//   read from the seam: the order block (orderOf), the "sphere" column through kernel world_sphere (the glue
+//   registers the column if nobody has yet), the world matrix (crate::world) only for z of a moved or
+//   non-affine object, and the handed-out byte of each fast object's flags.
+//
+// An object whose world Matrix4 was handed to user code may have been written by hand since the seam last
+// looked; those are compared with the slab before each call, and one that differs is decided by stock JS for
+// that render.
 
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, topologyVersion, treeChanged } from './slab.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere } from './slab.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -54,24 +61,42 @@ const kMS = Symbol( '3rs_materialRecord' );
 const kCull = Symbol( '3rs_cull' );
 const kStock = Symbol( '3rs_stockFrustumTest' );
 
-const ex = slab.kernel; // null if the kernel could not be instantiated: no object has a slot, everything is stock
-const COL = ex !== null ? slab.addColumn( 'cull', Uint8Array, 32 ) : null;
-const R_LAY = 8, R_OID = 12, R_GEOM = 16, R_MAT = 20, R_CF = 24, R_KIND = 25;
+// Nothing happens on import (SEAM.md, bundle rules): the column, the parameter block and the kernel's column id
+// are set up by the first cullInit, that is, when the first slab-backed Object3D is constructed. An object
+// without a slot never reaches this module's state.
+let ex = null, COL = null, META = null, bPARAMS = 0, P_F64 = 0, P_U32 = 0, bANY = 0;
 
-const bPARAMS = ex !== null ? slab.alloc( 400 ) : 0;
-const P_F64 = bPARAMS >>> 3, P_U32 = ( bPARAMS + 328 ) >>> 2;
+function init() {
 
-if ( ex !== null ) ex.cull_init( COL.id );
+	ex = slab.kernel; // cullInit is only called for an object with a slot, so the kernel is there
+	COL = slab.addColumn( 'cull', Uint8Array, 32 );
+	META = slab.column( 'meta' );
+	bPARAMS = slab.alloc( 400 );
+	P_F64 = bPARAMS >>> 3; P_U32 = ( bPARAMS + 328 ) >>> 2;
+	ex.cull_init( COL.id );
+	bANY = ex.seam_any(); // the seam's "something changed since the last update pass" byte
 
-const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_INORDER = 8, CF_LAYERS = 16, CF_STALE = 32;
+}
+
+const R_LAY = 8, R_OID = 12, R_GEOM = 16, R_MAT = 20, R_CF = 24, R_KIND = 25, R_CF2 = 26;
+const G_STAMP = 32, G_MARK = 40, M_STAMP = 4, M_FLAGS = 8, M_MARK = 12;
+
+const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16, CF_STALE = 32, CF_LOD = 64, CF_SHADOW = 128;
+const CF2_RETAINED = 1;
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const E_ESC = 1 << 24, E_TRANSMISSIVE = 2 << 24, E_TRANSPARENT = 4 << 24, E_NOITEM = 8 << 24, E_UPDATE = 16 << 24, E_POS = 0xffffff;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
 
-export const cullStats = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
+export const cullStats = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
 
 // ---- Object3D state --------------------------------------------------------------------------
+
+// Bumped by every write this module sees to what the kernel reads of an object (visible, frustumCulled,
+// renderOrder, layers, geometry, material). fill() compares it around each call into three's code: user code
+// that runs there (an attribute's onUpload, an overridden intersectsFrustum ...) may change objects stock has
+// not visited yet, and stock would see the change.
+let writes = 0;
 
 // an object without a slot (matrix organ off) gets the plain own property stock has
 const _ownProp = { value: undefined, writable: true, enumerable: true, configurable: true };
@@ -87,6 +112,7 @@ function own( o, name, v ) {
 // called from the Object3D constructor of a slab-backed object, before any of the accessors below
 export function cullInit( o, slot ) {
 
+	if ( COL === null ) init();
 	o[ kC ] = COL.ptr( slot.i ); // constant for the life of the slot; the record is zero
 
 }
@@ -96,6 +122,7 @@ export function setVisible( o, v ) {
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'visible', v ); return; }
 	o[ kVisible ] = v;
+	writes ++;
 	if ( v === false ) U8[ p + R_CF ] &= ~ CF_VISIBLE; else U8[ p + R_CF ] |= CF_VISIBLE;
 
 }
@@ -105,6 +132,7 @@ export function setFrustumCulled( o, v ) {
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'frustumCulled', v ); return; }
 	o[ kFrustumCulled ] = v;
+	writes ++;
 	if ( v ) U8[ p + R_CF ] |= CF_FRUSTUM; else U8[ p + R_CF ] &= ~ CF_FRUSTUM;
 
 }
@@ -114,6 +142,7 @@ export function setRenderOrder( o, v ) {
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'renderOrder', v ); return; }
 	o[ kRenderOrder ] = v;
+	writes ++;
 
 	if ( typeof v === 'number' ) {
 
@@ -144,7 +173,7 @@ SlabLayers.prototype = Object.create( Layers.prototype, {
 	constructor: { value: Layers, writable: true, configurable: true },
 	mask: {
 		get() { return this[ kMask ]; },
-		set( v ) { this[ kMask ] = v; MEM_I32[ this[ kP ] ] = v; }, // the store is ToInt32, as `&` in Layers.test
+		set( v ) { this[ kMask ] = v; MEM_I32[ this[ kP ] ] = v; writes ++; }, // the store is ToInt32, as `&` in Layers.test
 		enumerable: true
 	}
 } );
@@ -157,6 +186,7 @@ export function setLayers( o, v ) {
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'layers', v ); return; }
 	o[ kLayers ] = v;
+	writes ++;
 	U8[ p + R_CF ] |= CF_LAYERS;
 	treeChanged( o );
 
@@ -194,7 +224,7 @@ function geometryRecord( g ) {
 		h = { p: 0, epoch: 0 };
 		try { g[ kGS ] = h; } catch ( e ) { return 0; } // frozen
 		if ( g[ kGS ] !== h ) return 0;
-		h.p = record( h, 40 ); // zeroed: stamp 0 is never current
+		h.p = record( h, 48 ); // zeroed: stamp 0 is never current
 
 	}
 
@@ -223,16 +253,60 @@ function materialRecord( m ) {
 
 }
 
-// Mesh / Line / Points: object.geometry and object.material are accessors that keep GEOM / MAT current
+// Mesh / Line / Points: object.geometry and object.material are accessors that keep GEOM / MAT current.
+// The JS objects themselves are also kept by slot, so that the per-render code reaches the geometry and the
+// material of a position (slot, from the shared order) without touching the Object3D.
+
+const SG = [], SM = [], ST = []; // by slot: geometry, material, token of the object that put them there
+let tokens = 0;
+const SLOT_SPAN = 4194304; // more than any slot index
+
+// when the object (and every view of its slot) is collected, its two references go; the token tells a
+// recycled slot's new occupant from the old one
+const retained = /*@__PURE__*/ new FinalizationRegistry( held => {
+
+	const i = held % SLOT_SPAN;
+	if ( ST[ i ] === ( held - i ) / SLOT_SPAN ) { SG[ i ] = undefined; SM[ i ] = undefined; }
+
+} );
+
+function slotOf( o, p ) {
+
+	const i = o[ kI ];
+
+	if ( ( U8[ p + R_CF2 ] & CF2_RETAINED ) === 0 ) { // first bind of this object
+
+		U8[ p + R_CF2 ] |= CF2_RETAINED;
+		for ( let j = SG.length; j <= i; j ++ ) { SG.push( undefined ); SM.push( undefined ); ST.push( 0 ); } // dense: stays a fast array
+		const t = ++ tokens;
+		ST[ i ] = t; SG[ i ] = undefined; SM[ i ] = undefined;
+		retained.register( o[ kSlot ], t * SLOT_SPAN + i );
+
+	}
+
+	return i;
+
+}
 
 export function bindGeometry( o, g ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'geometry', g ); return; }
+	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
-	const r = geometryRecord( g ); // may grow the memory: fetch the array after it
+	writes ++;
+	SG[ slotOf( o, p ) ] = g;
+	const r = geometryRecord( g ); // may grow the memory: the arrays are read after it
 	MEM_U32[ ( p + R_GEOM ) >>> 2 ] = r;
-	if ( ( U8[ p + R_CF ] & CF_INORDER ) !== 0 ) bindVersion ++;
+	const cf = U8[ p + R_CF ];
+
+	if ( ( cf & CF_KINDED ) !== 0 ) {
+
+		bindVersion ++;
+		// the kind depends on there being a geometry property at all: look again
+		if ( ( g === undefined ) !== ( was === undefined ) ) { U8[ p + R_CF ] = cf & ~ CF_KINDED; treeChanged( o ); }
+
+	}
 
 }
 
@@ -241,9 +315,11 @@ export function bindMaterial( o, m ) {
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
+	writes ++;
+	SM[ slotOf( o, p ) ] = m;
 	const r = materialRecord( m );
 	MEM_U32[ ( p + R_MAT ) >>> 2 ] = r;
-	if ( ( U8[ p + R_CF ] & CF_INORDER ) !== 0 ) bindVersion ++;
+	if ( ( U8[ p + R_CF ] & CF_KINDED ) !== 0 ) bindVersion ++;
 
 }
 
@@ -255,7 +331,7 @@ const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers' ];
 let accessors = null;
 const protoOK = new Map();
 
-export function registerObject3D( proto ) {
+export function cullRegisterObject3D( proto ) {
 
 	accessors = SHADOWABLE.map( name => Object.getOwnPropertyDescriptor( proto, name ).get );
 
@@ -278,41 +354,23 @@ function checkProto( proto ) {
 
 }
 
-// ---- cached order ----------------------------------------------------------------------------
-// Built in JS memory, then copied into a block of its own. Per position the cache also keeps, on the JS
-// side, the object, the address of its record and (fast objects) the address of its seam flags.
+// ---- what the organ derives from the seam's shared order ---------------------------------------
+// The order itself ( slot, subtree end, parent position ) is the seam's: orderOf( scene ), the block the matrix
+// update walks. What the kernel needs to know about an object is in the object's record and is worked out
+// once, the first time the object turns up in an order ( classify ): that is the only step that touches the
+// Object3D. Per order ( keyed by its stamp ) the glue keeps only what it can read from the records: the address
+// of each position's record, the positions of the fast objects, the LODs, whether the scene must go stock.
 
 const hasOwn = Object.prototype.hasOwnProperty;
-let _ord = new Uint32Array( 3 << 10 ), _rec = new Uint32Array( 1 << 10 );
-let _n, _objs, _lods, _stock, _fastPos, _fastFlags, _U32;
 
-function walk( o, parentPos ) {
+function classify( o, p ) {
 
-	const p = o[ kC ];
-
-	if ( p === undefined ) { _stock = true; return; } // a stock object (born with the matrix organ off), or not an Object3D
-
-	const k = _n ++;
-
-	if ( k === _rec.length ) {
-
-		const ord = new Uint32Array( _ord.length * 2 ), rec = new Uint32Array( _rec.length * 2 );
-		ord.set( _ord ); rec.set( _rec );
-		_ord = ord; _rec = rec;
-
-	}
-
-	_U32[ ( p + R_OID ) >>> 2 ] = o.id;
-	_ord[ k * 3 ] = o[ kI ];
-	_ord[ k * 3 + 2 ] = parentPos;
-	_rec[ k ] = p;
-	_objs[ k ] = o;
-
-	// kind, in the order projectObject tests it
+	let cf = U8[ p + R_CF ] | CF_KINDED;
 	let kind = K_NONE;
 
+	// in the order projectObject tests it
 	if ( o.isGroup ) kind = K_GROUP;
-	else if ( o.isLOD ) _lods.push( o );
+	else if ( o.isLOD ) cf |= CF_LOD;
 	else if ( o.isLight || o.isSprite ) kind = K_ESC;
 	else if ( o.isMesh || o.isLine || o.isPoints ) {
 
@@ -320,127 +378,82 @@ function walk( o, parentPos ) {
 			o.isInstancedMesh !== true && o.isSkinnedMesh !== true && o.intersectsFrustum[ kStock ] === true &&
 			hasOwn.call( o, 'geometry' ) === false && hasOwn.call( o, 'material' ) === false ) ? K_FAST : K_ESC;
 
-		if ( kind === K_FAST ) {
-
-			_fastPos.push( k ); _fastFlags.push( o[ kF ] ); // the flags address: for the per-render check of handed-out world matrices
-
-		}
-
 	}
-
-	const cf = U8[ p + R_CF ];
-	U8[ p + R_KIND ] = kind;
-	U8[ p + R_CF ] = cf | CF_INORDER;
-
-	if ( ( cf & ( CF_ODD | CF_LAYERS ) ) !== 0 ) _stock = true;
 
 	const proto = Object.getPrototypeOf( o );
 	let ok = protoOK.get( proto );
 	if ( ok === undefined ) ok = checkProto( proto );
-	if ( ok === false || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'frustumCulled' ) || hasOwn.call( o, 'renderOrder' ) || hasOwn.call( o, 'layers' ) ) _stock = true;
+	if ( ok === false || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'frustumCulled' ) || hasOwn.call( o, 'renderOrder' ) || hasOwn.call( o, 'layers' ) ) cf |= CF_SHADOW;
 
-	const children = o.children;
-	for ( let c = 0, l = children.length; c < l; c ++ ) walk( children[ c ], k );
-
-	_ord[ k * 3 + 1 ] = _n;
+	U8[ p + R_KIND ] = kind;
+	U8[ p + R_CF ] = cf;
+	MEM_U32[ ( p + R_OID ) >>> 2 ] = o.id;
 
 }
 
-function build( root ) {
+function derive( c, ord ) {
 
-	let c = root[ kCull ];
-
-	if ( c === undefined ) {
-
-		c = root[ kCull ] = {
-			version: 0, ptr: 0, cap: 0, token: null, count: 0, objs: [], rec: null, lods: null, stock: false,
-			children: null, childCount: 0, fastPos: [], fastFlags: [], fastE: null, fastB: null, stale: [],
-			bindVersion: 0, geoms: [], geomRecs: [], mats: [], matRecs: [],
-			posGeometry: [], posMaterial: [] // object.geometry / object.material of the fast objects, by position
-		};
-
-	}
-
+	const count = ord.count, objs = ord.objs, at = ord.ptr >>> 2;
+	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >> 3 ) );
+	const rec = c.rec, fastPos = c.fastPos, fastFlags = c.fastFlags;
 	const lods = [];
-	c.fastPos.length = 0; c.fastFlags.length = 0; c.fastE = c.fastB = null;
-	_n = 0; _objs = c.objs; _lods = lods; _stock = false; _fastPos = c.fastPos; _fastFlags = c.fastFlags; _U32 = slab.U32;
+	let stock = false, esc = 0;
+	fastPos.length = 0; fastFlags.length = 0; c.fastE = c.fastB = null;
 
-	try {
+	for ( let k = 0; k < count; k ++ ) {
 
-		walk( root, 0 );
+		const slot = MEM_U32[ at + 3 * k ];
+		const p = COL.ptr( slot );
+		let cf = U8[ p + R_CF ];
+		if ( ( cf & CF_KINDED ) === 0 ) { classify( objs[ k ], p ); cf = U8[ p + R_CF ]; }
+		rec[ k ] = p;
 
-	} finally {
+		if ( ( cf & ( CF_ODD | CF_LAYERS | CF_SHADOW ) ) !== 0 ) stock = true;
 
-		_objs = _lods = _fastPos = _fastFlags = _U32 = null;
-
-	}
-
-	const count = _n;
-	c.objs.length = count;
-
-	if ( count > c.cap ) {
-
-		// a block of its own, given back when its token is collected (with the root, or after the next larger build)
-		c.token = {};
-		c.cap = count + ( count >> 3 );
-		c.ptr = record( c.token, c.cap * 12 );
-		if ( c.ptr === 0 ) { c.cap = 0; _stock = true; } // memory full: this scene is rendered by stock code
+		if ( ( cf & CF_LOD ) !== 0 ) lods.push( objs[ k ] );
+		else if ( U8[ p + R_KIND ] === K_FAST ) { fastPos.push( k ); fastFlags.push( META.ptr( slot ) + 12 ); } // the seam's flags address
+		else if ( U8[ p + R_KIND ] === K_ESC ) esc ++;
 
 	}
 
-	if ( c.ptr !== 0 ) MEM_U32.set( _ord.subarray( 0, count * 3 ), c.ptr >>> 2 );
-	c.rec = _rec.slice( 0, count );
-
-	c.version = topologyVersion();
-	c.count = count;
+	c.ordStamp = ord.stamp;
 	c.lods = lods.length > 0 ? lods : null;
-	c.stock = _stock;
-	c.children = root.children; c.childCount = root.children.length;
+	c.stock = stock;
+	c.escKinds = esc;
 	c.bindVersion = 0;
-
 	cullStats.builds ++;
-	return c;
 
 }
 
-// the distinct geometries and materials bound to the fast objects of an order
+// the distinct geometries and materials bound to the fast objects of an order (read from the records)
 let epoch = 0;
 
-function collect( c ) {
+function collect( c, ord ) {
 
-	epoch ++;
+	epoch = ( epoch + 1 ) >>> 0;
+	if ( epoch === 0 ) epoch = 1;
 
-	const objs = c.objs, geoms = c.geoms, geomRecs = c.geomRecs, mats = c.mats, matRecs = c.matRecs;
-	const posGeometry = c.posGeometry, posMaterial = c.posMaterial, fastPos = c.fastPos;
+	const geoms = c.geoms, geomRecs = c.geomRecs, mats = c.mats, matRecs = c.matRecs;
+	const rec = c.rec, fastPos = c.fastPos, at = ord.ptr >>> 2, U32 = MEM_U32;
 	geoms.length = 0; geomRecs.length = 0; mats.length = 0; matRecs.length = 0;
-	posGeometry.length = 0; posMaterial.length = 0;
+	let esc = c.escKinds;
 
-	for ( let k = 0, j = 0, l = c.count; k < l; k ++ ) {
+	for ( let j = 0, l = fastPos.length; j < l; j ++ ) {
 
-		if ( fastPos[ j ] !== k ) { posGeometry.push( null ); posMaterial.push( null ); continue; }
+		const k = fastPos[ j ], p = rec[ k ];
+		const g = U32[ ( p + R_GEOM ) >>> 2 ], m = U32[ ( p + R_MAT ) >>> 2 ];
+		if ( g === 0 || m === 0 ) esc ++; // a material array, or no record: stock code every render
 
-		j ++;
-		const o = objs[ k ];
-		const g = o[ kGeometry ], m = o[ kMaterial ];
-		posGeometry.push( g );
-		posMaterial.push( m );
-
-		if ( g !== null && g !== undefined ) {
-
-			const h = g[ kGS ];
-			if ( h !== undefined && h.p !== 0 && h.epoch !== epoch ) { h.epoch = epoch; geoms.push( g ); geomRecs.push( h.p ); }
-
-		}
-
-		if ( m !== null && m !== undefined ) {
-
-			const h = m[ kMS ];
-			if ( h !== undefined && h.p !== 0 && h.epoch !== epoch ) { h.epoch = epoch; mats.push( m ); matRecs.push( h.p ); }
-
-		}
+		if ( g !== 0 && U32[ ( g + G_MARK ) >>> 2 ] !== epoch ) { U32[ ( g + G_MARK ) >>> 2 ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomRecs.push( g ); }
+		if ( m !== 0 && U32[ ( m + M_MARK ) >>> 2 ] !== epoch ) { U32[ ( m + M_MARK ) >>> 2 ] = epoch; mats.push( SM[ U32[ at + 3 * k ] ] ); matRecs.push( m ); }
 
 	}
 
+	// Where most drawable objects go to three's per-object code anyway (sprites, material arrays, instanced /
+	// skinned meshes ...) the walk, the entries and the extra pass cost more than they save. Measured at 50k
+	// against this tree's own stock path (off: ['cull']): all of them 0.75x to 0.85x, three quarters 0.96x to
+	// 1.6x (parity within the noise), half 1.15x to 1.45x. From three quarters on the scene takes the stock path.
+	c.mostlyStock = esc * 4 >= ( c.escKinds + fastPos.length ) * 3 && esc > 0;
 	c.bindVersion = bindVersion;
 	cullStats.collects ++;
 
@@ -474,6 +487,7 @@ function ensureScratch( count ) {
 // ---- per render ------------------------------------------------------------------------------
 
 let stamp = 0;
+let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();
 
 // three's projectObject for one object that has already passed the visible and layers tests
@@ -599,9 +613,47 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	let c = scene[ kCull ];
 
-	if ( c === undefined || c.version !== topologyVersion() || c.children !== scene.children || c.childCount !== scene.children.length ) c = build( scene );
+	if ( c === undefined ) {
 
-	if ( c.stock === true || ensureScratch( c.count ) === false ) { cullStats.stock ++; return 0; }
+		c = scene[ kCull ] = {
+			ordStamp: - 1, rec: null, lods: null, stock: false, children: scene.children, childCount: scene.children.length,
+			fastPos: [], fastFlags: [], fastE: null, fastB: null, stale: [], escKinds: 0, mostlyStock: false,
+			bindVersion: 0, geoms: [], geomRecs: [], mats: [], matRecs: [],
+			// SCAFFOLD (the handover to the shadow organ, see cullLast): set before each kernel call
+			stamp: 0, scene: null, objects: null, frame: undefined, lastStale: null, ptr: 0, count: 0, objs: null
+		};
+
+	}
+
+	if ( c.children !== scene.children || c.childCount !== scene.children.length ) {
+
+		// also catches the root's children array being replaced or edited in place, which nobody reports
+		c.children = scene.children; c.childCount = scene.children.length;
+		treeChanged( scene );
+
+	}
+
+	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
+
+	if ( ord === null || ord.partial === true ) { cullStats.stock ++; return 0; }
+
+	if ( c.ordStamp !== ord.stamp ) derive( c, ord );
+
+	if ( c.stock === true ) { cullStats.stock ++; return 0; }
+
+	if ( c.bindVersion !== bindVersion ) collect( c, ord );
+
+	if ( c.mostlyStock === true ) { cullStats.declined ++; cullStats.stock ++; return 0; }
+
+	if ( ensureScratch( ord.count ) === false ) { cullStats.stock ++; return 0; }
+
+	if ( sphereColumn === false ) {
+
+		// the seam registers its world-sphere column with the first local sphere anybody sets
+		if ( slab.column( 'sphere' ) === undefined ) { setLocalSphere( scene, 0, 0, 0, 0 ); clearLocalSphere( scene ); }
+		sphereColumn = true;
+
+	}
 
 	// LOD.update() only writes the visible flag of the LOD's levels; stock runs it when the walk
 	// reaches the LOD, before it descends. Run them up front, parents before children.
@@ -623,8 +675,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	const prof = cfg !== undefined && cfg !== null && cfg.prof === true; // __3RS.prof: split the phase time into cullStats.ms*
 	_prof = prof;
 	const t0 = prof ? performance.now() : 0;
-
-	if ( c.bindVersion !== bindVersion ) collect( c );
 
 	// nothing below allocates until the kernel has returned: the arrays stay valid
 	const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32;
@@ -649,7 +699,17 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		if ( e === null ) {
 
-			const o = c.objs[ c.fastPos[ j ] ];
+			const k = c.fastPos[ j ], o = ord.objs[ k ];
+
+			if ( o[ kForeign ] !== false ) {
+
+				// its matrix was replaced since it was classified: three's own code has it from now on, for good
+				U8[ c.rec[ k ] + R_KIND ] = K_ESC;
+				continue;
+
+			}
+
+			if ( U8[ c.rec[ k ] + R_KIND ] !== K_FAST ) continue;
 			e = fastE[ j ] = o[ kMatrixWorld ].elements;
 			fastB[ j ] = o[ kSlot ].x + XF_WORLD;
 
@@ -684,7 +744,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		const g = geomRecs[ j ], p = g >>> 3, center = s.center;
 		F64[ p ] = center.x; F64[ p + 1 ] = center.y; F64[ p + 2 ] = center.z; F64[ p + 3 ] = s.radius;
-		U32[ ( g + 32 ) >>> 2 ] = stamp;
+		U32[ ( g + G_STAMP ) >>> 2 ] = stamp;
 
 	}
 
@@ -693,8 +753,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	for ( let j = 0, l = mats.length; j < l; j ++ ) {
 
 		const m = mats[ j ], r = matRecs[ j ];
-		U8[ r + 8 ] = ( m.visible ? 1 : 0 ) | ( m.transmission > 0.0 ? 2 : ( m.transparent === true ? 4 : 0 ) );
-		U32[ ( r + 4 ) >>> 2 ] = stamp;
+		U8[ r + M_FLAGS ] = ( m.visible ? 1 : 0 ) | ( m.transmission > 0.0 ? 2 : ( m.transparent === true ? 4 : 0 ) );
+		U32[ ( r + M_STAMP ) >>> 2 ] = stamp;
 
 	}
 
@@ -715,8 +775,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const byRust = sortObjects === true && customSort === false;
 
-	U32[ P_U32 ] = c.ptr;
-	U32[ P_U32 + 1 ] = c.count;
+	U32[ P_U32 ] = ord.ptr;
+	U32[ P_U32 + 1 ] = ord.count;
 	I32[ P_U32 + 2 ] = camera.layers.mask;
 	U32[ P_U32 + 3 ] = ( sortObjects ? R_Z : 0 ) | ( byRust ? R_SORT : 0 ) | ( camera.reversedDepth === true ? R_REVERSED : 0 );
 	U32[ P_U32 + 4 ] = stamp;
@@ -724,7 +784,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	U32[ P_U32 + 14 ] = bSORTED; U32[ P_U32 + 15 ] = bKEYS;
 
 	// SCAFFOLD: remove at fusion (the handover to the shadow organ, see cullLast)
-	c.stamp = stamp; c.scene = scene; c.objects = objects; c.frame = frame; c.lastStale = stale.length > 0 ? stale.slice() : null; _last = c;
+	c.stamp = stamp; c.scene = scene; c.objects = objects; c.frame = frame; c.lastStale = stale.length > 0 ? stale.slice() : null;
+	c.ptr = ord.ptr; c.count = ord.count; c.objs = ord.objs; _last = c;
 
 	const t1 = prof ? performance.now() : 0;
 	ex.cull_run( bPARAMS );
@@ -741,36 +802,183 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	}
 
 	const nvis = U32[ P_U32 + 5 ];
-	const r = fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix );
+	const r = fill( c, ord, nvis, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix );
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
 
 }
 
-// SCAFFOLD: remove at fusion. What the shadow organ (src/wasm/shadow.js) shares with this one: the cache of
-// the scene cullProject last took to the kernel (order block, objects, bindings, the stamp its geometry
-// spheres were synced at, the fast objects found stale), stamped with the renderer and its frame number so
-// that a later render cannot take it for its own; and the few internals it reads.
+// SCAFFOLD: remove at fusion. What other render-path organs (shadow, mv) share with this one: the cache of the
+// scene cullProject last took to the kernel, stamped with the renderer's `objects` and frame number so that a
+// later render cannot take it for its own. Fields, valid while cullValid() says so:
+//   ptr, count, objs   the seam's shared order of the scene (orderOf): 3 u32 per position (slot, end, parent)
+//   rec                byte address of each position's record in the "cull" column
+//   stamp              the render stamp the geometry spheres and material flags were synced at
+//   lastStale          positions whose handed-out world Matrix4 differed from the slab (stock's for this render)
+// Round two: posGeometry / posMaterial (by position) are gone; geometryAt( c, k ) / materialAt( c, k ) read
+// the same thing, kept by slot. c.version is gone; cullValid compares the order's stamp instead.
 let _last = null;
 
-export const cullShared = { kStock, R_CF, CF_STALE, vis: () => bVIS };
+export const cullShared = {
+	kStock, R_CF, CF_STALE,
+	vis: () => bVIS,
+	geometryAt: ( c, k ) => SG[ MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ],
+	materialAt: ( c, k ) => SM[ MEM_U32[ ( c.ptr >>> 2 ) + 3 * k ] ]
+};
 
 export function cullLast() { return _last; }
 
 // true while that cache describes `scene` as cullProject left it in this render of this renderer
 export function cullValid( c, scene, objects, frame ) {
 
-	return c.scene === scene && c.objects === objects && c.frame === frame && scene[ kCull ] === c &&
-		c.version === topologyVersion() && c.children === scene.children && c.childCount === scene.children.length &&
-		c.bindVersion === bindVersion;
+	if ( c.scene !== scene || c.objects !== objects || c.frame !== frame || scene[ kCull ] !== c ||
+		c.children !== scene.children || c.childCount !== scene.children.length || c.bindVersion !== bindVersion ) return false;
+	const ord = orderOf( scene );
+	return ord !== null && ord.stamp === c.ordStamp;
+
+}
+
+// The part of projectObject for a single-material Mesh / Line / Points after objects.update (r187, verbatim
+// apart from worldOf): the material, z and the push read the object again.
+function finishStock( object, geometry, camera, groupOrder, sortObjects, list, projScreenMatrix ) {
+
+	const material = object.material;
+
+	if ( sortObjects ) {
+
+		if ( object.boundingSphere !== undefined ) {
+
+			if ( object.boundingSphere === null ) object.computeBoundingSphere();
+			_v4.copy( object.boundingSphere.center );
+
+		} else {
+
+			if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
+			_v4.copy( geometry.boundingSphere.center );
+
+		}
+
+		_v4
+			.applyMatrix4( worldOf( object ) )
+			.applyMatrix4( projScreenMatrix );
+
+	}
+
+	if ( Array.isArray( material ) ) {
+
+		const groups = geometry.groups;
+
+		for ( let i = 0, l = groups.length; i < l; i ++ ) {
+
+			const group = groups[ i ];
+			const groupMaterial = material[ group.materialIndex ];
+			if ( groupMaterial && groupMaterial.visible ) list.push( object, geometry, groupMaterial, groupOrder, _v4.z, group, camera );
+
+		}
+
+	} else if ( material.visible ) {
+
+		list.push( object, geometry, material, groupOrder, _v4.z, null, camera );
+
+	}
+
+}
+
+// three's projectObject (r187), whole: what stock does for an object and its subtree
+function projectRec( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
+
+	if ( object.visible === false ) return;
+
+	const visible = object.layers.test( camera.layers );
+
+	if ( visible ) {
+
+		if ( object.isGroup ) {
+
+			groupOrder = object.renderOrder;
+
+		} else if ( object.isLOD ) {
+
+			if ( object.autoUpdate === true ) object.update( camera );
+
+		} else projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+	}
+
+	const children = object.children;
+
+	for ( let i = 0, l = children.length; i < l; i ++ ) {
+
+		projectRec( children[ i ], camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+	}
+
+}
+
+// Stock's traversal from the point where it has just processed `o`, at position k of the order (its subtree
+// not yet entered): o's children, then the remaining children of each ancestor, innermost first, as stock's
+// unwinding recursion visits them. Every ancestor of o was entered (o was reached). A children array is read
+// live, with the length stock read: o's own now, an ancestor's as it was when stock started that loop (the
+// count in the order). The groupOrder an ancestor passes on is the kernel's (GOS). If the user code rebuilt the
+// order meanwhile (it reached orderOf on the scene), positions mean nothing any more: the path is the parent
+// chain, lengths are read live and groupOrder is worked out from the ancestors as they are now.
+// Returns 1: the list is in traversal order, the caller sorts.
+function resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
+
+	cullStats.resumes ++;
+
+	const kids = o.children;
+	const valid = ord.stamp === stamp0;
+	const at = ord.ptr >>> 2, GOS = bGOS >>> 3;
+
+	const goOf = ( node, q ) => {
+
+		if ( valid ) return slab.F64[ GOS + q ];
+		for ( let a = node; a !== null; a = a.parent ) if ( a.isGroup && a.layers.test( camera.layers ) ) return a.renderOrder;
+		return 0;
+
+	};
+
+	for ( let i = 0, l = kids.length; i < l; i ++ ) projectRec( kids[ i ], camera, goOf( o, k ), sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+	const root = ord.objs[ 0 ];
+	let child = o, q = k;
+
+	for ( let a = o.parent; child !== root && a !== null; a = a.parent ) {
+
+		const children = a.children;
+		let i, l;
+
+		if ( valid === false ) {
+
+			i = children.indexOf( child ); l = children.length;
+
+		} else {
+
+			// position of a; index of child among a's children and how many there were, from the order
+			const pa = slab.U32[ at + 3 * q + 2 ], end = slab.U32[ at + 3 * pa + 1 ];
+			l = 0;
+			for ( let s = pa + 1; s < end; s = slab.U32[ at + 3 * s + 1 ] ) { if ( s === q ) i = l; l ++; }
+			q = pa;
+
+		}
+
+		const go = goOf( a, q );
+		for ( i ++; i < l; i ++ ) projectRec( children[ i ], camera, go, sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+		child = a;
+
+	}
+
+	return 1;
 
 }
 
 // SCAFFOLD: remove when the draw organ lands (render items exist because renderObjects is still JS)
-function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix ) {
+function fill( c, ord, nvis, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix ) {
 
-	const objs = c.objs, rec = c.rec, posGeometry = c.posGeometry, posMaterial = c.posMaterial;
+	const objs = ord.objs, rec = c.rec, at = ord.ptr >>> 2;
 	const opaque = list.opaque, transmissive = list.transmissive, transparent = list.transparent;
 	const reversed = camera.reversedDepth === true; // as WebGLRenderList.push: the projected z is inverted
 
@@ -782,7 +990,12 @@ function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frust
 	if ( sorted && _pos.length < nvis ) _pos = new Uint32Array( Math.max( nvis, _pos.length * 2 ) );
 
 	// one pass in traversal order, exactly the pushes stock makes: render items are created while
-	// the objects are still hot in the cache; _pos remembers where each of the kernel's entries landed
+	// the objects are still hot in the cache; _pos remembers where each of the kernel's entries landed.
+	// After each call into three's code: if it changed anything the kernel had read (user code fired from inside,
+	// an attribute's onUpload for one), the kernel's verdicts for the objects after this one are void, and the
+	// rest of the traversal is three's own, from here (resume).
+
+	const w0 = writes, x0 = slab.crossings, a0 = U8[ bANY ], stamp0 = ord.stamp;
 
 	for ( let e = 0; e < nvis; e ++ ) {
 
@@ -792,14 +1005,26 @@ function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frust
 		if ( ( v & E_ESC ) !== 0 ) {
 
 			cullStats.escapes ++;
-			projectStock( objs[ k ], camera, F64[ VGO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
+			const o = objs[ k ];
+			projectStock( o, camera, F64[ VGO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
+			if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 ) return resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
 			if ( slab.generation !== gen ) { F64 = slab.F64; U32 = slab.U32; gen = slab.generation; }
 
 		} else {
 
 			if ( ( v & E_UPDATE ) !== 0 ) {
 
-				objects.update( objs[ k ] ); // a no-op for every later user of the same geometry
+				const o = objs[ k ];
+				const geometry = objects.update( o ); // a no-op for every later user of the same geometry
+
+				if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 ) {
+
+					// what stock does after objects.update, then three's own code for the rest
+					finishStock( o, geometry, camera, slab.F64[ VGO + e ], sortObjects, list, projScreenMatrix );
+					return resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+				}
+
 				if ( slab.generation !== gen ) { F64 = slab.F64; U32 = slab.U32; gen = slab.generation; }
 
 			}
@@ -808,10 +1033,10 @@ function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frust
 
 				// everything a render item holds is in the columns or cached by position: the object is not touched
 				const cls = ( v & E_TRANSMISSIVE ) !== 0 ? 1 : ( ( v & E_TRANSPARENT ) !== 0 ? 2 : 0 );
-				const p = rec[ k ];
+				const p = rec[ k ], slot = U32[ at + 3 * k ];
 				const z = F64[ VZ + e ];
 				if ( sorted ) _pos[ e ] = ( cls === 0 ? opaque : ( cls === 1 ? transmissive : transparent ) ).length;
-				list.pushItem( U32[ ( p + R_OID ) >>> 2 ], objs[ k ], posGeometry[ k ], posMaterial[ k ], F64[ VGO + e ], F64[ p >>> 3 ], reversed ? - z : z, cls );
+				list.pushItem( U32[ ( p + R_OID ) >>> 2 ], objs[ k ], SG[ slot ], SM[ slot ], F64[ VGO + e ], F64[ p >>> 3 ], reversed ? - z : z, cls );
 
 			}
 
@@ -832,6 +1057,11 @@ function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frust
 
 	const tA = _prof ? performance.now() : 0;
 	const nOpaque = U32[ P_U32 + 6 ], nTransmissive = U32[ P_U32 + 7 ], nTransparent = U32[ P_U32 + 8 ];
+
+	// Items pushed by stock code are merged in by the stock sort, and stock's comparator gives an engine-defined
+	// order as soon as one key is NaN: then its input must be stock's, traversal order, which it is right now.
+	if ( nanKey( opaque, nOpaque ) || nanKey( transmissive, nTransmissive ) || nanKey( transparent, nTransparent ) ) { cullStats.jsSorts ++; return 1; }
+
 	const a = arrange( opaque, SORTED, nOpaque );
 	const b = arrange( transmissive, SORTED + nOpaque, nTransmissive );
 	const d = arrange( transparent, SORTED + nOpaque + nTransmissive, nTransparent );
@@ -840,6 +1070,22 @@ function fill( c, nvis, camera, sortObjects, byRust, list, state, objects, frust
 	if ( a || b || d ) { cullStats.jsSorts ++; return 1; }
 	cullStats.kernelSorts ++;
 	return 2;
+
+}
+
+// true if the list holds stock-pushed items (more than the kernel's m) and any item has a NaN sort key
+function nanKey( items, m ) {
+
+	if ( items.length === m ) return false;
+
+	for ( let j = 0, l = items.length; j < l; j ++ ) {
+
+		const it = items[ j ];
+		if ( it.z !== it.z || it.renderOrder !== it.renderOrder || it.groupOrder !== it.groupOrder ) return true;
+
+	}
+
+	return false;
 
 }
 

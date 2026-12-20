@@ -1,0 +1,1764 @@
+{
+ "rows": [
+  {
+   "group": "earcut",
+   "name": "concave 1000: Earcut.triangulate( flat )",
+   "stock": 0.29684210545138306,
+   "mine": 0.2147368421680049,
+   "speedup": 1.382352941649114,
+   "batch": 95,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 1000: ShapeUtils.triangulateShape( Vector2[] )",
+   "stock": 0.32499999993226747,
+   "mine": 0.2193181819536469,
+   "speedup": 1.481865283749965,
+   "batch": 88,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "convex 1000: Earcut.triangulate( flat )",
+   "stock": 0.09933554819255969,
+   "mine": 0.0601328903456463,
+   "speedup": 1.65193370253076,
+   "batch": 301,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 1000 with 50 holes: Earcut.triangulate( flat )",
+   "stock": 0.46296296296296297,
+   "mine": 0.362962962852584,
+   "speedup": 1.2755102044695221,
+   "batch": 54,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 10000: Earcut.triangulate( flat )",
+   "stock": 15.849999994039536,
+   "mine": 11.25,
+   "speedup": 1.4088888883590698,
+   "batch": 2,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 10000: ShapeUtils.triangulateShape( Vector2[] )",
+   "stock": 16.099999994039536,
+   "mine": 11.350000008940697,
+   "speedup": 1.418502201000629,
+   "batch": 2,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "convex 10000: Earcut.triangulate( flat )",
+   "stock": 1.472727271643552,
+   "mine": 0.9818181815472516,
+   "speedup": 1.4999999993101314,
+   "batch": 22,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 10000 with 50 holes: Earcut.triangulate( flat )",
+   "stock": 7.2249999940395355,
+   "mine": 5.825000002980232,
+   "speedup": 1.240343345981635,
+   "batch": 4,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 100000: Earcut.triangulate( flat )",
+   "stock": 2087.300000011921,
+   "mine": 1680,
+   "speedup": 1.242440476197572,
+   "batch": 1,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 100000: ShapeUtils.triangulateShape( Vector2[] )",
+   "stock": 2081.300000011921,
+   "mine": 1673,
+   "speedup": 1.2440526001266712,
+   "batch": 1,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "convex 100000: Earcut.triangulate( flat )",
+   "stock": 16.400000005960464,
+   "mine": 11.450000002980232,
+   "speedup": 1.4323144106281078,
+   "batch": 2,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut",
+   "name": "concave 100000 with 50 holes: Earcut.triangulate( flat )",
+   "stock": 354.09999999403954,
+   "mine": 262.09999999403954,
+   "speedup": 1.3510110644871889,
+   "batch": 1,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 3: Earcut.triangulate( flat )",
+   "stock": 0.000045776311308213735,
+   "mine": 0.00005090325819656152,
+   "speedup": 0.8992805751539474,
+   "batch": 546134,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 3: ShapeUtils.triangulateShape",
+   "stock": 0.00008715797699951958,
+   "mine": 0.00009388708559721136,
+   "speedup": 0.9283276442666397,
+   "batch": 312077,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 4: Earcut.triangulate( flat )",
+   "stock": 0.00006334938981389623,
+   "mine": 0.00006765236726371497,
+   "speedup": 0.9363957593228726,
+   "batch": 418315,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 4: ShapeUtils.triangulateShape",
+   "stock": 0.00012029009596962565,
+   "mine": 0.0001272887924363317,
+   "speedup": 0.9450171823241491,
+   "batch": 228614,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 6: Earcut.triangulate( flat )",
+   "stock": 0.0000914509160859008,
+   "mine": 0.00009681183181886119,
+   "speedup": 0.9446254075329255,
+   "batch": 317110,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 6: ShapeUtils.triangulateShape",
+   "stock": 0.00018456454087457653,
+   "mine": 0.00019256011677512086,
+   "speedup": 0.9584775080403495,
+   "batch": 150083,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 8: Earcut.triangulate( flat )",
+   "stock": 0.00012261955409007309,
+   "mine": 0.00012887565378727787,
+   "speedup": 0.9514563106889754,
+   "batch": 239766,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 8: ShapeUtils.triangulateShape",
+   "stock": 0.0002587890625,
+   "mine": 0.0002294921875,
+   "speedup": 1.1276595744680853,
+   "batch": 102400,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 12: Earcut.triangulate( flat )",
+   "stock": 0.00022705078129850638,
+   "mine": 0.00023274739602735888,
+   "speedup": 0.9755244749196554,
+   "batch": 122880,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 12: ShapeUtils.triangulateShape",
+   "stock": 0.00045768005726941054,
+   "mine": 0.0003123357147830874,
+   "speedup": 1.4653465345366048,
+   "batch": 64674,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 16: Earcut.triangulate( flat )",
+   "stock": 0.00031843764540264417,
+   "mine": 0.00032372730760274487,
+   "speedup": 0.9836601297577534,
+   "batch": 94524,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 16: ShapeUtils.triangulateShape",
+   "stock": 0.000622558593628734,
+   "mine": 0.00040283203149253194,
+   "speedup": 1.5454545442230443,
+   "batch": 49152,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 24: Earcut.triangulate( flat )",
+   "stock": 0.0006484206142017256,
+   "mine": 0.0006562329102908536,
+   "speedup": 0.9880952387991857,
+   "batch": 38401,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 24: ShapeUtils.triangulateShape",
+   "stock": 0.001144531249301508,
+   "mine": 0.0006562500004656613,
+   "speedup": 1.7440476167457106,
+   "batch": 25600,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 32: Earcut.triangulate( flat )",
+   "stock": 0.0010930598194909557,
+   "mine": 0.001096803173696137,
+   "speedup": 0.9965870319352136,
+   "batch": 26714,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 32: ShapeUtils.triangulateShape",
+   "stock": 0.0017577781683951485,
+   "mine": 0.0009726372545756054,
+   "speedup": 1.8072289130670063,
+   "batch": 17067,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 48: Earcut.triangulate( flat )",
+   "stock": 0.0030540738404015344,
+   "mine": 0.003054073843518606,
+   "speedup": 0.9999999989793725,
+   "batch": 9561,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 48: ShapeUtils.triangulateShape",
+   "stock": 0.004225150386708679,
+   "mine": 0.0022199942709825267,
+   "speedup": 1.9032258064516128,
+   "batch": 6982,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 64: Earcut.triangulate( flat )",
+   "stock": 0.00576171875,
+   "mine": 0.005722656252328306,
+   "speedup": 1.0068259381569182,
+   "batch": 5120,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 64: ShapeUtils.triangulateShape",
+   "stock": 0.006925550333910463,
+   "mine": 0.004204798417017067,
+   "speedup": 1.6470588235294117,
+   "batch": 4043,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 128: Earcut.triangulate( flat )",
+   "stock": 0.011400528508071496,
+   "mine": 0.006946017367293494,
+   "speedup": 1.6413043482662204,
+   "batch": 2649,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 128: ShapeUtils.triangulateShape",
+   "stock": 0.014691714836223507,
+   "mine": 0.006984585741811176,
+   "speedup": 2.103448275862069,
+   "batch": 2076,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 256: Earcut.triangulate( flat )",
+   "stock": 0.02627118642624585,
+   "mine": 0.015496368053173037,
+   "speedup": 1.6953124974897946,
+   "batch": 826,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "earcut small",
+   "name": "concave 256: ShapeUtils.triangulateShape",
+   "stock": 0.03234972680201296,
+   "mine": 0.015628415313574787,
+   "speedup": 2.0699300698717735,
+   "batch": 915,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "area (unrouted)",
+   "name": "ShapeUtils.area 8 points, kernel = copy + call",
+   "stock": 0.000024622890636109607,
+   "mine": 0.00006595999512120915,
+   "speedup": 0.37330037079084355,
+   "batch": 1226501,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "area (unrouted)",
+   "name": "ShapeUtils.area 64 points, kernel = copy + call",
+   "stock": 0.0000890449848371637,
+   "mine": 0.00020911609659102955,
+   "speedup": 0.42581602415480174,
+   "batch": 322309,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "area (unrouted)",
+   "name": "ShapeUtils.area 1000 points, kernel = copy + call",
+   "stock": 0.001105373876686191,
+   "mine": 0.00259705488643949,
+   "speedup": 0.42562592052170156,
+   "batch": 26145,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "area (unrouted)",
+   "name": "ShapeUtils.area 100000 points, kernel = copy + call",
+   "stock": 0.12124999997516474,
+   "mine": 0.2537500000248353,
+   "speedup": 0.47783251217063105,
+   "batch": 240,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "text",
+   "name": "2000 glyphs: font.generateShapes (toShapes)",
+   "stock": 14.349999994039536,
+   "mine": 7.3499999940395355,
+   "speedup": 1.9523809531532834,
+   "batch": 2,
+   "samples": 9,
+   "crossingsPerCall": 2000
+  },
+  {
+   "group": "text",
+   "name": "2000 glyphs: ShapeGeometry( shapes, 12 )",
+   "stock": 86.09999999403954,
+   "mine": 37.5,
+   "speedup": 2.295999999841054,
+   "batch": 1,
+   "samples": 9,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "2000 glyphs: ExtrudeGeometry( shapes ), no bevel",
+   "stock": 307.59999999403954,
+   "mine": 142,
+   "speedup": 2.1661971830566165,
+   "batch": 1,
+   "samples": 7,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "2000 glyphs: ExtrudeGeometry( shapes ), bevel 3 segments",
+   "stock": 950.5,
+   "mine": 416.7999999821186,
+   "speedup": 2.2804702496179896,
+   "batch": 1,
+   "samples": 7,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "2000 glyphs: TextGeometry, no bevel (shapes + extrude)",
+   "stock": 314.19999998807907,
+   "mine": 156.09999999403954,
+   "speedup": 2.0128122998083047,
+   "batch": 1,
+   "samples": 7,
+   "crossingsPerCall": 2001
+  },
+  {
+   "group": "text",
+   "name": "2000 glyphs: TextGeometry, bevel 3 segments",
+   "stock": 983.4000000059605,
+   "mine": 443.2000000178814,
+   "speedup": 2.2188628158084027,
+   "batch": 1,
+   "samples": 7,
+   "crossingsPerCall": 2001
+  },
+  {
+   "group": "text",
+   "name": "2000 glyphs: TextGeometry, curveSegments 4, no bevel",
+   "stock": 126.59999999403954,
+   "mine": 65.69999998807907,
+   "speedup": 1.9269406395283175,
+   "batch": 1,
+   "samples": 7,
+   "crossingsPerCall": 2001
+  },
+  {
+   "group": "text",
+   "name": "45 single-glyph ExtrudeGeometry, bevel",
+   "stock": 16.850000008940697,
+   "mine": 6.6500000059604645,
+   "speedup": 2.5338345855395286,
+   "batch": 2,
+   "samples": 15,
+   "crossingsPerCall": 45
+  },
+  {
+   "group": "text",
+   "name": "45 single-glyph ShapeGeometry",
+   "stock": 2.1666666666666665,
+   "mine": 1.0666666651765506,
+   "speedup": 2.031250002837623,
+   "batch": 12,
+   "samples": 15,
+   "crossingsPerCall": 45
+  },
+  {
+   "group": "text",
+   "name": "one glyph 'l' (4 points): ShapeGeometry",
+   "stock": 0.0013869561186548134,
+   "mine": 0.0015446701912106228,
+   "speedup": 0.897897898559043,
+   "batch": 21558,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "one glyph 'l': ExtrudeGeometry, no bevel",
+   "stock": 0.004570278817464922,
+   "mine": 0.0030612244872260143,
+   "speedup": 1.492957748291882,
+   "batch": 6958,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "one glyph '8' (384 points): ShapeGeometry",
+   "stock": 0.12648401834649037,
+   "mine": 0.0547945205479452,
+   "speedup": 2.308333334823449,
+   "batch": 219,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "one glyph '8': ExtrudeGeometry, bevel",
+   "stock": 1.0678571430700166,
+   "mine": 0.38571428614003317,
+   "speedup": 2.768518516014551,
+   "batch": 28,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "triangle Shape: ShapeGeometry",
+   "stock": 0.0012160199204033454,
+   "mine": 0.0014069308975371714,
+   "speedup": 0.8643067847411589,
+   "batch": 24095,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "text",
+   "name": "triangle Shape: ExtrudeGeometry default",
+   "stock": 0.009661385521602839,
+   "mine": 0.004939422182653142,
+   "speedup": 1.9559748416591836,
+   "batch": 3219,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "svg",
+   "name": "tiger.svg: toShapes on 240 paths",
+   "stock": 1.0464285707899503,
+   "mine": 0.346428571002824,
+   "speedup": 3.0206185585698133,
+   "batch": 28,
+   "samples": 15,
+   "crossingsPerCall": 240
+  },
+  {
+   "group": "svg",
+   "name": "tiger.svg: ShapeGeometry( 238 shapes )",
+   "stock": 6.239999997615814,
+   "mine": 3.1,
+   "speedup": 2.0129032250373595,
+   "batch": 5,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "svg",
+   "name": "tiger.svg: ExtrudeGeometry( 238 shapes ), no bevel",
+   "stock": 19.849999994039536,
+   "mine": 8.199999988079071,
+   "speedup": 2.420731710109379,
+   "batch": 2,
+   "samples": 9,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3, 64 x 8",
+   "stock": 0.17076023402269822,
+   "mine": 0.02748538004724603,
+   "speedup": 6.21276597700922,
+   "batch": 171,
+   "samples": 15,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3 closed, 64 x 8",
+   "stock": 0.18121212124824523,
+   "mine": 0.029696969552473588,
+   "speedup": 6.102040847233562,
+   "batch": 165,
+   "samples": 15,
+   "crossingsPerCall": 6
+  },
+  {
+   "group": "tube",
+   "name": "QuadraticBezierCurve3, 64 x 8",
+   "stock": 0.1132231403973477,
+   "mine": 0.0181818182064482,
+   "speedup": 6.227272713418341,
+   "batch": 242,
+   "samples": 15,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3, 1000 x 8",
+   "stock": 2.1500000009934106,
+   "mine": 0.25833333283662796,
+   "speedup": 8.32258066500883,
+   "batch": 12,
+   "samples": 15,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3 closed, 1000 x 8",
+   "stock": 2.2071428575686047,
+   "mine": 0.26428571343421936,
+   "speedup": 8.351351379869278,
+   "batch": 14,
+   "samples": 15,
+   "crossingsPerCall": 6
+  },
+  {
+   "group": "tube",
+   "name": "QuadraticBezierCurve3, 1000 x 8",
+   "stock": 1.7555555552244186,
+   "mine": 0.18333333399560717,
+   "speedup": 9.575757539359882,
+   "batch": 18,
+   "samples": 15,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3, 10000 x 16",
+   "stock": 28.700000017881393,
+   "mine": 3,
+   "speedup": 9.56666667262713,
+   "batch": 1,
+   "samples": 9,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3 closed, 10000 x 16",
+   "stock": 29,
+   "mine": 3.2999999821186066,
+   "speedup": 8.787878835496825,
+   "batch": 1,
+   "samples": 9,
+   "crossingsPerCall": 6
+  },
+  {
+   "group": "tube",
+   "name": "QuadraticBezierCurve3, 10000 x 16",
+   "stock": 25.100000008940697,
+   "mine": 2.4000000059604645,
+   "speedup": 10.458333311085072,
+   "batch": 2,
+   "samples": 9,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3, 100000 x 16",
+   "stock": 316.2000000178814,
+   "mine": 42.30000001192093,
+   "speedup": 7.475177303280622,
+   "batch": 1,
+   "samples": 9,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "tube",
+   "name": "CatmullRomCurve3 closed, 100000 x 16",
+   "stock": 319.40000000596046,
+   "mine": 43.099999994039536,
+   "speedup": 7.410672854991451,
+   "batch": 1,
+   "samples": 9,
+   "crossingsPerCall": 6
+  },
+  {
+   "group": "tube",
+   "name": "QuadraticBezierCurve3, 100000 x 16",
+   "stock": 275.19999998807907,
+   "mine": 35.29999998211861,
+   "speedup": 7.7960339979456945,
+   "batch": 1,
+   "samples": 9,
+   "crossingsPerCall": 5
+  },
+  {
+   "group": "curve getPoints",
+   "name": "LineCurve.getPoints( 5 )",
+   "stock": 0.00004388803344416921,
+   "mine": 0.00004388803344416921,
+   "speedup": 1,
+   "batch": 672165,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getPoints",
+   "name": "LineCurve.getPoints( 12 )",
+   "stock": 0.00030670142616163164,
+   "mine": 0.00017584215087746328,
+   "speedup": 1.7441860477204836,
+   "batch": 97815,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "LineCurve.getPoints( 50 )",
+   "stock": 0.001151271753453415,
+   "mine": 0.00037100784157129065,
+   "speedup": 3.1030927771703003,
+   "batch": 26145,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "LineCurve.getPoints( 200 )",
+   "stock": 0.0043593749962747095,
+   "mine": 0.00109375,
+   "speedup": 3.9857142823083054,
+   "batch": 6400,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "LineCurve.getPoints( 1000 )",
+   "stock": 0.022157434406676724,
+   "mine": 0.005174927109358262,
+   "speedup": 4.28169014527906,
+   "batch": 1372,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "LineCurve.getLengths( 50 ), cold",
+   "stock": 0.00047875703851014615,
+   "mine": 0.0003161603083315769,
+   "speedup": 1.5142857148533773,
+   "batch": 33211,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "LineCurve.getLengths( 200 ), cold",
+   "stock": 0.0040532798642109605,
+   "mine": 0.000902320253784149,
+   "speedup": 4.4920634854557715,
+   "batch": 6982,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "LineCurve.getLengths( 1000 ), cold",
+   "stock": 0.020660576251553382,
+   "mine": 0.004146170046492018,
+   "speedup": 4.983050868604349,
+   "batch": 1423,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "LineCurve.getSpacedPoints( 5 ), warm table",
+   "stock": 0.000047179193840536616,
+   "mine": 0.00005030255506410212,
+   "speedup": 0.9379084974990772,
+   "batch": 608319,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "LineCurve.getSpacedPoints( 12 ), warm table",
+   "stock": 0.00008963009956017157,
+   "mine": 0.00009298703212946705,
+   "speedup": 0.9638989169519726,
+   "batch": 297891,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "LineCurve.getSpacedPoints( 50 ), warm table",
+   "stock": 0.00033536456337098587,
+   "mine": 0.00033853836062798867,
+   "speedup": 0.9906249996274709,
+   "batch": 94524,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "LineCurve.getSpacedPoints( 200 ), warm table",
+   "stock": 0.0013155057149018762,
+   "mine": 0.0011257278410196046,
+   "speedup": 1.1685823757457967,
+   "batch": 23185,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "LineCurve.getSpacedPoints( 1000 ), warm table",
+   "stock": 0.006900816219677997,
+   "mine": 0.0051694286435717204,
+   "speedup": 1.3349282281436052,
+   "batch": 4043,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "LineCurve.getSpacedPoints( 50 ), cold table",
+   "stock": 0.00030923358772468756,
+   "mine": 0.00031241064526035985,
+   "speedup": 0.989830508070477,
+   "batch": 94427,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getPoints",
+   "name": "QuadraticBezierCurve.getPoints( 5 )",
+   "stock": 0.00013144922775731174,
+   "mine": 0.00013181035198780845,
+   "speedup": 0.9972602741359032,
+   "batch": 276913,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getPoints",
+   "name": "QuadraticBezierCurve.getPoints( 12 )",
+   "stock": 0.00028377047728834836,
+   "mine": 0.00018351087637633157,
+   "speedup": 1.5463414642868973,
+   "batch": 111710,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "QuadraticBezierCurve.getPoints( 50 )",
+   "stock": 0.0010602932421919238,
+   "mine": 0.0003884242570612568,
+   "speedup": 2.7297297295846,
+   "batch": 28577,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "QuadraticBezierCurve.getPoints( 200 )",
+   "stock": 0.003984375003104408,
+   "mine": 0.001171875,
+   "speedup": 3.400000002649095,
+   "batch": 7680,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "QuadraticBezierCurve.getPoints( 1000 )",
+   "stock": 0.020442708337213844,
+   "mine": 0.005598958329452823,
+   "speedup": 3.6511627939212894,
+   "batch": 1536,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "QuadraticBezierCurve.getLengths( 50 ), cold",
+   "stock": 0.0009208103130755065,
+   "mine": 0.0003456192131002061,
+   "speedup": 2.6642335789605944,
+   "batch": 39639,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "QuadraticBezierCurve.getLengths( 200 ), cold",
+   "stock": 0.0035546874976716937,
+   "mine": 0.0010416666666666667,
+   "speedup": 3.412499997764826,
+   "batch": 7680,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "QuadraticBezierCurve.getLengths( 1000 ), cold",
+   "stock": 0.01798469388895497,
+   "mine": 0.0047831632653061226,
+   "speedup": 3.760000002384186,
+   "batch": 1568,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "QuadraticBezierCurve.getSpacedPoints( 5 ), warm table",
+   "stock": 0.0005564724299039102,
+   "mine": 0.00036392873742285706,
+   "speedup": 1.529069767462008,
+   "batch": 47262,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "QuadraticBezierCurve.getSpacedPoints( 12 ), warm table",
+   "stock": 0.0012030780040669742,
+   "mine": 0.0004570133986126086,
+   "speedup": 2.6324786269270275,
+   "batch": 25601,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "QuadraticBezierCurve.getSpacedPoints( 50 ), warm table",
+   "stock": 0.00484375,
+   "mine": 0.0009531249990686775,
+   "speedup": 5.0819672180804725,
+   "batch": 6400,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "QuadraticBezierCurve.getSpacedPoints( 200 ), warm table",
+   "stock": 0.019187500011175872,
+   "mine": 0.0028125,
+   "speedup": 6.822222226195866,
+   "batch": 1600,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "QuadraticBezierCurve.getSpacedPoints( 1000 ), warm table",
+   "stock": 0.10033222587401684,
+   "mine": 0.015282392006775865,
+   "speedup": 6.565217397219742,
+   "batch": 301,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "QuadraticBezierCurve.getSpacedPoints( 50 ), cold table",
+   "stock": 0.008392564247643902,
+   "mine": 0.001940951337900365,
+   "speedup": 4.323943668120297,
+   "batch": 3658,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve.getPoints( 5 )",
+   "stock": 0.000140380859375,
+   "mine": 0.00013956705734017306,
+   "speedup": 1.005830903440512,
+   "batch": 245760,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve.getPoints( 12 )",
+   "stock": 0.0003025686597482072,
+   "mine": 0.0001936016251102464,
+   "speedup": 1.562841528710875,
+   "batch": 94524,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve.getPoints( 50 )",
+   "stock": 0.0011155199514156849,
+   "mine": 0.00041925582158723493,
+   "speedup": 2.660714279869761,
+   "batch": 26714,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve.getPoints( 200 )",
+   "stock": 0.004249336044037087,
+   "mine": 0.0013122949548446282,
+   "speedup": 3.2380952379262906,
+   "batch": 6401,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve.getPoints( 1000 )",
+   "stock": 0.021513353115727003,
+   "mine": 0.0062314540103564275,
+   "speedup": 3.4523809499312152,
+   "batch": 1348,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CubicBezierCurve.getLengths( 50 ), cold",
+   "stock": 0.0013079341925934954,
+   "mine": 0.00040559631800394044,
+   "speedup": 3.2247190976245217,
+   "batch": 21943,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CubicBezierCurve.getLengths( 200 ), cold",
+   "stock": 0.005,
+   "mine": 0.0012656249990686775,
+   "speedup": 3.9506172868577174,
+   "batch": 6400,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CubicBezierCurve.getLengths( 1000 ), cold",
+   "stock": 0.02546531302372211,
+   "mine": 0.005922165820642978,
+   "speedup": 4.299999999148505,
+   "batch": 1182,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve.getSpacedPoints( 5 ), warm table",
+   "stock": 0.0005758378440631119,
+   "mine": 0.0003800529767384277,
+   "speedup": 1.5151515165198497,
+   "batch": 52098,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve.getSpacedPoints( 12 ), warm table",
+   "stock": 0.0012162054390302257,
+   "mine": 0.0004745194994002897,
+   "speedup": 2.563025208800267,
+   "batch": 25078,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve.getSpacedPoints( 50 ), warm table",
+   "stock": 0.004976303318544425,
+   "mine": 0.0009817196990722084,
+   "speedup": 5.06896553389666,
+   "batch": 5908,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve.getSpacedPoints( 200 ), warm table",
+   "stock": 0.022196620588295288,
+   "mine": 0.0030721966205837174,
+   "speedup": 7.225000001490116,
+   "batch": 1302,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve.getSpacedPoints( 1000 ), warm table",
+   "stock": 0.11011235957288563,
+   "mine": 0.016104868958505353,
+   "speedup": 6.837209284756878,
+   "batch": 267,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve.getSpacedPoints( 50 ), cold table",
+   "stock": 0.00991875422549716,
+   "mine": 0.002200406228842248,
+   "speedup": 4.507692304941324,
+   "batch": 2954,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "curve getPoints",
+   "name": "SplineCurve.getPoints( 5 )",
+   "stock": 0.00019332709697536638,
+   "mine": 0.00019395073273488953,
+   "speedup": 0.9967845661074373,
+   "batch": 160350,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getPoints",
+   "name": "SplineCurve.getPoints( 12 )",
+   "stock": 0.0004101542472937144,
+   "mine": 0.0002753892800638465,
+   "speedup": 1.489361703544248,
+   "batch": 68267,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "SplineCurve.getPoints( 50 )",
+   "stock": 0.0015438950567024147,
+   "mine": 0.0006861755799212681,
+   "speedup": 2.2500000027391844,
+   "batch": 19820,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "SplineCurve.getPoints( 200 )",
+   "stock": 0.0059606270485014715,
+   "mine": 0.002369668246445498,
+   "speedup": 2.515384614467621,
+   "batch": 5486,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "SplineCurve.getPoints( 1000 )",
+   "stock": 0.030152284251856926,
+   "mine": 0.011370558393788217,
+   "speedup": 2.6517857089876293,
+   "batch": 985,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "SplineCurve.getLengths( 50 ), cold",
+   "stock": 0.0017343411258006407,
+   "mine": 0.0006972520053997856,
+   "speedup": 2.4873949624658533,
+   "batch": 17067,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "SplineCurve.getLengths( 200 ), cold",
+   "stock": 0.006551571490491265,
+   "mine": 0.002301903498441891,
+   "speedup": 2.846153843949532,
+   "batch": 4518,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "SplineCurve.getLengths( 1000 ), cold",
+   "stock": 0.0335089568091896,
+   "mine": 0.011275026330957925,
+   "speedup": 2.971962621247615,
+   "batch": 949,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "SplineCurve.getSpacedPoints( 5 ), warm table",
+   "stock": 0.0006396484372089617,
+   "mine": 0.00043457031206344253,
+   "speedup": 1.4719101131684762,
+   "batch": 40960,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "SplineCurve.getSpacedPoints( 12 ), warm table",
+   "stock": 0.001445169963224483,
+   "mine": 0.0005713462649299244,
+   "speedup": 2.5294117629380723,
+   "batch": 20828,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "SplineCurve.getSpacedPoints( 50 ), warm table",
+   "stock": 0.005504921621925154,
+   "mine": 0.001221290555610476,
+   "speedup": 4.507462697255901,
+   "batch": 5486,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "SplineCurve.getSpacedPoints( 200 ), warm table",
+   "stock": 0.02281105989867824,
+   "mine": 0.0040706605314292845,
+   "speedup": 5.603773570052243,
+   "batch": 1302,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "SplineCurve.getSpacedPoints( 1000 ), warm table",
+   "stock": 0.11498127336359203,
+   "mine": 0.020973782749211745,
+   "speedup": 5.482142860849141,
+   "batch": 267,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "SplineCurve.getSpacedPoints( 50 ), cold table",
+   "stock": 0.012109375,
+   "mine": 0.003515625,
+   "speedup": 3.4444444444444446,
+   "batch": 2560,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve3.getPoints( 5 )",
+   "stock": 0.00016110143099248235,
+   "mine": 0.0001633865577082438,
+   "speedup": 0.9860139858026634,
+   "batch": 175045,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve3.getPoints( 12 )",
+   "stock": 0.0003372373877095148,
+   "mine": 0.00021533062942579028,
+   "speedup": 1.5661375653282872,
+   "batch": 87772,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve3.getPoints( 50 )",
+   "stock": 0.0012612058352996604,
+   "mine": 0.00048338899630866585,
+   "speedup": 2.6090909080071882,
+   "batch": 22756,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve3.getPoints( 200 )",
+   "stock": 0.0048429932822996406,
+   "mine": 0.0015778784602158815,
+   "speedup": 3.069306923447725,
+   "batch": 6401,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CubicBezierCurve3.getPoints( 1000 )",
+   "stock": 0.024918032791770874,
+   "mine": 0.007459016412985129,
+   "speedup": 3.3406593325618616,
+   "batch": 1220,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CubicBezierCurve3.getLengths( 50 ), cold",
+   "stock": 0.0015087890627910384,
+   "mine": 0.0004589843752910383,
+   "speedup": 3.2872340411028746,
+   "batch": 20480,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CubicBezierCurve3.getLengths( 200 ), cold",
+   "stock": 0.005650747356908494,
+   "mine": 0.0014035727284139757,
+   "speedup": 4.025974032206928,
+   "batch": 5486,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CubicBezierCurve3.getLengths( 1000 ), cold",
+   "stock": 0.0285156250174623,
+   "mine": 0.006542968767462298,
+   "speedup": 4.358208946261275,
+   "batch": 1024,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve3.getSpacedPoints( 5 ), warm table",
+   "stock": 0.0006328001408841828,
+   "mine": 0.0003998945330479669,
+   "speedup": 1.5824175841090558,
+   "batch": 45512,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve3.getSpacedPoints( 12 ), warm table",
+   "stock": 0.0013637628725280853,
+   "mine": 0.0004963354679414321,
+   "speedup": 2.747663547367141,
+   "batch": 21558,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve3.getSpacedPoints( 50 ), warm table",
+   "stock": 0.0055231498381190175,
+   "mine": 0.0010207801720455447,
+   "speedup": 5.410714264807044,
+   "batch": 5486,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve3.getSpacedPoints( 200 ), warm table",
+   "stock": 0.02483606555911361,
+   "mine": 0.0031967213163610364,
+   "speedup": 7.769230752771893,
+   "batch": 1220,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve3.getSpacedPoints( 1000 ), warm table",
+   "stock": 0.11722846435250414,
+   "mine": 0.017228464397151817,
+   "speedup": 6.804347831016453,
+   "batch": 267,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CubicBezierCurve3.getSpacedPoints( 50 ), cold table",
+   "stock": 0.011136277840694602,
+   "mine": 0.002416006042265181,
+   "speedup": 4.609374995707185,
+   "batch": 2649,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CatmullRomCurve3.getPoints( 5 )",
+   "stock": 0.0009700520837213844,
+   "mine": 0.0009700520837213844,
+   "speedup": 1,
+   "batch": 30720,
+   "samples": 15,
+   "crossingsPerCall": 0
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CatmullRomCurve3.getPoints( 12 )",
+   "stock": 0.002068202255375283,
+   "mine": 0.0006847893758013741,
+   "speedup": 3.020202018985723,
+   "batch": 14457,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CatmullRomCurve3.getPoints( 50 )",
+   "stock": 0.008091853470213104,
+   "mine": 0.001585565878107875,
+   "speedup": 5.103448290568328,
+   "batch": 3658,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CatmullRomCurve3.getPoints( 200 )",
+   "stock": 0.03135416666045785,
+   "mine": 0.005208333333333333,
+   "speedup": 6.019999998807908,
+   "batch": 960,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getPoints",
+   "name": "CatmullRomCurve3.getPoints( 1000 )",
+   "stock": 0.155,
+   "mine": 0.02450000002980232,
+   "speedup": 6.326530604549172,
+   "batch": 200,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CatmullRomCurve3.getLengths( 50 ), cold",
+   "stock": 0.008177083327124517,
+   "mine": 0.0015885416651144624,
+   "speedup": 5.147540984727849,
+   "batch": 3840,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CatmullRomCurve3.getLengths( 200 ), cold",
+   "stock": 0.03161222339304531,
+   "mine": 0.005163329827144852,
+   "speedup": 6.122448972144359,
+   "batch": 949,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getLengths",
+   "name": "CatmullRomCurve3.getLengths( 1000 ), cold",
+   "stock": 0.1572916666045785,
+   "mine": 0.024479166604578495,
+   "speedup": 6.425531928654761,
+   "batch": 192,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CatmullRomCurve3.getSpacedPoints( 5 ), warm table",
+   "stock": 0.001503906249126885,
+   "mine": 0.0007568359375,
+   "speedup": 1.98709677303991,
+   "batch": 20480,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CatmullRomCurve3.getSpacedPoints( 12 ), warm table",
+   "stock": 0.0033532536533777036,
+   "mine": 0.0009849490931784488,
+   "speedup": 3.4044943810818613,
+   "batch": 9036,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CatmullRomCurve3.getSpacedPoints( 50 ), warm table",
+   "stock": 0.013545816730429188,
+   "mine": 0.002213368747233289,
+   "speedup": 6.1199999988079075,
+   "batch": 2259,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CatmullRomCurve3.getSpacedPoints( 200 ), warm table",
+   "stock": 0.054583333308498065,
+   "mine": 0.007291666666666667,
+   "speedup": 7.485714282308306,
+   "batch": 480,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CatmullRomCurve3.getSpacedPoints( 1000 ), warm table",
+   "stock": 0.25826086946155713,
+   "mine": 0.03565217386121335,
+   "speedup": 7.2439024466478275,
+   "batch": 115,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "curve getSpacedPoints",
+   "name": "CatmullRomCurve3.getSpacedPoints( 50 ), cold table",
+   "stock": 0.04520958082047765,
+   "mine": 0.007335329350240216,
+   "speedup": 6.163265296192479,
+   "batch": 668,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CubicBezierCurve3.computeFrenetFrames( 4 ), warm table",
+   "stock": 0.001011712162789002,
+   "mine": 0.0007018183478084338,
+   "speedup": 1.44155844022641,
+   "batch": 21943,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CubicBezierCurve3.computeFrenetFrames( 16 ), warm table",
+   "stock": 0.00339771933768665,
+   "mine": 0.0015941354419454353,
+   "speedup": 2.1313868622983345,
+   "batch": 8594,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CubicBezierCurve3.computeFrenetFrames( 64 ), warm table",
+   "stock": 0.013583815023159475,
+   "mine": 0.004576107899807322,
+   "speedup": 2.9684210513767444,
+   "batch": 2076,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CubicBezierCurve3.computeFrenetFrames( 1000 ), warm table",
+   "stock": 0.20704225356310185,
+   "mine": 0.06267605638000327,
+   "speedup": 3.3033707849742515,
+   "batch": 142,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3.computeFrenetFrames( 4 ), warm table",
+   "stock": 0.002408153202261932,
+   "mine": 0.0011177775946444922,
+   "speedup": 2.154411766526634,
+   "batch": 12167,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3.computeFrenetFrames( 16 ), warm table",
+   "stock": 0.00819249498540233,
+   "mine": 0.0024061873320418625,
+   "speedup": 3.4047619137161176,
+   "batch": 3491,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3.computeFrenetFrames( 64 ), warm table",
+   "stock": 0.03171759746474134,
+   "mine": 0.007481559530073272,
+   "speedup": 4.2394366224378235,
+   "batch": 949,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3.computeFrenetFrames( 1000 ), warm table",
+   "stock": 0.46875,
+   "mine": 0.10000000009313226,
+   "speedup": 4.687499995634425,
+   "batch": 64,
+   "samples": 15,
+   "crossingsPerCall": 2
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3 closed.computeFrenetFrames( 4 ), warm table",
+   "stock": 0.002621471097745432,
+   "mine": 0.0012291146544959602,
+   "speedup": 2.132812498944986,
+   "batch": 10414,
+   "samples": 15,
+   "crossingsPerCall": 3
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3 closed.computeFrenetFrames( 16 ), warm table",
+   "stock": 0.009161676653844868,
+   "mine": 0.0027544910143949314,
+   "speedup": 3.326086963423033,
+   "batch": 3340,
+   "samples": 15,
+   "crossingsPerCall": 3
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3 closed.computeFrenetFrames( 64 ), warm table",
+   "stock": 0.035110081126211966,
+   "mine": 0.00869061413673233,
+   "speedup": 4.040000001589457,
+   "batch": 863,
+   "samples": 15,
+   "crossingsPerCall": 3
+  },
+  {
+   "group": "frames",
+   "name": "CatmullRomCurve3 closed.computeFrenetFrames( 1000 ), warm table",
+   "stock": 0.5172413793103449,
+   "mine": 0.11724137951587808,
+   "speedup": 4.411764698148187,
+   "batch": 58,
+   "samples": 15,
+   "crossingsPerCall": 3
+  },
+  {
+   "group": "path getPoints",
+   "name": "Path of 1 curves: getPoints( 12 )",
+   "stock": 0.00032242628642301563,
+   "mine": 0.00020963405192955003,
+   "speedup": 1.5380434784105148,
+   "batch": 87772,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "path getPoints",
+   "name": "Path of 2 curves: getPoints( 12 )",
+   "stock": 0.00038243862388728236,
+   "mine": 0.00023998665299571452,
+   "speedup": 1.5935828893538992,
+   "batch": 77921,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "path getPoints",
+   "name": "Path of 4 curves: getPoints( 12 )",
+   "stock": 0.0007599967777189604,
+   "mine": 0.0003625426323280608,
+   "speedup": 2.096296297179328,
+   "batch": 37237,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "path getPoints",
+   "name": "Path of 8 curves: getPoints( 12 )",
+   "stock": 0.0015364583333333333,
+   "mine": 0.000625,
+   "speedup": 2.458333333333333,
+   "batch": 19200,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "path getPoints",
+   "name": "Path of 20 curves: getPoints( 12 )",
+   "stock": 0.0037630208341094353,
+   "mine": 0.001380208336437742,
+   "speedup": 2.7264150887695906,
+   "batch": 7680,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "path getPoints",
+   "name": "Path of 100 curves: getPoints( 12 )",
+   "stock": 0.01900510204841896,
+   "mine": 0.006441326526810928,
+   "speedup": 2.9504950524264606,
+   "batch": 1568,
+   "samples": 15,
+   "crossingsPerCall": 1
+  },
+  {
+   "group": "path getPoints",
+   "name": "Path of 49 lines: getPoints()",
+   "stock": 0.0028613281232537703,
+   "mine": 0.0014941406232537701,
+   "speedup": 1.9150326808079778,
+   "batch": 10240,
+   "samples": 15,
+   "crossingsPerCall": 1
+  }
+ ],
+ "info": {
+  "glyphs": 2000,
+  "shapes": 2232,
+  "bevelVertices": 13841424,
+  "noBevelVertices": 3447036,
+  "computeVertexNormalsBevelMs": 279.19999998807907,
+  "computeVertexNormalsNoBevelMs": 69.59999999403954,
+  "tigerPaths": 240
+ },
+ "sink": 1,
+ "stats": {
+  "crossings": 60190185,
+  "stock": 0,
+  "traps": 0,
+  "resets": 74
+ },
+ "summary": {
+  "rows": 173,
+  "info": {
+   "glyphs": 2000,
+   "shapes": 2232,
+   "bevelVertices": 13841424,
+   "noBevelVertices": 3447036,
+   "computeVertexNormalsBevelMs": 279.19999998807907,
+   "computeVertexNormalsNoBevelMs": 69.59999999403954,
+   "tigerPaths": 240
+  }
+ },
+ "chrome": "Chrome/159.0.8154.108",
+ "date": "2026-12-20T02:36:13.436Z"
+}

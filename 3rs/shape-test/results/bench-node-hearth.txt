@@ -1,0 +1,117 @@
+{"group":"tube","name":"CatmullRomCurve3, 2 x 3","stock":0.15004492857142843,"organ":0.033398030303030256,"speedup":4.492628074471045,"crossings":4}
+{"group":"tube","name":"CatmullRomCurve3 closed, 2 x 3","stock":0.11212731818181793,"organ":0.022008229064039393,"speedup":5.094790582901997,"crossings":4}
+{"group":"tube","name":"QuadraticBezierCurve3, 2 x 3","stock":0.023050719836400776,"organ":0.0189358418604652,"speedup":1.2173063128778412,"crossings":4}
+{"group":"tube","name":"LineCurve3, 2 x 3","stock":0.009412011656143748,"organ":0.009833090007087118,"speedup":0.9571774131387101,"crossings":0}
+{"group":"tube","name":"CatmullRomCurve3, 4 x 4","stock":0.14996319847328318,"organ":0.02614335999999964,"speedup":5.736186873962843,"crossings":4}
+{"group":"tube","name":"CatmullRomCurve3 closed, 4 x 4","stock":0.10242768484848498,"organ":0.01942429674796785,"speedup":5.2731733960561975,"crossings":4}
+{"group":"tube","name":"QuadraticBezierCurve3, 4 x 4","stock":0.01938385670261935,"organ":0.015363891252955043,"speedup":1.261650215005988,"crossings":4}
+{"group":"tube","name":"LineCurve3, 4 x 4","stock":0.008524911425381502,"organ":0.00825821746031745,"speedup":1.032294374221262,"crossings":3}
+{"group":"tube","name":"CatmullRomCurve3, 8 x 8","stock":0.1270801698113206,"organ":0.022402692488262353,"speedup":5.672540025173441,"crossings":4}
+{"group":"tube","name":"CatmullRomCurve3 closed, 8 x 8","stock":0.12465991558441566,"organ":0.025876920930232,"speedup":4.817416875853089,"crossings":4}
+{"group":"tube","name":"QuadraticBezierCurve3, 8 x 8","stock":0.05317407317073129,"organ":0.022012246882792155,"speedup":2.4156585855985275,"crossings":4}
+{"group":"tube","name":"LineCurve3, 8 x 8","stock":0.028557066532257633,"organ":0.012373535127055562,"speedup":2.3079149361135847,"crossings":3}
+{"group":"tube","name":"CatmullRomCurve3, 16 x 8","stock":0.17755652173913028,"organ":0.03260641139240473,"speedup":5.445448123754273,"crossings":4}
+{"group":"tube","name":"CatmullRomCurve3 closed, 16 x 8","stock":0.20636405555555434,"organ":0.03555496219931235,"speedup":5.804085921923594,"crossings":4}
+{"group":"tube","name":"QuadraticBezierCurve3, 16 x 8","stock":0.06850079999999971,"organ":0.025312050761421543,"speedup":2.706252474193152,"crossings":4}
+{"group":"tube","name":"LineCurve3, 16 x 8","stock":0.04809530337078659,"organ":0.018611045801526588,"speedup":2.584234324265729,"crossings":3}
+{"group":"tube","name":"CatmullRomCurve3, 32 x 8","stock":0.3161025135135222,"organ":0.04993596124030907,"speedup":6.3301577793271635,"crossings":4}
+{"group":"tube","name":"CatmullRomCurve3 closed, 32 x 8","stock":0.6256947826086879,"organ":0.09379736363636292,"speedup":6.6707075588436,"crossings":4}
+{"group":"tube","name":"QuadraticBezierCurve3, 32 x 8","stock":0.13321395412844006,"organ":0.03377155709342496,"speedup":3.9445606182717494,"crossings":4}
+{"group":"tube","name":"LineCurve3, 32 x 8","stock":0.09822912500000314,"organ":0.02131163461538458,"speedup":4.609178355990247,"crossings":3}
+{"group":"tube","name":"CatmullRomCurve3, 64 x 8","stock":0.38234970909090243,"organ":0.060438060606062174,"speedup":6.326306722233759,"crossings":4}
+{"group":"tube","name":"CatmullRomCurve3 closed, 64 x 8","stock":0.4206406041666734,"organ":0.06870138383838463,"speedup":6.12273844666946,"crossings":4}
+{"group":"tube","name":"QuadraticBezierCurve3, 64 x 8","stock":0.17400529729729078,"organ":0.04720946925566261,"speedup":3.6858134615953015,"crossings":4}
+{"group":"tube","name":"LineCurve3, 64 x 8","stock":0.14176466901408533,"organ":0.03386700000000257,"speedup":4.1859234362085385,"crossings":3}
+{"group":"extrudePath","name":"triangle, Catmull path, steps 1","stock":0.1966471170212765,"organ":0.05363357236842005,"speedup":3.666492988206472,"crossings":2}
+{"group":"extrudePath","name":"triangle, line path, steps 1","stock":0.04396288571428678,"organ":0.036837666666668684,"speedup":1.1934221054794742,"crossings":1}
+{"group":"extrudePath","name":"triangle, Catmull path, steps 8","stock":0.24562250000000013,"organ":0.061298766666666574,"speedup":4.006972951603711,"crossings":4}
+{"group":"extrudePath","name":"triangle, line path, steps 8","stock":0.05279306521738956,"organ":0.026264551229507455,"speedup":2.0100501530015897,"crossings":1}
+{"group":"extrudePath","name":"triangle, Catmull path, steps 64","stock":0.4916854634146414,"organ":0.0792519181286586,"speedup":6.204082816221972,"crossings":4}
+{"group":"extrudePath","name":"triangle, line path, steps 64","stock":0.22169483760683986,"organ":0.052549437810947765,"speedup":4.218786096331055,"crossings":2}
+{"group":"extrudePath","name":"triangle, Catmull path, steps 400","stock":2.6144138749998547,"organ":0.5330523500000254,"speedup":4.90460997873798,"crossings":4}
+{"group":"extrudePath","name":"triangle, line path, steps 400","stock":1.4659228571428164,"organ":0.3583341860464929,"speedup":4.090937773245606,"crossings":2}
+{"group":"extrudePath","name":"star 10, Catmull path, steps 1","stock":0.1787045050505093,"organ":0.033572521912354575,"speedup":5.3229395610207835,"crossings":2}
+{"group":"extrudePath","name":"star 10, line path, steps 1","stock":0.03188533690986977,"organ":0.017647617154812206,"speedup":1.8067785939687149,"crossings":1}
+{"group":"extrudePath","name":"star 10, Catmull path, steps 8","stock":0.2939092337662508,"organ":0.048565069264063294,"speedup":6.05186481189135,"crossings":4}
+{"group":"extrudePath","name":"star 10, line path, steps 8","stock":0.10302385185184869,"organ":0.025362080691643092,"speedup":4.062121444389042,"crossings":1}
+{"group":"extrudePath","name":"star 10, Catmull path, steps 64","stock":1.0012653043478443,"organ":0.17694005154640463,"speedup":5.658782709720477,"crossings":4}
+{"group":"extrudePath","name":"star 10, line path, steps 64","stock":1.1139400000000024,"organ":0.2557344393939495,"speedup":4.355846645605752,"crossings":2}
+{"group":"extrudePath","name":"star 10, Catmull path, steps 400","stock":6.853005999999823,"organ":1.430034933333324,"speedup":4.792194820042532,"crossings":4}
+{"group":"extrudePath","name":"star 10, line path, steps 400","stock":6.128491500000109,"organ":1.3493910526315296,"speedup":4.541671954952247,"crossings":2}
+{"group":"extrudePath","name":"ring (arc + hole), Catmull path, steps 1","stock":0.4433261343283584,"organ":0.10579080392156304,"speedup":4.190592356752064,"crossings":2}
+{"group":"extrudePath","name":"ring (arc + hole), line path, steps 1","stock":0.14622497391303668,"organ":0.034573822510817406,"speedup":4.2293551390589235,"crossings":1}
+{"group":"extrudePath","name":"ring (arc + hole), Catmull path, steps 8","stock":0.624611625,"organ":0.09812406999999439,"speedup":6.365529120429225,"crossings":4}
+{"group":"extrudePath","name":"ring (arc + hole), line path, steps 8","stock":0.4519529069767423,"organ":0.07467874534161846,"speedup":6.051961704890467,"crossings":1}
+{"group":"extrudePath","name":"ring (arc + hole), Catmull path, steps 64","stock":4.917671333333298,"organ":0.612764558823555,"speedup":8.02538472978059,"crossings":4}
+{"group":"extrudePath","name":"ring (arc + hole), line path, steps 64","stock":6.246355999999953,"organ":0.551694871794844,"speedup":11.322120830448384,"crossings":2}
+{"group":"extrudePath","name":"ring (arc + hole), Catmull path, steps 400","stock":29.771457000000737,"organ":5.41281650000019,"speedup":5.500178511501303,"crossings":4}
+{"group":"extrudePath","name":"ring (arc + hole), line path, steps 400","stock":32.04282299999977,"organ":6.161781750000046,"speedup":5.200252832713449,"crossings":2}
+{"group":"normals","name":"star 10, bevel: all off vs shape only","stock":0.12696421768707458,"organ":0.047298008298749056,"speedup":2.6843459641075955,"crossings":1}
+{"group":"normals","name":"star 10, bevel: all off vs shape + geom","stock":0.08206877720208161,"organ":0.023649066666661788,"speedup":3.4702755232947267,"crossings":1}
+{"group":"normals","name":"star 10, bevel: shape only vs shape + geom","stock":0.037764985365853446,"organ":0.02325399560761329,"speedup":1.6240213511302677,"crossings":1}
+{"group":"normals","name":"ring, bevel, 12 segs: all off vs shape only","stock":0.452324232142863,"organ":0.14964336000000913,"speedup":3.0226816087451884,"crossings":1}
+{"group":"normals","name":"ring, bevel, 12 segs: all off vs shape + geom","stock":0.40708220000002865,"organ":0.06946305847953636,"speedup":5.860412842604015,"crossings":1}
+{"group":"normals","name":"ring, bevel, 12 segs: shape only vs shape + geom","stock":0.15228086330935445,"organ":0.09315790217391148,"speedup":1.6346532044599875,"crossings":1}
+{"group":"normals","name":"ring, path 200: all off vs shape only","stock":30.39233150000109,"organ":4.948186000001442,"speedup":6.142115817795093,"crossings":3}
+{"group":"normals","name":"ring, path 200: all off vs shape + geom","stock":23.33266899999944,"organ":2.338669249999839,"speedup":9.976899897239017,"crossings":3}
+{"group":"normals","name":"ring, path 200: shape only vs shape + geom","stock":3.6540881666666487,"organ":1.8581665000001522,"speedup":1.9665020151134731,"crossings":3}
+
+| group | case | stock ms | 3rs ms | speedup | crossings |
+|---|---|---:|---:|---:|---:|
+| tube | CatmullRomCurve3, 2 x 3 | 0.1500 | 0.0334 | x4.49 | 4 |
+| tube | CatmullRomCurve3 closed, 2 x 3 | 0.1121 | 0.0220 | x5.09 | 4 |
+| tube | QuadraticBezierCurve3, 2 x 3 | 0.0231 | 0.0189 | x1.22 | 4 |
+| tube | LineCurve3, 2 x 3 | 0.0094 | 0.0098 | x0.96 | 0 |
+| tube | CatmullRomCurve3, 4 x 4 | 0.1500 | 0.0261 | x5.74 | 4 |
+| tube | CatmullRomCurve3 closed, 4 x 4 | 0.1024 | 0.0194 | x5.27 | 4 |
+| tube | QuadraticBezierCurve3, 4 x 4 | 0.0194 | 0.0154 | x1.26 | 4 |
+| tube | LineCurve3, 4 x 4 | 0.0085 | 0.0083 | x1.03 | 3 |
+| tube | CatmullRomCurve3, 8 x 8 | 0.1271 | 0.0224 | x5.67 | 4 |
+| tube | CatmullRomCurve3 closed, 8 x 8 | 0.1247 | 0.0259 | x4.82 | 4 |
+| tube | QuadraticBezierCurve3, 8 x 8 | 0.0532 | 0.0220 | x2.42 | 4 |
+| tube | LineCurve3, 8 x 8 | 0.0286 | 0.0124 | x2.31 | 3 |
+| tube | CatmullRomCurve3, 16 x 8 | 0.1776 | 0.0326 | x5.45 | 4 |
+| tube | CatmullRomCurve3 closed, 16 x 8 | 0.2064 | 0.0356 | x5.80 | 4 |
+| tube | QuadraticBezierCurve3, 16 x 8 | 0.0685 | 0.0253 | x2.71 | 4 |
+| tube | LineCurve3, 16 x 8 | 0.0481 | 0.0186 | x2.58 | 3 |
+| tube | CatmullRomCurve3, 32 x 8 | 0.3161 | 0.0499 | x6.33 | 4 |
+| tube | CatmullRomCurve3 closed, 32 x 8 | 0.6257 | 0.0938 | x6.67 | 4 |
+| tube | QuadraticBezierCurve3, 32 x 8 | 0.1332 | 0.0338 | x3.94 | 4 |
+| tube | LineCurve3, 32 x 8 | 0.0982 | 0.0213 | x4.61 | 3 |
+| tube | CatmullRomCurve3, 64 x 8 | 0.3823 | 0.0604 | x6.33 | 4 |
+| tube | CatmullRomCurve3 closed, 64 x 8 | 0.4206 | 0.0687 | x6.12 | 4 |
+| tube | QuadraticBezierCurve3, 64 x 8 | 0.1740 | 0.0472 | x3.69 | 4 |
+| tube | LineCurve3, 64 x 8 | 0.1418 | 0.0339 | x4.19 | 3 |
+| extrudePath | triangle, Catmull path, steps 1 | 0.1966 | 0.0536 | x3.67 | 2 |
+| extrudePath | triangle, line path, steps 1 | 0.0440 | 0.0368 | x1.19 | 1 |
+| extrudePath | triangle, Catmull path, steps 8 | 0.2456 | 0.0613 | x4.01 | 4 |
+| extrudePath | triangle, line path, steps 8 | 0.0528 | 0.0263 | x2.01 | 1 |
+| extrudePath | triangle, Catmull path, steps 64 | 0.4917 | 0.0793 | x6.20 | 4 |
+| extrudePath | triangle, line path, steps 64 | 0.2217 | 0.0525 | x4.22 | 2 |
+| extrudePath | triangle, Catmull path, steps 400 | 2.6144 | 0.5331 | x4.90 | 4 |
+| extrudePath | triangle, line path, steps 400 | 1.4659 | 0.3583 | x4.09 | 2 |
+| extrudePath | star 10, Catmull path, steps 1 | 0.1787 | 0.0336 | x5.32 | 2 |
+| extrudePath | star 10, line path, steps 1 | 0.0319 | 0.0176 | x1.81 | 1 |
+| extrudePath | star 10, Catmull path, steps 8 | 0.2939 | 0.0486 | x6.05 | 4 |
+| extrudePath | star 10, line path, steps 8 | 0.1030 | 0.0254 | x4.06 | 1 |
+| extrudePath | star 10, Catmull path, steps 64 | 1.0013 | 0.1769 | x5.66 | 4 |
+| extrudePath | star 10, line path, steps 64 | 1.1139 | 0.2557 | x4.36 | 2 |
+| extrudePath | star 10, Catmull path, steps 400 | 6.8530 | 1.4300 | x4.79 | 4 |
+| extrudePath | star 10, line path, steps 400 | 6.1285 | 1.3494 | x4.54 | 2 |
+| extrudePath | ring (arc + hole), Catmull path, steps 1 | 0.4433 | 0.1058 | x4.19 | 2 |
+| extrudePath | ring (arc + hole), line path, steps 1 | 0.1462 | 0.0346 | x4.23 | 1 |
+| extrudePath | ring (arc + hole), Catmull path, steps 8 | 0.6246 | 0.0981 | x6.37 | 4 |
+| extrudePath | ring (arc + hole), line path, steps 8 | 0.4520 | 0.0747 | x6.05 | 1 |
+| extrudePath | ring (arc + hole), Catmull path, steps 64 | 4.9177 | 0.6128 | x8.03 | 4 |
+| extrudePath | ring (arc + hole), line path, steps 64 | 6.2464 | 0.5517 | x11.32 | 2 |
+| extrudePath | ring (arc + hole), Catmull path, steps 400 | 29.7715 | 5.4128 | x5.50 | 4 |
+| extrudePath | ring (arc + hole), line path, steps 400 | 32.0428 | 6.1618 | x5.20 | 2 |
+| normals | star 10, bevel: all off vs shape only | 0.1270 | 0.0473 | x2.68 | 1 |
+| normals | star 10, bevel: all off vs shape + geom | 0.0821 | 0.0236 | x3.47 | 1 |
+| normals | star 10, bevel: shape only vs shape + geom | 0.0378 | 0.0233 | x1.62 | 1 |
+| normals | ring, bevel, 12 segs: all off vs shape only | 0.4523 | 0.1496 | x3.02 | 1 |
+| normals | ring, bevel, 12 segs: all off vs shape + geom | 0.4071 | 0.0695 | x5.86 | 1 |
+| normals | ring, bevel, 12 segs: shape only vs shape + geom | 0.1523 | 0.0932 | x1.63 | 1 |
+| normals | ring, path 200: all off vs shape only | 30.3923 | 4.9482 | x6.14 | 3 |
+| normals | ring, path 200: all off vs shape + geom | 23.3327 | 2.3387 | x9.98 | 3 |
+| normals | ring, path 200: shape only vs shape + geom | 3.6541 | 1.8582 | x1.97 | 3 |

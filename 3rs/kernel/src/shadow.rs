@@ -5,7 +5,7 @@
 //! `castShadow || ( receiveShadow && VSM )` and the shadow frustum. JS then picks the depth material
 //! and draws. Anything not decided exactly here is emitted with E_ESC and decided by stock JS.
 
-use super::cull::{js_max3, rec, sphere_inside, GeomRec, CF_FRUSTUM, CF_STALE, CF_VISIBLE, K_ESC, K_FAST};
+use super::cull::{rec, sphere_inside, world_sphere_of, GeomRec, CF_FRUSTUM, CF_STALE, CF_VISIBLE, K_ESC, K_FAST};
 
 const E_ESC: u32 = 1 << 24; // JS runs three's own per-object code (from the isMesh test on)
 const E_UPDATE: u32 = 16 << 24; // first user of its geometry this render: JS calls objects.update()
@@ -93,24 +93,13 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                     if g.is_null() || (*g).stamp != stamp {
                         fl = E_ESC; // no current sphere for this geometry: stock computes it
                     } else {
-                        // Sphere.applyMatrix4: center.applyMatrix4( m ); radius *= m.getMaxScaleOnAxis()
-                        let s = g as *const f64;
-                        let e = crate::world(i) as *const f64;
-                        let (x, y, z) = (*s, *s.add(1), *s.add(2));
-                        let den = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15);
-                        let mut cx = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12);
-                        let mut cy = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13);
-                        let mut cz = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14);
-                        if den != 1.0 {
-                            let w = 1.0 / den;
-                            cx *= w;
-                            cy *= w;
-                            cz *= w;
+                        // Sphere.copy( geometry.boundingSphere ).applyMatrix4( matrixWorld ), kept per slot by the seam
+                        let ws = world_sphere_of(i, g as *const f64);
+                        if ws.is_null() {
+                            fl = E_ESC; // no sphere column: stock decides
+                        } else {
+                            inside = sphere_inside(&pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3));
                         }
-                        let sx = *e * *e + *e.add(1) * *e.add(1) + *e.add(2) * *e.add(2);
-                        let sy = *e.add(4) * *e.add(4) + *e.add(5) * *e.add(5) + *e.add(6) * *e.add(6);
-                        let sz = *e.add(8) * *e.add(8) + *e.add(9) * *e.add(9) + *e.add(10) * *e.add(10);
-                        inside = sphere_inside(&pl, cx, cy, cz, *s.add(3), js_max3(sx, sy, sz));
                     }
                 }
                 if inside {

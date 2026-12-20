@@ -33,6 +33,9 @@ add( 1000, 'dsp', 'pcf', { odd: true } );
 add( 1000, 'dsp', 'pcf', { clip: true } );
 add( 30, 'dsp', 'vsm', { lod: true, hooks: 0.1 } );
 
+// ONLY=<n>: the first n scenarios only (a quick look while debugging)
+if ( process.env.ONLY ) cfgs.length = Math.min( cfgs.length, Number( process.env.ONLY ) );
+
 if ( ! quick ) {
 
 	for ( const n of [ 5000, 20000 ] ) {
@@ -74,7 +77,7 @@ try {
 		tot.calls += b.calls; tot.draws += b.draws;
 		for ( const k in r.stats ) tot[ k ] += r.stats[ k ];
 		rows.push( { name: cfg.name, n: cfg.n, frames, calls: b.calls, draws: b.draws, hookLog: b.log, stats: r.stats, cullStock: r.cullStock, differences: r.differences } );
-		console.log( `${bad.length ? 'DIFF' : 'same'}  n=${cfg.n} ${cfg.name}  frames=${frames} glCalls=${b.calls} draws=${b.draws} hookLog=${b.log} | walks=${r.stats.walks} crossings=${r.stats.crossings} stock=${r.stats.stock} casters=${r.stats.casters} esc=${r.stats.escapes} resumes=${r.stats.resumes} cullStock=${r.cullStock}` );
+		console.log( `${bad.length ? 'DIFF' : 'same'}  n=${cfg.n} ${cfg.name}  frames=${frames} glCalls=${b.calls} draws=${b.draws} hookLog=${b.log} | walks=${r.stats.walks} crossings=${r.stats.crossings} stock=${r.stats.stock} casters=${r.stats.casters} esc=${r.stats.escapes} resumes=${r.stats.resumes} cullStock=${r.cullStock} cullResumes=${r.cullResumes} cullCalls=${r.cullCalls}` );
 		for ( const v of bad ) console.log( '   ', v, JSON.stringify( r.differences[ v ] ).slice( 0, 900 ) );
 
 	}

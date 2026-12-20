@@ -12,6 +12,7 @@ pub(super) const CF_STALE: u8 = 32; // this render only: user code wrote the wor
 
 // object kind (Rec.kind, written when the order is built)
 const K_GROUP: u8 = 1;
+#[allow(dead_code)]
 pub(super) const K_FAST: u8 = 2; // Mesh / Line / Points with a geometry sphere and a single material
 pub(super) const K_ESC: u8 = 3; // decided by stock JS (lights, sprites, skinned/instanced/batched, overrides)
 
@@ -33,7 +34,7 @@ const R_SORT: u32 = 2; // sort here (no custom sort function installed)
 const R_REVERSED: u32 = 4; // camera.reversedDepth
 
 /// One slot of the seam column "cull" (32 bytes). Layout shared with src/wasm/cull.js.
-// SCAFFOLD: the pub(super) items of this file are read by the shadow organ (shadow.rs); remove at fusion
+// SCAFFOLD: the pub(super) items of this file are for the other render-path organs (shadow); remove at fusion
 #[repr(C)]
 pub(super) struct Rec {
     pub(super) ro: f64,     // object.renderOrder
@@ -43,9 +44,14 @@ pub(super) struct Rec {
     pub(super) mat: u32,    // address of the material's MatRec, 0 = none or an array
     pub(super) cf: u8,
     pub(super) kind: u8,
+    pub(super) cf2: u8,     // 1 (glue) the slot keeps its geometry / material in JS, 2 (here) `aff_wv` is valid
+    pub(super) _pad: u8,
+    pub(super) aff_wv: u32, // the seam's world version at which this slot's world matrix was seen to be affine
 }
 
-/// Per BufferGeometry (slab.malloc, 40 bytes).
+const CF2_AFFINE: u8 = 2;
+
+/// Per BufferGeometry (slab.malloc, 48 bytes; the glue keeps one more u32 behind these).
 #[repr(C)]
 pub(super) struct GeomRec {
     pub(super) sphere: [f64; 4], // boundingSphere center xyz, radius
@@ -70,8 +76,8 @@ pub unsafe extern "C" fn cull_init(col: usize) {
 }
 
 #[inline(always)]
-pub(super) unsafe fn rec(i: usize) -> *const Rec {
-    crate::col(COL, i) as *const Rec
+pub(super) unsafe fn rec(i: usize) -> *mut Rec {
+    crate::col(COL, i) as *mut Rec
 }
 
 // sort key of the first radix stage: hi = z (inverted for the back-to-front lists), lo = id << 32 | entry
@@ -108,25 +114,35 @@ pub struct Params {
     keys: *mut u8,    // scratch for the sort: 52 bytes per position, 16-aligned
 }
 
-// Math.max over three operands, NaN-propagating like JS
+/// crate::world_sphere for a slot whose local sphere is to be the geometry's `local` (center xyz, radius): stored
+/// first if the slot holds a different one (compared by bits) or none, so the seam recomputes the world sphere.
+/// This organ keeps one sphere per geometry and learns of a change only when it looks; the seam's per-slot
+/// record is the cache. Null until the sphere column is registered.
 #[inline(always)]
-pub(super) fn js_max3(a: f64, b: f64, c: f64) -> f64 {
-    if a != a || b != b || c != c {
-        return f64::NAN;
+pub(super) unsafe fn world_sphere_of(i: usize, local: *const f64) -> *const f64 {
+    let cs = (*crate::G).col_sphere as usize;
+    if cs == 0 {
+        return core::ptr::null();
     }
-    let m = if a > b { a } else { b };
-    if m > c {
-        m
-    } else {
-        c
+    let s = crate::col(cs, i) as *mut crate::SphereRec;
+    let l = [*local, *local.add(1), *local.add(2), *local.add(3)];
+    let h = (*s).local;
+    if (*s).state == 0
+        || h[0].to_bits() != l[0].to_bits()
+        || h[1].to_bits() != l[1].to_bits()
+        || h[2].to_bits() != l[2].to_bits()
+        || h[3].to_bits() != l[3].to_bits()
+    {
+        (*s).local = l;
+        (*s).state = 1;
     }
+    crate::world_sphere(i)
 }
 
-/// Sphere.applyMatrix4's radius and Frustum.intersectsSphere, as stock computes them:
-/// `radius = r * Math.sqrt( m )`, then per plane `if ( distance < - radius ) return false`.
+/// Frustum.intersectsSphere for a world-space sphere: per plane `if ( distance < - radius ) return false`.
 #[inline(always)]
-pub(super) fn sphere_inside(pl: &[f64; 24], cx: f64, cy: f64, cz: f64, r: f64, m: f64) -> bool {
-    let neg = -(r * crate::exact::sqrt(m));
+pub(super) fn sphere_inside(pl: &[f64; 24], cx: f64, cy: f64, cz: f64, radius: f64) -> bool {
+    let neg = -radius;
     let mut q = 0;
     while q < 24 {
         let d = pl[q] * cx + pl[q + 1] * cy + pl[q + 2] * cz + pl[q + 3];
@@ -170,25 +186,25 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     while k < count {
         let ent = order.add(k * 3);
         let i = *ent as usize;
-        let o = &*rec(i);
-        let cf = o.cf;
+        let o = rec(i);
+        let cf = (*o).cf;
         if cf & CF_VISIBLE == 0 {
             k = *ent.add(1) as usize; // skip the subtree
             continue;
         }
         let mut go = if k == 0 { pr.go0 } else { *c_gos.add(*ent.add(2) as usize) };
-        let kind = o.kind;
-        if kind != 0 && (o.layers & cam_mask) != 0 {
+        let kind = (*o).kind;
+        if kind != 0 && ((*o).layers & cam_mask) != 0 {
             if kind == K_GROUP {
-                go = o.ro;
+                go = (*o).ro;
             } else if kind == K_ESC {
                 *c_vis.add(n) = k as u32 | E_ESC;
                 *c_vgo.add(n) = go;
                 n += 1;
             } else {
                 // K_FAST
-                let g = o.geom as usize as *mut GeomRec;
-                let m = o.mat as usize as *const MatRec;
+                let g = (*o).geom as usize as *mut GeomRec;
+                let m = (*o).mat as usize as *const MatRec;
                 let culled = cf & CF_FRUSTUM != 0;
                 let mut esc = cf & CF_STALE != 0 || m.is_null() || (*m).stamp != stamp;
                 if (culled || want_z) && (g.is_null() || (*g).stamp != stamp) {
@@ -200,37 +216,48 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     n += 1;
                 } else {
                     let s = g as *const f64;
-                    let e = crate::world(i) as *const f64;
-                    let mut inside = true;
-                    if culled {
-                        // Sphere.applyMatrix4: center.applyMatrix4( m ); radius *= m.getMaxScaleOnAxis()
-                        let (x, y, z) = (*s, *s.add(1), *s.add(2));
-                        let den = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15);
-                        let mut cx = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12);
-                        let mut cy = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13);
-                        let mut cz = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14);
-                        if den != 1.0 {
-                            // affine matrices give exactly 1, and v * (1 / 1) is v
-                            let w = 1.0 / den;
-                            cx *= w;
-                            cy *= w;
-                            cz *= w;
-                        }
-                        let sx = *e * *e + *e.add(1) * *e.add(1) + *e.add(2) * *e.add(2);
-                        let sy = *e.add(4) * *e.add(4) + *e.add(5) * *e.add(5) + *e.add(6) * *e.add(6);
-                        let sz = *e.add(8) * *e.add(8) + *e.add(9) * *e.add(9) + *e.add(10) * *e.add(10);
-                        inside = sphere_inside(&pl, cx, cy, cz, *s.add(3), js_max3(sx, sy, sz));
-                    }
+                    // Sphere.copy( geometry.boundingSphere ).applyMatrix4( matrixWorld ), kept per slot by the
+                    // seam and recomputed only when the world matrix or the local sphere changed
+                    let ws = if culled || want_z { world_sphere_of(i, s) } else { core::ptr::null() };
+                    let inside = if (culled || want_z) && ws.is_null() {
+                        // no sphere column (cannot happen once the glue has registered it): stock decides
+                        *c_vis.add(n) = k as u32 | E_ESC;
+                        *c_vgo.add(n) = go;
+                        n += 1;
+                        false
+                    } else {
+                        !culled || sphere_inside(&pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3))
+                    };
                     if inside {
                         let mut zv = 0.0;
                         if want_z {
-                            // Vector4.copy( center ) -> w = 1; applyMatrix4( matrixWorld ); applyMatrix4( projScreen )
+                            // stock: Vector4.copy( center ) (w = 1), applyMatrix4( matrixWorld ), applyMatrix4( projScreen ).
+                            // When the world matrix is affine (row 3 = 0 0 0 1) and the center finite, the first product
+                            // is the world sphere's center, operation for operation (Vector3.applyMatrix4 divides by
+                            // that same row, which is exactly 1), and w is exactly 1: the matrix is not read again.
+                            let wv = (*crate::meta(i)).wv;
+                            let mut affine = (*o).cf2 & CF2_AFFINE != 0 && (*o).aff_wv == wv;
+                            if !affine {
+                                let e = crate::world(i) as *const f64;
+                                if *e.add(3) == 0.0 && *e.add(7) == 0.0 && *e.add(11) == 0.0 && *e.add(15) == 1.0 {
+                                    (*o).cf2 |= CF2_AFFINE;
+                                    (*o).aff_wv = wv;
+                                    affine = true;
+                                } else {
+                                    (*o).cf2 &= !CF2_AFFINE;
+                                }
+                            }
                             let (x, y, z) = (*s, *s.add(1), *s.add(2));
-                            let x1 = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12) * 1.0;
-                            let y1 = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13) * 1.0;
-                            let z1 = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14) * 1.0;
-                            let w1 = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15) * 1.0;
-                            zv = pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1;
+                            if affine && x - x == 0.0 && y - y == 0.0 && z - z == 0.0 {
+                                zv = pj[2] * *ws + pj[6] * *ws.add(1) + pj[10] * *ws.add(2) + pj[14] * 1.0;
+                            } else {
+                                let e = crate::world(i) as *const f64;
+                                let x1 = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12) * 1.0;
+                                let y1 = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13) * 1.0;
+                                let z1 = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14) * 1.0;
+                                let w1 = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15) * 1.0;
+                                zv = pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1;
+                            }
                         }
                         let mf = (*m).flags;
                         let mut fl = 0u32;
@@ -246,7 +273,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             n_op += 1;
                         }
                         if fl & E_NOITEM == 0 && sortable {
-                            let ro = o.ro;
+                            let ro = (*o).ro;
                             // a NaN key makes the stock comparator inconsistent (engine-defined order):
                             // leave the sort to the engine
                             if zv != zv || ro != ro || go != go {
@@ -307,6 +334,11 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let mut first = [(0u32, 0u64, 0u64, 0u64, 0u64); 3];
     let mut idsorted = [true; 3]; // ids ascend in traversal order: equal z are already in id order
     let mut lastid = [0u32; 3];
+    // opaque material ids strictly ascend in traversal order (every mesh its own material, made in scene order):
+    // material.id decides every pair that groupOrder and renderOrder leave tied, so z and id are never looked at
+    // and the entries are already in material order
+    let mut midasc = true;
+    let mut lastmid = 0u32;
     let mut e = 0usize;
     while e < n {
         let v = *c_vis.add(e);
@@ -330,8 +362,16 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             let j = fill[l];
             if j == base[l] {
                 first[l] = (mid, ro, go, lo, hi);
-            } else if id <= lastid[l] {
-                idsorted[l] = false;
+            } else {
+                if id <= lastid[l] {
+                    idsorted[l] = false;
+                }
+                if l == 0 && mid <= lastmid {
+                    midasc = false;
+                }
+            }
+            if l == 0 {
+                lastmid = mid;
             }
             lastid[l] = id;
             mmask |= mid ^ first[l].0;
@@ -352,7 +392,10 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         // (z, id): the key travels with the entry index
         let mut src = ka.add(base[l]);
         let mut dst = kb.add(base[l]);
-        if m <= 32 {
+        let by_mid = l == 0 && midasc;
+        if by_mid {
+            // entry order is the order of (material.id, z, id)
+        } else if m <= 32 {
             // insertion sort; (hi, lo) is unique per entry
             let mut a = 1;
             while a < m {
@@ -420,7 +463,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         let mut pass = 0;
         while pass < 20 {
             let (word, shift, live) = if pass < 4 {
-                (0, pass * 8, l == 0 && (mmask >> (pass * 8)) & 0xff != 0)
+                (0, pass * 8, l == 0 && !by_mid && (mmask >> (pass * 8)) & 0xff != 0)
             } else if pass < 12 {
                 (1, (pass - 4) * 8, (romask[l] >> ((pass - 4) * 8)) & 0xff != 0)
             } else {

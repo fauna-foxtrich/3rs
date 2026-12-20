@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
-import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from '../core/BufferAttribute.js';
+import { shapeOn, shapeGeometryBuffers, adoptArray } from '../wasm/shape.js';
 import { Shape } from '../extras/core/Shape.js';
 import { ShapeUtils } from '../extras/ShapeUtils.js';
 import { Vector2 } from '../math/Vector2.js';
@@ -46,6 +47,37 @@ class ShapeGeometry extends BufferGeometry {
 			shapes: shapes,
 			curveSegments: curveSegments
 		};
+
+		// 3rs: sampling, winding, triangulation and buffers of every shape in one wasm call;
+		// null = some shape is not plain stock data, the JS below runs instead
+
+		if ( shapeOn() ) {
+
+			const isArray = Array.isArray( shapes );
+			const fast = shapeGeometryBuffers( isArray ? shapes : [ shapes ], curveSegments );
+
+			if ( fast !== null ) {
+
+				if ( isArray ) {
+
+					for ( let i = 0, start = 0; i < shapes.length; i ++ ) {
+
+						this.addGroup( start, fast.counts[ i ], i );
+						start += fast.counts[ i ];
+
+					}
+
+				}
+
+				this.index = adoptArray( new ( fast.index instanceof Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute )( 0, 1 ), fast.index );
+				this.setAttribute( 'position', adoptArray( new Float32BufferAttribute( 0, 3 ), fast.position ) );
+				this.setAttribute( 'normal', adoptArray( new Float32BufferAttribute( 0, 3 ), fast.normal ) );
+				this.setAttribute( 'uv', adoptArray( new Float32BufferAttribute( 0, 2 ), fast.uv ) );
+				return;
+
+			}
+
+		}
 
 		// buffers
 
