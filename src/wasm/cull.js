@@ -35,7 +35,7 @@
 // was handed to user code may have been written by hand since the seam last looked; those are compared with
 // the slab before each call, and one that differs is decided by stock JS for that render.
 
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, topologyVersion, bumpTopology } from './slab.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, topologyVersion, treeChanged } from './slab.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -118,12 +118,12 @@ export function setRenderOrder( o, v ) {
 	if ( typeof v === 'number' ) {
 
 		MEM_F64[ p >>> 3 ] = v;
-		if ( ( U8[ p + R_CF ] & CF_ODD ) !== 0 ) { U8[ p + R_CF ] &= ~ CF_ODD; bumpTopology(); }
+		if ( ( U8[ p + R_CF ] & CF_ODD ) !== 0 ) { U8[ p + R_CF ] &= ~ CF_ODD; treeChanged( o ); }
 
 	} else {
 
 		// stock subtracts whatever is there; such a scene takes the stock path
-		if ( ( U8[ p + R_CF ] & CF_ODD ) === 0 ) { U8[ p + R_CF ] |= CF_ODD; bumpTopology(); }
+		if ( ( U8[ p + R_CF ] & CF_ODD ) === 0 ) { U8[ p + R_CF ] |= CF_ODD; treeChanged( o ); }
 
 	}
 
@@ -158,7 +158,7 @@ export function setLayers( o, v ) {
 	if ( p === undefined ) { own( o, 'layers', v ); return; }
 	o[ kLayers ] = v;
 	U8[ p + R_CF ] |= CF_LAYERS;
-	bumpTopology();
+	treeChanged( o );
 
 }
 

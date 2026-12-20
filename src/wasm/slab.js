@@ -82,7 +82,7 @@ export function matrixOff() {
 // ---- memory ---------------------------------------------------------------------------------
 
 const BLOCK_SHIFT = 12, BLOCK_SLOTS = 1 << BLOCK_SHIFT, BLOCK_MASK = BLOCK_SLOTS - 1;
-const MAX_BLOCKS = 1024, MAX_COLS = 64, ABI = 3;
+const MAX_BLOCKS = 1024, MAX_COLS = 64, ABI = 4;
 const PAGE = 65536;
 const XF_BYTES = 42 * 8, META_BYTES = 16;
 
@@ -892,8 +892,8 @@ function listExposed( o, h, world ) {
 	while ( a !== null && a !== undefined ) {
 
 		const c = a[ kOrder ];
-		if ( c !== undefined && c.version === topoVersion ) listMirror( c.late, o, h, world, 0 );
-		if ( ++ n > 64 ) { topoVersion ++; return; } // very deep: let the orders be rebuilt instead
+		if ( c !== undefined && c.version === allOrders ) listMirror( c.late, o, h, world, 0 );
+		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: let the orders be rebuilt instead
 		a = a.parent;
 
 	}
@@ -929,7 +929,7 @@ export function goForeign( o ) {
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = X_L | X_W;
 	o[ kForeign ] = true;
-	topoVersion ++;
+	treeChanged( o );
 
 }
 
@@ -1079,29 +1079,59 @@ export function localOf( o ) {
 // ---- tree update ----------------------------------------------------------------------------
 
 let topoVersion = 1;
+let allOrders = 1; // an order cache is current if its .version equals this; 0 marks one cache stale
+let orderStamp = 0;
 let epoch = 1; // bumped whenever ANY was found set: "something changed since"
 
-export function bumpTopology() { topoVersion ++; }
-/** Changes whenever any object is added, removed, given a pivot or a replaced matrix. */
+/** Every cached order everywhere is rebuilt at its next use. Prefer treeChanged( o ). */
+export function bumpTopology() { topoVersion ++; allOrders ++; }
+/** Changes whenever any object anywhere is added, removed, given a pivot or a replaced matrix. */
 export function topologyVersion() { return topoVersion; }
 
-// order segment: (slot, end) x count. See seam_update in 3rs/kernel/src/lib.rs.
-const REC_WANT = 0x80000000, REC_IN_U = 0x40000000;
+/**
+ * Something about the tree at `o` changed (a child added or removed, a pivot, a replaced matrix or method):
+ * only the cached orders that can contain `o`, those of `o` and of its ancestors, are rebuilt at their next use.
+ */
+export function treeChanged( o ) {
+
+	topoVersion ++;
+	let n = 0;
+
+	for ( let a = o; a !== null && a !== undefined; a = a.parent ) {
+
+		const c = a[ kOrder ];
+		if ( c !== undefined ) c.version = 0;
+		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: rebuild them all instead
+
+	}
+
+}
+
+// order block: (slot, end, parent position) x count. See seam_update in 3rs/kernel/src/lib.rs.
 const OUT_U = wasmBroken ? 0 : ex.seam_out_u() >>> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
-let _scratch = new Uint32Array( 1 << 12 );
-let _n, _barriers, _bat, _bpar, _ex;
+let _scratch = new Uint32Array( 3 << 11 );
+let _n, _barriers, _bat, _bend, _ex, _objs, _partial;
 let _baseUMW, _baseUWM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
 
 /** Called once by Object3D.js. */
 export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; }
 
-function walk( o, i ) {
+function enter( o, parentPos ) {
 
 	const k = _n ++;
-	if ( 2 * k + 1 >= _scratch.length ) { const s = new Uint32Array( _scratch.length * 2 ); s.set( _scratch ); _scratch = s; }
-	_scratch[ 2 * k ] = i;
+	if ( 3 * k + 2 >= _scratch.length ) { const s = new Uint32Array( _scratch.length * 2 ); s.set( _scratch ); _scratch = s; }
+	_scratch[ 3 * k ] = o[ kI ];
+	_scratch[ 3 * k + 2 ] = parentPos;
+	_objs[ k ] = o;
+	return k;
+
+}
+
+function walk( o, parentPos ) {
+
+	const k = enter( o, parentPos ), i = o[ kI ];
 	const xb = U8[ o[ kF ] + 1 ];
 	if ( xb !== 0 ) { const h = o[ kSlot ]; if ( ( xb & X_W ) !== 0 ) listMirror( _ex, o, h, true, k ); if ( ( xb & X_L ) !== 0 ) listMirror( _ex, o, h, false, k ); }
 
@@ -1115,55 +1145,158 @@ function walk( o, i ) {
 
 			// escape hatch ("barrier"): this subtree is driven from JS (stock object, replaced matrix, pivot,
 			// overridden method, or a parent pointer that disagrees with the children list). It is called at
-			// this point of the traversal, as in stock, and its own call re-enters the kernel below it.
+			// this point of the traversal, as in stock, and its own call re-enters the kernel below it. Its
+			// positions are in the order for the other readers; the matrix pass steps over them.
 			_barriers.push( child );
 			_bat.push( _n );
-			_bpar.push( k );
+			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
+			_bend.push( _n );
 
 		} else {
 
 			const pm = ( child[ kF ] - 12 ) >>> 2;
 			if ( I32[ pm ] !== i ) { I32[ pm ] = i; U8[ child[ kF ] ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
-			walk( child, child[ kI ] );
+			walk( child, k );
 
 		}
 
 	}
 
-	_scratch[ 2 * k + 1 ] = _n;
+	_scratch[ 3 * k + 1 ] = _n;
+
+}
+
+// below a barrier: listed, nothing else
+function walkListed( o, parentPos ) {
+
+	const k = enter( o, parentPos );
+	const children = o.children;
+
+	for ( let c = 0, l = children.length; c < l; c ++ ) {
+
+		const child = children[ c ];
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
+
+	}
+
+	_scratch[ 3 * k + 1 ] = _n;
 
 }
 
 function buildOrder( root, c ) {
 
-	_n = 0; _barriers = []; _bat = []; _bpar = []; _ex = mirrorList();
-	walk( root, root[ kI ] );
-	const count = _n, nb = _barriers.length;
-	for ( let j = 0; j < nb; j ++ ) _scratch[ 2 * _bpar[ j ] + 1 ] |= REC_WANT;
-
 	if ( c === undefined ) {
 
-		c = root[ kOrder ] = { version: 0, seg: { ptr: malloc( 8 * count ), cap: 2 * count }, count: 0, barriers: null, bat: null, bpar: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
+		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
 		segRegistry.register( c, c.seg );
-
-	} else if ( c.seg.cap < 2 * count ) {
-
-		free( c.seg.ptr );
-		c.seg.cap = Math.ceil( 2.5 * count );
-		c.seg.ptr = malloc( 4 * c.seg.cap );
 
 	}
 
-	U32.set( _scratch.subarray( 0, 2 * count ), c.seg.ptr >>> 2 );
-	c.version = topoVersion; c.count = count;
+	_n = 0; _barriers = []; _bat = []; _bend = []; _ex = mirrorList(); _objs = c.objs; _partial = false;
+
+	try {
+
+		walk( root, 0 );
+
+	} finally {
+
+		_objs = null;
+
+	}
+
+	const count = _n, nb = _barriers.length;
+	c.objs.length = count;
+
+	if ( c.seg.cap < 3 * count ) {
+
+		if ( c.seg.ptr !== 0 ) { free( c.seg.ptr ); c.seg.ptr = 0; c.seg.cap = 0; }
+		const cap = c.count === 0 ? 3 * count : Math.ceil( 3.75 * count );
+		c.seg.ptr = malloc( 4 * cap ); c.seg.cap = cap;
+
+	}
+
+	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
+	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial;
 	c.barriers = nb > 0 ? _barriers : null;
-	c.bat = _bat; c.bpar = _bpar; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
+	c.bat = _bat; c.bend = _bend; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
 	c.quietEpoch = - 1;
-	_barriers = null; _bat = null; _bpar = null; _ex = null;
+	_barriers = null; _bat = null; _bend = null; _ex = null;
 	return c;
 
 }
+
+/**
+ * The shared traversal order of the tree at `root`: the one block the matrix update walks, for every organ
+ * that visits the same nodes (rebuilt here if the tree changed). null for an object without a slot.
+ *
+ *   ptr      byte address of 3 u32 per position, in the order of Object3D.traverse(): slot, position one past the
+ *            node's subtree, position of the parent (0 for the root). Read-only. The address changes only when
+ *            `stamp` does; fetch slab.U32 where you read it.
+ *   count    positions
+ *   objs     the Object3D at each position
+ *   partial  true if something below root is not in the order: an object without a slot (born with the matrix
+ *            organ off), a non-Object3D child, or a child whose .parent is not the node listing it
+ *   stamp    a number no other build of any order has: keep it next to whatever you derive from the order
+ *
+ * Do not hold on to the returned object's other fields. Editing a `children` array directly is not seen
+ * (as for the matrix update): `treeChanged( node )` reports it.
+ */
+export function orderOf( root ) {
+
+	if ( root[ kI ] === undefined ) return null;
+	const c = root[ kOrder ];
+	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY ) ? buildOrder( root, c ) : c;
+
+}
+
+// ---- world-space bounding spheres: see world_sphere in 3rs/kernel/src/lib.rs ----------------------
+
+let COL_SPHERE = null;
+
+/**
+ * Gives a slab-backed object a local bounding sphere (its geometry's, usually). From then on its world-space
+ * sphere, Sphere.copy( local ).applyMatrix4( matrixWorld ) bit for bit, is kept per slot and recomputed only
+ * after the object's world matrix changed. Call it again when the local sphere changes.
+ */
+export function setLocalSphere( o, x, y, z, r ) {
+
+	if ( COL_SPHERE === null ) {
+
+		const col = addColumn( 'sphere', Float64Array, 9 ); // local xyz r, world xyz r, u32 world version + u32 state
+		slab.crossings ++;
+		ex.seam_sphere_col( col.id );
+		COL_SPHERE = col;
+
+	}
+
+	const p = COL_SPHERE.at( o[ kI ] );
+	F64[ p ] = x; F64[ p + 1 ] = y; F64[ p + 2 ] = z; F64[ p + 3 ] = r;
+	U32[ 2 * p + 17 ] = 1;
+
+}
+
+export function clearLocalSphere( o ) {
+
+	if ( COL_SPHERE !== null ) U32[ 2 * COL_SPHERE.at( o[ kI ] ) + 17 ] = 0;
+
+}
+
+/**
+ * Index into slab.F64 of the object's world-space sphere (center x, y, z, radius) for the world matrix the
+ * slab holds now, or - 1 if it has no local sphere or its matrix was replaced (kForeign). One wasm call; Rust organs use kernel::world_sphere( slot ).
+ */
+export function worldSphereOf( o ) {
+
+	if ( COL_SPHERE === null || o[ kForeign ] !== false ) return - 1; // a replaced matrix is not in the slab
+	slab.crossings ++;
+	const p = ex.seam_world_sphere( o[ kI ] ) >>> 0;
+	return p === 0 ? - 1 : p / 8;
+
+}
+
+slab.orderOf = orderOf; slab.treeChanged = treeChanged;
+slab.setLocalSphere = setLocalSphere; slab.clearLocalSphere = clearLocalSphere; slab.worldSphereOf = worldSphereOf;
 
 function updateLeaf( o, h, f ) {
 
@@ -1208,7 +1341,7 @@ export function updateTree( root, force, viaUWM ) {
 	}
 
 	let c = root[ kOrder ];
-	if ( c === undefined || c.version !== topoVersion || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.e.length > 0 ) ) c = buildOrder( root, c );
+	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.e.length > 0 ) ) c = buildOrder( root, c );
 
 	const count = c.count, p = c.seg.ptr;
 	const exl = c.ex, late = c.late, barriers = c.barriers;
@@ -1240,7 +1373,7 @@ export function updateTree( root, force, viaUWM ) {
 	if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || U32[ pw ] === c.rootPwv );
 	const whole = ! quiet;
-	const bat = c.bat, bpar = c.bpar, bu = c.bu, epos = exl.pos, nb = barriers.length;
+	const bat = c.bat, bend = c.bend, bu = c.bu, epos = exl.pos, nb = barriers.length;
 	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch;
 
 	for ( let j = 0; j <= nb; j ++ ) {
@@ -1254,7 +1387,7 @@ export function updateTree( root, force, viaUWM ) {
 		if ( quiet === true && ( U8[ ANY ] !== 0 || epoch !== e0 ) ) {
 
 			// something was touched since this traversal began: the rest of it has to look
-			quiet = false; from = j > 0 ? bat[ j - 1 ] : 0; u = j > 0 ? bu[ j - 1 ] : 0;
+			quiet = false; from = j > 0 ? bend[ j - 1 ] : 0; u = j > 0 ? bu[ j - 1 ] : 0;
 			if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 
 		}
@@ -1265,7 +1398,7 @@ export function updateTree( root, force, viaUWM ) {
 
 				slab.crossings ++;
 				st |= ex.seam_update( p, from, at, f, u );
-				u = U32[ OUT_U ]; from = at;
+				u = U32[ OUT_U ];
 
 			}
 
@@ -1280,7 +1413,9 @@ export function updateTree( root, force, viaUWM ) {
 		if ( j === nb ) break;
 
 		// the JS-driven child, at the place stock's traversal reaches it
-		const forced = ( U32[ ( p >>> 2 ) + 2 * bpar[ j ] + 1 ] & REC_IN_U ) !== 0;
+		// (its parent is in the updated set, so stock would pass force = true, exactly if the set reaches past here)
+		const forced = at < bu[ j ];
+		from = bend[ j ];
 		e0 = epoch;
 		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
 

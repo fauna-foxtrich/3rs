@@ -277,6 +277,141 @@ export async function run( THREE, S, options = {} ) {
 
 	}
 
+	// the shared order: what Object3D.traverse() visits, per-root invalidation
+	{
+
+		let seed = 12345;
+		const rnd = () => ( seed = ( seed * 1103515245 + 12345 ) & 0x7fffffff ) / 0x7fffffff;
+		const make = ( n ) => {
+
+			const all = [ new THREE.Scene() ];
+
+			for ( let i = 1; i < n; i ++ ) {
+
+				const r = rnd();
+				const o = r < 0.1 ? new THREE.PerspectiveCamera() : r < 0.2 ? new THREE.Mesh() : new THREE.Object3D();
+				if ( r > 0.9 ) o.pivot = new THREE.Vector3( 1, 2, 3 );
+				if ( r > 0.8 && r < 0.85 ) o.matrix = new THREE.Matrix4();
+				o.position.set( rnd(), rnd(), rnd() ); o.rotation.set( rnd(), rnd(), rnd() ); o.scale.set( 0.5 + rnd(), 0.5 + rnd(), 0.5 + rnd() );
+				all[ Math.floor( rnd() * all.length ) ].add( o );
+				all.push( o );
+
+			}
+
+			return all;
+
+		};
+		const matches = ( root ) => {
+
+			const c = S.orderOf( root ), U32 = slab.U32, exp = [], pos = new Map();
+			const visit = ( o, pp ) => { const k = exp.length; pos.set( o, k ); exp.push( [ o, pp, 0 ] ); for ( const ch of o.children ) visit( ch, k ); exp[ k ][ 2 ] = exp.length; };
+			visit( root, 0 );
+			if ( c.count !== exp.length || c.objs.length !== exp.length || c.partial !== false ) return false;
+			for ( let k = 0; k < exp.length; k ++ ) if ( c.objs[ k ] !== exp[ k ][ 0 ] || U32[ c.ptr / 4 + 3 * k ] !== exp[ k ][ 0 ][ S.kI ] || U32[ c.ptr / 4 + 3 * k + 1 ] !== exp[ k ][ 2 ] || U32[ c.ptr / 4 + 3 * k + 2 ] !== exp[ k ][ 1 ] ) return false;
+			return true;
+
+		};
+
+		const A = make( 400 ), B = make( 300 );
+		A[ 0 ].updateMatrixWorld(); B[ 0 ].updateMatrixWorld();
+		ok( matches( A[ 0 ] ) && matches( B[ 0 ] ), 'orderOf is the traversal order, JS-driven subtrees included' );
+		const sa = S.orderOf( A[ 0 ] ).stamp, sb = S.orderOf( B[ 0 ] ).stamp, sub = A[ 0 ].children[ 0 ], ss = S.orderOf( sub ).stamp;
+		ok( S.orderOf( A[ 0 ] ).stamp === sa && S.orderOf( A[ 0 ] ) === A[ 0 ][ S.kOrder ], 'orderOf is cached, and is the block the matrix update uses' );
+		const other = A[ 0 ].children[ A[ 0 ].children.length - 1 ], extra = new THREE.Object3D();
+		other.add( extra );
+		ok( S.orderOf( B[ 0 ] ).stamp === sb, 'adding to one tree leaves the order of another alone' );
+		ok( other === sub || S.orderOf( sub ).stamp === ss, 'and the order of a subtree it is not in' );
+		ok( S.orderOf( A[ 0 ] ).stamp !== sa && matches( A[ 0 ] ), 'and rebuilds the order of its own root' );
+		const sa2 = S.orderOf( A[ 0 ] ).stamp;
+		other.remove( extra );
+		ok( S.orderOf( A[ 0 ] ).stamp !== sa2 && matches( A[ 0 ] ) && S.orderOf( B[ 0 ] ).stamp === sb, 'remove: same' );
+		const sa3 = S.orderOf( A[ 0 ] ).stamp;
+		A[ 399 ].pivot = A[ 399 ].pivot === null ? new THREE.Vector3() : null;
+		ok( S.orderOf( A[ 0 ] ).stamp !== sa3 && S.orderOf( B[ 0 ] ).stamp === sb, 'pivot: same' );
+		B[ 299 ].matrixWorld = new THREE.Matrix4();
+		ok( S.orderOf( B[ 0 ] ).stamp !== sb && matches( B[ 0 ] ), 'replaced matrix: its root is rebuilt' );
+
+		// moving a subtree between roots, then updating both: worlds as stock computes them
+		B[ 0 ].add( sub ); extra.position.set( 5, 6, 7 ); sub.add( extra );
+		A[ 0 ].updateMatrixWorld(); B[ 0 ].updateMatrixWorld();
+		const ref = new THREE.Matrix4().multiplyMatrices( S.worldOf( sub ), new THREE.Matrix4().compose( extra.position, extra.quaternion, extra.scale ) );
+		ok( matches( A[ 0 ] ) && matches( B[ 0 ] ) && sub.pivot === null && sub.isCamera !== true && ref.equals( S.worldOf( extra ) ) || sub.pivot !== null || sub.isCamera === true, 'reparenting between roots' );
+
+		// deeper than the walk-up looks: everything is rebuilt instead
+		let tip = new THREE.Object3D(); const deep = tip;
+		for ( let i = 0; i < 100; i ++ ) { const n = new THREE.Object3D(); tip.add( n ); tip = n; }
+		deep.updateMatrixWorld(); const sd = S.orderOf( deep ).stamp, leaf = new THREE.Object3D(); leaf.position.x = 3;
+		tip.add( leaf ); deep.position.x = 1; deep.updateMatrixWorld();
+		ok( S.orderOf( deep ).stamp !== sd && S.orderOf( deep ).count === 102 && S.worldOf( leaf ).elements[ 12 ] === 4, 'a change 100 levels down reaches its root' );
+
+		// an object born with the organ off is not in the order
+		const saved = globalThis.__3RS; globalThis.__3RS = { off: true };
+		const stockObj = new THREE.Object3D(); globalThis.__3RS = saved;
+		if ( stockObj[ S.kI ] === undefined ) {
+
+			const r2 = new THREE.Object3D(), k2 = new THREE.Object3D(); r2.add( k2 ); r2.add( stockObj ); stockObj.add( new THREE.Object3D() );
+			ok( S.orderOf( r2 ).partial === true && S.orderOf( r2 ).count === 2 && S.orderOf( stockObj ) === null, 'a stock object makes the order partial' );
+
+		}
+
+		// Raycaster.setFromCamera reads the camera without handing its matrix out
+		{
+
+			const pc = new THREE.PerspectiveCamera(), oc = new THREE.OrthographicCamera(), rc = new THREE.Raycaster();
+			pc.position.set( 1, 2, 3 ); pc.rotation.y = 0.4; oc.position.set( - 1, 0, 2 ); pc.updateMatrixWorld(); oc.updateMatrixWorld();
+			rc.setFromCamera( new THREE.Vector2( 0.3, - 0.2 ), pc );
+			const d = new THREE.Vector3( 0.3, - 0.2, 0.5 ).unproject( pc ).sub( new THREE.Vector3().setFromMatrixPosition( S.worldOf( pc ) ) ).normalize();
+			const before = S.isHandedOut( pc ) | S.isHandedOut( oc ) << 2; // unproject above handed pc's out: only oc counts below
+			ok( Object.is( rc.ray.direction.x, d.x ) && Object.is( rc.ray.direction.y, d.y ) && Object.is( rc.ray.direction.z, d.z ), 'setFromCamera (perspective) equals unproject' );
+			rc.setFromCamera( new THREE.Vector2( 0.3, - 0.2 ), oc );
+			ok( S.isHandedOut( oc ) === 0 && ( before >> 2 ) === 0, 'setFromCamera does not hand out the camera matrix' );
+			const o2 = new THREE.Vector3( 0.3, - 0.2, oc.projectionMatrix.elements[ 14 ] ).unproject( oc );
+			ok( Object.is( rc.ray.origin.x, o2.x ) && Object.is( rc.ray.origin.y, o2.y ) && Object.is( rc.ray.origin.z, o2.z ), 'setFromCamera (orthographic) equals unproject' );
+			const pc2 = new THREE.PerspectiveCamera(); pc2.updateMatrixWorld(); rc.setFromCamera( new THREE.Vector2(), pc2 );
+			ok( S.isHandedOut( pc2 ) === 0, 'nor the perspective camera' );
+
+		}
+
+		// world-space bounding spheres
+		A[ 0 ].add( sub ); // back under A, so that one update reaches all of A
+		const sph = new THREE.Sphere(), F = () => slab.F64;
+		let good = true, same = true;
+		ok( S.worldSphereOf( A[ 5 ] ) === - 1 || slab.column( 'sphere' ) !== undefined, 'no sphere before one is set' );
+
+		for ( let i = 1; i < 400; i ++ ) S.setLocalSphere( A[ i ], rnd() - 0.5, rnd(), rnd() * 3, rnd() * 10 );
+		A[ 0 ].updateMatrixWorld();
+		const check = () => {
+
+			for ( let i = 1; i < 400; i ++ ) {
+
+				const o = A[ i ], q = slab.column( 'sphere' ).at( o[ S.kI ] ), p = S.worldSphereOf( o );
+				sph.center.set( F()[ q ], F()[ q + 1 ], F()[ q + 2 ] ); sph.radius = F()[ q + 3 ];
+				sph.applyMatrix4( S.worldOf( o ) );
+				if ( o[ S.kForeign ] !== false ) { if ( p !== - 1 ) good = false; continue; }
+				if ( p !== q + 4 || ! Object.is( F()[ p ], sph.center.x ) || ! Object.is( F()[ p + 1 ], sph.center.y ) || ! Object.is( F()[ p + 2 ], sph.center.z ) || ! Object.is( F()[ p + 3 ], sph.radius ) ) good = false;
+
+			}
+
+		};
+		check();
+		ok( good, 'world spheres equal Sphere.applyMatrix4( matrixWorld ) bit for bit' );
+		const U = () => slab.U32, st = ( o ) => U()[ 2 * slab.column( 'sphere' ).at( o[ S.kI ] ) + 16 ];
+		const stamps = A.slice( 1 ).map( st );
+		A[ 0 ].updateMatrixWorld(); check();
+		for ( let i = 1; i < 400; i ++ ) if ( st( A[ i ] ) !== stamps[ i - 1 ] ) same = false;
+		ok( good && same, 'nothing moved: no sphere is recomputed' );
+		const mover = A[ 0 ].children[ 0 ]; mover.position.x += 2; mover.scale.y *= 3;
+		for ( let i = 1; i < 400; i += 7 ) { A[ i ].rotation.x += 0.3; if ( i % 14 === 1 ) A[ i ].matrixWorldAutoUpdate = false; A[ i ].matrixWorld.elements[ 3 ] = 0.01 * ( i % 3 ); } // a hand write: kept (projective) where the world matrix is not auto-updated
+		A[ 0 ].updateMatrixWorld(); check();
+		let moved = 0; for ( let i = 1; i < 400; i ++ ) if ( st( A[ i ] ) !== stamps[ i - 1 ] ) moved ++;
+		ok( good && moved > 50 && moved < 399, 'moved objects get new spheres, the others keep theirs (' + moved + ' of 399)' );
+		S.setLocalSphere( A[ 9 ], 1, 2, 3, 4 ); check();
+		ok( good, 'a new local sphere is picked up' );
+		S.clearLocalSphere( A[ 9 ] );
+		ok( S.worldSphereOf( A[ 9 ] ) === - 1 && S.worldSphereOf( new THREE.Object3D() ) === - 1, 'cleared / never set: none' );
+
+	}
+
 	// scratch: one reusable workspace
 	{
 
