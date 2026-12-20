@@ -28,7 +28,7 @@ const kCache = Symbol( '3rs_raycast' );
 const CFG = globalThis.__3RS || {};
 
 // Below this many triangles stock's loop is cheaper than a crossing. alwaysWasm (unit tests) forces 0.
-let minTriangles = CFG.alwaysWasm === true ? 0 : ( CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 24 );
+let minTriangles = CFG.alwaysWasm === true ? 0 : ( CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16 );
 
 const RAY_MAX = 1e50, DIR_MIN = 1e-50; // no intermediate of intersectTriangle can overflow inside these
 const W_SAFE = 2 ** - 45; // BVH triangles must be wider than this times ( |origin| + |mesh| )

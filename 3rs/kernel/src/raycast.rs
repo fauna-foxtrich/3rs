@@ -45,7 +45,9 @@ pub struct Item {
     id: u32,
 }
 
-const LEAF_MAX: u32 = 8;
+const LEAF_MIN: u32 = 4; // never split a node this small
+const LEAF_MAX: u32 = 8; // always split a node larger than this
+const TRAVERSAL_COST: f64 = 2.0; // SAH: one box test, in triangle tests
 const NB: usize = 16;
 const SAH_MAX_DEPTH: u32 = 40;
 const STACK: usize = 128;
@@ -263,33 +265,42 @@ unsafe fn build_tree(nodes: *mut Node, items: *mut Item, n: u32) -> u32 {
         node.mx = mx;
 
         let mut mid = 0usize; // 0: make a leaf
-        if w.count > 2 {
+        if w.count > LEAF_MIN {
             if w.depth < SAH_MAX_DEPTH {
-                // binned SAH on all three axes
-                let parent_area = area(&mn, &mx);
-                let mut best = f64::INFINITY;
-                let (mut best_axis, mut best_split, mut best_scale) = (0usize, 0usize, 0.0f64);
+                // binned SAH on all three axes, one pass over the items
+                let nb = if (w.count as usize) < NB { w.count as usize } else { NB };
+                let mut scale = [0.0f64; 3];
                 for axis in 0..3 {
                     let ext = cmx[axis] - cmn[axis];
-                    if !(ext > 0.0) {
+                    if ext > 0.0 {
+                        scale[axis] = nb as f64 / ext;
+                    }
+                }
+                let mut bmn = [[EMPTY_MN; NB]; 3];
+                let mut bmx = [[EMPTY_MX; NB]; 3];
+                let mut bn = [[0u32; NB]; 3];
+                for it in its.iter() {
+                    for axis in 0..3 {
+                        let c = it.mn[axis] as f64 + it.mx[axis] as f64;
+                        let mut b = ((c - cmn[axis]) * scale[axis]) as usize;
+                        if b > nb - 1 {
+                            b = nb - 1;
+                        }
+                        bn[axis][b] += 1;
+                        grow(&mut bmn[axis][b], &mut bmx[axis][b], &it.mn, &it.mx);
+                    }
+                }
+                let parent_area = area(&mn, &mx);
+                let mut best = f64::INFINITY;
+                let (mut best_axis, mut best_split) = (0usize, 0usize);
+                for axis in 0..3 {
+                    if !(scale[axis] > 0.0) {
                         continue;
                     }
-                    let scale = NB as f64 / ext;
-                    let mut bmn = [EMPTY_MN; NB];
-                    let mut bmx = [EMPTY_MX; NB];
-                    let mut bn = [0u32; NB];
-                    for it in its.iter() {
-                        let c = it.mn[axis] as f64 + it.mx[axis] as f64;
-                        let mut b = ((c - cmn[axis]) * scale) as usize;
-                        if b > NB - 1 {
-                            b = NB - 1;
-                        }
-                        bn[b] += 1;
-                        grow(&mut bmn[b], &mut bmx[b], &it.mn, &it.mx);
-                    }
+                    let (bmn, bmx, bn) = (&bmn[axis], &bmx[axis], &bn[axis]);
                     let mut right = [0.0f64; NB];
                     let (mut rmn, mut rmx, mut rn) = (EMPTY_MN, EMPTY_MX, 0u32);
-                    for b in (1..NB).rev() {
+                    for b in (1..nb).rev() {
                         if bn[b] > 0 {
                             grow(&mut rmn, &mut rmx, &bmn[b], &bmx[b]);
                             rn += bn[b];
@@ -297,7 +308,7 @@ unsafe fn build_tree(nodes: *mut Node, items: *mut Item, n: u32) -> u32 {
                         right[b] = if rn > 0 { area(&rmn, &rmx) * rn as f64 } else { f64::INFINITY };
                     }
                     let (mut lmn, mut lmx, mut ln) = (EMPTY_MN, EMPTY_MX, 0u32);
-                    for b in 0..NB - 1 {
+                    for b in 0..nb - 1 {
                         if bn[b] > 0 {
                             grow(&mut lmn, &mut lmx, &bmn[b], &bmx[b]);
                             ln += bn[b];
@@ -310,19 +321,18 @@ unsafe fn build_tree(nodes: *mut Node, items: *mut Item, n: u32) -> u32 {
                             best = cost;
                             best_axis = axis;
                             best_split = b + 1;
-                            best_scale = scale;
                         }
                     }
                 }
                 let leaf_ok = w.count <= LEAF_MAX;
-                if best < f64::INFINITY && !(leaf_ok && best + parent_area >= parent_area * w.count as f64) {
+                if best < f64::INFINITY && !(leaf_ok && best + TRAVERSAL_COST * parent_area >= parent_area * w.count as f64) {
                     // partition: bin < best_split goes left
                     let (mut i, mut j) = (0usize, its.len());
                     while i < j {
                         let c = its[i].mn[best_axis] as f64 + its[i].mx[best_axis] as f64;
-                        let mut b = ((c - cmn[best_axis]) * best_scale) as usize;
-                        if b > NB - 1 {
-                            b = NB - 1;
+                        let mut b = ((c - cmn[best_axis]) * scale[best_axis]) as usize;
+                        if b > nb - 1 {
+                            b = nb - 1;
                         }
                         if b < best_split {
                             i += 1;
@@ -488,39 +498,73 @@ pub unsafe extern "C" fn raycast_query(gp: *const Geom, ray: *const f64, modes: 
         }
         let pad = PAD * (oa + g.max_abs);
         let t_lo = -pad / d[r.kz].abs(); // slack behind the origin
-        let inv = [1.0 / d[0], 1.0 / d[1], 1.0 / d[2]];
+
+        // Slab test, set up so the per-node work has no data-dependent branch but the last:
+        // near_k = (bound - (o_k +- pad)) * inv_k with the bound chosen by the sign of d_k, and
+        // "max(nears, t_lo) <= min(fars)" spelled as twelve comparisons ANDed together.
+        // An axis the ray does not move along (d_k == 0) gets inv 0 and biases -inf/+inf, so it
+        // drops out of the comparisons, and is checked by containment instead. A denormal d_k
+        // (1/d_k infinite) is left unconstrained: conservative.
+        let mut ni = [0usize; 3];
+        let mut fi = [0usize; 3];
+        let (mut on, mut of, mut inv) = ([0.0f64; 3], [0.0f64; 3], [0.0f64; 3]);
+        let (mut nbias, mut fbias) = ([0.0f64; 3], [0.0f64; 3]);
+        let mut contain = [false; 3];
+        let mut flat = false;
+        for k in 0..3 {
+            let iv = 1.0 / d[k];
+            ni[k] = k;
+            fi[k] = 4 + k;
+            if d[k] == 0.0 || iv - iv != 0.0 {
+                nbias[k] = f64::NEG_INFINITY;
+                fbias[k] = f64::INFINITY;
+                contain[k] = d[k] == 0.0;
+                flat = true;
+            } else if iv >= 0.0 {
+                inv[k] = iv;
+                on[k] = o[k] + pad;
+                of[k] = o[k] - pad;
+            } else {
+                inv[k] = iv;
+                ni[k] = 4 + k;
+                fi[k] = k;
+                on[k] = o[k] - pad;
+                of[k] = o[k] + pad;
+            }
+        }
 
         let mut stack = [0u32; STACK];
         let mut sp = 1usize;
         while sp > 0 {
             sp -= 1;
             let nd = &*g.nodes.add(stack[sp] as usize);
+            let f = nd as *const Node as *const f32;
 
-            let (mut tmin, mut tmax) = (t_lo, f64::INFINITY);
-            let mut miss = false;
-            for k in 0..3 {
-                let lo = nd.mn[k] as f64 - pad;
-                let hi = nd.mx[k] as f64 + pad;
-                if d[k] == 0.0 {
-                    if o[k] < lo || o[k] > hi {
-                        miss = true;
-                    }
-                } else {
-                    let t1 = (lo - o[k]) * inv[k];
-                    let t2 = (hi - o[k]) * inv[k];
-                    if t1 != t1 || t2 != t2 {
-                        continue; // 0 * inf (denormal direction component): drop the constraint
-                    }
-                    let (near, far) = if t1 < t2 { (t1, t2) } else { (t2, t1) };
-                    if near > tmin {
-                        tmin = near;
-                    }
-                    if far < tmax {
-                        tmax = far;
+            let mut n0 = (*f.add(ni[0]) as f64 - on[0]) * inv[0];
+            let mut n1 = (*f.add(ni[1]) as f64 - on[1]) * inv[1];
+            let mut n2 = (*f.add(ni[2]) as f64 - on[2]) * inv[2];
+            let mut f0 = (*f.add(fi[0]) as f64 - of[0]) * inv[0];
+            let mut f1 = (*f.add(fi[1]) as f64 - of[1]) * inv[1];
+            let mut f2 = (*f.add(fi[2]) as f64 - of[2]) * inv[2];
+            let mut ok = 1u32;
+            if flat {
+                n0 += nbias[0];
+                n1 += nbias[1];
+                n2 += nbias[2];
+                f0 += fbias[0];
+                f1 += fbias[1];
+                f2 += fbias[2];
+                for k in 0..3 {
+                    if contain[k] {
+                        ok &= (nd.mn[k] as f64 - pad <= o[k]) as u32 & (o[k] <= nd.mx[k] as f64 + pad) as u32;
                     }
                 }
             }
-            if miss || tmin > tmax {
+            ok &= (n0 <= f0) as u32 & (n0 <= f1) as u32 & (n0 <= f2) as u32;
+            ok &= (n1 <= f0) as u32 & (n1 <= f1) as u32 & (n1 <= f2) as u32;
+            ok &= (n2 <= f0) as u32 & (n2 <= f1) as u32 & (n2 <= f2) as u32;
+            ok &= (t_lo <= f0) as u32 & (t_lo <= f1) as u32 & (t_lo <= f2) as u32;
+            if ok == 0 {
                 continue;
             }
 

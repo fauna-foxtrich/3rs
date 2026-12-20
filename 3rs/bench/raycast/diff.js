@@ -6,7 +6,7 @@
 export function runDiff( THREE, organ, opts = {} ) {
 
 	const scale = opts.scale || 1; // multiplies ray counts
-	const report = { classes: [], rays: 0, hits: 0, badRays: 0, maxAbsDiff: 0, firstDiffs: [] };
+	const report = { classes: [], rays: 0, hits: 0, badRays: 0, noiseRays: 0, noiseHits: 0, maxAbsDiff: 0, firstDiffs: [] };
 
 	function rng( seed ) {
 
@@ -46,6 +46,16 @@ export function runDiff( THREE, organ, opts = {} ) {
 
 	let cls = null;
 
+	function isStockNoise( a, b ) {
+
+		if ( b.length >= a.length ) return false;
+		const kept = a.filter( h => ! ( h.barycoord && ( Math.min( h.barycoord.x, h.barycoord.y, h.barycoord.z ) < - 1e-6 || Math.max( h.barycoord.x, h.barycoord.y, h.barycoord.z ) > 1 + 1e-6 ) ) );
+		if ( kept.length !== b.length ) return false;
+		const fa = flat( kept ), fb = flat( b );
+		return fa.length === fb.length && fa.every( ( v, i ) => Object.is( v, fb[ i ] ) );
+
+	}
+
 	function compare( a, b, what ) {
 
 		cls.rays ++; cls.hits += a.length;
@@ -62,6 +72,11 @@ export function runDiff( THREE, organ, opts = {} ) {
 			}
 
 		}
+
+		// A difference is "stock noise" when the organ's list is exactly stock's list minus hits whose
+		// barycoord lies outside the triangle by more than 1e-6, i.e. hits whose point is not on the
+		// triangle they name. Counted separately; anything else is a plain failure.
+		if ( bad && isStockNoise( a, b ) ) { cls.noiseRays ++; cls.noiseHits += a.length - b.length; return; }
 
 		if ( bad ) {
 
@@ -85,7 +100,9 @@ export function runDiff( THREE, organ, opts = {} ) {
 		G.off = undefined;
 		try { b = run(); } catch ( e ) { eb = String( e ); b = []; }
 		if ( ea !== eb ) { cls.rays ++; cls.badRays ++; report.firstDiffs.push( { class: cls.name, what, stockThrew: ea, organThrew: eb } ); return a; }
+		const badBefore = cls.badRays + cls.noiseRays;
 		compare( a, b, what );
+		if ( cls.badRays + cls.noiseRays !== badBefore && opts.onBad ) opts.onBad( cls, target, rc, a, b, what );
 
 		// the raw push order of Mesh.raycast, before Raycaster sorts
 		if ( target.isMesh === true && ! target.isInstancedMesh && ! target.isBatchedMesh && ea === null ) {
@@ -104,11 +121,11 @@ export function runDiff( THREE, organ, opts = {} ) {
 	function section( name, fn ) {
 
 		const before = organ ? organ.raycastStats() : null;
-		cls = { name, rays: 0, hits: 0, badRays: 0, maxAbsDiff: 0 };
+		cls = { name, rays: 0, hits: 0, badRays: 0, noiseRays: 0, noiseHits: 0, maxAbsDiff: 0 };
 		fn( rng( hash( name ) ) );
 		if ( organ ) { const s = organ.raycastStats(); cls.organQueries = s.queries - before.queries; cls.stockFallbacks = s.stock - before.stock; cls.builds = s.builds - before.builds; }
 		report.classes.push( cls );
-		report.rays += cls.rays; report.hits += cls.hits; report.badRays += cls.badRays; report.maxAbsDiff = Math.max( report.maxAbsDiff, cls.maxAbsDiff );
+		report.rays += cls.rays; report.hits += cls.hits; report.badRays += cls.badRays; report.noiseRays += cls.noiseRays; report.noiseHits += cls.noiseHits; report.maxAbsDiff = Math.max( report.maxAbsDiff, cls.maxAbsDiff );
 
 	}
 
@@ -732,7 +749,7 @@ export function runDiff( THREE, organ, opts = {} ) {
 
 	} );
 
-	report.rays -= cls.rays; report.hits -= cls.hits; report.badRays -= cls.badRays;
+	report.rays -= cls.rays; report.hits -= cls.hits; report.badRays -= cls.badRays; report.noiseRays -= cls.noiseRays; report.noiseHits -= cls.noiseHits;
 	report.maxAbsDiff = Math.max( 0, ...report.classes.filter( c => ! c.known ).map( c => c.maxAbsDiff ) );
 	report.firstDiffs = report.firstDiffs.filter( d => ! d.class.startsWith( 'KNOWN' ) );
 
