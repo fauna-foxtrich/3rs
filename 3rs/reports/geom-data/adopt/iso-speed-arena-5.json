@@ -1,0 +1,102 @@
+{
+ "rows": [
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.07596899234047232,
+   "organ": 0.03161290316812454,
+   "stockMin": 0.07441860460495764,
+   "organMin": 0.030967741916256567,
+   "ratio": 2.4031007825017556,
+   "crossings": 1,
+   "samples": [
+    3225,
+    7750
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 1000000,
+   "born": "three",
+   "stock": 7.700000002980232,
+   "organ": 3.100000001490116,
+   "stockMin": 7.600000008940697,
+   "organMin": 3.0749999955296516,
+   "ratio": 2.4838709675093473,
+   "crossings": 1,
+   "samples": [
+    50,
+    100
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 5000000,
+   "born": "three",
+   "stock": 38.599999994039536,
+   "organ": 15.699999988079071,
+   "stockMin": 38.099999994039536,
+   "organMin": 15.5,
+   "ratio": 2.4585987276018035,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.07795275595244461,
+   "organ": 0.03712121216636716,
+   "stockMin": 0.07716535418991029,
+   "organMin": 0.03674242419726921,
+   "ratio": 2.099951790450204,
+   "crossings": 1,
+   "samples": [
+    3175,
+    6600
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 1000000,
+   "born": "user",
+   "stock": 7.9000000059604645,
+   "organ": 3.8333333333333335,
+   "stockMin": 7.8499999940395355,
+   "organMin": 3.5999999940395355,
+   "ratio": 2.060869566772295,
+   "crossings": 1,
+   "samples": [
+    50,
+    75
+   ]
+  },
+  {
+   "op": "attribute.applyMatrix4",
+   "n": 5000000,
+   "born": "user",
+   "stock": 39.29999998211861,
+   "organ": 18.799999982118607,
+   "stockMin": 38.69999998807907,
+   "organMin": 18.5,
+   "ratio": 2.0904255329520387,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ]
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 16489,
+  "copiedIn": 3874104864,
+  "copiedOut": 3874104864
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

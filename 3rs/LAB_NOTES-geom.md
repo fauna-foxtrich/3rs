@@ -29,3 +29,12 @@ Log:
   addons page (temporary edits on the Mac copy only, restored); Chrome differential 1318 / 0, arena 1318 / 0, 1M + 5M 352 / 0.
 - Stock bbox at 5M is 108-111 ms when 10k and 1M ran first in the page, 24.5-27.4 alone; the 4-9x shared-page slowdown of the first run did not
   reproduce in the final run. Report written from `3rs/reports/geom-data/`.
+- 17:50 adoption round: merged trunk (seam + gate). One instance, one memory: scratch from slab.malloc (256 kB bump block + own blocks),
+  views re-read at each entry and after each allocation. `crate::host::js_cos` did not link until the extern block in lib.rs got
+  `#[link(wasm_import_module = "env")]`. Sphere trig now in the kernel through the host imports. Hook moved to BufferAttribute.prototype.
+  Arena mode: `geomArena: true` with `growth: 'fixed' | 'resizable'` only. Test entry points: `GEOM_ARENA_MB`, `GEOM_PREFILL_MB` still work
+  in run-node.mjs; page.html `mode=arena`; unit suites with a config via `node 3rs/diff/unit.mjs --cfg=...`.
+- 17:55 seam above 2^31: `slab.malloc( 700 MB )` x3, then 6000 objects + updateMatrixWorld throws at slab.js:974 (`>> 2` on an address).
+- 18:16 Mac gates green (unit 1982 / 0, addons 145 / 0, differential 1318 / 0 both modes, 352 / 0 big). Oracle on the Mac shows 16 trig
+  mismatches with geom off too (x86 fixtures, arm64 Node). Arena mode at 5M falls back to stock for kernel-born arrays: finalizers lag,
+  the fixed reservation fills. Gate --quick on hearth: PASS.
