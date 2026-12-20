@@ -11,15 +11,16 @@ fs.mkdirSync( dst, { recursive: true } );
 const core = fs.readFileSync( path.join( src, 'three.core.js' ), 'utf8' ), mod = fs.readFileSync( path.join( src, 'three.module.js' ), 'utf8' );
 
 const M = [
-	[ 'matrices published into the objects as soon as the run is computed (early)', 'userread:1000', 'core', '_kernel.mv_update( bLIST, count, 1 );',
-		'_kernel.mv_update( bLIST, count, 1 ); for ( let k = 0; k < count; k ++ ) { const i = U32[ LIST + k ]; for ( let e = 0; e < 16; e ++ ) F64[ MV + i * 16 + e ] = F64[ OUT + k * 25 + e ]; }' ],
+	[ 'matrices published into the objects as soon as the run is computed (early)', 'userread:1000', 'core', 'mvStats.batched += count;\n\tnext = OUT;\n\tmvComputed = true;',
+		'mvStats.batched += count; for ( let k = i, q = 0; k < j; k ++ ) { const o = list[ k ].object; if ( o.layers.test( layers ) === false ) continue; for ( let e = 0; e < 16; e ++ ) o.modelViewMatrix.elements[ e ] = F64[ OUT + q * 25 + e ]; q ++; }\n\tnext = OUT;\n\tmvComputed = true;' ],
 	[ 'texture.onUpdate not treated as user code', 'usercode:2000', 'module', /mvUserCode\(\); \/\/ 3rs organ\/mv: user code inside a draw\n(\s*texture\.onUpdate\( texture \);)/g, '$1' ],
 	[ 'onBeforeCompile / customProgramCacheKey not treated as user code', 'usercode:2000', 'core', 'if ( material.onBeforeCompile !== MBC || material.customProgramCacheKey !== MCK ) mvUserCode();', '' ],
 	[ 'no new run after in-draw user code', 'usercode:2000', 'module', '( computed === true && epoch !== mvEpoch )', 'false' ],
 	[ 'hooked objects treated as plain', 'hooks:5000', 'core', 'object.onBeforeRender !== OBR || object.onAfterRender !== OAR || ', '' ],
 	[ 'material.onBeforeRender ignored', 'hooks:5000', 'core', 'material.onBeforeRender !== MBR || ', '' ],
 	[ 'layer test skipped in the run', 'multicam:4000', 'core', 'if ( object.layers.test( layers ) === false ) continue;', '' ],
-	[ 'foreign world matrix treated as slab', 'mixed:3000', 'core', ' || object[ kForeign ] !== false ) break;', ' ) break;' ],
+	[ 'foreign world matrix treated as slab', 'mixed:3000', 'core', 'if ( object[ kForeign ] !== false ) return false;', '' ],
+	[ 'handed-out world matrix, written by user code, read from the slab', 'exposed:2000', 'core', 'if ( ( U8[ object[ kF ] + 1 ] & X_W ) === 0 ) return true;', 'return true;' ],
 	[ 'shadow pass also writes the normal matrix', 'shadows:3000', 'module', 'if ( batched === true ) mvPublishShadow( object );', 'if ( batched === true ) mvPublish( object );' ],
 	[ 'shadow hooks treated as plain', 'shadows:3000', 'core', 'return object.onBeforeShadow === OBS && object.onAfterShadow === OAS && ', 'return ' ],
 	[ 'shadow: after in-draw user code, keep the visibility decisions made ahead (recompute matrices only)', 'shadowuser:2000', 'module',
@@ -27,7 +28,7 @@ const M = [
 		'for ( let j = k + 1; j < count; j ++ ) _queue[ j ].modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, _queue[ j ].matrixWorld );' ],
 	[ 'shadow: in-draw user code not noticed', 'shadowuser:2000', 'module', 'if ( epoch !== mvEpoch ) {\n\n\t\t\t\t// user code ran', 'if ( false ) {\n\n\t\t\t\t// user code ran' ],
 	[ 'upload callbacks not treated as user code', 'shadowuser:2000', 'core', 'if ( f !== AUC && f !== IUC ) mvUserCode();', '' ],
-	[ 'one element of one matrix per run off by one ulp', 'flat:1000', 'core', '_kernel.mv_update( bLIST, count, 1 );', '_kernel.mv_update( bLIST, count, 1 ); F64[ OUT + 12 ] *= 1 + 2 ** -52;' ],
+	[ 'one element of one matrix per run off by one ulp', 'flat:1000', 'core', '_kernel.mv_update( bLIST, count, 1 | flagF32 );', '_kernel.mv_update( bLIST, count, 1 | flagF32 ); F64[ OUT + 12 ] *= 1 + 2 ** -52;' ],
 	[ 'override material ignored in the run', 'multicam:4000', 'core', 'if ( material.allowOverride === true && overrideMaterial !== null ) material = overrideMaterial;\n\n\t\tif ( object.onBeforeRender', 'if ( object.onBeforeRender' ]
 ];
 

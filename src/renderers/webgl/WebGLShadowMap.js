@@ -17,6 +17,7 @@ import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
+import { worldOf } from '../../wasm/slab.js';
 import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN } from '../../wasm/mv.js';
 
 const _cubeDirections = [
@@ -582,7 +583,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 					flushCasters( camera, shadowCamera, light, type );
 					if ( _resume !== null ) return;
 
-					object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+					object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
 					drawCaster( object, camera, shadowCamera, light, type );
 
 				}
@@ -620,7 +621,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 			_queue[ k ] = null; // hold no objects between passes
 
 			if ( batched === true ) mvPublishShadow( object ); // computed ahead by the kernel, published at the stock moment
-			else object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+			else object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
 
 			drawCaster( object, camera, shadowCamera, light, type );
 
@@ -728,7 +729,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
 
-				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
 
 				const geometry = objects.update( object );
 				const material = object.material;

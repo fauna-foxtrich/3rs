@@ -8,30 +8,35 @@
 
 static mut CAM: *const f64 = core::ptr::null(); // f64 x16: camera.matrixWorldInverse, copied in by the glue per call
 static mut OUT: *mut f64 = core::ptr::null_mut(); // f64 x25 per list position: modelView (16) then normal matrix (9)
+static mut OUT32: *mut f32 = core::ptr::null_mut(); // f32 x25 per list position: the same, rounded (flag 2)
 
 #[no_mangle]
-pub unsafe extern "C" fn mv_init(cam: *const f64, out: *mut f64) {
+pub unsafe extern "C" fn mv_init(cam: *const f64, out: *mut f64, out32: *mut f32) {
     CAM = cam;
     OUT = out;
+    OUT32 = out32;
 }
 
-/// For list position k (slot = list[k]): OUT[k] = CAM * WORLD[slot] and, if `normal != 0`, its normal matrix.
+/// For list position k (slot = list[k]): OUT[k] = CAM * world(slot) and, if `flags & 1`, its normal matrix.
+/// `flags & 2`: also write both to OUT32 as f32 (f64 -> f32 demotion rounds to nearest even, exactly what a
+/// Float32Array store does), for a submit loop that uploads straight from linear memory.
 /// The results go to the run's scratch, not to the objects' columns: the glue copies each one into the
 /// object's modelViewMatrix / normalMatrix at the moment stock would have computed it, so nothing can
 /// observe a value early. The shadow pass passes normal = 0 (stock computes no normal matrix there).
 #[no_mangle]
-pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, normal: u32) {
-    let (out, world) = (OUT, super::A_WORLD as *const f64);
+pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, flags: u32) {
+    let (out, out32) = (OUT, OUT32);
     let a = core::ptr::read(CAM as *const [f64; 16]);
     let (a11, a12, a13, a14) = (a[0], a[4], a[8], a[12]);
     let (a21, a22, a23, a24) = (a[1], a[5], a[9], a[13]);
     let (a31, a32, a33, a34) = (a[2], a[6], a[10], a[14]);
     let (a41, a42, a43, a44) = (a[3], a[7], a[11], a[15]);
-    let normal = normal != 0;
+    let normal = flags & 1 != 0;
+    let single = flags & 2 != 0;
 
     for k in 0..count {
         let i = *list.add(k) as usize;
-        let b = core::ptr::read(world.add(i * 16) as *const [f64; 16]);
+        let b = core::ptr::read(crate::world(i) as *const [f64; 16]);
         let o = out.add(k * 25);
         let (b11, b12, b13, b14) = (b[0], b[4], b[8], b[12]);
         let (b21, b22, b23, b24) = (b[1], b[5], b[9], b[13]);
@@ -59,6 +64,12 @@ pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, normal: u32) 
         t[11] = a41 * b13 + a42 * b23 + a43 * b33 + a44 * b43;
         t[15] = a41 * b14 + a42 * b24 + a43 * b34 + a44 * b44;
         core::ptr::write(o as *mut [f64; 16], t);
+        if single {
+            let o32 = out32.add(k * 25);
+            for e in 0..16 {
+                *o32.add(e) = t[e] as f32;
+            }
+        }
 
         if normal {
             // Matrix3.setFromMatrix4: te = [ me0, me1, me2, me4, me5, me6, me8, me9, me10 ]
@@ -90,6 +101,12 @@ pub unsafe extern "C" fn mv_update(list: *const u32, count: usize, normal: u32) 
                 r[8] = (n22 * n11 - n21 * n12) * det_inv;
             }
             core::ptr::write(o.add(16) as *mut [f64; 9], r);
+            if single {
+                let o32 = out32.add(k * 25 + 16);
+                for e in 0..9 {
+                    *o32.add(e) = r[e] as f32;
+                }
+            }
         }
     }
 }

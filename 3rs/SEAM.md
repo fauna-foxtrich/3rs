@@ -33,3 +33,8 @@ Port first. Take an optimisation when it falls out cheaply and leaves the draw s
 
 ## Where the frame goes (stock r187, measured 2026-12-19, hearth, 10k–50k meshes)
 Per-draw submit loop (`renderObjects` → `renderObject` → `renderBufferDirect` → `setProgram`) 63% of `render()` CPU; `projectObject` 15% (39% when most is culled); `updateMatrixWorld` 12%; sort 5% (8–10% when things move); shadow pass 34% of a shadowed scene. About 15% is the GL calls themselves, which stay in JS whatever owns the loop. Full tables: `/home/giblfiz/hearth/3rs-three-r187/3rs-bench/results/bench.md`.
+
+## Found the hard way (add to this list in your report)
+- **Trig is imported from the host, never ported.** Rust's libm differs from Chrome's `Math.sin` on about 3% of calls and `Math.acos` on 5.5%; `extern "C" fn sin` links compiler-builtins silently instead of importing. Use the seam's `js_*` imports. The cost is a wasm→JS call per use, so keep trig out of inner loops where three does.
+- **JS number semantics**: `Math.round` rounds halves toward +∞; `Math.min/max` propagate NaN; three's `divideScalar` multiplies by `1/s`.
+- **three's unit scripts set a Vulkan driver path that does not exist on hearth**; the suite is green with it broken. Do not "fix" it inside the unit run.

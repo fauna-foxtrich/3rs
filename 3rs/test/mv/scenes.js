@@ -5,7 +5,7 @@
 
 export const SCENES = {
 	flat: [ 1000, 10000, 50000 ], hier: [ 10000 ], shadows: [ 3000 ], vsm: [ 1000 ], transmission: [ 2000 ],
-	hooks: [ 5000 ], multicam: [ 4000 ], mixed: [ 3000 ], usercode: [ 2000 ], userread: [ 1000 ], shadowuser: [ 2000 ]
+	hooks: [ 5000 ], multicam: [ 4000 ], mixed: [ 3000 ], usercode: [ 2000 ], userread: [ 1000 ], shadowuser: [ 2000 ], exposed: [ 2000 ]
 };
 
 export function build( THREE, name, n, renderer, R ) {
@@ -276,6 +276,53 @@ export function build( THREE, name, n, renderer, R ) {
 
 		frame = f => { for ( let j = 6; j < mats.length; j ++ ) if ( ( f + j ) % 2 === 0 ) mats[ j ].userData.tex.needsUpdate = true; if ( f >= 1 ) { mats[ 7 + f ].needsUpdate = true; mats[ 13 ].needsUpdate = true; } plain( f ); }; // recompiles in later frames, too
 		frames = 4;
+
+	} else if ( name === 'exposed' ) {
+
+		// world matrices handed out to user code ( obj.matrixWorld read ) and then written in place, behind the
+		// slab's back: by hooks of other objects during the main and the shadow pass, by a callback inside a draw,
+		// and between frames on objects three does not update itself. Stock reads the Matrix4 as it then stands.
+		renderer.shadowMap.enabled = true;
+		sun.castShadow = true; sun.shadow.mapSize.set( 512, 512 );
+		const sc = sun.shadow.camera; sc.left = sc.bottom = - side * 1.2; sc.right = sc.top = side * 1.2; sc.near = 1; sc.far = side * 6;
+		populate( n, mats.slice( 0, 4 ), false );
+		const poke = ( tag, i ) => {
+
+			for ( let k = ( i * 7 ) % 13; k < n; k += 13 ) { const e = meshes[ k ].matrixWorld.elements; e[ 12 ] += 0.5; e[ 0 ] *= 1.25; e[ 5 ] = - e[ 5 ]; }
+			R.add( tag, [ i ] );
+
+		};
+		for ( let i = 0; i < n; i ++ ) {
+
+			const m = meshes[ i ];
+			m.castShadow = true; m.receiveShadow = true;
+			if ( i % 3 === 0 ) R.add( 150, m.matrixWorld.elements ); // handed out, never written
+			if ( i % 97 === 4 ) m.onBeforeRender = () => poke( 152, i );
+			if ( i % 89 === 7 ) m.onBeforeShadow = () => poke( 154, i );
+			if ( i % 29 === 1 ) m.matrixWorldAutoUpdate = false;
+			if ( i % 31 === 2 ) m.matrixAutoUpdate = false;
+
+		}
+
+		const data = new Uint8Array( 16 ).fill( 200 );
+		const tex = new THREE.DataTexture( data, 2, 2 ); tex.needsUpdate = true; tex.onUpdate = () => poke( 156, 3 );
+		const tm = new THREE.MeshStandardMaterial( { map: tex } );
+		for ( let i = 9; i < n; i += 211 ) meshes[ i ].material = tm;
+		scene.updateMatrixWorld();
+		frame = f => {
+
+			tex.needsUpdate = true;
+			for ( let i = 0; i < n; i ++ ) {
+
+				if ( i % 29 === 1 ) meshes[ i ].matrixWorld.elements[ 13 ] += 0.75;
+				if ( i % 31 === 2 ) meshes[ i ].matrix.elements[ 12 ] -= 0.5;
+				if ( i % 37 === 3 ) meshes[ i ].matrixWorld.elements[ 14 ] += 2; // overwritten by the update inside render()
+
+			}
+
+			plain( f );
+
+		};
 
 	} else if ( name === 'shadowuser' ) {
 

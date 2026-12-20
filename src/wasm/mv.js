@@ -4,16 +4,18 @@
 // Stock, per object per pass (WebGLRenderer.renderObject, WebGLShadowMap.renderObject):
 //   object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
 //   object.normalMatrix.getNormalMatrix( object.modelViewMatrix );        (main passes only)
-// Here: modelViewMatrix / normalMatrix of every Object3D are views onto two columns of the kernel's
-// linear memory. The kernel computes both for a whole *run* of render items ahead of their draws,
-// into a scratch block; when the draw loop reaches an item it copies that item's 25 numbers into the
-// object's columns (mvPublish) at the exact point where stock would have done the multiply. Nothing
-// is visible in an object's public fields before stock would have put it there.
+// Here: the kernel computes both for a whole *run* of render items ahead of their draws, into a scratch
+// block; when the draw loop reaches an item it copies that item's 25 numbers into the object's two
+// matrices (mvPublish) at the exact point where stock would have done the multiply. Nothing is visible
+// in an object's public fields before stock would have put it there. modelViewMatrix / normalMatrix
+// themselves are stock: plain Matrix4 / Matrix3 with plain-array elements (see 3rs/reports/mv.md for
+// why they are not views onto linear memory).
 //
 // A run is a stretch of a render list in which three calls no user code between the items: it ends
 // at the first item whose object has its own onBeforeRender / onAfterRender (or, in the shadow pass,
 // onBeforeShadow / onAfterShadow), whose material has its own onBeforeRender, or whose world matrix
-// is not a slab view. That item takes the stock per-object path, and the next run is computed after
+// the kernel cannot read from the slab (not slab-backed, replaced, or handed out to user code and
+// since written). That item takes the stock per-object path, and the next run is computed after
 // its hooks have run, so whatever a hook moved (itself, other objects, the camera) is picked up.
 //
 // three can also call user code from INSIDE a draw (onBeforeCompile, customProgramCacheKey,
@@ -22,95 +24,81 @@
 //
 // Switch (contract §3): globalThis.__3RS = { off: true } or { off: [ 'mv' ] } (both passes),
 // { off: [ 'mv-main' ] } / { off: [ 'mv-shadow' ] } (one of them). Read at every render list, so one
-// page can run A/B. The storage is the same on both paths; with the organ off three's own JS writes
-// through the views.
+// page can run A/B.
 //
-// Columns owned by this organ (contract §10), allocated with slab.organAlloc():
+// No per-object column. Scratch owned by this organ (slab.alloc, never moves), per position of the
+// current run (CHUNK entries, default 128):
 //
-//   per Object3D slot (MAX_NODES entries)
-//   MV    f64 x16  object.modelViewMatrix.elements   writes: glue (mvPublish), or any JS through the view   reads: uniform upload, user code
-//   NM    f64 x9   object.normalMatrix.elements      writes: glue (mvPublish), or any JS through the view   reads: uniform upload, user code
-//   scratch, per position of the current run (RUN_CAP = 65536 entries)
-//   LIST  u32      slot of the item's object                          writes: glue     reads: kernel
-//   OUT   f64 x25  modelView (16) and normal matrix (9) of that item   writes: kernel   reads: glue (mvPublish)
-//   CAM   f64 x16  camera.matrixWorldInverse of the run               writes: glue     reads: kernel
+//   LIST   u32      slot of the item's object                           writes: glue     reads: kernel
+//   OUT    f64 x25  modelView (16) and normal matrix (9) of that item    writes: kernel   reads: glue (mvPublish)
+//   OUT32  f32 x25  the same numbers rounded to f32 (what gl.uniformMatrix*fv receives); only written
+//                   while mvEmitF32( true )                             writes: kernel   reads: the submit organ
+//   CAM    f64 x16  camera.matrixWorldInverse of the run                writes: glue     reads: kernel
+// World matrices are read by the kernel straight from the seam's slab ( crate::world( slot ) ).
 
-import { kI, kH, kForeign, MAX_NODES, MEMORY, organAlloc, _kernel as ex } from './slab.js';
-import { Matrix4 } from '../math/Matrix4.js';
-import { Matrix3 } from '../math/Matrix3.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, slab, organOff } from './slab.js';
 import { Material } from '../materials/Material.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
 
-const N = MAX_NODES;
-const F64 = new Float64Array( MEMORY.buffer );
-const U32 = new Uint32Array( MEMORY.buffer );
+const ex = slab.kernel;
+const ready = ex !== null; // false: the kernel could not be instantiated, organOff() is then true for every name
 
-const RUN_CAP = 1 << 16; // longest run handed to the kernel in one call; a longer stretch is simply several runs
-
-const bMV = organAlloc( N * 128 ), bNM = organAlloc( N * 72 );
-const bLIST = organAlloc( RUN_CAP * 4 ), bOUT = organAlloc( RUN_CAP * 200 ), bCAM = organAlloc( 128 );
-const MV = bMV >> 3, NM = bNM >> 3, LIST = bLIST >> 2, OUT = bOUT >> 3, CAM = bCAM >> 3;
-
-ex.mv_init( bCAM, bOUT );
-
-// Longest run actually used: __3RS.mvChunk (read once), default 128.
+// Longest run handed to the kernel in one call: __3RS.mvChunk (read once), default 128.
 // Finding a run means reading every item's object, layers and material, which the draw loop is about to
 // read again. With runs of ~128 items the second read finds them in the CPU cache and the pre-pass is nearly
 // free; with one run per 10k-item list every object is swept twice, and render() measured 4-6% SLOWER than
 // stock (3rs/bench/results/mv-chunk-calibration.txt). So: ceil( items / 128 ) crossings per list, not one.
 const CFG = globalThis.__3RS || {};
-const CHUNK = Math.max( 1, Math.min( RUN_CAP, CFG.mvChunk | 0 || 128 ) );
+const CHUNK = Math.max( 1, Math.min( 1 << 16, CFG.mvChunk | 0 || 128 ) );
+
+const bLIST = ready ? slab.alloc( CHUNK * 4 ) : 0, bOUT = ready ? slab.alloc( CHUNK * 200 ) : 0;
+const bOUT32 = ready ? slab.alloc( CHUNK * 100 ) : 0, bCAM = ready ? slab.alloc( 128 ) : 0;
+const LIST = bLIST >> 2, OUT = bOUT >> 3, CAM = bCAM >> 3;
 const LIST_END = LIST + CHUNK;
+
+if ( ready ) ex.mv_init( bCAM, bOUT, bOUT32 );
+
+// The arrays over wasm memory are replaced when it grows (any allocation, any `new Object3D`): be told.
+let F64 = slab.F64, U32 = slab.U32, U8 = slab.U8;
+slab.onGrow( () => {
+
+	F64 = slab.F64; U32 = slab.U32; U8 = slab.U8;
+
+} );
+
+const X_W = 2; // slab.js's `exposed` bit "user code holds the world Matrix4" (flags address + 1); not exported there
 
 export const mvStats = { crossings: 0, batched: 0, runs: 0, resumes: 0 };
 if ( globalThis.__3RS !== undefined && globalThis.__3RS !== null ) globalThis.__3RS.mvStats = mvStats; // test / bench hook: only when the page set __3RS up
 
-// ---- views ------------------------------------------------------------------------------------
-// Same shape as slab.js's SlabMatrix4: `elements` is a Float64Array view (stock: plain Array), the
-// handle keeps the slot alive for as long as the view is, clone() yields a plain Matrix4 / Matrix3.
+// ---- for the submit organ ---------------------------------------------------------------------
+// While on, every kernel call also writes OUT32: position k of the run just computed is
+// slab.F32[ ( mvScratch.out32 >> 2 ) + k * 25 .. + 25 ), modelView (16) then normal matrix (9, main passes only),
+// each the f64 result rounded as a Float32Array store rounds it. Valid until the next mvRun / mvShadowFlush.
 
-function MvMatrix4( elements, h ) {
+let flagF32 = CFG.mvF32 === true ? 2 : 0;
+export const mvScratch = { list: bLIST, out: bOUT, out32: bOUT32, cam: bCAM, stride: 25, capacity: CHUNK };
+export function mvEmitF32( on ) {
 
-	this.elements = elements;
-	this[ kH ] = h;
-
-}
-
-MvMatrix4.prototype = Object.create( Matrix4.prototype, {
-	constructor: { value: Matrix4, writable: true, configurable: true }
-} );
-
-function MvMatrix3( elements, h ) {
-
-	this.elements = elements;
-	this[ kH ] = h;
+	flagF32 = on === true ? 2 : 0;
 
 }
 
-MvMatrix3.prototype = Object.create( Matrix3.prototype, {
-	constructor: { value: Matrix3, writable: true, configurable: true }
-} );
+// Can the kernel read this object's world matrix from the slab? Not if it is not slab-backed or was replaced
+// ( kForeign ), and not if user code holds the Matrix4 and it no longer says what the slab says (stock reads the
+// Matrix4, whatever was written into it).
+function slabWorld( object ) {
 
-// A slot can be recycled, so both columns are reset to the identity when the views are made.
-export function modelViewMatrixView( h ) {
+	if ( object[ kForeign ] !== false ) return false;
+	if ( ( U8[ object[ kF ] + 1 ] & X_W ) === 0 ) return true;
 
-	const o = MV + h.i * 16;
-	F64[ o ] = 1; F64[ o + 1 ] = 0; F64[ o + 2 ] = 0; F64[ o + 3 ] = 0;
-	F64[ o + 4 ] = 0; F64[ o + 5 ] = 1; F64[ o + 6 ] = 0; F64[ o + 7 ] = 0;
-	F64[ o + 8 ] = 0; F64[ o + 9 ] = 0; F64[ o + 10 ] = 1; F64[ o + 11 ] = 0;
-	F64[ o + 12 ] = 0; F64[ o + 13 ] = 0; F64[ o + 14 ] = 0; F64[ o + 15 ] = 1;
-	return new MvMatrix4( F64.subarray( o, o + 16 ), h );
+	const e = object[ kMatrixWorld ].elements, b = object[ kSlot ].x + XF_WORLD;
 
-}
-
-export function normalMatrixView( h ) {
-
-	const o = NM + h.i * 9;
-	F64[ o ] = 1; F64[ o + 1 ] = 0; F64[ o + 2 ] = 0;
-	F64[ o + 3 ] = 0; F64[ o + 4 ] = 1; F64[ o + 5 ] = 0;
-	F64[ o + 6 ] = 0; F64[ o + 7 ] = 0; F64[ o + 8 ] = 1;
-	return new MvMatrix3( F64.subarray( o, o + 9 ), h );
+	return Object.is( e[ 0 ], F64[ b ] ) && Object.is( e[ 1 ], F64[ b + 1 ] ) && Object.is( e[ 2 ], F64[ b + 2 ] ) && Object.is( e[ 3 ], F64[ b + 3 ] ) &&
+		Object.is( e[ 4 ], F64[ b + 4 ] ) && Object.is( e[ 5 ], F64[ b + 5 ] ) && Object.is( e[ 6 ], F64[ b + 6 ] ) && Object.is( e[ 7 ], F64[ b + 7 ] ) &&
+		Object.is( e[ 8 ], F64[ b + 8 ] ) && Object.is( e[ 9 ], F64[ b + 9 ] ) && Object.is( e[ 10 ], F64[ b + 10 ] ) && Object.is( e[ 11 ], F64[ b + 11 ] ) &&
+		Object.is( e[ 12 ], F64[ b + 12 ] ) && Object.is( e[ 13 ], F64[ b + 13 ] ) && Object.is( e[ 14 ], F64[ b + 14 ] ) && Object.is( e[ 15 ], F64[ b + 15 ] );
 
 }
 
@@ -121,12 +109,7 @@ let disabled = false;
 /** Is the named organ ('mv-main', 'mv-shadow') switched off? Called once per render list, not per object. */
 export function mvOff( name ) {
 
-	if ( disabled === true ) return true;
-	const c = globalThis.__3RS;
-	if ( c === undefined || c === null ) return false;
-	const off = c.off;
-	if ( off === undefined || off === false ) return false;
-	return off === true || ( Array.isArray( off ) && ( off.includes( 'mv' ) || off.includes( name ) ) );
+	return disabled === true || organOff( 'mv' ) || organOff( name );
 
 }
 
@@ -221,7 +204,7 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 		let material = item.material;
 		if ( material.allowOverride === true && overrideMaterial !== null ) material = overrideMaterial;
 
-		if ( object.onBeforeRender !== OBR || object.onAfterRender !== OAR || material.onBeforeRender !== MBR || object[ kForeign ] !== false ) break;
+		if ( object.onBeforeRender !== OBR || object.onAfterRender !== OAR || material.onBeforeRender !== MBR || slabWorld( object ) === false ) break;
 
 		U32[ p ++ ] = object[ kI ];
 
@@ -239,9 +222,9 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 	const ce = camera.matrixWorldInverse.elements;
 	for ( let k = 0; k < 16; k ++ ) F64[ CAM + k ] = ce[ k ];
 
-	ex.mv_update( bLIST, count, 1 );
+	ex.mv_update( bLIST, count, 1 | flagF32 );
 
-	mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
+	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
 	next = OUT;
 	mvComputed = true;
 	return j;
@@ -254,17 +237,17 @@ let next = OUT; // scratch position of the next item to publish
 // SCAFFOLD: remove when the draw loop lands: the kernel then writes the columns itself as it reaches each item.
 export function mvPublish( object ) {
 
-	const s = next, i = object[ kI ], m = MV + i * 16, n = NM + i * 9;
+	const s = next, m = object.modelViewMatrix.elements, n = object.normalMatrix.elements;
 	next = s + 25;
 
-	F64[ m ] = F64[ s ]; F64[ m + 1 ] = F64[ s + 1 ]; F64[ m + 2 ] = F64[ s + 2 ]; F64[ m + 3 ] = F64[ s + 3 ];
-	F64[ m + 4 ] = F64[ s + 4 ]; F64[ m + 5 ] = F64[ s + 5 ]; F64[ m + 6 ] = F64[ s + 6 ]; F64[ m + 7 ] = F64[ s + 7 ];
-	F64[ m + 8 ] = F64[ s + 8 ]; F64[ m + 9 ] = F64[ s + 9 ]; F64[ m + 10 ] = F64[ s + 10 ]; F64[ m + 11 ] = F64[ s + 11 ];
-	F64[ m + 12 ] = F64[ s + 12 ]; F64[ m + 13 ] = F64[ s + 13 ]; F64[ m + 14 ] = F64[ s + 14 ]; F64[ m + 15 ] = F64[ s + 15 ];
+	m[ 0 ] = F64[ s ]; m[ 1 ] = F64[ s + 1 ]; m[ 2 ] = F64[ s + 2 ]; m[ 3 ] = F64[ s + 3 ];
+	m[ 4 ] = F64[ s + 4 ]; m[ 5 ] = F64[ s + 5 ]; m[ 6 ] = F64[ s + 6 ]; m[ 7 ] = F64[ s + 7 ];
+	m[ 8 ] = F64[ s + 8 ]; m[ 9 ] = F64[ s + 9 ]; m[ 10 ] = F64[ s + 10 ]; m[ 11 ] = F64[ s + 11 ];
+	m[ 12 ] = F64[ s + 12 ]; m[ 13 ] = F64[ s + 13 ]; m[ 14 ] = F64[ s + 14 ]; m[ 15 ] = F64[ s + 15 ];
 
-	F64[ n ] = F64[ s + 16 ]; F64[ n + 1 ] = F64[ s + 17 ]; F64[ n + 2 ] = F64[ s + 18 ];
-	F64[ n + 3 ] = F64[ s + 19 ]; F64[ n + 4 ] = F64[ s + 20 ]; F64[ n + 5 ] = F64[ s + 21 ];
-	F64[ n + 6 ] = F64[ s + 22 ]; F64[ n + 7 ] = F64[ s + 23 ]; F64[ n + 8 ] = F64[ s + 24 ];
+	n[ 0 ] = F64[ s + 16 ]; n[ 1 ] = F64[ s + 17 ]; n[ 2 ] = F64[ s + 18 ];
+	n[ 3 ] = F64[ s + 19 ]; n[ 4 ] = F64[ s + 20 ]; n[ 5 ] = F64[ s + 21 ];
+	n[ 6 ] = F64[ s + 22 ]; n[ 7 ] = F64[ s + 23 ]; n[ 8 ] = F64[ s + 24 ];
 
 }
 
@@ -278,7 +261,7 @@ export const MV_SHADOW_MIN = MIN_RUN;
 /** Can this caster's modelViewMatrix be computed ahead of its draw? */
 export function mvShadowPlain( object ) {
 
-	return object.onBeforeShadow === OBS && object.onAfterShadow === OAS && object[ kForeign ] === false;
+	return object.onBeforeShadow === OBS && object.onAfterShadow === OAS && slabWorld( object ) === true;
 
 }
 
@@ -290,9 +273,9 @@ export function mvShadowFlush( objects, count, shadowCamera ) {
 	const ce = shadowCamera.matrixWorldInverse.elements;
 	for ( let k = 0; k < 16; k ++ ) F64[ CAM + k ] = ce[ k ];
 
-	ex.mv_update( bLIST, count, 0 );
+	ex.mv_update( bLIST, count, flagF32 );
 
-	mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
+	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
 	next = OUT;
 
 }
@@ -300,12 +283,12 @@ export function mvShadowFlush( objects, count, shadowCamera ) {
 /** As mvPublish, for the shadow pass: the normal matrix keeps whatever it held. */
 export function mvPublishShadow( object ) {
 
-	const s = next, m = MV + object[ kI ] * 16;
+	const s = next, m = object.modelViewMatrix.elements;
 	next = s + 25;
 
-	F64[ m ] = F64[ s ]; F64[ m + 1 ] = F64[ s + 1 ]; F64[ m + 2 ] = F64[ s + 2 ]; F64[ m + 3 ] = F64[ s + 3 ];
-	F64[ m + 4 ] = F64[ s + 4 ]; F64[ m + 5 ] = F64[ s + 5 ]; F64[ m + 6 ] = F64[ s + 6 ]; F64[ m + 7 ] = F64[ s + 7 ];
-	F64[ m + 8 ] = F64[ s + 8 ]; F64[ m + 9 ] = F64[ s + 9 ]; F64[ m + 10 ] = F64[ s + 10 ]; F64[ m + 11 ] = F64[ s + 11 ];
-	F64[ m + 12 ] = F64[ s + 12 ]; F64[ m + 13 ] = F64[ s + 13 ]; F64[ m + 14 ] = F64[ s + 14 ]; F64[ m + 15 ] = F64[ s + 15 ];
+	m[ 0 ] = F64[ s ]; m[ 1 ] = F64[ s + 1 ]; m[ 2 ] = F64[ s + 2 ]; m[ 3 ] = F64[ s + 3 ];
+	m[ 4 ] = F64[ s + 4 ]; m[ 5 ] = F64[ s + 5 ]; m[ 6 ] = F64[ s + 6 ]; m[ 7 ] = F64[ s + 7 ];
+	m[ 8 ] = F64[ s + 8 ]; m[ 9 ] = F64[ s + 9 ]; m[ 10 ] = F64[ s + 10 ]; m[ 11 ] = F64[ s + 11 ];
+	m[ 12 ] = F64[ s + 12 ]; m[ 13 ] = F64[ s + 13 ]; m[ 14 ] = F64[ s + 14 ]; m[ 15 ] = F64[ s + 15 ];
 
 }

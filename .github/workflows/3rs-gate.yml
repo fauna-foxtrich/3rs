@@ -1,0 +1,98 @@
+name: 3rs gate (quick)
+
+# Runs the quick gate on every pull request. No secrets are used anywhere in the gate, so pull requests from
+# forks run exactly like any other. Hosted runners have no GPU: pixels and speed are not measured here.
+# The run that decides a merge is the maintainer's `--full` run on a machine with a real GPU.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 3rs-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      DECLARES_DRAW_STREAM: ${{ contains(github.event.pull_request.labels.*.name, 'changes-draw-stream') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # installs three's own dev dependencies; puppeteer downloads the Chrome the gate drives
+      - run: npm ci
+
+      # The grader is taken from the base commit when it exists there, so a pull request cannot pass by
+      # editing the gate. (The first pull request that adds the gate has nothing on base and grades itself.)
+      - name: Pick the gate
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          if [ -f "$RUNNER_TEMP/base/3rs/gate/run.mjs" ]; then
+            echo "GATE_DIR=$RUNNER_TEMP/base/3rs/gate" >> "$GITHUB_ENV"
+            echo "gate: from base commit $BASE_SHA"
+          else
+            echo "GATE_DIR=$GITHUB_WORKSPACE/3rs/gate" >> "$GITHUB_ENV"
+            echo "gate: from the pull request (base has none)"
+          fi
+
+      - name: Run the quick gate
+        id: gate
+        run: |
+          FLAGS=""
+          if [ "$DECLARES_DRAW_STREAM" = "true" ]; then FLAGS="--changes-draw-stream"; fi
+          set +e
+          node "$GATE_DIR/run.mjs" --quick --tree "$GITHUB_WORKSPACE" --base "$BASE_SHA" $FLAGS
+          CODE=$?
+          set -e
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      # A fork's token cannot write a comment, so the text goes to the job summary and the log instead.
+      - name: Report
+        if: always()
+        env:
+          CODE: ${{ steps.gate.outputs.code }}
+        run: |
+          {
+            if [ -f "$GATE_DIR/out/scoreboard.md" ]; then cat "$GATE_DIR/out/scoreboard.md"; else echo "# 3rs gate: did not produce a scoreboard"; fi
+            echo
+            echo "---"
+            echo "This is the **quick** gate, run on a hosted runner without a GPU. It checks unit tests, the oracle,"
+            echo "differential scenarios, GL call trace equality, test deviations and size, all against the base commit."
+            echo "**Pixels and speed are not measured here.** The run that decides a merge is the maintainer's"
+            echo "\`node 3rs/gate/run.mjs --full\` on a machine with a real GPU; its scoreboard is posted on the pull request."
+            if [ "$CODE" = "2" ]; then
+              echo
+              echo "This change declares \`changes-draw-stream\`: it is excused from call-stream equality and is decided by the pixel A/B in the full run."
+            fi
+            echo "To reproduce: \`node 3rs/gate/run.mjs --quick --base $BASE_SHA\` (see 3rs/gate/README.md)."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 3rs-scoreboard
+          path: ${{ env.GATE_DIR }}/out/scoreboard.*
+          if-no-files-found: ignore
+
+      # 0 = passes the quick gate, 2 = cannot be decided without the full run (not a failure here), 1 = must not merge
+      - name: Verdict
+        run: |
+          case "${{ steps.gate.outputs.code }}" in
+            0) echo "quick gate: pass" ;;
+            2) echo "::notice::declares changes-draw-stream: needs the maintainer's --full run on a real GPU" ;;
+            *) echo "::error::3rs gate: must not merge (see the job summary)"; exit 1 ;;
+          esac
