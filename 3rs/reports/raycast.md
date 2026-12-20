@@ -302,3 +302,110 @@ Drops to stock's triangle loops, per mesh or per ray, each exercised in the diff
     PORT=8303 node 3rs/bench/raycast/bench-run.mjs diff small mesh pick     # x3, then summarize.mjs
     RC_OFF=1 node --import ./3rs/bench/raycast/node-three.mjs 3rs/bench/raycast/probe-noise.mjs
     node --import ./3rs/bench/raycast/node-three.mjs 3rs/bench/raycast/probe-stale.mjs
+
+## Adoption (2026-12-19, onto trunk 770f938: seam + gate)
+
+Everything above this heading describes the first round (own wasm instance, version-keyed copies). This section is what changed when the organ moved onto the seam, and the re-grade. Where the two disagree, this section is current.
+
+### What changed
+
+- **One kernel, one memory.** The second instance of the kernel module, its `WebAssembly.Memory` and the first-fit allocator are deleted. `src/wasm/raycast.js` imports `slab` and `organOff` from `slab.js` and nothing else from the seam. Per geometry there are now two arena blocks (`slab.malloc`): header + ranges + index copy + position copy + primitive order, and the BVH nodes. Module-wide: ray (48 B), side modes, hit ordinals, and one workspace block used for BVH builds and for the staleness comparison (grows by doubling).
+- **No cached views.** Every read and write goes through `slab.U32` / `F32` / `F64` / `U8` / `U16` at the point of use; none is held across a call that can allocate, and none across three's per-hit code.
+- **`slab.crossings`** is incremented at each of the organ's wasm calls; `organOff( 'raycast' )` replaces the private switch test.
+- **World matrices.** `Mesh.raycast` and `checkIntersection` read `worldOf( this )` instead of `this.matrixWorld` (3 lines in `src/objects/Mesh.js`), so raycasting a mesh no longer hands its world matrix out. The ray is still brought into local space by stock's JS (`_inverseMatrix.copy( matrixWorld ).invert()`); `crate::world( slot )` is not used, because a Rust inverse would have to be proved bit-identical for no measured gain.
+- **`crate::exact::sqrt`** gives the minimum triangle width in the kernel (it was a squared width with `Math.sqrt` in JS). The kernel uses no other libm function.
+- **Allocation failure is a fallback, not a throw.** `slab.malloc` throws when a fixed-size slab or the address space is exhausted; every allocation in the organ catches that and the geometry (or that ray) takes the stock path. Tested with `growth: 'fixed', organHeapMB: 1`: a 100,000-triangle mesh stays on stock with the same answer, smaller meshes use the organ. The differential scenario is also bit-exact with `growth: 'fixed'` and `'resizable'`.
+
+### Stale copies: safe by default
+
+Ruling: the first round's hazard (positions or indices written without `needsUpdate`) was not acceptable. Now:
+
+| `raycaster.params.Mesh.trustVersion` | what happens per raycast of a mesh | wrong answers in `probe-stale.mjs` (4,000 rays per row) |
+|---|---|---|
+| unset (**default**) | the whole live index and position data is compared with the copies; any difference rebuilds | 0 / 0 / 0 / 0 |
+| `'task'` | compared once per geometry per task turn (until the next microtask checkpoint), cheap checks otherwise | 3038 / 3015 / 1166 / 46 (the probe edits and casts in one synchronous run, the case this mode gives up) |
+| `true` | never compared: `version`, array identity, counts, bounding sphere, 16 sampled vertices and indices (the first round's behaviour) | 0 / 0 / 195 / 44 |
+
+Rows of the probe: whole mesh scaled; scaled + bounds recomputed; 10% of vertices moved; one vertex moved. All without `needsUpdate`. `__3RS.raycastTrust` sets the default for raycasters that do not say. This is the opt-in extension flag under `raycaster.params.Mesh`; nothing else is added to three's API.
+
+How the comparison is done: the live typed array is copied into the workspace with `TypedArray.set` (a memcpy) and one wasm call compares it with the copy 64 bytes at a time (`raycast_same`, simd128; `raycast_same16` for a `Uint16Array` index against its widened copy). Under 96 elements, and for interleaved positions and `Uint8Array` indices, a JS loop does it without a crossing. In default mode the organ is exact against any edit of the data it copies: a ray never sees a copy that differs from the live arrays.
+
+**Cost of the default** (Chrome 156, min of 3 runs' medians, µs per ray against one mesh):
+
+| triangles | stock | organ, default | organ, `trustVersion: true` | default vs stock | trusted vs stock | the comparison costs |
+|---|---|---|---|---|---|---|
+| 1,000 (561 vertices, Uint16 index) | 47.6 | 3.66 | 3.25 | 13x | 17x | about 0.4 to 0.8 µs |
+| 100,000 (50,601 vertices, Uint16 index) | 5,115 | 117.5 | 6.16 | 44x | 823x | 111 µs |
+| 1,000,000 (502,251 vertices, Uint32 index) | 48,233 | 3,859 | 7.00 | 13x | 6,702x | 3.85 ms |
+
+So the comparison is about 1.1 ns per triangle at 100k and 3.9 ns per triangle at 1M (18 MB copied and 36 MB read per ray; memory bandwidth). Nothing cheaper is exact: there is no hook on typed-array writes, and user code can run between any two rays. The default keeps the organ 13x to 44x ahead of stock on a single mesh and gives up the three-digit factors; those need the one-line opt-in. `'task'` measured the same as `true` in these batches (one comparison per 20,000 rays: 2.86 / 6.10 / 8.43 µs, one run). Crossings per ray: 2.85 to 2.89 by default (query + index compare + position compare), 0.95 trusted.
+
+In the picking scene the default costs nothing measurable, because few meshes reach the triangle stage:
+
+| 5,000 meshes x 2,000 triangles | stock ms/pick | organ ms/pick | floor ms/pick | crossings/pick |
+|---|---|---|---|---|
+| one shared geometry, default | 1.32 (1.32-1.75) | 0.45 (0.45-0.72) | 0.61 (0.61-0.69) | 16.98 |
+| one shared geometry, trusted | 1.71 (1.71-2.07) | 0.70 (0.70-0.98) | 0.41 (0.41-0.94) | 5.66 |
+| 5,000 distinct geometries, default | 2.14 (2.14-2.23) | 1.09 (1.09-1.22) | 0.95 (0.95-1.08) | 17.23 |
+| 5,000 distinct geometries, trusted | 1.64 (1.64-2.45) | 0.64 (0.64-1.39) | 0.61 (0.61-1.08) | 5.74 |
+
+The box was shared while these ran and the spread between runs (in brackets) is larger than the difference between modes; the floor exceeding the organ in one row is that noise. What the table supports: 2x to 3x over stock in both modes, and about 11 extra crossings per pick by default. First sweep with 5,000 distinct geometries: 2,177 ms, of which 1,661 ms is 1,375 builds (was 2,829 / 2,256).
+
+Small meshes (default mode, organ forced on, stock / organ µs per ray, three runs): 12 triangles 0.94-1.24 / 0.70-0.88; 32: 2.30-3.14 / 1.46-2.16; 96: 7.1-9.4 / 2.2-2.5; 256: 17.9-24.4 / 2.4-2.9. The organ is ahead at every size, so `raycastMinTriangles` stays 16.
+
+Build time (median of rebuilds): 0.9 ms / 69.9 ms / 765 ms for 1k / 100k / 1M triangles (first round: 1.1 / 87 / 1,073; the cause of the difference was not isolated: trunk's kernel build flags changed and the box load differs). First ray: 2.6 / 110 / 1,258 ms.
+
+### Re-grade
+
+| check | result |
+|---|---|
+| unit, `UnitTests.html` (`node 3rs/diff/unit.mjs`) | 1982 pass / 0 fail / 1 todo with `{}`, with `{"raycastMinTriangles":0}` (organ on every mesh) and with `{"off":true}` |
+| addons, `UnitTestsAddons.html` | 145 / 0 with `{}` and with `{"raycastMinTriangles":0}` |
+| oracle | `verify: OK 4985 cases` with the organ forced on (155 of 157 mesh raycasts through Rust, 2 fallbacks as before), at the default threshold (87 through Rust), and off |
+| differential, Node, scale 1, threshold 0 and 16 | 229,414 rays, 1,474,592 hits, 0 bad, max abs diff 0; 4 stock-noise rays (+78 in the provoking class): the same figures as the first round |
+| differential, Chrome 156 | 229,414 rays, 1,474,540 hits, 0 bad, max abs diff 0; 4 stock-noise rays |
+| gate scenario `3rs/diff/raycast.scenario.mjs` | 563,957 cases, 0 mismatches |
+
+Gate, `PUPPETEER_EXECUTABLE_PATH=/opt/google/chrome/chrome node 3rs/gate/run.mjs --quick --base trunk` at `2fe5874c1`:
+
+```
+deviations: PASS  no file under test/ differs from base
+oracle: PASS  4985 cases × 3 configurations, all bit-exact
+size: PASS  kernel.wasm 25,159 B (+18,798); three.core.js + three.module.js +52,894 B
+unit: PASS  +0 −0
+diff: PASS  2 scenarios, 36523594 cases, 0 mismatches, max abs diff 0
+trace: PASS  20/20 call streams identical to base (7 scenes × 6 frames, 13 examples, 54,363 GL calls)
+PASS: passes the quick gate
+| raycast | 563,957 | 0 | 0 | harness: 6 runs bit-exact; classes: 57724 rays, 409212 hits, 0 bad, 4 rays with stock-only noise hits (+30 in the class built to provoke them) |
+```
+
+The gate scenario has two parts. `3rs/diff/scenarios/raycast-rays.js` runs through the trunk harness (`gateRun`), so side A is born all-stock and side B on the slab: 28 nodes in a tree, indexed and non-indexed geometries, groups with material arrays, draw ranges, mirrored transforms, an InstancedMesh, three raycasters (default, `'task'`, `true`), then 24 rounds of edits, including positions and indices written without `needsUpdate`, after which only the default raycaster looks at that data. Every field of every hit is recorded, plus `Mesh.raycast`'s unsorted order. The second part runs the twelve classes of `3rs/bench/raycast/diff.js` at quarter size. Teeth: with `raycastTrust: true` (or `'task'`) forced on every raycaster, all 6 seeds of part one differ (1 to 5 rays each). The scenario counts a stock-only hit as a mismatch unless its barycoord is more than 1e-6 outside [0,1] (the accepted deviation, now in `3rs/TEST-DEVIATIONS.md` under "Behaviour deviations").
+
+### Memory after adoption
+
+- Live per geometry: unchanged request, 41.9 bytes per triangle indexed (42.0 MB for 1M). The arena rounds each block up to its size class, at most 25% more.
+- Build workspace: 92 bytes per triangle (worst-case node count + build items), kept as one module-wide block and reused; after a 1M-triangle build that is 92 MB (up to 115 MB after rounding) that stays allocated to this organ. The arena has no shrink or split, so the first round's trick of trimming one block is gone.
+- Slab memory high-water after the 1M bench (several rebuilds): 159.6 MB (first round, own memory: 114 MB). 5,000 distinct 2,000-triangle geometries: 117.1 MB live, 156.0 MB memory.
+- Kernel wasm: 25,159 bytes, +18,798 over trunk (first round measured +17,029 over the old trunk; the two compare functions and simd add the rest).
+
+### Hazards found in the seam (proposals; `SEAM.md` and `slab.js` not edited)
+
+1. **`slab.mallocFor` + `slab.free` can free somebody else's block.** `mallocFor( owner, bytes )` registers the address with a FinalizationRegistry and `free` does not unregister it. If the organ frees the block early (the documented "call slab.free yourself in dispose()"), the address goes on a free list, the next `malloc` of that size class hands it to another owner, and when the first owner is collected its finalizer frees the block the second owner is using. Reproduced in Node with `--expose-gc` in ten lines: after the first owner is collected, a third `malloc` returns the second owner's live block. Every organ that rebuilds (this one does on each data change) would hit it. This organ therefore uses `slab.malloc` and its own registry, whose held value is the cache record, and frees whatever the record holds at that time. Proposed fix in `slab.js`: register with an unregister token (`_ownerRegistry.register( owner, ptr, tokenFor( ptr ) )`) and unregister in `free`.
+2. **No shrink.** An organ that needs a large workspace once keeps it (see Memory). A `slab.shrink( ptr, bytes )` that returns the tail to a free list, or a shared scratch area that all organs borrow for the length of one call, would give 92 MB back here.
+3. `slab.malloc` throws on exhaustion. That is right, but worth a sentence in the contract: an organ must catch it on its build path or a user's raycast throws.
+
+### What stays on the JS path (additions)
+
+Unchanged from the list above, plus: any geometry or ray for which a slab allocation fails. Two notes on scope: the organ does nothing for `Line`, `Points`, `Sprite` or `SkinnedMesh`'s per-vertex transform, and BatchedMesh still ends up on stock through the thrash guard.
+
+### Rerun (adoption)
+
+```
+node 3rs/diff/unit.mjs --cfg='{"raycastMinTriangles":0}' --page=UnitTests.html        # PORT=8303
+cd 3rs/oracle && RC_STATS=1 node --import ../bench/raycast/node-three.mjs verify.mjs
+node --import ./3rs/bench/raycast/node-three.mjs 3rs/bench/raycast/diff-node.mjs 1
+CFG='{"raycastMinTriangles":0}' node 3rs/diff/node-run.mjs raycast-rays.js 6
+RC_TRUST=true node --import ./3rs/bench/raycast/node-three.mjs 3rs/bench/raycast/probe-stale.mjs   # RC_TRUST unset | task | true
+RC_TRUST=true PORT=8303 node 3rs/bench/raycast/bench-run.mjs mesh pick                  # then summarize.mjs
+PUPPETEER_EXECUTABLE_PATH=/opt/google/chrome/chrome node 3rs/gate/run.mjs --quick --base trunk
+```
