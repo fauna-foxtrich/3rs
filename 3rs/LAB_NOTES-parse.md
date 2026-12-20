@@ -109,3 +109,4 @@ obj full 1000000 tris peak RSS while parsing: stock +595 MB over 342 MB; kernel 
   Binary STL now equals stock (was +186 vs +69 unchunked, Mac); every other format below stock.
 - 21:56 warm bench 100k/1M recorded (scratchpad warm.log, copied into the report). Gate start.
 - 22:02 mod parse moved to the end of lib.rs (core and anim wasm byte-identical to trunk again; the 2-line shift had moved panic line numbers). diff 300 seeds PLY/OBJ all PASS; shake-report = trunk. Report rewritten.
+- 22:05 gate --quick on 88db64b: PASS (unit +0 −0, oracle, diff 0 mismatches, trace 20/20). State written.

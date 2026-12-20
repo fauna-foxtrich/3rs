@@ -273,4 +273,28 @@ paths only (bounded), with ASCII scratch staying private.
 
 ## State
 
-STATE_PLACEHOLDER
+**Merge-ready: yes**, with one deviation for the maintainer to accept or reject (own memory, above).
+
+Gate on `88db64b` (clean tree; the commit after it changes only this report and the lab notes),
+`GATE_PORT=8410 node 3rs/gate/run.mjs --quick --base 7e89746`, exit 0:
+
+    deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md
+    oracle: PASS  4985 cases × 3 configurations, all bit-exact
+    size: PASS  kernel.wasm 12,391 B (new); three.core.js + three.module.js +341,207 B
+    unit: PASS  +0 −0
+    diff: PASS  8 scenarios, 484638765 cases, 0 mismatches, max abs diff 0
+    trace: PASS  20/20 call streams identical to base (7 scenes × 6 frames, 13 examples, 54,363 GL calls)
+    PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
+
+Speed headline (hearth Chrome, 1M triangles, stock / kernel ms): warm 1.1x (plain binary STL) to 5.3x
+(PLY binary); cold first parse as a page gets it, 1.6x (ASCII STL) to 5.7x (colour STL), and exactly
+stock wherever the policy declines (all inputs under the thresholds, and cold plain binary STL). No
+measured case is slower than stock beyond fresh-process noise. Peak memory at or below stock in every
+format.
+
+Left undone:
+- Thresholds are the Mac's from round one (conservative); the Mac was not re-measured with the
+  chunked binary STL, so cold plain binary STL stays on stock even though hearth shows it at parity or
+  better. A Mac cold ladder could lower the thresholds and admit it.
+- Shared-memory instantiation, pending the maintainer's decision on a channel from addons to the slab.
+- 5M-triangle rows not re-measured on hearth (round one, Mac: 1.6x..9.3x warm).
