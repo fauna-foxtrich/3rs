@@ -32,7 +32,7 @@
 //   idxA/B      u32         1 / i        kernel (sort scratch; raycast candidates)   kernel, JS (raycast)
 //   gt_i        i32         4 / g        JS syncGeo: start, count, flags, -          kernel
 //   gt_f        f64         10 / g       JS syncGeo: bounding sphere xyz r, bounding box min xyz max xyz   kernel
-//   missing     u32         1 / g        kernel: geometries whose bounds JS must compute first             JS
+//   missing     u32         1 / g        kernel: geometries whose bounds three has not computed yet        JS (computes them as stock does, calls again)
 //   params      f64         64           JS per call: frustum planes, camera, ray, matrixWorld; kernel: bounds out
 //   header      u32         40           JS: scalars of a call and the column addresses; kernel: counts out
 //   (*) sized as the texture, which is at least that.
@@ -83,7 +83,7 @@ function kernelModule() {
 const meshRaycast = Mesh.prototype.raycast;
 
 // header slots, params slots, flags: keep in step with 3rs/kernel/src/batched.rs
-const H_N = 0, H_OPTS = 1, H_SMUL = 2, H_CMUL = 3, H_MERGED = 4, H_MISSING = 6, H_GCOUNT = 7, H_MISS_S = 8, H_MISS_B = 9;
+const H_N = 0, H_OPTS = 1, H_SMUL = 2, H_CMUL = 3, H_MERGED = 4, H_MISSING = 6, H_GCOUNT = 7;
 const P_PARAMS = 16, HEADER_U32 = 40, PARAMS_F64 = 64;
 const Q_PLANES = 0, Q_CAM = 24, Q_FWD = 27, Q_RAY = 30, Q_WORLD = 40, Q_OUT = 56;
 const OPT_CULL = 1, OPT_SORT = 2, OPT_DESC = 4, OPT_MERGED = 8;
@@ -482,22 +482,12 @@ function syncGeo( mesh, st ) {
 
 	}
 
-	let missS = 0, missB = 0;
-
-	for ( let g = 0; g < G; g ++ ) {
-
-		const f = writeGeo( st, g, geos[ g ] );
-		if ( ( f & G_SPHERE ) === 0 ) missS ++;
-		if ( ( f & G_BOX ) === 0 ) missB ++;
-
-	}
+	for ( let g = 0; g < G; g ++ ) writeGeo( st, g, geos[ g ] );
 
 	// stock: `geometryId >= this._geometryCount` has no bounds; an id past the list has no entry
 	const gc = mesh._geometryCount;
 	const h = st.H;
 	st.U32[ h + H_GCOUNT ] = gc !== gc ? G : Math.max( 0, Math.min( G, Math.ceil( gc ) ) );
-	st.U32[ h + H_MISS_S ] = missS;
-	st.U32[ h + H_MISS_B ] = missB;
 	st.geos = geos;
 	st.geoSynced = true;
 	return true;
@@ -511,18 +501,15 @@ const _box = /*@__PURE__*/ new Box3();
 // computed yet. Stock computes and caches them lazily at exactly this point; do the same, in JS.
 function fillMissing( mesh, st, need ) {
 
-	const U32 = st.U32, I32 = st.I32, h = st.H, geos = st.geos;
-	const m = U32[ h + H_MISSING ];
+	const U32 = st.U32, geos = st.geos;
+	const m = U32[ st.H + H_MISSING ];
 
 	for ( let k = 0; k < m; k ++ ) {
 
 		const g = U32[ st.pMissing + k ];
-		const before = I32[ st.pGtI + g * 4 + 2 ];
 		if ( ( need & G_BOX ) !== 0 ) mesh.getBoundingBoxAt( g, _box );
 		if ( ( need & G_SPHERE ) !== 0 ) mesh.getBoundingSphereAt( g, _sphere );
-		const after = writeGeo( st, g, geos[ g ] );
-		if ( ( before & G_SPHERE ) === 0 && ( after & G_SPHERE ) !== 0 ) U32[ h + H_MISS_S ] --;
-		if ( ( before & G_BOX ) === 0 && ( after & G_BOX ) !== 0 ) U32[ h + H_MISS_B ] --;
+		writeGeo( st, g, geos[ g ] );
 
 	}
 

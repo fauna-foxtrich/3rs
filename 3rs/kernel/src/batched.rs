@@ -13,7 +13,7 @@
 //! right, so results are bit-identical with the JS path.
 
 use super::mul;
-use core::arch::wasm32::{f64x2_extract_lane, f64x2_splat, f64x2_sqrt};
+use core::arch::wasm32::{f64x2_extract_lane, f64x2_max, f64x2_min, f64x2_splat, f64x2_sqrt};
 
 /// IEEE square root (= Math.sqrt). Stable `no_std` Rust has no scalar f64 sqrt (`f64::sqrt` is std,
 /// `core::arch::wasm32::f64_sqrt` and `core::f64::math` are unstable), so this goes through the
@@ -32,8 +32,6 @@ const H_CMUL: usize = 3; // multiDrawMultiplier
 const H_MERGED: usize = 4; // out: _mergedDrawCount
 const H_MISSING: usize = 6; // out: entries in the missing list
 const H_GCOUNT: usize = 7; // valid geometry ids are 0..gcount
-const H_MISS_S: usize = 8; // geometries in the table without a cached bounding sphere
-const H_MISS_B: usize = 9; // ... without a cached bounding box
 const P_PARAMS: usize = 16; // f64
 const P_MATRICES: usize = 17; // f32 x16 per instance (the matrices texture)
 const P_FLAGS: usize = 18; // u8 per instance
@@ -99,37 +97,22 @@ unsafe fn hp<T>(i: usize) -> *mut T {
 }
 
 // ---- JS number semantics ----------------------------------------------------------------------
+// Math.max / Math.min: NaN if either operand is NaN, and -0 orders below +0. That is IEEE 754
+// maximum / minimum, which is what wasm's f64.max / f64.min compute (Rust's f64::max is maxNum,
+// which drops NaN). Stable Rust reaches the instruction through the simd128 lane-wise form; it is
+// branch-free, which matters here: the three column norms of a rotation are equal up to rounding,
+// so a compare-and-branch maximum mispredicts on every other instance.
 
 #[inline]
 #[target_feature(enable = "simd128")]
 fn js_max(a: f64, b: f64) -> f64 {
-    if a != a || b != b {
-        f64::NAN
-    } else if a > b {
-        a
-    } else if b > a {
-        b
-    } else if a == 0.0 && a.is_sign_negative() {
-        b
-    } else {
-        a
-    }
+    f64x2_extract_lane::<0>(f64x2_max(f64x2_splat(a), f64x2_splat(b)))
 }
 
 #[inline]
 #[target_feature(enable = "simd128")]
 fn js_min(a: f64, b: f64) -> f64 {
-    if a != a || b != b {
-        f64::NAN
-    } else if a < b {
-        a
-    } else if b < a {
-        b
-    } else if a == 0.0 && b.is_sign_negative() {
-        b
-    } else {
-        a
-    }
+    f64x2_extract_lane::<0>(f64x2_min(f64x2_splat(a), f64x2_splat(b)))
 }
 
 // ---- shared per-instance math -----------------------------------------------------------------
@@ -312,27 +295,30 @@ fn ray_gate(ray: &[f64; 7], s: &[f64; 4]) -> bool {
 
 // ---- geometry table ---------------------------------------------------------------------------
 
-/// Looks an instance's geometry up. Err(R_BAD) when the table cannot describe it.
+/// Looks an instance's geometry up. Err(R_BAD) when the table cannot describe it, Err(R_MISSING)
+/// when three has not computed the bounds in `need` for it yet.
 #[inline]
 #[target_feature(enable = "simd128")]
-unsafe fn geo(gt_i: *const i32, gcount: i32, g: i32) -> Result<*const i32, i32> {
+unsafe fn geo(gt_i: *const i32, gcount: i32, g: i32, need: i32) -> Result<*const i32, i32> {
     if g < 0 || g >= gcount {
         return Err(R_BAD);
     }
     let e = gt_i.add(g as usize * 4);
-    if *e.add(2) & G_BAD != 0 {
-        return Err(R_BAD);
+    let f = *e.add(2);
+    if f & (G_BAD | need) != need {
+        return Err(if f & G_BAD != 0 { R_BAD } else { R_MISSING });
     }
     Ok(e)
 }
 
-/// Collects the geometries used by the selected instances that lack the bounds in `need`.
-/// Stock computes those lazily in JS the first time an instance uses them; so does this, via JS.
-#[target_feature(enable = "simd128")]
-unsafe fn prescan(need: i32, select: u8) -> i32 {
-    let miss = (if need & G_SPHERE != 0 { hv(H_MISS_S) } else { 0 }) + (if need & G_BOX != 0 { hv(H_MISS_B) } else { 0 });
-    if miss == 0 {
-        return 0;
+/// An instance hit a geometry without bounds. Stock computes and caches those lazily, in JS, the
+/// first time an instance uses them; this lists every such geometry the selected instances use
+/// (up to the first instance stock would fail on), so that JS can do the same and call again.
+#[cold]
+#[inline(never)]
+unsafe fn missing(code: i32, need: i32, select: u8) -> i32 {
+    if code != R_MISSING {
+        return code;
     }
     let n = hv(H_N) as usize;
     let gcount = hv(H_GCOUNT) as i32;
@@ -347,8 +333,6 @@ unsafe fn prescan(need: i32, select: u8) -> i32 {
         }
         let g = *geom.add(i);
         if g < 0 || g >= gcount {
-            // stock throws or misbehaves at this instance, after lazily caching the bounds of the
-            // ones before it; report what was found so far, the next call returns R_BAD
             break;
         }
         let f = gt_i.add(g as usize * 4 + 2);
@@ -362,11 +346,7 @@ unsafe fn prescan(need: i32, select: u8) -> i32 {
         }
     }
     *H.add(H_MISSING) = m as u32;
-    if m > 0 {
-        R_MISSING
-    } else {
-        0
-    }
+    R_MISSING
 }
 
 // ---- sort -------------------------------------------------------------------------------------
@@ -485,12 +465,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
     let sort = opts & OPT_SORT != 0;
     let gcount = hv(H_GCOUNT) as i32;
 
-    if sort || cull {
-        let r = prescan(G_SPHERE, F_VISIBLE | F_ACTIVE);
-        if r < 0 {
-            return r;
-        }
-    }
+    let need = if sort || cull { G_SPHERE } else { 0 };
 
     let q: *const f64 = hp(P_PARAMS);
     let mats: *const f32 = hp(P_MATRICES);
@@ -529,8 +504,8 @@ pub unsafe extern "C" fn batched_update() -> i32 {
                 continue;
             }
             let g = *geom.add(i);
-            if let Err(r) = geo(gt_i, gcount, g) {
-                return r;
+            if let Err(r) = geo(gt_i, gcount, g, need) {
+                return missing(r, need, VA);
             }
             let s = gt_f.add(g as usize * 10);
             let (x, y, z) = (*s, *s.add(1), *s.add(2));
@@ -583,9 +558,9 @@ pub unsafe extern "C" fn batched_update() -> i32 {
                 continue;
             }
             let g = *geom.add(i);
-            let ge = match geo(gt_i, gcount, g) {
+            let ge = match geo(gt_i, gcount, g, need) {
                 Ok(e) => e,
-                Err(r) => return r,
+                Err(r) => return missing(r, need, VA),
             };
             if cull {
                 let s = gt_f.add(g as usize * 10);
@@ -615,10 +590,7 @@ pub unsafe extern "C" fn batched_update() -> i32 {
 #[no_mangle]
 #[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
-    let r = prescan(if kind == 0 { G_BOX } else { G_SPHERE }, F_ACTIVE);
-    if r < 0 {
-        return r;
-    }
+    let need = if kind == 0 { G_BOX } else { G_SPHERE };
     let n = hv(H_N) as usize;
     let gcount = hv(H_GCOUNT) as i32;
     let q: *mut f64 = hp(P_PARAMS);
@@ -636,8 +608,8 @@ pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
                 continue;
             }
             let g = *geom.add(i);
-            if let Err(r) = geo(gt_i, gcount, g) {
-                return r;
+            if let Err(r) = geo(gt_i, gcount, g, need) {
+                return missing(r, need, F_ACTIVE);
             }
             let e = load(mats.add(i * 16));
             let b = box_apply(&e, &core::ptr::read(gt_f.add(g as usize * 10 + 4) as *const [f64; 6]));
@@ -651,8 +623,8 @@ pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
                 continue;
             }
             let g = *geom.add(i);
-            if let Err(r) = geo(gt_i, gcount, g) {
-                return r;
+            if let Err(r) = geo(gt_i, gcount, g, need) {
+                return missing(r, need, F_ACTIVE);
             }
             let e = load(mats.add(i * 16));
             let s = sphere_apply(&e, &core::ptr::read(gt_f.add(g as usize * 10) as *const [f64; 4]));
@@ -672,10 +644,7 @@ pub unsafe extern "C" fn batched_bounds(kind: u32) -> i32 {
 #[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_raycast() -> i32 {
     const VA: u8 = F_VISIBLE | F_ACTIVE;
-    let r = prescan(G_SPHERE | G_BOX, VA);
-    if r < 0 {
-        return r;
-    }
+    let need = G_SPHERE | G_BOX;
     let n = hv(H_N) as usize;
     let gcount = hv(H_GCOUNT) as i32;
     let q: *const f64 = hp(P_PARAMS);
@@ -693,8 +662,8 @@ pub unsafe extern "C" fn batched_raycast() -> i32 {
             continue;
         }
         let g = *geom.add(i);
-        if let Err(r) = geo(gt_i, gcount, g) {
-            return r;
+        if let Err(r) = geo(gt_i, gcount, g, need) {
+            return missing(r, need, VA);
         }
         let local = load(mats.add(i * 16));
         let mut e = [0.0f64; 16];

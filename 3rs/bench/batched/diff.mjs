@@ -485,6 +485,43 @@ export function edgeCases( impls, log ) {
 		e.onBeforeRender( {}, null, cam, e.geometry, s.material ); // stock throws on a disposed mesh
 
 	} );
+	run( 'lazy bounds caching (which geometries get bounds, and when)', ( s, draw, out, T ) => {
+
+		const material = s.material;
+		const mk = ( sort, cull ) => {
+
+			const mesh = new T.BatchedMesh( 20, 400, 800, material );
+			mesh.sortObjects = sort; mesh.perObjectFrustumCulled = cull;
+			const g = [];
+			for ( let k = 0; k < 6; k ++ ) g.push( mesh.addGeometry( new T.BoxGeometry( 1 + k, 1, 1 ) ) ); // none has bounds yet
+			const m = new T.Matrix4();
+			const add = ( gid, x ) => { const id = mesh.addInstance( gid ); mesh.setMatrixAt( id, m.makeTranslation( x, 0, - 20 ) ); return id; };
+			add( g[ 0 ], 0 ); // visible, in view
+			mesh.setVisibleAt( add( g[ 1 ], 1 ), false ); // only a hidden instance
+			mesh.deleteInstance( add( g[ 3 ], 2 ) ); // only a deleted instance; g[ 2 ] is never used
+			add( g[ 4 ], 5000 ); // only an instance outside the frustum
+			add( g[ 0 ], 3 );
+			mesh.updateMatrixWorld( true );
+			return mesh;
+
+		};
+
+		const state = ( mesh ) => mesh._geometryInfo.map( i => ( i.boundingBox !== null ? 1 : 0 ) + ( i.boundingSphere !== null ? 2 : 0 ) ).join( '' );
+		const cam = new T.PerspectiveCamera( 50, 1, 0.1, 1000 ); cam.updateMatrixWorld( true );
+
+		for ( const [ sort, cull ] of [ [ false, false ], [ false, true ], [ true, false ], [ true, true ] ] ) {
+
+			let mesh = mk( sort, cull );
+			mesh.onBeforeRender( {}, null, cam, mesh.geometry, material ); out.push( state( mesh ), mesh._multiDrawCount );
+			mesh.setVisibleAt( 1, true ); mesh.onBeforeRender( {}, null, cam, mesh.geometry, material ); out.push( state( mesh ), mesh._multiDrawCount );
+			mesh = mk( sort, cull ); mesh.computeBoundingBox(); out.push( state( mesh ) ); mesh.computeBoundingSphere(); out.push( state( mesh ) );
+			mesh = mk( sort, cull ); mesh.computeBoundingSphere(); out.push( state( mesh ) );
+			mesh = mk( sort, cull ); const hits = []; mesh.raycast( new T.Raycaster( new T.Vector3( 0, 0, 0 ), new T.Vector3( 0, 0, - 1 ) ), hits ); out.push( state( mesh ), hits.length );
+			out.push( JSON.stringify( mesh.toJSON().object.geometryInfo ) );
+
+		}
+
+	} );
 	run( 'validateInstanceId errors', ( s, draw, out ) => { const mesh = s.mesh; mesh.deleteInstance( 3 ); for ( const f of [ () => mesh.setVisibleAt( 3, true ), () => mesh.getMatrixAt( 9999, null ), () => mesh.deleteInstance( - 1 ), () => mesh.setGeometryIdAt( 4, 99 ) ] ) { try { f(); out.push( 'no throw' ); } catch ( e ) { out.push( e.message ); } } draw(); } );
 
 	return fails;
