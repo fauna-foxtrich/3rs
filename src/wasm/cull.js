@@ -93,7 +93,7 @@ const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
  */
 export const coverage = { handled: 0, declined: 0 };
 
-export const cullStats = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
+export const cullStats = { calls: 0, crossings: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
 
 // ---- Object3D state --------------------------------------------------------------------------
@@ -412,6 +412,8 @@ function collect( c, ord ) {
 	const rec = c.rec, fastPos = c.fastPos, at = ord.ptr >>> 2, U32 = MEM_U32;
 	geoms.length = 0; geomSph.length = 0; geomSt.length = 0; mats.length = 0; matFl.length = 0; matSt.length = 0;
 	let esc = c.escKinds;
+	// a slot's index in a column is constant; slots under 4096 (block 0) are base + slot, no directory read
+	const gm0 = GS !== null && GS.blocks > 0 ? GMARK.at( 0 ) : 0, mm0 = MS !== null && MS.blocks > 0 ? MMARK.at( 0 ) : 0;
 
 	for ( let j = 0, l = fastPos.length; j < l; j ++ ) {
 
@@ -420,8 +422,8 @@ function collect( c, ord ) {
 		if ( g === 0 || m === 0 ) esc ++; // a material array, or no record: stock code every render
 
 		// indices into the columns are constant for the life of a slot: kept for the per-render sync
-		if ( g !== 0 ) { const q = GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); } }
-		if ( m !== 0 ) { const q = MMARK.at( m ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; mats.push( SM[ U32[ at + 3 * k ] ] ); matFl.push( M.FLAGS.at( m ) ); matSt.push( M.STAMP.at( m ) ); } }
+		if ( g !== 0 ) { const q = g < 4096 ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); } }
+		if ( m !== 0 ) { const q = m < 4096 ? mm0 + m : MMARK.at( m ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; mats.push( SM[ U32[ at + 3 * k ] ] ); matFl.push( M.FLAGS.at( m ) ); matSt.push( M.STAMP.at( m ) ); } }
 
 	}
 
@@ -612,11 +614,14 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( ord === null || ord.partial === true ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
+	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof
 	if ( c.ordStamp !== ord.stamp ) derive( c, ord );
+	if ( _prof ) cullStats.msDerive += performance.now() - tp; // derive alone
 
 	if ( c.stock === true ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	if ( c.bindVersion !== bindVersion ) collect( c, ord );
+	if ( _prof ) cullStats.msPre += performance.now() - tp; // derive and collect (before msSync's span)
 
 	if ( c.mostlyStock === true ) { cullStats.declined ++; cullStats.stock ++; coverage.declined ++; return 0; }
 

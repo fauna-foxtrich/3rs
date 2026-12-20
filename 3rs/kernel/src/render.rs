@@ -87,16 +87,19 @@ pub(crate) unsafe fn g_gen(s: usize) -> *mut u32 {
     crate::col(COLS.g_gen, s) as *mut u32
 }
 /// G_STAMP: render stamp of the last per-render sync of this geometry.
+#[allow(dead_code)] // slot-at-a-time accessors; inner loops take space_cols()
 #[inline(always)]
 pub(crate) unsafe fn g_stamp(s: usize) -> *mut u32 {
     crate::col(COLS.g_stamp, s) as *mut u32
 }
 /// G_SPHERE: boundingSphere center xyz, radius (f64 x4), as of G_STAMP.
+#[allow(dead_code)] // slot-at-a-time accessors; inner loops take space_cols()
 #[inline(always)]
 pub(crate) unsafe fn g_sphere(s: usize) -> *mut f64 {
     crate::col(COLS.g_sphere, s) as *mut f64
 }
 /// G_SEEN: render stamp at which a pass last flagged this geometry for `objects.update` (cull, shadow).
+#[allow(dead_code)] // slot-at-a-time accessors; inner loops take space_cols()
 #[inline(always)]
 pub(crate) unsafe fn g_seen(s: usize) -> *mut u32 {
     crate::col(COLS.g_seen, s) as *mut u32
@@ -110,16 +113,19 @@ pub(crate) unsafe fn m_gen(s: usize) -> *mut u32 {
     crate::col(COLS.m_gen, s) as *mut u32
 }
 /// M_STAMP: render stamp of the last per-render sync of this material.
+#[allow(dead_code)] // slot-at-a-time accessors; inner loops take space_cols()
 #[inline(always)]
 pub(crate) unsafe fn m_stamp(s: usize) -> *mut u32 {
     crate::col(COLS.m_stamp, s) as *mut u32
 }
 /// M_ID: material.id (written when the slot is handed out).
+#[allow(dead_code)] // slot-at-a-time accessors; inner loops take space_cols()
 #[inline(always)]
 pub(crate) unsafe fn m_id(s: usize) -> *mut u32 {
     crate::col(COLS.m_id, s) as *mut u32
 }
 /// M_FLAGS: MF_* bits as of M_STAMP.
+#[allow(dead_code)] // slot-at-a-time accessors; inner loops take space_cols()
 #[inline(always)]
 pub(crate) unsafe fn m_flags(s: usize) -> *mut u32 {
     crate::col(COLS.m_flags, s) as *mut u32
@@ -129,3 +135,55 @@ pub(crate) unsafe fn m_flags(s: usize) -> *mut u32 {
 pub const MF_VISIBLE: u32 = 1; // material.visible
 pub const MF_TRANSMISSIVE: u32 = 2; // material.transmission > 0
 pub const MF_TRANSPARENT: u32 = 4; // material.transparent === true (and not transmissive)
+
+// ---- hoisted column access, for inner loops ----------------------------------------------------------
+// `crate::col( id, slot )` loads the column's directory row and width at every call. An organ that reads a
+// resource column per object takes a `Col` once per call: the row pointer stays in a register and the width is
+// a constant.
+
+#[derive(Clone, Copy)]
+pub(crate) struct Col<const W: usize> {
+    row: *const u32,
+    b0: usize, // block 0's address: most scenes have fewer than 4096 geometries / materials, no directory load then
+}
+
+impl<const W: usize> Col<W> {
+    #[inline(always)]
+    pub(crate) unsafe fn at(self, s: usize) -> *mut u8 {
+        if s < crate::BLOCK_SLOTS {
+            (self.b0 + s * W) as *mut u8
+        } else {
+            (*self.row.add(s >> crate::BLOCK_SHIFT) as usize + (s & crate::BLOCK_MASK) * W) as *mut u8
+        }
+    }
+}
+
+#[inline(always)]
+unsafe fn col_of<const W: usize>(id: usize) -> Col<W> {
+    let row = (*crate::DIR).base[id].as_ptr();
+    Col { row, b0: *row as usize }
+}
+
+/// The geometry space's G_STAMP, G_SPHERE, G_SEEN and the material space's M_STAMP, M_FLAGS, M_ID, hoisted.
+#[derive(Clone, Copy)]
+pub(crate) struct SpaceCols {
+    pub(crate) g_stamp: Col<4>,
+    pub(crate) g_sphere: Col<32>,
+    pub(crate) g_seen: Col<4>,
+    pub(crate) m_stamp: Col<4>,
+    pub(crate) m_flags: Col<4>,
+    pub(crate) m_id: Col<4>,
+}
+
+/// Valid until JS next grows a space (never during a kernel call).
+#[inline(always)]
+pub(crate) unsafe fn space_cols() -> SpaceCols {
+    SpaceCols {
+        g_stamp: col_of(COLS.g_stamp),
+        g_sphere: col_of(COLS.g_sphere),
+        g_seen: col_of(COLS.g_seen),
+        m_stamp: col_of(COLS.m_stamp),
+        m_flags: col_of(COLS.m_flags),
+        m_id: col_of(COLS.m_id),
+    }
+}

@@ -24,7 +24,7 @@ const E_NOITEM: u32 = 8 << 24; // material.visible is falsy: geometry is still u
 const E_UPDATE: u32 = 16 << 24; // first entry of this render to use its geometry: JS calls objects.update()
 
 // material flags (the material space's M_FLAGS column)
-use crate::render::{g_seen, g_sphere, g_stamp, m_flags, m_id, m_stamp, MF_TRANSMISSIVE, MF_TRANSPARENT, MF_VISIBLE};
+use crate::render::{space_cols, MF_TRANSMISSIVE, MF_TRANSPARENT, MF_VISIBLE};
 
 // run flags
 const R_Z: u32 = 1; // renderer.sortObjects: compute z
@@ -164,6 +164,9 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let (mut n_op, mut n_tm, mut n_tp) = (0u32, 0u32, 0u32);
     let mut sortable = pr.flags & R_SORT != 0;
 
+    // resource columns, hoisted (render seam spaces)
+    let sc = space_cols();
+
     let mut k = 0usize;
     while k < count {
         let ent = order.add(k * 3);
@@ -189,8 +192,9 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                 let g = (*o).geom as usize;
                 let m = (*o).mat as usize;
                 let culled = cf & CF_FRUSTUM != 0;
-                let mut esc = cf & CF_STALE != 0 || m == 0 || *m_stamp(m) != stamp;
-                if (culled || want_z) && (g == 0 || *g_stamp(g) != stamp) {
+                let g_ok = g != 0 && *(sc.g_stamp.at(g) as *const u32) == stamp;
+                let mut esc = cf & CF_STALE != 0;
+                if (culled || want_z) && !g_ok {
                     esc = true; // no current sphere for this geometry: stock computes it
                 }
                 if esc {
@@ -198,7 +202,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     *c_vgo.add(n) = go;
                     n += 1;
                 } else {
-                    let s = if g == 0 { core::ptr::null() } else { g_sphere(g) as *const f64 };
+                    let s = sc.g_sphere.at(g) as *const f64;
                     // Sphere.copy( geometry.boundingSphere ).applyMatrix4( matrixWorld ), kept per slot by the
                     // seam and recomputed only when the world matrix or the local sphere changed
                     let ws = if culled || want_z { world_sphere_of(i, s) } else { core::ptr::null() };
@@ -211,6 +215,17 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     } else {
                         !culled || sphere_inside(&pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3))
                     };
+                    // the material is looked at only for an object that passed the frustum test, as stock does: a
+                    // culled object with no current material facts needs no escape
+                    let inside = inside
+                        && if m != 0 && *(sc.m_stamp.at(m) as *const u32) == stamp {
+                            true
+                        } else {
+                            *c_vis.add(n) = k as u32 | E_ESC;
+                            *c_vgo.add(n) = go;
+                            n += 1;
+                            false
+                        };
                     if inside {
                         let mut zv = 0.0;
                         if want_z {
@@ -242,7 +257,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                                 zv = pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1;
                             }
                         }
-                        let mf = *m_flags(m);
+                        let mf = *(sc.m_flags.at(m) as *const u32);
                         let mut fl = 0u32;
                         if mf & MF_VISIBLE == 0 {
                             fl = E_NOITEM;
@@ -266,9 +281,12 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                         // WebGLObjects.update() works once per geometry per frame; flag the first user
                         if g == 0 {
                             fl |= E_UPDATE;
-                        } else if *g_seen(g) != stamp {
-                            fl |= E_UPDATE;
-                            *g_seen(g) = stamp;
+                        } else {
+                            let seen = sc.g_seen.at(g) as *mut u32;
+                            if *seen != stamp {
+                                fl |= E_UPDATE;
+                                *seen = stamp;
+                            }
                         }
                         *c_vis.add(n) = k as u32 | fl;
                         *c_vz.add(n) = zv;
@@ -339,7 +357,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             let hi = if l == 0 { ord(zs) } else { !ord(zs) };
             let id = o.oid;
             let lo = ((id as u64) << 32) | e as u64;
-            let mid = if l == 0 { *m_id(o.mat as usize) } else { 0 };
+            let mid = if l == 0 { *(sc.m_id.at(o.mat as usize) as *const u32) } else { 0 };
             let ro = ord(o.ro);
             let go = ord(*c_vgo.add(e));
             let j = fill[l];
