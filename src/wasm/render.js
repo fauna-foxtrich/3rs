@@ -471,6 +471,7 @@ export class DrawItems {
 		// which it will plan a list of this table: off, declined or never called, cull syncs none), the stamp they
 		// were synced at, the user epoch they were last re-synced under (submit), and its per-list decline state
 		this.facts = false; this.factsAt = 0; this.factsEpoch = 0; this.factsShadow = 0; this.sub = null;
+		this.fAt = [ 0, 0, 0 ]; this.fEp = [ 0, 0, 0 ]; this.fSh = [ 0, 0, 0 ]; // per list: the replay's own re-reads (resync)
 		// element indices of the columns (F64 for GO, RO, Z; U32 / I32; byte address for LF, VAR)
 		this.GO = 0; this.RO = 0; this.Z = 0; this.OSLOT = 0; this.OPOS = 0; this.GEO = 0; this.MAT = 0; this.GROUP = 0;
 		this.OID = 0; this.PERM = 0; this.LF = 0; this.VAR = 0;

@@ -120,7 +120,7 @@ function syncCaches( ctx, k ) {
 // The facts of the rows at positions [ from, n ) again, for this render's stamp: user code ran since cull's sync
 // (or cull did not sync them: the list was declined last render). Rows hold what stock fixed at push time, so the
 // resources are the RenderItems' own.
-function resync( t, list, base, from, n ) {
+function resync( t, l, list, base, from, n ) {
 
 	const stamp = t.stamp, PERM = t.PERM + base, LF = t.LF, GEO = t.GEO, MAT = t.MAT;
 	let pm = - 1, pg = - 1;
@@ -144,16 +144,35 @@ function resync( t, list, base, from, n ) {
 
 	}
 
-	t.factsAt = stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch;
+	// valid for this list's rows only (cull's whole-table sync is t.factsAt): another list of the table re-reads its own
+	t.fAt[ l ] = stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
 	submitStats.resyncs ++;
+
+}
+
+// list l's facts hold: synced at this render (by cull for the table, or re-read for the list) with no user code since
+function factsValid( t, l ) {
+
+	const st = t.stamp;
+	return ( t.factsAt === st && t.factsEpoch === userEpoch && t.factsShadow === shadowEpoch ) ||
+		( t.fAt[ l ] === st && t.fEp[ l ] === userEpoch && t.fSh[ l ] === shadowEpoch );
+
+}
+
+// user code the epoch does not count (an object or material hook) may have run: every list re-reads its facts
+function factsStale( t ) {
+
+	t.factsAt = 0; const a = t.fAt; a[ 0 ] = a[ 1 ] = a[ 2 ] = 0;
 
 }
 
 // __3RS.submitDecline === false (tests, the threshold bench): never decline a list. Read when a plan comes out low.
 function noDecline() { const c = globalThis.__3RS; return c !== undefined && c !== null && c.submitDecline === false; }
 
-function declineList( n ) {
+function declineList( n, t ) {
 
+	if ( t !== null ) factsStale( t ); // three's loop draws this list: its object / material hooks are not seen by the
+	// epoch, so a list of this table planned after it re-reads its facts (resync)
 	coverage.declined += n;
 	submitStats.declinedLists ++;
 	return false;
@@ -179,7 +198,7 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 		// a list not taken wants no facts: cull's sync of them is for lists this organ plans (if it is planned
 		// again, the replay re-reads its rows' facts itself: resync)
 		if ( l >= 0 && t.facts === true ) { if ( t.sub === null ) t.facts = false; else { const w = t.sub.want; w[ l ] = false; t.facts = w[ 0 ] || w[ 1 ] || w[ 2 ]; } }
-		return declineList( n );
+		return declineList( n, t );
 
 	}
 
@@ -192,7 +211,7 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 		sub.skip[ l ] --; // at 0 the next render probes: the replay re-reads its rows' facts itself (resync)
 		submitStats.skipped ++;
-		return declineList( n );
+		return declineList( n, t );
 
 	}
 
@@ -208,13 +227,13 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 			sub.skip[ l ] = PROBE_EVERY; sub.low[ l ] = 0;
 			submitStats.bounded ++;
-			return declineList( n );
+			return declineList( n, t );
 
 		}
 
 	}
 
-	if ( bP === 0 && init() === false ) return declineList( n );
+	if ( bP === 0 && init() === false ) return declineList( n, t );
 
 	const len = t.len, base = l === 0 ? 0 : ( l === 1 ? len[ 0 ] : len[ 0 ] + len[ 1 ] );
 	const fast = replay( R, t, l, base, list, scene, camera );
@@ -278,7 +297,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 		}
 
 		// facts are valid while no user code ran since they were synced (R3); re-read the rest of the list if it did
-		if ( t.factsAt !== t.stamp || t.factsEpoch !== userEpoch || t.factsShadow !== shadowEpoch ) resync( t, list, base, from, n );
+		if ( factsValid( t, l ) === false ) resync( t, l, list, base, from, n );
 
 		// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
 		const F64 = MEM_F64, ce = camera.matrixWorldInverse.elements;
@@ -307,7 +326,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 					// SCAFFOLD (S6: hook bits by accessor): a hook the plan could not see. Three draws it; the rest is replanned.
 					if ( pending ) syncCaches( ctx, last );
 					renderObject( o, scene, camera, it.geometry, it.material, it.group );
-					t.factsAt = 0; // the hook may have changed anything the facts say: read them again (not a global epoch bump:
+					factsStale( t ); // the hook may have changed anything the facts say: read them again (not a global epoch bump:
 					// trunk's loop runs object hooks without one, and shadowBegin would take the next shadow pass stock)
 					nStock ++;
 					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
@@ -382,7 +401,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 
 					if ( hooked || userEpoch !== epoch0 ) {
 
-						if ( hooked ) t.factsAt = 0;
+						if ( hooked ) factsStale( t );
 
 						from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 						continue outer;
