@@ -337,7 +337,7 @@ that round. Where the two disagree, this section is current. Branch now contains
   hand into a handed-out Matrix4, and stock honours such a write.
 - `slab.crossings` is incremented at every kernel call (`batchedStats.crossings` kept for the bench).
 - three's files against trunk: `BatchedMesh.js` 40 / 11, `InstancedMesh.js` 15 / 2, `Object3D.js`
-  2 / 1, `lib.rs` 2 / 0. `batched.js` is 937 lines (was 1033), `batched.rs` 712 (was 741). The
+  2 / 1, `lib.rs` 1 / 0. `batched.js` is 940 lines (was 1033), `batched.rs` 712 (was 741). The
   kernel wasm is 38,515 bytes with all three organs in it, 13,356 of them this organ's.
 
 ## Grades
