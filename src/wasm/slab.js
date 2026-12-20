@@ -29,7 +29,7 @@ const USE_FINALIZER = CFG.finalizer !== false;
 
 // organ column region (contract §10): organ glue modules bump-allocate their own columns from the
 // tail of the same linear memory with organAlloc(); the core layout below is untouched.
-const ORGAN_BYTES = CFG.organBytes !== undefined ? CFG.organBytes : MAX_NODES * 160 + 65536;
+const ORGAN_BYTES = CFG.organBytes !== undefined ? CFG.organBytes : MAX_NODES * 176 + 65536;
 const bytesNeeded = MAX_NODES * ( 42 * 8 + 4 + 1 ) + ARENA_U32 * 4 + ORGAN_BYTES;
 const pages = Math.ceil( ( bytesNeeded + ( 1 << 20 ) ) / 65536 );
 const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );

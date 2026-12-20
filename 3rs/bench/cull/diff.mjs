@@ -1,5 +1,5 @@
 // differential check of the cull organ against stock three.
-//   node 3rs/bench/cull/diff.mjs [quick]
+//   node 3rs/bench/cull/diff.mjs [quick|odd]      odd: scenes that must fall back to stock, wholly or per object
 // Three pages render the same seeded scenes: trunk (stock projectObject + sort), this tree, and
 // this tree with __3RS.off = ['cull']. What reaches renderBufferDirect — (object id, geometry id,
 // material id, group index), in order — and the order lights are visited must be identical.
@@ -44,6 +44,13 @@ scenarios.push( { n: 50, seed: seed ++, frames: 4, edge: true, pure: true } );
 scenarios.push( { n: 50, seed: seed ++, frames: 4, edge: true, pure: true, ortho: true } );
 scenarios.push( { n: 2000, seed: seed ++, frames: 4, nan: true, transmission: true } );
 for ( let i = 0; i < ( quick ? 4 : 40 ); i ++ ) scenarios.push( { n: 300 + i * 37, seed: seed ++, frames: 8, transmission: i % 2 === 0, sort: i % 5 !== 4, custom: i % 7 === 3, reversed: i % 4 === 1, edge: i % 6 === 0, pure: i % 3 === 1 } );
+
+if ( process.argv[ 2 ] === 'odd' ) {
+
+	scenarios.length = 0;
+	for ( const odd of [ 'layers', 'field', 'order', 'children', 'getter' ] ) for ( const pure of [ false, true ] ) scenarios.push( { n: 1500, seed: seed ++, frames: 5, odd, pure, transmission: true } );
+
+}
 
 function runScenario( cfg ) {
 

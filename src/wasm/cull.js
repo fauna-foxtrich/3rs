@@ -23,7 +23,7 @@
 //   GEOM    u32  geometry slot of object.geometry, 0 = none   writes: Mesh/Line/Points accessor  reads: kernel
 //   MAT     u32  material slot of object.material, 0 = none or an array   writes: accessor       reads: kernel
 //
-//   per BufferGeometry slot (MAX_NODES / 4 entries)
+//   per BufferGeometry slot (MAX_NODES / 2 entries; a geometry that gets none sends its objects to stock JS)
 //   GS      f64 x4  boundingSphere center xyz, radius     writes: per-render sync (distinct geometries of the scene)   reads: kernel
 //   GST     u32     render stamp of the last sync         writes: sync                           reads: kernel
 //   GSEEN   u32     render stamp of the last E_UPDATE     writes: kernel                         reads: kernel
@@ -53,7 +53,7 @@ const kCull = Symbol( '3rs_cull' );
 const kStock = Symbol( '3rs_stockFrustumTest' );
 
 const N = MAX_NODES;
-const NG = Math.max( 1024, N >> 2 );
+const NG = Math.max( 1024, N >> 1 );
 const NM = Math.max( 1024, N >> 2 );
 
 const U8 = new Uint8Array( MEMORY.buffer );
@@ -404,6 +404,11 @@ function collect( c ) {
 		const g = o[ kGeometry ];
 		posGeometry.push( g );
 		posMaterial.push( o[ kMaterial ] );
+
+		// a slot table that was full when the object was bound may have room now
+		const i = o[ kI ];
+		if ( U32[ GEOM + i ] === 0 ) U32[ GEOM + i ] = geometrySlot( g );
+		if ( U32[ MAT + i ] === 0 ) U32[ MAT + i ] = materialSlot( o[ kMaterial ] );
 
 		if ( g !== null && g !== undefined ) {
 

@@ -190,6 +190,37 @@ export function diffScene( T, o ) {
 	}
 
 	if ( o.edge ) edgeCases( T, scene, camera, R );
+
+	// things the kernel's columns cannot see: the whole scene has to take the stock path
+	if ( o.odd === 'layers' ) {
+
+		for ( let i = 0; i < 6; i ++ ) { const x = pick( all ); x.layers = new T.Layers(); x.layers.set( i % 3 ); }
+		const g = new T.Group(); g.layers = pick( all ).layers; g.renderOrder = 5; g.add( new T.Mesh( geoms[ 0 ], mats[ 12 ] ) ); scene.add( g ); // shares another object's Layers
+
+	} else if ( o.odd === 'field' ) {
+
+		class Hidden extends T.Mesh { visible = false; }
+		class Late extends T.Mesh { renderOrder = 3; frustumCulled = false; }
+		for ( let i = 0; i < 6; i ++ ) { const x = i % 2 ? new Hidden( geoms[ 1 ], mats[ 1 ] ) : new Late( geoms[ 2 ], mats[ 12 ] ); place( x ); x.add( new T.Mesh( geoms[ 3 ], mats[ 2 ] ) ); pick( parents ).add( x ); }
+
+	} else if ( o.odd === 'order' ) {
+
+		for ( let i = 0; i < 6; i ++ ) pick( renderables ).renderOrder = [ '2', true, '-1' ][ i % 3 ];
+
+	} else if ( o.odd === 'children' ) {
+
+		const x = new T.Mesh( geoms[ 0 ], mats[ 0 ] ); x.parent = scene; x.position.set( 0, 0, 10 );
+		scene.frames = 0;
+		scene.onAfterRender = () => { if ( ++ scene.frames === 2 ) scene.children.push( x ); if ( scene.frames === 3 ) scene.children.length -= 2; };
+
+	} else if ( o.odd === 'getter' ) {
+
+		// a class that answers `material` and `geometry` itself, and one whose geometry is an own property
+		class Own extends T.Mesh { get material() { return mats[ 12 ]; } set material( v ) {} }
+		for ( let i = 0; i < 6; i ++ ) { const x = new Own( geoms[ i ] ); place( x ); pick( parents ).add( x ); }
+		for ( let i = 0; i < 6; i ++ ) { const x = new T.Mesh( geoms[ i ], mats[ i ] ); Object.defineProperty( x, 'geometry', { value: geoms[ 5 ], writable: true, enumerable: true } ); place( x ); pick( parents ).add( x ); }
+
+	}
 	if ( o.nan ) {
 
 		const g = new T.BufferGeometry().setFromPoints( [ new T.Vector3( NaN, 0, 0 ) ] );

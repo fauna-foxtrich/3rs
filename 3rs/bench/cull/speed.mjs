@@ -28,7 +28,7 @@ function run( cfg ) {
 	if ( ! globalThis.renderer ) {
 
 		globalThis.renderer = S.makeRenderer( T, document.getElementById( 'c' ) );
-		S.capture( globalThis.renderer );
+		globalThis.renderer.renderBufferDirect = () => {}; // nothing is drawn; the timed span ends before the draw stage anyway
 
 	}
 
@@ -56,7 +56,7 @@ function run( cfg ) {
 }
 
 const server = await serve( { trunk, cull: tree, bench: here }, port );
-const browser = await puppeteer.launch( { headless: true, executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome', args: [ '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist' ], protocolTimeout: 0 } );
+const browser = await puppeteer.launch( { headless: true, executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome', args: [ '--js-flags=--expose-gc', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist' ], protocolTimeout: 0 } );
 const med = a => a.slice().sort( ( x, y ) => x - y )[ a.length >> 1 ];
 const out = [];
 
@@ -84,6 +84,8 @@ try {
 
 			for ( const name of r % 2 ? [ 'cull', 'trunk' ] : [ 'trunk', 'cull' ] ) {
 
+				await pages[ name ].evaluate( () => { globalThis.gc(); } ); // drop the previous scene; finalizers run between the two calls
+				await new Promise( r => setTimeout( r, 50 ) );
 				const res = await pages[ name ].evaluate( run, cfg );
 				t[ name ].push( res.median );
 				if ( res.stats ) stats = res.stats;
