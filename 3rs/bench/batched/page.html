@@ -15,6 +15,7 @@
 		const impls = [];
 		if ( P ) impls.push( { name: 'pristine', T: P, off: false } );
 		impls.push( { name: 'off', T: W, off: true }, { name: 'wasm', T: W, off: false } );
+		if ( q.get( 'impls' ) ) { const keep = q.get( 'impls' ).split( ',' ); impls.splice( 0, impls.length, ...impls.filter( i => keep.includes( i.name ) ) ); } // opt-in, e.g. impls=pristine,wasm (no off objects in the page)
 
 		if ( q.get( 'run' ) === 'diff' ) {
 

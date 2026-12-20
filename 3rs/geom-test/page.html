@@ -15,15 +15,19 @@
 			if ( mode === 'arena' ) Object.assign( window.__3RS, { geomArena: true, growth: 'fixed', organHeapMB: Number( q.get( 'arenaMB' ) || 3072 ) } );
 		</script>
 		<script type="importmap">
-			{ "imports": { "three": "../../src/Three.js" } }
+			{ "imports": { "three": "../../src/Three.js" }, "scopes": { "/3rs/bench/_r187/": { "three": "/3rs/bench/_r187/src/Three.js" } } }
 		</script>
 		<script type="module">
-			import * as THREE from 'three';
-			import * as BGU from '../../examples/jsm/utils/BufferGeometryUtils.js';
 			import { runAll } from './diff.js';
 			import { speed, crossover, micro } from './bench.js';
 
-			globalThis.__geomTest = THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
+			// &three=pristine: the page loads only pristine r187 (3rs/bench/_r187 -> the r187 checkout), no 3rs module graph;
+			// speed then times the stock side only. &side=stock|organ: time one side only (default both, the original method).
+			const pristine = q.get( 'three' ) === 'pristine';
+			const THREE = await import( pristine ? '/3rs/bench/_r187/src/Three.js' : 'three' );
+			const BGU = await import( pristine ? '/3rs/bench/_r187/examples/jsm/utils/BufferGeometryUtils.js' : '../../examples/jsm/utils/BufferGeometryUtils.js' );
+			globalThis.__geomTest = pristine ? { stats: { crossings: 0 }, arena: false } : THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
+			const side = pristine ? 'stock' : ( q.get( 'side' ) || 'both' );
 			const log = line => { document.getElementById( 'log' ).textContent += line + '\n'; console.log( line ); };
 			const sizes = ( q.get( 'sizes' ) || '' ).split( ',' ).filter( Boolean ).map( Number );
 			const ops = ( q.get( 'ops' ) || '' ).split( ',' ).filter( Boolean );
@@ -33,7 +37,7 @@
 
 				let result;
 				if ( job === 'diff' ) result = runAll( THREE, BGU, sizes.length ? sizes : [ 3, 1000, 70000 ], log );
-				else if ( job === 'speed' ) result = await speed( THREE, BGU, sizes.length ? sizes : [ 10000, 1000000, 5000000 ], ops, log );
+				else if ( job === 'speed' ) result = await speed( THREE, BGU, sizes.length ? sizes : [ 10000, 1000000, 5000000 ], ops, log, side );
 				else if ( job === 'cross' ) result = await crossover( THREE, BGU, ops, log );
 				else if ( job === 'micro' ) result = await micro( THREE, log );
 				result.mode = mode;

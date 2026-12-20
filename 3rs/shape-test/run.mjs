@@ -26,7 +26,7 @@ try {
 	const page = await browser.newPage();
 	page.on( 'console', m => process.stderr.write( '[page] ' + m.text() + '\n' ) );
 	page.on( 'pageerror', e => { process.stderr.write( '[pageerror] ' + e.message + '\n' ); code = 1; } );
-	await page.goto( `http://localhost:${port}/3rs/shape-test/page.html?job=${job}&always=${arg.always !== undefined ? arg.always : ( job === 'diff' ? 1 : 0 )}` );
+	await page.goto( `http://localhost:${port}/3rs/shape-test/page.html?job=${job}&always=${arg.always !== undefined ? arg.always : ( job === 'diff' ? 1 : 0 )}${arg.three ? '&three=' + arg.three : ''}` ); // arg.three = 'pristine': see page.html
 	await page.waitForFunction( 'window.__ready === true' );
 	const result = await page.evaluate( a => window.__run( a ), arg );
 	result.chrome = await browser.version();

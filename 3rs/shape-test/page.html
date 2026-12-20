@@ -8,7 +8,19 @@
 // default: the organ as shipped (speed).
 window.__3RS = new URLSearchParams( location.search ).get( 'always' ) === '1' ? { alwaysWasm: true } : {};
 </script>
-<script type="importmap">{ "imports": { "three": "../../src/Three.js", "three/addons/": "../../examples/jsm/" } }</script>
+<script>
+// ?three=pristine: three, its addons and Earcut come from pristine r187 (3rs/bench/_r187 -> the r187 checkout), the shape
+// organ module is a stub; no 3rs module graph in the page. Default: this tree.
+{
+
+	const P = '/3rs/bench/_r187/';
+	const map = new URLSearchParams( location.search ).get( 'three' ) === 'pristine' ?
+		{ imports: { three: P + 'src/Three.js', 'three/addons/': P + 'examples/jsm/', '/src/extras/Earcut.js': P + 'src/extras/Earcut.js', '/src/wasm/shape.js': '/3rs/shape-test/pristine-stub.js' } } :
+		{ imports: { three: '../../src/Three.js', 'three/addons/': '../../examples/jsm/' } };
+	const el = document.createElement( 'script' ); el.type = 'importmap'; el.textContent = JSON.stringify( map ); document.head.appendChild( el );
+
+}
+</script>
 </head>
 <body>
 <script type="module">

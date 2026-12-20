@@ -1,8 +1,12 @@
 // Chrome bench + differential for the raycast organ. Driven by bench-run.mjs through window.run*.
 // Stock and organ run on the same page, same objects, same rays: `__3RS.off` is read per call.
-import * as THREE from '../../../src/Three.js';
-import * as organ from '../../../src/wasm/raycast.js';
+// Opt-in `?three=<prefix>`: load another tree's src/Three.js (e.g. pristine r187) and no organ; both "paths" are then that tree.
 import { runDiff } from './diff.js';
+const threePrefix = new URLSearchParams( location.search ).get( 'three' );
+const THREE = threePrefix ? await import( threePrefix + '/src/Three.js' ) : await import( '../../../src/Three.js' );
+const noStats = () => ( { buildMs: 0, crossings: 0, builds: 0, memoryBytes: 0, liveBytes: 0, geometries: 0 } );
+const organ = threePrefix ? { raycastStats: noStats, raycastInfo: () => null, raycastRelease() {}, raycastConfig() {} } : await import( '../../../src/wasm/raycast.js' );
+window.threeTree = threePrefix || 'self';
 
 const G = globalThis.__3RS = globalThis.__3RS || {};
 const median = a => { const s = a.slice().sort( ( x, y ) => x - y ); return s[ s.length >> 1 ]; };
