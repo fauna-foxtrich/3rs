@@ -17,6 +17,8 @@ import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
+import { worldOf } from '../../wasm/slab.js';
+import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN } from '../../wasm/mv.js';
 
 const _cubeDirections = [
 	/*@__PURE__*/ new Vector3( 1, 0, 0 ), /*@__PURE__*/ new Vector3( - 1, 0, 0 ), /*@__PURE__*/ new Vector3( 0, 1, 0 ),
@@ -357,7 +359,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 				_frustum = shadow.getFrustum( face );
 
-				renderObject( scene, camera, shadowCamera, light, layers, this.type );
+				renderCasters( scene, camera, shadowCamera, light, layers, this.type ); // 3rs organ/mv (stock: renderObject)
 
 			}
 
@@ -517,6 +519,206 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 	}
 
+	// ---- 3rs organ/mv ---------------------------------------------------------------------------
+	// One traversal, fast path: collectCasters() walks the tree exactly as renderObject() below does, but
+	// instead of multiplying and drawing each plain caster it queues it; flushCasters() then computes
+	// every queued modelView matrix in one kernel call and draws the queue in order, publishing each
+	// matrix into its object as that caster's turn comes. A caster with its own
+	// onBeforeShadow / onAfterShadow (or a foreign world matrix) flushes the queue and takes the stock
+	// per-object path, so its hooks run at the same point of the sequence as in stock.
+	// If three calls user code from inside a queued caster's draw (mvEpoch changes), everything decided
+	// ahead of that caster is thrown away and the traversal is taken up again right after it
+	// (resumeCasters), re-testing every later object as stock would.
+
+	const _queue = [];
+	let _queued = 0, _resume = null;
+
+	function renderCasters( scene, camera, shadowCamera, light, layers, type ) {
+
+		if ( mvOff( 'mv-shadow' ) === true || mvPatched( renderer ) === true ) {
+
+			renderObject( scene, camera, shadowCamera, light, layers, type );
+			return;
+
+		}
+
+		_queued = 0; _resume = null;
+
+		collectCasters( scene, camera, shadowCamera, light, layers, type );
+		if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+
+		for ( let tries = 0; _resume !== null; tries ++ ) {
+
+			// after a few interruptions, finish the traversal with the stock function
+			resumeCasters( scene, tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
+			if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+
+		}
+
+	}
+
+	function collectCasters( object, camera, shadowCamera, light, layers, type ) {
+
+		if ( object.visible === false ) return;
+
+		const visible = object.layers.test( layers );
+
+		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
+
+			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
+
+				if ( mvShadowPlain( object ) === true ) {
+
+					if ( _queued === MV_SHADOW_CAP ) {
+
+						flushCasters( camera, shadowCamera, light, type );
+						if ( _resume !== null ) return;
+
+					}
+
+					_queue[ _queued ++ ] = object;
+
+				} else {
+
+					flushCasters( camera, shadowCamera, light, type );
+					if ( _resume !== null ) return;
+
+					object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
+					drawCaster( object, camera, shadowCamera, light, type );
+
+				}
+
+			}
+
+		}
+
+		const children = object.children;
+
+		for ( let i = 0, l = children.length; i < l; i ++ ) {
+
+			collectCasters( children[ i ], camera, shadowCamera, light, layers, type );
+			if ( _resume !== null ) return;
+
+		}
+
+	}
+
+	function flushCasters( camera, shadowCamera, light, type ) {
+
+		const count = _queued;
+		_queued = 0;
+
+		if ( count === 0 ) return;
+
+		const batched = count >= MV_SHADOW_MIN;
+		if ( batched === true ) mvShadowFlush( _queue, count, shadowCamera );
+
+		const epoch = mvEpoch;
+
+		for ( let k = 0; k < count; k ++ ) {
+
+			const object = _queue[ k ];
+			_queue[ k ] = null; // hold no objects between passes
+
+			if ( batched === true ) mvPublishShadow( object ); // computed ahead by the kernel, published at the stock moment
+			else object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
+
+			drawCaster( object, camera, shadowCamera, light, type );
+
+			if ( epoch !== mvEpoch ) {
+
+				// user code ran inside that draw: nothing decided ahead of it stands
+				for ( let j = k + 1; j < count; j ++ ) _queue[ j ] = null;
+				_resume = object;
+				return;
+
+			}
+
+		}
+
+	}
+
+	// continue a pre-order traversal of `root` just after `_resume`: its children, then the later siblings of it and of each ancestor
+	function resumeCasters( root, visit, camera, shadowCamera, light, layers, type ) {
+
+		let node = _resume;
+		_resume = null; _queued = 0;
+		mvStats.resumes ++;
+
+		const children = node.children;
+
+		for ( let i = 0, l = children.length; i < l; i ++ ) {
+
+			visit( children[ i ], camera, shadowCamera, light, layers, type );
+			if ( _resume !== null ) return;
+
+		}
+
+		while ( node !== root ) {
+
+			const parent = node.parent;
+			if ( parent === null ) return; // detached by the callback
+
+			const siblings = parent.children;
+
+			for ( let i = siblings.indexOf( node ) + 1, l = siblings.length; i < l; i ++ ) {
+
+				visit( siblings[ i ], camera, shadowCamera, light, layers, type );
+				if ( _resume !== null ) return;
+
+			}
+
+			node = parent;
+
+		}
+
+	}
+
+	// the part of renderObject() below that follows the modelViewMatrix multiply, verbatim
+	function drawCaster( object, camera, shadowCamera, light, type ) {
+
+		const geometry = objects.update( object );
+		const material = object.material;
+
+		if ( Array.isArray( material ) ) {
+
+			const groups = geometry.groups;
+
+			for ( let k = 0, kl = groups.length; k < kl; k ++ ) {
+
+				const group = groups[ k ];
+				const groupMaterial = material[ group.materialIndex ];
+
+				if ( groupMaterial && groupMaterial.visible ) {
+
+					const depthMaterial = getDepthMaterial( object, groupMaterial, light, type );
+
+					object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
+
+					renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, group );
+
+					object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
+
+				}
+
+			}
+
+		} else if ( material.visible ) {
+
+			const depthMaterial = getDepthMaterial( object, material, light, type );
+
+			object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
+
+			renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
+
+			object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
+
+		}
+
+	}
+
+	// ---- stock ----------------------------------------------------------------------------------
+
 	function renderObject( object, camera, shadowCamera, light, layers, type ) {
 
 		if ( object.visible === false ) return;
@@ -527,7 +729,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
 
-				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) );
 
 				const geometry = objects.update( object );
 				const material = object.material;
