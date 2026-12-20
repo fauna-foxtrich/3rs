@@ -45,3 +45,11 @@ Per-draw submit loop (`renderObjects` → `renderObject` → `renderBufferDirect
 - **Measure what a page ships:** run `node 3rs/shake-report.mjs` and report the four entries before and after. "Object3D only" was 296,613 B at trunk 3ec25ba (stock 206,963 B); a change that grows it needs a reason.
 - **Addon organs used only at load time may keep their own memory.** Example: `parse` in `examples/jsm`. An addon imports `three` as a built bundle and cannot reach the slab without a new public export. Wasm memory also never shrinks, so one large file would leave the shared slab large for the rest of the page. Such an organ keeps one reused scratch area of its own. Render-path and per-frame organs always use the shared memory. (Accepted at the parse merge, 2026-12-19.)
 - **Tree-shaking is the maintainer's check until the gate runs `shake-report.mjs` itself.** The gate's size check once passed a branch whose "Object3D only" bundle had grown by 80 KB and still contained the geometry module. Run `shake-report.mjs` yourself before you report.
+
+## The render seam (adopted 2026-12-19)
+[`RENDER-SEAM.md`](RENDER-SEAM.md) is the contract for the render half of the frame, and its staging plan (§10, S0 to S8) is the order of work. Decisions taken at adoption:
+- Geometry and Material get resource spaces now. Texture, light, camera and attribute tables wait for the triggers in §9, and so do a full WebGLState mirror and program keys in Rust.
+- Validity is (render stamp, user epoch), not three's version counters. Versions stay JS-owned, so an organ that writes vertex data returns a dirty list for its glue to apply.
+- `modelViewMatrix` / `normalMatrix` become accessor-backed mirrors at S4, the `matrixWorld` pattern. S4 must show that construction and Object3D-only bundles are no slower, and that per-draw cost is no higher than eager publication.
+- The decline-to-stock threshold for submit is set by measurement in S5.
+- New edits to three's files are top-of-function `// 3RS-HOOK: <organ>` lines or `<name>Stock` wrappers (§8). Any edit inside a stock body needs a line in the PR's report saying why no function top would do.
