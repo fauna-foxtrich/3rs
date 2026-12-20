@@ -433,6 +433,7 @@ function kindOf( curve ) {
 const MIN_POINTS = ALWAYS ? 0 : 12; // slower at 5 (x0.3 to x1.0), faster from 12
 const MIN_LENGTHS = ALWAYS ? 0 : 50; // smallest size measured
 const MIN_SPACED = ALWAYS ? 0 : 5; // smallest size measured
+const MIN_SPACED_ELLIPSE = ALWAYS ? 0 : 12; // x0.95 at 5, x1.4 at 12
 const MIN_SPACED_LINE = ALWAYS ? 0 : 200; // a line's stock getPointAt is a plain lerp; slower below this
 const MIN_FRAMES = ALWAYS ? 0 : 4; // smallest size measured
 const MIN_PATH = ALWAYS ? 0 : 0; // faster from one curve up
@@ -509,7 +510,8 @@ function stageCurve( curve, kind, res ) {
 
 			S[ sn ] = aX; S[ sn + 1 ] = aY; S[ sn + 2 ] = xRadius; S[ sn + 3 ] = yRadius;
 			S[ sn + 4 ] = aStartAngle; S[ sn + 5 ] = deltaAngle; S[ sn + 6 ] = aRotation;
-			sn += 7;
+			S[ sn + 7 ] = Math.cos( aRotation ); S[ sn + 8 ] = Math.sin( aRotation ); // the same for every t
+			sn += 9;
 			return true;
 
 		}
@@ -727,6 +729,7 @@ function curvePoints_( curve, divisions ) {
 	if ( validDiv( divisions ) === false || divisions < MIN_POINTS || shapeOn() === false ) return null;
 	const kind = kindOf( curve );
 	if ( kind === 0 ) return null;
+	if ( kind === K_ELLIPSE2 && ALWAYS === false ) return null; // two host trig calls per point: x0.5 to x1.0 of stock
 	sn = 0;
 	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
 
@@ -814,6 +817,7 @@ function curveSpaced_( curve, divisions ) {
 	const kind = kindOf( curve );
 	if ( kind === 0 ) return null;
 	if ( ( kind === K_LINE2 || kind === K_LINE3 ) && divisions < MIN_SPACED_LINE ) return null;
+	if ( kind === K_ELLIPSE2 && divisions < MIN_SPACED_ELLIPSE ) return null;
 	const mode = spacedMode( curve, kind );
 	if ( mode === 0 ) return null;
 

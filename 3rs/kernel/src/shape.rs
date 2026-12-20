@@ -1064,7 +1064,7 @@ pub const K_QUAD2: u32 = 2;
 pub const K_CUBIC2: u32 = 3;
 pub const K_SPLINE2: u32 = 4; // [ n, x0, y0, ... ]
 pub const K_LITERAL2: u32 = 5; // path programs only: points sampled by JS
-pub const K_ELLIPSE2: u32 = 6; // [ aX, aY, xRadius, yRadius, aStartAngle, deltaAngle (as getPoint derives it), aRotation ]
+pub const K_ELLIPSE2: u32 = 6; // [ aX, aY, xRadius, yRadius, aStartAngle, deltaAngle (as getPoint derives it), aRotation, cos, sin of it ]
 pub const K_LINE3: u32 = 11;
 pub const K_QUAD3: u32 = 12;
 pub const K_CUBIC3: u32 = 13;
@@ -1150,8 +1150,9 @@ unsafe fn eval(kind: u32, p: *const f64, t: f64) -> (f64, f64, f64) {
             let mut x = a(0) + a(2) * js_cos(angle);
             let mut y = a(1) + a(3) * js_sin(angle);
             if a(6) != 0.0 {
-                let cos = js_cos(a(6));
-                let sin = js_sin(a(6));
+                // Math.cos / Math.sin of aRotation: the same value for every t, taken once by the glue
+                let cos = a(7);
+                let sin = a(8);
                 let tx = x - a(0);
                 let ty = y - a(1);
                 // Rotate the point about the center of the ellipse.
@@ -1604,7 +1605,7 @@ unsafe fn curve_params(kind: u32, res: u32, p: *const f64) -> usize {
         K_QUAD2 => 6,
         K_CUBIC2 => 8,
         K_SPLINE2 => 1 + 2 * (*p as usize),
-        K_ELLIPSE2 => 7,
+        K_ELLIPSE2 => 9,
         _ => 2 * res as usize,
     }
 }
