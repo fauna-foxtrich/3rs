@@ -23,3 +23,9 @@ Log:
 - 16:50 bounds fold moved to integer order keys (Math.min / max order incl. -0 < +0, NaN beyond the infinities): 2.7x faster than the f32 compare loop.
 - 16:55 thresholds set from the fresh-page crossover run. Generators for Plane / Box / Sphere; sphere trig stays in JS as 1-D tables.
 - 17:05 output arrays that alias an input (normal view over position bytes) go to stock; differential case added, check verified by removing it.
+- 17:15 arena mergeGeometries at 5M threw `offset is out of bounds`: `p >> 2` is negative above 2^31. All shifts unsigned, u32 returns `>>> 0`,
+  size rounding without bitwise ops; Node run with a 3 GB arena prefilled to 2.1 GB passes 1318 / 0.
+- 17:28 final gates on the Mac at f8e2ef2: unit 1978 / 4 / 1 (= trunk), addons 144 / 1 (= trunk), same in arena mode and with alwaysWasm on the
+  addons page (temporary edits on the Mac copy only, restored); Chrome differential 1318 / 0, arena 1318 / 0, 1M + 5M 352 / 0.
+- Stock bbox at 5M is 108-111 ms when 10k and 1M ran first in the page, 24.5-27.4 alone; the 4-9x shared-page slowdown of the first run did not
+  reproduce in the final run. Report written from `3rs/reports/geom-data/`.

@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "op": "computeBoundingSphere",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.0897196263910454,
+   "organ": 0.026558265614961867,
+   "stockMin": 0.08878504672897196,
+   "organMin": 0.025745257452574527,
+   "ratio": 3.378218581431046,
+   "crossings": 1,
+   "samples": [
+    2675,
+    9225
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 1000000,
+   "born": "three",
+   "stock": 8.950000002980232,
+   "organ": 2.649999998509884,
+   "stockMin": 8.900000005960464,
+   "organMin": 2.600000001490116,
+   "ratio": 3.377358493589769,
+   "crossings": 1,
+   "samples": [
+    50,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 5000000,
+   "born": "three",
+   "stock": 45.099999994039536,
+   "organ": 13.099999994039536,
+   "stockMin": 45,
+   "organMin": 13,
+   "ratio": 3.4427480927144973,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.07857142861873384,
+   "organ": 0.02861356928636894,
+   "stockMin": 0.07777777763586195,
+   "organMin": 0.02831858405321397,
+   "ratio": 2.745949931390211,
+   "crossings": 1,
+   "samples": [
+    3150,
+    8475
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 1000000,
+   "born": "user",
+   "stock": 7.899999991059303,
+   "organ": 2.875,
+   "stockMin": 7.799999997019768,
+   "organMin": 2.8499999940395355,
+   "ratio": 2.7478260838467143,
+   "crossings": 1,
+   "samples": [
+    50,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "computeBoundingSphere",
+   "n": 5000000,
+   "born": "user",
+   "stock": 39.5,
+   "organ": 14.400000005960464,
+   "stockMin": 39.400000005960464,
+   "organMin": 14.299999982118607,
+   "ratio": 2.7430555544201467,
+   "crossings": 1,
+   "samples": [
+    25,
+    25
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 20274,
+  "copiedIn": 4522221216,
+  "copiedOut": 0,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}

@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "op": "new SphereGeometry",
+   "n": 10000,
+   "born": "three",
+   "stock": 0.6615384633724506,
+   "organ": 0.058378378442815834,
+   "stockMin": 0.6230769226184258,
+   "organMin": 0.05729729726507857,
+   "ratio": 11.33190885081634,
+   "crossings": 1,
+   "samples": [
+    325,
+    4625
+   ],
+   "resets": 0
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 1000000,
+   "born": "three",
+   "stock": 64.5,
+   "organ": 3.225000001490116,
+   "stockMin": 60,
+   "organMin": 3.1749999970197678,
+   "ratio": 19.99999999075897,
+   "crossings": 1,
+   "samples": [
+    25,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 5000000,
+   "born": "three",
+   "stock": 318.00000001490116,
+   "organ": 15.900000005960464,
+   "stockMin": 305.2999999821186,
+   "organMin": 15.700000017881393,
+   "ratio": 19.99999999343974,
+   "crossings": 1,
+   "samples": [
+    8,
+    25
+   ],
+   "resets": 0
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 10000,
+   "born": "user",
+   "stock": 0.6600000003973643,
+   "organ": 0.03721804513518972,
+   "stockMin": 0.6266666650772095,
+   "organMin": 0.03533834588706942,
+   "ratio": 17.73333333333333,
+   "crossings": 1,
+   "samples": [
+    375,
+    6650
+   ],
+   "resets": 0
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 1000000,
+   "born": "user",
+   "stock": 58.400000005960464,
+   "organ": 3.225000001490116,
+   "stockMin": 55.099999994039536,
+   "organMin": 3.1749999970197678,
+   "ratio": 18.10852712526408,
+   "crossings": 1,
+   "samples": [
+    25,
+    100
+   ],
+   "resets": 0
+  },
+  {
+   "op": "new SphereGeometry",
+   "n": 5000000,
+   "born": "user",
+   "stock": 324.5,
+   "organ": 16,
+   "stockMin": 292.10000002384186,
+   "organMin": 15.699999988079071,
+   "ratio": 20.28125,
+   "crossings": 1,
+   "samples": [
+    8,
+    25
+   ],
+   "resets": 0
+  }
+ ],
+ "mode": "arena",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "stats": {
+  "crossings": 13057,
+  "copiedIn": 0,
+  "copiedOut": 0,
+  "stock": 0,
+  "resets": 0
+ },
+ "chrome": "Chrome/159.0.8154.108"
+}
