@@ -9,20 +9,21 @@
 // when a BatchedMesh is constructed (a mesh built while off is plain stock: plain arrays, plain
 // objects) and again on every call, so one page can run both.
 //
-// MEMORY. BatchedMesh state lives in blocks of an arena: a short list of WebAssembly.Memory objects
-// of fixed size (1 MB, 2 MB, 4 MB ... each new one twice the last, or as large as the mesh that
-// needed it), each with its own kernel instance, and a first-fit allocator over them in this file.
-// Fixed size is the point: the arrays three hands out (the matrices and indirect textures'
-// image.data, _multiDrawStarts/Counts) are views into the block, and a memory that never grows never
-// detaches a view. The core slab (slab.js) could not hold them: it is sized exactly for Object3D and
-// its layout belongs to the seam branch. One memory per mesh, the simpler design, is not possible:
-// Chrome refuses the 123rd WebAssembly.Memory of a page (measured, Chrome 159).
-// A block is returned to the allocator when nothing refers to it any more: the mesh's state and
-// every view handed out hold the same token object, and a FinalizationRegistry watches the token.
+// MEMORY. One block of the seam's shared arena (slab.malloc) per BatchedMesh, in the one kernel
+// memory. The arrays three hands out (the matrices and indirect textures' image.data,
+// _multiDrawStarts/Counts and the three merged-draw arrays) are typed arrays over that block.
+// The memory grows (any slab allocation by anybody can do it: a new Object3D, another organ), and
+// in the default growth mode that detaches every typed array over it. Addresses never change, so
+// this file keeps addresses only and reads slab.F64 / slab.U32 ... where it uses them; and on every
+// growth (slab.onGrow) it gives each live mesh fresh arrays over the same bytes, in the same
+// properties. A reference to one of those arrays that was taken BEFORE a growth and is still held
+// after it is dead (length 0); three itself always re-reads the property.
+// A block is returned to the arena when nothing refers to it any more: the mesh's state and every
+// array handed out for it hold the same token object, and a FinalizationRegistry watches the token.
 // setInstanceCount, copy(), ObjectLoader and a geometry table overflow all go through adopt(),
 // which moves whatever arrays the mesh holds at that moment into a fresh block.
 // InstancedMesh keeps its own instanceMatrix array (a public, replaceable attribute); its matrices
-// are block-copied (one TypedArray.set) into a shared scratch instance per call.
+// are block-copied (one TypedArray.set) into a scratch block per call.
 //
 // COLUMNS (per BatchedMesh block; i = instance id, g = geometry id; all declared here, none in slab.js)
 //   name        type        width        written by                      read by
@@ -44,7 +45,7 @@
 // _instanceInfo[i] are view objects onto flags/geom; _geometryInfo stays three's plain objects and
 // is copied into gt_* whenever _visibilityChanged is set on entry (every geometry mutation sets it).
 
-import { KERNEL_WASM_BASE64 } from './kernel.wasm.js';
+import { slab, organOff, worldOf, FLAG_BYTES } from './slab.js';
 import { Matrix4 } from '../math/Matrix4.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Frustum } from '../math/Frustum.js';
@@ -53,6 +54,7 @@ import { Box3 } from '../math/Box3.js';
 import { Ray } from '../math/Ray.js';
 import { Mesh } from '../objects/Mesh.js';
 
+export { worldOf };
 export const kBatched = Symbol( '3rs_batched' );
 const kSt = Symbol( '3rs_b_st' );
 const kIdx = Symbol( '3rs_b_i' );
@@ -61,29 +63,7 @@ const kOwner = Symbol( '3rs_b_owner' ); // on a texture's image: the state whose
 /** Kernel calls made by this organ since load (O(1) per mesh per phase; 2 when bounds had to be filled in). */
 export const batchedStats = { crossings: 0, adopts: 0, fallbacks: 0 };
 
-function isOff() {
-
-	const c = globalThis.__3RS;
-	if ( c === undefined || c === null ) return false;
-	const o = c.off;
-	if ( o === undefined || o === false ) return false;
-	return o === true || ( Array.isArray( o ) && o.includes( 'batched' ) );
-
-}
-
-let _module = null;
-
-function kernelModule() {
-
-	if ( _module === null ) {
-
-		_module = new WebAssembly.Module( Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) ) );
-
-	}
-
-	return _module;
-
-}
+const isOff = () => organOff( 'batched' ); // also true when the kernel could not be instantiated
 
 const meshRaycast = Mesh.prototype.raycast;
 
@@ -113,14 +93,14 @@ function defineFlag( name, bit, xbit, field ) {
 		enumerable: true,
 		get() {
 
-			const st = this[ kSt ], f = st.U8[ st.pFlags + this[ kIdx ] ];
+			const st = this[ kSt ], f = FLAG_BYTES[ st.pFlags + this[ kIdx ] ];
 			return ( f & xbit ) === 0 ? ( f & bit ) !== 0 : st.exoticValues.get( this[ kIdx ] * 3 + field );
 
 		},
 		set( v ) {
 
 			const st = this[ kSt ], o = st.pFlags + this[ kIdx ];
-			let f = st.U8[ o ];
+			let f = FLAG_BYTES[ o ];
 			if ( ( f & xbit ) !== 0 ) {
 
 				st.exotic --; f &= ~ xbit;
@@ -135,7 +115,7 @@ function defineFlag( name, bit, xbit, field ) {
 
 			}
 
-			st.U8[ o ] = f;
+			FLAG_BYTES[ o ] = f;
 
 		}
 	} );
@@ -150,22 +130,22 @@ Object.defineProperty( InfoView.prototype, 'geometryIndex', {
 	get() {
 
 		const st = this[ kSt ], i = this[ kIdx ];
-		return ( st.U8[ st.pFlags + i ] & X_GEOM ) === 0 ? st.I32[ st.pGeom + i ] : st.exoticValues.get( i * 3 + 2 );
+		return ( FLAG_BYTES[ st.pFlags + i ] & X_GEOM ) === 0 ? slab.I32[ st.pGeom + i ] : st.exoticValues.get( i * 3 + 2 );
 
 	},
 	set( v ) {
 
 		const st = this[ kSt ], i = this[ kIdx ], o = st.pFlags + i;
-		if ( ( st.U8[ o ] & X_GEOM ) !== 0 ) {
+		if ( ( FLAG_BYTES[ o ] & X_GEOM ) !== 0 ) {
 
-			st.exotic --; st.U8[ o ] &= ~ X_GEOM;
+			st.exotic --; FLAG_BYTES[ o ] &= ~ X_GEOM;
 
 		}
 
-		if ( ( v | 0 ) === v && ! Object.is( v, - 0 ) ) st.I32[ st.pGeom + i ] = v;
+		if ( ( v | 0 ) === v && ! Object.is( v, - 0 ) ) slab.I32[ st.pGeom + i ] = v;
 		else {
 
-			st.exotic ++; st.U8[ o ] |= X_GEOM; st.exoticValues.set( i * 3 + 2, v );
+			st.exotic ++; FLAG_BYTES[ o ] |= X_GEOM; st.exoticValues.set( i * 3 + 2, v );
 
 		}
 
@@ -183,13 +163,16 @@ export function plainInstanceInfo( info ) {
 
 class BatchedState {
 
-	constructor() {
+	constructor( mesh ) {
 
+		this.mesh = mesh;
 		this.dead = false; // the mesh holds something this organ cannot mirror: stock path for good
-		this.block = null; // token of the arena block; every view handed out holds it too
-		this.ex = null;
-		this.F64 = null; this.F32 = null; this.I32 = null; this.U32 = null; this.U8 = null;
+		this.block = null; // token of the arena block; every array handed out holds it too
+		// addresses in the kernel memory (h: bytes; the rest: indices into the slab array of their type)
 		this.h = 0; this.H = 0; this.Q = 0; this.pFlags = 0; this.pGeom = 0; this.pGtI = 0; this.pGtF = 0; this.pMissing = 0; this.pIdxA = 0;
+		this.pViews = null; this.viewLens = null; // byte addresses and lengths of the seven handed-out arrays
+		this.mImage = null; this.iImage = null; // the textures' image objects that hold two of them
+		this.ref = null;
 		this.cap = 0; this.gcap = 0;
 		this.n = 0; // _instanceInfo entries that are views
 		this.infos = null; this.geos = null;
@@ -219,7 +202,9 @@ export function batchedRegister( BatchedMesh ) {
 export function batchedInit( mesh ) {
 
 	if ( isOff() ) return null;
-	const st = new BatchedState();
+	const st = new BatchedState( mesh );
+	live.add( st.ref = new WeakRef( st ) );
+	stateRegistry.register( st, st.ref );
 	adopt( mesh, st, 0 );
 	return st;
 
@@ -227,121 +212,73 @@ export function batchedInit( mesh ) {
 
 const align8 = v => ( v + 7 ) & ~ 7;
 
-// ---- arena ----------------------------------------------------------------------------------------
+// ---- blocks ---------------------------------------------------------------------------------------
 
 const kBlock = Symbol( '3rs_b_block' ); // on a handed-out typed array: keeps its block's token alive
-const chunks = [];
-let nextChunkBytes = 1 << 20;
-const MAX_CHUNK_BYTES = 1 << 28;
+let liveBlocks = 0, liveBytes = 0;
 
-const blockRegistry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationRegistry( arenaFree ) : null;
+// slab.mallocFor is not used: a block is re-allocated while its owner lives (re-adopt), and a
+// finalizer that frees "the pointer the owner was registered with" would then free a stranger's block.
+const blockRegistry = new FinalizationRegistry( held => {
 
-function arenaFree( held ) {
+	liveBlocks --; liveBytes -= held.bytes;
+	slab.free( held.at );
 
-	const { chunk, at, bytes } = held;
-	const free = chunk.free;
-	let k = 0;
-	while ( k < free.length && free[ k ].at < at ) k ++;
-	free.splice( k, 0, { at, bytes } );
-	// merge with the neighbours
-	if ( k + 1 < free.length && at + bytes === free[ k + 1 ].at ) {
+} );
 
-		free[ k ].bytes += free[ k + 1 ].bytes; free.splice( k + 1, 1 );
-
-	}
-
-	if ( k > 0 && free[ k - 1 ].at + free[ k - 1 ].bytes === at ) {
-
-		free[ k - 1 ].bytes += free[ k ].bytes; free.splice( k, 1 );
-
-	}
-
-	// a memory with nothing in it goes back to the engine (unless it is the only one)
-	if ( chunks.length > 1 && free.length === 1 && free[ 0 ].bytes === chunk.bytes - chunk.base ) {
-
-		const k = chunks.indexOf( chunk );
-		if ( k !== - 1 ) chunks.splice( k, 1 );
-		nextChunkBytes = Math.max( 1 << 20, nextChunkBytes >> 1 );
-
-	}
-
-}
-
-function arenaChunk( minBytes ) {
-
-	const ex0 = chunks.length > 0 ? chunks[ 0 ] : null;
-	const base = ex0 !== null ? ex0.base : align64( scratch().ex.__heap_base.value );
-	const pages = Math.ceil( Math.max( nextChunkBytes, base + minBytes ) / 65536 );
-	if ( nextChunkBytes < MAX_CHUNK_BYTES ) nextChunkBytes *= 2;
-	const memory = new WebAssembly.Memory( { initial: pages, maximum: pages } );
-	const ex = new WebAssembly.Instance( kernelModule(), { env: { memory } } ).exports;
-	const buffer = memory.buffer;
-	const chunk = {
-		ex, buffer, base, bytes: pages * 65536, free: [ { at: base, bytes: pages * 65536 - base } ],
-		F64: new Float64Array( buffer ), F32: new Float32Array( buffer ), I32: new Int32Array( buffer ), U32: new Uint32Array( buffer ), U8: new Uint8Array( buffer )
-	};
-	chunks.push( chunk );
-	return chunk;
-
-}
-
-const align64 = v => ( v + 63 ) & ~ 63;
-
-// Returns { chunk, at, token }. The block is freed when `token` is garbage.
-function arenaAlloc( bytes ) {
-
-	bytes = align64( bytes );
-
-	for ( let pass = 0; pass < 2; pass ++ ) {
-
-		for ( let c = 0; c < chunks.length; c ++ ) {
-
-			const chunk = chunks[ c ], free = chunk.free;
-
-			for ( let k = 0; k < free.length; k ++ ) {
-
-				const f = free[ k ];
-
-				if ( f.bytes >= bytes ) {
-
-					const at = f.at;
-					if ( f.bytes === bytes ) free.splice( k, 1 ); else {
-
-						f.at += bytes; f.bytes -= bytes;
-
-					}
-
-					const token = {};
-					if ( blockRegistry !== null ) blockRegistry.register( token, { chunk, at, bytes } );
-					return { chunk, at, token };
-
-				}
-
-			}
-
-		}
-
-		arenaChunk( bytes );
-
-	}
-
-	throw new Error( '3rs: batched arena allocation failed' );
-
-}
-
-/** Arena occupancy, for reports and tests. */
+/** This organ's share of the kernel memory, for reports and tests. */
 export function batchedArenaStats() {
 
-	let bytes = 0, free = 0;
-	for ( const c of chunks ) {
+	return { memories: 1, blocks: liveBlocks, used: liveBytes, bytes: slab.buffer.byteLength, generation: slab.generation };
 
-		bytes += c.bytes; for ( const f of c.free ) free += f.bytes;
+}
+
+// Every state that may have arrays handed out, weakly: growth has to reach all of them.
+const live = new Set();
+const stateRegistry = new FinalizationRegistry( ref => live.delete( ref ) );
+
+const VIEW_TYPES = [ Float32Array, Uint32Array, Int32Array, Int32Array, Int32Array, Int32Array, Int32Array ];
+
+// Fresh arrays over the state's block (the memory grew and the old ones are detached), put where
+// the old ones were. A property that no longer holds this state's array is left alone.
+function review( st ) {
+
+	const mesh = st.mesh, buffer = slab.buffer, p = st.pViews, token = st.block;
+	const old = [ st.matrices, st.indirect, st.mstarts, st.mcounts, st.gstarts, st.gcounts, st.ginst ];
+	const lens = st.viewLens, now = [];
+
+	for ( let k = 0; k < 7; k ++ ) {
+
+		const a = new VIEW_TYPES[ k ]( buffer, p[ k ], lens[ k ] );
+		a[ kBlock ] = token;
+		now.push( a );
 
 	}
 
-	return { memories: chunks.length, bytes, free };
+	// a clone shares the image, so the image is reached through the state, not only through the mesh
+	if ( st.mImage.data === old[ 0 ] ) st.mImage.data = now[ 0 ];
+	if ( st.iImage.data === old[ 1 ] ) st.iImage.data = now[ 1 ];
+	if ( mesh._multiDrawStarts === old[ 2 ] ) mesh._multiDrawStarts = now[ 2 ];
+	if ( mesh._multiDrawCounts === old[ 3 ] ) mesh._multiDrawCounts = now[ 3 ];
+	if ( mesh._mergedDrawStarts === old[ 4 ] ) mesh._mergedDrawStarts = now[ 4 ];
+	if ( mesh._mergedDrawCounts === old[ 5 ] ) mesh._mergedDrawCounts = now[ 5 ];
+	if ( mesh._mergedDrawInstanceCounts === old[ 6 ] ) mesh._mergedDrawInstanceCounts = now[ 6 ];
+	st.matrices = now[ 0 ]; st.indirect = now[ 1 ];
+	st.mstarts = now[ 2 ]; st.mcounts = now[ 3 ]; st.gstarts = now[ 4 ]; st.gcounts = now[ 5 ]; st.ginst = now[ 6 ];
 
 }
+
+if ( slab.kernel !== null ) slab.onGrow( () => {
+
+	for ( const ref of live ) {
+
+		const st = ref.deref();
+		if ( st === undefined ) live.delete( ref );
+		else if ( st.block !== null ) review( st );
+
+	}
+
+} );
 
 // Moves the mesh's arrays into a fresh arena block and makes its instance infos views. Everything the
 // mesh held is copied, so this is also the path for setInstanceCount, copy() and ObjectLoader.
@@ -351,28 +288,31 @@ function adopt( mesh, st, minGcap ) {
 
 	const infos = mesh._instanceInfo, geos = mesh._geometryInfo;
 	const mt = mesh._matricesTexture, it = mesh._indirectTexture;
-	const matrices = mt.image.data, indirect = it.image.data;
-	const i32s = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts ];
+	const held = () => [ mt.image.data, it.image.data, mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts ];
+	let src = held();
 
-	let ok = Array.isArray( infos ) && Array.isArray( geos ) && matrices instanceof Float32Array && indirect instanceof Uint32Array;
-	let cap = ok ? Math.min( Math.floor( matrices.length / 16 ), indirect.length ) : 0;
+	let ok = Array.isArray( infos ) && Array.isArray( geos ) && src[ 0 ] instanceof Float32Array && src[ 1 ] instanceof Uint32Array;
+	let cap = ok ? Math.min( Math.floor( src[ 0 ].length / 16 ), src[ 1 ].length ) : 0;
 
-	for ( let k = 0; k < 5 && ok; k ++ ) {
+	for ( let k = 2; k < 7 && ok; k ++ ) {
 
-		if ( i32s[ k ] instanceof Int32Array ) cap = Math.min( cap, i32s[ k ].length ); else ok = false;
+		if ( src[ k ] instanceof Int32Array ) cap = Math.min( cap, src[ k ].length ); else ok = false;
 
 	}
 
+	// stock tolerates arrays shorter than the instance list (typed arrays ignore out-of-range
+	// writes), and throws on an entry that is not an object; the kernel has no such slack
+	if ( ok ) for ( let i = 0, l = infos.length; i < l && ok; i ++ ) ok = infos[ i ] !== null && typeof infos[ i ] === 'object';
+
 	if ( ok === false || infos.length > cap ) {
 
-		// stock tolerates this (typed arrays ignore out-of-range writes); the kernel has no such slack
 		st.dead = true;
 		return false;
 
 	}
 
 	// A clone shares its textures' image (and so the matrices) with its source: Texture.copy shares
-	// the Source. One array cannot live in two memories; the mesh that owns it keeps the fast path,
+	// the Source. One array cannot live in two blocks; the mesh that owns it keeps the fast path,
 	// the other one works on the shared arrays through the stock path, as stock does.
 	const o1 = mt.image[ kOwner ], o2 = it.image[ kOwner ];
 
@@ -384,6 +324,7 @@ function adopt( mesh, st, minGcap ) {
 	}
 
 	const gcap = Math.max( 8, minGcap, st.gcap, geos.length * 2 ); // 100 bytes per geometry; grows by re-adopting
+	const lens = src.map( a => a.length );
 
 	// layout, as offsets into the block
 	let o = 0;
@@ -395,60 +336,54 @@ function adopt( mesh, st, minGcap ) {
 
 	const rH = take( HEADER_U32 * 4 );
 	const rQ = take( PARAMS_F64 * 8 );
-	const rMatrices = take( matrices.length * 4 );
-	const rIndirect = take( indirect.length * 4 );
-	const rI32 = [ 0, 0, 0, 0, 0 ];
-	for ( let k = 0; k < 5; k ++ ) rI32[ k ] = take( i32s[ k ].length * 4 );
+	const rViews = lens.map( l => take( l * 4 ) );
 	const rFlags = take( cap );
 	const rGeom = take( cap * 4 );
 	const rKeysA = take( cap * 8 ), rKeysB = take( cap * 8 );
 	const rIdxA = take( cap * 4 ), rIdxB = take( cap * 4 );
 	const rGtI = take( gcap * 16 ), rGtF = take( gcap * 80 ), rMissing = take( gcap * 4 );
 
-	const block = arenaAlloc( o );
-	const chunk = block.chunk, at = block.at, buffer = chunk.buffer;
-	const U8 = chunk.U8, I32 = chunk.I32, U32 = chunk.U32;
-	const H = at + rH, Q = at + rQ, pMatrices = at + rMatrices, pIndirect = at + rIndirect;
-	const pI32 = rI32.map( r => at + r );
+	const bytes = o;
+	const at = slab.malloc( bytes ); // zeroed. May grow the memory: every array read before this line may be dead,
+	src = held(); // so the mesh's arrays (which growth has just replaced, if they were ours) are read again
+	const token = {};
+	blockRegistry.register( token, { at, bytes } );
+	liveBlocks ++; liveBytes += bytes;
+
+	const buffer = slab.buffer, U8 = slab.U8, I32 = slab.I32, U32 = slab.U32;
+	const H = at + rH, Q = at + rQ;
+	const pViews = rViews.map( r => at + r );
 	const pFlags = at + rFlags, pGeom = at + rGeom, pKeysA = at + rKeysA, pKeysB = at + rKeysB, pIdxA = at + rIdxA, pIdxB = at + rIdxB;
 	const pGtI = at + rGtI, pGtF = at + rGtF, pMissing = at + rMissing;
 
-	U8.fill( 0, pFlags, pFlags + cap ); // a reused block holds an earlier mesh's flags
-
-	// columns that already live in the old memory
-	if ( st.U8 !== null ) {
+	// columns that already live in the state's old block
+	if ( st.block !== null ) {
 
 		const keep = Math.min( st.n, cap );
-		U8.set( st.U8.subarray( st.pFlags, st.pFlags + keep ), pFlags );
-		I32.set( st.I32.subarray( st.pGeom, st.pGeom + keep ), pGeom >> 2 );
+		U8.copyWithin( pFlags, st.pFlags, st.pFlags + keep );
+		I32.copyWithin( pGeom >> 2, st.pGeom, st.pGeom + keep );
 
 	}
 
-	const nMatrices = new Float32Array( buffer, pMatrices, matrices.length );
-	const nIndirect = new Uint32Array( buffer, pIndirect, indirect.length );
-	nMatrices.set( matrices );
-	nIndirect.set( indirect );
-	nMatrices[ kBlock ] = nIndirect[ kBlock ] = block.token;
-	const nI32 = [];
+	const now = [];
 
-	for ( let k = 0; k < 5; k ++ ) {
+	for ( let k = 0; k < 7; k ++ ) {
 
-		const a = new Int32Array( buffer, pI32[ k ], i32s[ k ].length );
-		a.set( i32s[ k ] );
-		a[ kBlock ] = block.token;
-		nI32.push( a );
+		const a = new VIEW_TYPES[ k ]( buffer, pViews[ k ], lens[ k ] );
+		a.set( src[ k ] );
+		a[ kBlock ] = token;
+		now.push( a );
 
 	}
 
 	const hdr = H >> 2;
-	const ptrs = [ Q, pMatrices, pFlags, pGeom, pIndirect, pI32[ 0 ], pI32[ 1 ], pI32[ 2 ], pI32[ 3 ], pI32[ 4 ], pKeysA, pKeysB, pIdxA, pIdxB, pGtI, pGtF, pMissing ];
+	const ptrs = [ Q, pViews[ 0 ], pFlags, pGeom, pViews[ 1 ], pViews[ 2 ], pViews[ 3 ], pViews[ 4 ], pViews[ 5 ], pViews[ 6 ], pKeysA, pKeysB, pIdxA, pIdxB, pGtI, pGtF, pMissing ];
 	for ( let k = 0; k < ptrs.length; k ++ ) U32[ hdr + P_PARAMS + k ] = ptrs[ k ];
 
-	st.block = block.token;
-	st.ex = chunk.ex;
-	st.F64 = chunk.F64; st.F32 = chunk.F32; st.I32 = I32; st.U32 = U32; st.U8 = U8;
+	st.block = token;
 	st.h = H; st.H = hdr; st.Q = Q >> 3; st.pFlags = pFlags; st.pGeom = pGeom >> 2;
 	st.pGtI = pGtI >> 2; st.pGtF = pGtF >> 3; st.pMissing = pMissing >> 2; st.pIdxA = pIdxA >> 2;
+	st.pViews = pViews; st.viewLens = lens;
 	st.cap = cap; st.gcap = gcap;
 	st.geoSynced = false; st.geos = geos;
 
@@ -458,15 +393,7 @@ function adopt( mesh, st, minGcap ) {
 	for ( let i = 0, l = infos.length; i < l; i ++ ) {
 
 		const e = infos[ i ];
-		if ( e !== null && typeof e === 'object' && e[ kSt ] === st && e[ kIdx ] === i && i < st.n ) continue;
-
-		if ( e === null || typeof e !== 'object' ) {
-
-			st.dead = true; // stock would throw on this entry; let it
-			return false;
-
-		}
-
+		if ( e[ kSt ] === st && e[ kIdx ] === i && i < st.n ) continue;
 		if ( pending === null ) pending = [];
 		pending.push( i, e.visible, e.active, e.geometryIndex );
 
@@ -498,16 +425,17 @@ function adopt( mesh, st, minGcap ) {
 	st.infos = infos;
 	st.n = infos.length;
 
-	// hand the views out
-	st.matrices = mt.image.data = nMatrices;
-	st.indirect = it.image.data = nIndirect;
+	// hand the arrays out
+	st.mImage = mt.image; st.iImage = it.image;
+	st.matrices = mt.image.data = now[ 0 ];
+	st.indirect = it.image.data = now[ 1 ];
 	mt.image[ kOwner ] = st;
 	it.image[ kOwner ] = st;
-	st.mstarts = mesh._multiDrawStarts = nI32[ 0 ];
-	st.mcounts = mesh._multiDrawCounts = nI32[ 1 ];
-	st.gstarts = mesh._mergedDrawStarts = nI32[ 2 ];
-	st.gcounts = mesh._mergedDrawCounts = nI32[ 3 ];
-	st.ginst = mesh._mergedDrawInstanceCounts = nI32[ 4 ];
+	st.mstarts = mesh._multiDrawStarts = now[ 2 ];
+	st.mcounts = mesh._multiDrawCounts = now[ 3 ];
+	st.gstarts = mesh._mergedDrawStarts = now[ 4 ];
+	st.gcounts = mesh._mergedDrawCounts = now[ 5 ];
+	st.ginst = mesh._mergedDrawInstanceCounts = now[ 6 ];
 
 	return true;
 
@@ -521,8 +449,8 @@ export function batchedNewInfo( mesh, drawId, geometryId ) {
 	if ( st.dead === false && current( mesh, st ) && drawId < st.cap && drawId <= st.n ) {
 
 		const o = st.pFlags + drawId;
-		if ( drawId < st.n && ( st.U8[ o ] & X_ANY ) !== 0 ) for ( let b = X_VISIBLE; b <= X_GEOM; b <<= 1 ) if ( ( st.U8[ o ] & b ) !== 0 ) st.exotic --;
-		st.U8[ o ] = F_VISIBLE | F_ACTIVE;
+		if ( drawId < st.n && ( FLAG_BYTES[ o ] & X_ANY ) !== 0 ) for ( let b = X_VISIBLE; b <= X_GEOM; b <<= 1 ) if ( ( FLAG_BYTES[ o ] & b ) !== 0 ) st.exotic --;
+		FLAG_BYTES[ o ] = F_VISIBLE | F_ACTIVE;
 		const v = new InfoView( st, drawId );
 		v.geometryIndex = geometryId;
 		if ( drawId === st.n ) st.n ++; // addInstance pushes it
@@ -574,7 +502,7 @@ function ready( mesh, st ) {
 
 function writeGeo( st, g, info ) {
 
-	const I32 = st.I32, F64 = st.F64, oi = st.pGtI + g * 4, of = st.pGtF + g * 10;
+	const I32 = slab.I32, F64 = slab.F64, oi = st.pGtI + g * 4, of = st.pGtF + g * 10;
 	let flags = 0;
 
 	if ( info === null || typeof info !== 'object' ) {
@@ -628,7 +556,7 @@ function syncGeo( mesh, st ) {
 	// stock: `geometryId >= this._geometryCount` has no bounds; an id past the list has no entry
 	const gc = mesh._geometryCount;
 	const h = st.H;
-	st.U32[ h + H_GCOUNT ] = gc !== gc ? G : Math.max( 0, Math.min( G, Math.ceil( gc ) ) );
+	slab.U32[ h + H_GCOUNT ] = gc !== gc ? G : Math.max( 0, Math.min( G, Math.ceil( gc ) ) );
 	st.geos = geos;
 	st.geoSynced = true;
 	return true;
@@ -642,12 +570,12 @@ const _box = /*@__PURE__*/ new Box3();
 // computed yet. Stock computes and caches them lazily at exactly this point; do the same, in JS.
 function fillMissing( mesh, st, need ) {
 
-	const U32 = st.U32, geos = st.geos;
-	const m = U32[ st.H + H_MISSING ];
+	const geos = st.geos;
+	const m = slab.U32[ st.H + H_MISSING ];
 
 	for ( let k = 0; k < m; k ++ ) {
 
-		const g = U32[ st.pMissing + k ];
+		const g = slab.U32[ st.pMissing + k ];
 		if ( ( need & G_BOX ) !== 0 ) mesh.getBoundingBoxAt( g, _box );
 		if ( ( need & G_SPHERE ) !== 0 ) mesh.getBoundingSphereAt( g, _sphere );
 		writeGeo( st, g, geos[ g ] );
@@ -700,13 +628,13 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 
 	}
 
-	const F64 = st.F64, U32 = st.U32, q = st.Q, h = st.H;
+	const F64 = slab.F64, U32 = slab.U32, q = st.Q, h = st.H, world = worldOf( mesh );
 
 	if ( cull ) {
 
 		_matrix
 			.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse )
-			.multiply( mesh.matrixWorld );
+			.multiply( world );
 
 		_frustum.setFromProjectionMatrix( _matrix, camera.coordinateSystem, camera.reversedDepth );
 
@@ -723,9 +651,10 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 
 	if ( sort ) {
 
-		_matrix.copy( mesh.matrixWorld ).invert();
-		_cameraPosition.setFromMatrixPosition( camera.matrixWorld ).applyMatrix4( _matrix );
-		_forward.set( 0, 0, - 1 ).transformDirection( camera.matrixWorld ).transformDirection( _matrix );
+		const cameraWorld = worldOf( camera );
+		_matrix.copy( world ).invert();
+		_cameraPosition.setFromMatrixPosition( cameraWorld ).applyMatrix4( _matrix );
+		_forward.set( 0, 0, - 1 ).transformDirection( cameraWorld ).transformDirection( _matrix );
 		F64[ q + Q_CAM ] = _cameraPosition.x; F64[ q + Q_CAM + 1 ] = _cameraPosition.y; F64[ q + Q_CAM + 2 ] = _cameraPosition.z;
 		F64[ q + Q_FWD ] = _forward.x; F64[ q + Q_FWD + 1 ] = _forward.y; F64[ q + Q_FWD + 2 ] = _forward.z;
 
@@ -736,14 +665,15 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 	U32[ h + H_SMUL ] = smul;
 	U32[ h + H_CMUL ] = multiDrawMultiplier;
 
-	batchedStats.crossings ++;
-	let r = st.ex.batched_update( st.h );
+	const ex = slab.kernel;
+	batchedStats.crossings ++; slab.crossings ++;
+	let r = ex.batched_update( st.h );
 
 	if ( r === R_MISSING ) {
 
 		fillMissing( mesh, st, G_SPHERE );
-		batchedStats.crossings ++;
-		r = st.ex.batched_update( st.h );
+		batchedStats.crossings ++; slab.crossings ++;
+		r = ex.batched_update( st.h );
 
 	}
 
@@ -756,7 +686,7 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 
 	mesh._indirectTexture.needsUpdate = true;
 	mesh._multiDrawCount = r;
-	mesh._mergedDrawCount = U32[ h + H_MERGED ];
+	mesh._mergedDrawCount = slab.U32[ h + H_MERGED ];
 	mesh._multiDrawBytesPerElement = bytesPerElement;
 	mesh._visibilityChanged = false;
 	return true;
@@ -776,15 +706,16 @@ function batchedBounds( mesh, kind ) {
 
 	}
 
-	st.U32[ st.H + H_N ] = st.n;
-	batchedStats.crossings ++;
-	let r = st.ex.batched_bounds( st.h, kind );
+	const ex = slab.kernel;
+	slab.U32[ st.H + H_N ] = st.n;
+	batchedStats.crossings ++; slab.crossings ++;
+	let r = ex.batched_bounds( st.h, kind );
 
 	if ( r === R_MISSING ) {
 
 		fillMissing( mesh, st, kind === 0 ? G_BOX : G_SPHERE );
-		batchedStats.crossings ++;
-		r = st.ex.batched_bounds( st.h, kind );
+		batchedStats.crossings ++; slab.crossings ++;
+		r = ex.batched_bounds( st.h, kind );
 
 	}
 
@@ -804,7 +735,7 @@ export function batchedComputeBoundingBox( mesh ) {
 
 	const o = batchedBounds( mesh, 0 );
 	if ( o < 0 ) return false;
-	const F64 = mesh[ kBatched ].F64, box = mesh.boundingBox;
+	const F64 = slab.F64, box = mesh.boundingBox;
 	box.min.x = F64[ o ]; box.min.y = F64[ o + 1 ]; box.min.z = F64[ o + 2 ];
 	box.max.x = F64[ o + 3 ]; box.max.y = F64[ o + 4 ]; box.max.z = F64[ o + 5 ];
 	return true;
@@ -816,7 +747,7 @@ export function batchedComputeBoundingSphere( mesh ) {
 
 	const o = batchedBounds( mesh, 1 );
 	if ( o < 0 ) return false;
-	const F64 = mesh[ kBatched ].F64, sphere = mesh.boundingSphere;
+	const F64 = slab.F64, sphere = mesh.boundingSphere;
 	sphere.center.x = F64[ o ]; sphere.center.y = F64[ o + 1 ]; sphere.center.z = F64[ o + 2 ];
 	sphere.radius = F64[ o + 3 ];
 	return true;
@@ -853,19 +784,19 @@ export function batchedRaycastCandidates( mesh, raycaster, probe ) {
 
 	}
 
-	const F64 = st.F64, q = st.Q;
+	const F64 = slab.F64, q = st.Q, ex = slab.kernel;
 	writeRay( F64, q + Q_RAY, raycaster );
-	F64.set( mesh.matrixWorld.elements, q + Q_WORLD );
-	st.U32[ st.H + H_N ] = st.n;
+	F64.set( worldOf( mesh ).elements, q + Q_WORLD );
+	slab.U32[ st.H + H_N ] = st.n;
 
-	batchedStats.crossings ++;
-	let r = st.ex.batched_raycast( st.h );
+	batchedStats.crossings ++; slab.crossings ++;
+	let r = ex.batched_raycast( st.h );
 
 	if ( r === R_MISSING ) {
 
 		fillMissing( mesh, st, G_SPHERE | G_BOX );
-		batchedStats.crossings ++;
-		r = st.ex.batched_raycast( st.h );
+		batchedStats.crossings ++; slab.crossings ++;
+		r = ex.batched_raycast( st.h );
 
 	}
 
@@ -876,52 +807,29 @@ export function batchedRaycastCandidates( mesh, raycaster, probe ) {
 
 	}
 
-	return st.U32.slice( st.pIdxA, st.pIdxA + r );
+	return slab.U32.slice( st.pIdxA, st.pIdxA + r );
 
 }
 
-// ---- InstancedMesh (shared scratch instance) --------------------------------------------------------
+// ---- InstancedMesh (one scratch block) --------------------------------------------------------------
 
-let _scratch = null;
+let _scratchAt = 0, _scratchBytes = 0;
 
-function scratch() {
-
-	if ( _scratch === null ) {
-
-		const memory = new WebAssembly.Memory( { initial: 4 } );
-		const ex = new WebAssembly.Instance( kernelModule(), { env: { memory } } ).exports;
-		const base = align8( ex.__heap_base.value );
-		_scratch = { memory, ex, base, F64: null, F32: null, U32: null, bytes: 0 };
-		scratchViews();
-
-	}
-
-	return _scratch;
-
-}
-
-function scratchViews() {
-
-	const b = _scratch.memory.buffer;
-	_scratch.F64 = new Float64Array( b ); _scratch.F32 = new Float32Array( b ); _scratch.U32 = new Uint32Array( b );
-	_scratch.bytes = b.byteLength;
-
-}
-
-// scratch layout: [ base: 32 f64 params | matrices f32 x16n | candidates u32 xn ]
+// scratch layout: [ 32 f64 params | matrices f32 x16n | candidates u32 xn ]. Returns its byte address.
 function scratchReserve( n ) {
 
-	const s = scratch();
-	const need = s.base + 256 + n * 68;
+	const need = 256 + n * 68;
 
-	if ( need > s.bytes ) {
+	if ( need > _scratchBytes ) {
 
-		s.memory.grow( Math.ceil( ( need - s.bytes ) / 65536 ) );
-		scratchViews();
+		if ( _scratchBytes > 0 ) slab.free( _scratchAt );
+		_scratchBytes = Math.max( need, _scratchBytes * 2, 4096 );
+		const at = slab.malloc( _scratchBytes );
+		_scratchAt = at;
 
 	}
 
-	return s;
+	return _scratchAt;
 
 }
 
@@ -953,8 +861,8 @@ function instancedBounds( mesh, kind, geo ) {
 	if ( array === null ) return null;
 
 	const count = mesh.count;
-	const s = scratchReserve( count );
-	const q = s.base >> 3, F64 = s.F64;
+	const base = scratchReserve( count );
+	const q = base >> 3, F64 = slab.F64;
 
 	if ( kind === 0 ) {
 
@@ -967,20 +875,20 @@ function instancedBounds( mesh, kind, geo ) {
 
 	}
 
-	const pm = s.base + 256;
-	s.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
-	batchedStats.crossings ++;
-	s.ex.batched_im_bounds( kind, pm, count, s.base, s.base + 64 );
-	return s;
+	const pm = base + 256;
+	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
+	batchedStats.crossings ++; slab.crossings ++;
+	slab.kernel.batched_im_bounds( kind, pm, count, base, base + 64 );
+	return q + 8;
 
 }
 
 /** InstancedMesh.computeBoundingBox after both boxes exist. False: take the stock loop. */
 export function instancedComputeBoundingBox( mesh ) {
 
-	const s = instancedBounds( mesh, 0, mesh.geometry.boundingBox );
-	if ( s === null ) return false;
-	const F64 = s.F64, o = ( s.base >> 3 ) + 8, box = mesh.boundingBox;
+	const o = instancedBounds( mesh, 0, mesh.geometry.boundingBox );
+	if ( o === null ) return false;
+	const F64 = slab.F64, box = mesh.boundingBox;
 	box.min.x = F64[ o ]; box.min.y = F64[ o + 1 ]; box.min.z = F64[ o + 2 ];
 	box.max.x = F64[ o + 3 ]; box.max.y = F64[ o + 4 ]; box.max.z = F64[ o + 5 ];
 	return true;
@@ -990,9 +898,9 @@ export function instancedComputeBoundingBox( mesh ) {
 /** InstancedMesh.computeBoundingSphere after both spheres exist. False: take the stock loop. */
 export function instancedComputeBoundingSphere( mesh ) {
 
-	const s = instancedBounds( mesh, 1, mesh.geometry.boundingSphere );
-	if ( s === null ) return false;
-	const F64 = s.F64, o = ( s.base >> 3 ) + 8, sphere = mesh.boundingSphere;
+	const o = instancedBounds( mesh, 1, mesh.geometry.boundingSphere );
+	if ( o === null ) return false;
+	const F64 = slab.F64, sphere = mesh.boundingSphere;
 	sphere.center.x = F64[ o ]; sphere.center.y = F64[ o + 1 ]; sphere.center.z = F64[ o + 2 ];
 	sphere.radius = F64[ o + 3 ];
 	return true;
@@ -1018,16 +926,16 @@ export function instancedRaycastCandidates( mesh, raycaster, probe ) {
 	if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
 	const gs = geometry.boundingSphere;
 
-	const s = scratchReserve( count );
-	const q = s.base >> 3, F64 = s.F64;
+	const base = scratchReserve( count );
+	const q = base >> 3, F64 = slab.F64;
 	writeRay( F64, q, raycaster );
-	F64.set( mesh.matrixWorld.elements, q + 8 );
+	F64.set( worldOf( mesh ).elements, q + 8 );
 	F64[ q + 24 ] = gs.center.x; F64[ q + 25 ] = gs.center.y; F64[ q + 26 ] = gs.center.z; F64[ q + 27 ] = gs.radius;
 
-	const pm = s.base + 256, pc = pm + count * 64;
-	s.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
-	batchedStats.crossings ++;
-	const r = s.ex.batched_im_raycast( pm, count, s.base, pc );
-	return s.U32.slice( pc >> 2, ( pc >> 2 ) + r );
+	const pm = base + 256, pc = pm + count * 64;
+	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
+	batchedStats.crossings ++; slab.crossings ++;
+	const r = slab.kernel.batched_im_raycast( pm, count, base, pc );
+	return slab.U32.slice( pc >> 2, ( pc >> 2 ) + r );
 
 }

@@ -11,7 +11,7 @@ import { Frustum } from '../math/Frustum.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Color } from '../math/Color.js';
 import { FrustumArray } from '../math/FrustumArray.js';
-import { kBatched, batchedRegister, batchedInit, batchedNewInfo, plainInstanceInfo, batchedUpdate, batchedComputeBoundingBox, batchedComputeBoundingSphere, batchedRaycastCandidates } from '../wasm/batched.js';
+import { kBatched, batchedRegister, batchedInit, batchedNewInfo, plainInstanceInfo, batchedUpdate, batchedComputeBoundingBox, batchedComputeBoundingSphere, batchedRaycastCandidates, worldOf } from '../wasm/batched.js';
 
 function ascIdSort( a, b ) {
 
@@ -1437,7 +1437,7 @@ class BatchedMesh extends Mesh {
 
 		const instanceInfo = this._instanceInfo;
 		const geometryInfoList = this._geometryInfo;
-		const matrixWorld = this.matrixWorld;
+		const matrixWorld = worldOf( this ); // 3rs: read without handing the matrix out
 		const batchGeometry = this.geometry;
 
 		// iterate over each geometry

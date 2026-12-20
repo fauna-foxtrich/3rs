@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>3rs batched bench</title></head>
 <body><pre id="log"></pre>
-<script>window.__3RS = {};</script>
+<script>window.__3RS = {}; { const g = new URLSearchParams( location.search ).get( 'growth' ); if ( g ) window.__3RS.growth = g; }</script>
 <script type="module">
-	// ?run=diff|speed &tree=/wt-batched &pristine=/three-r187 [&quick=1]
+	// ?run=diff|growth|speed|render|many [&growth=grow|resizable|fixed] &tree=/wt-batched &pristine=/three-r187 [&quick=1]
 	const q = new URLSearchParams( location.search );
 	const log = ( s ) => { document.getElementById( 'log' ).textContent += s + '\n'; console.log( s ); };
 	try {
@@ -21,6 +21,15 @@
 			const { runAll } = await import( './diff.mjs' );
 			const fails = runAll( impls, log, { quick: q.get( 'quick' ) === '1', afterSeeded: () => log( `seeded cases: kernel calls ${batchedStats.crossings}, adopts ${batchedStats.adopts}, fallbacks to stock ${batchedStats.fallbacks}` ) } );
 			log( `kernel calls ${batchedStats.crossings}, adopts ${batchedStats.adopts}, fallbacks to stock ${batchedStats.fallbacks}` );
+			window.__result = { fails: fails.length, ua: navigator.userAgent };
+
+		} else if ( q.get( 'run' ) === 'growth' ) {
+
+			const { growthCase, runAll } = await import( './diff.mjs' );
+			const fails = growthCase( impls, log, { slab: await import( tree + '/src/wasm/slab.js' ) } );
+			const lines = [];
+			fails.push( ...runAll( impls, s => lines.push( s ), { sizes: [ 1000, 3000 ] } ) );
+			log( lines[ lines.length - 1 ] + ' (after the growth)' );
 			window.__result = { fails: fails.length, ua: navigator.userAgent };
 
 		} else if ( q.get( 'run' ) === 'render' ) {

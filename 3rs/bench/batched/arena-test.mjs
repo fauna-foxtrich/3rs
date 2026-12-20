@@ -1,6 +1,6 @@
 // node --expose-gc 3rs/bench/batched/arena-test.mjs
-// The arena behind BatchedMesh: blocks come back when meshes are collected, memory stays bounded
-// over create/drop cycles, and blocks that still hold a dead mesh's data give identical results.
+// BatchedMesh blocks in the seam's arena: they come back when meshes are collected, the kernel memory
+// stays bounded over create/drop cycles, and results on reused blocks are identical.
 import { runAll, mulberry32 } from './diff.mjs';
 import { batchedStats, batchedArenaStats } from '../../../src/wasm/batched.js';
 import * as W from '../../../src/Three.Core.js';
@@ -38,11 +38,12 @@ for ( let cycle = 0; cycle < 12; cycle ++ ) {
 
 	churn( 300, cycle + 1 );
 	const during = batchedArenaStats();
-	peak = Math.max( peak, during.bytes );
+	peak = Math.max( peak, during.used );
 	await settle();
 	const after = batchedArenaStats();
-	if ( cycle % 3 === 0 || cycle === 11 ) console.log( `cycle ${cycle}: live ${mb( during.bytes - during.free )} of ${mb( during.bytes )} in ${during.memories} memories; after gc: ${mb( after.bytes - after.free )} used of ${mb( after.bytes )} in ${after.memories} memories` );
-	if ( cycle === 11 && ( after.bytes - after.free > 0.05 * peak || after.memories > 8 ) ) { bad ++; console.log( 'FAIL: blocks were not returned' ); }
+	if ( cycle % 3 === 0 || cycle === 11 ) console.log( `cycle ${cycle}: ${during.blocks} blocks, ${mb( during.used )} in use, kernel memory ${mb( during.bytes )}; after gc: ${after.blocks} blocks, ${mb( after.used )} in use, kernel memory ${mb( after.bytes )}` );
+	if ( cycle === 11 && after.used > 0.05 * peak ) { bad ++; console.log( 'FAIL: blocks were not returned' ); }
+	if ( cycle === 11 && after.bytes > 6 * peak ) { bad ++; console.log( 'FAIL: freed blocks are not reused, the memory keeps growing' ); }
 
 }
 
@@ -52,5 +53,5 @@ const lines = [];
 const fails = runAll( impls, s => lines.push( s ), { sizes: [ 1000, 3000 ] } );
 console.log( lines[ lines.length - 1 ] + ' (on reused blocks)' );
 const end = batchedArenaStats();
-console.log( `arena at exit: ${end.memories} memories, ${mb( end.bytes )}; kernel calls ${batchedStats.crossings}` );
+console.log( `at exit: ${end.blocks} blocks, ${mb( end.used )} in use, kernel memory ${mb( end.bytes )}, arrays replaced ${end.generation} times; kernel calls ${batchedStats.crossings}` );
 process.exit( fails.length || bad ? 1 : 0 );

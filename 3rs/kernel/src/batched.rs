@@ -2,28 +2,20 @@
 //! multi-draw list build, bounds over all instances, raycast broad phase) and of InstancedMesh
 //! (bounds, raycast broad phase).
 //!
-//! BatchedMesh state lives in blocks of an arena of fixed-size memories, one kernel instance per
-//! memory (see src/wasm/batched.js for the layout and why). Every `batched_*` call is handed the
-//! address of the mesh's header, which holds the scalars of the call and the addresses of the
-//! mesh's columns. InstancedMesh uses one shared scratch instance and the `batched_im_*` exports,
-//! which take addresses as arguments.
+//! BatchedMesh state lives in one block of the seam's shared arena per mesh (slab.malloc; see
+//! src/wasm/batched.js for the layout). Every `batched_*` call is handed the address of the mesh's
+//! header, which holds the scalars of the call and the addresses of the mesh's columns.
+//! InstancedMesh uses one scratch block and the `batched_im_*` exports, which take addresses as
+//! arguments. Nothing here allocates, so the memory cannot grow during a call.
 //!
 //! All arithmetic repeats three.js r187 operation for operation (Vector3.applyMatrix4,
 //! Matrix4.getMaxScaleOnAxis, Sphere.applyMatrix4/union/expandByPoint, Box3.applyMatrix4/union,
 //! Frustum.intersectsSphere, Ray.intersectSphere, Mesh.raycast's sphere test), in f64, left to
 //! right, so results are bit-identical with the JS path.
 
-use super::mul;
-use core::arch::wasm32::{f64x2_extract_lane, f64x2_max, f64x2_min, f64x2_splat, f64x2_sqrt};
-
-/// IEEE square root (= Math.sqrt). Stable `no_std` Rust has no scalar f64 sqrt (`f64::sqrt` is std,
-/// `core::arch::wasm32::f64_sqrt` and `core::f64::math` are unstable), so this goes through the
-/// stable simd128 intrinsic. Every export of this module enables simd128 so that it inlines.
-#[inline]
-#[target_feature(enable = "simd128")]
-fn sqrt(x: f64) -> f64 {
-    f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
-}
+use crate::exact::sqrt;
+use crate::mul;
+use core::arch::wasm32::{f64x2_extract_lane, f64x2_max, f64x2_min, f64x2_splat};
 
 // ---- header (u32 slots) ----------------------------------------------------------------------
 const H_N: usize = 0; // _instanceInfo.length
@@ -79,13 +71,11 @@ const R_BAD: i32 = -3; // an instance refers to a geometry the table cannot desc
 static mut HIST: [u32; 6 * 2048] = [0; 6 * 2048];
 
 #[inline]
-#[target_feature(enable = "simd128")]
 unsafe fn hv(h: *mut u32, i: usize) -> u32 {
     *h.add(i)
 }
 
 #[inline]
-#[target_feature(enable = "simd128")]
 unsafe fn hp<T>(h: *mut u32, i: usize) -> *mut T {
     *h.add(i) as usize as *mut T
 }
@@ -98,13 +88,11 @@ unsafe fn hp<T>(h: *mut u32, i: usize) -> *mut T {
 // so a compare-and-branch maximum mispredicts on every other instance.
 
 #[inline]
-#[target_feature(enable = "simd128")]
 fn js_max(a: f64, b: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_max(f64x2_splat(a), f64x2_splat(b)))
 }
 
 #[inline]
-#[target_feature(enable = "simd128")]
 fn js_min(a: f64, b: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_min(f64x2_splat(a), f64x2_splat(b)))
 }
@@ -112,7 +100,6 @@ fn js_min(a: f64, b: f64) -> f64 {
 // ---- shared per-instance math -----------------------------------------------------------------
 
 #[inline]
-#[target_feature(enable = "simd128")]
 unsafe fn load(m: *const f32) -> [f64; 16] {
     let mut e = [0.0f64; 16];
     let mut k = 0;
@@ -125,7 +112,6 @@ unsafe fn load(m: *const f32) -> [f64; 16] {
 
 /// Vector3.applyMatrix4
 #[inline]
-#[target_feature(enable = "simd128")]
 fn apply(e: &[f64; 16], x: f64, y: f64, z: f64) -> [f64; 3] {
     let w = 1.0 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
     [
@@ -137,7 +123,6 @@ fn apply(e: &[f64; 16], x: f64, y: f64, z: f64) -> [f64; 3] {
 
 /// Matrix4.getMaxScaleOnAxis
 #[inline]
-#[target_feature(enable = "simd128")]
 fn max_scale(e: &[f64; 16]) -> f64 {
     let sx = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
     let sy = e[4] * e[4] + e[5] * e[5] + e[6] * e[6];
@@ -147,7 +132,6 @@ fn max_scale(e: &[f64; 16]) -> f64 {
 
 /// Sphere.applyMatrix4; s = (x, y, z, radius)
 #[inline]
-#[target_feature(enable = "simd128")]
 fn sphere_apply(e: &[f64; 16], s: &[f64; 4]) -> [f64; 4] {
     let c = apply(e, s[0], s[1], s[2]);
     [c[0], c[1], c[2], s[3] * max_scale(e)]
@@ -155,7 +139,6 @@ fn sphere_apply(e: &[f64; 16], s: &[f64; 4]) -> [f64; 4] {
 
 /// Sphere.expandByPoint
 #[inline]
-#[target_feature(enable = "simd128")]
 fn sphere_expand(t: &mut [f64; 4], p: [f64; 3]) {
     if t[3] < 0.0 {
         t[0] = p[0];
@@ -179,7 +162,6 @@ fn sphere_expand(t: &mut [f64; 4], p: [f64; 3]) {
 
 /// Sphere.union
 #[inline]
-#[target_feature(enable = "simd128")]
 fn sphere_union(t: &mut [f64; 4], s: &[f64; 4]) {
     if s[3] < 0.0 {
         return;
@@ -211,7 +193,6 @@ fn sphere_union(t: &mut [f64; 4], s: &[f64; 4]) {
 
 /// Box3.applyMatrix4; b = (min xyz, max xyz)
 #[inline]
-#[target_feature(enable = "simd128")]
 fn box_apply(e: &[f64; 16], b: &[f64; 6]) -> [f64; 6] {
     if b[3] < b[0] || b[4] < b[1] || b[5] < b[2] {
         return *b;
@@ -237,7 +218,6 @@ fn box_apply(e: &[f64; 16], b: &[f64; 6]) -> [f64; 6] {
 
 /// Box3.union
 #[inline]
-#[target_feature(enable = "simd128")]
 fn box_union(t: &mut [f64; 6], b: &[f64; 6]) {
     t[0] = js_min(t[0], b[0]);
     t[1] = js_min(t[1], b[1]);
@@ -250,7 +230,6 @@ fn box_union(t: &mut [f64; 6], b: &[f64; 6]) {
 /// The bounding-sphere gate at the top of Mesh.raycast. `ray` = recast origin, direction,
 /// (far - near) ** 2. `s` is the sphere already in world space.
 #[inline]
-#[target_feature(enable = "simd128")]
 fn ray_gate(ray: &[f64; 7], s: &[f64; 4]) -> bool {
     let (ox, oy, oz) = (ray[0], ray[1], ray[2]);
     let (dx, dy, dz) = (ray[3], ray[4], ray[5]);
@@ -292,7 +271,6 @@ fn ray_gate(ray: &[f64; 7], s: &[f64; 4]) -> bool {
 /// Looks an instance's geometry up. Err(R_BAD) when the table cannot describe it, Err(R_MISSING)
 /// when three has not computed the bounds in `need` for it yet.
 #[inline]
-#[target_feature(enable = "simd128")]
 unsafe fn geo(gt_i: *const i32, gcount: i32, g: i32, need: i32) -> Result<*const i32, i32> {
     if g < 0 || g >= gcount {
         return Err(R_BAD);
@@ -348,7 +326,6 @@ unsafe fn missing(h: *mut u32, code: i32, need: i32, select: u8) -> i32 {
 /// Stable sort of (key, idx) pairs by key ascending. Returns which buffer pair holds the result.
 /// Array.prototype.sort with `a.z - b.z` is a stable sort by z when no z is NaN; ties (equal z,
 /// which includes +0 against -0) keep instance order. The keys already encode that order.
-#[target_feature(enable = "simd128")]
 unsafe fn sort_pairs(ka: *mut u64, ia: *mut u32, kb: *mut u64, ib: *mut u32, m: usize) -> (*mut u64, *mut u32) {
     if m < 64 {
         let mut i = 1;
@@ -424,7 +401,6 @@ struct Emit {
 
 impl Emit {
     #[inline]
-    #[target_feature(enable = "simd128")]
     unsafe fn push(&mut self, e: *const i32, i: u32) {
         let start = *e as i64 * self.smul;
         let count = *e.add(1) as i64 * self.cmul;
@@ -452,7 +428,6 @@ impl Emit {
 /// Returns _multiDrawCount, or a negative R_* code (then the draw lists hold at most a prefix of what
 /// the stock path, which runs next, writes again).
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_update(h: *mut u32) -> i32 {
     let n = hv(h, H_N) as usize;
     let opts = hv(h, H_OPTS);
@@ -600,7 +575,6 @@ pub unsafe extern "C" fn batched_update(h: *mut u32) -> i32 {
 
 /// kind 0: computeBoundingBox, 1: computeBoundingSphere. Result in params[Q_OUT..].
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_bounds(h: *mut u32, kind: u32) -> i32 {
     let need = if kind == 0 { G_BOX } else { G_SPHERE };
     let n = hv(h, H_N) as usize;
@@ -653,7 +627,6 @@ pub unsafe extern "C" fn batched_bounds(h: *mut u32, kind: u32) -> i32 {
 /// (ascending) to the IDX_A column and returns how many. JS runs the stock per-instance raycast on
 /// those; for every other instance stock's Mesh.raycast returns at that gate.
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_raycast(h: *mut u32) -> i32 {
     const VA: u8 = F_VISIBLE | F_ACTIVE;
     let need = G_SPHERE | G_BOX;
@@ -694,7 +667,6 @@ pub unsafe extern "C" fn batched_raycast(h: *mut u32) -> i32 {
 /// kind 0: computeBoundingBox (geo = geometry.boundingBox, 6 f64), 1: computeBoundingSphere
 /// (geo = geometry.boundingSphere, 4 f64). `out` receives 6 or 4 f64.
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_im_bounds(kind: u32, mats: *const f32, n: usize, geo: *const f64, out: *mut f64) {
     if kind == 0 {
         let inf = f64::INFINITY;
@@ -721,7 +693,6 @@ pub unsafe extern "C" fn batched_im_bounds(kind: u32, mats: *const f32, n: usize
 /// q = ray (7 f64), pad, matrixWorld (16 f64 at q+8), geometry.boundingSphere (4 f64 at q+24).
 /// Writes passing instance ids (ascending) to `out`, returns the count.
 #[no_mangle]
-#[target_feature(enable = "simd128")]
 pub unsafe extern "C" fn batched_im_raycast(mats: *const f32, n: usize, q: *const f64, out: *mut u32) -> usize {
     let ray = core::ptr::read(q as *const [f64; 7]);
     let world = q.add(8);

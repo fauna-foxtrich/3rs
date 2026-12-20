@@ -16,8 +16,17 @@ export function mulberry32( a ) {
 
 }
 
+// Single-implementation mode, for harnesses that run the whole thing once per side and compare
+// themselves (3rs/diff/scenarios/batched.js): give ONE impl with `off: null` (the switch is then left
+// alone) and a tap; everything the comparisons below would look at goes to the tap instead.
+let TAP = null;
+export function setTap( fn ) { TAP = fn; }
+const DRAW_KEYS = [ 'multiDrawCount', 'mergedDrawCount', 'bytes', 'visibilityChanged', 'indirectVersion', 'starts', 'counts', 'gstarts', 'gcounts', 'ginst', 'indirect', 'matrices' ];
+function tapDraw( tag, d ) { for ( const k of DRAW_KEYS ) TAP( tag + ' ' + k, d[ k ] ); }
+
 function use( impl ) {
 
+	if ( impl.off === null ) return;
 	const c = globalThis.__3RS || ( globalThis.__3RS = {} );
 	c.off = impl.off ? [ 'batched' ] : false;
 
@@ -254,6 +263,7 @@ export function batchedCase( impls, seed, o, log ) {
 
 		} );
 		maxCount = Math.max( maxCount, snaps[ 0 ].multiDrawCount );
+		if ( TAP ) tapDraw( `${tag} frame ${k}`, snaps[ 0 ] );
 		for ( let i = 1; i < S.length; i ++ ) cmpDraw( `${tag} frame ${k} ${impls[ 0 ].name}/${impls[ i ].name}`, snaps[ 0 ], snaps[ i ], fails );
 
 	};
@@ -261,6 +271,7 @@ export function batchedCase( impls, seed, o, log ) {
 	const bounds = ( tag ) => {
 
 		const b = S.map( boundsOf );
+		if ( TAP ) TAP( `${tag} bounds`, b[ 0 ] );
 		for ( let i = 1; i < S.length; i ++ ) cmpArray( `${tag} bounds ${impls[ 0 ].name}/${impls[ i ].name}`, b[ 0 ], b[ i ], fails );
 
 	};
@@ -279,6 +290,7 @@ export function batchedCase( impls, seed, o, log ) {
 			return out;
 
 		} );
+		if ( TAP ) TAP( `${tag} raycast`, res[ 0 ] );
 		for ( let i = 1; i < S.length; i ++ ) cmpArray( `${tag} raycast ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], fails );
 
 	};
@@ -361,6 +373,7 @@ export function instancedCase( impls, seed, o, log ) {
 
 	} );
 
+	if ( TAP ) TAP( 'instanced', res[ 0 ] );
 	for ( let i = 1; i < impls.length; i ++ ) cmpArray( `instanced ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], fails );
 	log( `  instanced seed ${seed} n=${o.instances}: ${res[ 0 ].length} values, ${nHits / impls.length} ray hits, ${fails.length === 0 ? 'identical' : 'DIFFERENT'}` );
 	return fails;
@@ -397,6 +410,7 @@ export function edgeCases( impls, log ) {
 
 		} );
 		let ok = true;
+		if ( TAP ) TAP( `edge "${name}"`, res[ 0 ] );
 		for ( let i = 1; i < impls.length; i ++ ) { const f = []; cmpArray( `edge "${name}" ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], f ); if ( f.length ) { ok = false; fails.push( ...f ); } }
 		log( `  edge: ${name}: ${res[ 0 ].length} values${ res[ 0 ][ res[ 0 ].length - 1 ] !== null ? ' (throws: ' + res[ 0 ][ res[ 0 ].length - 1 ] + ')' : '' }, ${ok ? 'identical' : 'DIFFERENT'}` );
 
@@ -540,6 +554,7 @@ export function precisionCases( impls, log ) {
 
 		const res = impls.map( impl => { use( impl ); const out = []; fn( impl.T, out, impl ); return out; } );
 		let ok = true;
+		if ( TAP ) TAP( `precision "${name}"`, res[ 0 ] );
 		for ( let i = 1; i < impls.length; i ++ ) { const f = []; cmpArray( `precision "${name}" ${impls[ 0 ].name}/${impls[ i ].name}`, res[ 0 ], res[ i ], f ); if ( f.length ) { ok = false; fails.push( ...f ); } }
 		log( `  precision: ${name}: ${res[ 0 ].length} values, ${ok ? 'identical' : 'DIFFERENT'}` );
 
@@ -838,6 +853,131 @@ export function runAll( impls, log, opts = {} ) {
 	fails.push( ...edgeCases( impls, log ) );
 	log( `${cases} seeded cases + edge cases; ${fails.length} differences` );
 	for ( const f of fails.slice( 0, 40 ) ) log( '  FAIL ' + f );
+	return fails;
+
+}
+
+// ---- growth of the kernel memory in the middle of a frame loop --------------------------------------
+// The arrays a slab-backed BatchedMesh hands to three are typed arrays over the kernel memory, and the
+// memory grows whenever anybody allocates. Each frame here allocates between the meshes' draws: new
+// BatchedMeshes, thousands of Object3D, a setInstanceCount. Every frame of every mesh, old and new, is
+// compared with stock. `slab` (the tree's src/wasm/slab.js namespace) is used to count the growths.
+export function growthCase( impls, log, opts = {} ) {
+
+	const fails = [];
+	const slab = opts.slab ? opts.slab.slab : null;
+	const frames = opts.frames || 36, perFrame = opts.objects || 2500;
+	const gen0 = slab ? slab.generation : 0, bytes0 = slab ? slab.buffer.byteLength : 0;
+	const base = { geometries: 4, spread: 60, transparent: false, wireframe: false, identityWorld: false };
+	const recipe = k => ( { ...base, max: 2600 + k * 37, instances: 1500 + ( k * 211 ) % 900, sort: k % 3 !== 2, cull: k % 4 !== 3, transparent: k % 2 === 1 } );
+	const S = impls.map( impl => ( { impl, meshes: [ 0, 1, 2, 3 ].map( k => buildBatched( impl, 900 + k, recipe( k ) ) ), junk: [], im: null } ) );
+	const wasm = opts.wasm !== undefined ? ( opts.wasm ? S[ 0 ] : undefined ) : S.find( x => x.impl.off === false && x.impl.name !== 'pristine' );
+	const first = wasm ? wasm.meshes[ 0 ].mesh : null;
+	const heldBefore = first ? [ first._multiDrawStarts, first._matricesTexture.image.data, first._indirectTexture.image.data ] : null;
+	const crnd = mulberry32( 0x51ab );
+	let compared = 0, built = 4, detachedSeen = false, filled = 0;
+
+	for ( const x of S ) {
+
+		use( x.impl );
+		const T = x.impl.T, rnd = mulberry32( 77 ), m = new T.Matrix4();
+		x.im = new T.InstancedMesh( new T.BoxGeometry( 1, 1, 1 ), new T.MeshBasicMaterial(), 3000 );
+		for ( let i = 0; i < 3000; i ++ ) x.im.setMatrixAt( i, randomMatrix( T, rnd, m, 60, [] ) );
+		x.im.updateMatrixWorld( true );
+
+	}
+
+	for ( let f = 0; f < frames; f ++ ) {
+
+		const camSeed = Math.floor( crnd() * 1e9 ), raySeed = Math.floor( crnd() * 1e9 );
+		const snaps = S.map( x => {
+
+			use( x.impl );
+			const T = x.impl.T, out = [];
+			const cam = makeCamera( T, mulberry32( camSeed ), 60, f );
+			if ( f % 3 === 0 ) x.meshes.push( buildBatched( x.impl, 2000 + f, recipe( 4 + f ) ) ); // a new mesh: a new block
+
+			for ( let k = 0; k < x.meshes.length; k ++ ) {
+
+				const s = x.meshes[ k ];
+				if ( ( k + f ) % 2 === 0 ) mutate( s, ( k + f ) % 5 === 0 );
+				// allocate in the middle of the frame, between two meshes' draws
+				if ( k === 1 ) for ( let j = 0; j < perFrame; j ++ ) { const o = new T.Object3D(); o.position.set( j, f, k ); x.junk.push( o ); }
+				if ( k === 2 && f % 7 === 3 ) { s.mesh.setInstanceCount( s.mesh.maxInstanceCount + 500 ); s.o.max += 500; } // growth inside a re-adopt
+
+				if ( k === ( f >> 2 ) % 4 && f % 4 === 2 && ! s.overflowed ) {
+
+					// outgrow the geometry table: the mesh's OWN arrays move to a new block on its next draw.
+					// With the memory filled to the brim first, that very allocation grows it.
+					s.overflowed = true;
+					for ( let j = 0; j < 10; j ++ ) { s.gids.push( s.mesh.addGeometry( new T.PlaneGeometry( 1 + j, 2 ) ) ); }
+					if ( slab !== null && x === wasm && slab.growable ) { slab.alloc( slab.buffer.byteLength - slab.alloc( 0 ) - 64 ); filled ++; }
+
+				}
+
+				s.mesh.onBeforeRender( {}, null, cam, s.mesh.geometry, s.material );
+				const d = snapshotDraw( s );
+				for ( const key of [ 'starts', 'counts', 'gstarts', 'gcounts', 'ginst', 'indirect', 'matrices' ] ) d[ key ] = d[ key ].slice();
+				out.push( d );
+
+			}
+
+			const extra = [];
+
+			if ( f % 4 === 1 ) {
+
+				const s = x.meshes[ f % x.meshes.length ];
+				extra.push( ...boundsOf( s ) );
+				for ( const rc of rays( T, mulberry32( raySeed ), 60, 6, s.mesh.position ) ) { const hits = []; s.mesh.raycast( rc, hits ); extra.push( hits.length, ...flattenHits( hits, 'batchId' ) ); }
+				x.im.computeBoundingBox(); x.im.computeBoundingSphere();
+				extra.push( ...x.im.boundingBox.min.toArray(), ...x.im.boundingBox.max.toArray(), ...x.im.boundingSphere.center.toArray(), x.im.boundingSphere.radius );
+				for ( const rc of rays( T, mulberry32( raySeed ), 60, 6, x.im.position ) ) { const hits = []; x.im.raycast( rc, hits ); extra.push( hits.length, ...flattenHits( hits, 'instanceId' ) ); }
+
+			}
+
+			return { out, extra };
+
+		} );
+
+		if ( TAP ) { snaps[ 0 ].out.forEach( ( d, k ) => tapDraw( `growth frame ${f} mesh ${k}`, d ) ); TAP( `growth frame ${f} bounds and rays`, snaps[ 0 ].extra ); compared += snaps[ 0 ].out.length; }
+
+		for ( let i = 1; i < S.length; i ++ ) {
+
+			const tag = `growth frame ${f} ${impls[ 0 ].name}/${impls[ i ].name}`;
+			if ( snaps[ 0 ].out.length !== snaps[ i ].out.length ) fails.push( `${tag}: mesh count` );
+			for ( let k = 0; k < snaps[ 0 ].out.length; k ++ ) { cmpDraw( `${tag} mesh ${k}`, snaps[ 0 ].out[ k ], snaps[ i ].out[ k ], fails ); compared ++; }
+			cmpArray( `${tag} bounds and rays`, snaps[ 0 ].extra, snaps[ i ].extra, fails );
+
+		}
+
+		built = S[ 0 ].meshes.length;
+		if ( heldBefore !== null && heldBefore[ 0 ].length === 0 ) detachedSeen = true;
+
+	}
+
+	let note = '';
+
+	if ( slab !== null && wasm ) {
+
+		const grew = slab.generation - gen0, mode = slab.growth;
+		note = `, memory ${( bytes0 / 1048576 ).toFixed( 1 )} -> ${( slab.buffer.byteLength / 1048576 ).toFixed( 1 )} MB, arrays replaced ${grew} times, ${filled} of them inside a mesh's own move (growth: ${mode})`;
+		if ( slab.growable && filled < 3 ) fails.push( `growth: only ${filled} re-adopts were forced to grow the memory` );
+		if ( mode === 'grow' && grew < 4 ) fails.push( `growth: the memory grew only ${grew} times, the test did not test` );
+		if ( mode === 'grow' && detachedSeen === false ) fails.push( 'growth: an array held from before the growth is still attached (expected it detached)' );
+
+		// what the mesh holds now must be live, whole, and over the current memory
+		for ( const s of wasm.meshes ) {
+
+			const mesh = s.mesh, cap = mesh.maxInstanceCount;
+			const arrays = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, mesh._indirectTexture.image.data, mesh._matricesTexture.image.data ];
+			for ( const a of arrays ) if ( a.length < cap || a.buffer !== slab.buffer ) { fails.push( `growth: a handed-out array is dead or not over the kernel memory (length ${a.length}, capacity ${cap})` ); break; }
+
+		}
+
+	}
+
+	log( `  growth: ${frames} frames, ${built} meshes at the end, ${compared} mesh frames compared${note}: ${fails.length === 0 ? 'identical' : 'DIFFERENT'}` );
+	for ( const f of fails.slice( 0, 10 ) ) log( '  FAIL ' + f );
 	return fails;
 
 }
