@@ -1,0 +1,48 @@
+== round 1 mixed:10000 ta8c15fd 05:04:18
+== trunk mixed:10000: render 13.83 7.30 14.54 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 tf2254a6 05:04:27
+== trunk mixed:10000: render 14.99 7.98 15.73 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 tfcbbb39 05:04:35
+== trunk mixed:10000: render 15.24 7.93 15.81 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t76512fb 05:04:44
+== trunk mixed:10000: render 14.00 7.41 14.79 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 ta8c15fd 05:04:52
+== trunk mixed:10000: render 15.20 7.88 15.76 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 tf2254a6 05:05:00
+== trunk mixed:10000: render 15.14 7.87 15.69 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 tfcbbb39 05:05:09
+== trunk mixed:10000: render 15.02 7.97 15.79 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t76512fb 05:05:17
+== trunk mixed:10000: render 15.26 8.02 16.14 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 ta8c15fd 05:05:26
+== trunk mixed:10000: render 15.11 7.94 15.87 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 tf2254a6 05:05:34
+== trunk mixed:10000: render 15.38 7.90 15.65 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 tfcbbb39 05:05:43
+== trunk mixed:10000: render 14.95 8.06 15.84 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 t76512fb 05:05:51
+== trunk mixed:10000: render 15.41 8.08 16.00 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 4 mixed:10000 ta8c15fd 05:06:00
+== trunk mixed:10000: render 14.38 7.28 14.40 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 4 mixed:10000 tf2254a6 05:06:08
+== trunk mixed:10000: render 15.15 7.91 15.80 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 4 mixed:10000 tfcbbb39 05:06:17
+== trunk mixed:10000: render 13.77 7.26 14.43 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 4 mixed:10000 t76512fb 05:06:24
+== trunk mixed:10000: render 15.31 7.97 15.96 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 5 mixed:10000 ta8c15fd 05:06:33
+== trunk mixed:10000: render 13.68 7.19 14.37 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 5 mixed:10000 tf2254a6 05:06:41
+== trunk mixed:10000: render 15.07 7.90 15.80 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 5 mixed:10000 tfcbbb39 05:06:49
+== trunk mixed:10000: render 14.81 7.87 15.61 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 5 mixed:10000 t76512fb 05:06:58
+== trunk mixed:10000: render 15.47 7.96 15.97 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 6 mixed:10000 ta8c15fd 05:07:06
+== trunk mixed:10000: render 13.87 7.31 14.51 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 6 mixed:10000 tf2254a6 05:07:14
+== trunk mixed:10000: render 15.03 7.97 15.72 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 6 mixed:10000 tfcbbb39 05:07:23
+== trunk mixed:10000: render 15.11 7.86 15.65 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 6 mixed:10000 t76512fb 05:07:31
+== trunk mixed:10000: render 15.48 7.97 15.98 ms, shadow 0.00 0.00 0.00 ms, calls 6290

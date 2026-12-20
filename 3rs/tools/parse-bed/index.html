@@ -6,8 +6,13 @@
 		<link rel="icon" href="data:,">
 	</head>
 	<body>
-		<script type="importmap">
-			{ "imports": { "three": "/src/Three.js", "three/addons/": "/examples/jsm/" } }
+		<script>
+			// opt-in ?three=<prefix>: load another tree's src/ and examples/jsm/ (e.g. pristine r187, no organ); default is this tree
+			const t = new URLSearchParams( location.search ).get( 'three' ) || '';
+			const im = document.createElement( 'script' );
+			im.type = 'importmap';
+			im.textContent = JSON.stringify( { imports: { 'three': t + '/src/Three.js', 'three/addons/': t + '/examples/jsm/' } } );
+			document.currentScript.after( im );
 		</script>
 		<script type="module" src="./bed.js"></script>
 	</body>

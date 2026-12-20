@@ -1,0 +1,64 @@
+== round 1 mixed:10000 ta8c15fd 04:53:45
+== stock mixed:10000: render 14.08 7.76 14.60 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 13.88 7.30 14.56 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t76512fb 04:54:06
+== stock mixed:10000: render 13.58 7.09 13.41 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.37 8.09 16.06 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t939eac4 04:54:22
+== stock mixed:10000: render 14.24 7.70 14.59 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.46 8.10 16.12 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t29ced6d 04:54:38
+== stock mixed:10000: render 12.94 7.11 13.30 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.31 7.90 16.00 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t2c9fd5d 04:54:54
+== stock mixed:10000: render 12.92 7.08 13.30 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.91 8.17 16.57 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t1bc09ee 04:55:10
+== stock mixed:10000: render 13.30 7.21 13.54 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.86 8.09 16.43 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 1 mixed:10000 t5d1e133 04:55:27
+== stock mixed:10000: render 13.05 7.13 13.39 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.21 7.83 15.91 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 ta8c15fd 04:55:42
+== stock mixed:10000: render 14.48 7.76 14.74 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.08 7.86 15.69 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t76512fb 04:55:59
+== stock mixed:10000: render 13.01 7.08 13.37 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.26 8.07 16.03 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t939eac4 04:56:15
+== stock mixed:10000: render 14.30 7.93 14.75 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.59 8.37 16.25 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t29ced6d 04:56:32
+== stock mixed:10000: render 13.20 7.21 13.47 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 14.11 7.36 14.81 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t2c9fd5d 04:56:47
+== stock mixed:10000: render 14.03 7.63 14.51 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.82 8.05 16.51 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t1bc09ee 04:57:04
+== stock mixed:10000: render 14.02 7.77 14.54 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 14.62 7.58 15.32 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 2 mixed:10000 t5d1e133 04:57:20
+== stock mixed:10000: render 14.09 7.82 14.59 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.58 7.96 16.11 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 ta8c15fd 04:57:37
+== stock mixed:10000: render 14.29 7.77 14.73 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 13.83 7.22 14.46 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 t76512fb 04:57:53
+== stock mixed:10000: render 14.05 7.57 14.54 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+                reject(new Error([
+Error: Failed to launch the browser process:  Code: null
+== round 3 mixed:10000 t939eac4 04:58:01
+== stock mixed:10000: render 13.06 7.12 13.34 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.56 8.02 16.09 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 t29ced6d 04:58:17
+== stock mixed:10000: render 13.06 7.18 13.40 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.47 7.82 15.96 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 t2c9fd5d 04:58:33
+== stock mixed:10000: render 13.02 7.08 13.41 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.64 8.25 16.46 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 t1bc09ee 04:58:49
+== stock mixed:10000: render 13.06 7.13 13.45 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.92 8.11 16.56 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== round 3 mixed:10000 t5d1e133 04:59:06
+== stock mixed:10000: render 13.12 7.19 13.50 ms, shadow 0.00 0.00 0.00 ms, calls 6290
+== trunk mixed:10000: render 15.19 7.90 15.92 ms, shadow 0.00 0.00 0.00 ms, calls 6290

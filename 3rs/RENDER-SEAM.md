@@ -92,7 +92,7 @@ one (§9).
 | 25 | u8 | kind (none, Group, fast Mesh/Line/Points, stock) | order build | cull, shadow |
 | 26 | u8 | `castShadow`, `receiveShadow` (shadow's two accessors move here) | accessors | shadow, submit (`receiveShadow` upload) |
 | 27 | u8 | own hooks: `onBeforeRender`, `onAfterRender`, `onBeforeShadow`, `onAfterShadow`, `intersectsFrustum` | hook accessors, class check at construction | cull, shadow, submit (stage S6) |
-| 28 | u32 | reserved for mv (handed-out bits of `modelViewMatrix` / `normalMatrix`) | mv accessors | submit |
+| 28 | u32 | cull's AFF on trunk. The `modelViewMatrix` / `normalMatrix` handed-out bits went to the seam's spare meta byte (+15) at S4 | cull | cull |
 
 Plus, at stage S4, column `mv` (f64×25: modelView 16, normal 9), written by Rust at each draw it plans, read by the
 `modelViewMatrix` / `normalMatrix` accessors when user code asks (the `matrixWorld` mirror pattern, §7.3).
@@ -134,19 +134,33 @@ Plus, at stage S4, column `mv` (f64×25: modelView 16, normal 9), written by Rus
 
 ## 5. The DrawItem table
 
-One table per `WebGLRenderList` object (and one per shadow (light, viewport) pass), a `slab.malloc` block grown by
-doubling, SoA inside. Rows are written in push order; sort writes a permutation.
+One table per `WebGLRenderList` object (and one per shadow (light, viewport) pass), SoA inside. As built at S2
+(`src/wasm/render.js` class `DrawItems`, `kernel/src/render.rs` struct `DrawItems`): a fixed 96-byte header block
+(address stable for the table's life: cap, n, nk, stamp, epoch, depth, len[3], flags, then the 12 column addresses)
+and one column block of 54 bytes per row, grown by doubling, shrunk when a 128-render window used under a quarter
+of it; both `slab.mallocFor` the owner (the list, or the `LightShadow`).
+
+**Rows are entries, not draw order** (changed at S2; the draft said "written in push order"). The cull kernel
+writes one row per entry of its walk, in traversal order: items, and entries that are not items (list 3: a
+position stock code decides, `FL_STOCKPOS`, or an invisible material). The glue appends a row for every item stock
+code pushed (`FL_ESC`). Rows with list < 3 are exactly the lists' items; `PERM` is the order. When the table
+is full the kernel returns with the order position it stopped at and the glue grows it and calls again, so the
+table is sized by rows (what is visible), not by scene positions.
 
 | column | type | content | written by |
 |---|---|---|---|
-| `OSLOT` | u32 | object slot | cull kernel; cull glue for stock-built items |
-| `OPOS` | u32 | position in the scene order (`orderOf( scene ).objs[ pos ]` is the JS object) | same |
-| `GEO`, `MAT` | u32 | resource slots (0: resolve from the JS side array) | same |
+| `OSLOT` | u32 | object slot (0xffffffff: an object without one) | cull kernel; cull glue for stock-built items |
+| `OPOS` | u32 | position in the scene order (`orderOf( scene ).objs[ pos ]` is the JS object; 0xffffffff not known) | same |
+| `GEO`, `MAT` | u32 | resource slots (0: resolve from the JS side array; always 0 on `FL_ESC` rows) | same |
 | `GROUP` | i32 | index into `geometry.groups`, −1 none | same |
-| `LIST`, `FL` | u8, u8 | 0 opaque, 1 transmissive, 2 transparent; `ESC` (stock-built: object, geometry, material, group live in the list's JS side array at the same row), `TWO_PASS` (transparent double-sided) | same |
+| `LF` | u8 | list in bits 0–1 (0 opaque, 1 transmissive, 2 transparent, 3 not an item) and flags: `ESC` (4: stock-built, its RenderItem is the list's JS side array at the same row), `TWO_PASS` (8: reserved, written from S5 when `M_FLAGS` gains `side`), `STOCKPOS` (16: a position stock code decides), `UPDATE` (32: first user of its geometry this render). One byte, not the draft's two columns: a second u8 read per item cost the cull glue measurably in Chrome (S2 report) | same |
 | `GO`, `RO`, `Z` | f64 ×3 | groupOrder, renderOrder, z (sign already flipped for reversed depth) | same |
 | `OID`, `VAR` | u32, u8 | `object.id`, `materialVariant` | same |
-| `PERM_k` | u32 | sorted row order of list k | kernel sort, or the stock sort writing back each item's row |
+| `PERM` | u32 | rows in draw order: list 0 at [0, len0), list 1 next, list 2 after | kernel sort; the glue from the lists after a JS sort (a `sort` wrapper) or when unsorted; background's `unshift` (wrapper) inserts |
+
+The header's `stamp` is the render stamp the table was built at (0: not valid), `flags` `DI_LIVE` (rows complete)
+and `DI_PERM` (`PERM` final). Rows hold what stock fixes at push time, so they stay valid for the whole render
+whatever user code does later; `epoch` is recorded for readers that also read per-render space facts.
 
 Who touches it, per `render()`:
 
@@ -162,6 +176,21 @@ from S7. **`cullTake` / `cullValid` / `cullShared` disappear**: shadow and submi
 held in Rust, so a render that throws between cull and shadow leaves tables the next render rejects (shadow hazard 2).
 Nested renders (a Reflector's `onBeforeRender` rendering another scene) get their own lists and frame context because
 the tables hang off three's own per-depth `WebGLRenderList` objects.
+
+**As built at S3.** The shadow pass gets no depth from three, so it asks `renderCurrent( objects, orderOf( scene ) )`
+(render.js): the depth whose sync is the last thing that happened, that is, the stamp last issued is that sync's
+(no `render()` began since; a sync after a nested render takes a fresh stamp), the user epoch has not moved since,
+the sync was made by the same renderer (`objects`, kept JS side) for the same order (address, count, and the build
+stamp, added to the frame context as `ostamp`: an order is rebuilt in place). cull leaves `CF_STALE` set until its
+next pass, so the shadow kernel reads cull's verdict on handed-out matrices directly. Shadow tables
+(`shadowDrawItems( light.shadow, face )`, face = the k-th walk of that LightShadow at this stamp) hold one row per
+entry in traversal order, which is draw order: items (list 0; OSLOT, OPOS, GEO, MAT, GROUP −1, `FL_UPDATE`,
+`FL_MVS` = 64: the modelView went to the walk's block, not the `mv` column) and `LIST_NONE | FL_STOCKPOS`
+entries (OSLOT, OPOS only). `PERM` is not written; `len[0]` counts the items. A material array is one row (MAT 0),
+its groups expanded by the glue. The shadow bits are byte 27 of the object column (the cull record's spare byte;
+byte 26 is cull's `CF2`): 1 `castShadow`, 2 `receiveShadow`, 4 one of them shadowed by a class or own property
+(that object's test is stock's; it was the whole scene before). User code run by a shadow walk (a hook resume)
+bumps the user epoch, which ends the kernel's part of the pass.
 
 ## 6. Command buffer and the replay contract
 
@@ -268,7 +297,7 @@ then conflicts only on those lines.
 | `WebGLRenderer.js` | `getProgram` | top line: epoch | render seam |
 | `WebGLAttributes.js` | `createBuffer`, `updateBuffer` | top line: epoch | render seam |
 | `WebGLTextures.js` | `uploadTexture`, `uploadCubeTexture` | top line: epoch | render seam |
-| `WebGLProgram.js` | `onFirstUse` | top line: epoch | render seam |
+| `WebGLProgram.js` | `onFirstUse` | wrapper: epoch before, uniform-cache representation after (fix/mixed) | render seam |
 | `WebGLShadowMap.js` | `renderObject` | wrapper | shadow |
 
 The top line sits inside the renderer's closure and passes `renderStateStack.length`, the depth this call is about

@@ -1,3 +1,5 @@
+import { cullSorted, cullUnshifted } from '../../wasm/cull.js';
+
 function painterSortStable( a, b ) {
 
 	if ( a.groupOrder !== b.groupOrder ) {
@@ -189,6 +191,13 @@ function WebGLRenderList() {
 
 	function unshift( object, geometry, material, groupOrder, z, group ) {
 
+		unshiftStock( object, geometry, material, groupOrder, z, group );
+		cullUnshifted( opaque, transmissive, transparent ); // 3RS-HOOK: cull (the DrawItem table follows the list)
+
+	}
+
+	function unshiftStock( object, geometry, material, groupOrder, z, group ) {
+
 		const renderItem = getNextRenderItem( object, geometry, material, groupOrder, z, group );
 
 		if ( material.transmission > 0.0 ) {
@@ -208,6 +217,13 @@ function WebGLRenderList() {
 	}
 
 	function sort( customOpaqueSort, customTransparentSort ) {
+
+		sortStock( customOpaqueSort, customTransparentSort );
+		cullSorted( opaque, transmissive, transparent ); // 3RS-HOOK: cull (the DrawItem table's PERM follows the sort)
+
+	}
+
+	function sortStock( customOpaqueSort, customTransparentSort ) {
 
 		if ( opaque.length > 1 ) opaque.sort( customOpaqueSort || painterSortStable );
 		if ( transmissive.length > 1 ) transmissive.sort( customTransparentSort || reversePainterSortStable );

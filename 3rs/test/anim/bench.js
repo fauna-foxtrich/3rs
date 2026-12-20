@@ -6,8 +6,10 @@
 //   kernel    slab-backed characters, everything on
 // Clips are shaped like glTF exports: position + quaternion + scale tracks for every bone, linear, 30 keys/s.
 import * as THREE from 'three';
-import { stats } from '../../../src/wasm/anim.js';
-import { slab } from '../../../src/wasm/slab.js';
+// with ?three=r187 nothing of this tree's src/ is loaded into the page (stub counters), so pristine runs in its own module graph
+const pristinePage = new URLSearchParams( location.search ).get( 'three' ) === 'r187';
+const { stats } = pristinePage ? { stats: { mixerWasmTracks: 0 } } : await import( '../../../src/wasm/anim.js' );
+const { slab } = pristinePage ? { slab: { crossings: 0, buffer: { byteLength: 0 } } } : await import( '../../../src/wasm/slab.js' );
 import { mulberry32, median } from './util.js';
 import { makeRig } from './rig.js';
 

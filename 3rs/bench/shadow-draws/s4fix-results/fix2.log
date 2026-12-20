@@ -1,0 +1,27 @@
+== round 1 static:10000:shadow t1bc 03:48:30
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.50 12.48 12.35 ms, shadow 4.61 4.61 4.54 ms, calls 20001
+== round 1 static:10000:shadow tFix 03:48:39
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.12 12.09 12.10 ms, shadow 4.68 4.67 4.67 ms, calls 20001
+== round 1 static:10000:shadow tFix2 03:48:47
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.07 12.03 12.02 ms, shadow 4.63 4.62 4.62 ms, calls 20001
+== round 2 static:10000:shadow t1bc 03:48:55
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.33 12.31 12.31 ms, shadow 4.53 4.54 4.53 ms, calls 20001
+== round 2 static:10000:shadow tFix 03:49:04
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.14 12.13 12.11 ms, shadow 4.66 4.65 4.65 ms, calls 20001
+== round 2 static:10000:shadow tFix2 03:49:13
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 11.86 11.82 11.84 ms, shadow 4.55 4.53 4.54 ms, calls 20001
+== round 3 static:10000:shadow t1bc 03:49:21
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 12.24 12.22 12.22 ms, shadow 4.50 4.50 4.50 ms, calls 20001
+== round 3 static:10000:shadow tFix 03:49:29
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 11.97 11.94 11.94 ms, shadow 4.61 4.61 4.61 ms, calls 20001
+== round 3 static:10000:shadow tFix2 03:49:37
+page error Failed to load resource: the server responded with a status of 404 (Not Found)
+== trunk static:10000:shadow: render 11.92 11.91 11.91 ms, shadow 4.55 4.54 4.55 ms, calls 20001

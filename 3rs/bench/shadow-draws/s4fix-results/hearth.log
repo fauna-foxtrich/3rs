@@ -1,0 +1,11 @@
+== round 1 static:10000:shadow .s4scratch/t1bc 04:02:44 load 2.92
+== stock static:10000:shadow: render 32.34 31.53 31.61 ms, shadow 10.97 10.70 11.02 ms, calls 20001
+== trunk static:10000:shadow: render 31.69 31.78 31.00 ms, shadow 11.98 12.21 11.94 ms, calls 20001
+== round 1 static:10000:shadow .s4scratch/t1e7 04:08:45 load 9.89
+== stock static:10000:shadow: render 32.03 33.10 32.92 ms, shadow 11.06 11.27 11.33 ms, calls 20001
+== trunk static:10000:shadow: render 31.27 31.74 32.19 ms, shadow 12.68 13.00 12.87 ms, calls 20001
+== round 1 static:10000:shadow . 04:14:53 load 12.34
+== stock static:10000:shadow: render 36.03 37.69 34.38 ms, shadow 12.56 13.36 12.12 ms, calls 20001
+== trunk static:10000:shadow: render 32.87 32.29 30.99 ms, shadow 12.77 12.89 11.91 ms, calls 20001
+== round 1 multi:10000 .s4scratch/t1bc 04:21:35 load 11.29
+== stock multi:10000: render 52.37 51.54 50.27 ms, shadow 16.80 16.65 16.28 ms, calls 20001

@@ -1,0 +1,36 @@
+== round 1 wt-1bc 03:22:11
+== stock static:10000:shadow: render 13.10 13.04 13.05 ms, shadow 4.14 4.12 4.13 ms, calls 20001
+== trunk static:10000:shadow: render 12.22 12.22 12.19 ms, shadow 4.49 4.49 4.48 ms, calls 20001
+== round 1 wt-s3pre 03:22:28
+== stock static:10000:shadow: render 12.83 12.81 12.81 ms, shadow 4.08 4.07 4.07 ms, calls 20001
+== trunk static:10000:shadow: render 12.25 12.26 12.27 ms, shadow 4.49 4.50 4.50 ms, calls 20001
+== round 1 wt-s3-trunk 03:22:45
+== stock static:10000:shadow: render 12.92 12.89 12.89 ms, shadow 4.11 4.10 4.10 ms, calls 20001
+== trunk static:10000:shadow: render 13.55 13.50 13.49 ms, shadow 5.96 5.95 5.94 ms, calls 20001
+== round 1 wt-s3 03:23:03
+== stock static:10000:shadow: render 13.13 12.91 12.88 ms, shadow 4.16 4.08 4.06 ms, calls 20001
+== trunk static:10000:shadow: render 13.44 13.38 13.61 ms, shadow 5.90 5.88 5.99 ms, calls 20001
+== round 2 wt-1bc 03:23:20
+== stock static:10000:shadow: render 13.13 13.05 13.06 ms, shadow 4.13 4.11 4.11 ms, calls 20001
+== trunk static:10000:shadow: render 12.66 12.64 12.63 ms, shadow 4.66 4.66 4.66 ms, calls 20001
+== round 2 wt-s3pre 03:23:38
+== stock static:10000:shadow: render 12.99 12.95 13.06 ms, shadow 4.13 4.13 4.15 ms, calls 20001
+== trunk static:10000:shadow: render 12.44 12.38 12.31 ms, shadow 4.56 4.54 4.51 ms, calls 20001
+== round 2 wt-s3-trunk 03:23:55
+== stock static:10000:shadow: render 12.94 12.91 12.93 ms, shadow 4.08 4.07 4.08 ms, calls 20001
+== trunk static:10000:shadow: render 13.68 13.56 13.51 ms, shadow 6.06 6.00 5.96 ms, calls 20001
+== round 2 wt-s3 03:24:13
+== stock static:10000:shadow: render 13.02 12.97 12.96 ms, shadow 4.15 4.13 4.13 ms, calls 20001
+== trunk static:10000:shadow: render 13.50 13.48 13.44 ms, shadow 5.91 5.91 5.91 ms, calls 20001
+== round 3 wt-1bc 03:24:31
+== stock static:10000:shadow: render 12.89 12.88 12.87 ms, shadow 4.10 4.10 4.09 ms, calls 20001
+== trunk static:10000:shadow: render 12.36 12.32 12.34 ms, shadow 4.55 4.54 4.54 ms, calls 20001
+== round 3 wt-s3pre 03:24:48
+== stock static:10000:shadow: render 12.91 12.88 12.88 ms, shadow 4.09 4.09 4.09 ms, calls 20001
+== trunk static:10000:shadow: render 12.38 12.36 12.36 ms, shadow 4.55 4.53 4.54 ms, calls 20001
+== round 3 wt-s3-trunk 03:25:05
+== stock static:10000:shadow: render 12.89 12.87 12.86 ms, shadow 4.09 4.08 4.08 ms, calls 20001
+== trunk static:10000:shadow: render 13.61 13.59 13.57 ms, shadow 5.96 5.97 5.96 ms, calls 20001
+== round 3 wt-s3 03:25:22
+== stock static:10000:shadow: render 12.82 12.80 12.79 ms, shadow 4.09 4.07 4.07 ms, calls 20001
+== trunk static:10000:shadow: render 13.53 13.48 13.48 ms, shadow 5.95 5.94 5.94 ms, calls 20001

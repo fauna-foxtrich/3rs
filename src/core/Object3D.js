@@ -9,7 +9,7 @@ import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, 
 import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { Matrix3 } from '../math/Matrix3.js';
-import { mvDefaultHooks } from '../wasm/mv.js';
+import { mvDefaultHooks, kMV, kNM, mvHand, nmHand } from '../wasm/mv.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error } from '../utils.js';
 
@@ -117,6 +117,17 @@ function _installSlabAccessors() {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_NEEDS ) !== 0; },
 			set( v ) { setFlag( this, F_NEEDS, v ); }
+		},
+		// 3rs S4: modelViewMatrix / normalMatrix are mirrors as matrixWorld is (src/wasm/mv.js): made with the object,
+		// filled from the `mv` column when a kernel computed the last value. Not enumerable and without a setter, like
+		// stock's non-writable own properties.
+		modelViewMatrix: {
+			configurable: true, enumerable: false,
+			get() { return mvHand( this ); }
+		},
+		normalMatrix: {
+			configurable: true, enumerable: false,
+			get() { return nmHand( this ); }
 		},
 		pivot: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -331,7 +342,13 @@ class Object3D extends EventDispatcher {
 				configurable: true,
 				enumerable: true,
 				value: scale
-			},
+			}
+		} );
+
+		// 3rs S4: on a slab-backed object these two are accessors on the prototype (src/wasm/mv.js), backed by these.
+		// Made here, as stock makes them, not on first need: made lazily at the first draw they land away from the object
+		// in memory, and on the M1 that cost the shadow pass 1.2 ms a frame at 10k casters (3rs/reports/s4-shadow-cost.md).
+		if ( _slot !== null ) { this[ kMV ] = _slot.mv = new Matrix4(); this[ kNM ] = _slot.nm = new Matrix3(); } else Object.defineProperties( this, {
 			/**
 			 * Represents the object's model-view matrix.
 			 *
@@ -351,6 +368,7 @@ class Object3D extends EventDispatcher {
 				value: new Matrix3()
 			}
 		} );
+		if ( _slot === null ) { this[ kMV ] = this.modelViewMatrix; this[ kNM ] = this.normalMatrix; } // 3rs S4: the renderer reads kMV / kNM
 
 		/**
 		 * Represents the object's transformation matrix in local space.

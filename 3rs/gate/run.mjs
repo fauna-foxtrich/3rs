@@ -42,6 +42,7 @@ if ( flag( 'help' ) || flag( 'h' ) ) {
   --changes-draw-stream   the change declares that it alters the GL call stream (or add a line to 3rs/DRAW-STREAM-CHANGES.md)
   --examples a,b          pixel A/B on these examples only        --trace-examples a,b|none   examples to trace
   --speed-scenes k:n,...  speed on these scenes only              --speed-rounds N
+  --stock <ref>           the pristine stock build speed is measured against (default 7e89746, three r187)
   --allow-software        run pixels/speed without a GPU (advisory, never authoritative)
   --no-cache  --keep-base  --verbose
   env: GATE_PORT (first of 10 ports, default 8310) or GATE_PORTS (ten, comma-separated), GATE_CHROME, GATE_VK_ICD
@@ -75,7 +76,7 @@ const ctx = {
 	port: Number( process.env.GATE_PORT || 8310 ),
 	noCache: flag( 'no-cache' ), keepBase: flag( 'keep-base' ), verbose: flag( 'verbose' ), allowSoftware: flag( 'allow-software' ),
 	examples: list( 'examples' ) || [], traceExamples: opt( 'trace-examples' ) === 'none' ? [] : list( 'trace-examples' ),
-	speedScenes: list( 'speed-scenes' ) ? list( 'speed-scenes' ).map( s => { const [ k, n ] = s.split( ':' ); return [ k, Number( n ) ]; } ) : null, speedRounds: opt( 'speed-rounds' ) ? Number( opt( 'speed-rounds' ) ) : null,
+	speedScenes: list( 'speed-scenes' ) ? list( 'speed-scenes' ).map( s => { const [ k, n ] = s.split( ':' ); return [ k, Number( n ) ]; } ) : null, speedRounds: opt( 'speed-rounds' ) ? Number( opt( 'speed-rounds' ) ) : null, stockRef: opt( 'stock' ),
 };
 fs.mkdirSync( out, { recursive: true } );
 fs.mkdirSync( ctx.cacheDir, { recursive: true } );
@@ -149,7 +150,7 @@ const board = {
 			: authoritative ? 'may merge' : mode === 'full' ? 'passes, but this run is not authoritative (no real GPU, or --only): it cannot approve a merge' : 'passes the quick gate; the maintainer\'s --full run on a real GPU decides pixels and speed' },
 	headline: {
 		tests: u ? `+${u.plus} −${u.minus}` : 'not run',
-		speed: sp && sp.geomean ? `geometric mean ×${sp.geomean.toFixed( 2 )} over ${sp.scenes.length} scenes` : mode === 'full' ? 'not measured' : 'not measured (--quick)',
+		speed: sp && sp.geomean ? `geometric mean ×${sp.geomean.toFixed( 2 )} over ${sp.scenes.length} scenes vs pristine stock r187${sp.geomeanVsBase ? `, ×${sp.geomeanVsBase.toFixed( 2 )} vs base` : ''}${sp.status === 'inconclusive' ? ' (INCONCLUSIVE: noisy control)' : ''}` : mode === 'full' ? 'not measured' : 'not measured (--quick)',
 		render: `${renderGate.by}: ${renderGate.result}`
 	},
 	renderGate, declared: ctx.declared,
