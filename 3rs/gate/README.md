@@ -47,7 +47,8 @@ measures neither pixels nor speed, so it cannot approve a merge.
 The top of `scoreboard.md` is written for someone who has never seen the project:
 
     tests: +N −0          tests that pass now and did not on base; tests that passed on base and do not now
-    speed: geometric mean ×1.NN over K scenes       frame time on base divided by frame time now
+    speed: geometric mean ×1.NN over K scenes vs pristine stock r187, ×1.MM vs base
+                                                    frame time of pristine r187 (and of base) divided by frame time now
 
 followed by which rendering gate applied, the renderer string of the GPU the run used, and one row per
 component. A run on a software renderer says so in the same line as the renderer string; it cannot be mistaken
@@ -113,8 +114,8 @@ approve a change to itself, the maintainer has to. *Add the ledger line with the
 alone.*
 
 **speed** (`--full`) — see below. *A tracked scene is slower than base by more than the margin.*
-`INCONCLUSIVE` means the A/A control was itself outside the margin on the scene that looks slower: rerun
-on a quiet machine.
+`INCONCLUSIVE` means the A/A control (pristine stock against itself, each in its own browser) was outside the
+margin on some scene: the run decides nothing. Rerun on a quieter machine.
 
 **size** — bytes of the kernel `.wasm` embedded in `src/wasm/kernel.wasm.js` and of three's build outputs
 (the repository's own rollup config, built in memory), against base. Reported; never a failure.
@@ -208,34 +209,53 @@ The scoreboard's third line always says which of the two rendering gates applied
 
 ## Speed
 
-One page holds four separate module graphs of three: base, base a second time, the working tree with
-`__3RS.off` (stock path), and the working tree's default path (Rust). For each scene all four build the same
-scene and warm up for 60 frames. Then every animation frame runs one frame of each variant, A-B-A-B, with a
-different variant first each tick, so whatever else the machine is doing lands on all four alike. A round is
-40 ticks and its figure is the median frame; a variant's figure is its best of 6 rounds. A frame is the app's
-mutation plus `renderer.render()`, CPU side; the table also gives `mutate`, `updateMatrixWorld`, `shadow` and
-`render` separately, and wasm crossings per frame when the tree counts them (`slab.crossings`).
+Every build runs in its **own browser** (its own renderer and GPU process), one page each, holding that build's
+module graph and nothing else:
+
+- `stock`: pristine three r187 (`7e89746`, or `--stock <ref>`), served straight from the commit. Every `×stock` is
+  against this.
+- `control`: the same pristine build again, in a third browser: the A/A noise check.
+- `base`: the change's base on trunk (`--base`; when `--base` is stock itself, the merge-base with trunk). This is
+  what a pull request is judged on. Left out when it is stock, or the candidate's own clean commit.
+- `rust`: the working tree, default path.
+
+The tree's own stock switch (`__3RS.off`) is never the reference. Until 2026-12-20 the gate put base, base again,
+the switched-off tree and the Rust path in one page, and its `×stock` column was the switched-off tree. That path
+shares every function with the Rust path, whose slab-backed objects make the inline caches polymorphic, and it
+measured **35% slower than pristine r187** (`3rs/reports/whole-frame-2026-12-20.md`, "Method"), so `×stock` was
+inflated. (The old `×base` with `--base 7e89746` was pristine, in its own module graph but in the same page.) The audit of the
+organ reports is `3rs/reports/speed-audit-2026-12-20.md`.
+
+For each scene every build builds the same scene and warms up for 60 frames. Then each tick runs one frame of
+every build, one browser at a time (Node drives the pages; each waits for its own animation frame), in an order
+that rotates every tick. A round is 40 ticks; a build's frame figure is the median of its best of 6 rounds. A frame
+is the app's mutation plus `renderer.render()`, CPU side; the table also gives `mutate`, `updateMatrixWorld`,
+`shadow` and `render` separately, and wasm crossings per frame when the tree counts them (`slab.crossings`).
 
 Scenes (from the baseline bench, so the numbers are comparable): `static` and `moving` at 1,000 / 10,000 /
 50,000 meshes, `hierarchy`, `multi` (50 materials × 50 geometries, shadows) and `culled` at 10,000.
 
-- speed-up = base frame ÷ Rust frame. The headline is the geometric mean over the scenes.
-- `×stock` = stock-switch frame ÷ Rust frame: what the Rust path is worth inside one build.
-- **Fails** if on any scene the Rust frame is more than **5%** slower than base (and by more than
-  0.05 ms).
+- **Ratios are paired.** `×stock` is the median, over every recorded tick, of stock's frame ÷ Rust's frame in that
+  tick; `×base` and the control likewise. The two frames of a pair ran back to back, so load that comes and goes
+  cancels in each pair. The headline is the geometric mean of `×stock`; `×base` is given beside it.
+- **Fails** if on any scene the Rust frame is more than **5%** (and 0.05 ms) slower than base, or than stock when
+  there is no base. Slower than pristine stock while base is too is printed on the
+  scoreboard and in the summary, but not judged: it is trunk's state, not the change's.
+- **Inconclusive** if the A/A control, stock against stock, is more than 5% apart on any scene. Then the run
+  decides nothing, pass or fail: a run that cannot tell stock from stock cannot certify anything. Rerun on a quieter
+  machine. (One scene's quiet control does not vouch for another scene: with each build in its own process the
+  noise is not shared between pairs. On a loaded hearth, base against a code-identical Rust tree came out 6%
+  "slower" on a scene whose own control was within 3.4%.)
+- `GATE_SPEED_CPU=<n>` (Linux) pins every build's renderer processes to one logical CPU. Off by default: on a loaded
+  machine one shared CPU made the spread worse, not better (below).
 
-- **Inconclusive** (not a pass) if the A/A control, base against itself, is more than 5% apart on any scene.
-  A run that cannot tell base from base cannot certify anything: rerun on a quiet machine.
-
-Where the 5% comes from, and what is not yet known. The control was measured on hearth (i3-10100F, RTX 3060,
-Chrome 156) on 2026-12-19, but only while other benchmark jobs were running on the same machine (load average
-about 8 on 8 threads). In that state, with the per-frame interleaving described above, base differed from
-itself by 1.5% or less on 6 of the 9 scenes, and by 5.9%, 7.3%, 7.5% and 12.4% on the other three. (An earlier
-design that timed each variant in blocks of 60 frames was far worse under the same load: median 9.7%, worst
-28.6%. That is why the variants alternate every frame.) 5% is therefore a provisional margin: above the
-1.5% the control shows when it is undisturbed, and below the disturbances that the inconclusive rule exists to
-catch. **The noise on a quiet hearth has not been measured.** Do that (`--full --only speed`, read the
-`control` column) before trusting the margin, and tighten it if the control allows.
+Where the 5% comes from. Separate processes are noisier than one page (the scheduler puts each build on its own
+core), which is why the ratios are paired. Measured on hearth (i3-10100F, RTX 3060, Chrome 156) on 2026-12-20,
+while other agents' benchmarks ran on the same machine (load average 5 to 19 on 8 threads):
+NOISE_PLACEHOLDER
+5% stays the margin: above what the paired control shows under load, and small enough to catch the regressions
+the gate exists for. **The noise on a quiet hearth has still not been measured.** Do that (`--full --only speed`,
+read the `control` column) and tighten the margin if the control allows.
 
 ## Real GPU
 

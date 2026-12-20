@@ -10,7 +10,7 @@ export function markdown( b ) {
 	L.push( `# 3rs gate: ${b.verdict.status.toUpperCase()}`, '' );
 	L.push( `**${b.verdict.note}.**`, '' );
 	L.push( `- **tests: ${b.headline.tests}**` + ( c.unit && c.unit.plus ? ` (${c.unit.fixed.length} fixed, ${c.unit.added.length} new)` : '' ) );
-	L.push( `- **speed: ${b.headline.speed}**` + ( c.speed && c.speed.geomeanVsStock ? ` versus base; ×${c.speed.geomeanVsStock.toFixed( 2 )} versus the stock path of the same build` : '' ) );
+	L.push( `- **speed: ${b.headline.speed}**` );
 	L.push( `- **render gate: ${b.renderGate.by}** → ${b.renderGate.result} (${b.renderGate.why})`, '' );
 	L.push( `\`${b.mode}\` run, ${b.date}, ${b.seconds.toFixed( 0 )} s. Head \`${b.head.sha.slice( 0, 9 )}\`${b.head.branch ? ' (' + b.head.branch + ')' : ''}${b.head.dirty ? `, **${b.head.dirty} uncommitted changes**` : ''}, base \`${b.base.sha.slice( 0, 9 )}\` (${b.base.ref}).` );
 	L.push( `Renderer: **${b.env.renderer}**${b.env.softwareRenderer ? ' — SOFTWARE RENDERER, this is not a GPU run' : ''}. ${b.env.chrome}, node ${b.env.node}, ${b.env.cpu}.`, '' );
@@ -93,12 +93,13 @@ export function markdown( b ) {
 
 	if ( c.speed && c.speed.scenes ) {
 
-		const s = c.speed;
-		L.push( '## Speed', '', `One page, four builds alternating (base, stock switch, Rust, base again), best of ${s.rounds} rounds of ${s.frames} frames after ${s.warmup} warm-up frames, on **${s.renderer}**. ms per frame, CPU side.`,
-			`Fails when Rust is more than ${( s.margin * 100 ).toFixed( 0 )}% (and ${s.floorMs} ms) slower than base. The A/A control (base against base) was at worst ${( s.controlWorst * 100 ).toFixed( 1 )}% apart in this run. Stock switch honoured: ${s.switchHonoured}. Load average at start: ${s.load.toFixed( 2 )}.`, '',
-			'| scene | objects | base frame | stock frame | Rust frame | ×base | ×stock | control | Rust: mutate | updateMatrixWorld | shadow | render | crossings/frame |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|' );
-		for ( const r of s.scenes ) L.push( `| ${r.scene} | ${n( r.objects )} | ${ms( r.base.frame )} | ${ms( r.stock.frame )} | ${ms( r.rust.frame )} | ${r.slower ? '**' : ''}×${r.speedup.toFixed( 2 )}${r.slower ? ' SLOWER**' : ''} | ×${r.vsStock.toFixed( 2 )} | ${( ( r.controlRatio - 1 ) * 100 ).toFixed( 1 )}%${r.noisy ? ' noisy' : ''} | ${ms( r.rust.mutate )} | ${ms( r.rust.updateMatrixWorld )} (base ${ms( r.base.updateMatrixWorld )}) | ${ms( r.rust.shadow )} | ${ms( r.rust.render )} | ${r.crossingsPerFrame === null ? 'not counted' : r.crossingsPerFrame.toFixed( 1 )} |` );
-		L.push( '', `Geometric mean: **×${s.geomean.toFixed( 3 )}** versus base, ×${s.geomeanVsStock.toFixed( 3 )} versus the stock switch.`, '' );
+		const s = c.speed, pct = x => `${( ( x - 1 ) * 100 ).toFixed( 1 )}%`;
+		L.push( '## Speed', '', `One browser per build (${s.base && s.base.sha ? 'pristine stock, stock again, base, Rust' : 'pristine stock, stock again, Rust'}), one frame of each per tick in rotating order, best of ${s.rounds} rounds of ${s.frames} frames after ${s.warmup} warm-up frames, on **${s.renderer}**. ms per frame, CPU side.`,
+			`Stock is pristine three r187 (\`${s.stock.ref}\`), never the tree's own stock switch. Base: ${s.base && s.base.sha ? '`' + s.base.sha.slice( 0, 9 ) + '` (' + s.base.why + ')' : 'none (' + ( s.base ? s.base.why : '' ) + ')'}.`,
+			`×stock and ×base are medians of per-tick ratios (each pair of frames ran back to back); frames are the best round's median. Fails when Rust is more than ${( s.margin * 100 ).toFixed( 0 )}% (and ${s.floorMs} ms) slower than base (than stock when there is no base); slower than stock while base is too is shown, not judged. Decides nothing (INCONCLUSIVE) when the A/A control (stock against stock) is more than ${( s.margin * 100 ).toFixed( 0 )}% apart on any scene. Control worst in this run: ${( s.controlWorst * 100 ).toFixed( 1 )}%. Load average at start: ${s.load.toFixed( 2 )}.`, '',
+			'| scene | objects | stock frame | base frame | Rust frame | ×stock | ×base | control | Rust: mutate | updateMatrixWorld | shadow | render | crossings/frame |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|' );
+		for ( const r of s.scenes ) L.push( `| ${r.scene} | ${n( r.objects )} | ${ms( r.stock.frame )} | ${r.base ? ms( r.base.frame ) : '–'} | ${ms( r.rust.frame )} | ${r.slowerThanStock ? '**' : ''}×${r.vsStock.toFixed( 2 )}${r.slowerThanStock ? ' SLOWER**' : ''} | ${r.vsBase === null ? '–' : ( r.slowerThanBase ? '**' : '' ) + '×' + r.vsBase.toFixed( 2 ) + ( r.slowerThanBase ? ' SLOWER**' : '' )} | ${pct( r.controlRatio )}${r.noisy ? ' noisy' : ''} | ${ms( r.rust.mutate )} | ${ms( r.rust.updateMatrixWorld )} (stock ${ms( r.stock.updateMatrixWorld )}) | ${ms( r.rust.shadow )} (stock ${ms( r.stock.shadow )}) | ${ms( r.rust.render )} | ${r.crossingsPerFrame === null ? 'not counted' : r.crossingsPerFrame.toFixed( 1 )} |` );
+		L.push( '', `Geometric mean: **×${s.geomeanVsStock.toFixed( 3 )}** versus pristine stock${s.geomeanVsBase ? `, ×${s.geomeanVsBase.toFixed( 3 )} versus base` : ''}.`, '' );
 
 	}
 
