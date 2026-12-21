@@ -402,10 +402,30 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 	// setProgram call clipping.setState; a point light's distance material uploads modelMatrix)
 	const runs = organOff( 'shadowdraw' ) === false && light.isPointLight !== true && renderer.localClippingEnabled !== true &&
 		internals.has( renderer ) && mvPatched( renderer ) === false;
-	let I = null, gl = null, info = null;
+	let I = null;
 	run = false; pending = false;
+	if ( runs === true ) {
+
+		I = internals.get( renderer )();
+		const w = WK;
+		w.I = I; w.ord = ord; w.objs = objs; w.camera = camera; w.shadowCamera = shadowCamera; w.light = light; w.layers = layers; w.type = type;
+		w.ctx = ctx; w.OSLOT = OSLOT; w.OPOS = OPOS; w.LF = LF; w.mvAt = mvAt; w.epoch = epoch;
+
+	}
 
 	for ( let r = 0; r < n; r ++ ) {
+
+		// S7: rows that continue the open run are drawn by cont(); it stops before the first one that does not
+		if ( run === true ) {
+
+			r = cont( r, n );
+			if ( r < 0 ) return true; // user code ran inside a continuation draw: cont handed the rest to stock
+			if ( r >= n ) break;
+			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
+
+		}
+
+		flush(); run = false;
 
 		if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
 
@@ -415,15 +435,12 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter ) {
 
-			flush(); run = false;
 			resume( ord, k, camera, shadowCamera, light, layers, type, ctx );
 			return true;
 
 		}
 
 		if ( ( lf & FL_STOCKPOS ) !== 0 ) {
-
-			flush(); run = false;
 
 			if ( ( object.isMesh || object.isLine || object.isPoints ) && object.intersectsFrustum[ kStockFrustum ] !== true ) {
 
@@ -447,68 +464,8 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		mvPublishShadowAt( object, b );
 
 		const slot = U32[ OSLOT + r ];
-		let geometry;
-		if ( ( lf & FL_UPDATE ) !== 0 ) {
-
-			flush(); // objects.update may run an upload callback
-			geometry = objects.update( object ); // a no-op for every later user of the same geometry
-			if ( epoch !== mvEpoch ) run = false;
-
-		} else geometry = SG[ slot ];
+		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry
 		const material = SM[ slot ];
-
-		// S7: a continuation draw
-		if ( run === true && ( lf & FL_SFAST ) !== 0 && object.customDepthMaterial === undefined ) {
-
-			let go = material === rSrc;
-			if ( go === false ) {
-
-				if ( material.visible !== true ) continue; // stock draws nothing for it (and runs no code)
-				const dm = getDepthMaterial( object, material, light, type );
-				if ( dm === rDm && dm.side === rSide && dm.version === rVer && dm.wireframe === false ) { go = true; rSrc = material; } else {
-
-					flush(); run = false;
-					renderer.renderBufferDirect( shadowCamera, null, geometry, dm, object, null );
-					if ( epoch !== mvEpoch ) { resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
-					if ( runs === true ) startRun( dm, material, geometry, lf, b, object, I );
-					continue;
-
-				}
-
-			}
-
-			// setProgram: the modelViewMatrix where arraysEqual fails against the cache (the previous draw's value)
-			const F = slab.F64;
-			let d = false;
-			for ( let j = 0; j < 16; j ++ ) if ( F[ b + j ] !== F[ prevB + j ] ) { d = true; break; }
-			if ( d === true ) { for ( let j = 0; j < 16; j ++ ) T16[ j ] = F[ b + j ]; gl.uniformMatrix4fv( rCtx.loc, false, T16 ); }
-			// setMaterial: only the front face can change within a run
-			const cw = ( lf & FL_CW ) !== 0;
-			if ( cw !== rCw ) { I.state.setFlipSided( ( rSide === BackSide ) !== cw ); rCw = cw; }
-			if ( geometry !== rGeo ) {
-
-				I.bindingStates.setup( object, rDm, rProg, geometry, geometry.index );
-				rGeo = geometry;
-				const index = geometry.index;
-				rIdx = index !== null;
-				if ( rIdx === true ) { const a = I.attributes.get( index ); rType = a.type; rBpe = a.bytesPerElement; }
-
-			}
-
-			const ds = F[ b + 16 ], dc = F[ b + 17 ];
-			if ( rIdx === true ) gl.drawElements( 4, dc, rType, ds * rBpe ); else gl.drawArrays( 4, ds, dc );
-			info.calls ++;
-			info.triangles += dc / 3;
-			prevB = b; lastObj = object; pending = true;
-			shadowStats.fast ++;
-
-			// an upload callback ran inside setup
-			if ( epoch !== mvEpoch ) { flush(); run = false; resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
-			continue;
-
-		}
-
-		flush(); run = false;
 
 		if ( Array.isArray( material ) ) {
 
@@ -536,12 +493,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 			renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
 
 			// S7: three drew it; a run can start here
-			if ( runs === true && ( lf & FL_SFAST ) !== 0 && epoch === mvEpoch && object.customDepthMaterial === undefined ) {
-
-				if ( I === null ) { I = internals.get( renderer )(); gl = I.gl; info = I.info.render; }
-				startRun( depthMaterial, material, geometry, lf, b, object, I );
-
-			}
+			if ( runs === true && ( lf & FL_SFAST ) !== 0 && epoch === mvEpoch && object.customDepthMaterial === undefined ) startRun( depthMaterial, material, geometry, lf, b, object, I );
 
 		}
 
@@ -572,6 +524,89 @@ function startRun( dm, material, geometry, lf, b, object, I ) {
 	rIdx = index !== null;
 	if ( rIdx === true ) { const a = I.attributes.get( index ); rType = a.type; rBpe = a.bytesPerElement; }
 	shadowStats.runs ++;
+
+}
+
+// the walk under way, for cont() (one module object, its fields set per walk)
+const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OSLOT: 0, OPOS: 0, LF: 0, mvAt: 0, epoch: 0 };
+
+// Continuation draws of the open run from row r: each row is drawn as stock's renderBufferDirect would draw it after
+// the previous one (RENDER-SEAM §6 lemma, shadow form). Stops before the first row that needs anything else (a hook,
+// a stock-decided entry, the first user of a geometry, a row the kernel could not prove, a customDepthMaterial,
+// another depth material / side / version, wireframe) and returns it; returns -1 if user code ran inside a draw (an
+// upload callback in bindingStates.setup: the rest of the walk is then stock's, as in trunk).
+function cont( r, n ) {
+
+	const w = WK, I = w.I, gl = I.gl, info = I.info.render, objs = w.objs, OSLOT = w.OSLOT, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
+	const light = w.light, type = w.type, getDepthMaterial = w.ctx.getDepthMaterial, epoch = w.epoch;
+	const SG = slotGeometries, SM = slotMaterials;
+	const dm = rDm, side = rSide, ver = rVer, loc = rCtx.loc;
+	let src = rSrc, prev = prevB, cw0 = rCw, geo0 = rGeo, idx = rIdx, ty = rType, bpe = rBpe, last = lastObj, pend = pending, fast = 0;
+	let U32 = slab.U32, U8 = MEM_U8, F = slab.F64, gen = slab.generation;
+
+	for ( ; r < n; r ++ ) {
+
+		if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
+		const lf = U8[ LF + r ];
+		if ( ( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST ) break;
+		const object = objs[ U32[ OPOS + r ] ];
+		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter || object.customDepthMaterial !== undefined ) break;
+		const slot = U32[ OSLOT + r ], material = SM[ slot ], b = mvAt + r * MV_STRIDE;
+
+		if ( material !== src ) {
+
+			if ( material.visible !== true ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it
+			// stock's getDepthMaterial; if it gives something the run cannot continue with, the walk calls it again for
+			// this row (the same writes: no version moves, the variant cache is filled already)
+			const d = getDepthMaterial( object, material, light, type );
+			if ( d !== dm || d.side !== side || d.version !== ver || d.wireframe !== false ) break;
+			src = material;
+
+		}
+
+		mvPublishShadowAt( object, b );
+
+		// setProgram: the modelViewMatrix where arraysEqual fails against the cache (the previous draw's value)
+		let j = 0;
+		while ( j < 16 && F[ b + j ] === F[ prev + j ] ) j ++;
+		if ( j < 16 ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + i ]; gl.uniformMatrix4fv( loc, false, T16 ); }
+		// setMaterial: only the front face can change within a run
+		const cw = ( lf & FL_CW ) !== 0;
+		if ( cw !== cw0 ) { I.state.setFlipSided( ( side === BackSide ) !== cw ); cw0 = cw; }
+		const geometry = SG[ slot ];
+		let setup = false;
+		if ( geometry !== geo0 ) {
+
+			I.bindingStates.setup( object, dm, rProg, geometry, geometry.index );
+			geo0 = geometry; setup = true;
+			const index = geometry.index;
+			idx = index !== null;
+			if ( idx === true ) { const a = I.attributes.get( index ); ty = a.type; bpe = a.bytesPerElement; }
+
+		}
+
+		const ds = F[ b + 16 ], dc = F[ b + 17 ];
+		if ( idx === true ) gl.drawElements( 4, dc, ty, ds * bpe ); else gl.drawArrays( 4, ds, dc );
+		info.calls ++;
+		info.triangles += dc / 3;
+		prev = b; last = object; pend = true; fast ++;
+
+		if ( setup === true && epoch !== mvEpoch ) {
+
+			// an upload callback ran inside setup: as trunk, stock's walk takes over after this caster
+			rSrc = src; prevB = prev; rCw = cw0; rGeo = geo0; rIdx = idx; rType = ty; rBpe = bpe; lastObj = last; pending = pend;
+			shadowStats.fast += fast;
+			flush(); run = false;
+			resumeAfter( w.ord, object, w.camera, w.shadowCamera, light, w.layers, type, w.ctx );
+			return - 1;
+
+		}
+
+	}
+
+	rSrc = src; prevB = prev; rCw = cw0; rGeo = geo0; rIdx = idx; rType = ty; rBpe = bpe; lastObj = last; pending = pend;
+	shadowStats.fast += fast;
+	return r;
 
 }
 

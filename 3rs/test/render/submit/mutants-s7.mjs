@@ -12,19 +12,20 @@ const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
 const file = path.join( tree, 'src/wasm/shadow.js' );
 const MUTANTS = [
-	[ 'no version check (alphaTest bump)', 'dm.side === rSide && dm.version === rVer && dm.wireframe', 'dm.side === rSide && dm.wireframe' ],
-	[ 'no side check', 'dm === rDm && dm.side === rSide && dm.version', 'dm === rDm && dm.version' ],
-	[ 'no wireframe check on a material switch', 'dm.version === rVer && dm.wireframe === false ) { go = true;', 'dm.version === rVer ) { go = true;' ],
-	[ 'no front-face flip', 'if ( cw !== rCw ) {', 'if ( false ) {' ],
-	[ 'no setup on a geometry change', 'if ( geometry !== rGeo ) {', 'if ( false ) {' ],
-	[ 'upload without arraysEqual', 'if ( d === true ) {', 'if ( true ) {' ],
+	[ 'no version check (alphaTest bump)', 'd.side !== side || d.version !== ver || d.wireframe', 'd.side !== side || d.wireframe' ],
+	[ 'no side check', 'd !== dm || d.side !== side ||', 'd !== dm ||' ],
+	[ 'no wireframe check on a material switch', ' || d.wireframe !== false ) break;', ' ) break;' ],
+	[ 'no front-face flip', 'if ( cw !== cw0 ) {', 'if ( false ) {' ],
+	[ 'no setup on a geometry change', 'if ( geometry !== geo0 ) {', 'if ( false ) {' ],
+	[ 'upload without arraysEqual', 'if ( j < 16 ) {', 'if ( true ) {' ],
 	[ 'no cache flush', 'for ( let j = 0; j < 16; j ++ ) c[ j ] = F[ prevB + j ];', '' ],
-	[ 'customDepthMaterial ignored', 'if ( run === true && ( lf & FL_SFAST ) !== 0 && object.customDepthMaterial === undefined ) {', 'if ( run === true && ( lf & FL_SFAST ) !== 0 ) {' ],
-	[ 'FL_SFAST ignored', 'if ( run === true && ( lf & FL_SFAST ) !== 0 && object.customDepthMaterial === undefined ) {', 'if ( run === true && object.customDepthMaterial === undefined ) {' ],
+	[ 'customDepthMaterial ignored', ' || object.customDepthMaterial !== undefined ) break;', ' ) break;' ],
+	[ 'FL_SFAST ignored', '( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST', '( lf & ( FL_STOCKPOS | FL_UPDATE ) ) !== 0' ],
+	[ 'first users of a geometry continued (no objects.update)', '( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST', '( lf & ( FL_SFAST | FL_STOCKPOS ) ) !== FL_SFAST' ],
 	[ 'whole draw range', 'const ds = F[ b + 16 ], dc = F[ b + 17 ];', 'const ds = 0, dc = geometry.index !== null ? geometry.index.count : geometry.attributes.position.count;' ],
 	[ 'no renderer.info', 'info.calls ++;', '' ],
-	[ 'invisible material drawn', 'if ( material.visible !== true ) continue;', '' ],
-	[ 'run survives an upload callback in objects.update', 'if ( epoch !== mvEpoch ) run = false;', '' ],
+	[ 'invisible material drawn', 'if ( material.visible !== true ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it', '' ],
+	[ 'run survives an upload callback in setup', 'if ( setup === true && epoch !== mvEpoch ) {', 'if ( false ) {' ],
 	[ 'point lights continue (distance material: modelMatrix)', 'ok: mv !== undefined && map.normalMatrix === undefined && map.modelMatrix === undefined && map.receiveShadow === undefined,', 'ok: mv !== undefined,',
 		'light.isPointLight !== true && renderer.localClippingEnabled', 'renderer.localClippingEnabled' ]
 ];

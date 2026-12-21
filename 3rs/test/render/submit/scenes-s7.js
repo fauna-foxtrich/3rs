@@ -17,7 +17,8 @@
 //   frame 3  the late geometry's position attribute re-uploaded (the callback again, now in a run's objects.update);
 //            the alphaTest material at 0 (no version bump at the switch any more), a material's side changed, a
 //            drawRange changed
-//   frame 4  receiveShadow shuffled; casters moved
+//   frame 4  an index re-uploaded with an upload callback (user code inside bindingStates.setup, in a run);
+//            receiveShadow shuffled; casters moved
 //   frame 5  plain
 
 export const SCENES = { shadowruns: [ 3000 ], shadowvsm: [ 1500 ] };
@@ -171,6 +172,11 @@ export function build( THREE, name, n, renderer, R ) {
 
 		if ( f === 4 ) {
 
+			// an upload callback on an index: the upload is in bindingStates.setup, inside a run's geometry change
+			// the callback moves every caster: the rows after it in the run must be drawn from the new matrices
+			const far = meshes[ n - 5 ];
+			ranged.index.onUploadCallback = function () { read( 46, far ); for ( const m of meshes ) { m.position.y += 0.03; m.updateMatrixWorld(); } };
+			ranged.index.needsUpdate = true;
 			for ( let i = 1; i < meshes.length; i += 7 ) meshes[ i ].receiveShadow = rnd() < 0.5;
 			for ( let i = f; i < meshes.length; i += 11 ) { meshes[ i ].position.z += 0.5; meshes[ i ].rotation.x += 0.2; }
 
