@@ -43,3 +43,5 @@ Branch `render/s7-shadow` off trunk 8d69c82, worktree `/home/giblfiz/hearth/3rs-
   s7/trunk 0.980 / 1.037 (scene noise on hearth); prof: shadowStats fast 0, runs 0 (no facts: main lists declined), walk self
   2.54 vs 2.47 ms, shadow pass 18.2-18.8 vs 18.6-19.2 ms: the declined path costs what trunk pays. static 10k+sh 0.553 / 0.577
   (shadow pass 11.6 -> 3.4 ms). multi 0.989 / 1.017 (shadow pass 15.5 -> 11.6 ms, main pass absorbs it: GPU-bound).
+
+09:45 Mac full run done (6 pages): shadowed shared-material 0.845-0.883 of trunk, rest within noise, geomean 0.973. Results in 3rs-bench-wholeframe/results/s7-mac/. Mac cleaned (orphan crashpad handlers killed). Report written.
