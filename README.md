@@ -29,10 +29,15 @@ What it does not yet check: pixels and speed on a real GPU (the `--full` mode ex
 
 ## Is it fast?
 
-A little, as a whole; and slower than stock where shadows meet shared materials.
+Yes, where materials are shared; level with stock where every mesh has its own material.
 
-**Whole frame**, on a real GPU (Apple M1 Max, Chrome, Metal; [`whole-frame-2026-12-20.md`](3rs/reports/whole-frame-2026-12-20.md)): a geometric mean of **×1.05 over 15 scenes** against stock r187, from ×0.89 to ×1.31. Shared geometry and material without shadows: ×1.09–1.31. Every mesh with its own geometry and material: ×1.03–1.04. **Shadowed scenes with a shared material are slower than stock, ×0.89–0.97**; the shadow pass costs about 35% more there. That is being fixed. A GPU-bound glTF example: ×1.00.
-On hearth (i3-10100F, RTX 3060), the gate's nine scenes, CPU side, against stock in its own browser: geometric mean ×1.08–1.18 over three runs on a busy machine (indicative, ±10%); culled ×1.9; the one shadowed scene ×0.84–0.98.
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, against pristine three.js r187 in its own page; time as a fraction of stock's, so lower is faster ([`s5-mac-wholeframe.md`](3rs/reports/s5-mac-wholeframe.md), [`s5-decline.md`](3rs/reports/s5-decline.md)):
+
+- **Geometric mean over 15 scenes: 0.74 of stock (×1.36).** Measured just before the last fix to declining, which only changed the unique-material rows below (from 1.04 to 0.98–1.00 of stock).
+- **Shared materials: 0.44–0.65 (×1.5–2.3)**, shadowed scenes included (static 10k 0.54, moving 10k 0.47, static 10k with shadow 0.65). The per-draw submit loop replays runs of draws that share a material from a plan made in wasm.
+- **Every mesh with its own material: 0.98–1.00, parity.** Nothing to batch, so the organ declines and three's own loop draws, at what stock costs.
+- Mixed scenes: 0.87–0.89. A GPU-bound glTF example: 0.99.
+- **multi 10k: 0.90 of stock, but about 2% behind 3rs's previous build.** A profile shows the organ saving about 4.7 ms of JavaScript per frame there, but uploading a matrix straight out of wasm memory (`uniformMatrix4fv( loc, false, wasmF32, offset, 16 )`) costs about 2.7 times a small-array upload per call in Chrome on Metal, and in the paced bench that leaves it slightly behind. Open.
 
 **Each organ at its own work**, against pristine stock r187 run in its own page and process, on hearth (i3-10100F) unless marked. These numbers were audited on 2026-12-20, because some reports had measured against the tree's own stock switch, which runs slower than real stock ([`speed-audit-2026-12-20.md`](3rs/reports/speed-audit-2026-12-20.md)):
 
@@ -46,9 +51,7 @@ On hearth (i3-10100F, RTX 3060), the gate's nine scenes, CPU side, against stock
 | Skeleton and animation mixing | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x |
 | Mesh file parsing (STL, PLY, OBJ) | 2.3–8.7x at 100k elements | binary STL of 1M triangles: parity |
 | Shapes, extrusion, tubes, text, curves | 1.2–9x (extrude 5.4x, tube 8–9x, text 4.6x, earcut 1.2–1.5x) | |
-| Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x); on the Mac, slower with shared materials (above) |
-
-The biggest part of a frame, the per-draw submit loop (about 63% of `render()` CPU time on scenes of 10k–50k meshes), has not been ported. A spike says porting it can bring that loop to about 0.4 of stock's time with an identical call stream. Until it is, whole-frame gains stay modest.
+| Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x) |
 
 Size: a typical bundled app ships 1.34–1.44x what stock three.js ships (each organ's wasm is loaded only when its feature is used).
 
