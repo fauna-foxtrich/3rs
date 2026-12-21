@@ -26,3 +26,20 @@ Branch `render/s7-shadow` off trunk 8d69c82, worktree `/home/giblfiz/hearth/3rs-
   isPointLight test). Fixes: page.html records useProgram / bindVertexArray by first-seen order; the late mesh is on layer 1
   (sun's shadow camera only) and mirrors itself in the callback; the point-light mutant removes both guards.
   All 17 scenes still IDENTICAL with program / VAO binds recorded.
+- 23:10 commit 9e007d3 (S7 v1). Gate quick on 9e007d3: PASS.
+- 23:20 Mac quick (2 pages, s7 / trunk render): static 10k+sh 0.885 / 0.839, moving 10k+sh 0.826 / 0.849, moving 50k+sh
+  0.876 / 0.883, unique-moving 10k+sh 1.004 / 0.999, multi 10k 0.970 / 1.009, static 10k (no shadow) 1.053 / 1.004.
+- 23:30 Mac CPU profile (prof.mjs, ideal vs s7 v1, moving 10k+sh): walk self 1.43 ms vs 0.35 ms; hearth --trace-opt shows the
+  walk churning Maglev <-> OSR Turbofan with deopts ("insufficient type feedback") on its cold paths. Moved the run loop into
+  its own small function cont() with the run state in locals; FL_UPDATE rows now end a run.
+- 23:45 v2 (8ca6c19): 17/17 IDENTICAL; mutants 15/15 (new: an index upload callback inside a run's setup; the scene's callback
+  moves every caster so the stale-matrix mutant shows). Profile v2: cont self 0.37 ms (ideal walk 0.33), but
+  uniformMatrix4fv self 3.39 vs 2.19 (attribution moves between the JS caller and the native call; shadow pass 3.3 vs 1.35 ms,
+  render 7.75 vs 6.85: the ideal's skipped work partly reappears in its main pass).
+- 23:50 Gate quick on 8ca6c19: PASS (bundle +1,827 B min+gzip WebGLRenderer app, within 2 KB). shake-report: Object3D only
+  346,796 -> 347,732 B, wasm kinds unchanged.
+- 00:00 Mac full run started (drive-full.sh: pristine / trunk 8d69c82 / s7 8ca6c19, 15 scenes x 6 fresh pages, ~30 min a page).
+- 00:10 hearth decline check (3rs/bench/submit/run.mjs, three trees interleaved, 2 pages; prof.mjs): unique-moving 10k+sh
+  s7/trunk 0.980 / 1.037 (scene noise on hearth); prof: shadowStats fast 0, runs 0 (no facts: main lists declined), walk self
+  2.54 vs 2.47 ms, shadow pass 18.2-18.8 vs 18.6-19.2 ms: the declined path costs what trunk pays. static 10k+sh 0.553 / 0.577
+  (shadow pass 11.6 -> 3.4 ms). multi 0.989 / 1.017 (shadow pass 15.5 -> 11.6 ms, main pass absorbs it: GPU-bound).
