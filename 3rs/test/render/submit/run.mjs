@@ -17,7 +17,8 @@ const require = createRequire( path.join( tree, 'package.json' ) );
 const puppeteer = require( 'puppeteer' );
 const { SCENES: MV } = await import( path.join( tree, '3rs/test/mv/scenes.js' ) );
 const { SCENES: S6 } = await import( path.join( here, 'scenes-s6.js' ) ); // render seam S6: hook bits
-const SCENES = { ...MV, ...S6 };
+const { SCENES: S7 } = await import( path.join( here, 'scenes-s7.js' ) ); // render seam S7: shadow runs
+const SCENES = { ...MV, ...S6, ...S7 };
 const STOCK = process.env.STOCK_TREE || '/home/giblfiz/hearth/3rs-three-r187';
 const roots = { '/stock/': STOCK, '/s5/': tree, '/mvt/': path.join( tree, '3rs/test/mv' ), '/t/': here };
 const args = process.argv.slice( 2 );
@@ -64,7 +65,7 @@ try {
 		if ( b.fast === 0 ) noFast ++;
 		let first = '';
 		if ( ! ok ) { const i = a.perFrame.findIndex( ( h, k ) => h !== b.perFrame[ k ] ); first = ` first differing frame ${ i }`; }
-		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : 'DIFFERENT' }  draws ${ a.draws } uploads ${ a.uploads }/${ b.uploads } hook reads ${ a.hookReads } values ${ a.values } (NaN ${ a.nan })  submit: ${ b.fast } FAST draws over ${ b.planned } planned lists${ first }  [${ a.hash } ${ b.hash }]` );
+		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : 'DIFFERENT' }  draws ${ a.draws } uploads ${ a.uploads }/${ b.uploads } hook reads ${ a.hookReads } values ${ a.values } (NaN ${ a.nan })  submit: ${ b.fast } FAST draws over ${ b.planned } planned lists, shadow ${ b.sfast } FAST${ first }  [${ a.hash } ${ b.hash }]` );
 
 	}
 

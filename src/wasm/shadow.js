@@ -40,9 +40,9 @@
 import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
 import { recordOf, R_SF, SF_CAST, SF_RECEIVE, slotGeometries, slotMaterials, kStockFrustum } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
-import { mvEpoch, mvW, mvPublishShadowAt } from './mv.js';
+import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
-import { VSMShadowMap } from '../constants.js';
+import { VSMShadowMap, BackSide } from '../constants.js';
 
 export const kCastShadow = Symbol( '3rs_castShadow' );
 export const kReceiveShadow = Symbol( '3rs_receiveShadow' );
@@ -54,13 +54,69 @@ let ex = null; // the kernel, once it is there (a fetched kernel arrives later: 
 let bPARAMS = 0, P_F64 = 0, P_U32 = 0, P_MVI = 0;
 const NEED_ROWS = 1;
 const kMV = Symbol( '3rs_shadowMV' ); // on a DrawItems table: { b, cap } its output block
+const MV_STRIDE = 18, MV_BYTES = MV_STRIDE * 8; // shadow.rs MV_STRIDE: modelViewMatrix (16), draw start, draw count
+
+// ---- render seam S7: shadow draws through the replay -------------------------------------------------------------
+// The kernel flags each caster row it can prove plain (shadow.rs FL_SFAST: a single-material Mesh, geometry facts of
+// this render, no morph / instancing, a plain draw range, written after the modelView in the row's block) and its
+// front face (FL_CW). The walk's loop below draws a FL_SFAST row as a continuation of the previous caster's draw when
+// stock's renderBufferDirect for it would emit only what a continuation emits (RENDER-SEAM §6 lemma, shadow form):
+// the same depth material object, same side, same version, not wireframe, no user code since the run's first draw
+// (which three drew). It then does what stock does there, in stock's order: modelViewMatrix where arraysEqual fails,
+// frontFace where the flip changes, bindingStates.setup where the geometry changes, the draw, renderer.info. The
+// uniform cache and the depth material's materialProperties.receiveShadow are written before any three or user code
+// runs again (flush). getDepthMaterial is skipped only while the source material is the run's (its writes would be
+// the same); on a material change it runs, as stock runs it, and decides whether the run goes on.
+// Off with globalThis.__3RS = { off: [ 'shadowdraw' ] } (read per walk).
+export const FL_SFAST = 64, FL_CW = 128; // shadow.rs
+const kCtx = Symbol( '3rs_shadowProgram' ); // on a WebGLProgram (three's internal object): its uniform lookups
+const internals = new WeakMap(); // WebGLRenderer -> () => { gl, state, bindingStates, attributes, properties, info }
+const T16 = new Float32Array( 16 ); // the upload's value, as setValueM4's mat4array
+// the open run (module state: one walk at a time; a nested render inside user code finds every run flushed)
+let run = false, pending = false, rDm = null, rSrc = null, rSide = 0, rVer = 0, rMp = null, rProg = null, rCtx = null;
+let rGeo = null, rIdx = false, rType = 0, rBpe = 0, rCw = false, prevB = 0, lastObj = null;
+
+/** WebGLRenderer, at construction: how the shadow walk reaches the renderer's internals (render seam S7). */
+export function shadowRegisterRenderer( renderer, get ) {
+
+	internals.set( renderer, get );
+	const cfg = globalThis.__3RS;
+	if ( cfg !== undefined && cfg !== null ) cfg.shadowStats = shadowStats; // bench / test hook: only when the page set __3RS up
+
+}
+
+// the program's uniforms the continuation touches; ok only for a program with a modelViewMatrix and none of the other
+// per-object uniforms setProgram sets at every draw (normalMatrix, modelMatrix, receiveShadow): MeshDepthMaterial
+function progCtx( program ) {
+
+	const map = program.getUniforms().map, mv = map.modelViewMatrix;
+	return program[ kCtx ] = {
+		ok: mv !== undefined && map.normalMatrix === undefined && map.modelMatrix === undefined && map.receiveShadow === undefined,
+		mvU: mv !== undefined ? mv : null, loc: mv !== undefined ? mv.addr : null
+	};
+
+}
+
+// before three or user code runs: the caches hold what stock's last draw left there
+function flush() {
+
+	if ( pending === true ) {
+
+		const c = rCtx.mvU.cache, F = slab.F64;
+		for ( let j = 0; j < 16; j ++ ) c[ j ] = F[ prevB + j ];
+		rMp.receiveShadow = lastObj.receiveShadow;
+		pending = false;
+
+	}
+
+}
 
 // escape-hatch coverage (3rs/gate/README.md): the unit is one shadow walk, a (light, viewport) of a shadow pass.
 // handled: the kernel walked it; declined: it went to three's JS (no current sync, user code ran since the
 // sync, an unusual frustum, memory full). Not counted while the organ is switched off.
 export const coverage = { handled: 0, declined: 0 };
 
-export const shadowStats = { walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0 };
+export const shadowStats = { walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0 };
 
 // ---- Object3D state --------------------------------------------------------------------------
 
@@ -208,7 +264,7 @@ function resume( ord, k, camera, shadowCamera, light, layers, type, ctx ) {
 
 }
 
-// the walk's output block: 16 f64 per row of the table's capacity, the first `keep` rows kept
+// the walk's output block: MV_STRIDE f64 per row of the table's capacity, the first `keep` rows kept
 function ensureMV( t, keep ) {
 
 	let m = t[ kMV ];
@@ -216,8 +272,8 @@ function ensureMV( t, keep ) {
 	if ( m.cap >= t.cap ) return true;
 
 	let b;
-	try { b = slab.mallocFor( t.owner, t.cap * 128 ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return false; throw e; }
-	if ( m.b !== 0 ) { if ( keep > 0 ) slab.U8.copyWithin( b, m.b, m.b + keep * 128 ); slab.free( m.b ); }
+	try { b = slab.mallocFor( t.owner, t.cap * MV_BYTES ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return false; throw e; }
+	if ( m.b !== 0 ) { if ( keep > 0 ) slab.U8.copyWithin( b, m.b, m.b + keep * MV_BYTES ); slab.free( m.b ); }
 	m.b = b; m.cap = t.cap;
 	return true;
 
@@ -342,6 +398,13 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	shadowStats.casters += n;
 
+	// S7: runs in this walk at all? (a patched renderBufferDirect is user code at every draw; local clipping makes
+	// setProgram call clipping.setState; a point light's distance material uploads modelMatrix)
+	const runs = organOff( 'shadowdraw' ) === false && light.isPointLight !== true && renderer.localClippingEnabled !== true &&
+		internals.has( renderer ) && mvPatched( renderer ) === false;
+	let I = null, gl = null, info = null;
+	run = false; pending = false;
+
 	for ( let r = 0; r < n; r ++ ) {
 
 		if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
@@ -352,12 +415,15 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter ) {
 
+			flush(); run = false;
 			resume( ord, k, camera, shadowCamera, light, layers, type, ctx );
 			return true;
 
 		}
 
 		if ( ( lf & FL_STOCKPOS ) !== 0 ) {
+
+			flush(); run = false;
 
 			if ( ( object.isMesh || object.isLine || object.isPoints ) && object.intersectsFrustum[ kStockFrustum ] !== true ) {
 
@@ -377,11 +443,72 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		// computed object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ) into the
 		// walk's block at the row: made public here, at the stock moment (mv.js)
 
-		mvPublishShadowAt( object, mvAt + r * 16 );
+		const b = mvAt + r * MV_STRIDE;
+		mvPublishShadowAt( object, b );
 
 		const slot = U32[ OSLOT + r ];
-		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry
+		let geometry;
+		if ( ( lf & FL_UPDATE ) !== 0 ) {
+
+			flush(); // objects.update may run an upload callback
+			geometry = objects.update( object ); // a no-op for every later user of the same geometry
+			if ( epoch !== mvEpoch ) run = false;
+
+		} else geometry = SG[ slot ];
 		const material = SM[ slot ];
+
+		// S7: a continuation draw
+		if ( run === true && ( lf & FL_SFAST ) !== 0 && object.customDepthMaterial === undefined ) {
+
+			let go = material === rSrc;
+			if ( go === false ) {
+
+				if ( material.visible !== true ) continue; // stock draws nothing for it (and runs no code)
+				const dm = getDepthMaterial( object, material, light, type );
+				if ( dm === rDm && dm.side === rSide && dm.version === rVer && dm.wireframe === false ) { go = true; rSrc = material; } else {
+
+					flush(); run = false;
+					renderer.renderBufferDirect( shadowCamera, null, geometry, dm, object, null );
+					if ( epoch !== mvEpoch ) { resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
+					if ( runs === true ) startRun( dm, material, geometry, lf, b, object, I );
+					continue;
+
+				}
+
+			}
+
+			// setProgram: the modelViewMatrix where arraysEqual fails against the cache (the previous draw's value)
+			const F = slab.F64;
+			let d = false;
+			for ( let j = 0; j < 16; j ++ ) if ( F[ b + j ] !== F[ prevB + j ] ) { d = true; break; }
+			if ( d === true ) { for ( let j = 0; j < 16; j ++ ) T16[ j ] = F[ b + j ]; gl.uniformMatrix4fv( rCtx.loc, false, T16 ); }
+			// setMaterial: only the front face can change within a run
+			const cw = ( lf & FL_CW ) !== 0;
+			if ( cw !== rCw ) { I.state.setFlipSided( ( rSide === BackSide ) !== cw ); rCw = cw; }
+			if ( geometry !== rGeo ) {
+
+				I.bindingStates.setup( object, rDm, rProg, geometry, geometry.index );
+				rGeo = geometry;
+				const index = geometry.index;
+				rIdx = index !== null;
+				if ( rIdx === true ) { const a = I.attributes.get( index ); rType = a.type; rBpe = a.bytesPerElement; }
+
+			}
+
+			const ds = F[ b + 16 ], dc = F[ b + 17 ];
+			if ( rIdx === true ) gl.drawElements( 4, dc, rType, ds * rBpe ); else gl.drawArrays( 4, ds, dc );
+			info.calls ++;
+			info.triangles += dc / 3;
+			prevB = b; lastObj = object; pending = true;
+			shadowStats.fast ++;
+
+			// an upload callback ran inside setup
+			if ( epoch !== mvEpoch ) { flush(); run = false; resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
+			continue;
+
+		}
+
+		flush(); run = false;
 
 		if ( Array.isArray( material ) ) {
 
@@ -408,15 +535,43 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 			renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
 
+			// S7: three drew it; a run can start here
+			if ( runs === true && ( lf & FL_SFAST ) !== 0 && epoch === mvEpoch && object.customDepthMaterial === undefined ) {
+
+				if ( I === null ) { I = internals.get( renderer )(); gl = I.gl; info = I.info.render; }
+				startRun( depthMaterial, material, geometry, lf, b, object, I );
+
+			}
+
 		}
 
 		// three ran user code inside that caster's update or draw (an upload callback, onBeforeCompile, ...:
 		// the render seam's sites bump the user epoch): nothing the kernel decided ahead of it stands
-		if ( epoch !== mvEpoch ) { resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
+		if ( epoch !== mvEpoch ) { run = false; resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
 
 	}
 
+	flush(); run = false;
 	return true;
+
+}
+
+// three has just drawn this caster (renderBufferDirect, no user code since the walk's last check): its caches now hold
+// this row's values. A run starts if the next continuation draws are provable.
+function startRun( dm, material, geometry, lf, b, object, I ) {
+
+	if ( dm.wireframe !== false ) return;
+	const mp = I.properties.get( dm ), program = mp.currentProgram;
+	let c = program[ kCtx ];
+	if ( c === undefined ) c = progCtx( program );
+	if ( c.ok !== true ) return;
+	run = true; pending = false;
+	rDm = dm; rSrc = material; rSide = dm.side; rVer = dm.version; rMp = mp; rProg = program; rCtx = c;
+	rGeo = geometry; rCw = ( lf & FL_CW ) !== 0; prevB = b; lastObj = object;
+	const index = geometry.index;
+	rIdx = index !== null;
+	if ( rIdx === true ) { const a = I.attributes.get( index ); rType = a.type; rBpe = a.bytesPerElement; }
+	shadowStats.runs ++;
 
 }
 

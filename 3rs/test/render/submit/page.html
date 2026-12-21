@@ -11,7 +11,8 @@
 // - every draw call records its arguments and the front face (the organ issues draws and frontFace itself).
 import { build as buildMV } from '/mvt/scenes.js';
 import { build as buildS6, SCENES as S6 } from '/t/scenes-s6.js'; // render seam S6: hook bits
-const build = ( THREE, name, ...a ) => ( S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
+import { build as buildS7, SCENES as S7 } from '/t/scenes-s7.js'; // render seam S7: shadow runs
+const build = ( THREE, name, ...a ) => ( S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
 
 const q = new URLSearchParams( location.search );
 const off = q.get( 'off' );
@@ -59,6 +60,13 @@ gl.uniformMatrix3fv = function ( loc, t, v, o, n ) { const k = TAG[ names.get( l
 // render seam S6: the receiveShadow upload (the plan carries it from the record's bit since S6)
 const u1i = gl.uniform1i;
 gl.uniform1i = function ( loc, v ) { if ( names.get( loc ) === 'receiveShadow' ) R.add( 10, [ v ] ); return u1i.call( gl, loc, v ); };
+// render seam S7: program and vertex-array binds, as the order in which each object was first bound (both pages create
+// them in the same order when the streams agree), so a continuation that keeps a program or VAO stock would change shows
+const firstSeen = new WeakMap(); let seen = 0;
+const idOf = x => { if ( x === null ) return 0; let i = firstSeen.get( x ); if ( i === undefined ) { i = ++ seen; firstSeen.set( x, i ); } return i; };
+const up = gl.useProgram, bva = gl.bindVertexArray;
+gl.useProgram = function ( p ) { R.add( 11, [ idOf( p ) ] ); return up.call( gl, p ); };
+gl.bindVertexArray = function ( v ) { R.add( 12, [ idOf( v ) ] ); return bva.call( gl, v ); };
 const ff = gl.frontFace;
 gl.frontFace = function ( m ) { R.add( 8, [ m ] ); return ff.call( gl, m ); };
 for ( const fn of [ 'drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced' ] ) {
@@ -77,11 +85,12 @@ window.runDiff = () => {
 	const per = [];
 	const lastOnly = q.get( 'dump' ) === 'last';
 	const st = globalThis.__3RS.submitStats;
-	let fast = 0, planned = 0;
+	let fast = 0, planned = 0, sfast = 0;
 	for ( let f = 0; f < s.frames; f ++ ) {
 
 		R.dumpNow = lastOnly === false || f === s.frames - 1;
 		s.frame( f );
+		if ( globalThis.__3RS.shadowStats ) { sfast += globalThis.__3RS.shadowStats.fast; globalThis.__3RS.shadowStats.fast = 0; } // render seam S7
 		if ( globalThis.__3RS.submitStats ) { fast += globalThis.__3RS.submitStats.fast; planned += globalThis.__3RS.submitStats.planned; for ( const k in globalThis.__3RS.submitStats ) globalThis.__3RS.submitStats[ k ] = 0; }
 		per.push( ( R.h1 >>> 0 ).toString( 16 ) + ( R.h2 >>> 0 ).toString( 16 ) );
 
@@ -90,7 +99,7 @@ window.runDiff = () => {
 	return {
 		hash: ( R.h1 >>> 0 ).toString( 16 ).padStart( 8, '0' ) + ( R.h2 >>> 0 ).toString( 16 ).padStart( 8, '0' ),
 		perFrame: per, records: R.count, values: R.values, nan: R.nan, uploads: R.uploads, draws: R.draws, hookReads: R.hookReads,
-		calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, frames: s.frames, fast, planned, errors
+		calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, frames: s.frames, fast, planned, sfast, errors
 	};
 
 };

@@ -68,7 +68,7 @@ fn js_min(a: f64, b: f64) -> f64 {
 /// Some( (start, count) ) when it is a draw stock makes with integral, non-negative, 32-bit start and count; None
 /// otherwise (no draw, or an odd range: such an item is STOCK).
 #[inline(always)]
-unsafe fn draw_range(d: *const f64, gf: u32) -> Option<(u32, u32)> {
+pub(crate) unsafe fn draw_range(d: *const f64, gf: u32) -> Option<(u32, u32)> {
     let (start, count) = (*d, *d.add(1));
     let lim = if gf & GF_INDEX != 0 {
         *d.add(2)
@@ -120,7 +120,7 @@ unsafe fn normal_matrix(t: &[f64; W]) -> [f64; 9] {
 }
 
 #[inline(always)]
-fn det_affine(te: &[f64; 16]) -> f64 {
+pub(crate) fn det_affine(te: &[f64; 16]) -> f64 {
     let (n11, n12, n13) = (te[0], te[4], te[8]);
     let (n21, n22, n23) = (te[1], te[5], te[9]);
     let (n31, n32, n33) = (te[2], te[6], te[10]);
