@@ -20,8 +20,11 @@ export function run( { THREE, record } ) {
 		const names = new WeakMap();
 		const gul = gl.getUniformLocation, m4 = gl.uniformMatrix4fv, m3 = gl.uniformMatrix3fv;
 		gl.getUniformLocation = function ( program, n ) { const loc = gul.call( gl, program, n ); if ( loc !== null ) names.set( loc, n ); return loc; };
-		gl.uniformMatrix4fv = function ( loc, t, v ) { if ( names.get( loc ) === 'modelViewMatrix' ) record( scene + ' mv upload', v ); return m4.call( gl, loc, t, v ); };
-		gl.uniformMatrix3fv = function ( loc, t, v ) { if ( names.get( loc ) === 'normalMatrix' ) record( scene + ' nm upload', v ); return m3.call( gl, loc, t, v ); };
+		// WebGL2's ( data, srcOffset, srcLength ) overload: record the slice the call selects and forward every argument
+		// (the gate's GL recorder does the same since render seam S0; the submit organ uploads from wasm memory)
+		const sel = ( v, o, n ) => o === undefined ? v : v.subarray( o, n ? o + n : v.length );
+		gl.uniformMatrix4fv = function ( loc, t, v, o, n ) { if ( names.get( loc ) === 'modelViewMatrix' ) record( scene + ' mv upload', sel( v, o, n ) ); return m4.call( gl, loc, t, v, o, n ); };
+		gl.uniformMatrix3fv = function ( loc, t, v, o, n ) { if ( names.get( loc ) === 'normalMatrix' ) record( scene + ' nm upload', sel( v, o, n ) ); return m3.call( gl, loc, t, v, o, n ); };
 
 		for ( const fn of [ 'drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced' ] ) {
 

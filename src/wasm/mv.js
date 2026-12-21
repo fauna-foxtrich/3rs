@@ -274,23 +274,26 @@ export function mvBoth( o ) {
  * setProgram's upload of both: brings the two matrices up to date (from the column where a kernel published the last
  * value) and returns the modelViewMatrix; the normalMatrix is then `object[ kNM ]`. No hand-out. The column copy is
  * out of line so that the usual case (nothing published since three's own math, or already synced) stays small.
+ * `nm === false`: the program has no normalMatrix uniform (the shadow pass's depth / distance materials), so the
+ * normal matrix is left where it is current (render seam S5: after a FAST draw it is the column, and the shadow
+ * pass's publication by copy clears only S_CMV; syncing it there cost a column read per caster).
  */
-export function mvSync( o ) {
+export function mvSync( o, nm ) {
 
 	const h = o[ kSlot ];
 	if ( h === undefined ) return o[ kMV ] || newMV( o );
 	const f = h.f, s = MEM_U8[ f + 3 ];
-	if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s );
+	if ( ( s & ( nm === false ? S_CMV : S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s, nm !== false );
 	return h.mv || newMV( o );
 
 }
 
-function syncSlow( o, f, s ) {
+function syncSlow( o, f, s, nm ) {
 
 	const b = MVCOL.at( o[ kI ] );
 	if ( ( s & S_CMV ) !== 0 ) out16( ( o[ kMV ] || newMV( o ) ).elements, b );
-	if ( ( s & S_CNM ) !== 0 ) out9( ( o[ kNM ] || newNM( o ) ).elements, b + 16 );
-	MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
+	if ( nm && ( s & S_CNM ) !== 0 ) out9( ( o[ kNM ] || newNM( o ) ).elements, b + 16 );
+	MEM_U8[ f + 3 ] = s & ~ ( nm ? S_CMV | S_CNM : S_CMV );
 
 }
 
@@ -330,6 +333,25 @@ export function mvPublishShadowAt( o, b ) {
 	out16( mvW( o ).elements, b );
 
 }
+
+/**
+ * The submit organ's publication of a FAST draw (src/wasm/submit.js) where the kernel flagged a copy (B_PUB: user code
+ * holds a matrix, or the column was busy with another value): its 25 numbers are at F64 index `b` (the plan's
+ * publication block). A held Matrix gets the copy; otherwise the column does, and its C bit is set. The usual case
+ * (the kernel wrote the column, or it already held these bits) is the glue setting both C bits: `S_CMV | S_CNM`.
+ */
+export function mvPublishFast( o, b ) {
+
+	const f = o[ kF ], c = mvColumn().at( o[ kI ] );
+	let s = MEM_U8[ f + 3 ];
+	if ( ( s & S_HMV ) !== 0 ) out16( o[ kMV ].elements, b ); else { MEM_F64.copyWithin( c, b, b + 16 ); s |= S_CMV; }
+	if ( ( s & S_HNM ) !== 0 ) out9( o[ kNM ].elements, b + 16 ); else { MEM_F64.copyWithin( c + 16, b + 16, b + 25 ); s |= S_CNM; }
+	MEM_U8[ f + 3 ] = s;
+
+}
+
+/** The two C bits (the column holds both current matrices): the usual publication of a FAST draw. */
+export const MV_CURRENT = S_CMV | S_CNM;
 
 // ---- for the submit organ ---------------------------------------------------------------------
 // While on, every kernel call also writes OUT32: position k of the run just computed is
@@ -432,6 +454,9 @@ export function mvDefaultHooks( proto ) {
 	OBR = proto.onBeforeRender; OAR = proto.onAfterRender; OBS = proto.onBeforeShadow; OAS = proto.onAfterShadow;
 
 }
+
+/** Object3D's own onBeforeRender / onAfterRender as taken when Object3D.js loaded (null before the first construction). */
+export { OBR as stockBeforeRender, OAR as stockAfterRender };
 
 // ---- user code inside a run -------------------------------------------------------------------
 

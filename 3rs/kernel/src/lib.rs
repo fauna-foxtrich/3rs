@@ -37,6 +37,8 @@ mod render; // the render seam: frame context, resource-space columns (RENDER-SE
 #[cfg(feature = "core")]
 mod shadow; // render path: part of the core module
 #[cfg(feature = "core")]
+mod submit; // render seam S5: the main passes' draw loop, planned here, replayed by src/wasm/submit.js (render path: core module)
+#[cfg(feature = "core")]
 mod mv; // organ/mv: modelView + normal matrices of a render run (render path: core module)
 #[cfg(feature = "shape")]
 mod shape; // off-frame: its own module, src/wasm/shape.wasm.js

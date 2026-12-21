@@ -11,15 +11,19 @@ const src = path.resolve( here, '../../bench/.out/mv' ), dst = path.resolve( her
 fs.mkdirSync( dst, { recursive: true } );
 const core = fs.readFileSync( path.join( src, 'three.core.js' ), 'utf8' ), mod = fs.readFileSync( path.join( src, 'three.module.js' ), 'utf8' );
 
+// NOSUB: run the scene with the submit organ off on the organ-on page (render/s5 takes the main-pass lists of these
+// scenes, so organ/mv's own run code is reached only for lists it declines; cov-submit)
+const NOSUB = [ '--on-off', 'submit' ];
+
 const M = [
 	[ 'matrices published (column bits set, held matrices filled) as soon as the run is computed (early)', 'userread:1000', 'core', 'next = 0;\n\tmvComputed = true;',
-		'next = 0; for ( let q = i; q < j; q ++ ) if ( list[ q ].object.layers.test( layers ) ) publishColumn( list[ q ].object, true );\n\tmvComputed = true;' ],
-	[ 'S4: the uniform upload ignores a column the kernel published (uploads the stale Matrix4)', 'flat:1000', 'core', /(function mvSync\( o \) \{[\s\S]*?)if \( \( s & S_CMV \) !== 0 \) out16/, '$1if ( false ) out16' ],
+		'next = 0; for ( let q = i; q < j; q ++ ) if ( list[ q ].object.layers.test( layers ) ) publishColumn( list[ q ].object, true );\n\tmvComputed = true;', NOSUB ],
+	[ 'S4: the uniform upload ignores a column the kernel published (uploads the stale Matrix4)', 'flat:1000', 'core', /(function mvSync\( o, nm \) \{[\s\S]*?)if \( \( s & \( nm === false \? S_CMV : S_CMV \| S_CNM \) \) !== 0 \) syncSlow/, '$1if ( false ) syncSlow', NOSUB ],
 	// (S4: a held matrix that publication marks instead of filling is only visible to code between publication and the
 	// upload, which no scene has; mirrors.mjs checks it)
 	[ 'texture.onUpdate not treated as user code', 'usercode:2000', 'core', 'if ( texture.onUpdate ) userCode();', '' ],
 	[ 'onBeforeCompile / customProgramCacheKey not treated as user code', 'usercode:2000', 'core', /(function hookProgram\( material \) \{\n\n\t)if [^\n]*userCode\(\);/, '$1' ],
-	[ 'no new run after in-draw user code', 'usercode:2000', 'module', '( computed === true && epoch !== userEpoch )', 'false' ],
+	[ 'no new run after in-draw user code', 'usercode:2000', 'module', '( computed === true && epoch !== userEpoch )', 'false', NOSUB ],
 	[ 'hooked objects treated as plain', 'hooks:5000', 'core', 'object.onBeforeRender !== OBR || object.onAfterRender !== OAR || ', '' ],
 	[ 'material.onBeforeRender ignored', 'hooks:5000', 'core', 'material.onBeforeRender !== MBR || ', '' ],
 	// (S4: 'layer test skipped in the run' is no longer a fault: publication reads each object's own column, so an extra
@@ -37,12 +41,15 @@ const M = [
 	[ 'S4: the shadow walk publishes every caster before its first draw (early)', 'shadowuser:2000', 'core', /(const OSLOT = t\.OSLOT, OPOS = t\.OPOS, LF = t\.LF, mvAt = t\[ kMV(\$?\d*) \]\.b >>> 3;)/,
 		'$1 for ( let r2 = 0; r2 < n; r2 ++ ) { const l2 = U8[ LF + r2 ]; if ( ( l2 & 16 ) === 0 ) mvPublishShadowAt( objs[ U32[ OPOS + r2 ] ], mvAt + r2 * 16 ); }' ],
 	[ 'S4: the shadow walk does not publish (the Matrix4 keeps the main-pass value)', 'shadows:3000', 'core', /mvPublishShadowAt\( object, mvAt \+ r \* 16 \);/, '' ],
+	// the recorder hashes the slice a ( data, srcOffset, srcLength ) upload selects: a submit FAST draw uploading the
+	// wrong slice of wasm memory must come out DIFFERENT (needs the submit organ, render/s5)
+	[ 'submit: FAST draw uploads the model-view matrix from the wrong slice', 'flat:1000', 'module', 'gl.uniformMatrix4fv( ctx.mv, false, F32, pay, 16 )', 'gl.uniformMatrix4fv( ctx.mv, false, F32, pay + 1, 16 )' ],
 	[ 'override material ignored in the run', 'multicam:4000', 'core', 'if ( material.allowOverride === true && overrideMaterial !== null ) material = overrideMaterial;\n\n\t\tif ( object.onBeforeRender', 'if ( object.onBeforeRender' ]
 ];
 
 let bad = 0;
 const only = process.argv.includes( '--only' ) ? process.argv[ process.argv.indexOf( '--only' ) + 1 ] : null; // a substring of the mutation's name
-for ( const [ what, scene, file, from, to ] of M ) {
+for ( const [ what, scene, file, from, to, extra = [] ] of M ) {
 
 	if ( only !== null && ! what.includes( only ) ) continue;
 
@@ -51,7 +58,7 @@ for ( const [ what, scene, file, from, to ] of M ) {
 	fs.writeFileSync( path.join( dst, 'three.core.js' ), file === 'core' ? core.replace( from, to ) : core );
 	fs.writeFileSync( path.join( dst, 'three.module.js' ), file === 'module' ? mod.replace( from, to ) : mod );
 	let out = '';
-	try { out = execFileSync( 'node', [ path.join( here, 'run.mjs' ), '--only', scene ], { env: { ...process.env, MV_BUILD: dst }, encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'pipe' ] } ); } catch ( e ) { out = String( e.stdout ) + String( e.stderr ); }
+	try { out = execFileSync( 'node', [ path.join( here, 'run.mjs' ), '--only', scene, ...extra ], { env: { ...process.env, MV_BUILD: dst }, encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'pipe' ] } ); } catch ( e ) { out = String( e.stdout ) + String( e.stderr ); }
 	const caught = /DIFFERENT/.test( out ) && ! /ALL IDENTICAL/.test( out ) && ! /PAGEERROR|TypeError/.test( out ); // a crashed mutant proves nothing
 	if ( ! caught ) bad ++;
 	console.log( ( caught ? 'caught   ' : 'MISSED   ' ) + what + '  (' + scene + ')' );

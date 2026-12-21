@@ -31,13 +31,15 @@ struct Cols {
     g_stamp: usize,
     g_sphere: usize,
     g_seen: usize,
+    g_draw: usize,
+    g_flags: usize,
     m_gen: usize,
     m_stamp: usize,
     m_id: usize,
     m_flags: usize,
 }
 
-static mut COLS: Cols = Cols { g_gen: 0, g_stamp: 0, g_sphere: 0, g_seen: 0, m_gen: 0, m_stamp: 0, m_id: 0, m_flags: 0 };
+static mut COLS: Cols = Cols { g_gen: 0, g_stamp: 0, g_sphere: 0, g_seen: 0, g_draw: 0, g_flags: 0, m_gen: 0, m_stamp: 0, m_id: 0, m_flags: 0 };
 
 /// Address of the frame contexts (`MAX_DEPTH` x `Frame`), for the glue.
 #[no_mangle]
@@ -45,13 +47,15 @@ pub unsafe extern "C" fn render_frames() -> *mut Frame {
     &raw mut FRAMES as *mut Frame
 }
 
-/// Column ids of the geometry space (`gen`, `stamp`, `sphere`, `seen`).
+/// Column ids of the geometry space (`gen`, `stamp`, `sphere`, `seen`, `draw`, `flags`).
 #[no_mangle]
-pub unsafe extern "C" fn render_geometry_cols(gen: usize, stamp: usize, sphere: usize, seen: usize) {
+pub unsafe extern "C" fn render_geometry_cols(gen: usize, stamp: usize, sphere: usize, seen: usize, draw: usize, flags: usize) {
     COLS.g_gen = gen;
     COLS.g_stamp = stamp;
     COLS.g_sphere = sphere;
     COLS.g_seen = seen;
+    COLS.g_draw = draw;
+    COLS.g_flags = flags;
 }
 
 /// Column ids of the material space (`gen`, `stamp`, `id`, `flags`).
@@ -147,10 +151,46 @@ pub(crate) unsafe fn m_flags(s: usize) -> *mut u32 {
     space_col(COLS.m_flags, s) as *mut u32
 }
 
-/// M_FLAGS bits synced today (the ones cull reads; RENDER-SEAM §2.1 lists the rest, added with their readers).
+/// M_FLAGS bits (RENDER-SEAM §2.1; each added with its reader). The first three are synced every render (cull);
+/// the rest only when MF_FACTS is set: the sync wrote them for a table the submit organ plans (src/wasm/render.js).
 pub const MF_VISIBLE: u32 = 1; // material.visible
 pub const MF_TRANSMISSIVE: u32 = 2; // material.transmission > 0
 pub const MF_TRANSPARENT: u32 = 4; // material.transparent === true (and not transmissive)
+pub const MF_FACTS: u32 = 8; // the bits below were synced at M_STAMP
+#[allow(dead_code)]
+pub const MF_BACK: u32 = 16; // side === BackSide                                   reads: submit (front face)
+#[allow(dead_code)]
+pub const MF_DOUBLE: u32 = 32; // side === DoubleSide
+pub const MF_TWO_PASS: u32 = 64; // transparent, DoubleSide, !forceSinglePass: three draws it twice   reads: cull (FL_TWO_PASS), submit
+#[allow(dead_code)]
+pub const MF_HOOK: u32 = 128; // own onBeforeRender                                 reads: submit
+#[allow(dead_code)]
+pub const MF_WIRE: u32 = 256; // wireframe === true
+#[allow(dead_code)]
+pub const MF_UBO: u32 = 512; // uniformsGroups !== undefined
+#[allow(dead_code)]
+pub const MF_VCOLORS: u32 = 1024; // vertexColors === true                         reads: submit (program fact vertexAlphas)
+#[allow(dead_code)]
+pub const MF_TANUSE: u32 = 2048; // !!normalMap || anisotropy > 0                   reads: submit (program fact vertexTangents)
+#[allow(dead_code)]
+pub const MF_CLASS_SHIFT: u32 = 12; // 4 bits: 1 Basic 2 Lambert 3 Phong 4 Standard 5 Physical 6 Toon 7 Depth 8 Distance
+                                    // 9 Shader 10 RawShader 11 Node 15 other
+
+/// G_FLAGS bits (geometry space), synced with G_STAMP when the table wants facts (else 0).
+#[allow(dead_code)]
+pub const GF_FACTS: u32 = 1; // the bits below and G_DRAW were synced at G_STAMP
+#[allow(dead_code)]
+pub const GF_INDEX: u32 = 2; // index !== null
+#[allow(dead_code)]
+pub const GF_POS: u32 = 4; // attributes.position present
+#[allow(dead_code)]
+pub const GF_COLOR4: u32 = 8; // attributes.color, itemSize 4
+#[allow(dead_code)]
+pub const GF_TANGENT: u32 = 16; // attributes.tangent
+#[allow(dead_code)]
+pub const GF_MORPH: u32 = 32; // morphAttributes.position / normal / color defined
+#[allow(dead_code)]
+pub const GF_INST: u32 = 64; // isInstancedBufferGeometry
 
 // ---- hoisted column access, for inner loops ----------------------------------------------------------
 // `crate::col( id, slot )` loads the column's directory row and width at every call. An organ that reads a
@@ -180,12 +220,17 @@ unsafe fn col_of<const W: usize>(id: usize) -> Col<W> {
     Col { row, b0: *row as usize }
 }
 
-/// The geometry space's G_STAMP, G_SPHERE, G_SEEN and the material space's M_STAMP, M_FLAGS, M_ID, hoisted.
+/// The geometry space's G_STAMP, G_SPHERE, G_SEEN, G_DRAW, G_FLAGS and the material space's M_STAMP, M_FLAGS,
+/// M_ID, hoisted.
 #[derive(Clone, Copy)]
 pub(crate) struct SpaceCols {
     pub(crate) g_stamp: Col<4>,
     pub(crate) g_sphere: Col<32>,
     pub(crate) g_seen: Col<4>,
+    #[allow(dead_code)]
+    pub(crate) g_draw: Col<32>,
+    #[allow(dead_code)]
+    pub(crate) g_flags: Col<4>,
     pub(crate) m_stamp: Col<4>,
     pub(crate) m_flags: Col<4>,
     pub(crate) m_id: Col<4>,
@@ -198,6 +243,8 @@ pub(crate) unsafe fn space_cols() -> SpaceCols {
         g_stamp: col_of(COLS.g_stamp),
         g_sphere: col_of(COLS.g_sphere),
         g_seen: col_of(COLS.g_seen),
+        g_draw: col_of(COLS.g_draw),
+        g_flags: col_of(COLS.g_flags),
         m_stamp: col_of(COLS.m_stamp),
         m_flags: col_of(COLS.m_flags),
         m_id: col_of(COLS.m_id),
@@ -251,6 +298,6 @@ pub const LIST_NONE: u8 = 3;
 #[allow(dead_code)]
 pub const FL_ESC: u8 = 4; // built by stock code: object, geometry, material, group are in the glue's side array
 #[allow(dead_code)]
-pub const FL_TWO_PASS: u8 = 8; // reserved: transparent double-sided (needs `side` in M_FLAGS; written from S5)
+pub const FL_TWO_PASS: u8 = 8; // transparent double-sided, drawn twice by three (MF_TWO_PASS; written by cull from S5)
 pub const FL_STOCKPOS: u8 = 16; // kernel entry: stock code decides this position (its items follow as FL_ESC rows)
 pub const FL_UPDATE: u8 = 32; // kernel entry: first user of its geometry in this render (the glue calls objects.update)

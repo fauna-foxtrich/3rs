@@ -39,7 +39,7 @@
 
 import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
 import { recordOf, R_SF, SF_CAST, SF_RECEIVE, slotGeometries, slotMaterials, kStockFrustum } from './cull.js';
-import { renderCurrent, renderStampNow, shadowDrawItems, userCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
+import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
 import { VSMShadowMap } from '../constants.js';
@@ -230,6 +230,14 @@ function ensureMV( t, keep ) {
  * the scene), true if every caster has been drawn.
  */
 export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
+
+	const r = walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx );
+	if ( r === false ) shadowCode(); // three's own walk draws this pass: onBeforeShadow / onAfterShadow may run (render seam)
+	return r;
+
+}
+
+function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
 	if ( organOff( 'shadow' ) ) return false;
 	if ( ok !== true ) { coverage.declined ++; return false; }

@@ -17,10 +17,10 @@ pub(super) const K_FAST: u8 = 2; // Mesh / Line / Points with a geometry sphere 
 pub(super) const K_ESC: u8 = 3; // decided by stock JS (lights, sprites, skinned/instanced/batched, overrides)
 
 // entry flags: the DrawItem table's `fl` and `list` columns (render seam)
-use crate::render::{DrawItems, FL_STOCKPOS, FL_UPDATE, LIST_NONE};
+use crate::render::{DrawItems, FL_STOCKPOS, FL_TWO_PASS, FL_UPDATE, LIST_NONE};
 
 // material flags (the material space's M_FLAGS column)
-use crate::render::{space_cols, MF_TRANSMISSIVE, MF_TRANSPARENT, MF_VISIBLE};
+use crate::render::{space_cols, MF_TRANSMISSIVE, MF_TRANSPARENT, MF_TWO_PASS, MF_VISIBLE};
 
 // run flags
 const R_Z: u32 = 1; // renderer.sortObjects: compute z
@@ -44,6 +44,8 @@ pub(super) struct Rec {
 }
 
 const CF2_AFFINE: u8 = 2;
+/// (glue, at classify) a K_FAST Mesh: not a Line / Points (the submit organ's continuation draws are Mesh draws)
+pub(super) const CF2_MESH: u8 = 4;
 
 static mut COL: usize = 0;
 
@@ -340,13 +342,15 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             }
                         }
                         // WebGLObjects.update() works once per geometry per frame; flag the first user
-                        let mut fl = 0u8;
+                        // three draws a transparent double-sided material twice (back, then front): the submit
+                        // organ leaves it to three (MF_TWO_PASS is only set when the sync wrote the submit facts)
+                        let mut fl = if mf & MF_TWO_PASS != 0 && li != LIST_NONE { FL_TWO_PASS } else { 0u8 };
                         if g == 0 {
-                            fl = FL_UPDATE;
+                            fl |= FL_UPDATE;
                         } else {
                             let seen = sc.g_seen.at(g) as *mut u32;
                             if *seen != stamp {
-                                fl = FL_UPDATE;
+                                fl |= FL_UPDATE;
                                 *seen = stamp;
                             }
                         }

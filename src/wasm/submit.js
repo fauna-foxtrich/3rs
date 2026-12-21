@@ -1,0 +1,436 @@
+// 3rs organ "submit" (RENDER-SEAM.md §6, §7, stage S5): the per-draw loop of WebGLRenderer.renderObjects for the
+// main passes. Kernel: 3rs/kernel/src/submit/ (plan.rs decides, gl.rs encodes). Entry: submitList, called by the
+// `renderObjects` wrapper in WebGLRenderer.js (three's loop is `renderObjectsStock`, body unchanged).
+//
+// A render list is a segment of its DrawItem table's PERM (render.js: opaque 0, transmissive 1, transparent 2). One
+// kernel call plans up to FAST_CAP continuation draws of it into a command stream; this loop replays it:
+//   STOCK  three's renderObject for the item (layers test, hooks, program, uniforms, state, draw), exactly stock's
+//   FAST   a draw that continues the previous draw's run (same material, same program facts, no user code in
+//          between): only what stock would emit for it, in stock's order: receiveShadow (if it changed), the
+//          modelView / normal / model matrix uploads whose value differs (straight from the kernel's f32 payload),
+//          frontFace (through state.setFlipSided), three's bindingStates.setup if the geometry changed, the draw,
+//          renderer.info. The object's modelViewMatrix / normalMatrix are published as stock writes them.
+//   SYNC   the last FAST draw's 41 values go into the three matrix uniforms' caches, before three code runs again
+// Why the GL stream is stock's: RENDER-SEAM §6 (order = PERM = the list; caches coherent at every boundary; the
+// continuation lemma).
+//
+// User code. The plan reads only memory, so it ends where user code can run: after every STOCK the user epoch is
+// compared and, if it moved, the rest of the list is planned again (re-synced facts, current camera, current world
+// matrices), at most MAX_REPLANS times per list, then the rest is three's loop. Object hooks are not in memory yet
+// (SCAFFOLD until S6's hook bits): the replay reads onBeforeRender / onAfterRender of each item it draws (it holds
+// the RenderItem anyway); a hooked item is drawn by three, then the facts are read again and the rest is replanned.
+//
+// Declining to stock (RENDER-SEAM §6): first a bound with no kernel call (the share of draws whose material is the
+// previous draw's caps the FAST share; under DECLINE_SHARE the list is not planned, and is checked again after
+// PROBE_EVERY renders). Then per list, a plan whose FAST share stays under DECLINE_SHARE (every draw
+// starts a run: `unique`) costs more than it saves; the list then goes to three's loop for PROBE_EVERY renders,
+// then is planned once more (one plan; each probe that stays low doubles the wait, to PROBE_MAX). Cull syncs this
+// organ's facts (DrawItems.facts) only for a render in which some list of the table will be planned: a declined
+// list, an empty one (three does not call renderObjects for it) or one not taken asks for none, so a declined
+// table pays what trunk pays (render seam S5 decline report, 3rs/reports/s5-decline.md). Whole lists also go to three's loop when: the organ is off (__3RS.off: true or [ 'submit' ]),
+// the kernel is not there yet, the table is not complete for this render (cull did not take it, ArrayCamera / XR),
+// the list was edited after the sort (length guard), clipping planes, an override material, a WebGLNodesHandler,
+// a replaced renderer.renderBufferDirect, or fewer than MIN_ITEMS items.
+//
+// Memory (slab.malloc on first use, never moves): a 536-byte parameter block (submit/mod.rs Params), the command
+// words (CMD_CAP u32), the f32 payload (41 per FAST) and the f64 values (41 per FAST), for FAST_CAP draws per call:
+// about 1 MB. Nothing per object, nothing on import.
+
+import { slab, organOff, kF, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
+import { drawItemsOf, frameStamp, userEpoch, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
+import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT } from './mv.js';
+import { kReceiveShadow } from './shadow.js';
+
+/** Escape-hatch coverage (3rs/gate/README.md). Unit: one draw item of a main-pass render list. handled: drawn as a
+ * FAST continuation (decided in the kernel); declined: drawn by three's code (a run start, an item the plan cannot
+ * prove, a hooked item, every item of a list not taken). */
+export const coverage = { handled: 0, declined: 0 };
+
+export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0, bounded: 0 };
+
+const OP_END = 0, OP_STOCK = 1, OP_FAST = 2, OP_SYNC = 3;
+const B_MV = 1, B_NM = 2, B_MM = 4, B_FLIPCHG = 8, B_FLIP = 16, B_GEO = 32, B_DRAW = 64, B_RUN0 = 128, B_PUB = 256;
+const W = 41;
+
+const MIN_ITEMS = 4;
+const MAX_REPLANS = 4;
+// Measured (3rs/reports/render-s5.md, "Declining"; runs-L scenes, 10k items, hearth): planning a list costs about
+// 80 ns per item; a FAST draw saves about 1.1 us. Planned / declined: x1.03 at FAST share 0, x1.01 at 0.10, x0.97
+// at 0.20 (break-even about 0.13). Below this share the list goes to three's loop (margin on the stock side).
+const DECLINE_SHARE = 0.15;
+const PROBE_EVERY = 60, PROBE_MAX = 480;
+
+let FAST_CAP = 2048, CMD_CAP = 4 * 2048 + 16;
+let bP = 0, P = 0, Q = 0, bCMD = 0, CMD = 0, PAY = 0, PUB = 0, ex = null;
+
+const kCtx = Symbol( '3rs_submitProgram' );
+let OBR = null, OAR = null, MBR = null;
+
+function init() {
+
+	const cfg = globalThis.__3RS;
+	if ( cfg !== undefined && cfg !== null && ( cfg.submitChunk | 0 ) > 0 ) { FAST_CAP = Math.min( 1 << 16, cfg.submitChunk | 0 ); CMD_CAP = 4 * FAST_CAP + 16; }
+	if ( cfg !== undefined && cfg !== null ) cfg.submitStats = submitStats; // bench / test hook: only when the page set __3RS up
+
+	const bytes = 536 + CMD_CAP * 4 + FAST_CAP * W * 4 + FAST_CAP * W * 8 + 16;
+	const b = slab.tryMalloc( bytes );
+	if ( b === 0 ) return false;
+	bP = ( b + 7 ) & ~ 7;
+	bCMD = bP + 536;
+	const bPAY = bCMD + CMD_CAP * 4, bPUB = ( bPAY + FAST_CAP * W * 4 + 7 ) & ~ 7;
+	P = bP >>> 3; Q = ( bP + 456 ) >>> 2; CMD = bCMD >>> 2; PAY = bPAY >>> 2; PUB = bPUB >>> 3;
+	const U32 = MEM_U32;
+	U32[ Q + 7 ] = bCMD; U32[ Q + 8 ] = CMD_CAP; U32[ Q + 9 ] = bPAY; U32[ Q + 10 ] = bPUB; U32[ Q + 11 ] = FAST_CAP;
+	ex = slab.kernel;
+	mvColumn(); // the plan writes the `mv` column (may grow the memory: nothing above holds an array)
+	OBR = stockBeforeRender; OAR = stockAfterRender; MBR = stockMaterialHook();
+	return true;
+
+}
+
+// Params (submit/mod.rs), u32 fields from Q: 0 items, 1 seg, 2 base, 3 n, 4 from, 5 stamp, 6 cam_mask, 7 cmd,
+// 8 cmd_cap, 9 pay, 10 pubm, 11 fast_cap, 12 state, 13 prev_mat, 14 prev_geo, 15 prev_pb, 16 words, 17 nfast,
+// 18 nstock, 19 nsync. f64 from P: 0 view[ 16 ], 16 prev[ 41 ].
+
+// three's three matrix uniforms of a program (SingleUniform: .addr, .cache), looked up once per program
+function makeCtx( program ) {
+
+	const u = program.getUniforms(), map = u.map;
+	const mv = map.modelViewMatrix, nm = map.normalMatrix, mm = map.modelMatrix;
+	return program[ kCtx ] = {
+		u,
+		mvU: mv !== undefined ? mv : null, nmU: nm !== undefined ? nm : null, mmU: mm !== undefined ? mm : null,
+		mv: mv !== undefined ? mv.addr : null, nm: nm !== undefined ? nm.addr : null, mm: mm !== undefined ? mm.addr : null
+	};
+
+}
+
+// the caches hold FAST draw k's values (what stock's arraysEqual / copyArray would have left there)
+function syncCaches( ctx, k ) {
+
+	const F64 = MEM_F64, b = PUB + k * W;
+	let c;
+	if ( ctx.mvU !== null ) { c = ctx.mvU.cache; for ( let j = 0; j < 16; j ++ ) c[ j ] = F64[ b + j ]; }
+	if ( ctx.nmU !== null ) { c = ctx.nmU.cache; for ( let j = 0; j < 9; j ++ ) c[ j ] = F64[ b + 16 + j ]; }
+	if ( ctx.mmU !== null ) { c = ctx.mmU.cache; for ( let j = 0; j < 16; j ++ ) c[ j ] = F64[ b + 25 + j ]; }
+	submitStats.syncs ++;
+
+}
+
+// The facts of the rows at positions [ from, n ) again, for this render's stamp: user code ran since cull's sync
+// (or cull did not sync them: the list was declined last render). Rows hold what stock fixed at push time, so the
+// resources are the RenderItems' own.
+function resync( t, l, list, base, from, n ) {
+
+	const stamp = t.stamp, PERM = t.PERM + base, LF = t.LF, GEO = t.GEO, MAT = t.MAT;
+	let pm = - 1, pg = - 1;
+
+	for ( let i = from; i < n; i ++ ) {
+
+		const U32 = MEM_U32, row = U32[ PERM + i ];
+		if ( ( MEM_U8[ LF + row ] & FL_ESC ) !== 0 ) continue;
+		const ms = U32[ MAT + row ], gs = U32[ GEO + row ];
+		if ( ms !== pm && ms !== 0 ) { pm = ms; MEM_U32[ M.FLAGS.at( ms ) ] = materialFlags( list[ i ].material ); MEM_U32[ M.STAMP.at( ms ) ] = stamp; }
+
+		if ( gs !== pg && gs !== 0 ) {
+
+			pg = gs;
+			const g = list[ i ].geometry, F64 = MEM_F64;
+			MEM_U32[ G.FLAGS.at( gs ) ] = geometryFacts( g, F64, G.DRAW.at( gs ) );
+			const s = g.boundingSphere;
+			if ( s !== null && s !== undefined ) { const p = G.SPHERE.at( gs ), c = s.center; F64[ p ] = c.x; F64[ p + 1 ] = c.y; F64[ p + 2 ] = c.z; F64[ p + 3 ] = s.radius; MEM_U32[ G.STAMP.at( gs ) ] = stamp; }
+
+		}
+
+	}
+
+	// valid for this list's rows only (cull's whole-table sync is t.factsAt): another list of the table re-reads its own
+	t.fAt[ l ] = stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
+	submitStats.resyncs ++;
+
+}
+
+// list l's facts hold: synced at this render (by cull for the table, or re-read for the list) with no user code since
+function factsValid( t, l ) {
+
+	const st = t.stamp;
+	return ( t.factsAt === st && t.factsEpoch === userEpoch && t.factsShadow === shadowEpoch ) ||
+		( t.fAt[ l ] === st && t.fEp[ l ] === userEpoch && t.fSh[ l ] === shadowEpoch );
+
+}
+
+// user code the epoch does not count (an object or material hook) may have run: every list re-reads its facts
+function factsStale( t ) {
+
+	t.factsAt = 0; const a = t.fAt; a[ 0 ] = a[ 1 ] = a[ 2 ] = 0;
+
+}
+
+// __3RS.submitDecline === false (tests, the threshold bench): never decline a list. Read when a plan comes out low.
+function noDecline() { const c = globalThis.__3RS; return c !== undefined && c !== null && c.submitDecline === false; }
+
+function declineList( n, t ) {
+
+	if ( t !== null ) factsStale( t ); // three's loop draws this list: its object / material hooks are not seen by the
+	// epoch, so a list of this table planned after it re-reads its facts (resync)
+	coverage.declined += n;
+	submitStats.declinedLists ++;
+	return false;
+
+}
+
+/**
+ * 3RS-HOOK (WebGLRenderer.renderObjects wrapper): draws `list` (one of `lists`' three arrays) as three's loop would.
+ * `R` holds the renderer's internals; `gated`: a whole-list reason to stay stock (clipping, override material,
+ * nodes handler, patched renderBufferDirect). Returns false if not taken (the caller runs three's loop).
+ */
+export function submitList( R, list, lists, scene, camera, gated ) {
+
+	if ( organOff( 'submit' ) || slab.kernel === null ) return false;
+	submitStats.lists ++;
+
+	const n = list.length;
+	const t = drawItemsOf( lists );
+	let l = - 1;
+	if ( t !== null && t.perm === true ) l = list === lists.opaque ? 0 : ( list === lists.transmissive ? 1 : ( list === lists.transparent ? 2 : - 1 ) );
+	if ( l < 0 || t.len[ l ] !== n || gated === true || n < MIN_ITEMS || t.stamp === 0 || frameStamp( t.depth ) !== t.stamp ) {
+
+		// a list not taken wants no facts: cull's sync of them is for lists this organ plans (if it is planned
+		// again, the replay re-reads its rows' facts itself: resync)
+		if ( l >= 0 && t.facts === true ) { if ( t.sub === null ) t.facts = false; else { const w = t.sub.want; w[ l ] = false; t.facts = w[ 0 ] || w[ 1 ] || w[ 2 ]; } }
+		return declineList( n, t );
+
+	}
+
+	// decline-to-stock, per list of this table. `want`: cull syncs this organ's facts at the next render (some list
+	// is planned then). A list that is never planned (three skips empty lists) never asks for them.
+	let sub = t.sub;
+	if ( sub === null ) sub = t.sub = { skip: [ 0, 0, 0 ], low: [ 0, 0, 0 ], want: [ false, false, false ], wait: [ PROBE_EVERY, PROBE_EVERY, PROBE_EVERY ] };
+
+	if ( sub.skip[ l ] > 0 ) {
+
+		sub.skip[ l ] --; // at 0 the next render probes: the replay re-reads its rows' facts itself (resync)
+		submitStats.skipped ++;
+		return declineList( n, t );
+
+	}
+
+	// The cheap check before any planning: every draw whose material differs from the previous draw's starts a run
+	// (a STOCK draw), so 1 - runs / n bounds the FAST share from above. Below DECLINE_SHARE the list is not planned:
+	// no kernel call, no facts, nothing written to its resources or its objects (3rs/reports/s5-decline.md).
+	// Only where the list is not already planning well (first render, a probe): a planned list's own share decides.
+	if ( sub.want[ l ] === false && noDecline() === false ) {
+
+		let runs = 0, prev = null;
+		for ( let i = 0; i < n; i ++ ) { const m = list[ i ].material; if ( m !== prev ) { runs ++; prev = m; } }
+		if ( 1 - runs / n < DECLINE_SHARE ) {
+
+			sub.skip[ l ] = PROBE_EVERY; sub.low[ l ] = 0;
+			submitStats.bounded ++;
+			return declineList( n, t );
+
+		}
+
+	}
+
+	if ( bP === 0 && init() === false ) return declineList( n, t );
+
+	const len = t.len, base = l === 0 ? 0 : ( l === 1 ? len[ 0 ] : len[ 0 ] + len[ 1 ] );
+	const fast = replay( R, t, l, base, list, scene, camera );
+
+	// two low plans in a row (a table's first render is all stock-built rows, so one is no evidence); a probe after
+	// a decline is one plan (its rows are the kernel's), and each probe that stays low doubles the wait (to
+	// PROBE_MAX): a list whose materials are all distinct pays a plan about once every 8 s at 60 fps
+	if ( fast / n < DECLINE_SHARE && noDecline() === false ) {
+
+		if ( ++ sub.low[ l ] >= 2 ) {
+
+			const wt = sub.wait[ l ];
+			sub.low[ l ] = 1; sub.skip[ l ] = wt; sub.wait[ l ] = Math.min( wt * 2, PROBE_MAX ); sub.want[ l ] = false;
+			t.facts = sub.want[ 0 ] || sub.want[ 1 ] || sub.want[ 2 ];
+			submitStats.probes ++;
+
+		}
+
+	} else {
+
+		sub.low[ l ] = 0; sub.wait[ l ] = PROBE_EVERY;
+		if ( sub.want[ l ] === false ) { sub.want[ l ] = true; t.facts = true; }
+
+	}
+	submitStats.planned ++;
+	return true;
+
+}
+
+// plans and replays the segment; returns the number of FAST draws
+function replay( R, t, l, base, list, scene, camera ) {
+
+	const gl = R.gl, state = R.state, bindingStates = R.bindingStates, properties = R.properties, attributes = R.attributes;
+	const renderObject = R.renderObject, info = R.info.render;
+	const n = list.length;
+	const cl = camera.layers;
+
+	let U32 = MEM_U32;
+	U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp; U32[ Q + 12 ] = 0;
+
+	let from = 0, replans = 0, nFast = 0, nStock = 0;
+	// the run being replayed: what B_RUN0 / B_GEO / B_DRAW looked up
+	let material = null, mp = null, program = null, ctx = null, geometry = null;
+	let indexed = false, type = 0, bpe = 0, dStart = 0, dCount = 0;
+
+	outer: while ( from < n ) {
+
+		if ( replans > MAX_REPLANS || list.length !== n ) {
+
+			// mv's cap: the rest is three's loop (also if user code changed the list's length)
+			submitStats.capped ++;
+			for ( let i = from, il = list.length; i < il; i ++ ) {
+
+				const it = list[ i ], o = it.object;
+				if ( o.layers.test( cl ) ) { renderObject( o, scene, camera, it.geometry, it.material, it.group ); nStock ++; }
+
+			}
+
+			break;
+
+		}
+
+		// facts are valid while no user code ran since they were synced (R3); re-read the rest of the list if it did
+		if ( factsValid( t, l ) === false ) resync( t, l, list, base, from, n );
+
+		// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
+		const F64 = MEM_F64, ce = camera.matrixWorldInverse.elements;
+		for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
+		U32 = MEM_U32;
+		U32[ Q + 4 ] = from; U32[ Q + 6 ] = cl.mask | 0;
+
+		ex.submit_plan( bP );
+		slab.crossings ++; submitStats.crossings ++;
+		const epoch0 = userEpoch;
+		let w = CMD, k = 0, pending = false, last = - 1;
+
+		for ( ; ; ) {
+
+			const word = MEM_U32[ w ], op = word & 255;
+
+			if ( op === OP_FAST ) {
+
+				const pos = word >>> 8, bits = MEM_U32[ w + 1 ];
+				w += 2;
+				if ( ( bits & B_DRAW ) !== 0 ) { dStart = MEM_U32[ w ]; dCount = MEM_U32[ w + 1 ]; w += 2; }
+				const it = list[ pos ], o = it.object;
+
+				if ( o.onBeforeRender !== OBR || o.onAfterRender !== OAR ) {
+
+					// SCAFFOLD (S6: hook bits by accessor): a hook the plan could not see. Three draws it; the rest is replanned.
+					if ( pending ) syncCaches( ctx, last );
+					renderObject( o, scene, camera, it.geometry, it.material, it.group );
+					factsStale( t ); // the hook may have changed anything the facts say: read them again (not a global epoch bump:
+					// trunk's loop runs object hooks without one, and shadowBegin would take the next shadow pass stock)
+					nStock ++;
+					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
+					continue outer;
+
+				}
+
+				if ( ( bits & B_RUN0 ) !== 0 ) {
+
+					material = it.material;
+					mp = properties.get( material );
+					program = mp.currentProgram;
+					ctx = program[ kCtx ];
+					if ( ctx === undefined ) ctx = makeCtx( program );
+
+				}
+
+				// setProgram, as stock runs it for a continuation draw
+				const rs = o[ kReceiveShadow ]; // the accessor's own field: the plan made objects with a shadowed accessor STOCK (SF_BLIND)
+				if ( mp.receiveShadow !== rs ) { mp.receiveShadow = rs; ctx.u.setValue( gl, 'receiveShadow', rs ); }
+
+				// publication at the stock moment (RENDER-SEAM S4 mirrors): the kernel wrote the slot's `mv` column where
+				// it was free (or found these exact bits there), so making the two matrices public is setting the C bits
+				if ( ( bits & B_PUB ) === 0 ) { const f = o[ kF ] + 3, s = MEM_U8[ f ]; if ( ( s & MV_CURRENT ) !== MV_CURRENT ) MEM_U8[ f ] = s | MV_CURRENT; } else mvPublishFast( o, PUB + k * W );
+
+				const pay = PAY + k * W;
+				if ( ( bits & B_MV ) !== 0 && ctx.mv !== null ) gl.uniformMatrix4fv( ctx.mv, false, MEM_F32, pay, 16 );
+				if ( ( bits & B_NM ) !== 0 && ctx.nm !== null ) gl.uniformMatrix3fv( ctx.nm, false, MEM_F32, pay + 16, 9 );
+				if ( ( bits & B_MM ) !== 0 && ctx.mm !== null ) gl.uniformMatrix4fv( ctx.mm, false, MEM_F32, pay + 25, 16 );
+
+				// setMaterial: only the front face can change within a run
+				if ( ( bits & B_FLIPCHG ) !== 0 ) state.setFlipSided( ( bits & B_FLIP ) !== 0 );
+
+				if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; bindingStates.setup( o, material, program, geometry, geometry.index ); }
+
+				if ( ( bits & B_DRAW ) !== 0 ) {
+
+					if ( ( bits & B_GEO ) === 0 ) geometry = it.geometry;
+					const index = geometry.index;
+					indexed = index !== null;
+					if ( indexed ) { const a = attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
+
+				}
+
+				if ( indexed ) gl.drawElements( 4, dCount, type, dStart * bpe ); else gl.drawArrays( 4, dStart, dCount );
+				info.calls ++;
+				info.triangles += dCount / 3;
+
+				pending = true; last = k; k ++; nFast ++;
+
+				if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) {
+
+					// an attribute's onUploadCallback ran inside setup: the rest is replanned
+					syncCaches( ctx, last );
+					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
+					continue outer;
+
+				}
+
+			} else if ( op === OP_STOCK ) {
+
+				const pos = word >>> 8;
+				w ++;
+				const it = list[ pos ], o = it.object;
+
+				if ( o.layers.test( cl ) ) {
+
+					const m = it.material;
+					const hooked = o.onBeforeRender !== OBR || o.onAfterRender !== OAR || m.onBeforeRender !== MBR; // user code runs in there
+					renderObject( o, scene, camera, it.geometry, m, it.group );
+					nStock ++;
+
+					if ( hooked || userEpoch !== epoch0 ) {
+
+						if ( hooked ) factsStale( t );
+
+						from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
+						continue outer;
+
+					}
+
+				}
+
+			} else if ( op === OP_SYNC ) {
+
+				syncCaches( ctx, word >>> 8 );
+				pending = false;
+				w ++;
+
+			} else {
+
+				// END: the plan stopped (payload full) or the list is done; its carry goes on in the next call
+				from = MEM_U32[ Q + 4 ];
+				break;
+
+			}
+
+		}
+
+	}
+
+	coverage.handled += nFast;
+	coverage.declined += n - nFast;
+	submitStats.fast += nFast; submitStats.stock += nStock;
+	return nFast;
+
+}

@@ -59,6 +59,7 @@ import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
 import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvSync, kNM } from '../wasm/mv.js';
 import { renderBegin, hookProgram } from '../wasm/render.js';
+import { submitList } from '../wasm/submit.js';
 
 /**
  * This renderer uses WebGL 2 to display scenes.
@@ -2150,7 +2151,20 @@ class WebGLRenderer {
 
 		}
 
+		// 3RS-HOOK: submit (RENDER-SEAM §8 wrapper; src/wasm/submit.js). The list is planned in the kernel and replayed
+		// (three's renderObject for every draw that starts a run or cannot be proved, continuation draws inline);
+		// false = not taken, three's loop below draws it.
+		let _submit = null;
+
 		function renderObjects( renderList, scene, camera ) {
+
+			if ( _submit === null ) _submit = { gl: _gl, state, bindingStates, properties, attributes, info, renderObject };
+			const gated = _clippingEnabled === true || _nodesHandler !== null || _this.renderBufferDirect !== _renderBufferDirect || ( scene.isScene === true && scene.overrideMaterial !== null );
+			if ( submitList( _submit, renderList, currentRenderList, scene, camera, gated ) === false ) renderObjectsStock( renderList, scene, camera );
+
+		}
+
+		function renderObjectsStock( renderList, scene, camera ) {
 
 			const overrideMaterial = scene.isScene === true ? scene.overrideMaterial : null;
 
@@ -2879,8 +2893,9 @@ class WebGLRenderer {
 
 			// common matrices
 
-			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object ) ); // 3rs S4: both up to date, not handed out (mv.js)
-			p_uniforms.setValue( _gl, 'normalMatrix', object[ kNM ] );
+			const _nmU = p_uniforms.map.normalMatrix; // 3rs: one lookup serves mvSync's question and the upload (WebGLUniforms.setValue's body)
+			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object, _nmU !== undefined ) ); // 3rs S4: up to date, not handed out; the normal matrix only where uploaded (mv.js)
+			if ( _nmU !== undefined ) _nmU.setValue( _gl, object[ kNM ] );
 			p_uniforms.setValue( _gl, 'modelMatrix', worldOfDraw( object ) );
 
 			// UBOs
