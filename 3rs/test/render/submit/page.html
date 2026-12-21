@@ -9,7 +9,9 @@
 // - uploads are hashed as the slice the call selects ( data, srcOffset, srcLength ), as the gate's recorder does
 //   (the organ uploads straight from wasm memory);
 // - every draw call records its arguments and the front face (the organ issues draws and frontFace itself).
-import { build } from '/mvt/scenes.js';
+import { build as buildMV } from '/mvt/scenes.js';
+import { build as buildS6, SCENES as S6 } from '/t/scenes-s6.js'; // render seam S6: hook bits
+const build = ( THREE, name, ...a ) => ( S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
 
 const q = new URLSearchParams( location.search );
 const off = q.get( 'off' );
@@ -54,6 +56,9 @@ const TAG = { modelViewMatrix: 1, normalMatrix: 2, modelMatrix: 3 };
 const m4 = gl.uniformMatrix4fv, m3 = gl.uniformMatrix3fv;
 gl.uniformMatrix4fv = function ( loc, t, v, o, n ) { const k = TAG[ names.get( loc ) ]; if ( k !== undefined ) { R.add( k, slice( v, o, n ) ); R.uploads ++; } return m4.call( gl, loc, t, v, o, n ); };
 gl.uniformMatrix3fv = function ( loc, t, v, o, n ) { const k = TAG[ names.get( loc ) ]; if ( k !== undefined ) { R.add( k, slice( v, o, n ) ); R.uploads ++; } return m3.call( gl, loc, t, v, o, n ); };
+// render seam S6: the receiveShadow upload (the plan carries it from the record's bit since S6)
+const u1i = gl.uniform1i;
+gl.uniform1i = function ( loc, v ) { if ( names.get( loc ) === 'receiveShadow' ) R.add( 10, [ v ] ); return u1i.call( gl, loc, v ); };
 const ff = gl.frontFace;
 gl.frontFace = function ( m ) { R.add( 8, [ m ] ); return ff.call( gl, m ); };
 for ( const fn of [ 'drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced' ] ) {
