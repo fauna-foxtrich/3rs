@@ -51,3 +51,13 @@
 - 15:18 Mac final drive on b0f4501 started (out/). p1 static:10000 overlapped the last uq6 run by a few
   seconds: re-run at the end.
 - 17:15 Final drive done (b0f4501, 23:18-01:13 UTC). Unique four level with trunk (0.987-1.015, p>=0.13); wins kept. Report 3rs/reports/s5-decline.md. Mac cleaned (trees, processes; muted).
+
+## 2026-12-20, follow-up (fix/s5-followup)
+- Gate scenario `3rs/diff/submit.scenario.mjs` → `scenarios/submit-lists.js` (scene: `3rs/test/render/submit/lists.js`):
+  hooked opaque list (object hook in a planned list / material hook / declined list) changes the transparent
+  geometry's draw range, then the planned transparent list. First version passed both mutants: the hook's draw
+  range was the same every frame (`(6f+1) % 6`), and the material-hooked item sorted last, so nothing was replanned.
+- Mutants (`3rs/test/render/submit/mutants.mjs`): resync marking the whole table read makes the transparent list go
+  STOCK and decline (output still exact), so the scenario also asserts it stays planned (≥ N−1 FAST per render from
+  render 2); no stale marking on decline gives a wrong draw count (18 vs 12). Both killed.
+- Gate --quick --base 7e89746 on cd5d2cd: PASS, diff 14 scenarios 0 mismatches.
