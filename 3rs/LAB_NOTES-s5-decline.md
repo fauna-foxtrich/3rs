@@ -50,3 +50,4 @@
   identical to a0ca30e). Gate --quick PASS on b0f4501. Mac unique 10k (aa01eaa, 8 pages): s5 1.005, off 0.998.
 - 15:18 Mac final drive on b0f4501 started (out/). p1 static:10000 overlapped the last uq6 run by a few
   seconds: re-run at the end.
+- 17:15 Final drive done (b0f4501, 23:18-01:13 UTC). Unique four level with trunk (0.987-1.015, p>=0.13); wins kept. Report 3rs/reports/s5-decline.md. Mac cleaned (trees, processes; muted).
