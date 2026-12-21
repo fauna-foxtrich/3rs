@@ -21,7 +21,7 @@
 //!   END    the plan stopped (the glue reads `next` to know where)
 
 mod gl;
-mod plan;
+pub(crate) mod plan;
 
 pub const OP_END: u32 = 0;
 pub const OP_STOCK: u32 = 1;
