@@ -2036,6 +2036,7 @@ export function updateTree( root, force, viaUWM ) {
 	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || U32[ pw ] === c.rootPwv );
 	const whole = ! quiet;
 	const bat = c.bat, bend = c.bend, bu = c.bu, epos = exl.pos, nb = barriers.length;
+	const e1 = epoch;
 	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch;
 
 	for ( let j = 0; j <= nb; j ++ ) {
@@ -2093,12 +2094,14 @@ export function updateTree( root, force, viaUWM ) {
 
 	}
 
-	if ( whole === true && ( st & 1 ) === 0 ) {
+	// ( something changed while a child's code ran, perhaps behind the place it was at: the next pass has to look, even if
+	// a nested pass has already taken the mark away )
+	if ( whole === true && ( st & 1 ) === 0 && epoch === e1 && U8[ ANY ] === 0 ) {
 
 		c.quietEpoch = epoch; c.quietForce = f;
 		c.rootPwv = ps >= 0 ? U32[ pw ] : 0;
 
-	} else if ( quiet === false ) {
+	} else if ( quiet === false || epoch !== e1 || U8[ ANY ] !== 0 ) {
 
 		c.quietEpoch = - 1;
 
