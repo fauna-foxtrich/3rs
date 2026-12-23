@@ -171,3 +171,16 @@ Thor's oracle line, "45 within tolerance", is that host's clean-tree baseline. S
   SEAM.md "Found the hard way": the two notes above.
 - Mac: my trees (`~/3rs/upl-tree`, `upl-trunk`, `upl-wf`, `upl-micro`) removed after copying the results back;
   no processes left; muted.
+
+## Added at merge: six clean Mac pages (maintainer, 2026-12-23)
+
+The two-page rows above were too few, and ran while Spotlight indexed each test browser's profile during the timing. Rerun with
+that fixed (Spotlight 0-10% before each page), branch 05b88ed against trunk 929feaa, six fresh pages per side, build order rotated:
+
+| scene | frame, branch / trunk: geomean [min-max over pages] | CPU after drain |
+|---|---:|---:|
+| multi 10k | 0.991 [0.980-1.007] | 0.936 |
+| static 10k | 0.996 [0.918-1.080] | 0.995 |
+| moving 10k | 0.990 [0.963-1.020] | 0.985 |
+
+The 1.032 on moving was noise. No loss on any of the three; at most a 1% gain in frame time on multi. Not rerun: static+shadow, mixed, unique.
