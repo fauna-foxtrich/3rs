@@ -9,7 +9,7 @@ const some = ( ops, f ) => ops.some( o => f( o ) || o.body && some( o.body, f ) 
 const isLevel = ( p, id ) => some( p.ops, o => o.op === 'lod' && o.child === id || o.id === id && some( p.ops, q => q.id === o.parent && q.kind === 'lod' ) );
 export const KNOWN = [
 	{ name: 'intersects-frustum', avoid: op => { if ( op.sub && op.sub.includes( 'intersectsFrustum' ) ) delete op.sub; return hook( op, 'intersectsFrustum' ); } },
-	{ name: 'own-transform', avoid: op => op.op === 'own' },
+	{ name: 'own-transform-late', avoid: ( op, p, inside ) => op.op === 'own' && ( inside !== null || p.ops.indexOf( op ) > p.ops.findIndex( o => [ 'render', 'update', 'updatew', 'ask', 'ray' ].includes( o.op ) ) ) },
 	{ name: 'lod-update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) },
 	{ name: 'lod-level-elsewhere', avoid: ( op, p ) => ( op.op === 'add' || op.op === 'attach' ) && isLevel( p, op.child ) },
 	{ name: 'mixer-patched', avoid: op => op.op === 'hook' && [ 'interpolant', 'binding', 'mixerApply', '_update' ].includes( op.point ) },

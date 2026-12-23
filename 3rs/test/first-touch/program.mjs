@@ -78,6 +78,7 @@ function generateAny( seed ) {
 	for ( let i = 0; i < nl; i ++ ) { const id = 'l' + i, kind = pick( [ 'dir', 'dir', 'spot', 'point' ] ); ids.light.push( id ); ids.shadow.push( id + 's' ); ids.o.push( id ); ops.push( { op: 'obj', id, kind, cast: coin( 0.85 ), p: vec( 6 ), parent: 's0' } ); }
 	const n = 4 + int( 9 );
 	for ( let i = 0; i < n; i ++ ) { newObject( ops ); if ( loose !== null ) { ops.push( { op: 'compose', on: loose } ); if ( coin( 0.3 ) ) ops.push( { op: 'read', on: loose, what: pick( [ 'position', 'rotation', 'quaternion', 'matrix' ] ), keep: keep ++ } ); loose = null; } }
+	if ( coin( 0.2 ) ) for ( let i = 0; i < 2; i ++ ) ops.push( { op: 'own', on: one( 'o' ), prop: pick( [ 'position', 'position', 'quaternion', 'scale' ] ), v: vec( 2 ), to: coin() ? one( 'o' ) : undefined, keep: coin( 0.7 ) ? keep ++ : undefined } );
 	// runs of draws that share a material, which is what the submit and shadow replays are for
 	if ( coin( 0.6 ) ) { const mat = [ one( 'mat' ) ], k = 4 + int( 9 ); for ( let i = 0; i < k; i ++ ) { const id = 'o' + next ++; ids.o.push( id ); ids.mesh.push( id ); ids.tmesh.push( id ); ids.leaf.push( id ); ops.push( { op: 'obj', id, kind: 'mesh', geo: ids.geo[ int( 2 ) ], mat, parent: coin( 0.8 ) ? 's0' : one( 'o' ), p: vec( 3 ), s: coin( 0.15 ) ? size() : undefined, cast: coin( 0.85 ) } ); } }
 
@@ -95,7 +96,7 @@ function generateAny( seed ) {
 		[ 3, () => ( { op: 'turn', on: any(), v: vec( 3 ) } ) ],
 		[ 3, () => ( { op: 'size', on: any(), v: size() } ) ],
 		[ 6, () => ( { op: 'euler', on: coin( 0.3 ) ? unattached() : any(), how: pick( [ 'axis', 'axis', 'order', 'reorder', 'quat', 'qy', 'mul', 'slerp', 'copy', 'fromq', 'frome', 'rot', 'flat', 'rcb', 'qcb' ] ), k: int( 6 ), v: vec( 1.5 ), see: coin( 0.4 ), ref: keep > 0 && coin( 0.2 ) ? int( keep ) : undefined } ) ],
-		[ 1, () => ( { op: 'own', on: any(), prop: pick( [ 'position', 'quaternion', 'scale' ] ), v: vec( 2 ), keep: coin() ? keep ++ : undefined } ) ],
+		[ 1, () => ( { op: 'own', on: any(), prop: pick( [ 'position', 'quaternion', 'scale' ] ), v: vec( 2 ), to: coin() ? one( 'o' ) : undefined, keep: coin() ? keep ++ : undefined } ) ],
 		[ 3, () => ( { op: 'compose', on: unattached() } ) ],
 		[ 3, () => ( { op: 'move', on: unattached(), v: vec( 3 ) } ) ],
 		[ 4, () => { const child = unattached(); return child === null ? null : { op: 'add', on: coin() ? 's0' : one( 'o' ), child }; } ],

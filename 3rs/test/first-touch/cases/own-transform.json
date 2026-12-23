@@ -1,5 +1,5 @@
 {
-"about": "B19, known. Object.defineProperty( mesh, 'position', { value: a vector of the user's } ): 3rs goes on with its own.",
+"about": "B19. Object.defineProperty( mesh, 'position', { value: a vector of the user's } ): 3rs goes on with its own.",
 "cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},

@@ -1796,6 +1796,21 @@ function enter( o, parentPos ) {
 
 }
 
+/**
+ * Is `o`'s transform still in the slab? Object.defineProperty( o, 'position', { value: v } ) (quaternion, scale) is how user code
+ * shares a vector between objects. Such an object goes foreign: three's code composes it from what is there. Looked at where a
+ * single object is updated, in the first order of a tree, and when an object is new in it (three loads more per object: not
+ * per pass, not per rebuild). Replaced later than that, it is not noticed (3rs/TEST-DEVIATIONS.md).
+ */
+export function ownsTransform( o ) {
+
+	const h = o[ kSlot ];
+	if ( o.position[ kH ] === h && o.quaternion[ kH ] === h && o.scale[ kH ] === h ) return true;
+	goForeign( o );
+	return false;
+
+}
+
 // a child of `o` that a tree pass drives from JS instead of computing it
 function isBarrier( child, o ) {
 
@@ -1803,7 +1818,8 @@ function isBarrier( child, o ) {
 
 }
 
-function walk( o, parentPos ) {
+// isNew: no order has listed `o` here before, so its transform is looked at, and that of everything below it
+function walk( o, parentPos, isNew ) {
 
 	const k = enter( o, parentPos ), i = o[ kI ];
 	const xb = U8[ o[ kF ] + 1 ];
@@ -1814,6 +1830,8 @@ function walk( o, parentPos ) {
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
+		const fresh = isNew || ( child[ kForeign ] === false && ( child[ kSlot ].t !== null || I32[ ( child[ kF ] - 12 ) >>> 2 ] !== i ) );
+		if ( fresh && child[ kForeign ] === false ) ownsTransform( child );
 
 		if ( isBarrier( child, o ) ) {
 
@@ -1823,14 +1841,14 @@ function walk( o, parentPos ) {
 			// positions are in the order for the other readers; the matrix pass steps over them.
 			_barriers.push( child );
 			_bat.push( _n ); _bup.push( k, c );
-			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
+			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k, fresh ); else _partial = true;
 			_bend.push( _n );
 
 		} else {
 
 			const pm = ( child[ kF ] - 12 ) >>> 2;
 			if ( I32[ pm ] !== i ) { I32[ pm ] = i; U8[ child[ kF ] ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
-			walk( child, k );
+			walk( child, k, fresh );
 
 		}
 
@@ -1841,7 +1859,7 @@ function walk( o, parentPos ) {
 }
 
 // below a barrier: listed, nothing else
-function walkListed( o, parentPos ) {
+function walkListed( o, parentPos, isNew ) {
 
 	const k = enter( o, parentPos );
 	const children = o.children;
@@ -1849,7 +1867,7 @@ function walkListed( o, parentPos ) {
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
-		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child ); walkListed( child, k, fresh ); } else _partial = true;
 
 	}
 
@@ -1859,7 +1877,9 @@ function walkListed( o, parentPos ) {
 
 function buildOrder( root, c ) {
 
-	if ( c === undefined || c.busy !== 0 ) { // busy: a pass is under way with it (a render inside an override), and goes on with what it has
+	const isNew = c === undefined;
+
+	if ( isNew || c.busy !== 0 ) { // busy: a pass is under way with it (a render inside an override), and goes on with what it has
 
 		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, busy: 0 };
 		segRegistry.register( c, c.seg );
@@ -1870,7 +1890,7 @@ function buildOrder( root, c ) {
 
 	try {
 
-		walk( root, 0 );
+		walk( root, 0, isNew );
 
 	} finally {
 

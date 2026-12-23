@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, bumpTopology, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, worldOf, treeChanged, bumpTopology, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
@@ -167,7 +167,7 @@ function _pendingWorld( object ) {
 // can this slab-backed object's matrices be computed by the kernel?
 function _kernelDriven( object ) {
 
-	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix ) return false;
+	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix || ( object[ kOrder ] === undefined && ownsTransform( object ) === false ) ) return false;
 	const parent = object.parent;
 	return parent === null || parent[ kForeign ] === false;
 
@@ -1329,7 +1329,7 @@ class Object3D extends EventDispatcher {
 	updateMatrix() {
 
 		// 3rs: a slab-backed object without a pivot composes straight into the slab
-		if ( this[ kForeign ] === false && this[ kPivot ] === null ) { composeLocal( this ); return; }
+		if ( this[ kForeign ] === false && this[ kPivot ] === null && ownsTransform( this ) ) { composeLocal( this ); return; }
 
 		// with a pivot: into its own Matrix4, without handing it out
 		const slabbed = this[ kForeign ] === false;

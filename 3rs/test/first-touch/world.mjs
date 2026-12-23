@@ -398,9 +398,10 @@ export const OPS = {
 		if ( op.see ) W.rec( 'euler', op.on, r.x, r.y, r.z, r.order, q.x, q.y, q.z, q.w );
 
 	},
-	own( W, op, t ) { // the user's own vector in place of the object's
+	own( W, op, t ) { // the user's own vector, or another object's, in place of the object's
 
-		const v = op.prop === 'quaternion' ? new W.T.Quaternion( 0, 0.6, 0, 0.8 ) : new W.T.Vector3( ...op.v );
+		const o = op.to === undefined ? undefined : W.get( op.to );
+		const v = o !== undefined && o !== t && o[ op.prop ] ? o[ op.prop ] : op.prop === 'quaternion' ? new W.T.Quaternion( 0, 0.6, 0, 0.8 ) : new W.T.Vector3( ...op.v );
 		Object.defineProperty( t, op.prop, { value: v, configurable: true, enumerable: true, writable: true } );
 		if ( op.keep !== undefined ) W.refs[ op.keep ] = v;
 
