@@ -36,7 +36,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'uniforms', 'three\'s own write of a modelViewMatrix is hidden by the kernel\'s older one', V, 'if ( ( s & S_CMV ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ S_CMV;\n\treturn o[ kMV ] || newMV( o );', 'return o[ kMV ] || newMV( o );' ],
 	[ 'uploads', 'an onUploadCallback is not counted as user code', N, 'if ( f !== _stock.AUC && f !== _stock.IUC ) userCode();', '' ],
 	[ 'shadow', 'user code in a shadow hook does not end the facts of the render', H, '\tuserCode();\n\n\tconst renderObject = ctx.renderObject;', '\tconst renderObject = ctx.renderObject;' ],
-	[ 'shadow', 'renderBufferDirect patched after the first render', H, 'ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.observer !== true ) ? - 1 :', 'ord.partial === true ? - 1 :' ],
+	[ 'shadow', 'renderBufferDirect patched after the first render', H, 'ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 :', 'ord.partial === true ? - 1 :' ],
 	[ 'shadow', 'castShadow turned off after it was on', H, 'else MEM_U8[ p + R_SF ] &= ~ SF_CAST;', '' ],
 	[ 'animation', 'an action started or stopped between two updates', A, 'mixer[ kMS ].applyDirty = true;', '' ],
 	[ 'animation', 'rotation read after the mixer wrote the quaternion', A, '\tU8[ e[ kEStale ] ] = 0;\n\te.setFromQuaternion( e[ kEQuat ], undefined, false );', '\tU8[ e[ kEStale ] ] = 0;' ],

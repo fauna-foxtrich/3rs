@@ -354,9 +354,9 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 	const renderer = ctx.renderer, objects = ctx.objects, getDepthMaterial = ctx.getDepthMaterial;
 
 	// the frame context: the sync of the render under way, by this renderer, for this scene as it is now
-	// (a patched renderBufferDirect may change anything at any draw, unless it says that it only looks on: `fn.observer = true`)
+	// (a patched renderBufferDirect may change anything at any draw, unless it says that it only looks on: `fn.__3rsObserver = true`)
 	const ord = orderOf( scene );
-	const depth = ord === null || ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.observer !== true ) ? - 1 : renderCurrent( objects, ord );
+	const depth = ord === null || ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 : renderCurrent( objects, ord );
 
 	if ( depth < 0 || Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
 

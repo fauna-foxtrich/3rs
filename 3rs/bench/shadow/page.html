@@ -94,10 +94,10 @@ globalThis.speedSetup = async function ( cfg, variants ) {
 		const canvas = document.createElement( 'canvas' ); canvas.width = 512; canvas.height = 512;
 		const renderer = new T.WebGLRenderer( { canvas, antialias: false } );
 		const s = S.speedScene( T, renderer, cfg );
-		if ( cfg.nodraw ) { renderer.render( s.scene, s.camera ); renderer.renderBufferDirect = Object.assign( () => {}, { observer: true } ); } // one real frame, then only what precedes the draw
+		if ( cfg.nodraw ) { renderer.render( s.scene, s.camera ); renderer.renderBufferDirect = Object.assign( () => {}, { __3rsObserver: true } ); } // one real frame, then only what precedes the draw
 		const st = { renderer, s, shadow: 0, stats, gl: renderer.getContext() };
 		const render = renderer.shadowMap.render;
-		renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); render.call( this, a, b, c ); st.shadow += performance.now() - t; }; renderer.shadowMap.render.observer = true;
+		renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); render.call( this, a, b, c ); st.shadow += performance.now() - t; }; renderer.shadowMap.render.__3rsObserver = true;
 		speed[ v ] = st;
 
 	}
@@ -139,13 +139,13 @@ globalThis.speedFirst = async function ( v, cfg ) {
 		const renderer = new T.WebGLRenderer( { canvas, antialias: false } );
 		st = speed[ v ] = { renderer, shadow: 0, stats, gl: renderer.getContext() };
 		const render = renderer.shadowMap.render;
-		renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); render.call( this, a, b, c ); st.shadow += performance.now() - t; }; renderer.shadowMap.render.observer = true;
+		renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); render.call( this, a, b, c ); st.shadow += performance.now() - t; }; renderer.shadowMap.render.__3rsObserver = true;
 
 	}
 
 	use( v );
 	const s = S.speedScene( T, st.renderer, cfg );
-	if ( cfg.nodraw ) st.renderer.renderBufferDirect = Object.assign( () => {}, { observer: true } );
+	if ( cfg.nodraw ) st.renderer.renderBufferDirect = Object.assign( () => {}, { __3rsObserver: true } );
 	st.shadow = 0;
 	const t = performance.now();
 	st.renderer.render( s.scene, s.camera );

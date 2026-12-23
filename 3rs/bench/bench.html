@@ -197,7 +197,7 @@ const origUMW = scene.updateMatrixWorld;
 scene.updateMatrixWorld = function sceneUpdateMatrixWorld_timed( force ) { const t = performance.now(); origUMW.call( this, force ); tUMW += performance.now() - t; };
 const origShadow = renderer.shadowMap.render;
 renderer.shadowMap.render = function shadowMapRender_timed( a, b, c ) { const t = performance.now(); origShadow.call( this, a, b, c ); tShadow += performance.now() - t; };
-renderer.shadowMap.render.observer = true; // a timer: it changes nothing (WebGLRenderer.js)
+renderer.shadowMap.render.__3rsObserver = true; // a timer: it changes nothing (WebGLRenderer.js)
 
 let frameNo = 0;
 function benchFrame( rec ) {
