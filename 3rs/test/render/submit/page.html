@@ -15,7 +15,8 @@ import { build as buildS7, SCENES as S7 } from '/t/scenes-s7.js'; // render seam
 import { build as buildS7b, SCENES as S7b } from '/t/scenes-s7b.js'; // render seam S7b: point lights, local clipping, unique materials
 import { build as buildS8, SCENES as S8 } from '/t/scenes-s8.js'; // render seam S8: binding records
 import { build as buildS8b, SCENES as S8b } from '/t/scenes-s8b.js'; // render seam S8: HEAD draws
-const build = ( THREE, name, ...a ) => ( S7b[ name ] !== undefined ? buildS7b : S8b[ name ] !== undefined ? buildS8b : S8[ name ] !== undefined ? buildS8 : S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
+import { build as buildS8c, SCENES as S8c } from '/t/scenes-s8c.js'; // renders inside renders
+const build = ( THREE, name, ...a ) => ( S8c[ name ] !== undefined ? buildS8c : S7b[ name ] !== undefined ? buildS7b : S8b[ name ] !== undefined ? buildS8b : S8[ name ] !== undefined ? buildS8 : S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
 
 const q = new URLSearchParams( location.search );
 const off = q.get( 'off' );
@@ -93,6 +94,10 @@ window.runDiff = () => {
 
 	const s = build( THREE, q.get( 'scene' ), parseInt( q.get( 'n' ) ), renderer, R );
 	const per = [];
+	// render seam S8: how many of the binding records' answers were for the shadow pass
+	const sm = renderer.shadowMap, smRender = sm.render, bstats = () => { const b = globalThis.__3RS.bindStats; return b ? b.found : 0; };
+	let bshadow = 0;
+	sm.render = function ( ...a ) { const b0 = bstats(); smRender.apply( this, a ); bshadow += bstats() - b0; };
 	const lastOnly = q.get( 'dump' ) === 'last';
 	const st = globalThis.__3RS.submitStats;
 	let heads = 0, fast = 0, planned = 0, sfast = 0, bfound = 0, bkept = 0;
@@ -110,7 +115,7 @@ window.runDiff = () => {
 	return {
 		hash: ( R.h1 >>> 0 ).toString( 16 ).padStart( 8, '0' ) + ( R.h2 >>> 0 ).toString( 16 ).padStart( 8, '0' ),
 		perFrame: per, records: R.count, values: R.values, nan: R.nan, uploads: R.uploads, draws: R.draws, hookReads: R.hookReads,
-		calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, frames: s.frames, heads, fast, planned, sfast, bfound, bkept, errors
+		calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, frames: s.frames, heads, fast, planned, sfast, bshadow, bfound, bkept, errors
 	};
 
 };

@@ -58,3 +58,7 @@ LOG below (newest last).
 - 12:27 Spotlight indexing fixed on the Mac; small-difference scenes (static, mixed, multi, moving 50k) timed again in dir `clean`.
 - 13:35 Trunk 5b64a53 (wasm-uploads) merged. hearth --trace-deopt, 450 renders: multi trunk needsUpdate 10180, setup 438, replay 7; s8 needsUpdate 0, replay 4. unique s8 had 91 in replay (88: the counters after the loop have no feedback under OSR): moved to the caller, now 2; multi 2.
 - 14:30 Gate PASS on 5ab1948 (trunk 7832685 merged). Final Mac rows in the report; raw results in 3rs-bench-wholeframe/results/s8-mac.
+
+- 15:20 Follow-up: trunk 6622479 merged. Defects found in 5ab1948: records held the slot handle (slots never freed), payload read after an upload callback, bind.ib of another state. Fixed in 9e9ec55.
+- 15:35 Random programs of first-touch by seed: seeds.mjs in chunks of 500 (one process for 3000 runs out of heap in both trees). touch and touch+S8 give the same output line for line, 7000 seeds.
+- 16:00 Scene `nested` and its mutants. A getter on a ShaderMaterial never fired inside a HEAD: r187 ShaderMaterials all have uniformsGroups, so MF_UBO makes them STOCK. Report corrected.

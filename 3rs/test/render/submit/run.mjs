@@ -21,7 +21,8 @@ const { SCENES: S7 } = await import( path.join( here, 'scenes-s7.js' ) ); // ren
 const { SCENES: S7b } = await import( path.join( here, 'scenes-s7b.js' ) ); // render seam S7b: point lights, local clipping, unique materials
 const { SCENES: S8 } = await import( path.join( here, 'scenes-s8.js' ) ); // render seam S8: binding records
 const { SCENES: S8b } = await import( path.join( here, 'scenes-s8b.js' ) ); // render seam S8: HEAD draws
-const SCENES = { ...MV, ...S6, ...S7, ...S7b, ...S8, ...S8b };
+const { SCENES: S8c } = await import( path.join( here, 'scenes-s8c.js' ) ); // renders inside renders
+const SCENES = { ...MV, ...S6, ...S7, ...S7b, ...S8, ...S8b, ...S8c };
 const STOCK = process.env.STOCK_TREE || '/home/giblfiz/hearth/3rs-three-r187';
 const roots = { '/stock/': STOCK, '/s5/': tree, '/mvt/': path.join( tree, '3rs/test/mv' ), '/t/': here };
 const args = process.argv.slice( 2 );
@@ -68,7 +69,7 @@ try {
 		if ( b.fast === 0 ) noFast ++;
 		let first = '';
 		if ( ! ok ) { const i = a.perFrame.findIndex( ( h, k ) => h !== b.perFrame[ k ] ); first = ` first differing frame ${ i }`; }
-		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : 'DIFFERENT' }  draws ${ a.draws } uploads ${ a.uploads }/${ b.uploads } hook reads ${ a.hookReads } values ${ a.values } (NaN ${ a.nan })  submit: ${ b.fast } FAST and ${ b.heads } HEAD draws over ${ b.planned } planned lists, shadow ${ b.sfast } FAST; bindings found ${ b.bfound } kept ${ b.bkept }${ first }  [${ a.hash } ${ b.hash }]` );
+		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : 'DIFFERENT' }  draws ${ a.draws } uploads ${ a.uploads }/${ b.uploads } hook reads ${ a.hookReads } values ${ a.values } (NaN ${ a.nan })  submit: ${ b.fast } FAST and ${ b.heads } HEAD draws over ${ b.planned } planned lists, shadow ${ b.sfast } FAST; bindings found ${ b.bfound } (${ b.bshadow } in the shadow pass) kept ${ b.bkept }${ first }  [${ a.hash } ${ b.hash }]` );
 
 	}
 
