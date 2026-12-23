@@ -30,7 +30,17 @@ one symbol each in its quaternion and Euler views; the public API is unchanged.
 
 ## Speed
 
-Mac (M1 Max, Chrome 159), one build per page, one browser per page, interleaved. CPU ms per frame, median of page
+**On trunk 7832685** (cull coverage merged, which culls InstancedMesh in the kernel) the regression is still there, and the
+branch at 0488ce6 fixes it. Mac, 6 pages a side (`inst-data/on-7832685*.jsonl`):
+
+| scene | stock r187 | trunk 7832685 | this branch | against stock | against trunk |
+|---|---:|---:|---:|---|---|
+| **inst:10000**, CPU | 1.543 | 1.945 | **1.493** | **0.968 [0.963-0.975]** (trunk 1.261) | 0.767 [0.764-0.770] |
+| inst:10000, whole frame | 1.672 | 2.090 | 1.635 | 0.978 [0.973-0.985] (trunk 1.250) | 0.782 [0.778-0.787] |
+| moving:10000, CPU | - | 3.438 | 3.379 | - | 0.983 [0.963-1.015] |
+| skin:50, CPU | - | 1.589 | 1.616 | - | 1.017 [0.967-1.106] |
+
+The longer comparison was made on the trunk before that merge. Mac (M1 Max, Chrome 159), one build per page, one browser per page, interleaved. CPU ms per frame, median of page
 medians; ratio with 95% bootstrap interval. Trunk is 5b64a53 (`inst-data/final6*.jsonl`).
 
 | scene | stock r187 | trunk | this branch | against stock | against trunk | pages |
@@ -131,5 +141,5 @@ JSON lines) and `table.mjs` (medians, bootstrap intervals); micros in `3rs/bench
       coverage: PASS  every organ at trunk's figure
       churn: PASS  952,000 objects in 56 bursts
       PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
-- Speed: inst:10000 0.966 of stock (trunk 1.263), against trunk 5b64a53; moving and unique-moving level with trunk.
-- Left: inst:10000 on trunk 7832685 itself (Mac job queued); the other whole-frame scenes (combined trunk).
+- Speed: inst:10000 0.966 of stock (trunk 1.263) on trunk 5b64a53, 0.968 (trunk 1.261) on 7832685; moving and unique-moving level with trunk.
+- Left: the other whole-frame scenes, on the combined trunk.
