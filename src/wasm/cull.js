@@ -351,7 +351,7 @@ export function markStockLodUpdate( fn ) { fn[ kStock ] = true; }
 // the shadow organ's (the SF byte): one shadowed makes only that object's shadow-pass test stock's.
 const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers', 'castShadow', 'receiveShadow' ];
 let accessors = null;
-const protoOK = new Map();
+const protoOK = new WeakMap();
 
 export function cullRegisterObject3D( proto ) {
 
