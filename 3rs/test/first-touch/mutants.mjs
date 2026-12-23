@@ -21,7 +21,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'a world matrix of an object the pass has gone by is refreshed (B8)', S, 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );', 'refreshList( late, 0, late.e.length );' ],
 	[ 'matrix', 'a matrix handed out after the order was built is not listed', S, 'if ( c !== undefined && c.version === allOrders ) listMirror(', 'if ( false ) listMirror(' ],
 	[ 'matrix', 'matrixAutoUpdate / matrixWorldAutoUpdate changed after a quiet frame', S, 'U8[ f ] = n; U8[ ANY ] = 1;', 'U8[ f ] = n;' ],
-	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, '\tU8[ f + 1 ] = X_L | X_W;\n\to[ kForeign ] = true;\n\ttreeChanged( o );', '\tU8[ f + 1 ] = X_L | X_W;\n\to[ kForeign ] = true;' ],
+	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;\n\ttreeChanged( o );', 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;' ],
 	[ 'matrix', 'a write into a handed-out local matrix after a quiet frame', S, 'U8[ f ] = fl | D_LX; U8[ ANY ] = 1;', 'U8[ f ] = fl | D_LX;' ],
 	[ 'matrix', 'an override that changes the tree: the pass goes on by its order', S, 'if ( c.version !== allOrders || root[ kOrder ] !== c ) {', 'if ( false ) {' ],
 	[ 'cull', 'a property changed by an upload callback during culling', C, 'writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {\n\n\t\t\t\t\t// what', 'false ) {\n\n\t\t\t\t\t// what' ],

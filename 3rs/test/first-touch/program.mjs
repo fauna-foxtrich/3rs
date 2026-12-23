@@ -190,7 +190,7 @@ function generateAny( seed ) {
 		else if ( where < 0.65 ) { h.on = any(); h.point = pick( OBJECT_HOOKS ); }
 		else if ( where < 0.7 ) { h.on = pick( ids.scene ); h.point = pick( [ 'onBeforeRender', 'onAfterRender' ] ); }
 		else if ( where < 0.75 ) { h.on = one( 'mat' ); h.point = pick( [ 'onBeforeRender', 'onBeforeRender', 'onBeforeCompile', 'customProgramCacheKey', 'texture', 'dispose' ] ); }
-		else if ( where < 0.79 ) { h.on = one( 'geo' ); h.point = pick( [ 'upload', 'upload', 'computeBoundingSphere', 'dispose' ] ); }
+		else if ( where < 0.81 ) { h.on = one( 'geo' ); h.point = pick( [ 'upload', 'upload', 'computeBoundingSphere', 'dispose' ] ); }
 		else if ( where < 0.84 ) { h.on = 'renderer'; h.point = pick( [ 'shadowMap', 'shadowMap', 'shadowMap', 'sort', 'renderBufferDirect' ] ); }
 		else if ( where < 0.87 ) { h.on = one( 'o' ); h.point = pick( [ 'added', 'removed', 'childadded', 'childremoved' ] ); }
 		else if ( where < 0.94 ) { h.on = one( coin() ? 'action' : 'mixer' ); if ( h.on !== null ) h.point = h.on.endsWith( 'a' ) ? pick( [ 'interpolant', 'binding', 'mixerApply', '_update' ] ) : pick( [ 'loop', 'finished', 'update' ] ); h.k = int( 3 ); }
@@ -207,7 +207,26 @@ function generateAny( seed ) {
 	}
 
 	// ---- the frames
-	const frames = 3 + int( 4 );
+	// one program in four: almost nothing happens, and what does happens to one object, a render at a time. A change that
+	// goes unnoticed because the frame before it was quiet is only seen where nothing else makes the tree look again.
+	const still = coin( 0.25 ), X = still ? one( 'mesh' ) || one( 'o' ) : null;
+	if ( still ) for ( let f = 0, held = - 1; f < 9; f ++ ) {
+
+		const w = pick( [ 'matrix', 'matrix', 'matrixWorld' ] );
+		const op = coin( 0.25 ) ? null : pick( [
+			() => { held = keep ++; return { op: 'read', on: X, what: w, keep: held }; },
+			() => held < 0 ? null : { op: 'poke', ref: held, k: int( 9 ), v: vec( 3 ) }, () => held < 0 ? null : { op: 'poke', ref: held, k: int( 9 ), v: vec( 3 ) },
+			() => ( { op: 'flag', on: X, prop: 'matrixAutoUpdate', v: coin() } ), () => ( { op: 'flag', on: X, prop: 'matrixAutoUpdate', v: coin() } ), () => ( { op: 'flag', on: X, prop: 'matrixWorldAutoUpdate', v: coin() } ),
+			() => ( { op: 'flag', on: X, prop: 'matrixWorldNeedsUpdate', v: true } ),
+			() => ( { op: 'move', on: X, v: vec( 3 ) } ), () => ( { op: 'move', on: X, v: vec( 3 ) } ), () => ( { op: 'setmatrix', on: X, prop: w, v: vec( 3 ), needs: coin( 0.3 ) } ),
+			() => { const l = []; action( l ); return l[ 0 ]; }
+		] )();
+		if ( op ) ops.push( op );
+		ops.push( render( false ) );
+
+	}
+
+	const frames = still ? 0 : 3 + int( 4 );
 	for ( let f = 0; f < frames; f ++ ) {
 
 		const k = int( 4 );

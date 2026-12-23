@@ -45,6 +45,23 @@ const avoid = has( 'all' ) ? [] : KNOWN.map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
 let first = has( 'random' ) ? Date.now() % 0x3fffffff : Number( opt( 'seed', 1 ) );
 
+// a long run goes in blocks, each in a process of its own (3rs keeps some of the scenes made here alive: L1 in the report)
+const BLOCK = 4000, end = has( 'minutes' ) ? Date.now() + 60000 * Number( opt( 'minutes' ) ) : 0;
+if ( jobs === 1 && ! has( 'block' ) && ! has( 'one' ) && ! has( 'program' ) && ( end > 0 || Number( opt( 'cases', 1500 ) ) > BLOCK ) ) {
+
+	const rest = args.filter( ( a, i ) => ! [ '--cases', '--minutes', '--seed', '--random' ].includes( a ) && ! [ '--cases', '--minutes', '--seed' ].includes( args[ i - 1 ] ) );
+	let worst = 0;
+	for ( let left = end > 0 ? Infinity : Number( opt( 'cases' ) ), at = first; left > 0 && ( end === 0 || Date.now() < end ); left -= BLOCK, at += BLOCK ) {
+
+		const c = await new Promise( done => spawn( process.execPath, [ ...process.execArgv, fileURLToPath( import.meta.url ), ...rest, '--block', '--cases', String( Math.min( left, BLOCK ) ), '--seed', String( at ), ...( at > first ? [ '--nocases' ] : [] ) ], { stdio: 'inherit' } ).on( 'close', done ) );
+		if ( c !== 0 ) worst = 1;
+
+	}
+
+	process.exit( worst );
+
+}
+
 if ( jobs > 1 ) {
 
 	pristine();
@@ -118,12 +135,12 @@ files.forEach( ( file, i ) => {
 } );
 if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${files.filter( f => KNOWN.some( k => k.name + '.json' === f ) ).length} of them known differences, ${failed} not as expected` );
 
-const cases = Number( opt( 'cases', 1500 ) ), until = has( 'minutes' ) ? Date.now() + 60000 * Number( opt( 'minutes' ) ) : 0, keep = Number( opt( 'keep', 40 ) );
+const cases = Number( opt( 'cases', 1500 ) ), keep = Number( opt( 'keep', 40 ) );
 const kinds = new Map();
 let n = 0, records = 0, bad = 0, threw = 0;
 const t0 = Date.now();
 
-for ( ; until ? Date.now() < until : n < cases; n ++ ) {
+for ( ; n < cases; n ++ ) {
 
 	const seed = first + n; tick( seed );
 	const p = generate( seed, avoid ), r = compare( p );
