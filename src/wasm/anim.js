@@ -776,6 +776,7 @@ export function registerPropertyMixer( proto, stock ) {
 	stockPM = stock;
 	Object.setPrototypeOf( mixerProbe, proto );
 	Object.assign( mixerStock, { apply: stock.apply, accumulate: stock.accumulate, accumulateAdditive: stock.accumulateAdditive, identityNumeric: stock.identityNumeric } );
+	stockSteps.splice( 21, 4, stock.apply, stock.accumulate, stock.accumulateAdditive, stock.identityNumeric );
 
 }
 
@@ -900,15 +901,8 @@ function protosNow() {
 
 }
 
-function protosStock() {
-
-	const P = protos, M = mixerStock;
-	return [ P.evaluate, P.evaluate, P.evaluate, P.evaluate, P.linear, P.discrete, P.cubic, P.quaternion,
-		P.copySample, P.copySample, P.copySample, P.copySample, P.noIntervalChanged, P.noIntervalChanged, P.cubicIntervalChanged, P.noIntervalChanged,
-		P.getSettings, P.slerpFlat, P.multiplyFlat, P.quaternionFromArray, P.vector3FromArray,
-		M.apply, M.accumulate, M.accumulateAdditive, M.identityNumeric ];
-
-}
+// what protosNow() gave when this module was loaded; the PropertyMixer's four (the last ones) come from registerPropertyMixer
+const stockSteps = /*@__PURE__*/ protosNow();
 
 const same = ( a, b ) => a.every( ( f, i ) => f === b[ i ] );
 
@@ -918,7 +912,7 @@ export function protosMoved() {
 
 	const now = protosNow(), seen = protos.seen;
 
-	if ( same( now, protosStock() ) ) {
+	if ( same( now, stockSteps ) ) {
 
 		if ( seen === null ) return;
 		protos.seen = null; // restored

@@ -11,7 +11,7 @@ M = {}
 mix = open(f'{R}/{X}').read()
 body = mix[mix.index('		if ( ( P.seen === null'):mix.index(' ) === false ) protosMoved();')]
 for c in re.findall(r'(P\.\S+ === [\w.]+)', body): M['update: ' + c] = (X, body, body.replace(c + ' ', 'true ') if c + ' ' in body else body[:-len(c)] + 'true')
-for i in range(25): M[f'protosNow: entry {i}'] = (A, 'if ( same( now, protosStock() ) )', f'if ( now.every( ( f, i ) => i === {i} || f === protosStock()[ i ] ) )')
+for i in range(25): M[f'protosNow: entry {i}'] = (A, 'if ( same( now, stockSteps ) )', f'if ( now.every( ( f, i ) => i === {i} || f === stockSteps[ i ] ) )')
 body = src[src.index('		if ( s !== undefined && s.setValue'):src.index('		pm[ kSnap ] = {')]
 for c in re.findall(r's\.\w+ === [\w.]+', body): M['binding: ' + c] = (A, body, body.replace(c, 'true'))
 
