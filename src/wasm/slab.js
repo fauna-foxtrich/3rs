@@ -983,7 +983,7 @@ export const slab = {
 	scratch,
 
 	/** Tell the seam that position / quaternion / scale of `obj` were written behind the views' back. */
-	markTRS( obj ) { U8[ obj[ kF ] ] |= D_TRS; U8[ ANY ] = 1; },
+	markTRS( obj ) { if ( obj[ kSlot ].d === true ) settleTRS( obj[ kSlot ] ); U8[ obj[ kF ] ] |= D_TRS; U8[ ANY ] = 1; },
 
 	/**
 	 * Tell the seam that an organ wrote the local / world matrix of `obj` in the slab (Rust side:
@@ -1031,9 +1031,10 @@ export function allocSlot( flags ) {
 	//   mw  the matrixWorld mirror (object[ kMatrixWorld ]) while the kernel drives the object (kForeign false), else null
 	//   lm  the matrix mirror (object[ kMatrix ]) once user code holds it (X_L set, kernel-driven or not), else null: what the
 	//       accessor `matrix` returns without looking at the flags in wasm memory
+	//   d   detached: the TRS live in the views p, q, s (object.position, .quaternion, .scale), not yet in the slab (settleTRS)
 	//   eu  the object's Euler ( object.rotation ), whose angles may be stale (anim.js, lazy Euler)
 	//   mv  object[ kMV ], nm  object[ kNM ] (Object3D constructor, mv.js)
-	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, lm: null, eu: null, mv: null, nm: null };
+	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, lm: null, d: ex !== null, p: null, q: null, s: null, eu: null, mv: null, nm: null };
 
 	if ( ex === null ) { // no kernel yet to reset the slot: the stock defaults of what three's code reads (TRS, flags)
 
@@ -1124,25 +1125,45 @@ export function slabStats() {
 // Object.keys, JSON.stringify, spread, structuredClone and QUnit's propEqual all see what stock shows.
 const _xyz = {
 	x: {
-		get() { return F64[ this[ kO ] ]; },
-		set( v ) { F64[ this[ kO ] ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		get() { const o = this[ kO ]; return o < 0 ? this[ kPX ] : F64[ o ]; },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPX ] = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	},
 	y: {
-		get() { return F64[ this[ kO ] + 1 ]; },
-		set( v ) { F64[ this[ kO ] + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		get() { const o = this[ kO ]; return o < 0 ? this[ kPY ] : F64[ o + 1 ]; },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPY ] = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	},
 	z: {
-		get() { return F64[ this[ kO ] + 2 ]; },
-		set( v ) { F64[ this[ kO ] + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		get() { const o = this[ kO ]; return o < 0 ? this[ kPZ ] : F64[ o + 2 ]; },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPZ ] = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	}
 };
 
-function SlabVector3( o, h ) {
+// Detached storage. An Object3D is born outside any tree and may stay there for good, as a calculator. Until something
+// needs its transform in the slab (a matrix pass or an organ reaches it: settleTRS), the numbers live in the views
+// themselves, as in stock: kO is -1 and kPX.. hold them. Settling is one way, and the views stay the same objects, so
+// a reference taken before is good after. What a detached object costs is then what a stock one costs.
+const kPX = Symbol( '3rs_px' ), kPY = Symbol( '3rs_py' ), kPZ = Symbol( '3rs_pz' ), kPW = Symbol( '3rs_pw' );
+
+/** The transform of `h`'s object moves into the slab, for good. Call it before anything reads or writes TRS there. */
+export function settleTRS( h ) {
+
+	const p = h.p, q = h.q, s = h.s, x = h.x;
+	h.d = false;
+	F64[ x ] = p[ kPX ]; F64[ x + 1 ] = p[ kPY ]; F64[ x + 2 ] = p[ kPZ ];
+	F64[ x + 3 ] = q[ kPX ]; F64[ x + 4 ] = q[ kPY ]; F64[ x + 5 ] = q[ kPZ ]; F64[ x + 6 ] = q[ kPW ];
+	F64[ x + 7 ] = s[ kPX ]; F64[ x + 8 ] = s[ kPY ]; F64[ x + 9 ] = s[ kPZ ];
+	p[ kO ] = x; q[ kO ] = x + XF_QUAT; s[ kO ] = x + XF_SCALE;
+	U8[ h.f ] |= D_TRS; U8[ ANY ] = 1;
+
+}
+
+function SlabVector3( o, h, v ) {
 
 	this[ kO ] = o;
+	this[ kPX ] = v; this[ kPY ] = v; this[ kPZ ] = v;
 	this[ kF ] = h.f;
 	this[ kH ] = h;
 	Object.defineProperty( this, 'x', _xyz.x );
@@ -1158,6 +1179,7 @@ SlabVector3.prototype = Object.create( Vector3.prototype, {
 function SlabQuaternion( o, h ) {
 
 	this[ kO ] = o;
+	this[ kPX ] = 0; this[ kPY ] = 0; this[ kPZ ] = 0; this[ kPW ] = 1;
 	this[ kF ] = h.f;
 	this[ kH ] = h;
 
@@ -1174,15 +1196,16 @@ SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 	isQuaternion: { value: true },
 	_onChange: { value: function _onChange( callback ) { if ( this[ kH ].eu !== null ) settleEuler( this ); return Quaternion.prototype._onChange.call( this, callback ); }, writable: true, configurable: true }, // eu null: the constructor
 	setFromEuler: { value: function setFromEuler( euler, update = true ) { if ( update !== true ) settleEuler( this ); return Quaternion.prototype.setFromEuler.call( this, euler, update ); }, writable: true, configurable: true },
-	_x: { get() { return F64[ this[ kO ] ]; }, set( v ) { F64[ this[ kO ] ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_y: { get() { return F64[ this[ kO ] + 1 ]; }, set( v ) { F64[ this[ kO ] + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_z: { get() { return F64[ this[ kO ] + 2 ]; }, set( v ) { F64[ this[ kO ] + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_w: { get() { return F64[ this[ kO ] + 3 ]; }, set( v ) { F64[ this[ kO ] + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
+	_x: { get() { const o = this[ kO ]; return o < 0 ? this[ kPX ] : F64[ o ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPX ] = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_y: { get() { const o = this[ kO ]; return o < 0 ? this[ kPY ] : F64[ o + 1 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPY ] = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_z: { get() { const o = this[ kO ]; return o < 0 ? this[ kPZ ] : F64[ o + 2 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPZ ] = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_w: { get() { const o = this[ kO ]; return o < 0 ? this[ kPW ] : F64[ o + 3 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPW ] = v; return; } F64[ o + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
 } );
 
-export function positionView( h ) { return new SlabVector3( h.x + XF_POS, h ); }
-export function scaleView( h ) { return new SlabVector3( h.x + XF_SCALE, h ); }
-export function quaternionView( h ) { return new SlabQuaternion( h.x + XF_QUAT, h ); }
+// before the kernel is there ( h.d false ) the views are born on the slab: takeOver and three's own code use it at once
+export function positionView( h ) { return h.p = new SlabVector3( h.d ? - 1 : h.x + XF_POS, h, 0 ); }
+export function scaleView( h ) { return h.s = new SlabVector3( h.d ? - 1 : h.x + XF_SCALE, h, 1 ); }
+export function quaternionView( h ) { return h.q = new SlabQuaternion( h.d ? - 1 : h.x + XF_QUAT, h ); }
 // kept for trunk compatibility: the matrices of a slab-backed object are plain Matrix4 mirrors now
 export function matrixView() { return new Matrix4(); }
 export function matrixWorldView() { return new Matrix4(); }
@@ -1480,50 +1503,34 @@ export function mark( o, bits ) {
  */
 export function composeLocal( o ) {
 
-	const h = o[ kSlot ], f = h.f;
-	if ( ( U8[ f + 1 ] & X_L ) !== 0 ) { composeHeld( o[ kMatrix ].elements, h.x ); U8[ f ] |= D_TRS | F_NEEDS | D_W; U8[ ANY ] = 1; return; }
+	const h = o[ kSlot ], f = h.f, held = ( U8[ f + 1 ] & X_L ) !== 0;
 
-	const p = h.x, te = p + XF_LOCAL;
-	const x = F64[ p + 3 ], y = F64[ p + 4 ], z = F64[ p + 5 ], w = F64[ p + 6 ];
-	const x2 = x + x,	y2 = y + y, z2 = z + z;
-	const xx = x * x2, xy = x * y2, xz = x * z2;
-	const yy = y * y2, yz = y * z2, zz = z * z2;
-	const wx = w * x2, wy = w * y2, wz = w * z2;
-	const sx = F64[ p + 7 ], sy = F64[ p + 8 ], sz = F64[ p + 9 ];
+	if ( held === true ) {
 
-	F64[ te ] = ( 1 - ( yy + zz ) ) * sx;
-	F64[ te + 1 ] = ( xy + wz ) * sx;
-	F64[ te + 2 ] = ( xz - wy ) * sx;
-	F64[ te + 3 ] = 0;
+		const e = o[ kMatrix ].elements, x = h.x;
+		if ( h.d === true ) { const p = h.p, q = h.q, s = h.s; composeInto( e, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] ); }
+		else composeInto( e, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
+		U8[ f ] |= D_TRS | F_NEEDS | D_W;
 
-	F64[ te + 4 ] = ( xy - wz ) * sy;
-	F64[ te + 5 ] = ( 1 - ( xx + zz ) ) * sy;
-	F64[ te + 6 ] = ( yz + wx ) * sy;
-	F64[ te + 7 ] = 0;
+	} else {
 
-	F64[ te + 8 ] = ( xz + wy ) * sz;
-	F64[ te + 9 ] = ( yz - wx ) * sz;
-	F64[ te + 10 ] = ( 1 - ( xx + yy ) ) * sz;
-	F64[ te + 11 ] = 0;
+		const x = h.x;
+		if ( h.d === true ) { const p = h.p, q = h.q, s = h.s; composeSlab( x + XF_LOCAL, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] ); }
+		else composeSlab( x + XF_LOCAL, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
+		U8[ f ] = ( U8[ f ] & ~ D_TRS ) | F_NEEDS | D_W;
 
-	F64[ te + 12 ] = F64[ p ];
-	F64[ te + 13 ] = F64[ p + 1 ];
-	F64[ te + 14 ] = F64[ p + 2 ];
-	F64[ te + 15 ] = 1;
+	}
 
-	U8[ f ] = ( U8[ f ] & ~ D_TRS ) | F_NEEDS | D_W;
 	U8[ ANY ] = 1;
 
 }
 
-function composeHeld( e, p ) {
+function composeInto( e, px, py, pz, x, y, z, w, sx, sy, sz ) {
 
-	const x = F64[ p + 3 ], y = F64[ p + 4 ], z = F64[ p + 5 ], w = F64[ p + 6 ];
 	const x2 = x + x,	y2 = y + y, z2 = z + z;
 	const xx = x * x2, xy = x * y2, xz = x * z2;
 	const yy = y * y2, yz = y * z2, zz = z * z2;
 	const wx = w * x2, wy = w * y2, wz = w * z2;
-	const sx = F64[ p + 7 ], sy = F64[ p + 8 ], sz = F64[ p + 9 ];
 
 	e[ 0 ] = ( 1 - ( yy + zz ) ) * sx;
 	e[ 1 ] = ( xy + wz ) * sx;
@@ -1540,10 +1547,39 @@ function composeHeld( e, p ) {
 	e[ 10 ] = ( 1 - ( xx + yy ) ) * sz;
 	e[ 11 ] = 0;
 
-	e[ 12 ] = F64[ p ];
-	e[ 13 ] = F64[ p + 1 ];
-	e[ 14 ] = F64[ p + 2 ];
+	e[ 12 ] = px;
+	e[ 13 ] = py;
+	e[ 14 ] = pz;
 	e[ 15 ] = 1;
+
+}
+
+function composeSlab( te, px, py, pz, x, y, z, w, sx, sy, sz ) {
+
+	const x2 = x + x,	y2 = y + y, z2 = z + z;
+	const xx = x * x2, xy = x * y2, xz = x * z2;
+	const yy = y * y2, yz = y * z2, zz = z * z2;
+	const wx = w * x2, wy = w * y2, wz = w * z2;
+
+	F64[ te ] = ( 1 - ( yy + zz ) ) * sx;
+	F64[ te + 1 ] = ( xy + wz ) * sx;
+	F64[ te + 2 ] = ( xz - wy ) * sx;
+	F64[ te + 3 ] = 0;
+
+	F64[ te + 4 ] = ( xy - wz ) * sy;
+	F64[ te + 5 ] = ( 1 - ( xx + zz ) ) * sy;
+	F64[ te + 6 ] = ( yz + wx ) * sy;
+	F64[ te + 7 ] = 0;
+
+	F64[ te + 8 ] = ( xz + wy ) * sz;
+	F64[ te + 9 ] = ( yz - wx ) * sz;
+	F64[ te + 10 ] = ( 1 - ( xx + yy ) ) * sz;
+	F64[ te + 11 ] = 0;
+
+	F64[ te + 12 ] = px;
+	F64[ te + 13 ] = py;
+	F64[ te + 14 ] = pz;
+	F64[ te + 15 ] = 1;
 
 }
 
@@ -1682,7 +1718,8 @@ export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; 
 
 function enter( o, parentPos ) {
 
-	const k = _n ++;
+	const k = _n ++, h = o[ kSlot ];
+	if ( h.d === true ) settleTRS( h );
 	if ( 3 * k + 2 >= _scratch.length ) { const s = new Uint32Array( _scratch.length * 2 ); s.set( _scratch ); _scratch = s; }
 	_scratch[ 3 * k ] = o[ kI ];
 	_scratch[ 3 * k + 2 ] = parentPos;
@@ -1865,6 +1902,7 @@ slab.setLocalSphere = setLocalSphere; slab.clearLocalSphere = clearLocalSphere; 
 
 function updateLeaf( o, h, f ) {
 
+	if ( h.d === true ) settleTRS( h );
 	const xb = U8[ h.f + 1 ];
 	if ( xb !== 0 ) absorbOne( o, h, xb );
 	slab.crossings ++;
