@@ -355,7 +355,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	// the frame context: the sync of the render under way, by this renderer, for this scene as it is now
 	const ord = orderOf( scene );
-	const depth = ord === null || ord.partial === true ? - 1 : renderCurrent( objects, ord );
+	const depth = ord === null || ord.partial === true || mvPatched( renderer ) ? - 1 : renderCurrent( objects, ord );
 
 	if ( depth < 0 || Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
 
