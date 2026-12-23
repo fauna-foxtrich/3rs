@@ -1,0 +1,35 @@
+{
+ "variants": [
+  "stock"
+ ],
+ "started": "2026-12-23T17:15:14.769Z",
+ "host": "faunas-mbp.lan",
+ "cpu": "Apple M1 Max",
+ "cores": 10,
+ "params": {
+  "warmup": 60,
+  "rounds": 8,
+  "ticks": 40,
+  "blocks": 12,
+  "blockFrames": 20,
+  "discard": 4
+ },
+ "vsync": false,
+ "chrome": "Chrome/159.0.8154.113",
+ "scenes": [
+  {
+   "scene": "mixed",
+   "n": 10000,
+   "shadow": false,
+   "error": "Protocol error (Runtime.callFunctionOn): Target closed"
+  }
+ ],
+ "info": {
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "timerQuery": false,
+  "isolated": true,
+  "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+ },
+ "idleRafMs": 22.636249999701977,
+ "finished": "2026-12-23T17:15:24.259Z"
+}

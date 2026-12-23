@@ -27,17 +27,61 @@ change; nothing is written to user objects.
 
 ## Speed
 
-SPEEDTABLE
+Mac (M1 Max), whole frame, CPU ms per frame, median of 6 fresh browser pages a side, sides interleaved, under the lock.
+`node 3rs/bench/cull/frames/drive.mjs`. Spotlight 8 to 15 before each batch, except the two marked rows (93 at the start).
+Measured on b78e262; after it came a reordering of tests in the kernel's walk and the growth-hazards merge.
+
+| scene | stock | trunk | this | this / trunk | visibility + sort: trunk → this |
+|---|---:|---:|---:|---:|---:|
+| **skin:50** | 2.709 | 2.472 | **1.675** | 0.68 | 0.865 → 0.189 (shadow pass 0.635 → 0.348) |
+| **mixed:10000** | 9.087 | 7.597 | **6.464** | 0.85 | 2.730 → 1.366 |
+| **mixed:50000** (earlier build, before the pair records) | 52.71 | 42.61 | **36.59** | 0.86 | 16.54 → 9.68 |
+| gltf:1 | 0.426 | 0.465 | 0.409 | 0.88 | 0.078 → 0.045 |
+| skin:1 | 0.095 | 0.095 | 0.085 | 0.89 | 0.015 → 0.015 |
+| inst:10000 | 1.535 | 1.947 | 1.955 | 1.00 | 0.021 → 0.025 |
+| static:10000 | 6.451 | 3.390 | 3.351 | 0.99 | 0.495 → 0.520 |
+| static:50000 | 37.10 | 15.64 | 15.94 | 1.02 | 2.531 → 2.572 |
+| moving:10000 | 7.368 | 3.367 | 3.355 | 1.00 | 0.740 → 0.765 |
+| moving:50000 (Spotlight 93) | 44.67 | 19.79 | 19.53 | 0.99 | 3.947 → 4.094 |
+| unique:10000 | 29.71 | 28.85 | 29.21 | 1.01 | 4.043 → 4.176 |
+| unique-moving:10000 | 30.12 | 30.02 | 29.97 | 1.00 | 4.331 → 4.388 |
+| unique-moving:50000 (Spotlight 93) | 167.7 | 164.7 | 164.6 | 1.00 | 21.91 → 21.87 |
+| multi:10000 | 19.87 | 18.05 | 17.80 | 0.99 | 0.739 → 0.773 |
+| static:10000:shadow | 13.02 | 7.241 | 7.242 | 1.00 | 0.777 → 0.805 |
+| moving:10000:shadow | 14.03 | 7.681 | 7.654 | 1.00 | 0.799 → 0.830 |
+| unique-moving:10000:shadow | 49.02 | 47.69 | 47.85 | 1.00 | 4.531 → 4.554 |
+| bloom:1 | 0.089 | 0.118 | 0.127 | 1.08 | several tiny renders per frame |
+
+**What it costs.** The visibility phase of scenes that have none of these kinds is 4 to 6% slower: +0.04 ms (10% in view) to +0.18 ms (all
+in view) at 50,000 objects, about +0.03 ms at 10,000, most of it in the kernel's walk (1.80 → 1.92 ms; a second page of trunk repeats to
+0.01). In the whole frame no scene's range leaves trunk's, except **bloom:1: +0.009 ms, ranges 0.115-0.120 against 0.125-0.132**.
+BLOOM
+A second copy of the walk without the new kinds would remove the first cost for about 1 KB more kernel in every bundle; not done.
+
+Phase alone, 50,000 objects, ms (`speed-ab.mjs`, 6 rounds; trunk sent the first, fourth and fifth rows to stock whole):
+
+| scene | in view | stock | trunk | this |
+|---|---|---:|---:|---:|
+| all material arrays | 10% / 100% | 7.68 / 16.7 | 9.27 / 19.0 | 2.93 / 4.59 |
+| 25% material arrays | 10% / 100% | 8.35 / 22.6 | 1.62 / 12.6 | 1.62 / 3.98 |
+| 50% material arrays | 10% / 100% | 8.10 / 20.7 | 2.18 / 19.3 | 2.25 / 4.47 |
+| 75% material arrays | 10% / 100% | 8.91 / 19.7 | 10.6 / 22.3 | 2.62 / 4.62 |
+| all Sprites | 10% / 100% | 8.51 / 24.5 | 9.99 / 26.2 | 4.83 / 8.36 |
+
+**Ceilings, checked before or while building.** SkinnedMesh: visibility 0.72 ms on trunk against 0.28 in stock, and the shadow pass 0.59
+against 0.39, because the declined scene took the shadow walk with it: built. Mixed kinds and the sort: 2.73 ms together: built. LOD:
+0.5 to 0.65 of the 1.08 ms that was left in mixed:10000 was `LOD.update`: built (it took 0.16 ms off). Skipped: moving the
+"three quarters escape" decline for scenes made of overridden classes; none of the survey scenes reaches it any more.
 
 ## Tests
 
 - `3rs/bench/cull/diff-kinds.mjs [rounds] [--seed N]`: seeded scenes (`scenes-kinds.js`) on pristine r187 and this tree, two pages.
   Compared per frame: every field of every render item in list order, the draws, the arguments of every call to a user sort
-  function, calls to overridden methods, and the spheres, bone matrices and LOD levels left behind. DIFFKINDS
+  function, calls to overridden methods, and the spheres, bone matrices and LOD levels left behind. 840 scenes, 1,069,392 draws, 0 failed.
 - `3rs/bench/cull/diff.mjs` against r187: full 105 scenes, 981,548 items, 0 failed; `odd` 16 scenes, 26,475 items, 0 failed
-  (at commit "gate scenario cull-kinds", before the LOD part; the gate's cull-lists scenario covers the final commit).
+  (repeated at b5f0878, LOD part included).
 - Gate: scenario `cull-kinds.js` added to `cull.scenario.mjs`.
-- Mutants, `3rs/test/cull/mutate-kinds.mjs`: MUTANTS
+- Mutants, `3rs/test/cull/mutate-kinds.mjs`: 37 of 37 caught, on the kernel and the glue.
 
 ## Known limits
 
@@ -68,8 +112,8 @@ in `geometry.groups`, or -1) and VAR (materialVariant) are filled. In the shadow
 
 ## Merge points
 
-- grow2 moves cull.js's input sync into `syncInputs()` and repeats it if the memory moved: `kindsSync` and `updateLods` belong before it, and
-  may stay outside (they store through the live `MEM_*` bindings, each after its value was read).
+- growth-hazards is merged: its `syncInputs()` is kept as it was and now also passes the records' addresses. `updateLods` and `kindsSync` run before
+  it, outside its retry: they store through the live `MEM_*` bindings, each after its value was read.
 - s7b adds geometry facts in the same loop; no overlap in meaning.
 - `kernel.wasm*` must be rebuilt after any merge.
 

@@ -117,7 +117,7 @@ const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
  */
 export const coverage = { handled: 0, declined: 0 };
 
-export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, jsSorts: 0, kernelSorts: 0, fullSorts: 0, kinds: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
+export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, regrows: 0, jsSorts: 0, kernelSorts: 0, fullSorts: 0, kinds: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
 
 // ---- Object3D state --------------------------------------------------------------------------
@@ -732,6 +732,78 @@ function updateLods( c, ord, camera ) {
 
 }
 
+// cullProject's per-render inputs: geometry spheres and facts, material flags, the frustum, the run's parameters.
+// Fetches its own arrays: the caller runs it again if the memory grew meanwhile (a getter that allocates).
+function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp ) {
+
+	const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32;
+	const facts = t.facts === true;
+	const byRust = sortObjects === true && customSort === false;
+
+	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl;
+
+	for ( let j = 0, l = geoms.length; j < l; j ++ ) {
+
+		const g = geoms[ j ];
+		U32[ geomFl[ j ] ] = facts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
+		const s = g.boundingSphere;
+		if ( s === null || s === undefined ) continue; // stays stale: stock computes it for the first object that needs it
+
+		const p = geomSph[ j ], center = s.center;
+		F64[ p ] = center.x; F64[ p + 1 ] = center.y; F64[ p + 2 ] = center.z; F64[ p + 3 ] = s.radius;
+		U32[ geomSt[ j ] ] = stamp;
+
+	}
+
+	const mats = c.mats, matFl = c.matFl, matSt = c.matSt;
+
+	if ( facts ) {
+
+		for ( let j = 0, l = mats.length; j < l; j ++ ) { U32[ matFl[ j ] ] = materialFlags( mats[ j ] ); U32[ matSt[ j ] ] = stamp; }
+		t.factsAt = stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch; // the facts hold while no user code has run since (submit re-syncs otherwise)
+
+	} else {
+
+		for ( let j = 0, l = mats.length; j < l; j ++ ) {
+
+			const m = mats[ j ];
+			U32[ matFl[ j ] ] = ( m.visible ? MF_VISIBLE : 0 ) | ( m.transmission > 0.0 ? MF_TRANSMISSIVE : ( m.transparent === true ? MF_TRANSPARENT : 0 ) );
+			U32[ matSt[ j ] ] = stamp;
+
+		}
+
+		t.factsAt = 0;
+
+	}
+
+	// parameters
+
+	const planes = frustum.planes;
+
+	for ( let j = 0; j < 6; j ++ ) {
+
+		const plane = planes[ j ], n = plane.normal, p = P_F64 + j * 4;
+		F64[ p ] = n.x; F64[ p + 1 ] = n.y; F64[ p + 2 ] = n.z; F64[ p + 3 ] = plane.constant;
+
+	}
+
+	const pe = projScreenMatrix.elements;
+	for ( let j = 0; j < 16; j ++ ) F64[ P_F64 + 24 + j ] = pe[ j ];
+	F64[ P_F64 + 40 ] = 0; // groupOrder at the root
+
+	U32[ P_U32 ] = ord.ptr;
+	U32[ P_U32 + 1 ] = ord.count;
+	I32[ P_U32 + 2 ] = camera.layers.mask;
+	U32[ P_U32 + 3 ] = ( sortObjects ? R_Z : 0 ) | ( byRust ? R_SORT : 0 ) | ( camera.reversedDepth === true ? R_REVERSED : 0 );
+	U32[ P_U32 + 4 ] = stamp;
+	U32[ P_U32 + 5 ] = 0; U32[ P_U32 + 6 ] = 0; U32[ P_U32 + 7 ] = 0; U32[ P_U32 + 8 ] = 0; // rows, list counts
+	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = t.h; U32[ P_U32 + 12 ] = bKEYS; U32[ P_U32 + 13 ] = keysCap;
+	U32[ P_U32 + 14 ] = 0; U32[ P_U32 + 16 ] = 1; // walk from the root; sortable until a NaN key
+	const kinds = c.kinds; // their records: kindsSync, before this
+	U32[ P_U32 + 17 ] = kinds.ptr; U32[ P_U32 + 18 ] = kinds.n; U32[ P_U32 + 19 ] = kinds.gptr; U32[ P_U32 + 20 ] = 0; U32[ P_U32 + 21 ] = kinds.pptr;
+
+}
+
 /**
  * The visibility pass and the sort for renderer.render( scene, camera ).
  *
@@ -821,8 +893,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	_prof = prof;
 	const t0 = prof ? performance.now() : 0;
 
-	// nothing below allocates until the kernel has returned: the arrays stay valid
-	const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32;
+	// nothing below allocates before syncInputs: the array stays valid
+	const F64 = slab.F64;
 
 	// World matrices user code holds (obj.matrixWorld was read): the seam brings Matrix4 and slab together on
 	// each of its passes, but the Matrix4 may have been written since (from scene.onBeforeRender, from an
@@ -881,70 +953,23 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// list's table (t.facts, its decline state), else G_FLAGS 0 and M_FLAGS without MF_FACTS
 
 	const stamp = renderSync( depth, ord.ptr, ord.count, ord.stamp, objects ); // this render's stamp (frame context of its depth)
-	const facts = t.facts === true;
+	// The writes below read user-reachable properties (a geometry's bounds and attributes, a material's flags, the
+	// camera's layers): a getter there may allocate and grow the memory, after which the rest of the writes would go
+	// to dead arrays and the kernel would read the last render's values. They are made again with fresh arrays if the
+	// memory moved under them (the same reads again, so the same values); moved twice: this render is stock's.
+	let g0 = slab.generation;
+	syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp );
 
-	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl;
+	if ( slab.generation !== g0 ) {
 
-	for ( let j = 0, l = geoms.length; j < l; j ++ ) {
-
-		const g = geoms[ j ];
-		U32[ geomFl[ j ] ] = facts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
-		const s = g.boundingSphere;
-		if ( s === null || s === undefined ) continue; // stays stale: stock computes it for the first object that needs it
-
-		const p = geomSph[ j ], center = s.center;
-		F64[ p ] = center.x; F64[ p + 1 ] = center.y; F64[ p + 2 ] = center.z; F64[ p + 3 ] = s.radius;
-		U32[ geomSt[ j ] ] = stamp;
-
-	}
-
-	const mats = c.mats, matFl = c.matFl, matSt = c.matSt;
-
-	if ( facts ) {
-
-		for ( let j = 0, l = mats.length; j < l; j ++ ) { U32[ matFl[ j ] ] = materialFlags( mats[ j ] ); U32[ matSt[ j ] ] = stamp; }
-		t.factsAt = stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch; // the facts hold while no user code has run since (submit re-syncs otherwise)
-
-	} else {
-
-		for ( let j = 0, l = mats.length; j < l; j ++ ) {
-
-			const m = mats[ j ];
-			U32[ matFl[ j ] ] = ( m.visible ? MF_VISIBLE : 0 ) | ( m.transmission > 0.0 ? MF_TRANSMISSIVE : ( m.transparent === true ? MF_TRANSPARENT : 0 ) );
-			U32[ matSt[ j ] ] = stamp;
-
-		}
-
-		t.factsAt = 0;
+		cullStats.regrows ++;
+		g0 = slab.generation;
+		syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp );
+		if ( slab.generation !== g0 ) { renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
 
 	}
-
-	// parameters
-
-	const planes = frustum.planes;
-
-	for ( let j = 0; j < 6; j ++ ) {
-
-		const plane = planes[ j ], n = plane.normal, p = P_F64 + j * 4;
-		F64[ p ] = n.x; F64[ p + 1 ] = n.y; F64[ p + 2 ] = n.z; F64[ p + 3 ] = plane.constant;
-
-	}
-
-	const pe = projScreenMatrix.elements;
-	for ( let j = 0; j < 16; j ++ ) F64[ P_F64 + 24 + j ] = pe[ j ];
-	F64[ P_F64 + 40 ] = 0; // groupOrder at the root
 
 	const byRust = sortObjects === true && customSort === false;
-
-	U32[ P_U32 ] = ord.ptr;
-	U32[ P_U32 + 1 ] = ord.count;
-	I32[ P_U32 + 2 ] = camera.layers.mask;
-	U32[ P_U32 + 3 ] = ( sortObjects ? R_Z : 0 ) | ( byRust ? R_SORT : 0 ) | ( camera.reversedDepth === true ? R_REVERSED : 0 );
-	U32[ P_U32 + 4 ] = stamp;
-	U32[ P_U32 + 5 ] = 0; U32[ P_U32 + 6 ] = 0; U32[ P_U32 + 7 ] = 0; U32[ P_U32 + 8 ] = 0; // rows, list counts
-	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = t.h; U32[ P_U32 + 12 ] = bKEYS; U32[ P_U32 + 13 ] = keysCap;
-	U32[ P_U32 + 14 ] = 0; U32[ P_U32 + 16 ] = 1; // walk from the root; sortable until a NaN key
-	U32[ P_U32 + 17 ] = kinds.ptr; U32[ P_U32 + 18 ] = kinds.n; U32[ P_U32 + 19 ] = kinds.gptr; U32[ P_U32 + 20 ] = 0; U32[ P_U32 + 21 ] = kinds.pptr;
 
 	const t1 = prof ? performance.now() : 0;
 	let room = true;
