@@ -61,7 +61,7 @@ if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not l
 
 // a case that never ends (an endless loop in one of the copies) is a finding too: a second thread names it and stops the run
 const beat = new Int32Array( new SharedArrayBuffer( 8 ) );
-new Worker( `const { workerData: b } = require( 'worker_threads' ); let last = - 1, same = 0; setInterval( () => { const now = Atomics.load( b, 0 ); same = now === last ? same + 1 : 0; last = now; if ( same >= 30 ) { require( 'fs' ).writeSync( 1, 'first-touch: seed ' + Atomics.load( b, 1 ) + ' does not end\\n' ); process.kill( process.pid, 'SIGKILL' ); } }, 1000 );`, { eval: true, workerData: beat } ).unref();
+new Worker( `const { workerData: b } = require( 'worker_threads' ); let last = - 1, same = 0; setInterval( () => { const now = Atomics.load( b, 0 ); same = now === last ? same + 1 : 0; last = now; if ( same >= 30 ) { require( 'fs' ).writeSync( 1, ( Atomics.load( b, 1 ) < 0 ? 'first-touch: cases/ file ' + - Atomics.load( b, 1 ) : 'first-touch: seed ' + Atomics.load( b, 1 ) ) + ' does not end\\n' ); process.kill( process.pid, 'SIGKILL' ); } }, 1000 );`, { eval: true, workerData: beat } ).unref();
 const tick = seed => { if ( seed !== undefined ) beat[ 1 ] = seed; Atomics.add( beat, 0, 1 ); };
 
 function compare( p, trace ) {
@@ -105,6 +105,19 @@ if ( has( 'one' ) || has( 'program' ) ) {
 
 }
 
+// the fixed programs, every time: one per bug found so far. Those named in known.mjs must still differ.
+let failed = 0;
+const files = has( 'nocases' ) ? [] : fs.readdirSync( path.join( here, 'cases' ) ).sort();
+files.forEach( ( file, i ) => {
+
+	tick( - i - 1 );
+	const name = file.replace( '.json', '' ), known = KNOWN.some( k => k.name === name );
+	const r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ) );
+	if ( r.i < 0 === known ) { failed ++; console.log( known ? `case ${name}: the same as r187 now: take it out of known.mjs` : `case ${name}: DIFFERENT at record ${r.i}\n  r187 ${line( r.a[ r.i ] )}\n  3rs  ${line( r.b[ r.i ] )}` ); }
+
+} );
+if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${KNOWN.length} of them known differences, ${failed} not as expected` );
+
 const cases = Number( opt( 'cases', 1500 ) ), until = has( 'minutes' ) ? Date.now() + 60000 * Number( opt( 'minutes' ) ) : 0, keep = Number( opt( 'keep', 40 ) );
 const kinds = new Map();
 let n = 0, records = 0, bad = 0, threw = 0;
@@ -133,4 +146,4 @@ const cov = {};
 for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
 console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
-process.exit( bad > 0 ? 1 : 0 );
+process.exit( bad + failed > 0 ? 1 : 0 );
