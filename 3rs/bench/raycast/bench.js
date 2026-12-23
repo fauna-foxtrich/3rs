@@ -127,7 +127,7 @@ window.runMesh = function ( tris, nStock, nOrgan, runs ) {
 window.runSmall = function ( sizes, runs ) {
 
 	const res = [];
-	organ.raycastConfig( { minTriangles: 0 } );
+	const mt0 = organ.raycastStats().minTriangles; organ.raycastConfig( { minTriangles: 0 } );
 
 	for ( const [ tub, rad ] of sizes ) {
 
@@ -142,7 +142,52 @@ window.runSmall = function ( sizes, runs ) {
 
 	}
 
-	organ.raycastConfig( { minTriangles: 16 } );
+	organ.raycastConfig( { minTriangles: mt0 } );
+	G.off = undefined;
+	return res;
+
+};
+
+// The small geometries applications raycast most (a ground plane, a cube, a disc, a low-poly sphere), whole
+// pick path (intersectObject: sphere test, inverse, box test, triangles), organ forced on vs off.
+// `scene` > 1: that many meshes of the geometry in a grid, one intersectObjects per ray (interactive_cubes).
+window.runShapes = function ( runs, scene = 1 ) {
+
+	const res = [];
+	const mt0 = organ.raycastStats().minTriangles; organ.raycastConfig( { minTriangles: 0 } );
+	const shapes = [ [ 'plane', new THREE.PlaneGeometry( 2, 2 ) ], [ 'circle8', new THREE.CircleGeometry( 1, 8 ) ], [ 'box', new THREE.BoxGeometry( 1, 1, 1 ) ],
+		[ 'ico0', new THREE.IcosahedronGeometry( 1, 0 ) ], [ 'circle32', new THREE.CircleGeometry( 1, 32 ) ], [ 'sphere8x6', new THREE.SphereGeometry( 1, 8, 6 ) ] ];
+
+	for ( const [ name, geometry ] of shapes ) {
+
+		geometry.computeBoundingSphere(); geometry.computeBoundingBox();
+		const material = new THREE.MeshBasicMaterial( { side: THREE.DoubleSide } );
+		let target, rays;
+
+		if ( scene > 1 ) {
+
+			target = [];
+			const k = Math.ceil( Math.cbrt( scene ) );
+			for ( let i = 0; i < scene; i ++ ) { const m = new THREE.Mesh( geometry, material ); m.position.set( ( i % k ) * 1.5, ( ( i / k | 0 ) % k ) * 1.5, ( i / k / k | 0 ) * 1.5 ); m.rotation.set( i, i * 0.7, 0 ); m.updateMatrixWorld( true ); target.push( m ); }
+			const s = new THREE.Sphere( new THREE.Vector3( k * 0.75, k * 0.75, k * 0.75 ), k );
+			rays = makeRays( rng( 77 ), s, 200 );
+
+		} else {
+
+			target = new THREE.Mesh( geometry, material );
+			target.rotation.set( 0.3, 0.5, 0.7 ); target.updateMatrixWorld( true );
+			rays = makeRays( rng( 99 ), geometry.boundingSphere, 5000 );
+
+		}
+
+		for ( let i = 0; i < 6; i ++ ) { G.off = [ 'raycast' ]; castAll( target, rays ); G.off = undefined; castAll( target, rays ); }
+		const ts = [], to = [];
+		for ( let i = 0; i < runs; i ++ ) { G.off = [ 'raycast' ]; ts.push( time( () => castAll( target, rays ) ) ); G.off = undefined; to.push( time( () => castAll( target, rays ) ) ); }
+		res.push( { shape: name, triangles: ( geometry.index ? geometry.index.count : geometry.attributes.position.count ) / 3, meshes: scene, stockUsPerRay: median( ts ) * 1000 / rays.length, organUsPerRay: median( to ) * 1000 / rays.length } );
+
+	}
+
+	organ.raycastConfig( { minTriangles: mt0 } );
 	G.off = undefined;
 	return res;
 
