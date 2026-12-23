@@ -53,6 +53,7 @@ export function kindsScene( T, o ) {
 	class LoudSprite extends T.Sprite { intersectsFrustum( f ) { log.push( 'sprite', this.id ); return super.intersectsFrustum ? super.intersectsFrustum( f ) : f.intersectsSprite( this ); } }
 	class CenterSprite extends T.Sprite { constructor( m ) { super( m ); let c = this.center; Object.defineProperty( this, 'center', { get() { log.push( 'center', this.id ); return c; }, set( v ) { c = v; } } ); } }
 	class PickySkin extends T.SkinnedMesh { computeBoundingSphere() { log.push( 'skin', this.id ); super.computeBoundingSphere(); this.boundingSphere.radius *= 3; } }
+	class OwnSkin extends T.SkinnedMesh { intersectsFrustum( f ) { log.push( 'ownskin', this.id ); return super.intersectsFrustum( f ); } }
 	class PickyInst extends T.InstancedMesh { intersectsFrustum() { log.push( 'inst', this.id ); return this.position.y > 0; } }
 
 	function place( x ) {
@@ -75,7 +76,7 @@ export function kindsScene( T, o ) {
 		scene.add( b[ 0 ] );
 		bones.push( b );
 		const s = new T.Skeleton( b );
-		if ( ! o.calm && R() < 0.1 ) { const u = s.update, quiet = R() < 0.5; s.update = function () { log.push( 'skeleton ' + s.bones.length ); if ( ! quiet ) u.call( this ); if ( quiet || log.length % 3 === 0 ) { for ( const y of own ) if ( y.boundingSphere ) y.boundingSphere.radius = ( y.boundingSphere.radius * 3 ) % 20; } else if ( all.length > 5 ) { const x = all[ log.length * 3 % all.length ]; if ( ! x.isGroup && ! x.isLOD ) x.visible = ! x.visible; /* not above a LOD: the organ runs every LOD.update of the walk first, so one hidden by such code has already chosen its level (trunk too) */ } }; }
+		if ( ! o.calm && R() < 0.2 ) { const u = s.update, quiet = R() < 0.5; s.update = function () { log.push( 'skeleton ' + s.bones.length ); if ( ! quiet ) u.call( this ); if ( quiet || log.length % 3 === 0 ) { for ( const y of own ) if ( y.boundingSphere ) y.boundingSphere.radius = ( y.boundingSphere.radius * 3 ) % 20; } else if ( all.length > 5 ) { const x = all[ log.length * 3 % all.length ]; if ( ! x.isGroup && ! x.isLOD ) x.visible = ! x.visible; /* not above a LOD: the organ runs every LOD.update of the walk first, so one hidden by such code has already chosen its level (trunk too) */ } }; }
 		return s;
 
 	}
@@ -94,7 +95,7 @@ export function kindsScene( T, o ) {
 		},
 		skinned: () => {
 
-			const C = o.calm || R() < 0.9 ? T.SkinnedMesh : PickySkin;
+			const C = o.calm || R() < 0.7 ? T.SkinnedMesh : ( R() < 0.5 ? PickySkin : OwnSkin );
 			const x = new C( pick( skinGeoms ), material() );
 			x.bind( skeletonOf(), new T.Matrix4() );
 			if ( R() < 0.5 ) x.computeBoundingSphere();
@@ -140,7 +141,7 @@ export function kindsScene( T, o ) {
 			if ( R() < 0.2 ) x.autoUpdate = false;
 			const q = R();
 			if ( q < 0.2 ) for ( const l of x.levels ) l.hysteresis = 0.4;
-			else if ( q < 0.25 ) x.addLevel( x.levels[ 0 ].object, 45 ); // one object, two levels
+			else if ( q < 0.25 ) { x.addLevel( x.levels[ 0 ].object, 29 ); for ( const l of x.levels ) l.hysteresis = 0.4; } // one object, two levels
 			else if ( q < 0.3 ) for ( let i = 0; i < 8; i ++ ) x.addLevel( new T.Mesh( geoms[ 0 ], mats[ i % 4 ] ), 10 * i );
 			else if ( q < 0.35 ) x.levels[ 1 ].object.removeFromParent();
 			else if ( q < 0.4 ) x.update = function ( c ) { this.calls = ( this.calls || 0 ) + 1; /* when: the organ runs all of them before the walk (trunk too) */ T.LOD.prototype.update.call( this, c ); this.levels[ 0 ].object.visible = true; };
@@ -198,6 +199,14 @@ export function kindsScene( T, o ) {
 
 	for ( let i = 0; i < o.n; i ++ ) { const p = pick( parents ), x = make(); p.add( x ); all.push( x ); }
 
+	if ( o.only === 'lod' ) { // the last one: more levels than the organ keeps
+
+		const x = new T.LOD();
+		for ( let i = 0; i < 11; i ++ ) x.addLevel( new T.Mesh( geoms[ 0 ], mats[ i % 4 ] ), 5 * i );
+		scene.add( x ); all.push( x ); lods.push( x );
+
+	}
+
 	if ( o.nan === 'stock' ) { // the only NaN key is on an item stock code builds
 
 		for ( let i = 0; i < 2; i ++ ) { const x = new PickyInst( geoms[ 0 ], mats[ i ], 1 ); x.frustumCulled = false; x.position.x = NaN; pick( parents ).add( x ); }
@@ -224,7 +233,8 @@ export function kindsScene( T, o ) {
 
 		for ( let i = 0, k = Math.max( 6, o.n / 15 ); i < k; i ++ ) {
 
-			const r = R(), x = pick( all );
+			let r = R(); const x = pick( all );
+			if ( step % 2 === 1 && o.seed % 2 === 0 ) r = [ 0.4, 0.6, 0.75, 0.8, 0.85 ][ Math.floor( r * 5 ) ]; // only plain data: nothing the organ is told of
 			if ( r < 0.1 ) x.visible = ! x.visible;
 			else if ( r < 0.25 ) place( x );
 			else if ( r < 0.3 ) x.renderOrder = Math.floor( R() * 4 ) - 1;

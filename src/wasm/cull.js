@@ -944,7 +944,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	U32[ P_U32 + 5 ] = 0; U32[ P_U32 + 6 ] = 0; U32[ P_U32 + 7 ] = 0; U32[ P_U32 + 8 ] = 0; // rows, list counts
 	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = t.h; U32[ P_U32 + 12 ] = bKEYS; U32[ P_U32 + 13 ] = keysCap;
 	U32[ P_U32 + 14 ] = 0; U32[ P_U32 + 16 ] = 1; // walk from the root; sortable until a NaN key
-	U32[ P_U32 + 17 ] = kinds.ptr; U32[ P_U32 + 18 ] = kinds.n; U32[ P_U32 + 19 ] = kinds.gptr; U32[ P_U32 + 20 ] = 0;
+	U32[ P_U32 + 17 ] = kinds.ptr; U32[ P_U32 + 18 ] = kinds.n; U32[ P_U32 + 19 ] = kinds.gptr; U32[ P_U32 + 20 ] = 0; U32[ P_U32 + 21 ] = kinds.pptr;
 
 	const t1 = prof ? performance.now() : 0;
 	let room = true;

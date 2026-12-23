@@ -17,7 +17,7 @@ const M = [
 	[ 'a null sphere of the object taken as known', R, 'ok = fl & X_SPHERE != 0; //', 'ok = true; //' ],
 	[ 'a hand-written world matrix not left to stock', R, 'fl & X_OK != 0 && cf & CF_STALE == 0', 'fl & X_OK != 0' ],
 	[ 'frustumCulled = false ignored', R, 'let culled = cf & CF_FRUSTUM != 0;\n    let fl', 'let culled = true;\n    let fl' ],
-	[ 'groups of one object in reverse', R, 'c.groups.add(x.items as usize + j)', 'c.groups.add(x.items as usize + (m - 1 - j))' ],
+	[ 'groups of one object in reverse', R, 'c.groups.add(pair.at as usize + j)', 'c.groups.add(pair.at as usize + (m - 1 - j))' ],
 	[ 'a NaN key does not stop the kernel sort', R, 'if zv != zv || ro != ro || go != go {\n        if m > 0', 'if false {\n        if m > 0' ],
 	[ 'material.id of items stock built not in the sort', R, '*em.add(e)\n            };', '0\n            };' ],
 	[ 'no objects.update when no material is visible', R, 'if up != 0 {\n            row(', 'if false {\n            row(' ],
@@ -33,7 +33,7 @@ const M = [
 	[ 'LOD: hysteresis ignored', C, 'levelDistance -= levelDistance * level.hysteresis;', ';' ],
 	[ 'LOD: camera.zoom ignored', C, '+ dz * dz ) / camera.zoom', '+ dz * dz )' ],
 	[ 'LOD: a visible that is not a boolean taken for one', C, 'if ( ( U8[ recs[ at + i ] + R_CF2 ] & CF2_ODDVIS ) !== 0 ) own = false;', '' ],
-	[ 'LOD: one object given as two levels', C, 'if ( q !== i && levels[ q ].object === o ) own = false;', '' ],
+	[ 'LOD: one object given as two levels', C, 'if ( q !== i && levels[ q ].object === o ) own = false;', ';' ],
 	[ 'LOD: an update of the user\'s not called', C, 'lod.update[ kStock ] === true && ', '' ],
 	[ 'LOD: updated below something invisible', C, 'if ( ( U8[ rec[ k ] + R_CF ] & CF_VISIBLE ) === 0 ) continue next;', '' ],
 	[ 'LOD: getCurrentLevel() not kept', C, 'if ( lod._currentLevel !== i - 1 ) lod._currentLevel = i - 1;', '' ],
@@ -43,7 +43,7 @@ const M = [
 	[ 'Sprite radius without its center', K, '0.7071067811865476 + Math.sqrt( dx * dx + dy * dy )', '0.7071067811865476' ],
 	[ 'Sprite material as first seen', K, 'if ( m !== mats[ j ] ) {', 'if ( mats[ j ] === null ) {' ],
 	[ 'Sprite material visibility ignored', K, 'if ( m.visible ) { n = 1; list |= listOf( m ); }\n\t\t\t\titems = slots[ j ];\n\t\t\t\tfl |= X_OK | X_SPHERE;', '{ n = 1; list |= listOf( m ); }\n\t\t\t\titems = slots[ j ];\n\t\t\t\tfl |= X_OK | X_SPHERE;' ],
-	[ 'groups read once, not at every render', K, 'if ( x.pairs.length > 0 && syncGroups', 'if ( x.pairs.length > 0 && x.ng === 0 && syncGroups' ],
+	[ 'groups read once, not at every render', K, 'if ( x.pgeom.length > 0 && syncGroups', 'if ( x.pgeom.length > 0 && x.done !== x.pgeom[ 0 ] && ( x.done = x.pgeom[ 0 ] ) && syncGroups' ],
 	[ 'invisible materials of an array make items', K, 'if ( m && m.visible ) {', 'if ( m ) {' ],
 	[ 'transmission ignored in the list choice', K, 'return m.transmission > 0.0 ? 1 : ( m.transparent', 'return ( m.transparent' ],
 	[ 'object sphere: the geometry\'s used instead', K, '( own ? X_OWN : 0 )', '0' ],
@@ -51,7 +51,7 @@ const M = [
 	[ 'an in-place change of the sphere missed', K, 'const s = objs[ j ].boundingSphere;', 'const s = objs[ j ].boundingSphere === null ? null : ( x.first = x.first || new Map(), x.first.has( objs[ j ].boundingSphere ) || x.first.set( objs[ j ].boundingSphere, objs[ j ].boundingSphere.clone() ), x.first.get( objs[ j ].boundingSphere ) );' ]
 ];
 
-const at = process.argv.indexOf( '--only' ), only = at < 0 ? null : process.argv[ at + 1 ];
+const at = process.argv.indexOf( '--only' ), only = at < 0 ? null : process.argv[ at + 1 ].split( ',' ); // parts of names
 const sh = ( cmd, env = {} ) => spawnSync( 'sh', [ '-c', cmd ], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...env } } );
 sh( `mkdir -p '${ out }/3rs' && cp -r '${ top }/src' '${ out }/' && cp -r '${ top }/3rs/kernel' '${ top }/3rs/build.sh' '${ out }/3rs/' && cp '${ top }/package.json' '${ out }/'` );
 let missed = 0;
@@ -59,7 +59,7 @@ let missed = 0;
 const test = () => {
 
 	const r = sh( `node '${ top }/3rs/bench/cull/diff-kinds.mjs' 4 --quiet --seed ${ process.env.SEED || 9000 }`, { TREE: out } );
-	return { fail: r.status !== 0 && / [1-9]\d* failed/.test( r.stdout ), crash: / [1-9]\d* failed/.test( r.stdout ) === false && r.status !== 0, first: ( r.stdout.match( /^FAIL .*$/m ) || [ '' ] )[ 0 ].slice( 0, 260 ), text: r.stdout.slice( - 300 ) + r.stderr.slice( - 300 ) };
+	return { fail: r.status !== 0 && /^FAIL /m.test( r.stdout ), crash: r.status !== 0 && /^FAIL /m.test( r.stdout ) === false, first: ( r.stdout.match( /^FAIL .*$/m ) || [ '' ] )[ 0 ].slice( 0, 260 ), text: r.stdout.slice( - 300 ) + r.stderr.slice( - 300 ) };
 
 };
 
@@ -68,7 +68,7 @@ if ( base.fail || base.crash ) { console.log( 'the unmutated tree fails', base )
 
 for ( const [ name, file, from, to, places = 1 ] of M ) {
 
-	if ( only !== null && ! name.includes( only ) ) continue;
+	if ( only !== null && ! only.some( o => name.includes( o ) ) ) continue;
 	const p = path.join( out, file ), text = fs.readFileSync( path.join( top, file ), 'utf8' ), parts = text.split( from );
 	if ( parts.length !== places + 1 ) { console.log( `DID NOT APPLY (${ parts.length - 1 } places)  ${ name }` ); missed ++; continue; }
 	fs.writeFileSync( p, parts.join( to ) );

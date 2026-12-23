@@ -63,8 +63,8 @@ pub(super) struct Ext {
     pub(super) fl: u32,          // X_*
     pub(super) sphere: [f64; 4], // object-level bounding sphere, or the Sprite's (0, 0, 0, radius); valid with X_SPHERE
     pub(super) geom: u32,        // geometry slot (0: none)
-    pub(super) items: u32,       // X_GROUPS: first entry in the groups block; else the material slot
-    pub(super) n: u32,           // X_GROUPS: entries; else 1 (0: the material is not visible)
+    pub(super) items: u32,       // X_GROUPS: index of the pair; else the material slot
+    pub(super) n: u32,           // not X_GROUPS: 1 (0: the material is not visible)
     pub(super) list: u32,        // the material's list (not X_GROUPS); bits 8-15: materialVariant
 }
 pub(super) const X_OK: u32 = 1; // the record can stand for the object this render (else stock decides it)
@@ -80,6 +80,14 @@ const X_EACH: u32 = 32; // objects.update does something for every object, not o
 struct Group {
     group: u32,
     mat: u32,
+}
+
+/// A (geometry, material array) pair's entries in the groups block; n == u32::MAX: stock decides its objects.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Pair {
+    at: u32,
+    n: u32,
 }
 
 /// The Ext records of the pass that ran last, for the other render-path organs (same render: check the stamp first).
@@ -154,6 +162,7 @@ pub struct Params {
     next: u32,
     groups: *const Group,
     escapes: u32,   // in / out: a position that stock code decides and that may make items was met
+    pairs: *const Pair,
 }
 
 /// Bytes of sort scratch per row: (z, id, row) keys twice (ping-pong) and material.id. (cull.js KEY_BYTES)
@@ -258,6 +267,7 @@ struct Sp<'a> {
     next: usize,
     cur: usize,
     groups: *const Group,
+    pairs: *const Pair,
     counts: [u32; 3],
     sortable: bool,
     escapes: bool,
@@ -275,6 +285,12 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
     let culled = cf & CF_FRUSTUM != 0;
     let fl = if x.is_null() { 0 } else { (*x).fl };
     let mut ok = fl & X_OK != 0 && cf & CF_STALE == 0;
+    let grouped = fl & X_GROUPS != 0;
+    let mut pair = Pair { at: 0, n: 0 };
+    if ok && grouped {
+        pair = *c.pairs.add((*x).items as usize);
+        ok = pair.n != u32::MAX;
+    }
     let sc = space_cols();
     let need = culled || (c.want_z && fl & X_SPRITE == 0);
     let g = if x.is_null() { 0 } else { (*x).geom as usize };
@@ -304,8 +320,7 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
     if culled && !sphere_inside(c.pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3)) {
         return n;
     }
-    let grouped = fl & X_GROUPS != 0;
-    let m = x.n as usize;
+    let m = if grouped { pair.n } else { x.n } as usize;
     if n + m.max(1) > c.cap {
         return usize::MAX;
     }
@@ -370,7 +385,7 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
     }
     let mut j = 0;
     while j < m {
-        let e = *c.groups.add(x.items as usize + j);
+        let e = *c.groups.add(pair.at as usize + j);
         let l = e.group >> 30;
         c.counts[l as usize] += 1;
         row(n, l as u8 | up, e.mat, (e.group & 0x3fff_ffff) as i32);
@@ -464,6 +479,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         next: pr.next as usize,
         cur: 0,
         groups: pr.groups,
+        pairs: pr.pairs,
         counts: [0; 3],
         sortable: true,
         escapes: pr.escapes != 0,
