@@ -41,7 +41,7 @@ export function kindsScene( T, o ) {
 	for ( let i = 0; i < 3; i ++ ) mats.push( new T.MeshBasicMaterial( { transparent: true, opacity: 0.5 } ) );
 	mats.push( new T.MeshBasicMaterial( { visible: false } ) );
 	if ( o.transmission ) mats.push( new T.MeshPhysicalMaterial( { transmission: 0.5 } ), new T.MeshPhysicalMaterial( { transmission: 0.7 } ) );
-	const spriteMats = [ new T.SpriteMaterial(), new T.SpriteMaterial(), new T.SpriteMaterial( { transparent: false } ), new T.SpriteMaterial( { visible: false } ) ];
+	const spriteMats = [ new T.SpriteMaterial(), new T.SpriteMaterial(), new T.SpriteMaterial( { transparent: false } ), new T.SpriteMaterial( { transparent: false } ), new T.SpriteMaterial( { visible: false } ) ];
 	const spriteGeom = new T.PlaneGeometry( 3, 3 );
 	const matArrays = [];
 	for ( let i = 0; i < 5; i ++ ) { const a = []; const l = 1 + Math.floor( R() * 6 ); for ( let j = 0; j < l; j ++ ) a.push( R() < 0.1 ? null : pick( mats ) ); matArrays.push( a ); }
@@ -231,10 +231,12 @@ export function kindsScene( T, o ) {
 
 		for ( const b of bones ) if ( R() < 0.7 ) b[ 1 ].rotation.z = R() * 2; // the pose moves, the sphere stays
 
-		for ( let i = 0, k = Math.max( 6, o.n / 15 ); i < k; i ++ ) {
+		const quiet = step % 2 === 1 && o.seed % 2 === 0; // only plain data changes: nothing the organ is told of
+
+		for ( let i = 0, k = Math.max( 6, o.n / ( quiet ? 4 : 15 ) ); i < k; i ++ ) {
 
 			let r = R(); const x = pick( all );
-			if ( step % 2 === 1 && o.seed % 2 === 0 ) r = [ 0.4, 0.6, 0.75, 0.8, 0.85 ][ Math.floor( r * 5 ) ]; // only plain data: nothing the organ is told of
+			if ( quiet ) r = [ 0.4, 0.6, 0.6, 0.75, 0.8, 0.85 ][ Math.floor( r * 6 ) ];
 			if ( r < 0.1 ) x.visible = ! x.visible;
 			else if ( r < 0.25 ) place( x );
 			else if ( r < 0.3 ) x.renderOrder = Math.floor( R() * 4 ) - 1;
@@ -314,7 +316,7 @@ export function listsOf( renderer, scene, out ) {
 	for ( const list of [ l.opaque, l.transmissive, l.transparent ] ) {
 
 		out.push( list.length );
-		for ( const i of list ) out.push( [ i.id, i.object.id, i.geometry.id, i.material.id, i.materialVariant, i.groupOrder, i.renderOrder, i.z, i.group ? i.geometry.groups.indexOf( i.group ) : - 1 ] );
+		for ( const i of list ) out.push( [ i.id, i.object.id, i.geometry.id, i.material ? i.material.id : - 9, i.materialVariant, i.groupOrder, i.renderOrder, i.z, i.group ? i.geometry.groups.indexOf( i.group ) : - 1 ] );
 
 	}
 
