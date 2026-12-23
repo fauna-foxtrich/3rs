@@ -1036,7 +1036,10 @@ export function allocSlot( flags ) {
 	//   d   detached: the TRS live in the views p, q, s (object.position, .quaternion, .scale), not yet in the slab (settleTRS)
 	//   eu  the object's Euler ( object.rotation ), whose angles may be stale (anim.js, lazy Euler)
 	//   mv  object[ kMV ], nm  object[ kNM ] (Object3D constructor, mv.js)
-	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, lm: null, d: ex !== null, p: null, q: null, s: null, eu: null, mv: null, nm: null };
+	// The order of the fields matters: V8's collector lays objects out in the order it meets them, and p, eu, q, s here put
+	// position, rotation, quaternion and scale side by side, as the object's own properties do. With eu last, turning one
+	// attached mesh in seven of 10,000 cost 20% more per write (3rs/reports/inst-regression.md).
+	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, mv: null, nm: null, p: null, eu: null, q: null, s: null, lm: null, d: ex !== null };
 
 	if ( ex === null ) { // no kernel yet to reset the slot: the stock defaults of what three's code reads (TRS, flags)
 
@@ -1169,9 +1172,9 @@ export function settleTRS( h ) {
 function SlabVector3( o, h, v ) {
 
 	this[ kO ] = o;
-	this[ kPX ] = v; this[ kPY ] = v; this[ kPZ ] = v;
 	this[ kF ] = h.f;
 	this[ kH ] = h;
+	this[ kPX ] = v; this[ kPY ] = v; this[ kPZ ] = v;
 	Object.defineProperty( this, 'x', _xyz.x );
 	Object.defineProperty( this, 'y', _xyz.y );
 	Object.defineProperty( this, 'z', _xyz.z );
@@ -1185,9 +1188,10 @@ SlabVector3.prototype = Object.create( Vector3.prototype, {
 function SlabQuaternion( o, h ) {
 
 	this[ kO ] = o;
-	this[ kPX ] = 0; this[ kPY ] = 0; this[ kPZ ] = 0; this[ kPW ] = 1;
 	this[ kF ] = h.f;
 	this[ kH ] = h;
+	this._onChangeCallback = null; // here, before the detached numbers: what a write touches stays together
+	this[ kPX ] = 0; this[ kPY ] = 0; this[ kPZ ] = 0; this[ kPW ] = 1;
 
 }
 
