@@ -10,6 +10,8 @@
 //          modelView / normal / model matrix uploads whose value differs (straight from the kernel's f32 payload),
 //          frontFace (through state.setFlipSided), three's bindingStates.setup if the geometry changed, the draw,
 //          renderer.info. The object's modelViewMatrix / normalMatrix are published as stock writes them.
+//   HEAD   (S8; a FAST word with B_HEAD) a draw that starts a run, its geometry side proved by the plan: three's setProgram
+//          (without its three matrix uploads) and state.setMaterial, the rest as FAST. Leaves the caches current.
 //   SYNC   the last FAST draw's 41 values go into the three matrix uniforms' caches, before three code runs again
 // Why the GL stream is stock's: RENDER-SEAM §6 (order = PERM = the list; caches coherent at every boundary; the
 // continuation lemma).
@@ -32,24 +34,24 @@
 // the list was edited after the sort (length guard), clipping planes, an override material, a WebGLNodesHandler,
 // a replaced renderer.renderBufferDirect, or fewer than MIN_ITEMS items.
 //
-// Memory (slab.malloc on first use, never moves): a 536-byte parameter block (submit/mod.rs Params), the command
+// Memory (slab.malloc on first use, never moves): a 544-byte parameter block (submit/mod.rs Params), the command
 // words (CMD_CAP u32), the f32 payload (41 per FAST) and the f64 values (41 per FAST), for FAST_CAP draws per call:
 // about 1 MB. Nothing per object, nothing on import.
 
-import { slab, organOff, kF, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
+import { slab, organOff, worldOfDraw, kF, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
 import { drawItemsOf, frameStamp, userEpoch, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
-import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT } from './mv.js';
+import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT, mvSync, kNM } from './mv.js';
 import { kReceiveShadow } from './shadow.js';
 
 /** Escape-hatch coverage (3rs/gate/README.md). Unit: one draw item of a main-pass render list. handled: drawn as a
- * FAST continuation (decided in the kernel); declined: drawn by three's code (a run start, an item the plan cannot
+ * FAST continuation or a HEAD draw (decided in the kernel); declined: drawn by three's code (a run start, an item the plan cannot
  * prove, a hooked item, every item of a list not taken). */
 export const coverage = { handled: 0, declined: 0 };
 
-export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0, bounded: 0 };
+export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0, bounded: 0, heads: 0 };
 
 const OP_END = 0, OP_STOCK = 1, OP_FAST = 2, OP_SYNC = 3;
-const B_MV = 1, B_NM = 2, B_MM = 4, B_FLIPCHG = 8, B_FLIP = 16, B_GEO = 32, B_DRAW = 64, B_RUN0 = 128, B_PUB = 256;
+const B_MV = 1, B_NM = 2, B_MM = 4, B_FLIPCHG = 8, B_FLIP = 16, B_GEO = 32, B_DRAW = 64, B_RUN0 = 128, B_PUB = 256, B_HEAD = 1024;
 const W = 41;
 
 const MIN_ITEMS = 4;
@@ -58,6 +60,8 @@ const MAX_REPLANS = 4;
 // 80 ns per item; a FAST draw saves about 1.1 us. Planned / declined: x1.03 at FAST share 0, x1.01 at 0.10, x0.97
 // at 0.20 (break-even about 0.13). Below this share the list goes to three's loop (margin on the stock side).
 const DECLINE_SHARE = 0.15;
+// A HEAD draw (S8) saves less than a FAST one: a list without runs is planned if at least this share of it are HEAD draws.
+const HEAD_SHARE = 0.6;
 const PROBE_EVERY = 60, PROBE_MAX = 480;
 
 let FAST_CAP = 2048, CMD_CAP = 4 * 2048 + 16;
@@ -73,7 +77,7 @@ let OBR = null, OAR = null, MBR = null;
 // CPU 40 ms per frame against 20 for three's loop; 3rs/reports/wasm-uploads.md). The call site below has seen two
 // function literals (primed with a no-op on first use, enough calls for V8 to have given setupCall its feedback
 // vector first), so its feedback is megamorphic and TurboFan keeps it a call.
-function setupCall( fn, a, b, c, d, e ) { fn( a, b, c, d, e ); }
+function setupCall( fn, a, b, c, d, e ) { return fn( a, b, c, d, e ); }
 function setupCallNoop() {}
 function setupCallPrime() { for ( let i = 0; i < 512; i ++ ) setupCall( setupCallNoop ); }
 
@@ -84,11 +88,11 @@ function init() {
 	if ( cfg !== undefined && cfg !== null && ( cfg.submitChunk | 0 ) > 0 ) { FAST_CAP = Math.min( 1 << 16, cfg.submitChunk | 0 ); CMD_CAP = 4 * FAST_CAP + 16; }
 	if ( cfg !== undefined && cfg !== null ) cfg.submitStats = submitStats; // bench / test hook: only when the page set __3RS up
 
-	const bytes = 536 + CMD_CAP * 4 + FAST_CAP * W * 4 + FAST_CAP * W * 8 + 16;
+	const bytes = 544 + CMD_CAP * 4 + FAST_CAP * W * 4 + FAST_CAP * W * 8 + 16;
 	const b = slab.tryMalloc( bytes );
 	if ( b === 0 ) return false;
 	bP = ( b + 7 ) & ~ 7;
-	bCMD = bP + 536;
+	bCMD = bP + 544;
 	const bPAY = bCMD + CMD_CAP * 4, bPUB = ( bPAY + FAST_CAP * W * 4 + 7 ) & ~ 7;
 	P = bP >>> 3; Q = ( bP + 456 ) >>> 2; CMD = bCMD >>> 2; PAY = bPAY >>> 2; PUB = bPUB >>> 3;
 	const U32 = MEM_U32;
@@ -102,7 +106,7 @@ function init() {
 
 // Params (submit/mod.rs), u32 fields from Q: 0 items, 1 seg, 2 base, 3 n, 4 from, 5 stamp, 6 cam_mask, 7 cmd,
 // 8 cmd_cap, 9 pay, 10 pubm, 11 fast_cap, 12 state, 13 prev_mat, 14 prev_geo, 15 prev_pb, 16 words, 17 nfast,
-// 18 nstock, 19 nsync. f64 from P: 0 view[ 16 ], 16 prev[ 41 ].
+// 18 nstock, 19 nsync, 20 heads. f64 from P: 0 view[ 16 ], 16 prev[ 41 ].
 
 // three's three matrix uniforms of a program (SingleUniform: .addr, .cache), looked up once per program
 function makeCtx( program ) {
@@ -126,6 +130,49 @@ function syncCaches( ctx, k ) {
 	if ( ctx.nmU !== null ) { c = ctx.nmU.cache; for ( let j = 0; j < 9; j ++ ) c[ j ] = F64[ b + 16 + j ]; }
 	if ( ctx.mmU !== null ) { c = ctx.mmU.cache; for ( let j = 0; j < 16; j ++ ) c[ j ] = F64[ b + 25 + j ]; }
 	submitStats.syncs ++;
+
+}
+
+// A matrix uniform of a HEAD draw: WebGLUniforms' setValueM4 / setValueM3 ( arraysEqual, upload, copyArray ) with the kernel's
+// values: f64 at `b` for the compare and the cache, f32 at `p` for the upload.
+function headMatrix( gl, u, n, b, p ) {
+
+	const c = u.cache, F64 = MEM_F64;
+	let j = c.length === n ? 0 : n + 1;
+	while ( j < n && c[ j ] === F64[ b + j ] ) j ++;
+	if ( j === n ) return;
+	if ( n === 16 ) gl.uniformMatrix4fv( u.addr, false, MEM_F32, p, 16 ); else gl.uniformMatrix3fv( u.addr, false, MEM_F32, p, 9 );
+	for ( j = 0; j < n; j ++ ) c[ j ] = F64[ b + j ];
+
+}
+
+// The rest of a HEAD draw whose setProgram ran user code (onBeforeCompile, texture.onUpdate, ...): that code may have changed
+// anything the plan read, so the matrices are the objects' own and the draw is renderBufferDirect's for a Mesh without
+// a group, read live. `cw` is what stock took before setProgram.
+function headLive( R, ctx, o, geometry, material, program, cw ) {
+
+	const gl = R.gl, state = R.state, info = R.info.render;
+	const mv = mvSync( o, true );
+	if ( ctx.mvU !== null ) ctx.mvU.setValue( gl, mv );
+	if ( ctx.nmU !== null ) ctx.nmU.setValue( gl, o[ kNM ] );
+	if ( ctx.mmU !== null ) ctx.mmU.setValue( gl, worldOfDraw( o ) );
+	state.setMaterial( material, cw );
+
+	const wire = material.wireframe === true, f = wire ? 2 : 1;
+	let index = geometry.index;
+	if ( wire ) { index = R.geometries.getWireframeAttribute( geometry ); if ( index === undefined ) return; }
+	const range = geometry.drawRange, position = geometry.attributes.position;
+	let start = range.start * f, end = ( range.start + range.count ) * f;
+	if ( index !== null ) { start = Math.max( start, 0 ); end = Math.min( end, index.count ); }
+	else if ( position !== undefined && position !== null ) { start = Math.max( start, 0 ); end = Math.min( end, position.count ); }
+	const count = end - start;
+	if ( count < 0 || count === Infinity ) return;
+	R.bindingStates.setup( o, material, program, geometry, index );
+	if ( wire ) state.setLineWidth( material.wireframeLinewidth * R.getTargetPixelRatio() );
+	const mode = wire ? 1 : 4;
+	if ( index !== null ) { const a = R.attributes.get( index ); gl.drawElements( mode, count, a.type, start * a.bytesPerElement ); } else gl.drawArrays( mode, start, count );
+	info.calls ++;
+	if ( wire ) info.lines += count / 2; else info.triangles += count / 3;
 
 }
 
@@ -198,6 +245,17 @@ function factsStale( t ) {
 // __3RS.submitDecline === false (tests, the threshold bench): never decline a list. Read when a plan comes out low.
 function noDecline() { const c = globalThis.__3RS; return c !== undefined && c !== null && c.submitDecline === false; }
 
+// rows of the segment that may be HEAD draws: the cull kernel wrote them, for a plain object with one material ( GEO 0: sprites,
+// skinned, instanced, batched, material arrays; the plan leaves them to three )
+function kernelRows( t, base, n ) {
+
+	if ( organOff( 'submithead' ) ) return 0;
+	let c = 0;
+	for ( let i = t.PERM + base, e = i + n; i < e; i ++ ) { const row = MEM_U32[ i ]; if ( ( MEM_U8[ t.LF + row ] & FL_ESC ) === 0 && MEM_U32[ t.GEO + row ] !== 0 ) c ++; }
+	return c;
+
+}
+
 function declineList( n, t ) {
 
 	if ( t !== null ) factsStale( t ); // three's loop draws this list: its object / material hooks are not seen by the
@@ -244,6 +302,8 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 	}
 
+	const len = t.len, base = l === 0 ? 0 : ( l === 1 ? len[ 0 ] : len[ 0 ] + len[ 1 ] );
+
 	// The cheap check before any planning: every draw whose material differs from the previous draw's starts a run
 	// (a STOCK draw), so 1 - runs / n bounds the FAST share from above. Below DECLINE_SHARE the list is not planned:
 	// no kernel call, no facts, nothing written to its resources or its objects (3rs/reports/s5-decline.md).
@@ -252,7 +312,7 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 		let runs = 0, prev = null;
 		for ( let i = 0; i < n; i ++ ) { const m = list[ i ].material; if ( m !== prev ) { runs ++; prev = m; } }
-		if ( 1 - runs / n < DECLINE_SHARE ) {
+		if ( 1 - runs / n < DECLINE_SHARE && kernelRows( t, base, n ) / n < HEAD_SHARE ) {
 
 			sub.skip[ l ] = PROBE_EVERY; sub.low[ l ] = 0;
 			submitStats.bounded ++;
@@ -264,13 +324,15 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 	if ( bP === 0 && init() === false ) return declineList( n, t );
 
-	const len = t.len, base = l === 0 ? 0 : ( l === 1 ? len[ 0 ] : len[ 0 ] + len[ 1 ] );
-	const fast = replay( R, t, l, base, list, scene, camera );
+	const fast = replay( R, t, l, base, list, scene, camera, organOff( 'submithead' ) === false );
+	coverage.handled += fast + lastHeads;
+	coverage.declined += n - fast - lastHeads;
+	submitStats.fast += fast; submitStats.heads += lastHeads; submitStats.stock += lastStock;
 
 	// two low plans in a row (a table's first render is all stock-built rows, so one is no evidence); a probe after
 	// a decline is one plan (its rows are the kernel's), and each probe that stays low doubles the wait (to
 	// PROBE_MAX): a list whose materials are all distinct pays a plan about once every 8 s at 60 fps
-	if ( fast / n < DECLINE_SHARE && noDecline() === false ) {
+	if ( fast / n < DECLINE_SHARE && ( fast + lastHeads ) / n < HEAD_SHARE && noDecline() === false ) {
 
 		if ( ++ sub.low[ l ] >= 2 ) {
 
@@ -292,8 +354,10 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 }
 
-// plans and replays the segment; returns the number of FAST draws
-function replay( R, t, l, base, list, scene, camera ) {
+// plans and replays the segment; returns the number of FAST draws ( lastHeads: of HEAD draws, lastStock: of three's )
+let lastHeads = 0, lastStock = 0;
+
+function replay( R, t, l, base, list, scene, camera, heads ) {
 
 	const gl = R.gl, state = R.state, bindingStates = R.bindingStates, properties = R.properties, attributes = R.attributes;
 	const renderObject = R.renderObject, info = R.info.render;
@@ -303,7 +367,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 	let U32 = MEM_U32;
 	U32[ Q + 12 ] = 0;
 
-	let from = 0, replans = 0, nFast = 0, nStock = 0;
+	let from = 0, replans = 0, nFast = 0, nStock = 0, nHead = 0;
 	// the run being replayed: what B_RUN0 / B_GEO / B_DRAW looked up
 	let material = null, mp = null, program = null, ctx = null, geometry = null;
 	let indexed = false, type = 0, bpe = 0, dStart = 0, dCount = 0;
@@ -344,7 +408,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 			for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
 			U32 = MEM_U32;
 			// all of them at every plan: a render inside a draw hook (a mirror) has planned its own lists with this block
-			U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp;
+			U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp; U32[ Q + 20 ] = heads ? 1 : 0;
 			U32[ Q + 4 ] = from; U32[ Q + 6 ] = mask;
 
 			ex.submit_plan( bP );
@@ -377,6 +441,8 @@ function replay( R, t, l, base, list, scene, camera ) {
 
 			}
 
+			const head = ( bits & B_HEAD ) !== 0;
+
 			if ( ( bits & B_RUN0 ) !== 0 ) {
 
 				material = it.material;
@@ -388,14 +454,44 @@ function replay( R, t, l, base, list, scene, camera ) {
 			}
 
 			// setProgram, as stock runs it for a continuation draw
-			const rs = o[ kReceiveShadow ]; // the accessor's own field: the plan made objects with a shadowed accessor STOCK (SF_BLIND)
-			if ( mp.receiveShadow !== rs ) { mp.receiveShadow = rs; ctx.u.setValue( gl, 'receiveShadow', rs ); }
+			if ( head === false ) {
+
+				if ( mp === null ) mp = properties.get( material ); // the first after a HEAD
+				const rs = o[ kReceiveShadow ]; // the accessor's own field: the plan made objects with a shadowed accessor STOCK (SF_BLIND)
+				if ( mp.receiveShadow !== rs ) { mp.receiveShadow = rs; ctx.u.setValue( gl, 'receiveShadow', rs ); }
+
+			}
 
 			// publication at the stock moment (RENDER-SEAM S4 mirrors): the kernel wrote the slot's `mv` column where
 			// it was free (or found these exact bits there), so making the two matrices public is setting the C bits
 			if ( ( bits & B_PUB ) === 0 ) { const f = o[ kF ] + 3, s = MEM_U8[ f ]; if ( ( s & MV_CURRENT ) !== MV_CURRENT ) MEM_U8[ f ] = s | MV_CURRENT; } else mvPublishFast( o, PUB + k * W );
 
 			const pay = PAY + k * W;
+
+			if ( head === true ) {
+
+				// S8: three's program and material state; the matrices, front face, range are the plan's
+				material = it.material; mp = null;
+				program = R.setProgram( camera, scene, it.geometry, material, o, true );
+				ctx = program[ kCtx ];
+				if ( ctx === undefined ) ctx = makeCtx( program );
+
+				if ( userEpoch !== epoch0 ) {
+
+					headLive( R, ctx, o, it.geometry, material, program, ( bits & B_FLIP ) !== 0 );
+					nHead ++; from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
+					plan = true; continue;
+
+				}
+
+				const b = PUB + k * W;
+				if ( ctx.mvU !== null ) headMatrix( gl, ctx.mvU, 16, b, pay );
+				if ( ctx.nmU !== null ) headMatrix( gl, ctx.nmU, 9, b + 16, pay + 16 );
+				if ( ctx.mmU !== null ) headMatrix( gl, ctx.mmU, 16, b + 25, pay + 25 );
+				state.setMaterial( material, ( bits & B_FLIP ) !== 0 );
+
+			}
+
 			if ( ( bits & B_MV ) !== 0 && ctx.mv !== null ) gl.uniformMatrix4fv( ctx.mv, false, MEM_F32, pay, 16 );
 			if ( ( bits & B_NM ) !== 0 && ctx.nm !== null ) gl.uniformMatrix3fv( ctx.nm, false, MEM_F32, pay + 16, 9 );
 			if ( ( bits & B_MM ) !== 0 && ctx.mm !== null ) gl.uniformMatrix4fv( ctx.mm, false, MEM_F32, pay + 25, 16 );
@@ -403,14 +499,15 @@ function replay( R, t, l, base, list, scene, camera ) {
 			// setMaterial: only the front face can change within a run
 			if ( ( bits & B_FLIPCHG ) !== 0 ) state.setFlipSided( ( bits & B_FLIP ) !== 0 );
 
-			if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; setupCall( bindingStates.setup, o, material, program, geometry, geometry.index ); }
+			let bind = null; // S8 (bind.js): the state's record names the index's buffer
+			if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; bind = setupCall( bindingStates.setup, o, material, program, geometry, geometry.index ).b; }
 
 			if ( ( bits & B_DRAW ) !== 0 ) {
 
 				if ( ( bits & B_GEO ) === 0 ) geometry = it.geometry;
 				const index = geometry.index;
 				indexed = index !== null;
-				if ( indexed ) { const a = attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
+				if ( indexed ) { const a = bind !== null ? bind.ib : attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
 
 			}
 
@@ -418,12 +515,13 @@ function replay( R, t, l, base, list, scene, camera ) {
 			info.calls ++;
 			info.triangles += dCount / 3;
 
-			pending = true; last = k; k ++; nFast ++;
+			if ( head === true ) { pending = false; nHead ++; } else { pending = true; nFast ++; }
+			last = k; k ++;
 
 			if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) {
 
 				// an attribute's onUploadCallback ran inside setup: the rest is replanned
-				syncCaches( ctx, last );
+				if ( pending ) syncCaches( ctx, last );
 				from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 				plan = true; continue;
 
@@ -469,9 +567,9 @@ function replay( R, t, l, base, list, scene, camera ) {
 
 	}
 
-	coverage.handled += nFast;
-	coverage.declined += n - nFast;
-	submitStats.fast += nFast; submitStats.stock += nStock;
+	// the counts are added by the caller: code after the loop has no type feedback when V8 compiles the loop by OSR, so a
+	// property access here is a deopt at the end of the list (88 in 450 renders of unique 10k)
+	lastHeads = nHead; lastStock = nStock;
 	return nFast;
 
 }

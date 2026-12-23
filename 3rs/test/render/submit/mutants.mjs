@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const tree = path.resolve( fileURLToPath( new URL( '.', import.meta.url ) ), '../../../..' );
 const file = path.join( tree, 'src/wasm/submit.js' );
 const MUTANTS = [
-	[ 'resync marks the whole table read', '\tt.fAt[ l ] = stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;', '\tt.factsAt = stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch;' ],
+	[ 'resync marks the whole table read', '\tt.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;', '\tt.factsAt = t.stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch;' ],
 	[ 'a declined list leaves the facts valid', '\tif ( t !== null ) factsStale( t );', '\tif ( false ) factsStale( t );' ]
 ];
 
