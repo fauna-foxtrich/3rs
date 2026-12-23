@@ -57,3 +57,27 @@
   is three's needsUpdate (WebGLBindingStates) inlined into them. Pristine three r187 deopt-loops in needsUpdate
   too (11,064 deopts per run, ~25 per render, Maglev): three's own, but once inlined into replay / cont each such
   deopt throws away the whole replay code.
+- 10:10 `--no-turbo-inlining` (Mac, multi 10k, rAF): S5 renderer CPU 40 -> 17.1-17.6 ms/frame, main thread 15.9 ->
+  13.8-14.3; three's loop gets slower (20.1-20.3 render). Ceiling found: the S5 extra CPU is inlining-driven deopt
+  churn. Fix without flags: `setupCall( fn, ... )` helper in submit.js and shadow.js, its inner call site made
+  megamorphic by priming with a no-op (512 calls: one call was lost, V8 allocates the feedback vector lazily).
+  hearth trace after: replay deopts 0 (from 216+133), cont 35 (from 247), setup itself 431 (cheap, standalone).
+- 10:20 Mac after the fix, multi 10k rAF, Spotlight 2.8-14.8, two reps: renderer CPU 20.8-20.9 ms/frame (off
+  20.3-20.4), main thread 14.1 (off 17.0-17.1); drained render() 14.3-14.4 vs 16.1-16.4 (0.88). rAF frame
+  17.7-18.3 vs off 17.3-17.7: still GPU-process bound (GPU main thread 17.5-18.1 ms per frame, ~97%).
+- 10:25 Removed the upload-form experiment (slice stays: no form is faster on the Mac, staging and subarrays are
+  slower on hearth). Committed debd902, merged trunk 152fbdf (6c4eef7), 7828736 (helper placement). build.sh: no
+  wasm change.
+- 10:30 Thor quick gate started (bifgqkqh2). Mac whole-frame drive started: trunk 152fbdf vs upl 7828736, scenes
+  multi, static, moving, static+shadow, mixed, unique (10k), 6 pages, fresh browser per build per scene, page under
+  the lock, Spotlight logged per page (~/3rs/upl-wf/out/drive.log).
+- 10:35-11:05 hearth A/B (prof.mjs, rAF, no profiler, fresh browser per run, order alternated, load 1-6), frame ms
+  median, upl/trunk: multi 28.9 -> 23.0 (0.814, n 7), static 4.7/4.7 (1.000), moving 6.2/6.2 (1.000),
+  static+shadow 9.3/9.3 (1.005), mixed 21.4/21.3 (0.977), unique 45.9/46.0 (1.007).
+- 11:00-12:30 Mac drive: pages 1 (17:55 UTC) and 2 (19:21 UTC) ran; the lock queue held page 2 for 80 min. At the
+  coordinator's 11:20 rules (one queued job, 5 min per lock), pages 3-6 were cancelled (waiting flock killed, never a
+  holder). 2-page result: multi frame 1.021, cpuInSync 0.937; static 0.951, moving 1.032, static+shadow 1.005,
+  mixed 0.987, unique 0.997. Raw: 3rs/reports/wasm-uploads-mac/.
+- 12:35 Merged trunk 929feaa (growth-hazards; conflict in submit.js replay: took trunk's and re-applied flatten +
+  setupCall by script). Submit differential and mutants run on 7828736 (pre-merge): ALL IDENTICAL default and
+  --nodecline, MUTANTS OK. Final gate on Thor below in the report.

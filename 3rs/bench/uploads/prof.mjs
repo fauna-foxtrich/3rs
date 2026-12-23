@@ -21,12 +21,12 @@ try {
 	page.on( 'console', m => console.log( 'page:', m.text().slice( 0, 200 ) ) ); page.on( 'pageerror', e => console.log( 'pageerror', e.message ) );
 	await page.goto( `http://127.0.0.1:${port}/@bench/bench.html` );
 	await page.waitForFunction( () => window.bench !== undefined );
-	const opt = { off: process.env.OFF ? process.env.OFF.split( ',' ) : [], drain: !! process.env.DRAIN, raf: !! process.env.RAF, upl: process.env.UPL || null };
+	const opt = { off: process.env.OFF ? process.env.OFF.split( ',' ) : [], drain: !! process.env.DRAIN, raf: !! process.env.RAF, upl: process.env.UPL || null, shadow: !! process.env.SHADOW };
 	await page.evaluate( async ( kind, n, opt ) => {
 		window.__3RS.off = opt.off; if ( opt.upl ) window.__3RS.uploads = opt.upl;
 		const THREE = await import( '/@t/src/Three.js' );
 		const { build } = await import( '/@bench/scenes.js' );
-		const s = window.__s = await build( THREE, kind, n, { shadow: false, prefix: '/@t/' } );
+		const s = window.__s = await build( THREE, kind, n, { shadow: opt.shadow, prefix: '/@t/' } );
 		s.canvas.style.zIndex = '10';
 		window.__f = 0; const px = new Uint8Array( 4 ), gl = s.renderer.getContext();
 		const one = () => { const t0 = performance.now(); if ( s.mutate ) s.mutate( window.__f ); s.renderer.render( s.scene, s.camera ); window.__f ++; const t = performance.now() - t0; if ( opt.drain ) gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px ); return t; };
