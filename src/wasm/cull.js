@@ -218,13 +218,21 @@ SlabLayers.prototype = Object.create( Layers.prototype, {
 
 export function layersView( o ) { return new SlabLayers( o ); }
 
-// object.layers = something else: the record no longer tracks it, the scene takes the stock path
+// object.layers = something else: the record no longer tracks it, the scene takes the stock path. A render under way
+// may already have listed the object: its row becomes one that three's own code draws (and tests), and the Layers it
+// had, which user code may still hold, writes its mask elsewhere from now on.
+let bLOST = 0;
 export function setLayers( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'layers', v ); return; }
+	const old = o[ kLayers ];
+	if ( old === v ) return;
+	if ( old[ kP ] === ( p + R_LAY ) >>> 2 ) { if ( bLOST === 0 ) bLOST = slab.malloc( 8 ); old[ kP ] = bLOST >>> 2; }
 	o[ kLayers ] = v;
 	writes ++;
+	MEM_I32[ ( p + R_LAY ) >>> 2 ] = - 1;
+	if ( U8[ p + R_KIND ] === K_FAST ) U8[ p + R_KIND ] = K_ESC;
 	U8[ p + R_CF ] |= CF_LAYERS;
 	treeChanged( o );
 
