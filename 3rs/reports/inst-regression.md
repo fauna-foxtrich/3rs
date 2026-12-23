@@ -99,8 +99,13 @@ two GPU clock states from page to page (0.4 or 2.3 ms, every build alike).
 - Patching `setFromEuler`, on `obj.quaternion` or on `Quaternion.prototype`, is no longer seen by writes to `rotation`.
 - Code that writes the private `quaternion._x` directly while angles are stale gets angles from the new numbers.
 - **On trunk already, not from this branch:** if user code replaces `quaternion._onChange` *after* a mixer has bound the
-  object, the anim organ does not call the new callback (it looks once, at bind). three.js itself never does this.
-  The scenario avoids it. Fix belongs in `anim.js`'s bind check.
+  object, the anim organ does not call the new callback. `fix/anim-patch` fixes it (`src/wasm/anim.js`, hook in `slab.js`).
+- All three are listed in `3rs/TEST-DEVIATIONS.md`.
+- **Merging with `fix/anim-patch` conflicts in `slab.js` and `anim.js`, and one side alone is wrong.** Both override `_onChange`
+  on the quaternion view. Its hook brings a stale Euler up to date by calling the old callback; here that callback only marks
+  the Euler stale again, so the angles would be computed late, from later numbers. The merged method must settle first:
+  `if ( this[ kEu ] !== null ) settleEuler( this );`, then its `_rebindHook` line, then the assignment. In `anim.js` keep `kEQuat`
+  (this branch) over `kESync`. After that, `scratch-object.js` can let a mixer and a replaced callback meet (its comment says where).
 - `src/wasm/anim.js` (the Euler view lives there) is edited here: about 100 lines; anim branches will want to look.
 - **Process slip:** one Node microbench ran on the Mac without the lock (08:48:35-08:49:37), overlapping the
   wasm-uploads batch. Reported at once; that agent reran. None of its numbers are used here.
@@ -112,4 +117,19 @@ JSON lines) and `table.mjs` (medians, bootstrap intervals); micros in `3rs/bench
 
 ## State
 
-@@STATE@@
+- Merge-ready: **yes**. Branch contains trunk 7832685; working tree clean; `build.sh` rebuilds identical wasm (no Rust changed).
+- Gate: `3rs-thor-run inst` (`node 3rs/gate/run.mjs --quick --base 7e89746`) **PASS** on 0488ce6, the last code commit; what
+  follows it changes only this report, its data and `TEST-DEVIATIONS.md`:
+
+      deviations: PASS  1 files under test/ differ from base, 0 without a new entry
+      oracle: PASS  4985 cases x 3 configurations, 45 within tolerance but not bit-exact
+      size: PASS  kernel.wasm 29,782 B; three.core.js + three.module.js +501,787 B
+      bundle: PASS  5 entries against 783268528: all within 2 KB min+gzip and no new wasm module; largest change +1,135 B (+Raycaster)
+      unit: PASS  +0 -0
+      diff: PASS  15 scenarios, 1228250637 cases, 0 mismatches, max abs diff 0
+      trace: PASS  25/25 call streams identical to base (12 scenes x 6 frames, 13 examples, 83,159 GL calls)
+      coverage: PASS  every organ at trunk's figure
+      churn: PASS  952,000 objects in 56 bursts
+      PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
+- Speed: inst:10000 0.966 of stock (trunk 1.263), against trunk 5b64a53; moving and unique-moving level with trunk.
+- Left: inst:10000 on trunk 7832685 itself (Mac job queued); the other whole-frame scenes (combined trunk).
