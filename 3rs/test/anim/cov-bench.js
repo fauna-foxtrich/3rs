@@ -3,6 +3,7 @@
 // with ?three=trunk (3rs/test/anim/_trunk -> trunk's src, untracked) and compare.
 //   scene=horse     N copies of Horse.glb, each with its own mixer: one morphTargetInfluences track (glTF morph animation)
 //   scene=robot     N copies of RobotExpressive.glb: bone TRS tracks plus the face's morph tracks, two clips blended
+//   scene=tracks    N characters of 60 bones, position + quaternion + scale per bone (180 tracks), sharing one clip
 //   scene=gate      the gate's object animation: position + quaternion per object, scale[x] on every third, visible on every fifth
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -34,6 +35,30 @@ export default async function ( q ) {
 			const m = new THREE.AnimationMixer( root );
 			m.clipAction( new THREE.AnimationClip( 'a', 2, tracks ) ).play();
 			m.clipAction( new THREE.AnimationClip( 'b', 2, tracks.slice( 0, 20 ) ) ).play().setEffectiveWeight( 0.5 );
+			mixers.push( m );
+
+		}
+
+	} else if ( scene === 'tracks' ) {
+
+		const tracks = [], K = 31, times = Float32Array.from( { length: K }, ( _, i ) => i / 15 );
+		for ( let b = 0; b < 60; b ++ ) {
+
+			const v = Float32Array.from( { length: K * 3 }, ( _, i ) => Math.sin( i + b ) ), quat = new Float32Array( K * 4 );
+			for ( let i = 0; i < K; i ++ ) new THREE.Quaternion( Math.sin( i + b ), Math.cos( b ), 0.3, 1 ).normalize().toArray( quat, i * 4 );
+			tracks.push( new THREE.VectorKeyframeTrack( `b${b}.position`, times, v ), new THREE.QuaternionKeyframeTrack( `b${b}.quaternion`, times, quat ), new THREE.VectorKeyframeTrack( `b${b}.scale`, times, v.slice() ) );
+
+		}
+
+		const clip = new THREE.AnimationClip( 'c', 2, tracks );
+
+		for ( let c = 0; c < N; c ++ ) {
+
+			const root = new THREE.Group();
+			for ( let b = 0; b < 60; b ++ ) { const o = new THREE.Object3D(); o.name = 'b' + b; root.add( o ); }
+			const m = new THREE.AnimationMixer( root );
+			m.clipAction( clip ).play();
+			m.update( c * 0.013 );
 			mixers.push( m );
 
 		}

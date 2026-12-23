@@ -5,7 +5,9 @@ import { PropertyBinding } from './PropertyBinding.js';
 import { PropertyMixer } from './PropertyMixer.js';
 import { AnimationClip } from './AnimationClip.js';
 import { NormalAnimationBlendMode } from '../constants.js';
-import { mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerBeforeEvent } from '../wasm/anim.js';
+import { protos, protosMoved, mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerBeforeEvent, mixerAfterEvent, mixerHandedOut, kInterpolants, kPropertyBindings, kBindings, kBindingsByRoot } from '../wasm/anim.js';
+
+const P = /*@__PURE__*/ ( () => protos )(); // 3rs: a constant of this module (an import is read again on every use)
 
 const _controlInterpolantsResultBuffer = new Float32Array( 1 );
 
@@ -63,10 +65,10 @@ class AnimationMixer extends EventDispatcher {
 		const root = action._localRoot || this._root,
 			tracks = action._clip.tracks,
 			nTracks = tracks.length,
-			bindings = action._propertyBindings,
-			interpolants = action._interpolants,
+			bindings = action[ kPropertyBindings ],
+			interpolants = action[ kInterpolants ],
 			rootUuid = root.uuid,
-			bindingsByRoot = this._bindingsByRootAndName;
+			bindingsByRoot = this[ kBindingsByRoot ];
 
 		let bindingsByName = bindingsByRoot[ rootUuid ];
 
@@ -108,8 +110,7 @@ class AnimationMixer extends EventDispatcher {
 
 				}
 
-				const path = prototypeAction && prototypeAction.
-					_propertyBindings[ i ].binding.parsedPath;
+				const path = prototypeAction && prototypeAction[ kPropertyBindings ][ i ].binding.parsedPath;
 
 				binding = new PropertyMixer(
 					PropertyBinding.create( root, trackName, path ),
@@ -148,7 +149,7 @@ class AnimationMixer extends EventDispatcher {
 
 			}
 
-			const bindings = action._propertyBindings;
+			const bindings = action[ kPropertyBindings ];
 
 			// increment reference counts / sort out state
 			for ( let i = 0, n = bindings.length; i !== n; ++ i ) {
@@ -174,7 +175,7 @@ class AnimationMixer extends EventDispatcher {
 
 		if ( this._isActiveAction( action ) ) {
 
-			const bindings = action._propertyBindings;
+			const bindings = action[ kPropertyBindings ];
 
 			// decrement reference counts / sort out state
 			for ( let i = 0, n = bindings.length; i !== n; ++ i ) {
@@ -193,6 +194,34 @@ class AnimationMixer extends EventDispatcher {
 			this._takeBackAction( action );
 
 		}
+
+	}
+
+	// 3rs: a reader of these two can patch the PropertyMixers and bindings in them at any later time (see AnimationAction)
+
+	get _bindings() {
+
+		mixerHandedOut( this );
+		return this[ kBindings ];
+
+	}
+	set _bindings( v ) {
+
+		if ( this[ kBindings ] !== undefined ) mixerHandedOut( this );
+		this[ kBindings ] = v;
+
+	}
+
+	get _bindingsByRootAndName() {
+
+		mixerHandedOut( this );
+		return this[ kBindingsByRoot ];
+
+	}
+	set _bindingsByRootAndName( v ) {
+
+		if ( this[ kBindingsByRoot ] !== undefined ) mixerHandedOut( this );
+		this[ kBindingsByRoot ] = v;
 
 	}
 
@@ -239,7 +268,7 @@ class AnimationMixer extends EventDispatcher {
 			bindings: {
 				get total() {
 
-					return scope._bindings.length;
+					return scope[ kBindings ].length;
 
 				},
 				get inUse() {
@@ -357,7 +386,7 @@ class AnimationMixer extends EventDispatcher {
 
 	_removeInactiveBindingsForAction( action ) {
 
-		const bindings = action._propertyBindings;
+		const bindings = action[ kPropertyBindings ];
 
 		for ( let i = 0, n = bindings.length; i !== n; ++ i ) {
 
@@ -423,8 +452,8 @@ class AnimationMixer extends EventDispatcher {
 
 	_addInactiveBinding( binding, rootUuid, trackName ) {
 
-		const bindingsByRoot = this._bindingsByRootAndName,
-			bindings = this._bindings;
+		const bindingsByRoot = this[ kBindingsByRoot ],
+			bindings = this[ kBindings ];
 
 		let bindingByName = bindingsByRoot[ rootUuid ];
 
@@ -444,11 +473,11 @@ class AnimationMixer extends EventDispatcher {
 
 	_removeInactiveBinding( binding ) {
 
-		const bindings = this._bindings,
+		const bindings = this[ kBindings ],
 			propBinding = binding.binding,
 			rootUuid = propBinding.rootNode.uuid,
 			trackName = propBinding.path,
-			bindingsByRoot = this._bindingsByRootAndName,
+			bindingsByRoot = this[ kBindingsByRoot ],
 			bindingByName = bindingsByRoot[ rootUuid ],
 
 			lastInactiveBinding = bindings[ bindings.length - 1 ],
@@ -472,7 +501,7 @@ class AnimationMixer extends EventDispatcher {
 
 		mixerBindingsChanged( this ); // 3rs
 
-		const bindings = this._bindings,
+		const bindings = this[ kBindings ],
 			prevIndex = binding._cacheIndex,
 
 			lastActiveIndex = this._nActiveBindings ++,
@@ -491,7 +520,7 @@ class AnimationMixer extends EventDispatcher {
 
 		mixerBindingsChanged( this ); // 3rs
 
-		const bindings = this._bindings,
+		const bindings = this[ kBindings ],
 			prevIndex = binding._cacheIndex,
 
 			firstInactiveIndex = -- this._nActiveBindings,
@@ -553,6 +582,7 @@ class AnimationMixer extends EventDispatcher {
 
 		mixerBeforeEvent( this, event );
 		super.dispatchEvent( event );
+		mixerAfterEvent( this );
 
 	}
 
@@ -699,6 +729,15 @@ class AnimationMixer extends EventDispatcher {
 
 			accuIndex = this._accuIndex ^= 1;
 
+		// 3rs: has user code patched a step on a prototype, or restored it? Written out here on purpose, see anim.js, protosNow()
+		if ( ( P.seen === null && P.L.evaluate === P.evaluate && P.D.evaluate === P.evaluate && P.C.evaluate === P.evaluate && P.Q.evaluate === P.evaluate &&
+			P.L.interpolate_ === P.linear && P.D.interpolate_ === P.discrete && P.C.interpolate_ === P.cubic && P.Q.interpolate_ === P.quaternion &&
+			P.L.copySampleValue_ === P.copySample && P.D.copySampleValue_ === P.copySample && P.C.copySampleValue_ === P.copySample && P.Q.copySampleValue_ === P.copySample &&
+			P.L.intervalChanged_ === P.noIntervalChanged && P.D.intervalChanged_ === P.noIntervalChanged && P.C.intervalChanged_ === P.cubicIntervalChanged && P.Q.intervalChanged_ === P.noIntervalChanged &&
+			P.C.getSettings_ === P.getSettings && P.statics.slerpFlat === P.slerpFlat && P.statics.multiplyQuaternionsFlat === P.multiplyFlat &&
+			P.rotation.fromArray === P.quaternionFromArray && P.vector.fromArray === P.vector3FromArray &&
+			P.mixer.apply === P.mixerStock.apply && P.mixer.accumulate === P.mixerStock.accumulate && P.mixer.accumulateAdditive === P.mixerStock.accumulateAdditive && P.mixer._setAdditiveIdentityNumeric === P.mixerStock.identityNumeric ) === false ) protosMoved();
+
 		// 3rs: the actions record what to evaluate; the kernel evaluates, accumulates and applies in one call
 		const kernelUpdate = mixerBegin( this );
 
@@ -721,7 +760,7 @@ class AnimationMixer extends EventDispatcher {
 
 		}
 
-		const bindings = this._bindings,
+		const bindings = this[ kBindings ],
 			nBindings = this._nActiveBindings;
 
 		for ( let i = 0; i !== nBindings; ++ i ) {
@@ -841,7 +880,7 @@ class AnimationMixer extends EventDispatcher {
 
 		}
 
-		const bindingsByRoot = this._bindingsByRootAndName,
+		const bindingsByRoot = this[ kBindingsByRoot ],
 			bindingByName = bindingsByRoot[ rootUuid ];
 
 		if ( bindingByName !== undefined ) {
