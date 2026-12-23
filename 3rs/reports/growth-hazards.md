@@ -1,6 +1,6 @@
 # Growth hazards: user code that grows the memory in the middle of an operation (branch fix/growth-hazards)
 
-Off trunk b90e371. Lab notes: `3rs/LAB_NOTES-growth-hazards.md`. Follows `3rs/reports/robust.md`, which fixed H1, H2
+Off trunk b90e371, trunk 43a7ffe and 152fbdf merged in (152fbdf's coverage-low touched anim.js and raycast.js: one conflict, in actionEvaluate's mixer-off branch, resolved as its `decline()` plus this branch's `jsTracks`). Lab notes: `3rs/LAB_NOTES-growth-hazards.md`. Follows `3rs/reports/robust.md`, which fixed H1, H2
 and H8 and left six rare hazards open.
 
 ## The shape of the bug
@@ -26,7 +26,7 @@ They added four sites (marked S5/S7). One more S7 site turned out to be unreacha
 | S7a | shadow walk loop | getters on a caster's `onBeforeShadow`, `onAfterShadow`, `isMesh`, `intersectsFrustum` | the row's slot is read from a dead array: `undefined`, then a TypeError | the slot is read with the row's other fields, before those tests | crash |
 | S7b | shadow `cont()` (run continuation) | getters on `customDepthMaterial` / `onBeforeShadow` | same | same | crash |
 | S7c | shadow `cont()`, after `getDepthMaterial` | a getter on the source material (`displacementMap`, `alphaTest`, `map`, ...) that getDepthMaterial reads | the model-view comparison reads `undefined`: the upload is skipped and the draw gets `undefined` arguments | the views are fetched again at the end of that branch (taken only when the material changes inside a run) | record count differs, 22,740 numbers |
-| S5a | submit `resync` | getters on a geometry (`drawRange`, `index`, attributes) or a material | the geometry's draw facts are lost; the kernel draws with the old draw range | each value goes into a local before the array is named; `geometryFacts` runs again if the memory grew during it | drawElements count 18 vs 30 |
+| S5a | submit `resync` | getters on a geometry (`drawRange`, `index`, attributes) or a material | the geometry's draw facts are lost; the kernel draws with the old draw range | each value goes into a local before the array is named; the rows are read again (once) if the memory grew during the resync: one generation read per resync, not per geometry (the first version read it per geometry, see Speed) | drawElements count 18 vs 30 |
 | S5b | submit `replay`, view block | a getter on the camera's `matrixWorldInverse` or `layers` | the segment's model-view matrices use the last segment's view (the previous frame's camera) | the camera is read before the view | mv differs (756 numbers) |
 | H6 | raycast, per-range side modes | a getter on a group material's `side` | later ranges keep the last query's modes: wrong hits | each mode is written through `slab.U8` after the read | box hits 6 vs 0 |
 | H9 | raycast, per-hit loop (re-entrancy, not growth) | user code inside a query (`index.getX`, a `side` getter, ...) that raycasts again | the inner query overwrites the ray, mode and hit blocks; the outer one reads the inner's hits | a busy flag (try/finally) around each query: an inner one takes the stock path, which shares nothing | hit objects "ball2,ball2" vs "ball2" (49 records) |
@@ -60,7 +60,7 @@ Three lessons from making each mutant fail (all in the scenario's comments):
   read refreshed the views. The case's getter grows at its second read.
 
 `python3 3rs/tools/growth-hazard-mutants.py [name ...]` undoes one fix at a time and runs the scenario. All 14
-mutants fail (table above: 3 crash, 11 differ in records or self-checks). The fixed tree is BIT-EXACT: 5,557
+mutants fail, on hearth and again on Thor on the merged tree 1ce10fe (table above: 3 crash, 11 differ in records or self-checks). The fixed tree is BIT-EXACT: 5,557
 records, 129,858 numbers.
 
 ## Not done
@@ -88,9 +88,33 @@ try/finally per raycast. Before measuring, the expected ceiling was about 0 (ten
 Mac (M1 Max, ANGLE Metal), whole-frame driver (`3rs-bench-wholeframe`, muted Chrome 159), trunk b90e371 against
 this branch. Each page is a fresh browser per build per scene, build order rotated, and each page batch ran
 under `flock /home/giblfiz/hearth/.3rs-mac.lock`. Median render() CPU ms; the ratio is the geometric mean of the
-per-page ratios. Raw data: `~/3rs/grow2/res/` on summerhome, copied to `3rs/reports/growth-hazards-mac/`.
+per-page ratios. Raw data and `an.py` in `3rs/reports/growth-hazards-mac/`. The Mac trunk tree is b90e371; trunk's later commits
+(43a7ffe, 152fbdf) do not touch the draw-path organs measured here.
 
-SPEED_TABLE
+**v2 (12efed8, the shipped code; 3 pages: the lock queue held 16 to 21 waiters and page 4 waited 70 min, so
+the run was stopped while waiting, not holding):**
+
+| scene (pages) | trunk render / frame ms | branch render / frame ms | branch/trunk render [page range] (p) | branch/trunk frame (p) |
+|---|---:|---:|---:|---:|
+| static 10k (3) | 3.42 / 3.53 | 3.43 / 3.53 | 0.998 [0.969-1.020] (p=0.92) | 0.998 (p=0.93) |
+| static 10k + shadow (3) | 7.17 / 7.22 | 7.22 / 7.33 | 1.008 [1.007-1.011] (p=0.02) | 1.013 (p=0.03) |
+| mixed 10k (3) | 10.97 / 10.28 | 10.95 / 10.16 | 1.004 [0.998-1.009] (p=0.34) | 0.990 (p=0.32) |
+| unique 10k (3) | 29.45 / 29.59 | 29.28 / 29.37 | 0.997 [0.972-1.027] (p=0.88) | 0.997 (p=0.85) |
+
+**v1 (5e7eb1d; 5 to 6 pages).** It differs from v2 only in `resync`, which read the generation per geometry:
+
+| scene (pages) | branch/trunk render [page range] (p) |
+|---|---:|
+| static 10k (6) | 1.010 [0.984-1.066] (p=0.47) |
+| static 10k + shadow (6) | 0.993 [0.961-1.013] (p=0.40) |
+| mixed 10k (5) | 1.006 [1.000-1.013] (p=0.12), every page ≥ 1, which is why v2 exists |
+| unique 10k (5) | 0.997 [0.971-1.024] (p=0.79) |
+
+Static, shadow and unique run the same code in v1 and v2, so they can be pooled (9 pages): static 1.006 (p=0.55),
+static + shadow **0.998 [0.961-1.013] (p=0.72)**, unique 0.997 (p=0.74). The v2 shadow row's 1.008 with p=0.02
+is three pages that happen to agree: the six v1 pages of the same code read 0.993. Mixed cannot be pooled. On v2 it
+is 1.004, p=0.34, about 0.04 ms, and that is the row to rerun if anyone wants it tighter (my estimate: 60 % that a
+true effect exists there, and if one does, it is under 0.5 %).
 
 ## Bundle
 
@@ -103,7 +127,7 @@ SPEED_TABLE
 | +Raycaster | 739,721 | 740,269 (+548) | KERNEL GEOM RAYCAST |
 | +AnimationMixer | 514,079 | 515,138 (+1,059) | KERNEL ANIM |
 
-The gate's bundle check passed: the largest change is +206 B min+gzip and no entry gained a wasm module. Nothing
+The gate's bundle check passed: the largest change is +206 B min+gzip (+208 B after the trunk merge) and no entry gained a wasm module. Nothing
 runs on import; shape's `onGrow` is registered with its first block.
 
 ## Found the hard way (proposed for SEAM.md)
@@ -115,12 +139,17 @@ runs on import; shape's `onGrow` is registered with its first block.
 
 ## State
 
-- Merge-ready: STATE_READY
-- Gate: `GATE_PORT=8730 node 3rs/gate/run.mjs --quick --base 7e89746` **PASS** on 5e7eb1d (the code commit; the
-  report commit after it changes no code):
-  oracle PASS 4985 × 3 bit-exact; size PASS; bundle PASS (+206 B largest, no new wasm); unit PASS +0 −0;
-  diff PASS 15 scenarios, 1,226,265,679 cases, 0 mismatches; trace PASS 25/25 identical (83,159 GL calls);
-  coverage PASS (cull 100 %, shadow 100 %, submit 85 %, raycast 37 %, anim 47 %, shape 75 %, as base);
-  churn PASS (40 live at the end, heap 17.4 MB forced, bound 17.8 MB).
-- Speed: SPEED_HEADLINE
-- Left: the patched-after-first-update interpolant (above). This branch has not been merged into trunk.
+- Merge-ready: yes, pending the maintainer's call on the mixed 10k row (below). Branch fix/growth-hazards, not merged, not pushed.
+- Gate: quick gate **PASS** on 1ce10fe (trunk 152fbdf merged; `3rs-thor-run grow2`, Thor, 719 s; commits after it
+  touch only this report, the lab notes and the mutant tool's port default):
+  oracle PASS 4985 × 3 (45 within tolerance, Thor's clean-tree baseline); bundle PASS against 152fbdf (+208 B
+  largest, no new wasm); unit PASS +0 −0; diff PASS 15 scenarios, 1,226,265,679 cases, 0 mismatches; trace PASS
+  25/25 identical (83,159 GL calls); coverage PASS (anim 92 %, raycast 86 %, cull/shadow 100 %, submit 85 %,
+  shape 75 %: all equal to base); churn PASS. Earlier, on hearth: PASS on 5e7eb1d and on e394255.
+- Speed: no regression shown. Pooled static 1.006 (p .55), static+shadow 0.998 (p .72), unique 0.997 (p .74); mixed 10k
+  1.004 on 3 pages (p .34). Mixed is the one row worth more pages.
+- Left: the patched-after-first-update interpolant (above; about 80 % sure it is real). More Mac pages for mixed
+  10k. This branch has not been merged into trunk.
+- Operator note: at about 09:15:18 I killed the flock parent of one of my page runs while its ssh child was still
+  running. That released the lock early, and s8's `p1_multi:10000_s8` overlapped mine for about 8 s before I killed
+  mine. That s8 page may be contaminated. Since then I only kill a flock that has no child (still waiting).

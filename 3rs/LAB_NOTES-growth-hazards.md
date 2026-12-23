@@ -5,3 +5,10 @@
 - 2026-12-23 08:46:47 gate --quick PASS on 5e7eb1d (15 diff scenarios incl. growth-hazards, trace 25/25, churn pass). shake-report: Object3D only 347,732 = trunk; Scene+Mesh +598 B; +Raycaster +548; +AnimationMixer +1,059 (unminified). Mac pages under the lock in progress.
 - 2026-12-23 09:15:07 Mac v1 (5e7eb1d) pages 1-5: static 1.009 (p .59), static+shadow 0.989, mixed 1.006 [1.000-1.013] (p .12), unique 0.997. mixed's every page >= 1: suspect resync's per-geometry slab.generation getter pair (resync runs per replan over all rows). Changed to one check per resync + redo (b-commit); mutant submit-resync-again still caught. Re-measuring as v2.
 - 2026-12-23 09:15:46 OPERATOR NOTE: I killed my waiting page-6 job's flock while its ssh had already started: the lock was released at ~09:15:18 with my p6 bench still running; s8's p1_multi:10000_s8 started then, my run was killed at 09:15:26 (about 8 s overlap, in s8's warm-up). Tell the maintainer.
+- 2026-12-23 09:39:58 merged trunk 152fbdf (conflict in anim.js actionEvaluate mixer-off: kept decline() + jsTracks). Thor quick gate PASS on 1ce10fe (diff 15 scenarios 0 mismatches, oracle 45 within tolerance = Thor's clean baseline, trace 25/25). Thor mutants: 14/14 fail. Mac v2 (12efed8 code) pages in progress.
+
+## 2026-12-23 11:20 Mac v2 stopped at 3 pages
+- Lock queue 16-21 waiters; page 4 waited 70 min. Killed the driver and its flock while it was still waiting (no ssh child), so nothing held was released. No grow2 processes left on summerhome.
+- v2 3 pages: static 0.998, static+shadow 1.008 (p .02, three agreeing pages), mixed 1.004 (p .34), unique 0.997.
+- Pooled with v1 where the code is the same (9 pages): static 1.006, static+shadow 0.998 (p .72), unique 0.997. Mixed not poolable.
+- Results copied to 3rs/reports/growth-hazards-mac/ (v1-5e7eb1d, v2-12efed8, an.py). Report finalized.

@@ -1,4 +1,4 @@
-# python3 3rs/tools/growth-hazard-mutants.py [name ...]   (PORT env, default 8732)
+# python3 3rs/tools/growth-hazard-mutants.py [name ...]   (PORT env, default GATE_PORT + 2)
 # Each mutant undoes one fix of 3rs/reports/growth-hazards.md; the growth-hazards differential must then fail
 # (a crash, a self-check, or records that differ). The file is restored after each run.
 import subprocess, sys, os
@@ -33,7 +33,7 @@ for name in only:
     open(p, 'w').write(s)
     try:
         r = subprocess.run(['node', '3rs/diff/run.mjs', '--seeds=1', '--entry=/src/Three.js', '--cfg={"mvMain":true,"alwaysWasm":true,"raycastMinTriangles":0}', 'growth-hazards.js'],
-                           cwd=R, capture_output=True, text=True, env={**os.environ, 'PORT': os.environ.get('PORT', '8732')})
+                           cwd=R, capture_output=True, text=True, env={**os.environ, 'PORT': os.environ.get('PORT') or str(int(os.environ.get('GATE_PORT', '8730')) + 2)})
         out = r.stdout + r.stderr
     finally:
         open(p, 'w').write(orig)
