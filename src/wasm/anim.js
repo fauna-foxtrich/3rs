@@ -448,6 +448,11 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 // Every Object3D gets such an Euler at construction: converting a plain Euler in place later (delete
 // + setPrototypeOf) left it in dictionary mode and made every JS write of that object's quaternion
 // several times slower (measured: stock mixer path 5 ms -> 20 ms for 6000 bones).
+//
+// JS writes of the quaternion use the same byte: onQuaternionChange marks the Euler stale, and the angles are
+// computed when somebody asks. setFromQuaternion is a pure function of the quaternion and the order (setting the
+// order syncs first), so the angles read are stock's bit for bit; code that decomposes or slerps into an object
+// and never reads .rotation skips a matrix, an asin and two atan2 per write (3rs/reports/inst-regression.md).
 
 export const kQuatChange = Symbol( '3rs_quatChange' ); // Object3D: its own onQuaternionChange closure
 
@@ -455,7 +460,7 @@ const ROT_STALE = slab.memory !== null ? slab.addColumn( 'anim_rot_stale', Uint8
 
 const kEX = Symbol( '3rs_ex' ), kEY = Symbol( '3rs_ey' ), kEZ = Symbol( '3rs_ez' ), kEOrder = Symbol( '3rs_eorder' );
 const kEStale = Symbol( '3rs_estale' ); // byte address of this Euler's anim_rot_stale byte
-const kESync = Symbol( '3rs_esync' ); // the owner's onQuaternionChange
+const kEQuat = Symbol( '3rs_equat' ); // the owner's quaternion view, which stale angles are computed from
 
 function SlabEuler( stale ) {
 
@@ -465,42 +470,36 @@ function SlabEuler( stale ) {
 	this[ kEZ ] = 0;
 	this[ kEOrder ] = Euler.DEFAULT_ORDER;
 	this[ kEStale ] = stale;
-	this[ kESync ] = null;
+	this[ kEQuat ] = null;
 
 }
 
 function syncEuler( e ) {
 
 	U8[ e[ kEStale ] ] = 0;
-	e[ kESync ](); // rotation.setFromQuaternion( quaternion, undefined, false )
+	e.setFromQuaternion( e[ kEQuat ], undefined, false ); // what stock's onQuaternionChange does at once
 
 }
 
-function lazyAccessor( key ) {
-
-	return {
-		get() {
-
-			if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this );
-			return this[ key ];
-
-		},
-		set( v ) {
-
-			if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this );
-			this[ key ] = v;
-
-		},
-		enumerable: true, configurable: true
-	};
-
-}
-
+// Written out three times: one accessor body shared through a `key` variable is one keyed-access site that sees three
+// symbols, which V8 treats as megamorphic (rotation.set() measured about 2.5 times stock's cost with it).
 SlabEuler.prototype = Object.create( Euler.prototype, {
 	constructor: { value: Euler, writable: true, configurable: true }, // clone() yields a plain Euler
-	_x: lazyAccessor( kEX ),
-	_y: lazyAccessor( kEY ),
-	_z: lazyAccessor( kEZ ),
+	_x: {
+		get() { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); return this[ kEX ]; },
+		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEX ] = v; },
+		enumerable: true, configurable: true
+	},
+	_y: {
+		get() { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); return this[ kEY ]; },
+		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEY ] = v; },
+		enumerable: true, configurable: true
+	},
+	_z: {
+		get() { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); return this[ kEZ ]; },
+		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEZ ] = v; },
+		enumerable: true, configurable: true
+	},
 	_order: {
 		get() {
 
@@ -527,12 +526,16 @@ export function objectEuler( slot ) {
 }
 
 // Object3D constructor, after quaternion._onChange( onQuaternionChange )
-export function objectEulerBind( object, rotation, onQuaternionChange ) {
+export function objectEulerBind( object, rotation, quaternion, onQuaternionChange ) {
 
 	object[ kQuatChange ] = onQuaternionChange;
-	if ( rotation[ kEStale ] !== undefined ) rotation[ kESync ] = onQuaternionChange;
+	rotation[ kEQuat ] = quaternion;
+	object[ kSlot ].eu = rotation;
 
 }
+
+/** onQuaternionChange of a slab-backed Object3D: its Euler recomputes itself when next read or written. */
+export function eulerStale( rotation ) { U8[ rotation[ kEStale ] ] = 1; }
 
 // Whether the kernel may write this object's quaternion and leave its Euler to recompute lazily.
 function lazyEulerOk( node ) {
@@ -541,7 +544,7 @@ function lazyEulerOk( node ) {
 
 	return cb !== undefined &&
 		node.quaternion._onChangeCallback === cb && // nobody replaced the callback
-		Object.getPrototypeOf( e ) === SlabEuler.prototype && e[ kEStale ] === ROT_STALE.ptr( node[ kI ] ) && e[ kESync ] === cb;
+		Object.getPrototypeOf( e ) === SlabEuler.prototype && e[ kEStale ] === ROT_STALE.ptr( node[ kI ] ) && e[ kEQuat ] === node.quaternion;
 
 }
 

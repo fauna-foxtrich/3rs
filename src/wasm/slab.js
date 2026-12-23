@@ -1029,8 +1029,11 @@ export function allocSlot( flags ) {
 	// (3rs/reports/mixed.md).
 	//   wv  world version the matrixWorld mirror was filled at (-1: never)
 	//   mw  the matrixWorld mirror (object[ kMatrixWorld ]) while the kernel drives the object (kForeign false), else null
+	//   lm  the matrix mirror (object[ kMatrix ]) once user code holds it (X_L set, kernel-driven or not), else null: what the
+	//       accessor `matrix` returns without looking at the flags in wasm memory
+	//   eu  the object's Euler ( object.rotation ), whose angles may be stale (anim.js, lazy Euler)
 	//   mv  object[ kMV ], nm  object[ kNM ] (Object3D constructor, mv.js)
-	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, mv: null, nm: null };
+	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, lm: null, eu: null, mv: null, nm: null };
 
 	if ( ex === null ) { // no kernel yet to reset the slot: the stock defaults of what three's code reads (TRS, flags)
 
@@ -1160,11 +1163,17 @@ function SlabQuaternion( o, h ) {
 
 }
 
+// The angles of object.rotation are computed late from this quaternion (anim.js, lazy Euler), so what changes the quaternion
+// without telling the Euler, or stops telling it, first has stale angles computed: reading one is enough.
+function settleEuler( q ) { return q[ kH ].eu._x; }
+
 // _x.._w stay prototype accessors (own data properties in stock): they are private by convention and
 // own accessors cost ~0.3 us each at construction.
 SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 	constructor: { value: Quaternion, writable: true, configurable: true },
 	isQuaternion: { value: true },
+	_onChange: { value: function _onChange( callback ) { if ( this[ kH ].eu !== null ) settleEuler( this ); return Quaternion.prototype._onChange.call( this, callback ); }, writable: true, configurable: true }, // eu null: the constructor
+	setFromEuler: { value: function setFromEuler( euler, update = true ) { if ( update !== true ) settleEuler( this ); return Quaternion.prototype.setFromEuler.call( this, euler, update ); }, writable: true, configurable: true },
 	_x: { get() { return F64[ this[ kO ] ]; }, set( v ) { F64[ this[ kO ] ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
 	_y: { get() { return F64[ this[ kO ] + 1 ]; }, set( v ) { F64[ this[ kO ] + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
 	_z: { get() { return F64[ this[ kO ] + 2 ]; }, set( v ) { F64[ this[ kO ] + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
@@ -1392,14 +1401,20 @@ export function exposeWorld( o ) {
 
 }
 
-/** `obj.matrix` was read. */
+/** `obj.matrix` was read for the first time: user code holds the Matrix4 from now on. Returns it. */
 export function exposeLocal( o ) {
 
-	if ( o[ kForeign ] === null ) { U8[ o[ kF ] + 1 ] |= X_L; return; }
-	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
-	out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
-	U8[ f + 1 ] = xb | X_L;
-	listExposed( o, h, false );
+	const h = o[ kSlot ], m = o[ kMatrix ];
+
+	if ( o[ kForeign ] === false && h.lm === null ) {
+
+		out16( m.elements, h.x + XF_LOCAL );
+		listExposed( o, h, false );
+
+	}
+
+	U8[ h.f + 1 ] |= X_L;
+	return h.lm = m;
 
 }
 
@@ -1408,10 +1423,11 @@ export function goForeign( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	h.mw = null;
-	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = X_L | X_W; o[ kForeign ] = true; return; } // pending: its matrices are three's already
+	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = X_L | X_W; h.lm = o[ kMatrix ]; o[ kForeign ] = true; return; } // pending: its matrices are three's already
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = X_L | X_W;
+	h.lm = o[ kMatrix ];
 	o[ kForeign ] = true;
 	treeChanged( o );
 
@@ -1455,12 +1471,19 @@ export function mark( o, bits ) {
 }
 
 /**
- * updateMatrix() by hand on a slab-backed object without a pivot: Matrix4.compose(), operation for operation,
- * from the slab into the slab (and into the Matrix4 if user code holds it).
+ * updateMatrix() by hand on a slab-backed object without a pivot: Matrix4.compose(), operation for operation.
+ * Two targets. If nobody holds the Matrix4, the slab. If user code holds it, that Matrix4 alone (composeHeld):
+ * the slab's local matrix is then stale until a pass wants it, and D_TRS stays set. Every reader copes: with
+ * matrixAutoUpdate the kernel composes it again, without it the glue first takes the handed-out matrix in
+ * (absorbList / absorbOne), and JS readers of a handed-out local read the Matrix4 (localOf, goForeign). An
+ * Object3D used as a calculator (set, updateMatrix, read .matrix; never in a scene) lives in composeHeld.
  */
 export function composeLocal( o ) {
 
-	const h = o[ kSlot ], p = h.x, f = h.f, te = p + XF_LOCAL;
+	const h = o[ kSlot ], f = h.f;
+	if ( ( U8[ f + 1 ] & X_L ) !== 0 ) { composeHeld( o[ kMatrix ].elements, h.x ); U8[ f ] |= D_TRS | F_NEEDS | D_W; U8[ ANY ] = 1; return; }
+
+	const p = h.x, te = p + XF_LOCAL;
 	const x = F64[ p + 3 ], y = F64[ p + 4 ], z = F64[ p + 5 ], w = F64[ p + 6 ];
 	const x2 = x + x,	y2 = y + y, z2 = z + z;
 	const xx = x * x2, xy = x * y2, xz = x * z2;
@@ -1488,9 +1511,39 @@ export function composeLocal( o ) {
 	F64[ te + 14 ] = F64[ p + 2 ];
 	F64[ te + 15 ] = 1;
 
-	if ( ( U8[ f + 1 ] & X_L ) !== 0 ) out16( o[ kMatrix ].elements, te );
 	U8[ f ] = ( U8[ f ] & ~ D_TRS ) | F_NEEDS | D_W;
 	U8[ ANY ] = 1;
+
+}
+
+function composeHeld( e, p ) {
+
+	const x = F64[ p + 3 ], y = F64[ p + 4 ], z = F64[ p + 5 ], w = F64[ p + 6 ];
+	const x2 = x + x,	y2 = y + y, z2 = z + z;
+	const xx = x * x2, xy = x * y2, xz = x * z2;
+	const yy = y * y2, yz = y * z2, zz = z * z2;
+	const wx = w * x2, wy = w * y2, wz = w * z2;
+	const sx = F64[ p + 7 ], sy = F64[ p + 8 ], sz = F64[ p + 9 ];
+
+	e[ 0 ] = ( 1 - ( yy + zz ) ) * sx;
+	e[ 1 ] = ( xy + wz ) * sx;
+	e[ 2 ] = ( xz - wy ) * sx;
+	e[ 3 ] = 0;
+
+	e[ 4 ] = ( xy - wz ) * sy;
+	e[ 5 ] = ( 1 - ( xx + zz ) ) * sy;
+	e[ 6 ] = ( yz + wx ) * sy;
+	e[ 7 ] = 0;
+
+	e[ 8 ] = ( xz + wy ) * sz;
+	e[ 9 ] = ( yz - wx ) * sz;
+	e[ 10 ] = ( 1 - ( xx + yy ) ) * sz;
+	e[ 11 ] = 0;
+
+	e[ 12 ] = F64[ p ];
+	e[ 13 ] = F64[ p + 1 ];
+	e[ 14 ] = F64[ p + 2 ];
+	e[ 15 ] = 1;
 
 }
 

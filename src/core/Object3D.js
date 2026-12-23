@@ -6,7 +6,7 @@ import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
-import { objectEuler, objectEulerBind, animRegisterObject3D } from '../wasm/anim.js';
+import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { mvDefaultHooks, kMV, kNM, mvHand, nmHand } from '../wasm/mv.js';
@@ -95,8 +95,8 @@ function _installSlabAccessors() {
 	Object.defineProperties( Object3D.prototype, {
 		matrix: {
 			configurable: true, enumerable: true, // for-in still lists it
-			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) === 0 ) exposeLocal( this ); return this[ kMatrix ]; },
-			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; }
+			get() { return this[ kSlot ].lm || exposeLocal( this ); },
+			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; this[ kSlot ].lm = v; }
 		},
 		matrixWorld: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -287,13 +287,14 @@ class Object3D extends EventDispatcher {
 
 		function onQuaternionChange() {
 
-			rotation.setFromQuaternion( quaternion, undefined, false );
+			if ( _slot !== null ) eulerStale( rotation ); // 3rs: computed when next asked for (src/wasm/anim.js, lazy Euler)
+			else rotation.setFromQuaternion( quaternion, undefined, false );
 
 		}
 
 		rotation._onChange( onRotationChange );
 		quaternion._onChange( onQuaternionChange );
-		if ( _slot !== null ) objectEulerBind( this, rotation, onQuaternionChange );
+		if ( _slot !== null ) objectEulerBind( this, rotation, quaternion, onQuaternionChange );
 
 		Object.defineProperties( this, {
 			/**

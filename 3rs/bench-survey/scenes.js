@@ -278,7 +278,11 @@ export async function build( THREE, kind, N, opts = {} ) {
 		const mesh = new THREE.InstancedMesh( new THREE.BoxGeometry(), new THREE.MeshStandardMaterial( { map: texture } ), count );
 		mesh.instanceMatrix.setUsage( THREE.DynamicDrawUsage );
 		scene.add( mesh ); meshes.push( mesh );
+		// 3rs/bench-fresh, tag 'scratchoff': the calculator object is born stock ( matrix organ off for that one constructor )
+		const G = globalThis.__3RS, off = opts.tag === 'scratchoff';
+		if ( off ) globalThis.__3RS = { off: true };
 		const dummy = new THREE.Object3D(), color = new THREE.Color(), seeds = [];
+		if ( off ) globalThis.__3RS = G;
 		const offset = ( amount - 1 ) / 2;
 		let i = 0;
 		for ( let x = 0; x < amount; x ++ ) for ( let z = 0; z < amount; z ++ ) {
