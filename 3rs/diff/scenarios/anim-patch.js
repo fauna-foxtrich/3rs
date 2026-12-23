@@ -4,7 +4,7 @@
 // three objects, a clip with linear, cubic, discrete, quaternion, component and bool tracks, and a second clip blended
 // over it. It runs 3 updates, makes one change, and runs 9 more; every target's state is recorded after each update.
 import { stats, declineReasons } from '../../../src/wasm/anim.js';
-import { slab } from '../../../src/wasm/slab.js';
+import { slab, kSlot } from '../../../src/wasm/slab.js';
 
 export const name = 'anim-patch';
 
@@ -199,7 +199,11 @@ export const cases = {
 	// ---- the target
 	'quaternion._onChange': { change: w => { const q = w.o[ 0 ].quaternion; q._onChange( () => { w.log.push( q.x ); } ); } },
 	'quaternion._onChange that chains to the original': { change: w => { const q = w.o[ 2 ].quaternion, cb = q._onChangeCallback; q._onChange( () => { cb(); w.log.push( q.y ); } ); } },
-	'object.position redefined': { change: w => { Object.defineProperty( w.o[ 0 ], 'position', { configurable: true, enumerable: true, value: new w.THREE.Vector3( 9, 9, 9 ) } ); } },
+	'quaternion._onChange, then the original again': { change: w => { const q = w.o[ 0 ].quaternion; w.cb = q._onChangeCallback; q._onChange( () => { w.log.push( q.x ); } ); }, each: ( w, f ) => { if ( f === 7 ) w.o[ 0 ].quaternion._onChange( w.cb ); } },
+	'quaternion._onChange before the first update, the original later': { init: w => { const q = w.o[ 0 ].quaternion; w.cb = q._onChangeCallback; q._onChange( () => { w.log.push( q.x ); } ); }, change: w => { w.o[ 0 ].quaternion._onChange( w.cb ); } },
+	'setValue and apply patched before the first update': { init: w => { const pb = w.a._propertyBindings, b = pb[ 0 ].binding, o = w.o[ 0 ]; b.setValue = ( a, i ) => { o.position.fromArray( a, i ); o.position.x += 1; }; const pm = pb[ 6 ], apply = pm.apply; pm.apply = function ( i ) { apply.call( this, i ); w.o[ 2 ].quaternion.x += 0.1; }; } },
+	// (noMatrix: updateMatrix() does not see a redefined position, with or without a mixer; the matrix organ's, on trunk too)
+	'object.position redefined': { noMatrix: true, change: w => { Object.defineProperty( w.o[ 0 ], 'position', { configurable: true, enumerable: true, value: new w.THREE.Vector3( 9, 9, 9 ) } ); } },
 
 	// ---- the action's public knobs (read live by both; here to keep it so)
 	'blendMode changed': { change: w => { w.b.blendMode = w.THREE.AdditiveAnimationBlendMode; } },
@@ -236,11 +240,21 @@ for ( const cls of [ 'LinearInterpolant', 'DiscreteInterpolant', 'CubicInterpola
 }
 
 // `early`: the mixer has been handed out (and so is verified) before the change, not by it
-export function runCase( THREE, rng, record, name, set = cases, early = false ) {
+// `detached`: the targets were used as calculators first, so their transforms are out of the slab (slab.js, detachTRS) until
+// the kernel binds them; what a patch keeps from the kernel stays out
+export function runCase( THREE, rng, record, name, set = cases, early = false, detached = false ) {
 
 	const c = set[ name ], w = makeWorld( THREE, rng, c );
 
 	try {
+
+		if ( detached ) for ( const o of w.o ) {
+
+			o.position.set( 1, 2, 3 ); o.rotation.set( 0.1, 0.2, 0.3 ); o.updateMatrix();
+			const h = o[ kSlot ];
+			if ( h && ! ( h.t !== null && h.t.p === o.position ) ) throw new Error( 'anim-patch: a target is not detached' );
+
+		}
 
 		if ( c.init ) c.init( w );
 
@@ -252,6 +266,7 @@ export function runCase( THREE, rng, record, name, set = cases, early = false ) 
 			w.mixer.update( f === 7 ? 0.45 : 0.17 );
 			record( name, [ w.o.map( o => [ o.position.toArray(), o.quaternion.toArray(), o.scale.toArray(), o.visible, o.matrixWorldNeedsUpdate ] ), w.log ] );
 			for ( const o of w.o ) o.matrixWorldNeedsUpdate = false;
+			if ( detached && c.noMatrix !== true ) { for ( const o of w.o ) o.updateMatrix(); record( name + ' (matrix)', w.o.map( o => o.matrix.elements ) ); }
 			if ( f % 4 === 3 ) record( name + ' (euler)', w.o.map( o => o.rotation.toArray().slice( 0, 3 ) ) );
 
 		}
@@ -278,6 +293,7 @@ export function run( { THREE, rng, record, side } ) {
 		const t = stats.mixerWasmTracks;
 		const w = runCase( THREE, rng, record, name );
 		runCase( THREE, rng, record, name, cases, true );
+		runCase( THREE, rng, record, name, cases, false, true );
 		if ( side === 'B' && w.kernelAgain === false ) throw new Error( 'anim-patch: "' + name + '" did not come back to the kernel' );
 		// every case starts on the kernel path, or it proves nothing about leaving it
 		if ( side === 'B' && ! ( stats.mixerWasmTracks > t ) ) throw new Error( 'anim-patch: "' + name + '" never used the kernel' );
