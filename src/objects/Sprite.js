@@ -9,6 +9,7 @@ import { InterleavedBufferAttribute } from '../core/InterleavedBufferAttribute.j
 import { SpriteMaterial } from '../materials/SpriteMaterial.js';
 import { error } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
+import { markStockFrustumTest } from '../wasm/cull.js';
 
 let _geometry;
 
@@ -55,6 +56,8 @@ class Sprite extends Object3D {
 	constructor( material = new SpriteMaterial() ) {
 
 		super();
+
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -264,5 +267,9 @@ function transformVertex( vertexPosition, mvPosition, center, scale, sin, cos ) 
 	vertexPosition.applyMatrix4( _viewWorldMatrix );
 
 }
+
+// 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction
+const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Sprite.prototype.intersectsFrustum )();
+let _stockMarked = false;
 
 export { Sprite };
