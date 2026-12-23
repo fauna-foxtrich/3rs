@@ -62,7 +62,7 @@ let scratchPtr = 0, scratchSize = 0;
 /** Escape-hatch coverage (3rs/gate/README.md): Mesh raycasts answered by the kernel / handed to stock's loops. */
 export const coverage = { handled: 0, declined: 0 };
 
-const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0, verifies: 0, stale: 0, scratchBytes: 0, noMemory: 0 };
+const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0, verifies: 0, stale: 0, scratchBytes: 0, noMemory: 0, reentered: 0 };
 
 function boot() {
 
@@ -510,9 +510,27 @@ function build( c, geometry ) {
  * @param {Function} check - Mesh.js's checkGeometryIntersection.
  * @return {boolean}
  */
+// The ray, side-mode and hit blocks are module-wide: a query must not start while another is under way. User code
+// inside one (a material's side getter, an index attribute's getX, ...) may raycast again; that inner raycast takes the
+// stock path, which shares nothing with the outer one.
+let busy = false;
+
 export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
-	if ( raycastMesh_( object, raycaster, intersects, ray, check ) === true ) { coverage.handled ++; return true; }
+	if ( busy === true ) { stats.stock ++; stats.reentered ++; coverage.declined ++; return false; }
+	busy = true;
+	let done;
+	try {
+
+		done = raycastMesh_( object, raycaster, intersects, ray, check );
+
+	} finally {
+
+		busy = false;
+
+	}
+
+	if ( done === true ) { coverage.handled ++; return true; }
 	coverage.declined ++;
 	return false;
 
@@ -660,8 +678,6 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 		}
 
-		const U8 = slab.U8;
-
 		for ( let r = 0; r < nr; r ++ ) {
 
 			const m = material[ groups[ c.rangeGroup[ r ] ].materialIndex ];
@@ -671,8 +687,8 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 			} // stock throws on m.side; let it
 
-			const side = m.side;
-			U8[ modesPtr + r ] = side === BackSide ? 1 : ( side === FrontSide ? 0 : 2 );
+			const side = m.side; // a getter here may allocate and grow the memory: the array is fetched after it
+			slab.U8[ modesPtr + r ] = side === BackSide ? 1 : ( side === FrontSide ? 0 : 2 );
 
 		}
 

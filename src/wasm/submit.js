@@ -127,18 +127,27 @@ function resync( t, l, list, base, from, n ) {
 
 	for ( let i = from; i < n; i ++ ) {
 
+		// the facts are user-reachable properties: a getter may allocate and grow the memory, so every value is read
+		// into a local before the (live) array it goes to is named, and the draw facts are written again if it grew
 		const U32 = MEM_U32, row = U32[ PERM + i ];
 		if ( ( MEM_U8[ LF + row ] & FL_ESC ) !== 0 ) continue;
 		const ms = U32[ MAT + row ], gs = U32[ GEO + row ];
-		if ( ms !== pm && ms !== 0 ) { pm = ms; MEM_U32[ M.FLAGS.at( ms ) ] = materialFlags( list[ i ].material ); MEM_U32[ M.STAMP.at( ms ) ] = stamp; }
+		if ( ms !== pm && ms !== 0 ) { pm = ms; const f = materialFlags( list[ i ].material ); MEM_U32[ M.FLAGS.at( ms ) ] = f; MEM_U32[ M.STAMP.at( ms ) ] = stamp; }
 
 		if ( gs !== pg && gs !== 0 ) {
 
 			pg = gs;
-			const g = list[ i ].geometry, F64 = MEM_F64;
-			MEM_U32[ G.FLAGS.at( gs ) ] = geometryFacts( g, F64, G.DRAW.at( gs ) );
+			const g = list[ i ].geometry, gen = slab.generation;
+			let f = geometryFacts( g, MEM_F64, G.DRAW.at( gs ) );
+			if ( slab.generation !== gen ) f = geometryFacts( g, MEM_F64, G.DRAW.at( gs ) ); // its G_DRAW went to dead arrays
+			MEM_U32[ G.FLAGS.at( gs ) ] = f;
 			const s = g.boundingSphere;
-			if ( s !== null && s !== undefined ) { const p = G.SPHERE.at( gs ), c = s.center; F64[ p ] = c.x; F64[ p + 1 ] = c.y; F64[ p + 2 ] = c.z; F64[ p + 3 ] = s.radius; MEM_U32[ G.STAMP.at( gs ) ] = stamp; }
+			if ( s !== null && s !== undefined ) {
+
+				const c = s.center, x = c.x, y = c.y, z = c.z, r = s.radius, p = G.SPHERE.at( gs );
+				MEM_F64[ p ] = x; MEM_F64[ p + 1 ] = y; MEM_F64[ p + 2 ] = z; MEM_F64[ p + 3 ] = r; MEM_U32[ G.STAMP.at( gs ) ] = stamp;
+
+			}
 
 		}
 
@@ -300,10 +309,11 @@ function replay( R, t, l, base, list, scene, camera ) {
 		if ( factsValid( t, l ) === false ) resync( t, l, list, base, from, n );
 
 		// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
-		const F64 = MEM_F64, ce = camera.matrixWorldInverse.elements;
+		// (the camera's properties first: a getter there may allocate and grow the memory)
+		const ce = camera.matrixWorldInverse.elements, mask = cl.mask | 0, F64 = MEM_F64;
 		for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
 		U32 = MEM_U32;
-		U32[ Q + 4 ] = from; U32[ Q + 6 ] = cl.mask | 0;
+		U32[ Q + 4 ] = from; U32[ Q + 6 ] = mask;
 
 		ex.submit_plan( bP );
 		slab.crossings ++; submitStats.crossings ++;

@@ -578,6 +578,7 @@ const kMS = Symbol( '3rs_ms' ); // PropertyMixer and AnimationMixer: the MixerSt
 const kOwner = Symbol( '3rs_owner' ); // PropertyBinding: the PropertyMixer that owns it
 const kAT = Symbol( '3rs_at' ); // AnimationAction: its track table
 const kAGen = Symbol( '3rs_agen' ); // AnimationAction: memGen its interpolants' result buffers were checked at
+const kAWasm = Symbol( '3rs_awasm' ); // AnimationAction: some interpolant writes into wasm memory (repointResults)
 
 export { kPMA, kPMW, kPMV, kPMGen, F64 as HEAP_F64, memGen as HEAP_GEN };
 
@@ -658,11 +659,13 @@ export function mixerSaveOriginal( pm ) {
 function repointResults( action ) {
 
 	const interpolants = action._interpolants, pms = action._propertyBindings;
+	let wasm = false;
 
 	for ( let j = 0, n = interpolants.length; j < n; j ++ ) {
 
 		const pm = pms[ j ];
 		if ( pm === undefined || pm[ kPMGen ] === PRIVATE || pm[ kPMGen ] === undefined ) continue;
+		wasm = true;
 		const rb = interpolants[ j ].resultBuffer;
 		const view = pm.buffer;
 		if ( rb !== view && rb !== null && rb !== undefined && rb[ kPMTok ] === pm[ kPMTok ] ) interpolants[ j ].resultBuffer = view;
@@ -670,6 +673,7 @@ function repointResults( action ) {
 	}
 
 	action[ kAGen ] = memGen;
+	action[ kAWasm ] = wasm; // some track writes into wasm memory
 
 }
 
@@ -1079,7 +1083,9 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 		if ( at !== undefined && at.live ) writeBack( action, at ); // the JS interpolants take over
 		coverage.declined += action._interpolants.length;
-		return false;
+		if ( action[ kAWasm ] !== true ) return false; // nothing of it is in wasm memory: stock's loop
+		jsTracks( action, null, clipTime, weight, accuIndex, action.blendMode === AdditiveAnimationBlendMode );
+		return true;
 
 	}
 
@@ -1116,33 +1122,31 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 		// a JS track accumulating into a buffer the kernel also accumulates into: catch up first, to keep stock's order
 		if ( at.jsShared && nCmd > 0 ) flush();
 
-		const interpolants = action._interpolants, propertyMixers = action._propertyBindings;
-
-		if ( additive ) {
-
-			for ( let i = 0, l = js.length; i !== l; ++ i ) {
-
-				const j = js[ i ];
-				interpolants[ j ].evaluate( clipTime );
-				propertyMixers[ j ].accumulateAdditive( weight );
-
-			}
-
-		} else {
-
-			for ( let i = 0, l = js.length; i !== l; ++ i ) {
-
-				const j = js[ i ];
-				interpolants[ j ].evaluate( clipTime );
-				propertyMixers[ j ].accumulate( accuIndex, weight );
-
-			}
-
-		}
+		jsTracks( action, js, clipTime, weight, accuIndex, additive );
 
 	}
 
 	return true;
+
+}
+
+// Stock's evaluate + accumulate loop over the tracks `js` (null: every track). An interpolant on the JS path may
+// be user code (a patched evaluate) that allocates and grows the memory: its own result then went to a detached
+// view (the writes are dropped) and so would the results of the tracks after it. The buffers are pointed at the
+// current views, and in that rare case the interpolant is evaluated again, into its current buffer.
+function jsTracks( action, js, clipTime, weight, accuIndex, additive ) {
+
+	const interpolants = action._interpolants, propertyMixers = action._propertyBindings;
+	const l = js === null ? interpolants.length : js.length;
+
+	for ( let i = 0; i !== l; ++ i ) {
+
+		const j = js === null ? i : js[ i ], g = memGen; // (current at entry: actionEvaluate repoints first)
+		interpolants[ j ].evaluate( clipTime );
+		if ( memGen !== g ) { repointResults( action ); interpolants[ j ].evaluate( clipTime ); }
+		if ( additive ) propertyMixers[ j ].accumulateAdditive( weight ); else propertyMixers[ j ].accumulate( accuIndex, weight );
+
+	}
 
 }
 

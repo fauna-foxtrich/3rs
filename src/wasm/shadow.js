@@ -116,7 +116,7 @@ function flush() {
 // sync, an unusual frustum, memory full). Not counted while the organ is switched off.
 export const coverage = { handled: 0, declined: 0 };
 
-export const shadowStats = { walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0 };
+export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0 };
 
 // ---- Object3D state --------------------------------------------------------------------------
 
@@ -293,6 +293,32 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 
 }
 
+// a walk's parameters (frustum, root, layers, its table and output block, the light camera's view matrix)
+function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera ) {
+
+	const F64 = slab.F64, U32 = slab.U32;
+	const planes = frustum.planes;
+
+	for ( let j = 0; j < 6; j ++ ) {
+
+		const plane = planes[ j ], n = plane.normal, p = P_F64 + j * 4;
+		F64[ p ] = n.x; F64[ p + 1 ] = n.y; F64[ p + 2 ] = n.z; F64[ p + 3 ] = plane.constant;
+
+	}
+
+	U32[ P_U32 ] = ord.ptr;
+	U32[ P_U32 + 1 ] = ord.count;
+	slab.I32[ P_U32 + 2 ] = layers.mask;
+	U32[ P_U32 + 3 ] = type === VSMShadowMap ? 1 : 0;
+	U32[ P_U32 + 4 ] = stamp;
+	U32[ P_U32 + 5 ] = 0; // walk from the root
+	U32[ P_U32 + 7 ] = t.h;
+	U32[ P_U32 + 8 ] = t[ kMV ].b;
+	const mvi = shadowCamera.matrixWorldInverse.elements;
+	for ( let j = 0; j < 16; j ++ ) F64[ P_MVI + j ] = mvi[ j ];
+
+}
+
 function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
 	if ( organOff( 'shadow' ) ) return false;
@@ -338,28 +364,21 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	}
 
-	// parameters
+	// parameters. A getter on the light's camera or layers may allocate and grow the memory: the writes after it
+	// would go to dead arrays and the kernel would read the last walk's values. Written again with fresh arrays if
+	// the memory moved under them (the same reads again); moved twice: this walk is stock's.
 
-	let F64 = slab.F64, U32 = slab.U32;
-	const planes = frustum.planes;
+	let g0 = slab.generation;
+	walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera );
 
-	for ( let j = 0; j < 6; j ++ ) {
+	if ( slab.generation !== g0 ) {
 
-		const plane = planes[ j ], n = plane.normal, p = P_F64 + j * 4;
-		F64[ p ] = n.x; F64[ p + 1 ] = n.y; F64[ p + 2 ] = n.z; F64[ p + 3 ] = plane.constant;
+		shadowStats.regrows ++;
+		g0 = slab.generation;
+		walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera );
+		if ( slab.generation !== g0 ) { t.drop(); shadowStats.stock ++; coverage.declined ++; return false; }
 
 	}
-
-	U32[ P_U32 ] = ord.ptr;
-	U32[ P_U32 + 1 ] = ord.count;
-	slab.I32[ P_U32 + 2 ] = layers.mask;
-	U32[ P_U32 + 3 ] = type === VSMShadowMap ? 1 : 0;
-	U32[ P_U32 + 4 ] = stamp;
-	U32[ P_U32 + 5 ] = 0; // walk from the root
-	U32[ P_U32 + 7 ] = t.h;
-	U32[ P_U32 + 8 ] = t[ kMV ].b;
-	const mvi = shadowCamera.matrixWorldInverse.elements;
-	for ( let j = 0; j < 16; j ++ ) F64[ P_MVI + j ] = mvi[ j ];
 
 	for ( ; ; ) {
 
@@ -390,8 +409,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 	// stock path of an escape), which replaces the arrays: they are re-read when slab.generation moves.
 
 	const n = t.n;
-	U32 = slab.U32;
-	let U8 = MEM_U8, gen = slab.generation;
+	let U32 = slab.U32, U8 = MEM_U8, gen = slab.generation;
 	const objs = ord.objs, SG = slotGeometries, SM = slotMaterials;
 	const OSLOT = t.OSLOT, OPOS = t.OPOS, LF = t.LF, mvAt = t[ kMV ].b >>> 3;
 	const epoch = mvEpoch;
@@ -431,6 +449,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 		const k = U32[ OPOS + r ];
 		const lf = U8[ LF + r ];
+		const slot = U32[ OSLOT + r ]; // read now: a getter in the tests below may grow the memory
 		const object = objs[ k ];
 
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter ) {
@@ -463,7 +482,6 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		const b = mvAt + r * MV_STRIDE;
 		mvPublishShadowAt( object, b );
 
-		const slot = U32[ OSLOT + r ];
 		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry
 		const material = SM[ slot ];
 
@@ -549,9 +567,9 @@ function cont( r, n ) {
 		if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
 		const lf = U8[ LF + r ];
 		if ( ( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST ) break;
-		const object = objs[ U32[ OPOS + r ] ];
+		const object = objs[ U32[ OPOS + r ] ], slot = U32[ OSLOT + r ]; // the slot first: a getter below may grow the memory
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter || object.customDepthMaterial !== undefined ) break;
-		const slot = U32[ OSLOT + r ], material = SM[ slot ], b = mvAt + r * MV_STRIDE;
+		const material = SM[ slot ], b = mvAt + r * MV_STRIDE;
 
 		if ( material !== src ) {
 
@@ -561,6 +579,8 @@ function cont( r, n ) {
 			const d = getDepthMaterial( object, material, light, type );
 			if ( d !== dm || d.side !== side || d.version !== ver || d.wireframe !== false ) break;
 			src = material;
+			// getDepthMaterial reads the material (a getter there may allocate): the block below is read through F
+			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
 
 		}
 
