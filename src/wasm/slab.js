@@ -1412,6 +1412,24 @@ function refreshList( list, a, z ) {
 
 }
 
+// The matrices handed out while a pass was calling a JS-driven child: only those of the range that has just been computed.
+// An object further up has had its turn in this pass: what user code writes into its matrix now stays there, as in stock.
+function refreshLate( c, from, to ) {
+
+	const { late, objs } = c, pos = late.pos, n = pos.length;
+
+	if ( pos[ n - 1 ] === - 1 ) { // positions are looked up once per matrix
+
+		const at = new Map();
+		for ( let k = 0; k < c.count; k ++ ) { const h = objs[ k ][ kSlot ]; if ( h !== undefined ) at.set( h.f, k ); }
+		for ( let j = n - 1; j >= 0 && pos[ j ] === - 1; j -- ) { const k = at.get( late.f[ j ] ); pos[ j ] = k === undefined ? - 2 : k; }
+
+	}
+
+	for ( let j = 0; j < n; j ++ ) if ( pos[ j ] >= from && pos[ j ] < to ) refreshList( late, j, j + 1 );
+
+}
+
 // the same two steps for one object
 function absorbOne( o, h, xb ) {
 
@@ -1444,7 +1462,7 @@ function listExposed( o, h, world ) {
 	while ( a !== null && a !== undefined ) {
 
 		const c = a[ kOrder ];
-		if ( c !== undefined && c.version === allOrders ) listMirror( c.late, o, h, world, 0 );
+		if ( c !== undefined && c.version === allOrders ) listMirror( c.late, o, h, world, - 1 );
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: let the orders be rebuilt instead
 		if ( isBarrier( a, a.parent ) ) return; // the passes from further up do not compute what is below it (see walkListed)
 		a = a.parent;
@@ -2070,7 +2088,7 @@ export function updateTree( root, force, viaUWM ) {
 		}
 
 		if ( end > cur ) refreshList( exl, cur, end );
-		if ( late.e.length > 0 ) refreshList( late, 0, late.e.length );
+		if ( late.e.length > 0 ) refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );
 
 		cur = end;
 		if ( j === nb ) break;
