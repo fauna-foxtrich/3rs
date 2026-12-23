@@ -24,7 +24,9 @@
 //                   writes: Object3D accessors, classify, per-render check   reads: kernel, glue
 //     +25 u8  KIND  0 none, 1 Group, 2 fast Mesh/Line/Points, 3 stock JS per object   writes: classify   reads: kernel
 //     +26 u8  CF2   1 (glue) the slot's geometry / material are kept in SG / SM, 2 (kernel) AFF is valid, 4 (glue,
-//                   classify) a fast Mesh (not Line / Points): read by the submit kernel
+//                   classify) a fast Mesh (not Line / Points): read by the submit kernel, and for KIND 3 (glue,
+//                   classify): 8 a Sprite, 16 an object with a sphere of its own (skinned, instanced, batched), both
+//                   decided by the kernel from their record in cullkinds.js; 32 a light
 //     +27 u8  SF    (render seam S3: the shadow organ's bits, RENDER-SEAM §2.2 byte 26) 1 castShadow is truthy,
 //                   2 receiveShadow is truthy (writes: Object3D accessors, src/wasm/shadow.js), 4 one of the two
 //                   is shadowed by a class or an own property (writes: classify)        reads: shadow kernel
@@ -56,6 +58,7 @@
 
 import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
+import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -83,7 +86,7 @@ function init() {
 	// way (a fetched kernel: slab.js, "loading the kernel"). Until it is, cullProject returns 0 (stock).
 	COL = slab.addColumn( 'cull', Uint8Array, 32 );
 	META = slab.column( 'meta' );
-	bPARAMS = slab.alloc( 400 );
+	bPARAMS = slab.alloc( 416 );
 	P_F64 = bPARAMS >>> 3; P_U32 = ( bPARAMS + 328 ) >>> 2;
 	slab.onKernel( k => {
 
@@ -101,7 +104,8 @@ export const R_SF = 27;
 export const SF_CAST = 1, SF_RECEIVE = 2, SF_BLIND = 4;
 
 const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16, CF_STALE = 32, CF_LOD = 64, CF_SHADOW = 128;
-const CF2_RETAINED = 1, CF2_MESH = 4;
+const CF2_RETAINED = 1, CF2_MESH = 4, CF2_SPRITE = 8, CF2_OWN = 16, CF2_LIGHT = 32, CF2_ODDVIS = 64, CF2_REC = CF2_SPRITE | CF2_OWN;
+const FL_KIND = 64, FL_SPRITE = 128; // cull.rs: main-list rows written from a cullkinds.js record; of a Sprite
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
 
@@ -113,7 +117,7 @@ const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
  */
 export const coverage = { handled: 0, declined: 0 };
 
-export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, regrows: 0, jsSorts: 0, kernelSorts: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
+export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, regrows: 0, jsSorts: 0, kernelSorts: 0, fullSorts: 0, kinds: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
 
 // ---- Object3D state --------------------------------------------------------------------------
@@ -149,7 +153,13 @@ export function setVisible( o, v ) {
 	if ( p === undefined ) { own( o, 'visible', v ); return; }
 	o[ kVisible ] = v;
 	writes ++;
-	if ( v === false ) U8[ p + R_CF ] &= ~ CF_VISIBLE; else U8[ p + R_CF ] |= CF_VISIBLE;
+	if ( v === false ) U8[ p + R_CF ] &= ~ CF_VISIBLE;
+	else {
+
+		U8[ p + R_CF ] |= CF_VISIBLE;
+		if ( v !== true ) U8[ p + R_CF2 ] |= CF2_ODDVIS; // from now on the bit does not say what the field holds (updateLods)
+
+	}
 
 }
 
@@ -321,6 +331,12 @@ export function bindMaterial( o, m ) {
 // three's own intersectsFrustum implementations (Mesh, Line, Points) are the ones the kernel reproduces
 export function markStockFrustumTest( fn ) { fn[ kStock ] = true; }
 
+// three's own Skeleton.update: runs no user code, though it calls into the kernel (see fill)
+export function markStockSkeletonUpdate( fn ) { fn[ kStock ] = true; }
+
+// three's own LOD.update, which updateLods reproduces
+export function markStockLodUpdate( fn ) { fn[ kStock ] = true; }
+
 // the accessors of Object3D.prototype; a class or an object that shadows one is left to stock. The last two are
 // the shadow organ's (the SF byte): one shadowed makes only that object's shadow-pass test stock's.
 const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers', 'castShadow', 'receiveShadow' ];
@@ -362,20 +378,37 @@ function checkProto( proto ) {
 
 const hasOwn = Object.prototype.hasOwnProperty;
 
+// a field three's constructor made, still a plain one (a class may answer it with an accessor of its own)
+function plain( o, name ) {
+
+	const d = Object.getOwnPropertyDescriptor( o, name );
+	return d !== undefined && d.get === undefined && d.set === undefined;
+
+}
+
 function classify( o, p ) {
 
 	let cf = U8[ p + R_CF ] | CF_KINDED;
-	let kind = K_NONE;
+	let kind = K_NONE, rec = 0;
 
 	// in the order projectObject tests it
 	if ( o.isGroup ) kind = K_GROUP;
 	else if ( o.isLOD ) cf |= CF_LOD;
-	else if ( o.isLight || o.isSprite ) kind = K_ESC;
-	else if ( o.isMesh || o.isLine || o.isPoints ) {
+	else if ( o.isLight ) { kind = K_ESC; rec = CF2_LIGHT; } else if ( o.isSprite ) {
 
-		kind = ( o[ kGeometry ] !== undefined && o[ kForeign ] === false && o.boundingSphere === undefined &&
-			o.isInstancedMesh !== true && o.isSkinnedMesh !== true && o.intersectsFrustum[ kStock ] === true &&
-			hasOwn.call( o, 'geometry' ) === false && hasOwn.call( o, 'material' ) === false ) ? K_FAST : K_ESC;
+		kind = K_ESC;
+		if ( o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true && plain( o, 'center' ) && plain( o, 'geometry' ) && plain( o, 'material' ) ) rec = CF2_SPRITE;
+
+	} else if ( o.isMesh || o.isLine || o.isPoints ) {
+
+		kind = K_ESC;
+
+		if ( o[ kGeometry ] !== undefined && o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true &&
+			hasOwn.call( o, 'geometry' ) === false && hasOwn.call( o, 'material' ) === false ) {
+
+			if ( o.boundingSphere !== undefined ) { if ( plain( o, 'boundingSphere' ) ) rec = CF2_OWN; } else if ( o.isInstancedMesh !== true && o.isSkinnedMesh !== true ) kind = K_FAST;
+
+		}
 
 	}
 
@@ -388,7 +421,8 @@ function classify( o, p ) {
 
 	U8[ p + R_KIND ] = kind;
 	U8[ p + R_CF ] = cf;
-	if ( kind === K_FAST && o.isMesh === true ) U8[ p + R_CF2 ] |= CF2_MESH; else U8[ p + R_CF2 ] &= ~ CF2_MESH;
+	if ( kind === K_FAST && o.isMesh === true ) rec = CF2_MESH;
+	U8[ p + R_CF2 ] = U8[ p + R_CF2 ] & ~ ( CF2_MESH | CF2_REC | CF2_LIGHT ) | rec;
 	MEM_U32[ ( p + R_OID ) >>> 2 ] = o.id;
 
 }
@@ -398,7 +432,7 @@ function derive( c, ord ) {
 	const count = ord.count, objs = ord.objs, at = ord.ptr >>> 2;
 	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >> 3 ) );
 	const rec = c.rec, fastPos = c.fastPos, fastFlags = c.fastFlags;
-	const lods = [];
+	const lods = [], lodPos = [], lodFlags = [], lodWorld = [];
 	let stock = false, esc = 0;
 	fastPos.length = 0; fastFlags.length = 0; c.fastE = c.fastB = null;
 
@@ -412,14 +446,20 @@ function derive( c, ord ) {
 
 		if ( ( cf & ( CF_ODD | CF_LAYERS | CF_SHADOW ) ) !== 0 ) stock = true;
 
-		if ( ( cf & CF_LOD ) !== 0 ) lods.push( objs[ k ] );
-		else if ( U8[ p + R_KIND ] === K_FAST ) { fastPos.push( k ); fastFlags.push( META.ptr( slot ) + 12 ); } // the seam's flags address
-		else if ( U8[ p + R_KIND ] === K_ESC ) esc ++;
+		if ( ( cf & CF_LOD ) !== 0 ) { lods.push( objs[ k ] ); lodPos.push( k ); lodFlags.push( META.ptr( slot ) + 12 ); lodWorld.push( objs[ k ][ kSlot ].x + XF_WORLD ); }
+		else if ( U8[ p + R_KIND ] >= K_FAST ) {
+
+			const cf2 = U8[ p + R_CF2 ];
+			if ( U8[ p + R_KIND ] === K_FAST || ( cf2 & CF2_REC ) !== 0 ) { fastPos.push( k ); fastFlags.push( META.ptr( slot ) + 12 ); } // the seam's flags address
+			else if ( ( cf2 & CF2_LIGHT ) === 0 ) esc ++;
+
+		}
 
 	}
 
 	c.ordStamp = ord.stamp;
 	c.lods = lods.length > 0 ? lods : null;
+	c.lodPos = lodPos; c.lodFlags = lodFlags; c.lodWorld = lodWorld; c.lodObjs = null; c.lodRecs = null;
 	c.stock = stock;
 	c.escKinds = esc;
 	c.bindVersion = 0;
@@ -430,7 +470,7 @@ function derive( c, ord ) {
 // the distinct geometries and materials bound to the fast objects of an order (read from the records)
 let epoch = 0;
 
-function collect( c, ord ) {
+function collect( c, ord, scene ) {
 
 	epoch = ( epoch + 1 ) >>> 0;
 	if ( epoch === 0 ) epoch = 1;
@@ -439,6 +479,8 @@ function collect( c, ord ) {
 	const rec = c.rec, fastPos = c.fastPos, at = ord.ptr >>> 2, U32 = MEM_U32;
 	geoms.length = 0; geomSph.length = 0; geomSt.length = 0; geomDr.length = 0; geomFl.length = 0; mats.length = 0; matFl.length = 0; matSt.length = 0;
 	let esc = c.escKinds;
+	const x = c.kinds, objs = ord.objs;
+	kindsClear( x );
 	// a slot's index in a column is constant; slots under SPACE_SLOTS (block 0) are base + slot, no directory read
 	const gm0 = GS !== null && GS.blocks > 0 ? GMARK.at( 0 ) : 0, mm0 = MS !== null && MS.blocks > 0 ? MMARK.at( 0 ) : 0;
 
@@ -446,7 +488,15 @@ function collect( c, ord ) {
 
 		const k = fastPos[ j ], p = rec[ k ];
 		const g = U32[ ( p + R_GEOM ) >>> 2 ], m = U32[ ( p + R_MAT ) >>> 2 ];
-		if ( g === 0 || m === 0 ) esc ++; // a material array, or no record: stock code every render
+
+		if ( m === 0 || U8[ p + R_KIND ] !== K_FAST ) { // decided from a record of its own (cullkinds.js), unless it has no slots
+
+			const slot = U32[ at + 3 * k ], sprite = ( U8[ p + R_CF2 ] & CF2_SPRITE ) !== 0;
+			if ( sprite || ( g !== 0 && ( m !== 0 || Array.isArray( SM[ slot ] ) ) ) ) kindsAdd( x, k, objs[ k ], sprite, ( U8[ p + R_CF2 ] & CF2_OWN ) !== 0, SG[ slot ], g, SM[ slot ], m );
+			else esc ++;
+			if ( U8[ p + R_KIND ] !== K_FAST ) continue;
+
+		} else if ( g === 0 ) esc ++; // no record: stock code every render
 
 		// indices into the columns are constant for the life of a slot: kept for the per-render sync
 		if ( g !== 0 ) { const q = g < SPACE_SLOTS ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); geomDr.push( G.DRAW.at( g ) ); geomFl.push( G.FLAGS.at( g ) ); } }
@@ -459,8 +509,10 @@ function collect( c, ord ) {
 	// against this tree's own stock path (off: ['cull']): all of them 0.75x to 0.85x, three quarters 0.96x to
 	// 1.6x (parity within the noise), half 1.15x to 1.45x. From three quarters on the scene takes the stock path.
 	c.mostlyStock = esc * 4 >= ( c.escKinds + fastPos.length ) * 3 && esc > 0;
+	if ( kindsCollected( x, scene ) === false ) { c.bindVersion = 0; return false; } // memory full: this render is stock's
 	c.bindVersion = bindVersion;
 	cullStats.collects ++;
+	return true;
 
 }
 
@@ -500,6 +552,11 @@ function ensureKeys( rows ) {
 }
 
 // ---- per render ------------------------------------------------------------------------------
+
+// A scene of this many nodes or fewer goes to stock: setting up the crossing costs more than it saves. The full-screen
+// quads of post-processing are such scenes (one node), rendered many times a frame. Mac, bloom:1, whole frame, 10 fresh
+// pages a side: 0.124 ms with the organ, 0.100 without (trunk 0.120).
+const TINY = 4;
 
 let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();
@@ -597,14 +654,84 @@ function projectStock( object, camera, groupOrder, sortObjects, list, state, obj
 
 }
 
-function reachable( o, root ) {
+// The LOD.update calls of the walk. three's own is reproduced here without touching the level objects (their visible
+// flag is in their records) and without storing a flag that already has the value: with many LODs those stores and
+// the cache misses behind them cost more than the rest of the pass. An update that is not three's, a level object
+// this module knows nothing about or a world matrix user code holds: the LOD's own update().
+const _lodDone = []; // those of this pass: a resumed walk does not call them again
+const LOD_LEVELS = 8; // levels kept per LOD; one with more uses its own update()
 
-	for ( ; ; ) {
+function updateLods( c, ord, camera ) {
 
-		if ( o.visible === false ) return false;
-		if ( o === root ) return true;
-		o = o.parent;
-		if ( o === null ) return false;
+	_lodDone.length = 0;
+	const lods = c.lods, lodPos = c.lodPos, lodFlags = c.lodFlags, lodWorld = c.lodWorld, rec = c.rec, order = ord.ptr >>> 2, cam = camera.layers.mask;
+	// a level's object as last seen, and its record address (0: use its visible property)
+	if ( c.lodObjs === null ) { c.lodObjs = new Array( lods.length * LOD_LEVELS ).fill( null ); c.lodRecs = new Uint32Array( lods.length * LOD_LEVELS ); }
+	const seen = c.lodObjs, recs = c.lodRecs;
+
+	next: for ( let j = 0, n = lods.length; j < n; j ++ ) {
+
+		// reached by the walk: it and everything above it visible (parents come first, so theirs is settled)
+		let k = lodPos[ j ];
+		if ( ( MEM_I32[ ( rec[ k ] + R_LAY ) >>> 2 ] & cam ) === 0 ) continue;
+
+		for ( ; ; ) {
+
+			if ( ( U8[ rec[ k ] + R_CF ] & CF_VISIBLE ) === 0 ) continue next;
+			if ( k === 0 ) break;
+			k = MEM_U32[ order + 3 * k + 2 ];
+
+		}
+
+		const lod = lods[ j ];
+		if ( lod.autoUpdate !== true ) continue;
+
+		const levels = lod.levels, l = levels.length, f = lodFlags[ j ], at = j * LOD_LEVELS;
+		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0;
+
+		for ( let i = 0; i < l && own; i ++ ) {
+
+			const o = levels[ i ].object;
+
+			if ( o !== seen[ at + i ] ) {
+
+				// a level object given twice is written twice: left to update()
+				for ( let q = 0; q < l; q ++ ) if ( q !== i && levels[ q ].object === o ) own = false;
+				const p = o[ kC ];
+				if ( own === false || p === undefined || ( U8[ p + R_CF ] & ( CF_KINDED | CF_SHADOW ) ) !== CF_KINDED ) { own = false; break; }
+				seen[ at + i ] = o; recs[ at + i ] = p;
+
+			}
+
+			if ( ( U8[ recs[ at + i ] + R_CF2 ] & CF2_ODDVIS ) !== 0 ) own = false;
+
+		}
+
+		if ( own === false ) { _lodDone.push( lod ); lod.update( camera ); continue; }
+		if ( l <= 1 ) continue;
+
+		const e = worldOf( camera ).elements, x = lodWorld[ j ];
+		const dx = e[ 12 ] - MEM_F64[ x + 12 ], dy = e[ 13 ] - MEM_F64[ x + 13 ], dz = e[ 14 ] - MEM_F64[ x + 14 ];
+		const distance = Math.sqrt( dx * dx + dy * dy + dz * dz ) / camera.zoom;
+		let i = 1;
+
+		for ( ; i < l; i ++ ) {
+
+			const level = levels[ i ];
+			let levelDistance = level.distance;
+			if ( ( U8[ recs[ at + i ] + R_CF ] & CF_VISIBLE ) !== 0 ) levelDistance -= levelDistance * level.hysteresis;
+			if ( ! ( distance >= levelDistance ) ) break;
+
+		}
+
+		if ( lod._currentLevel !== i - 1 ) lod._currentLevel = i - 1;
+
+		for ( let q = 0; q < l; q ++ ) {
+
+			const v = q === i - 1;
+			if ( ( ( U8[ recs[ at + q ] + R_CF ] & CF_VISIBLE ) !== 0 ) !== v ) seen[ at + q ].visible = v;
+
+		}
 
 	}
 
@@ -677,6 +804,8 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 	U32[ P_U32 + 5 ] = 0; U32[ P_U32 + 6 ] = 0; U32[ P_U32 + 7 ] = 0; U32[ P_U32 + 8 ] = 0; // rows, list counts
 	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = t.h; U32[ P_U32 + 12 ] = bKEYS; U32[ P_U32 + 13 ] = keysCap;
 	U32[ P_U32 + 14 ] = 0; U32[ P_U32 + 16 ] = 1; // walk from the root; sortable until a NaN key
+	const kinds = c.kinds; // their records: kindsSync, before this
+	U32[ P_U32 + 17 ] = kinds.ptr; U32[ P_U32 + 18 ] = kinds.n; U32[ P_U32 + 19 ] = kinds.gptr; U32[ P_U32 + 20 ] = 0; U32[ P_U32 + 21 ] = kinds.pptr;
 
 }
 
@@ -708,9 +837,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( c === undefined ) {
 
 		c = scene[ kCull ] = {
-			ordStamp: - 1, rec: null, lods: null, stock: false, children: scene.children, childCount: scene.children.length,
+			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false, children: scene.children, childCount: scene.children.length,
 			fastPos: [], fastFlags: [], fastE: null, fastB: null, escKinds: 0, mostlyStock: false,
-			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: []
+			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
 
 	}
@@ -725,7 +854,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
 
-	if ( ord === null || ord.partial === true ) { cullStats.stock ++; coverage.declined ++; return 0; }
+	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof
 	if ( c.ordStamp !== ord.stamp ) derive( c, ord );
@@ -733,7 +862,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( c.stock === true ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
-	if ( c.bindVersion !== bindVersion ) collect( c, ord );
+	if ( c.bindVersion !== bindVersion && collect( c, ord, scene ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
 	if ( _prof ) cullStats.msPre += performance.now() - tp; // derive and collect (before msSync's span)
 
 	if ( c.mostlyStock === true ) { cullStats.declined ++; cullStats.stock ++; coverage.declined ++; return 0; }
@@ -759,18 +888,10 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// LOD.update() only writes the visible flag of the LOD's levels; stock runs it when the walk
 	// reaches the LOD, before it descends. Run them up front, parents before children.
 
-	const lods = c.lods;
+	if ( c.lods !== null ) updateLods( c, ord, camera );
 
-	if ( lods !== null ) {
-
-		for ( let j = 0, l = lods.length; j < l; j ++ ) {
-
-			const lod = lods[ j ];
-			if ( reachable( lod, scene ) && lod.layers.test( camera.layers ) && lod.autoUpdate === true ) lod.update( camera );
-
-		}
-
-	}
+	const kinds = c.kinds;
+	if ( kinds.n > 0 && kindsSync( kinds, scene, geometryRecord, materialRecord ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	const cfg = globalThis.__3RS;
 	const prof = cfg !== undefined && cfg !== null && cfg.prof === true; // __3RS.prof: split the phase time into cullStats.ms*
@@ -806,11 +927,12 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 				// its matrix was replaced since it was classified: three's own code has it from now on, for good
 				U8[ c.rec[ k ] + R_KIND ] = K_ESC;
+				U8[ c.rec[ k ] + R_CF2 ] &= ~ CF2_REC;
 				continue;
 
 			}
 
-			if ( U8[ c.rec[ k ] + R_KIND ] !== K_FAST ) continue;
+			if ( U8[ c.rec[ k ] + R_KIND ] !== K_FAST && ( U8[ c.rec[ k ] + R_CF2 ] & CF2_REC ) === 0 ) continue;
 			e = fastE[ j ] = o[ kMatrixWorld ].elements;
 			fastB[ j ] = o[ kSlot ].x + XF_WORLD;
 
@@ -852,7 +974,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	}
 
-
 	const byRust = sortObjects === true && customSort === false;
 
 	const t1 = prof ? performance.now() : 0;
@@ -877,6 +998,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const t2 = prof ? performance.now() : 0;
 
+	cullStats.kinds += kinds.n;
 	cullStats.stale += stale.length; // their CF_STALE bits stay set for this render's shadow pass (cleared at the next call)
 
 	if ( room === false ) {
@@ -891,6 +1013,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	coverage.handled ++;
 	t.kernelRows();
 	const r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth );
+	_lodDone.length = 0;
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
@@ -958,6 +1081,14 @@ function finishStock( object, geometry, camera, groupOrder, sortObjects, list, p
 
 }
 
+// The same for a Sprite: stock computed z before objects.update (it is in the row).
+function finishSprite( object, geometry, camera, groupOrder, z, list ) {
+
+	const material = object.material;
+	if ( material.visible ) list.push( object, geometry, material, groupOrder, camera.reversedDepth === true ? - z : z, null, camera );
+
+}
+
 // three's projectObject (r187), whole: what stock does for an object and its subtree
 function projectRec( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
 
@@ -973,7 +1104,7 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 		} else if ( object.isLOD ) {
 
-			if ( object.autoUpdate === true ) object.update( camera );
+			if ( object.autoUpdate === true && _lodDone.includes( object ) === false ) object.update( camera );
 
 		} else projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
 
@@ -1148,64 +1279,39 @@ function markRows( t, list ) {
 
 const _len3 = [ 0, 0, 0 ];
 
-// PERM from the push order: unsorted lists, or (kernel !== null) lists that are each either the kernel's items
-// in the kernel's sorted order (PERM's segment, kernel[ l ] long) or a single stock item
-function permFromRows( t, list, kernel ) {
+// PERM from the push order: unsorted lists
+function permFromRows( t, list ) {
 
 	const len = t.len;
 	len[ 0 ] = list.opaque.length; len[ 1 ] = list.transmissive.length; len[ 2 ] = list.transparent.length;
 	const rows = pushOrder( t, len );
-	const U32 = slab.U32;
-
-	if ( kernel !== null ) {
-
-		// the kernel's segments (at its own offsets) move to the lists' offsets; the rest is push order
-		let kb = t.PERM, w = 0;
-		for ( let l = 0; l < 3; l ++ ) {
-
-			if ( kernel[ l ] > 0 ) rows.set( U32.subarray( kb, kb + len[ l ] ), w );
-			w += len[ l ]; kb += kernel[ l ];
-
-		}
-
-	}
-
-	U32.set( rows.subarray( 0, len[ 0 ] + len[ 1 ] + len[ 2 ] ), t.PERM );
+	slab.U32.set( rows.subarray( 0, len[ 0 ] + len[ 1 ] + len[ 2 ] ), t.PERM );
 	t.perm = true;
 
 }
 
-// The table is complete for this render: PERM from the kernel when the lists hold only the kernel's items in the
-// kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
+// The table is complete for this render: PERM from the kernel when the lists are in the kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
 let _pending = null, _pendingOpaque = null; // a table whose PERM waits for the JS sort of its list
 // the last table finished (background may unshift into its list later in the same render). Held weakly: a strong
 // reference kept the last frame's table and opaque list, and with them every object of that frame, alive after the
 // scene had dropped them and the renderer had been disposed (the gate's churn check: a whole burst, 13,940 slots).
 let _shifted = null, _shiftedOpaque = null;
-const _kernelLen = [ 0, 0, 0 ];
 
-function finishTable( t, ok, r, list, sortObjects, stamp, depth, marked ) {
+function finishTable( t, ok, r, list, sortObjects, stamp, depth ) {
 
 	if ( ok === false ) { _lists[ 0 ] = _lists[ 1 ] = _lists[ 2 ] = null; t.drop(); return r; } // memory full while giving stock's items rows
-	if ( r === 1 && sortObjects === true && marked !== true ) markRows( t, list ); // the lists are still in push order
+	if ( r === 1 && sortObjects === true ) markRows( t, list ); // the lists are still in push order
 	_lists[ 0 ] = _lists[ 1 ] = _lists[ 2 ] = null;
 
 	if ( r === 2 ) {
 
-		const U32 = slab.U32;
-		_kernelLen[ 0 ] = U32[ P_U32 + 6 ]; _kernelLen[ 1 ] = U32[ P_U32 + 7 ]; _kernelLen[ 2 ] = U32[ P_U32 + 8 ];
-
-		if ( t.n === t.nk ) {
-
-			t.len[ 0 ] = _kernelLen[ 0 ]; t.len[ 1 ] = _kernelLen[ 1 ]; t.len[ 2 ] = _kernelLen[ 2 ];
-			t.perm = true;
-			cullStats.permKernel ++;
-
-		} else { permFromRows( t, list, _kernelLen ); cullStats.permPush ++; }
+		t.len[ 0 ] = list.opaque.length; t.len[ 1 ] = list.transmissive.length; t.len[ 2 ] = list.transparent.length;
+		t.perm = true;
+		cullStats.permKernel ++;
 
 	} else if ( sortObjects !== true ) {
 
-		permFromRows( t, list, null );
+		permFromRows( t, list );
 		cullStats.permPush ++;
 
 	} else {
@@ -1252,7 +1358,9 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 	// Giving stock-built items rows may move the table's columns: their indices are fetched again after that.
 	let F64 = slab.F64, U32 = slab.U32, U8m = slab.U8, gen = slab.generation;
 	let OPOS = t.OPOS, LF = t.LF, GO = t.GO, RO = t.RO, Z = t.Z, OID = t.OID, OSLOT = t.OSLOT, blk = t.block;
-	const sorted = U32[ P_U32 + 9 ] !== 0;
+	// the kernel's order will be the lists' (byRust: no sort function of the user's; not a NaN key among its rows): it
+	// has it already, unless stock code decides some position: then it sorts when those items have rows too (cull_sort)
+	const sorted = byRust && U32[ P_U32 + 16 ] !== 0;
 
 	if ( sorted && _pos.length < nvis ) _pos = new Uint32Array( Math.max( nvis, _pos.length * 2 ) );
 
@@ -1267,7 +1375,10 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 	// an attribute's onUpload for one), the kernel's verdicts for the objects after this one are void, and the
 	// rest of the traversal is three's own, from here (resume). Those rows stop being items (LIST_NONE).
 
-	const w0 = writes, x0 = slab.crossings, a0 = U8[ bANY ], stamp0 = ord.stamp;
+	// userEpoch moves when an upload callback of the user's is about to run in there.
+
+	const w0 = writes, a0 = U8[ bANY ], stamp0 = ord.stamp, ep0 = userEpoch;
+	let x0 = slab.crossings;
 
 	for ( let e = 0; e < nvis; e ++ ) {
 
@@ -1280,8 +1391,9 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
 			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
 			if ( ok ) ok = account( t, list, k, b0, b1, b2 );
+			const user = o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true; // see below
 
-			if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 ) {
+			if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
 
 				if ( ok ) noItems( t, e + 1, nvis );
 				const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
@@ -1301,12 +1413,18 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 				const o = objs[ k ];
 				const geometry = objects.update( o ); // a no-op for every later user of the same geometry
 
-				if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 ) {
+				// a skeleton's update is a kernel call too, not user code (unless it is the user's own)
+				// and the user's own may change anything, the spheres already read included, without a trace
+				let user = false;
+				if ( ( lf & FL_KIND ) !== 0 && o.isSkinnedMesh === true ) { if ( o.skeleton.update[ kStock ] !== true ) user = true; else if ( userEpoch === ep0 ) x0 = slab.crossings; }
+
+				if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
 
 					// what stock does after objects.update, then three's own code for the rest
 					noItems( t, e, nvis );
 					const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
-					finishStock( o, geometry, camera, slab.F64[ t.GO + e ], sortObjects, list, projScreenMatrix );
+					if ( ( lf & FL_SPRITE ) !== 0 ) finishSprite( o, geometry, camera, slab.F64[ t.GO + e ], slab.F64[ t.Z + e ], list );
+					else finishStock( o, geometry, camera, slab.F64[ t.GO + e ], sortObjects, list, projScreenMatrix );
 					if ( ok ) ok = account( t, list, k, b0, b1, b2 );
 					const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
 					const r = resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
@@ -1326,7 +1444,15 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 				// everything a render item holds is in the row or cached by slot: the object is not touched
 				const slot = U32[ OSLOT + e ];
 				if ( sorted ) _pos[ e ] = ( cls === 0 ? opaque : ( cls === 1 ? transmissive : transparent ) ).length;
-				list.pushItem( U32[ OID + e ], objs[ k ], SG[ slot ], SM[ slot ], F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls );
+
+				if ( ( lf & FL_KIND ) === 0 ) list.pushItem( U32[ OID + e ], objs[ k ], SG[ slot ], SM[ slot ], F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls, 0, null );
+				else if ( ( lf & FL_SPRITE ) !== 0 ) { const o = objs[ k ]; list.pushItem( U32[ OID + e ], o, o.geometry, o.material, F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls, 0, null ); } else {
+
+					const geometry = SG[ slot ], material = SM[ slot ], g = U32[ t.GROUP + e ];
+					const group = g === NO_SLOT ? null : geometry.groups[ g ]; // - 1: a single material
+					list.pushItem( U32[ OID + e ], objs[ k ], geometry, group === null ? material : material[ group.materialIndex ], F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls, U8m[ t.VAR + e ], group );
+
+				}
 
 			}
 
@@ -1342,26 +1468,30 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 	}
 
-	// put the kernel's entries in the kernel's order; items pushed by stock code follow them and,
-	// if there are any, the stock sort merges them in (its input is one long sorted run and a tail)
+	// put the lists in the kernel's order
 
 	const tA = _prof ? performance.now() : 0;
-	const nOpaque = U32[ P_U32 + 6 ], nTransmissive = U32[ P_U32 + 7 ], nTransparent = U32[ P_U32 + 8 ];
+	const l0 = opaque.length, l1 = transmissive.length, l2 = transparent.length;
 
-	// Items pushed by stock code are merged in by the stock sort, and stock's comparator gives an engine-defined
-	// order as soon as one key is NaN: then its input must be stock's, traversal order, which it is right now.
-	if ( nanKey( opaque, nOpaque ) || nanKey( transmissive, nTransmissive ) || nanKey( transparent, nTransparent ) ) { cullStats.jsSorts ++; return finishTable( t, ok, 1, list, sortObjects, stamp, depth ); }
+	if ( U32[ P_U32 + 9 ] === 0 || t.n !== t.nk ) {
 
-	// a JS sort will follow if a list holds stock's items too: the items get their rows before arrange moves them
-	const js = jsAfter( opaque, nOpaque ) || jsAfter( transmissive, nTransmissive ) || jsAfter( transparent, nTransparent );
-	if ( js && ok ) markRows( t, list );
+		// stock code decided some positions: the whole table is sorted now, its items included (a second crossing).
+		// Without rows for them, or with a key the kernel cannot take, the lists (still in push order) go to three's sort.
+		if ( ok === false || stockKeys( t ) === false ) { cullStats.jsSorts ++; return finishTable( t, ok, 1, list, sortObjects, stamp, depth ); }
+		const U = slab.U32;
+		U[ P_U32 + 5 ] = t.n; U[ P_U32 + 6 ] = l0; U[ P_U32 + 7 ] = l1; U[ P_U32 + 8 ] = l2;
+		U[ P_U32 + 12 ] = bKEYS; U[ P_U32 + 13 ] = keysCap;
+		ex.cull_sort( bPARAMS );
+		slab.crossings ++; cullStats.crossings ++; cullStats.fullSorts ++;
+
+	}
+
 	const PERM = t.PERM;
-	const a = arrange( opaque, PERM, nOpaque );
-	const b = arrange( transmissive, PERM + nOpaque, nTransmissive );
-	const d = arrange( transparent, PERM + nOpaque + nTransmissive, nTransparent );
+	arrange( opaque, PERM, l0, t );
+	arrange( transmissive, PERM + l0, l1, t );
+	arrange( transparent, PERM + l0 + l1, l2, t );
 
 	if ( _prof ) cullStats.msArrange += performance.now() - tA;
-	if ( a || b || d ) { cullStats.jsSorts ++; return finishTable( t, ok, 1, list, sortObjects, stamp, depth, true ); }
 	cullStats.kernelSorts ++;
 	return finishTable( t, ok, 2, list, sortObjects, stamp, depth );
 
@@ -1375,59 +1505,46 @@ function noItems( t, from, to ) {
 
 }
 
-// true if the list holds stock-pushed items (more than the kernel's m) and any item has a NaN sort key
-function nanKey( items, m ) {
+// The sort scratch for all rows of the table, with the material ids of the rows stock code's items got (the kernel
+// has no slot for those). False: a key the kernel's sort cannot reproduce (NaN: stock's comparator then gives an
+// engine-defined order that depends on the input's), or no memory.
+function stockKeys( t ) {
 
-	if ( items.length === m ) return false;
+	const n = t.n, nk = t.nk, side = t.side;
+	if ( ensureKeys( n ) === false ) return false;
+	const at = ( bKEYS + 32 * n ) >>> 2, U32 = slab.U32;
 
-	for ( let j = 0, l = items.length; j < l; j ++ ) {
+	for ( let r = nk; r < n; r ++ ) {
 
-		const it = items[ j ];
-		if ( it.z !== it.z || it.renderOrder !== it.renderOrder || it.groupOrder !== it.groupOrder ) return true;
+		const it = side[ r ], id = it.material.id;
+		if ( it.z !== it.z || it.renderOrder !== it.renderOrder || it.groupOrder !== it.groupOrder || id >>> 0 !== id ) return false;
+		U32[ at + r ] = id;
 
 	}
 
-	return false;
+	return true;
 
 }
-
-// what arrange( items, sorted, m ) will return, without doing it
-function jsAfter( items, m ) { return m === 0 ? items.length > 1 : items.length !== m; }
 
 let _pos = new Uint32Array( 1024 );
 const _tmp = [];
 
 // SCAFFOLD: remove when the draw organ lands
-// items[ 0 .. m ) become the kernel's m entries in sorted order, the rest keep their relative order
-// after them; returns true if there is a rest
-function arrange( items, sorted, m ) {
+// the list's items into the order of its segment of PERM (rows): a kernel row's item is where fill pushed it
+// (_pos), a stock row's is in the table's side array
+function arrange( items, perm, l, t ) {
 
-	const l = items.length;
-	const U32 = slab.U32;
-
-	if ( m === 0 ) return l > 1;
+	const U32 = slab.U32, nk = t.nk, side = t.side;
 
 	for ( let j = 0; j < l; j ++ ) _tmp[ j ] = items[ j ];
 
-	for ( let j = 0; j < m; j ++ ) {
-
-		const p = _pos[ U32[ sorted + j ] ];
-		items[ j ] = _tmp[ p ];
-		_tmp[ p ] = null;
-
-	}
-
-	if ( l === m ) return false;
-
-	let w = m;
-
 	for ( let j = 0; j < l; j ++ ) {
 
-		const item = _tmp[ j ];
-		if ( item !== null ) { items[ w ++ ] = item; _tmp[ j ] = null; }
+		const r = U32[ perm + j ];
+		items[ j ] = r < nk ? _tmp[ _pos[ r ] ] : side[ r ];
 
 	}
 
-	return true;
+	for ( let j = 0; j < l; j ++ ) _tmp[ j ] = null;
 
 }
