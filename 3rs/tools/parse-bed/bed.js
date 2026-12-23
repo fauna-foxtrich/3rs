@@ -147,5 +147,15 @@ function holdOne( on ) {
 
 }
 
-window.bed = { setPolicy: p => { policy = p; }, diffFiles, diffSet, makeBench, runBench, holdOne, sets: f => Object.keys( formats[ f ].sets ), benches: f => Object.keys( formats[ f ].bench ), stats: () => ( { ...parseStats } ) };
+// a real file as the bench input (cold-files mode of ../parse-bed.mjs)
+async function loadFile( url, format ) {
+
+	const res = await fetch( url );
+	const data = format === 'obj' ? await res.text() : await res.arrayBuffer();
+	window.__bench = { parse: formats[ format ].parse, data };
+	return { bytes: typeof data === 'string' ? data.length : data.byteLength };
+
+}
+
+window.bed = { loadFile, setPolicy: p => { policy = p; }, diffFiles, diffSet, makeBench, runBench, holdOne, sets: f => Object.keys( formats[ f ].sets ), benches: f => Object.keys( formats[ f ].bench ), stats: () => ( { ...parseStats } ) };
 window.bedReady = true;
