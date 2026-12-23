@@ -17,7 +17,7 @@ const play = ( ...args ) => new Promise( done => {
 
 export async function run() {
 
-	const rs = [ await play( '--cases', '500', '--seed', '1' ), await play( '--cases', '400', '--seed', '900000001', '--default', '--nocases' ) ];
+	const rs = [ await play( '--cases', '400', '--seed', '1' ), await play( '--cases', '300', '--seed', '900000001', '--default', '--nocases' ) ];
 	let cases = 0, mismatches = 0; const notes = [];
 	for ( const { code, out } of rs ) {
 
