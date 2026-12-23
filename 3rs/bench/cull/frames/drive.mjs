@@ -28,7 +28,8 @@ for ( const scene of scenesS.split( ',' ) ) {
 	for ( let r = 0; r < Number( roundsS ); r ++ ) for ( let i = 0; i < trees.length; i ++ ) {
 
 		const t = trees[ ( i + r ) % trees.length ];
-		const browser = await puppeteer.launch( { headless: 'new', args: flags, defaultViewport: { width: 1300, height: 740 }, protocolTimeout: 600000 } );
+		const launch = () => puppeteer.launch( { headless: 'new', args: flags, defaultViewport: { width: 1300, height: 740 }, protocolTimeout: 600000 } );
+		const browser = await launch().catch( () => new Promise( r => setTimeout( r, 3000 ) ).then( launch ) ); // Chrome updating itself on disk
 		try {
 
 			const page = await browser.newPage();

@@ -1313,9 +1313,11 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 				const geometry = objects.update( o ); // a no-op for every later user of the same geometry
 
 				// a skeleton's update is a kernel call too, not user code (unless it is the user's own)
-				if ( slab.crossings !== x0 && ( lf & FL_KIND ) !== 0 && userEpoch === ep0 && o.isSkinnedMesh === true && o.skeleton.update[ kStock ] === true ) x0 = slab.crossings;
+				// and the user's own may change anything, the spheres already read included, without a trace
+				let user = false;
+				if ( ( lf & FL_KIND ) !== 0 && o.isSkinnedMesh === true ) { if ( o.skeleton.update[ kStock ] !== true ) user = true; else if ( userEpoch === ep0 ) x0 = slab.crossings; }
 
-				if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
+				if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
 
 					// what stock does after objects.update, then three's own code for the rest
 					noItems( t, e, nvis );
