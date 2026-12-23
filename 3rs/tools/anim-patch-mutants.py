@@ -7,8 +7,8 @@ A, P, X, K, T, S, Q = 'src/wasm/anim.js', 'src/animation/PropertyMixer.js', 'src
 src = open(f'{R}/{A}').read()
 M = {}
 
-# every compare of protosStock() and of verifyBindings()
-body = src[src.index('function protosStock('):src.index('function protosMoved(')]
+# every compare of protosMoved() and of verifyBindings()
+body = src[src.index('	const stock = protoL'):src.index('	if ( stock === true && _seen')]
 for c in re.findall(r'(\S+ === \S+?)(?: &&|;)', body): M['proto: ' + c] = (A, body, body.replace(c + ' ', 'true ').replace(c + ';', 'true;'))
 body = src[src.index('		if ( s !== undefined && s.setValue'):src.index('		pm[ kSnap ] = {')]
 for c in re.findall(r's\.\w+ === [\w.]+', body): M['binding: ' + c] = (A, body, body.replace(c, 'true'))
@@ -21,8 +21,8 @@ m('listener: verifyBindings', A, '	if ( current.loose ) verifyBindings( current 
 m('protosMoved: kfGen', A, '	kfGen ++;\n	wbGen ++;', '	wbGen ++;')
 m('protosMoved: wbGen', A, '	kfGen ++;\n	wbGen ++;', '	kfGen ++;')
 m('protosMoved: restored', A, '		_seen = null; // restored', '		return;')
-m('protosMoved: notices a restore', A, 'stock === false || _seen !== null', 'stock === false')
-m('verify: replaced PropertyMixer in an action', A, 'if ( pms[ j ] !== at.pms[ j ] )', 'if ( false )')
+m('protosMoved: notices a restore', A, 'stock === true && _seen === null', 'stock === true')
+m('verify: replaced PropertyMixer in an action', A, 'if ( pms[ j ] !== seen[ j ] )', 'if ( false )')
 m('verify: gen', A, '	if ( moved ) ms.gen ++;', '')
 m('verify: decided again', A, '		pm[ kWB ] = undefined;\n		moved = true;', '		moved = true;')
 m('hand-out: _interpolants getter', T, '		interpolantsHandedOut( this );\n		return', '		return')
@@ -41,7 +41,7 @@ m('settings: the captured object', A, 'const settings = at.settings;', 'const se
 m('keyframes: times', K, 'return keyframesHandedOut( this[ kTimes ] );', 'return this[ kTimes ];')
 m('keyframes: values', K, 'return keyframesHandedOut( this[ kValues ] );', 'return this[ kValues ];')
 m('keyframes: retired', A, '	keyframes.set( array, 0 );\n', '')
-m('keyframes: tables rebuilt', A, ' || at.kfGen !== kfGen )', ' )')
+m('keyframes: tables rebuilt', A, 'at.gen !== ms.gen + kfGen )', 'at.gen - ms.gen < 1 )')
 m('keyframes: pending commands run first', A, '	if ( nCmd > 0 ) flush(); // a pending command reads it\n', '')
 m('keyframes: factories do not retire', A, '	making = true;', '	making = false;')
 m('keyframes: getValueSize does not retire', K, 'return this[ kValues ].length / this[ kTimes ].length;', 'return this.values.length / this.times.length;')
@@ -51,7 +51,7 @@ m('stats do not hand out', X, 'return scope[ kBindings ].length;', 'return scope
 m('buffer replaced', P, '		bufferReplaced( this );\n', '')
 m('quaternion: hook', S, "		if ( _rebindHook !== null && Object.hasOwn( this, '_onChangeCallback' ) ) _rebindHook( this ); // not the constructor's own call\n", '')
 m('quaternion: Euler owed', A, '	if ( U8[ stale ] !== 0 ) { U8[ stale ] = 0; q._onChangeCallback(); }\n', '')
-m('quaternion: bindings decided again', A, ' && pm[ kWBGen ] === wbGen )', ' )')
+m('quaternion: bindings decided again', A, '	if ( ms.wbGen === wbGen ) return;', '	return;')
 m('apply table: wbGen', A, ' || ms.wbGen !== wbGen )', ' )')
 m('decide: apply', A, 'pm.apply !== stockPM.apply || stockMixing( pm ) === false ) break decide;', 'stockMixing( pm ) === false ) break decide;')
 m('decide: mixing (apply)', A, 'pm.apply !== stockPM.apply || stockMixing( pm ) === false ) break decide;', 'pm.apply !== stockPM.apply ) break decide;')

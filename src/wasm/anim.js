@@ -577,7 +577,6 @@ const kPMGen = Symbol( '3rs_pm_gen' ); // PropertyMixer: memGen its view was mad
 const kPMTok = Symbol( '3rs_pm_tok' ); // PropertyMixer and each view handed out for it: the block lives as long as any of them
 const kPMMix = Symbol( '3rs_pm_mix' ); // PropertyMixer: 0 lerp, 1 slerp, 2 select (never in the kernel)
 const kWB = Symbol( '3rs_wb' ); // PropertyMixer: its kernel binding (undefined: not known yet, null: none)
-const kWBGen = Symbol( '3rs_wb_gen' ); // PropertyMixer: wbGen it was decided at
 const kMS = Symbol( '3rs_ms' ); // PropertyMixer and AnimationMixer: the MixerState
 const kOwner = Symbol( '3rs_owner' ); // PropertyBinding: the PropertyMixer that owns it
 const kStJS = Symbol( '3rs_st_js' ), kStK = Symbol( '3rs_st_k' ); // PropertyMixer: last table build that gave it a JS / kernel track
@@ -603,7 +602,6 @@ export const PRIVATE = - 2;
 export function mixerBuffer( pm, typeName, length ) {
 
 	pm[ kWB ] = undefined;
-	pm[ kWBGen ] = 0; // (added here, not at first use: every PropertyMixer keeps one shape)
 	pm[ kMS ] = null;
 	pm.binding[ kOwner ] = pm;
 
@@ -716,7 +714,7 @@ const K_CUBIC = 2, K_QUAT = 3;
 
 let PropertyBindingPrototype = null, stockSetValue = null, stockUnbound = null;
 let PropertyMixerPrototype = null, stockPM = null;
-// The same two for protosStock(), as constant objects: the engine folds a compare between constants away, not one that
+// The same two for protosMoved(), as constant objects: the engine folds a compare between constants away, not one that
 // goes through a `let`. mixerProbe inherits from PropertyMixer.prototype and has nothing of its own.
 const mixerProbe = {}, mixerStock = { apply: null, accumulate: null, accumulateAdditive: null, identityNumeric: null };
 let Object3DPrototype = null, stockNeedsUpdateSetter;
@@ -790,7 +788,7 @@ class MixerState {
 		this.conflict = false; // a JS-applied binding writes an object the kernel also writes: keep stock order
 		this.prev = null;
 		this.token = null;
-		this.wbGen = 0; // wbGen the apply table was built at
+		this.wbGen = 0; // wbGen the kernel bindings of its PropertyMixers were decided at
 		this.loose = false; // user code has had its PropertyMixers: verifyBindings on every update
 
 	}
@@ -845,27 +843,20 @@ let _seen = null; // the values protosMoved() last saw, null while they are all 
 // Every function the kernel stands in for that is looked up through a prototype or a class (the instance's own come with
 // the hand-outs below). Every operand hangs off a module constant on purpose: V8 then folds the compares away while nobody
 // writes to a prototype. The same list with four operands read through a `let` cost 100 instructions per update.
-function protosStock() {
-
-	// (through the subclasses: this sees Interpolant.prototype and an override added below it)
-	return protoL.evaluate === stockEvaluate && protoD.evaluate === stockEvaluate && protoC.evaluate === stockEvaluate && protoQ.evaluate === stockEvaluate &&
-		protoL.interpolate_ === stockLinear && protoD.interpolate_ === stockDiscrete && protoC.interpolate_ === stockCubic && protoQ.interpolate_ === stockQuaternion &&
-		protoL.copySampleValue_ === stockCopySample && protoD.copySampleValue_ === stockCopySample && protoC.copySampleValue_ === stockCopySample && protoQ.copySampleValue_ === stockCopySample &&
-		protoL.intervalChanged_ === stockNoIntervalChanged && protoD.intervalChanged_ === stockNoIntervalChanged && protoC.intervalChanged_ === stockCubicIntervalChanged && protoQ.intervalChanged_ === stockNoIntervalChanged &&
-		protoC.getSettings_ === stockGetSettings && Quaternion.slerpFlat === stockSlerpFlat && Quaternion.multiplyQuaternionsFlat === stockMultiplyFlat &&
-		protoQuaternion.fromArray === stockQuaternionFromArray && protoVector3.fromArray === stockVector3FromArray &&
-		mixerProbe.apply === mixerStock.apply && mixerProbe.accumulate === mixerStock.accumulate && mixerProbe.accumulateAdditive === mixerStock.accumulateAdditive && mixerProbe._setAdditiveIdentityNumeric === mixerStock.identityNumeric;
-
-}
-
+// One function, with the rare path in it, also on purpose: that makes it too big for V8 to inline (460 bytes of bytecode).
+// Split up, the compares were inlined into mixerBegin, which then no longer fitted into AnimationMixer.update.
 function protosMoved() {
 
-	const stock = protosStock();
-	if ( stock === false || _seen !== null ) protosChanged( stock );
+	// (through the subclasses: this sees Interpolant.prototype and an override added below it)
+	const stock = protoL.evaluate === stockEvaluate && protoD.evaluate === stockEvaluate && protoC.evaluate === stockEvaluate && protoQ.evaluate === stockEvaluate &&
+			protoL.interpolate_ === stockLinear && protoD.interpolate_ === stockDiscrete && protoC.interpolate_ === stockCubic && protoQ.interpolate_ === stockQuaternion &&
+			protoL.copySampleValue_ === stockCopySample && protoD.copySampleValue_ === stockCopySample && protoC.copySampleValue_ === stockCopySample && protoQ.copySampleValue_ === stockCopySample &&
+			protoL.intervalChanged_ === stockNoIntervalChanged && protoD.intervalChanged_ === stockNoIntervalChanged && protoC.intervalChanged_ === stockCubicIntervalChanged && protoQ.intervalChanged_ === stockNoIntervalChanged &&
+			protoC.getSettings_ === stockGetSettings && Quaternion.slerpFlat === stockSlerpFlat && Quaternion.multiplyQuaternionsFlat === stockMultiplyFlat &&
+			protoQuaternion.fromArray === stockQuaternionFromArray && protoVector3.fromArray === stockVector3FromArray &&
+			mixerProbe.apply === mixerStock.apply && mixerProbe.accumulate === mixerStock.accumulate && mixerProbe.accumulateAdditive === mixerStock.accumulateAdditive && mixerProbe._setAdditiveIdentityNumeric === mixerStock.identityNumeric;
 
-}
-
-function protosChanged( stock ) {
+	if ( stock === true && _seen === null ) return;
 
 	const M = PropertyMixerPrototype;
 	if ( M === null ) return; // no PropertyMixer yet
@@ -912,6 +903,7 @@ export function mixerHandedOut( mixer ) {
 }
 
 // Every active PropertyMixer of a handed-out mixer against what its tables were decided on.
+const pmsSeen = new WeakMap(); // track table of a handed-out mixer -> its action's PropertyMixers when it was built
 function verifyBindings( ms ) {
 
 	const bindings = ms.mixer[ kBindings ], n = ms.mixer._nActiveBindings;
@@ -938,10 +930,10 @@ function verifyBindings( ms ) {
 
 	for ( let i = 0; i < nActions && moved === false; i ++ ) {
 
-		const pms = actions[ i ][ kPropertyBindings ], at = actions[ i ][ kAT ];
-		if ( at === undefined || at.live === false || at.pms === null ) continue; // it will be built, or was built before the hand-out: then `moved`
-		if ( pms.length !== at.pms.length ) moved = true;
-		else for ( let j = 0; j < pms.length; j ++ ) if ( pms[ j ] !== at.pms[ j ] ) { moved = true; break; }
+		const pms = actions[ i ][ kPropertyBindings ], at = actions[ i ][ kAT ], seen = pmsSeen.get( at );
+		if ( at === undefined || at.live === false || seen === undefined ) continue; // it will be built, or was built before the hand-out: then `moved`
+		if ( pms.length !== seen.length ) moved = true;
+		else for ( let j = 0; j < pms.length; j ++ ) if ( pms[ j ] !== seen[ j ] ) { moved = true; break; }
 
 	}
 
@@ -997,12 +989,23 @@ function quaternionRebound( q ) {
 
 }
 
+// Before a table is built: after a wbGen bump every kernel binding of the mixer is decided again. (A sweep here and not a
+// stamp in each PropertyMixer, nor more fields in each track table: at one track per mixer such fields cost 2 % each.)
+function forgetBindings( ms ) {
+
+	if ( ms.wbGen === wbGen ) return;
+	ms.wbGen = wbGen;
+	ms.applyDirty = true;
+	for ( const pm of ms.mixer[ kBindings ] ) pm[ kWB ] = undefined;
+	for ( const action of ms.mixer._actions ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) pm[ kWB ] = undefined; // (user code may have put others there)
+
+}
+
 // The kernel's view of a PropertyMixer, or null when it must be applied by stock JS.
 function kernelBinding( pm, ms ) {
 
 	let wb = pm[ kWB ];
-	if ( wb !== undefined && pm[ kWBGen ] === wbGen ) return wb;
-	pm[ kWBGen ] = wbGen;
+	if ( wb !== undefined ) return wb;
 
 	pm[ kMS ] = ms; // from now on a (re)bind of this binding invalidates this mixer's tables
 
@@ -1206,10 +1209,11 @@ function buildActionTable( action, ms ) {
 
 	let at = action[ kAT ];
 
-	if ( at === undefined ) at = action[ kAT ] = { gen: 0, live: false, ptr: 0, cap: 0, n: 0, idx: [], js: null, jsShared: false, token: null, kfGen: 0, settings: null, pms: null };
+	if ( at === undefined ) at = action[ kAT ] = { gen: 0, live: false, ptr: 0, cap: 0, n: 0, idx: [], js: null, jsShared: false, token: null, settings: null };
 	else if ( at.live ) writeBack( action, at );
 
 	if ( nCmd > 0 ) flush(); // a pending command may point at this table
+	forgetBindings( ms );
 
 	const interpolants = action[ kInterpolants ], pms = action[ kPropertyBindings ], nTracks = interpolants.length;
 	const stamp = ++ buildStamp;
@@ -1304,10 +1308,9 @@ function buildActionTable( action, ms ) {
 
 	at.n = n;
 	at.jsShared = jsShared;
-	at.gen = ms.gen;
-	at.kfGen = kfGen;
+	at.gen = ms.gen + kfGen; // (both only grow)
 	at.settings = action._interpolantSettings; // the object its cubic interpolants hold (trackKind), whatever the action's field says later
-	at.pms = ms.loose ? pms.slice() : null; // verifyBindings
+	if ( ms.loose ) pmsSeen.set( at, pms.slice() ); // verifyBindings
 	at.live = true;
 	stats.mixerWasmTracks += n;
 	stats.mixerJSTracks += nTracks - n;
@@ -1375,7 +1378,7 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 	}
 
-	if ( at === undefined || at.live === false || at.gen !== ms.gen || at.kfGen !== kfGen ) {
+	if ( at === undefined || at.live === false || at.gen !== ms.gen + kfGen ) {
 
 		at = buildActionTable( action, ms );
 		if ( action[ kAGen ] !== memGen ) repointResults( action ); // building allocates: the memory may have grown
@@ -1438,6 +1441,7 @@ function jsTracks( action, js, clipTime, weight, accuIndex, additive ) {
 
 function buildApply( ms ) {
 
+	forgetBindings( ms );
 	const mixer = ms.mixer, bindings = mixer[ kBindings ], n = mixer._nActiveBindings;
 
 	if ( n > ms.applyCap ) {
@@ -1530,7 +1534,6 @@ function buildApply( ms ) {
 	ms.nApply = k;
 	ms.applyDirty = false;
 	ms.applyGen = ms.gen;
-	ms.wbGen = wbGen;
 
 }
 
