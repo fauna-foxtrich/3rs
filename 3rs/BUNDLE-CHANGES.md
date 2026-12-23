@@ -5,3 +5,4 @@ Object3D only: +4 KB the submit organ's kernel code (submit_plan, 5.7 KB raw) ri
 Scene+Mesh+BoxGeometry+camera: +4 KB as above, the core kernel's growth (measured +3,619 B)
 +Raycaster: +4 KB as above, the core kernel's growth (measured +3,269 B)
 +AnimationMixer: +4 KB as above, the core kernel's growth (measured +3,957 B)
+WebGLRenderer app: +3 KB render seam S8: the binding records (src/wasm/bind.js) and the HEAD draws of the submit organ (src/wasm/submit.js, submit_plan); every renderer draws through them (measured +2,157 B min+gzip at render/s8-draw dc3ca99 against 152fbdf)
