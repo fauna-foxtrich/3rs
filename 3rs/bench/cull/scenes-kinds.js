@@ -138,6 +138,13 @@ export function kindsScene( T, o ) {
 			x.addLevel( R() < 0.5 ? kinds.sprite() : kinds.instanced(), 30 );
 			x.addLevel( new T.Group().add( kinds.arrays(), kinds.sprite() ), 60 );
 			if ( R() < 0.2 ) x.autoUpdate = false;
+			const q = R();
+			if ( q < 0.2 ) for ( const l of x.levels ) l.hysteresis = 0.4;
+			else if ( q < 0.25 ) x.addLevel( x.levels[ 0 ].object, 45 ); // one object, two levels
+			else if ( q < 0.3 ) for ( let i = 0; i < 8; i ++ ) x.addLevel( new T.Mesh( geoms[ 0 ], mats[ i % 4 ] ), 10 * i );
+			else if ( q < 0.35 ) x.levels[ 1 ].object.removeFromParent();
+			else if ( q < 0.4 ) x.update = function ( c ) { this.calls = ( this.calls || 0 ) + 1; /* when: the organ runs all of them before the walk (trunk too) */ T.LOD.prototype.update.call( this, c ); this.levels[ 0 ].object.visible = true; };
+			else if ( q < 0.5 ) { const y = kinds.mesh(); x.levels[ 2 ].object.add( new T.LOD().addLevel( y, 0 ).addLevel( kinds.sprite(), 20 ) ); lods.push( y.parent ); }
 			lods.push( x );
 			return x;
 
@@ -205,8 +212,8 @@ export function kindsScene( T, o ) {
 	}
 
 	// world matrices user code holds: written by hand after the matrix pass, or replaced with a Matrix4 of its own
-	const held = all.filter( x => ! x.isGroup && ! x.isLOD && R() < 0.06 );
-	for ( const x of held ) if ( R() < 0.2 ) { x.matrixWorld = new T.Matrix4(); x.matrixWorldAutoUpdate = R() < 0.5; }
+	const held = all.filter( x => ! x.isGroup && R() < 0.06 );
+	for ( const x of held ) if ( R() < 0.2 && ! x.isLOD ) { x.matrixWorld = new T.Matrix4(); x.matrixWorldAutoUpdate = R() < 0.5; }
 	const R2 = prng( o.seed + 5 );
 	scene.onBeforeRender = () => { for ( const x of held ) if ( R2() < 0.4 ) { const e = x.matrixWorld.elements; e[ 12 ] += R2() * 30 - 15; e[ 14 ] += R2() * 9; } };
 
@@ -250,12 +257,26 @@ export function kindsScene( T, o ) {
 			else if ( r < 0.875 ) { if ( ! x.isGroup && ! x.isLOD ) { x.matrixWorld = new T.Matrix4(); x.matrixWorld.makeTranslation( R() * 9, 0, 0 ); x.matrixWorldAutoUpdate = R() < 0.5; } }
 			else if ( r < 0.92 ) { const p = pick( parents ), y = make(); p.add( y ); all.push( y ); }
 			else if ( r < 0.96 ) { if ( x.parent && ! x.isGroup ) x.removeFromParent(); }
-			else if ( x.parent === null ) scene.add( x );
+			else if ( r < 0.975 ) { if ( x.parent === null ) scene.add( x ); }
+			else if ( lods.length > 0 ) {
+
+				const y = pick( lods ), l = pick( y.levels ), q = R();
+				if ( q < 0.3 ) l.distance = R() * 60;
+				else if ( q < 0.4 ) l.object.visible = [ 0, 1, null, undefined ][ Math.floor( R() * 4 ) ];
+				else if ( q < 0.6 ) l.object.visible = R() < 0.5;
+				else if ( q < 0.7 ) { const m = kinds.mesh(); y.remove( l.object ); l.object = m; y.add( m ); }
+				else if ( q < 0.8 ) y.removeLevel( l.distance );
+				else if ( q < 0.9 ) y.update( camera );
+				else y.visible = ! y.visible;
+				if ( y.levels.length === 0 ) y.addLevel( kinds.mesh(), 0 );
+
+			}
 
 		}
 
 		camera.position.set( ( R() - 0.5 ) * 20, ( R() - 0.5 ) * 20, 20 + R() * 25 );
 		camera.rotation.set( ( R() - 0.5 ) * 0.5, ( R() - 0.5 ) * 0.5, 0 );
+		if ( step % 2 === 1 ) { camera.zoom = 0.7 + R(); camera.updateProjectionMatrix(); }
 		if ( step % 3 === 1 ) camera.layers.toggle( 1 );
 
 	}
@@ -265,7 +286,7 @@ export function kindsScene( T, o ) {
 
 		const s = [];
 		for ( const x of own ) { const b = x.boundingSphere; if ( b ) s.push( b.center.x, b.center.y, b.center.z, b.radius ); else s.push( b === null ? 'null' : 'none' ); }
-		for ( const l of lods ) for ( const c of l.children ) s.push( c.visible );
+		for ( const l of lods ) { s.push( l._currentLevel, l.calls || 0 ); for ( const c of l.levels ) s.push( c.object.visible === undefined ? 'undefined' : c.object.visible ); }
 		for ( const x of skinned ) s.push( x.skeleton.boneMatrices[ 17 ] );
 		return s;
 

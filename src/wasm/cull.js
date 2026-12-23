@@ -104,7 +104,7 @@ export const R_SF = 27;
 export const SF_CAST = 1, SF_RECEIVE = 2, SF_BLIND = 4;
 
 const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16, CF_STALE = 32, CF_LOD = 64, CF_SHADOW = 128;
-const CF2_RETAINED = 1, CF2_MESH = 4, CF2_SPRITE = 8, CF2_OWN = 16, CF2_LIGHT = 32, CF2_REC = CF2_SPRITE | CF2_OWN;
+const CF2_RETAINED = 1, CF2_MESH = 4, CF2_SPRITE = 8, CF2_OWN = 16, CF2_LIGHT = 32, CF2_ODDVIS = 64, CF2_REC = CF2_SPRITE | CF2_OWN;
 const FL_KIND = 64, FL_SPRITE = 128; // cull.rs: main-list rows written from a cullkinds.js record; of a Sprite
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
@@ -153,7 +153,13 @@ export function setVisible( o, v ) {
 	if ( p === undefined ) { own( o, 'visible', v ); return; }
 	o[ kVisible ] = v;
 	writes ++;
-	if ( v === false ) U8[ p + R_CF ] &= ~ CF_VISIBLE; else U8[ p + R_CF ] |= CF_VISIBLE;
+	if ( v === false ) U8[ p + R_CF ] &= ~ CF_VISIBLE;
+	else {
+
+		U8[ p + R_CF ] |= CF_VISIBLE;
+		if ( v !== true ) U8[ p + R_CF2 ] |= CF2_ODDVIS; // from now on the bit does not say what the field holds (updateLods)
+
+	}
 
 }
 
@@ -328,6 +334,9 @@ export function markStockFrustumTest( fn ) { fn[ kStock ] = true; }
 // three's own Skeleton.update: runs no user code, though it calls into the kernel (see fill)
 export function markStockSkeletonUpdate( fn ) { fn[ kStock ] = true; }
 
+// three's own LOD.update, which updateLods reproduces
+export function markStockLodUpdate( fn ) { fn[ kStock ] = true; }
+
 // the accessors of Object3D.prototype; a class or an object that shadows one is left to stock. The last two are
 // the shadow organ's (the SF byte): one shadowed makes only that object's shadow-pass test stock's.
 const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers', 'castShadow', 'receiveShadow' ];
@@ -423,7 +432,7 @@ function derive( c, ord ) {
 	const count = ord.count, objs = ord.objs, at = ord.ptr >>> 2;
 	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >> 3 ) );
 	const rec = c.rec, fastPos = c.fastPos, fastFlags = c.fastFlags;
-	const lods = [];
+	const lods = [], lodPos = [], lodFlags = [], lodWorld = [];
 	let stock = false, esc = 0;
 	fastPos.length = 0; fastFlags.length = 0; c.fastE = c.fastB = null;
 
@@ -437,7 +446,7 @@ function derive( c, ord ) {
 
 		if ( ( cf & ( CF_ODD | CF_LAYERS | CF_SHADOW ) ) !== 0 ) stock = true;
 
-		if ( ( cf & CF_LOD ) !== 0 ) lods.push( objs[ k ] );
+		if ( ( cf & CF_LOD ) !== 0 ) { lods.push( objs[ k ] ); lodPos.push( k ); lodFlags.push( META.ptr( slot ) + 12 ); lodWorld.push( objs[ k ][ kSlot ].x + XF_WORLD ); }
 		else if ( U8[ p + R_KIND ] >= K_FAST ) {
 
 			const cf2 = U8[ p + R_CF2 ];
@@ -450,6 +459,7 @@ function derive( c, ord ) {
 
 	c.ordStamp = ord.stamp;
 	c.lods = lods.length > 0 ? lods : null;
+	c.lodPos = lodPos; c.lodFlags = lodFlags; c.lodWorld = lodWorld; c.lodObjs = null; c.lodRecs = null;
 	c.stock = stock;
 	c.escKinds = esc;
 	c.bindVersion = 0;
@@ -639,14 +649,84 @@ function projectStock( object, camera, groupOrder, sortObjects, list, state, obj
 
 }
 
-function reachable( o, root ) {
+// The LOD.update calls of the walk. three's own is reproduced here without touching the level objects (their visible
+// flag is in their records) and without storing a flag that already has the value: with many LODs those stores and
+// the cache misses behind them cost more than the rest of the pass. An update that is not three's, a level object
+// this module knows nothing about or a world matrix user code holds: the LOD's own update().
+const _lodDone = []; // those of this pass: a resumed walk does not call them again
+const LOD_LEVELS = 8; // levels kept per LOD; one with more uses its own update()
 
-	for ( ; ; ) {
+function updateLods( c, ord, camera ) {
 
-		if ( o.visible === false ) return false;
-		if ( o === root ) return true;
-		o = o.parent;
-		if ( o === null ) return false;
+	_lodDone.length = 0;
+	const lods = c.lods, lodPos = c.lodPos, lodFlags = c.lodFlags, lodWorld = c.lodWorld, rec = c.rec, order = ord.ptr >>> 2, cam = camera.layers.mask;
+	// a level's object as last seen, and its record address (0: use its visible property)
+	if ( c.lodObjs === null ) { c.lodObjs = new Array( lods.length * LOD_LEVELS ).fill( null ); c.lodRecs = new Uint32Array( lods.length * LOD_LEVELS ); }
+	const seen = c.lodObjs, recs = c.lodRecs;
+
+	next: for ( let j = 0, n = lods.length; j < n; j ++ ) {
+
+		// reached by the walk: it and everything above it visible (parents come first, so theirs is settled)
+		let k = lodPos[ j ];
+		if ( ( MEM_I32[ ( rec[ k ] + R_LAY ) >>> 2 ] & cam ) === 0 ) continue;
+
+		for ( ; ; ) {
+
+			if ( ( U8[ rec[ k ] + R_CF ] & CF_VISIBLE ) === 0 ) continue next;
+			if ( k === 0 ) break;
+			k = MEM_U32[ order + 3 * k + 2 ];
+
+		}
+
+		const lod = lods[ j ];
+		if ( lod.autoUpdate !== true ) continue;
+
+		const levels = lod.levels, l = levels.length, f = lodFlags[ j ], at = j * LOD_LEVELS;
+		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0;
+
+		for ( let i = 0; i < l && own; i ++ ) {
+
+			const o = levels[ i ].object;
+
+			if ( o !== seen[ at + i ] ) {
+
+				// a level object given twice is written twice: left to update()
+				for ( let q = 0; q < l; q ++ ) if ( q !== i && levels[ q ].object === o ) own = false;
+				const p = o[ kC ];
+				if ( own === false || p === undefined || ( U8[ p + R_CF ] & ( CF_KINDED | CF_SHADOW ) ) !== CF_KINDED ) { own = false; break; }
+				seen[ at + i ] = o; recs[ at + i ] = p;
+
+			}
+
+			if ( ( U8[ recs[ at + i ] + R_CF2 ] & CF2_ODDVIS ) !== 0 ) own = false;
+
+		}
+
+		if ( own === false ) { _lodDone.push( lod ); lod.update( camera ); continue; }
+		if ( l <= 1 ) continue;
+
+		const e = worldOf( camera ).elements, x = lodWorld[ j ];
+		const dx = e[ 12 ] - MEM_F64[ x + 12 ], dy = e[ 13 ] - MEM_F64[ x + 13 ], dz = e[ 14 ] - MEM_F64[ x + 14 ];
+		const distance = Math.sqrt( dx * dx + dy * dy + dz * dz ) / camera.zoom;
+		let i = 1;
+
+		for ( ; i < l; i ++ ) {
+
+			const level = levels[ i ];
+			let levelDistance = level.distance;
+			if ( ( U8[ recs[ at + i ] + R_CF ] & CF_VISIBLE ) !== 0 ) levelDistance -= levelDistance * level.hysteresis;
+			if ( ! ( distance >= levelDistance ) ) break;
+
+		}
+
+		if ( lod._currentLevel !== i - 1 ) lod._currentLevel = i - 1;
+
+		for ( let q = 0; q < l; q ++ ) {
+
+			const v = q === i - 1;
+			if ( ( ( U8[ recs[ at + q ] + R_CF ] & CF_VISIBLE ) !== 0 ) !== v ) seen[ at + q ].visible = v;
+
+		}
 
 	}
 
@@ -680,7 +760,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( c === undefined ) {
 
 		c = scene[ kCull ] = {
-			ordStamp: - 1, rec: null, lods: null, stock: false, children: scene.children, childCount: scene.children.length,
+			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false, children: scene.children, childCount: scene.children.length,
 			fastPos: [], fastFlags: [], fastE: null, fastB: null, escKinds: 0, mostlyStock: false,
 			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
@@ -731,18 +811,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// LOD.update() only writes the visible flag of the LOD's levels; stock runs it when the walk
 	// reaches the LOD, before it descends. Run them up front, parents before children.
 
-	const lods = c.lods;
-
-	if ( lods !== null ) {
-
-		for ( let j = 0, l = lods.length; j < l; j ++ ) {
-
-			const lod = lods[ j ];
-			if ( reachable( lod, scene ) && lod.layers.test( camera.layers ) && lod.autoUpdate === true ) lod.update( camera );
-
-		}
-
-	}
+	if ( c.lods !== null ) updateLods( c, ord, camera );
 
 	const kinds = c.kinds;
 	if ( kinds.n > 0 && kindsSync( kinds, scene, geometryRecord, materialRecord ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
@@ -914,6 +983,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	coverage.handled ++;
 	t.kernelRows();
 	const r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth );
+	_lodDone.length = 0;
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
@@ -1004,7 +1074,7 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 		} else if ( object.isLOD ) {
 
-			if ( object.autoUpdate === true ) object.update( camera );
+			if ( object.autoUpdate === true && _lodDone.includes( object ) === false ) object.update( camera );
 
 		} else projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
 
