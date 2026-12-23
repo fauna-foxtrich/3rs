@@ -39,7 +39,7 @@
 // about 1 MB. Nothing per object, nothing on import.
 
 import { slab, organOff, worldOfDraw, kF, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
-import { drawItemsOf, frameStamp, userEpoch, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
+import { drawItemsOf, frameStamp, userEpoch, beforeUserCode, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
 import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT, mvSync, kNM } from './mv.js';
 import { kReceiveShadow } from './shadow.js';
 
@@ -83,6 +83,7 @@ function setupCallPrime() { for ( let i = 0; i < 512; i ++ ) setupCall( setupCal
 
 function init() {
 
+	beforeUserCode( flushOpen );
 	setupCallPrime(); // the call site's second function literal (see setupCall)
 	const cfg = globalThis.__3RS;
 	if ( cfg !== undefined && cfg !== null && ( cfg.submitChunk | 0 ) > 0 ) { FAST_CAP = Math.min( 1 << 16, cfg.submitChunk | 0 ); CMD_CAP = 4 * FAST_CAP + 16; }
@@ -354,6 +355,14 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 }
 
+// A render started from user code inside a replay (a mirror's onBeforeRender, an upload callback) plans its own lists with the
+// same parameter block, command words and payload. So nothing the outer replay reads from them may be read after user code ran:
+// planSeq says that a plan was made since this replay's own; and the one place where user code can run while the matrix caches
+// are behind (three's setup inside a run) leaves ctx and draw number here, for userCode() to bring the caches up to date first.
+let planSeq = 0, openCtx = null, openK = 0;
+
+function flushOpen() { if ( openCtx !== null ) { const c = openCtx; openCtx = null; syncCaches( c, openK ); } }
+
 // plans and replays the segment; returns the number of FAST draws ( lastHeads: of HEAD draws, lastStock: of three's )
 let lastHeads = 0, lastStock = 0;
 
@@ -365,7 +374,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 	const cl = camera.layers;
 
 	let U32 = MEM_U32;
-	U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp; U32[ Q + 12 ] = 0; U32[ Q + 20 ] = heads ? 1 : 0;
+	U32[ Q + 12 ] = 0; openCtx = null; // (left by a setup that threw)
 
 	let from = 0, replans = 0, nFast = 0, nStock = 0, nHead = 0;
 	// the run being replayed: what B_RUN0 / B_GEO / B_DRAW looked up
@@ -376,7 +385,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 	// leaving an OSR'd inner loop for an outer one deoptimizes the function (Maglev: "exit from OSR'd inner loop"); a
 	// 10k list is 5 plans, so that was a deopt and a background recompile of replay about every render
 	// (3rs/reports/wasm-uploads.md).
-	let plan = true, epoch0 = 0, w = 0, k = 0, pending = false, last = - 1;
+	let plan = true, epoch0 = 0, seq = 0, w = 0, k = 0, pending = false, last = - 1;
 
 	for ( ; ; ) {
 
@@ -407,11 +416,13 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 			const ce = camera.matrixWorldInverse.elements, mask = cl.mask | 0, F64 = MEM_F64;
 			for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
 			U32 = MEM_U32;
+			// all of them at every plan: a render inside a draw hook (a mirror) has planned its own lists with this block
+			U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp; U32[ Q + 20 ] = heads ? 1 : 0;
 			U32[ Q + 4 ] = from; U32[ Q + 6 ] = mask;
 
 			ex.submit_plan( bP );
 			slab.crossings ++; submitStats.crossings ++;
-			epoch0 = userEpoch;
+			epoch0 = userEpoch; seq = ++ planSeq;
 			w = CMD; k = 0; pending = false; last = - 1;
 			plan = false;
 
@@ -474,8 +485,9 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 				ctx = program[ kCtx ];
 				if ( ctx === undefined ) ctx = makeCtx( program );
 
-				if ( userEpoch !== epoch0 ) {
+				if ( userEpoch !== epoch0 || planSeq !== seq ) {
 
+					if ( planSeq !== seq ) factsStale( t );
 					headLive( R, ctx, o, it.geometry, material, program, ( bits & B_FLIP ) !== 0 );
 					nHead ++; from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 					plan = true; continue;
@@ -497,15 +509,22 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 			// setMaterial: only the front face can change within a run
 			if ( ( bits & B_FLIPCHG ) !== 0 ) state.setFlipSided( ( bits & B_FLIP ) !== 0 );
 
-			let bind = null; // S8 (bind.js): the state's record names the index's buffer
-			if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; bind = setupCall( bindingStates.setup, o, material, program, geometry, geometry.index ).b; }
+			let bind = null, index = null; // S8 (bind.js): the state's record names the index's buffer
+			if ( ( bits & B_GEO ) !== 0 ) {
+
+				geometry = it.geometry; index = geometry.index; // three reads the index once, before setup
+				if ( head === false ) { openCtx = ctx; openK = k; } // an upload callback in there finds the caches current ( flushOpen )
+				bind = setupCall( bindingStates.setup, o, material, program, geometry, index ).b;
+				openCtx = null;
+
+			}
 
 			if ( ( bits & B_DRAW ) !== 0 ) {
 
-				if ( ( bits & B_GEO ) === 0 ) geometry = it.geometry;
-				const index = geometry.index;
+				if ( ( bits & B_GEO ) === 0 ) { geometry = it.geometry; index = geometry.index; }
 				indexed = index !== null;
-				if ( indexed ) { const a = bind !== null ? bind.ib : attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
+				// ( bind.index: a render in an upload callback may leave another state bound )
+				if ( indexed ) { const a = bind !== null && bind.index === index ? bind.ib : attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
 
 			}
 
@@ -516,10 +535,10 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 			if ( head === true ) { pending = false; nHead ++; } else { pending = true; nFast ++; }
 			last = k; k ++;
 
-			if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) {
+			if ( ( bits & B_GEO ) !== 0 && ( userEpoch !== epoch0 || planSeq !== seq ) ) {
 
-				// an attribute's onUploadCallback ran inside setup: the rest is replanned
-				if ( pending ) syncCaches( ctx, last );
+				if ( planSeq !== seq ) factsStale( t );
+				// an attribute's onUploadCallback ran inside setup ( flushOpen wrote the caches before it ): the rest is replanned
 				from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 				plan = true; continue;
 
@@ -538,9 +557,9 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 				renderObject( o, scene, camera, it.geometry, m, it.group );
 				nStock ++;
 
-				if ( hooked || userEpoch !== epoch0 ) {
+				if ( hooked || userEpoch !== epoch0 || planSeq !== seq ) {
 
-					if ( hooked ) factsStale( t );
+					if ( hooked || planSeq !== seq ) factsStale( t );
 
 					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 					plan = true; continue;

@@ -50,11 +50,12 @@ export const kReceiveShadow = Symbol( '3rs_receiveShadow' );
 let ex = null; // the kernel, once it is there (a fetched kernel arrives later: src/wasm/slab.js, "loading"); until then stock
 
 // parameter block (made on the first walk): f64 planes[ 24 ] @0, u32 order count mask flags stamp start status
-// items mv @192, f64 matrixWorldInverse[ 16 ] @232
+// items mv plain @192, f64 matrixWorldInverse[ 16 ] @232, u32 same prevGeometry @360
 let bPARAMS = 0, P_F64 = 0, P_U32 = 0, P_MVI = 0;
 const NEED_ROWS = 1;
+const SHADOW_FACTS_MIN = 64; // S7b: plain casters sharing the previous one's geometry before a walk asks for facts
 const kMV = Symbol( '3rs_shadowMV' ); // on a DrawItems table: { b, cap } its output block
-const MV_STRIDE = 18, MV_BYTES = MV_STRIDE * 8; // shadow.rs MV_STRIDE: modelViewMatrix (16), draw start, draw count
+const MV_STRIDE = 18, MV_STRIDE_POINT = 34; // shadow.rs: modelViewMatrix (16), draw start, draw count (, a point light's walk: world matrix 16)
 
 // ---- render seam S7: shadow draws through the replay -------------------------------------------------------------
 // The kernel flags each caster row it can prove plain (shadow.rs FL_SFAST: a single-material Mesh, geometry facts of
@@ -73,7 +74,7 @@ const kCtx = Symbol( '3rs_shadowProgram' ); // on a WebGLProgram (three's intern
 const internals = new WeakMap(); // WebGLRenderer -> () => { gl, state, bindingStates, attributes, properties, info }
 const T16 = new Float32Array( 16 ); // the upload's value, as setValueM4's mat4array
 // the open run (module state: one walk at a time; a nested render inside user code finds every run flushed)
-let run = false, pending = false, rDm = null, rSrc = null, rSide = 0, rVer = 0, rMp = null, rProg = null, rCtx = null;
+let run = false, pending = false, rDm = null, rSrc = null, rSide = 0, rVer = 0, rMp = null, rProg = null, rCtx = null, rCP = null, rCS = false, rCI = false;
 let rGeo = null, rIdx = false, rType = 0, rBpe = 0, rCw = false, prevB = 0, lastObj = null;
 
 /** WebGLRenderer, at construction: how the shadow walk reaches the renderer's internals (render seam S7). */
@@ -98,13 +99,15 @@ function setupCallPrime() { for ( let i = 0; i < 512; i ++ ) setupCall( setupCal
 let setupPrimed = false;
 
 // the program's uniforms the continuation touches; ok only for a program with a modelViewMatrix and none of the other
-// per-object uniforms setProgram sets at every draw (normalMatrix, modelMatrix, receiveShadow): MeshDepthMaterial
+// per-object uniforms setProgram sets at every draw but modelMatrix (normalMatrix, receiveShadow): MeshDepthMaterial,
+// and MeshDistanceMaterial (modelMatrix: a point light's walk carries each row's world matrix, S7b)
 function progCtx( program ) {
 
-	const map = program.getUniforms().map, mv = map.modelViewMatrix;
+	const map = program.getUniforms().map, mv = map.modelViewMatrix, mm = map.modelMatrix;
 	return program[ kCtx ] = {
-		ok: mv !== undefined && map.normalMatrix === undefined && map.modelMatrix === undefined && map.receiveShadow === undefined,
-		mvU: mv !== undefined ? mv : null, loc: mv !== undefined ? mv.addr : null
+		ok: mv !== undefined && map.normalMatrix === undefined && map.receiveShadow === undefined,
+		mvU: mv !== undefined ? mv : null, loc: mv !== undefined ? mv.addr : null,
+		mmU: mm !== undefined ? mm : null, mmLoc: mm !== undefined ? mm.addr : null
 	};
 
 }
@@ -116,6 +119,8 @@ function flush() {
 
 		const c = rCtx.mvU.cache, F = slab.F64;
 		for ( let j = 0; j < 16; j ++ ) c[ j ] = F[ prevB + j ];
+		const mm = rCtx.mmU;
+		if ( mm !== null ) { const d = mm.cache; for ( let j = 0; j < 16; j ++ ) d[ j ] = F[ prevB + 18 + j ]; }
 		rMp.receiveShadow = lastObj.receiveShadow;
 		pending = false;
 
@@ -276,16 +281,18 @@ function resume( ord, k, camera, shadowCamera, light, layers, type, ctx ) {
 
 }
 
-// the walk's output block: MV_STRIDE f64 per row of the table's capacity, the first `keep` rows kept
-function ensureMV( t, keep ) {
+// the walk's output block: `stride` f64 per row of the table's capacity, the first `keep` rows kept
+function ensureMV( t, keep, stride ) {
 
 	let m = t[ kMV ];
-	if ( m === undefined ) m = t[ kMV ] = { b: 0, cap: 0 };
+	if ( m === undefined ) m = t[ kMV ] = { b: 0, cap: 0, stride };
+	if ( m.stride !== stride ) { if ( m.b !== 0 ) slab.free( m.b ); m.b = 0; m.cap = 0; m.stride = stride; keep = 0; } // (never within a walk)
 	if ( m.cap >= t.cap ) return true;
 
+	const bytes = stride * 8;
 	let b;
-	try { b = slab.mallocFor( t.owner, t.cap * MV_BYTES ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return false; throw e; }
-	if ( m.b !== 0 ) { if ( keep > 0 ) slab.U8.copyWithin( b, m.b, m.b + keep * MV_BYTES ); slab.free( m.b ); }
+	try { b = slab.mallocFor( t.owner, t.cap * bytes ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return false; throw e; }
+	if ( m.b !== 0 ) { if ( keep > 0 ) slab.U8.copyWithin( b, m.b, m.b + keep * bytes ); slab.free( m.b ); }
 	m.b = b; m.cap = t.cap;
 	return true;
 
@@ -306,7 +313,7 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 }
 
 // a walk's parameters (frustum, root, layers, its table and output block, the light camera's view matrix)
-function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera ) {
+function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera, point ) {
 
 	const F64 = slab.F64, U32 = slab.U32;
 	const planes = frustum.planes;
@@ -321,9 +328,9 @@ function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera ) {
 	U32[ P_U32 ] = ord.ptr;
 	U32[ P_U32 + 1 ] = ord.count;
 	slab.I32[ P_U32 + 2 ] = layers.mask;
-	U32[ P_U32 + 3 ] = type === VSMShadowMap ? 1 : 0;
+	U32[ P_U32 + 3 ] = ( type === VSMShadowMap ? 1 : 0 ) | ( point ? 2 : 0 ); // shadow.rs R_VSM, R_POINT
 	U32[ P_U32 + 4 ] = stamp;
-	U32[ P_U32 + 5 ] = 0; // walk from the root
+	U32[ P_U32 + 5 ] = 0; // walk from the root (the kernel then also starts its counters: plain, same, prevGeometry)
 	U32[ P_U32 + 7 ] = t.h;
 	U32[ P_U32 + 8 ] = t[ kMV ].b;
 	const mvi = shadowCamera.matrixWorldInverse.elements;
@@ -362,7 +369,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	if ( bPARAMS === 0 ) {
 
-		bPARAMS = slab.tryMalloc( 360 );
+		bPARAMS = slab.tryMalloc( 368 );
 		if ( bPARAMS === 0 ) { shadowStats.stock ++; coverage.declined ++; return false; }
 		P_F64 = bPARAMS / 8; P_U32 = ( bPARAMS + 192 ) / 4; P_MVI = ( bPARAMS + 232 ) / 8;
 
@@ -370,7 +377,8 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	// this (light, viewport)'s table: rows of the last walk are what it needs (the kernel asks for more)
 	const t = shadowDrawItems( shadow, face );
-	if ( t.begin() === false || t.reserve( 64 ) === false || ensureMV( t, 0 ) === false ) {
+	const point = light.isPointLight === true, stride = point ? MV_STRIDE_POINT : MV_STRIDE;
+	if ( t.begin() === false || t.reserve( 64 ) === false || ensureMV( t, 0, stride ) === false ) {
 
 		t.drop(); shadowStats.stock ++; coverage.declined ++; return false; // memory full: this walk is stock's
 
@@ -381,13 +389,13 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 	// the memory moved under them (the same reads again); moved twice: this walk is stock's.
 
 	let g0 = slab.generation;
-	walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera );
+	walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera, point );
 
 	if ( slab.generation !== g0 ) {
 
 		shadowStats.regrows ++;
 		g0 = slab.generation;
-		walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera );
+		walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera, point );
 		if ( slab.generation !== g0 ) { t.drop(); shadowStats.stock ++; coverage.declined ++; return false; }
 
 	}
@@ -400,7 +408,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		if ( slab.U32[ P_U32 + 6 ] !== NEED_ROWS ) break;
 		// the table is full: grow it (and the output block, keeping its rows), the kernel goes on where it stopped
 		t.kernelRows();
-		if ( t.reserve( t.cap * 2 ) === false || ensureMV( t, t.n ) === false ) {
+		if ( t.reserve( t.cap * 2 ) === false || ensureMV( t, t.n, stride ) === false ) {
 
 			// memory full mid-walk: nothing has been drawn yet, so the whole walk is stock's
 			t.drop(); shadowStats.stock ++; coverage.declined ++; return false;
@@ -413,6 +421,13 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 	}
 
 	coverage.handled ++;
+	// S7b: a walk whose plain casters mostly share the previous one's geometry: the next renders of this scene sync the
+	// geometry facts (cull.js), which a scene whose main lists the submit organ declines (local clipping, unique
+	// materials) would not otherwise have. Not where most plain casters change geometry (unique geometries): there a
+	// continuation still pays getDepthMaterial and bindingStates.setup per draw, and the Mac gained nothing
+	// (render-s7b.md, ceiling B), so that scene keeps trunk's cost
+	const same = slab.U32[ P_U32 + 42 ];
+	if ( same >= SHADOW_FACTS_MIN && same * 2 >= slab.U32[ P_U32 + 9 ] && organOff( 'shadowdraw' ) === false && mvPatched( renderer ) === false ) ord.shadowFacts = stamp;
 	t.kernelRows();
 	t.len[ 0 ] = slab.U32[ ( t.h >>> 2 ) + 6 ];
 	t.finish( stamp, depth );
@@ -428,10 +443,10 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	shadowStats.casters += n;
 
-	// S7: runs in this walk at all? (a patched renderBufferDirect is user code at every draw; local clipping makes
-	// setProgram call clipping.setState; a point light's distance material uploads modelMatrix)
-	const runs = organOff( 'shadowdraw' ) === false && light.isPointLight !== true && renderer.localClippingEnabled !== true &&
-		internals.has( renderer ) && mvPatched( renderer ) === false;
+	// S7: runs in this walk at all? (a patched renderBufferDirect is user code at every draw). S7b: point lights (the
+	// rows carry the world matrix for modelMatrix) and local clipping (clipping.setState with useCache is idempotent
+	// within a run: same depth material, same camera, same clipping fields; RENDER-SEAM §6, shadow form) take runs too
+	const runs = organOff( 'shadowdraw' ) === false && internals.has( renderer ) && mvPatched( renderer ) === false;
 	let I = null;
 	run = false; pending = false;
 	if ( runs === true ) {
@@ -439,7 +454,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		I = internals.get( renderer )();
 		const w = WK;
 		w.I = I; w.ord = ord; w.objs = objs; w.camera = camera; w.shadowCamera = shadowCamera; w.light = light; w.layers = layers; w.type = type;
-		w.ctx = ctx; w.OSLOT = OSLOT; w.OPOS = OPOS; w.LF = LF; w.mvAt = mvAt; w.epoch = epoch;
+		w.ctx = ctx; w.OSLOT = OSLOT; w.OPOS = OPOS; w.LF = LF; w.mvAt = mvAt; w.epoch = epoch; w.stride = stride; w.point = point;
 
 	}
 
@@ -491,7 +506,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		// computed object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, matrixWorld ) into the
 		// walk's block at the row: made public here, at the stock moment (mv.js)
 
-		const b = mvAt + r * MV_STRIDE;
+		const b = mvAt + r * stride;
 		mvPublishShadowAt( object, b );
 
 		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry
@@ -523,7 +538,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 			renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
 
 			// S7: three drew it; a run can start here
-			if ( runs === true && ( lf & FL_SFAST ) !== 0 && epoch === mvEpoch && object.customDepthMaterial === undefined ) startRun( depthMaterial, material, geometry, lf, b, object, I );
+			if ( runs === true && ( lf & FL_SFAST ) !== 0 && epoch === mvEpoch && ( point ? object.customDistanceMaterial : object.customDepthMaterial ) === undefined ) startRun( depthMaterial, material, geometry, lf, b, object, I, point );
 
 		}
 
@@ -540,15 +555,16 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 // three has just drawn this caster (renderBufferDirect, no user code since the walk's last check): its caches now hold
 // this row's values. A run starts if the next continuation draws are provable.
-function startRun( dm, material, geometry, lf, b, object, I ) {
+function startRun( dm, material, geometry, lf, b, object, I, point ) {
 
 	if ( dm.wireframe !== false ) return;
 	const mp = I.properties.get( dm ), program = mp.currentProgram;
 	let c = program[ kCtx ];
 	if ( c === undefined ) c = progCtx( program );
-	if ( c.ok !== true ) return;
+	if ( c.ok !== true || ( c.mmU !== null && point !== true ) ) return; // a modelMatrix only a point light's rows carry
 	run = true; pending = false;
 	rDm = dm; rSrc = material; rSide = dm.side; rVer = dm.version; rMp = mp; rProg = program; rCtx = c;
+	rCP = dm.clippingPlanes; rCS = dm.clipShadows; rCI = dm.clipIntersection;
 	rGeo = geometry; rCw = ( lf & FL_CW ) !== 0; prevB = b; lastObj = object;
 	const index = geometry.index;
 	rIdx = index !== null;
@@ -558,7 +574,7 @@ function startRun( dm, material, geometry, lf, b, object, I ) {
 }
 
 // the walk under way, for cont() (one module object, its fields set per walk)
-const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OSLOT: 0, OPOS: 0, LF: 0, mvAt: 0, epoch: 0 };
+const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OSLOT: 0, OPOS: 0, LF: 0, mvAt: 0, epoch: 0, stride: MV_STRIDE, point: false };
 
 // Continuation draws of the open run from row r: each row is drawn as stock's renderBufferDirect would draw it after
 // the previous one (RENDER-SEAM §6 lemma, shadow form). Stops before the first row that needs anything else (a hook,
@@ -571,7 +587,8 @@ function cont( r, n ) {
 	const w = WK, I = w.I, gl = I.gl, info = I.info.render, objs = w.objs, OSLOT = w.OSLOT, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
 	const light = w.light, type = w.type, getDepthMaterial = w.ctx.getDepthMaterial, epoch = w.epoch;
 	const SG = slotGeometries, SM = slotMaterials;
-	const dm = rDm, side = rSide, ver = rVer, loc = rCtx.loc;
+	const dm = rDm, side = rSide, ver = rVer, loc = rCtx.loc, mmLoc = rCtx.mmLoc, stride = w.stride, point = w.point;
+	const cp = rCP, cs = rCS, ci = rCI;
 	let src = rSrc, prev = prevB, cw0 = rCw, geo0 = rGeo, idx = rIdx, ty = rType, bpe = rBpe, last = lastObj, pend = pending, fast = 0;
 	let U32 = slab.U32, U8 = MEM_U8, F = slab.F64, gen = slab.generation;
 
@@ -581,8 +598,8 @@ function cont( r, n ) {
 		const lf = U8[ LF + r ];
 		if ( ( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST ) break;
 		const object = objs[ U32[ OPOS + r ] ], slot = U32[ OSLOT + r ]; // the slot first: a getter below may grow the memory
-		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter || object.customDepthMaterial !== undefined ) break;
-		const material = SM[ slot ], b = mvAt + r * MV_STRIDE;
+		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter || ( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;
+		const material = SM[ slot ], b = mvAt + r * stride;
 
 		if ( material !== src ) {
 
@@ -590,7 +607,9 @@ function cont( r, n ) {
 			// stock's getDepthMaterial; if it gives something the run cannot continue with, the walk calls it again for
 			// this row (the same writes: no version moves, the variant cache is filled already)
 			const d = getDepthMaterial( object, material, light, type );
-			if ( d !== dm || d.side !== side || d.version !== ver || d.wireframe !== false ) break;
+			// (S7b) getDepthMaterial copies the source's clipping fields onto the depth material: setProgram's
+			// clipping.setState is the run's only if they are the run's
+			if ( d !== dm || d.side !== side || d.version !== ver || d.wireframe !== false || d.clippingPlanes !== cp || d.clipShadows !== cs || d.clipIntersection !== ci ) break;
 			src = material;
 			// getDepthMaterial reads the material (a getter there may allocate): the block below is read through F
 			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
@@ -603,6 +622,14 @@ function cont( r, n ) {
 		let j = 0;
 		while ( j < 16 && F[ b + j ] === F[ prev + j ] ) j ++;
 		if ( j < 16 ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + i ]; gl.uniformMatrix4fv( loc, false, T16 ); }
+		if ( mmLoc !== null ) {
+
+			// S7b, a point light's distance material: setProgram's modelMatrix (object.matrixWorld) where arraysEqual fails
+			let q = 0;
+			while ( q < 16 && F[ b + 18 + q ] === F[ prev + 18 + q ] ) q ++;
+			if ( q < 16 ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + 18 + i ]; gl.uniformMatrix4fv( mmLoc, false, T16 ); }
+
+		}
 		// setMaterial: only the front face can change within a run
 		const cw = ( lf & FL_CW ) !== 0;
 		if ( cw !== cw0 ) { I.state.setFlipSided( ( side === BackSide ) !== cw ); cw0 = cw; }

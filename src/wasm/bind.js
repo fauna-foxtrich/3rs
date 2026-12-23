@@ -9,8 +9,10 @@
 // fixed fields kept with the state, found through the geometry's resource-space handle:
 //
 //   handle.b    the binding records of this geometry, one per program that drew it (any renderer: program ids are
-//               global). On the seam's handle, not on the geometry; it lives and dies with the geometry.
-//   record      { state, pid, p, n, u, c, t, u1, u2, u3, il, index, ib }: the eight attributes a program may use, the
+//               global). On the seam's handle, not on the geometry; it lives and dies with the geometry. A record has the list and not the
+//               handle: three keeps the state of a geometry that was dropped without dispose(), and the handle's collection
+//               is what frees the geometry's slot.
+//   record      { state, pid, list, p, n, u, c, t, u1, u2, u3, il, index, ib }: the eight attributes a program may use, the
 //               index, and ib, three's own buffer record of the index ( attributes.get( index ) ).
 //
 // Exact, with no validity rule: every comparison is made live at the draw, on what three compares. An attribute the
@@ -66,6 +68,14 @@ function holdsData( d, a ) {
 
 }
 
+// a void record names no attribute: three has let go of the ones it was made from
+function clear( r ) {
+
+	r.index = undefined;
+	r.p = r.n = r.u = r.c = r.t = r.u1 = r.u2 = r.u3 = r.il = r.ib = null;
+
+}
+
 /** The binding state three's setup would end with for this draw if it had nothing else to do; null: call three's. */
 export function bindFind( program, geometry, index ) {
 
@@ -84,7 +94,7 @@ export function bindFind( program, geometry, index ) {
 		if ( r.pid === pid ) {
 
 			if ( bindHolds( r, geometry, index ) ) { bindStats.found ++; return r.state; }
-			r.index = undefined; // void: three's setup is about to change what the state was set up from
+			clear( r ); // void: three's setup is about to change what the state was set up from
 			return null;
 
 		}
@@ -98,7 +108,7 @@ export function bindFind( program, geometry, index ) {
 /** three's setup has just run for this draw: `state` is set up from the geometry as it is now, if no user code ran in it ( `quiet` ). */
 export function bindKeep( state, object, material, program, geometry, index, attributes, quiet ) {
 
-	if ( quiet === false ) { if ( state.b !== null ) state.b.index = undefined; return; }
+	if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }
 
 	const sp = G.space;
 	if ( sp === null || object.isInstancedMesh === true || material.isRawShaderMaterial === true || ( index !== null && index.isInterleavedBufferAttribute === true ) ) return;
@@ -117,7 +127,7 @@ export function bindKeep( state, object, material, program, geometry, index, att
 
 		if ( h.b === undefined ) h.b = [];
 		if ( h.b.length >= MAX_RECORDS ) h.b.shift().state.b = null; // the oldest goes back to three's setup
-		r = state.b = { state, pid: program.id, h, p: null, n: null, u: null, c: null, t: null, u1: null, u2: null, u3: null, il: null, index: undefined, ib: null };
+		r = state.b = { state, pid: program.id, list: h.b, p: null, n: null, u: null, c: null, t: null, u1: null, u2: null, u3: null, il: null, index: undefined, ib: null };
 		h.b.push( r );
 
 	}
@@ -139,8 +149,8 @@ export function bindDrop( state ) {
 	if ( r !== null ) {
 
 		state.b = null;
-		const b = r.h.b, i = b.indexOf( r );
-		if ( i !== - 1 ) b.splice( i, 1 );
+		const i = r.list.indexOf( r );
+		if ( i !== - 1 ) r.list.splice( i, 1 );
 
 	}
 
