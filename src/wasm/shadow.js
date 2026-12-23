@@ -85,8 +85,6 @@ export function shadowRegisterRenderer( renderer, get ) {
 
 }
 
-// the program's uniforms the continuation touches; ok only for a program with a modelViewMatrix and none of the other
-// per-object uniforms setProgram sets at every draw (normalMatrix, modelMatrix, receiveShadow): MeshDepthMaterial
 // three's bindingStates.setup, called so that it is never inlined into the caller. setup inlines needsUpdate, whose
 // for-in over program.getAttributes() deoptimizes ("wrong map") about 25 times per render in pristine r187 too (one
 // attributes object per program, each its own map). Inlined into a long loop here, every such deopt threw the whole
@@ -99,6 +97,8 @@ function setupCallNoop() {}
 function setupCallPrime() { for ( let i = 0; i < 512; i ++ ) setupCall( setupCallNoop ); }
 let setupPrimed = false;
 
+// the program's uniforms the continuation touches; ok only for a program with a modelViewMatrix and none of the other
+// per-object uniforms setProgram sets at every draw (normalMatrix, modelMatrix, receiveShadow): MeshDepthMaterial
 function progCtx( program ) {
 
 	const map = program.getUniforms().map, mv = map.modelViewMatrix;
