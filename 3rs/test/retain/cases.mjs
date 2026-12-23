@@ -91,7 +91,7 @@ for ( const kind in KINDS ) for ( const back in BACK ) {
 
 }
 
-cases[ 'renderer dropped after its last frame' ] = () => { const k = KINDS.textured(), w = world( k ), r = renderer(); r.render( w.scene, w.camera ); r.render( w.scene, w.camera ); return { watch: { ...k, ...w, renderer: r, canvas: r.domElement } }; };
+cases[ 'renderer dropped after its last frame' ] = () => { const k = KINDS.textured(), w = world( k ), r = renderer(); for ( let i = 0; i < 4; i ++ ) r.render( w.scene, w.camera ); return { watch: { ...k, ...w, renderer: r, canvas: r.domElement } }; };
 cases[ 'render target, background, environment, override' ] = () => {
 
 	const k = KINDS.mesh(), w = world( k ), r = renderer(), target = new T.WebGLRenderTarget( 8, 8 ), back = texture(), over = lit();
