@@ -28,7 +28,7 @@ const M = [
 	[ 'the same, of an object stock code decides', C, 'const user = o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true;', 'const user = false;' ],
 	[ 'a Sprite class with its own intersectsFrustum taken', C, "o.intersectsFrustum[ kStock ] === true && plain( o, 'center' )", "plain( o, 'center' )" ],
 	[ 'a replaced matrixWorld (seen later) keeps its record', C, 'U8[ c.rec[ k ] + R_CF2 ] &= ~ CF2_REC;', '' ],
-	[ 'custom sort functions not called', C, 'sortObjects === true && customSort === false', 'sortObjects === true' ],
+	[ 'custom sort functions not called', C, 'sortObjects === true && customSort === false', 'sortObjects === true', 2 ],
 	[ 'a NaN key among stock-built items does not stop the kernel sort', C, 'if ( it.z !== it.z || it.renderOrder !== it.renderOrder || it.groupOrder !== it.groupOrder || id >>> 0 !== id ) return false;', '' ],
 	[ 'LOD: hysteresis ignored', C, 'levelDistance -= levelDistance * level.hysteresis;', ';' ],
 	[ 'LOD: camera.zoom ignored', C, '+ dz * dz ) / camera.zoom', '+ dz * dz )' ],

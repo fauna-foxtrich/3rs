@@ -156,7 +156,7 @@ export function kindsScene( T, o ) {
 
 	};
 
-	const names = o.only ? [ o.only, o.only, 'mesh' ] : [ 'sprite', 'sprite', 'skinned', 'instanced', 'arrays', 'born', 'line', 'points', 'mesh', 'mesh', 'mesh', 'lod', 'batched' ];
+	const names = o.only === 'levels' ? [ 'mesh' ] : o.only ? [ o.only, o.only, 'mesh' ] : [ 'sprite', 'sprite', 'skinned', 'instanced', 'arrays', 'born', 'line', 'points', 'mesh', 'mesh', 'mesh', 'lod', 'batched' ];
 	const counts = {};
 
 	function make() {
@@ -199,9 +199,12 @@ export function kindsScene( T, o ) {
 
 	for ( let i = 0; i < o.n; i ++ ) { const p = pick( parents ), x = make(); p.add( x ); all.push( x ); }
 
-	if ( o.only === 'lod' ) { // the last one: more levels than the organ keeps
+	let many = null;
 
-		const x = new T.LOD();
+	// more levels than the organ keeps. In 'levels' it is the only LOD and no user code runs: nothing repairs a wrong update
+	if ( o.only === 'lod' || o.only === 'levels' ) {
+
+		const x = many = new T.LOD();
 		for ( let i = 0; i < 11; i ++ ) x.addLevel( new T.Mesh( geoms[ 0 ], mats[ i % 4 ] ), 5 * i );
 		scene.add( x ); all.push( x ); lods.push( x );
 
@@ -230,6 +233,8 @@ export function kindsScene( T, o ) {
 	function mutate( step ) {
 
 		for ( const b of bones ) if ( R() < 0.7 ) b[ 1 ].rotation.z = R() * 2; // the pose moves, the sphere stays
+
+		if ( o.only === 'levels' ) { many.position.copy( camera.position ); many.position.z -= step % 2 === 0 ? 70 : 1; } // its last level, its first
 
 		const quiet = step % 2 === 1 && o.seed % 2 === 0; // only plain data changes: nothing the organ is told of
 
@@ -329,6 +334,7 @@ export function kindsConfigs( base, many ) {
 	const out = [];
 	for ( let k = 0; k < many; k ++ ) {
 
+		out.push( { n: 40, frames: 5, only: 'levels', calm: true } );
 		for ( const only of [ 'sprite', 'skinned', 'instanced', 'arrays', 'born', 'lod' ] ) out.push( { n: 150, frames: 5, only, calm: k % 2 === 0, transmission: k % 3 === 0 } );
 		out.push( { n: 400, frames: 7, calm: true }, { n: 400, frames: 7, calm: true, transmission: true, ortho: true }, { n: 400, frames: 6 }, { n: 400, frames: 6, transmission: true } );
 		out.push( { n: 300, frames: 5, sort: false }, { n: 300, frames: 5, custom: true, calm: true, transmission: true }, { n: 300, frames: 5, custom: true } );

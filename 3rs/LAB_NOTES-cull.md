@@ -106,3 +106,14 @@ a path ending in `|off` is the same tree with `off: ['cull']`.
   Built updateLods: flags read in the records, stored only when they change.
 - 09:25 Hearth is overloaded: gates and mutants moved to Thor (3rs-thor-run). Trunk 152fbdf merged (dc90b4c).
 - 09:30 My mistake: synced a new build into ~/3rs/cull2/rc while its mixed:10000 row was running. That row is void; rerun.
+- 10:10 Scenes with 25/50% material arrays had become slower in the phase bench (1.60 -> 1.76, 2.15 -> 2.45 ms). Pair records (one per
+  distinct geometry + material array) bring them back: 1.62, and 2.18 / 2.25.
+- 10:40 Scenes without any of these kinds pay +0.04 to +0.18 ms at 50k objects (4-6% of the phase). Reordering the hot walk did not help.
+- 11:00 bloom:1 looked slower than trunk (0.125 against 0.120). 10 pages a side, mds 11.5, trunk / without / with "4 nodes or fewer
+  go to stock": 0.120 / 0.124 / 0.100. Adopted (TINY). skin:1 0.090 / 0.085 / 0.085, gltf:1 0.449 / 0.396 / 0.400.
+- 11:20 New Mac rules (one queued job, no pristine timings). Growth-hazards (929feaa) merged: syncInputs kept, params 17-21 pass in it.
+- 11:43 TINY committed (b5a2c97); gate and mutants restarted on Thor on that commit.
+- 12:15 Gate passes at b5a2c97. Mutants there: 35 of 37. "Custom sort functions not called" did not apply (the line is in two places since
+  the growth merge; the mutant now changes both). "LOD: more levels than the cache has" survived: levels past the cache land in the next
+  LOD's cells, which repair themselves, or a resumed walk runs update() again. The code is right, the scenes were weak: new
+  'levels' scenes (one LOD of 11 levels, no user code, moved far and near) catch it at 4 seeds of 4.
