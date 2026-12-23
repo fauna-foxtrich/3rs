@@ -210,9 +210,9 @@ export function kindsScene( T, o ) {
 
 	}
 
-	if ( o.nan === 'stock' ) { // the only NaN key is on an item stock code builds
+	if ( o.nan === 'stock' ) { // the only NaN keys are on items stock code builds; most are always visible
 
-		for ( let i = 0; i < 2; i ++ ) { const x = new PickyInst( geoms[ 0 ], mats[ i ], 1 ); x.frustumCulled = false; x.position.x = NaN; pick( parents ).add( x ); }
+		for ( let i = 0; i < 8; i ++ ) { const x = new PickyInst( geoms[ 0 ], mats[ i % 4 ], 1 ); x.frustumCulled = false; x.position.x = NaN; ( i < 5 ? scene : pick( parents ) ).add( x ); }
 
 	} else if ( o.nan ) for ( let i = 0; i < 4; i ++ ) {
 

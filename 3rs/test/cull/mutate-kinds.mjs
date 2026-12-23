@@ -56,9 +56,10 @@ const sh = ( cmd, env = {} ) => spawnSync( 'sh', [ '-c', cmd ], { encoding: 'utf
 sh( `mkdir -p '${ out }/3rs' && cp -r '${ top }/src' '${ out }/' && cp -r '${ top }/3rs/kernel' '${ top }/3rs/build.sh' '${ out }/3rs/' && cp '${ top }/package.json' '${ out }/'` );
 let missed = 0;
 
-const test = () => {
+// one block of scenes; a mutant that survives the first meets two more (some rules need a rare meeting of events)
+const test = ( block = 0 ) => {
 
-	const r = sh( `node '${ top }/3rs/bench/cull/diff-kinds.mjs' 4 --quiet --seed ${ process.env.SEED || 9000 }`, { TREE: out } );
+	const r = sh( `node '${ top }/3rs/bench/cull/diff-kinds.mjs' 4 --quiet --seed ${ Number( process.env.SEED || 9000 ) + 1000 * block }`, { TREE: out } );
 	return { fail: r.status !== 0 && /^FAIL /m.test( r.stdout ), crash: r.status !== 0 && /^FAIL /m.test( r.stdout ) === false, first: ( r.stdout.match( /^FAIL .*$/m ) || [ '' ] )[ 0 ].slice( 0, 260 ), text: r.stdout.slice( - 300 ) + r.stderr.slice( - 300 ) };
 
 };
@@ -81,7 +82,8 @@ for ( const [ name, file, from, to, places = 1 ] of M ) {
 
 	}
 
-	const r = test();
+	let r = test();
+	for ( let b = 1; b < 3 && ! r.fail && ! r.crash; b ++ ) r = test( b );
 	if ( ! r.fail ) missed ++;
 	console.log( ( r.fail ? 'caught  ' : r.crash ? 'CRASHED ' : 'MISSED  ' ) + name + ( r.fail ? '\n          ' + r.first : r.crash ? r.text : '' ) );
 	fs.writeFileSync( p, text );

@@ -117,3 +117,7 @@ a path ending in `|off` is the same tree with `off: ['cull']`.
   the growth merge; the mutant now changes both). "LOD: more levels than the cache has" survived: levels past the cache land in the next
   LOD's cells, which repair themselves, or a resumed walk runs update() again. The code is right, the scenes were weak: new
   'levels' scenes (one LOD of 11 levels, no user code, moved far and near) catch it at 4 seeds of 4.
+- 12:40 Gate passes at b11f37b. The new scenes shifted the seeds and three other mutants slipped through 4 rounds, so the runner now tries two
+  more blocks of seeds before it calls one missed; the scene for a NaN key on stock-built items has 8 of them, not 2 (3 seeds of 3).
+- 12:45 Spotlight was indexing Chrome's profiles during Mac runs until 12:27 (fixed in tools/env.sh, which mac.sh sources). My rows from
+  before that hold for differences well over 5%. Rerun queued, clean, final build against trunk 929feaa: static:50000, unique:10000, skin:50.
