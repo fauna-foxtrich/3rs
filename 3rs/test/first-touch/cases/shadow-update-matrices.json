@@ -1,5 +1,5 @@
 {
-"about": "B17, known. A light shadow's own updateMatrices, replaced by the user, changes a geometry between culling and the shadow walk.",
+"about": "B17. A light shadow's own updateMatrices, replaced by the user, changes a geometry between culling and the shadow walk.",
 "cfg": {"shadows":2,"sort":true,"clip":false,"decline":false},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},
