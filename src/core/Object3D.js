@@ -6,7 +6,7 @@ import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
 import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
-import { objectEuler, objectEulerBind, eulerStale, quaternionFromEuler, animRegisterObject3D } from '../wasm/anim.js';
+import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { mvDefaultHooks, kMV, kNM, mvHand, nmHand } from '../wasm/mv.js';
@@ -95,8 +95,8 @@ function _installSlabAccessors() {
 	Object.defineProperties( Object3D.prototype, {
 		matrix: {
 			configurable: true, enumerable: true, // for-in still lists it
-			get() { return this[ kSlot ].lm || exposeLocal( this ); },
-			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; this[ kSlot ].lm = v; }
+			get() { const t = this[ kSlot ].t; return t !== null ? t.lm || exposeLocal( this ) : ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) !== 0 ? this[ kMatrix ] : exposeLocal( this ); },
+			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; const t = this[ kSlot ].t; if ( t !== null ) t.lm = v; }
 		},
 		matrixWorld: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -281,7 +281,7 @@ class Object3D extends EventDispatcher {
 
 		function onRotationChange() {
 
-			if ( _slot !== null ) quaternionFromEuler( quaternion, rotation ); else quaternion.setFromEuler( rotation, false );
+			if ( _slot !== null ) quaternion._fromEuler( rotation, false ); else quaternion.setFromEuler( rotation, false );
 
 		}
 

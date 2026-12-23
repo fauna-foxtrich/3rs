@@ -21,7 +21,7 @@
 // Nothing that user code can hold is a view onto wasm memory, with one exception: PropertyMixer.buffer (used
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
-import { slab, settleTRS, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
+import { slab, settleTRS, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -464,6 +464,7 @@ const ROT_STALE = slab.memory !== null ? slab.addColumn( 'anim_rot_stale', Uint8
 const kEX = Symbol( '3rs_ex' ), kEY = Symbol( '3rs_ey' ), kEZ = Symbol( '3rs_ez' ), kEOrder = Symbol( '3rs_eorder' );
 const kEStale = Symbol( '3rs_estale' ); // byte address of this Euler's anim_rot_stale byte
 const kEQuat = Symbol( '3rs_equat' ); // the owner's quaternion view, which stale angles are computed from
+const kEOwn = Symbol( '3rs_eown' ); // the owner's onRotationChange: while it is the callback, a write goes straight to the quaternion (eulerWritten)
 
 function SlabEuler( stale ) {
 
@@ -474,6 +475,15 @@ function SlabEuler( stale ) {
 	this[ kEOrder ] = Euler.DEFAULT_ORDER;
 	this[ kEStale ] = stale;
 	this[ kEQuat ] = null;
+	this[ kEOwn ] = null;
+
+}
+
+// An angle was written. Stock calls the callback, a closure of the Object3D's constructor that calls quaternion.setFromEuler().
+// Same call here, without fetching the closure and its context: in a scene of 10,000 meshes those are two cache misses.
+function eulerWritten( e ) {
+
+	if ( e._onChangeCallback === e[ kEOwn ] ) e[ kEQuat ]._fromEuler( e, false ); else e._onChangeCallback();
 
 }
 
@@ -503,12 +513,27 @@ SlabEuler.prototype = Object.create( Euler.prototype, {
 		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEZ ] = v; },
 		enumerable: true, configurable: true
 	},
+	x: {
+		get() { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); return this[ kEX ]; },
+		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEX ] = v; eulerWritten( this ); },
+		enumerable: false, configurable: true
+	},
+	y: {
+		get() { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); return this[ kEY ]; },
+		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEY ] = v; eulerWritten( this ); },
+		enumerable: false, configurable: true
+	},
+	z: {
+		get() { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); return this[ kEZ ]; },
+		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEZ ] = v; eulerWritten( this ); },
+		enumerable: false, configurable: true
+	},
 	set: { // all four are overwritten, so stale angles need no computing: one flag write for the four checks of the setters
 		value: function set( x, y, z, order = this[ kEOrder ] ) {
 
 			U8[ this[ kEStale ] ] = 0;
 			this[ kEX ] = x; this[ kEY ] = y; this[ kEZ ] = z; this[ kEOrder ] = order;
-			this._onChangeCallback();
+			eulerWritten( this );
 			return this;
 
 		}, writable: true, configurable: true
@@ -543,12 +568,10 @@ export function objectEulerBind( object, rotation, quaternion, onQuaternionChang
 
 	object[ kQuatChange ] = onQuaternionChange;
 	rotation[ kEQuat ] = quaternion;
-	object[ kSlot ].eu = rotation;
+	rotation[ kEOwn ] = rotation._onChangeCallback;
+	quaternion[ kEu ] = rotation;
 
 }
-
-/** onRotationChange of a slab-backed Object3D: stock's method past the view's own (slab.js), whose check the Euler's setters made. */
-export function quaternionFromEuler( quaternion, rotation ) { Quaternion.prototype.setFromEuler.call( quaternion, rotation, false ); }
 
 /** onQuaternionChange of a slab-backed Object3D: its Euler recomputes itself when next read or written. */
 export function eulerStale( rotation ) { U8[ rotation[ kEStale ] ] = 1; }
@@ -832,7 +855,7 @@ function kernelBinding( pm, ms ) {
 
 		const handle = rp[ kH ];
 		if ( handle === undefined || handle.i !== node[ kI ] ) break decide; // not this object's slab view
-		if ( handle.d === true ) settleTRS( handle ); // the kernel writes there from now on
+		if ( handle.t !== null ) settleTRS( handle ); // the kernel writes there from now on
 
 		let size, quat = false;
 

@@ -2,8 +2,8 @@
 // Object3D.updateMatrixWorld() on a tree is one wasm call that recomputes only what changed.
 //
 // position / quaternion / scale are views: their components are accessors that read and write the slab.
-// An object starts out detached: until a matrix pass or an organ first needs them, the numbers are in the views
-// themselves (settleTRS), so an Object3D that is only ever a calculator never touches the slab's transform.
+// An object starts out detached: until a matrix pass or an organ first needs them, the numbers are in a plain
+// object on its handle (settleTRS), so an Object3D that is only ever a calculator never touches the slab's transform.
 // matrix / matrixWorld are ordinary Matrix4 objects ("mirrors"). The slab holds the truth; a mirror is filled
 // from it when somebody asks for it. Once user code has been handed a mirror (`obj.matrixWorld`), it may write
 // it at any time, so from then on the glue compares it with the slab before every pass and copies it back out
@@ -985,7 +985,7 @@ export const slab = {
 	scratch,
 
 	/** Tell the seam that position / quaternion / scale of `obj` were written behind the views' back. */
-	markTRS( obj ) { if ( obj[ kSlot ].d === true ) settleTRS( obj[ kSlot ] ); U8[ obj[ kF ] ] |= D_TRS; U8[ ANY ] = 1; },
+	markTRS( obj ) { if ( obj[ kSlot ].t !== null ) settleTRS( obj[ kSlot ] ); U8[ obj[ kF ] ] |= D_TRS; U8[ ANY ] = 1; },
 
 	/**
 	 * Tell the seam that an organ wrote the local / world matrix of `obj` in the slab (Rust side:
@@ -1031,15 +1031,11 @@ export function allocSlot( flags ) {
 	// (3rs/reports/mixed.md).
 	//   wv  world version the matrixWorld mirror was filled at (-1: never)
 	//   mw  the matrixWorld mirror (object[ kMatrixWorld ]) while the kernel drives the object (kForeign false), else null
-	//   lm  the matrix mirror (object[ kMatrix ]) once user code holds it (X_L set, kernel-driven or not), else null: what the
-	//       accessor `matrix` returns without looking at the flags in wasm memory
-	//   d   detached: the TRS live in the views p, q, s (object.position, .quaternion, .scale), not yet in the slab (settleTRS)
-	//   eu  the object's Euler ( object.rotation ), whose angles may be stale (anim.js, lazy Euler)
 	//   mv  object[ kMV ], nm  object[ kNM ] (Object3D constructor, mv.js)
-	// The order of the fields matters: V8's collector lays objects out in the order it meets them, and p, eu, q, s here put
-	// position, rotation, quaternion and scale side by side, as the object's own properties do. With eu last, turning one
-	// attached mesh in seven of 10,000 cost 20% more per write (3rs/reports/inst-regression.md).
-	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, mv: null, nm: null, p: null, eu: null, q: null, s: null, lm: null, d: ex !== null };
+	//   t   detached: the transform is here, not yet in the slab (Detached, settleTRS); null once settled
+	// What a draw or a write to an attached object reads stays as small as it can be: a few fields more here and in the views
+	// cost 2% of a frame of 10,000 meshes on the M1 (3rs/reports/inst-regression.md), hence the one field t.
+	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, mv: null, nm: null, t: ex !== null ? new Detached() : null };
 
 	if ( ex === null ) { // no kernel yet to reset the slot: the stock defaults of what three's code reads (TRS, flags)
 
@@ -1130,27 +1126,39 @@ export function slabStats() {
 // Object.keys, JSON.stringify, spread, structuredClone and QUnit's propEqual all see what stock shows.
 const _xyz = {
 	x: {
-		get() { const o = this[ kO ]; return o < 0 ? this[ kPX ] : F64[ o ]; },
-		set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPX ] = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		get() { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; return o === DETACHED_POS ? t.px : t.sx; } return F64[ o ]; },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.px = v; else t.sx = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	},
 	y: {
-		get() { const o = this[ kO ]; return o < 0 ? this[ kPY ] : F64[ o + 1 ]; },
-		set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPY ] = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		get() { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; return o === DETACHED_POS ? t.py : t.sy; } return F64[ o + 1 ]; },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.py = v; else t.sy = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	},
 	z: {
-		get() { const o = this[ kO ]; return o < 0 ? this[ kPZ ] : F64[ o + 2 ]; },
-		set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPZ ] = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		get() { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; return o === DETACHED_POS ? t.pz : t.sz; } return F64[ o + 2 ]; },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.pz = v; else t.sz = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	}
 };
 
 // Detached storage. An Object3D is born outside any tree and may stay there for good, as a calculator. Until something
-// needs its transform in the slab (a matrix pass or an organ reaches it: settleTRS), the numbers live in the views
-// themselves, as in stock: kO is -1 and kPX.. hold them. Settling is one way, and the views stay the same objects, so
-// a reference taken before is good after. What a detached object costs is then what a stock one costs.
-const kPX = Symbol( '3rs_px' ), kPY = Symbol( '3rs_py' ), kPZ = Symbol( '3rs_pz' ), kPW = Symbol( '3rs_pw' );
+// needs its transform in the slab (a matrix pass or an organ reaches it: settleTRS), the numbers live in a plain object
+// on its handle: the views' kO is negative and says so. Settling is one way and drops that object; the views stay the same,
+// so a reference taken before is good after. What a detached object costs is then what a stock one costs.
+//   px .. sz   the transform        p, q, s   the views to point at the slab on settling
+//   lm         the matrix mirror (object[ kMatrix ]) once user code holds it (X_L set), else null
+const DETACHED_POS = - 1, DETACHED_SCALE = - 2, DETACHED_QUAT = - 3;
+
+function Detached() {
+
+	this.lm = null;
+	this.px = 0; this.py = 0; this.pz = 0;
+	this.qx = 0; this.qy = 0; this.qz = 0; this.qw = 1;
+	this.sx = 1; this.sy = 1; this.sz = 1;
+	this.p = null; this.q = null; this.s = null;
+
+}
 
 /**
  * The transform of `h`'s object moves into the slab, for good. Call it before anything reads or writes TRS there.
@@ -1159,22 +1167,21 @@ const kPX = Symbol( '3rs_px' ), kPY = Symbol( '3rs_py' ), kPZ = Symbol( '3rs_pz'
  */
 export function settleTRS( h ) {
 
-	const p = h.p, q = h.q, s = h.s, x = h.x;
-	h.d = false;
-	F64[ x ] = p[ kPX ]; F64[ x + 1 ] = p[ kPY ]; F64[ x + 2 ] = p[ kPZ ];
-	F64[ x + 3 ] = q[ kPX ]; F64[ x + 4 ] = q[ kPY ]; F64[ x + 5 ] = q[ kPZ ]; F64[ x + 6 ] = q[ kPW ];
-	F64[ x + 7 ] = s[ kPX ]; F64[ x + 8 ] = s[ kPY ]; F64[ x + 9 ] = s[ kPZ ];
-	p[ kO ] = x; q[ kO ] = x + XF_QUAT; s[ kO ] = x + XF_SCALE;
+	const t = h.t, x = h.x;
+	h.t = null;
+	F64[ x ] = t.px; F64[ x + 1 ] = t.py; F64[ x + 2 ] = t.pz;
+	F64[ x + 3 ] = t.qx; F64[ x + 4 ] = t.qy; F64[ x + 5 ] = t.qz; F64[ x + 6 ] = t.qw;
+	F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;
+	t.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;
 	U8[ h.f ] |= D_TRS;
 
 }
 
-function SlabVector3( o, h, v ) {
+function SlabVector3( o, h ) {
 
 	this[ kO ] = o;
 	this[ kF ] = h.f;
 	this[ kH ] = h;
-	this[ kPX ] = v; this[ kPY ] = v; this[ kPZ ] = v;
 	Object.defineProperty( this, 'x', _xyz.x );
 	Object.defineProperty( this, 'y', _xyz.y );
 	Object.defineProperty( this, 'z', _xyz.z );
@@ -1190,32 +1197,33 @@ function SlabQuaternion( o, h ) {
 	this[ kO ] = o;
 	this[ kF ] = h.f;
 	this[ kH ] = h;
-	this._onChangeCallback = null; // here, before the detached numbers: what a write touches stays together
-	this[ kPX ] = 0; this[ kPY ] = 0; this[ kPZ ] = 0; this[ kPW ] = 1;
+	this[ kEu ] = null; // the object's Euler ( object.rotation ), whose angles may be stale
 
 }
 
 // The angles of object.rotation are computed late from this quaternion (anim.js, lazy Euler), so what changes the quaternion
 // without telling the Euler, or stops telling it, first has stale angles computed: reading one is enough.
-function settleEuler( q ) { return q[ kH ].eu._x; }
+export const kEu = Symbol( '3rs_eu' );
+function settleEuler( q ) { return q[ kEu ]._x; }
 
 // _x.._w stay prototype accessors (own data properties in stock): they are private by convention and
 // own accessors cost ~0.3 us each at construction.
 SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 	constructor: { value: Quaternion, writable: true, configurable: true },
 	isQuaternion: { value: true },
-	_onChange: { value: function _onChange( callback ) { if ( this[ kH ].eu !== null ) settleEuler( this ); return Quaternion.prototype._onChange.call( this, callback ); }, writable: true, configurable: true }, // eu null: the constructor
+	_fromEuler: { value: Quaternion.prototype.setFromEuler }, // for onRotationChange (Object3D.js): stock's method, past the check below, which the setters of the Euler have made
+	_onChange: { value: function _onChange( callback ) { if ( this[ kEu ] !== null ) settleEuler( this ); return Quaternion.prototype._onChange.call( this, callback ); }, writable: true, configurable: true }, // null: the constructor
 	setFromEuler: { value: function setFromEuler( euler, update = true ) { if ( update !== true ) settleEuler( this ); return Quaternion.prototype.setFromEuler.call( this, euler, update ); }, writable: true, configurable: true },
-	_x: { get() { const o = this[ kO ]; return o < 0 ? this[ kPX ] : F64[ o ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPX ] = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_y: { get() { const o = this[ kO ]; return o < 0 ? this[ kPY ] : F64[ o + 1 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPY ] = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_z: { get() { const o = this[ kO ]; return o < 0 ? this[ kPZ ] : F64[ o + 2 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPZ ] = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_w: { get() { const o = this[ kO ]; return o < 0 ? this[ kPW ] : F64[ o + 3 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kPW ] = v; return; } F64[ o + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
+	_x: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qx : F64[ o ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qx = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_y: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qy : F64[ o + 1 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qy = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_z: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qz : F64[ o + 2 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qz = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_w: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qw : F64[ o + 3 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qw = v; return; } F64[ o + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
 } );
 
-// before the kernel is there ( h.d false ) the views are born on the slab: takeOver and three's own code use it at once
-export function positionView( h ) { return h.p = new SlabVector3( h.d ? - 1 : h.x + XF_POS, h, 0 ); }
-export function scaleView( h ) { return h.s = new SlabVector3( h.d ? - 1 : h.x + XF_SCALE, h, 1 ); }
-export function quaternionView( h ) { return h.q = new SlabQuaternion( h.d ? - 1 : h.x + XF_QUAT, h ); }
+// before the kernel is there ( h.t null ) the views are born on the slab: takeOver and three's own code use it at once
+export function positionView( h ) { const t = h.t; return t === null ? new SlabVector3( h.x + XF_POS, h ) : t.p = new SlabVector3( DETACHED_POS, h ); }
+export function scaleView( h ) { const t = h.t; return t === null ? new SlabVector3( h.x + XF_SCALE, h ) : t.s = new SlabVector3( DETACHED_SCALE, h ); }
+export function quaternionView( h ) { const t = h.t; return t === null ? new SlabQuaternion( h.x + XF_QUAT, h ) : t.q = new SlabQuaternion( DETACHED_QUAT, h ); }
 // kept for trunk compatibility: the matrices of a slab-backed object are plain Matrix4 mirrors now
 export function matrixView() { return new Matrix4(); }
 export function matrixWorldView() { return new Matrix4(); }
@@ -1437,17 +1445,18 @@ export function exposeWorld( o ) {
 /** `obj.matrix` was read for the first time: user code holds the Matrix4 from now on. Returns it. */
 export function exposeLocal( o ) {
 
-	const h = o[ kSlot ], m = o[ kMatrix ];
+	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ], m = o[ kMatrix ];
 
-	if ( o[ kForeign ] === false && h.lm === null ) {
+	if ( ( xb & X_L ) === 0 ) {
 
-		out16( m.elements, h.x + XF_LOCAL );
-		listExposed( o, h, false );
+		if ( o[ kForeign ] === false ) out16( m.elements, h.x + XF_LOCAL );
+		U8[ f + 1 ] = xb | X_L;
+		if ( o[ kForeign ] === false ) listExposed( o, h, false );
 
 	}
 
-	U8[ h.f + 1 ] |= X_L;
-	return h.lm = m;
+	if ( h.t !== null ) h.t.lm = m;
+	return m;
 
 }
 
@@ -1456,11 +1465,11 @@ export function goForeign( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	h.mw = null;
-	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = X_L | X_W; h.lm = o[ kMatrix ]; o[ kForeign ] = true; return; } // pending: its matrices are three's already
+	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = X_L | X_W; o[ kForeign ] = true; return; } // pending: its matrices are three's already
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = X_L | X_W;
-	h.lm = o[ kMatrix ];
+	if ( h.t !== null ) h.t.lm = o[ kMatrix ];
 	o[ kForeign ] = true;
 	treeChanged( o );
 
@@ -1514,21 +1523,20 @@ export function mark( o, bits ) {
  */
 export function composeLocal( o ) {
 
-	const h = o[ kSlot ], f = h.f, m = h.lm, x = h.x;
+	const h = o[ kSlot ], f = h.f, t = h.t, x = h.x;
 
-	if ( h.d === true ) { // detached: from the views, and no order can contain it (ANY)
+	if ( t !== null ) { // detached: no order can contain it (ANY)
 
-		const p = h.p, q = h.q, s = h.s;
-		if ( m !== null ) composeInto( m.elements, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] );
-		else composeSlab( x + XF_LOCAL, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] );
+		if ( t.lm !== null ) composeInto( t.lm.elements, t.px, t.py, t.pz, t.qx, t.qy, t.qz, t.qw, t.sx, t.sy, t.sz );
+		else composeSlab( x + XF_LOCAL, t.px, t.py, t.pz, t.qx, t.qy, t.qz, t.qw, t.sx, t.sy, t.sz );
 		U8[ f ] |= F_NEEDS | D_W; // D_TRS comes with settleTRS
 		return;
 
 	}
 
-	if ( m !== null ) {
+	if ( ( U8[ f + 1 ] & X_L ) !== 0 ) {
 
-		composeInto( m.elements, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
+		composeInto( o[ kMatrix ].elements, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
 		U8[ f ] |= D_TRS | F_NEEDS | D_W;
 
 	} else {
@@ -1736,7 +1744,7 @@ export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; 
 function enter( o, parentPos ) {
 
 	const k = _n ++, h = o[ kSlot ];
-	if ( h.d === true ) settleTRS( h );
+	if ( h.t !== null ) settleTRS( h );
 	if ( 3 * k + 2 >= _scratch.length ) { const s = new Uint32Array( _scratch.length * 2 ); s.set( _scratch ); _scratch = s; }
 	_scratch[ 3 * k ] = o[ kI ];
 	_scratch[ 3 * k + 2 ] = parentPos;
@@ -1919,7 +1927,7 @@ slab.setLocalSphere = setLocalSphere; slab.clearLocalSphere = clearLocalSphere; 
 
 function updateLeaf( o, h, f ) {
 
-	if ( h.d === true ) settleTRS( h );
+	if ( h.t !== null ) settleTRS( h );
 	const xb = U8[ h.f + 1 ];
 	if ( xb !== 0 ) absorbOne( o, h, xb );
 	slab.crossings ++;
