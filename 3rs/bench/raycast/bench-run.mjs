@@ -1,4 +1,4 @@
-// node 3rs/bench/raycast/bench-run.mjs [what...]   (what: diff mesh small pick; default all)
+// node 3rs/bench/raycast/bench-run.mjs [what...]   (what: diff mesh small shapes pick; default all)
 // RC_TRUST= (unset: the default, every ray compares live data with the copy) | task | true  -> raycaster.params.Mesh.trustVersion
 // Serves the worktree on PORT (default 8303), opens bench.html in headless Chrome, prints JSON lines.
 import http from 'node:http';
@@ -34,6 +34,7 @@ try {
 	if ( what.includes( 'diff' ) ) { const page = await fresh(); console.log( JSON.stringify( { diff: await page.evaluate( s => window.runDiff( s ), Number( process.env.DIFF_SCALE || 1 ) ) } ) ); await page.close(); }
 	if ( what.includes( 'small' ) ) { const page = await fresh(); console.log( JSON.stringify( { small: await page.evaluate( () => window.runSmall( [ [ 3, 2 ], [ 4, 2 ], [ 3, 3 ], [ 4, 3 ], [ 5, 3 ], [ 4, 4 ], [ 6, 4 ], [ 8, 4 ], [ 8, 6 ], [ 16, 8 ] ], 9 ) ) } ) ); await page.close(); }
 
+	if ( what.includes( 'shapes' ) ) { const page = await fresh(); console.log( JSON.stringify( { shapes: await page.evaluate( () => window.runShapes( 15 ) ) } ) ); console.log( JSON.stringify( { shapes2000: await page.evaluate( () => window.runShapes( 9, 2000 ) ) } ) ); await page.close(); }
 	if ( what.includes( 'mesh' ) ) {
 
 		for ( const [ tris, nStock, nOrgan ] of ( threeTree ? [ [ 1000, 2000, 2000 ], [ 100000, 100, 100 ], [ 1000000, 12, 12 ] ] : trust === undefined ? [ [ 1000, 2000, 20000 ], [ 100000, 100, 2000 ], [ 1000000, 12, 200 ] ] : [ [ 1000, 2000, 20000 ], [ 100000, 100, 20000 ], [ 1000000, 12, 20000 ] ] ) ) {
