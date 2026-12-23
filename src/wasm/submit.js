@@ -117,10 +117,8 @@ function syncCaches( ctx, k ) {
 
 }
 
-// The facts of the rows at positions [ from, n ) again, for this render's stamp: user code ran since cull's sync
-// (or cull did not sync them: the list was declined last render). Rows hold what stock fixed at push time, so the
-// resources are the RenderItems' own.
-function resync( t, l, list, base, from, n ) {
+// resync's reads and writes, one pass
+function resyncRows( t, list, base, from, n ) {
 
 	const stamp = t.stamp, PERM = t.PERM + base, LF = t.LF, GEO = t.GEO, MAT = t.MAT;
 	let pm = - 1, pg = - 1;
@@ -130,22 +128,41 @@ function resync( t, l, list, base, from, n ) {
 		const U32 = MEM_U32, row = U32[ PERM + i ];
 		if ( ( MEM_U8[ LF + row ] & FL_ESC ) !== 0 ) continue;
 		const ms = U32[ MAT + row ], gs = U32[ GEO + row ];
-		if ( ms !== pm && ms !== 0 ) { pm = ms; MEM_U32[ M.FLAGS.at( ms ) ] = materialFlags( list[ i ].material ); MEM_U32[ M.STAMP.at( ms ) ] = stamp; }
+		if ( ms !== pm && ms !== 0 ) { pm = ms; const f = materialFlags( list[ i ].material ); MEM_U32[ M.FLAGS.at( ms ) ] = f; MEM_U32[ M.STAMP.at( ms ) ] = stamp; }
 
 		if ( gs !== pg && gs !== 0 ) {
 
 			pg = gs;
-			const g = list[ i ].geometry, F64 = MEM_F64;
-			MEM_U32[ G.FLAGS.at( gs ) ] = geometryFacts( g, F64, G.DRAW.at( gs ) );
+			const g = list[ i ].geometry, f = geometryFacts( g, MEM_F64, G.DRAW.at( gs ) );
+			MEM_U32[ G.FLAGS.at( gs ) ] = f;
 			const s = g.boundingSphere;
-			if ( s !== null && s !== undefined ) { const p = G.SPHERE.at( gs ), c = s.center; F64[ p ] = c.x; F64[ p + 1 ] = c.y; F64[ p + 2 ] = c.z; F64[ p + 3 ] = s.radius; MEM_U32[ G.STAMP.at( gs ) ] = stamp; }
+			if ( s !== null && s !== undefined ) {
+
+				const c = s.center, x = c.x, y = c.y, z = c.z, r = s.radius, p = G.SPHERE.at( gs );
+				MEM_F64[ p ] = x; MEM_F64[ p + 1 ] = y; MEM_F64[ p + 2 ] = z; MEM_F64[ p + 3 ] = r; MEM_U32[ G.STAMP.at( gs ) ] = stamp;
+
+			}
 
 		}
 
 	}
 
+}
+
+// The facts of the rows at positions [ from, n ) again, for this render's stamp: user code ran since cull's sync
+// (or cull did not sync them: the list was declined last render). Rows hold what stock fixed at push time, so the
+// resources are the RenderItems' own.
+function resync( t, l, list, base, from, n ) {
+
+	// The facts are user-reachable properties: a getter may allocate and grow the memory, after which writes through
+	// arrays fetched before it are lost. Values are read into locals before the (live) array they go to is named, and
+	// the rows are read again if the memory grew meanwhile (rare: the same reads again, so the same values).
+	const gen = slab.generation;
+	resyncRows( t, list, base, from, n );
+	if ( slab.generation !== gen ) resyncRows( t, list, base, from, n );
+
 	// valid for this list's rows only (cull's whole-table sync is t.factsAt): another list of the table re-reads its own
-	t.fAt[ l ] = stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
+	t.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
 	submitStats.resyncs ++;
 
 }
@@ -300,10 +317,11 @@ function replay( R, t, l, base, list, scene, camera ) {
 		if ( factsValid( t, l ) === false ) resync( t, l, list, base, from, n );
 
 		// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
-		const F64 = MEM_F64, ce = camera.matrixWorldInverse.elements;
+		// (the camera's properties first: a getter there may allocate and grow the memory)
+		const ce = camera.matrixWorldInverse.elements, mask = cl.mask | 0, F64 = MEM_F64;
 		for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
 		U32 = MEM_U32;
-		U32[ Q + 4 ] = from; U32[ Q + 6 ] = cl.mask | 0;
+		U32[ Q + 4 ] = from; U32[ Q + 6 ] = mask;
 
 		ex.submit_plan( bP );
 		slab.crossings ++; submitStats.crossings ++;
