@@ -96,7 +96,7 @@ function _installSlabAccessors() {
 		matrix: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { const t = this[ kSlot ].t; return t !== null ? t.lm || exposeLocal( this ) : ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) !== 0 ? this[ kMatrix ] : exposeLocal( this ); },
-			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; const t = this[ kSlot ].t; if ( t !== null ) t.lm = v; }
+			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; const t = this[ kSlot ].t; if ( t !== null && t.p !== null ) t.lm = v; } // t.p null: the shared mark FRESH (slab.js)
 		},
 		matrixWorld: {
 			configurable: true, enumerable: true, // for-in still lists it

@@ -2,8 +2,8 @@
 // Object3D.updateMatrixWorld() on a tree is one wasm call that recomputes only what changed.
 //
 // position / quaternion / scale are views: their components are accessors that read and write the slab.
-// An object starts out detached: until a matrix pass or an organ first needs them, the numbers are in a plain
-// object on its handle (settleTRS), so an Object3D that is only ever a calculator never touches the slab's transform.
+// An object that no matrix pass or organ has reached yet, and whose updateMatrix() is called by hand, is taken for a
+// calculator: its numbers move to a plain object on its handle, until a pass or an organ does reach it (detachTRS, settleTRS).
 // matrix / matrixWorld are ordinary Matrix4 objects ("mirrors"). The slab holds the truth; a mirror is filled
 // from it when somebody asks for it. Once user code has been handed a mirror (`obj.matrixWorld`), it may write
 // it at any time, so from then on the glue compares it with the slab before every pass and copies it back out
@@ -1032,10 +1032,10 @@ export function allocSlot( flags ) {
 	//   wv  world version the matrixWorld mirror was filled at (-1: never)
 	//   mw  the matrixWorld mirror (object[ kMatrixWorld ]) while the kernel drives the object (kForeign false), else null
 	//   mv  object[ kMV ], nm  object[ kNM ] (Object3D constructor, mv.js)
-	//   t   detached: the transform is here, not yet in the slab (Detached, settleTRS); null once settled
+	//   t   FRESH until a matrix pass or an organ first reaches the object, null after; or, detached, its transform (Detached)
 	// What a draw or a write to an attached object reads stays as small as it can be: a few fields more here and in the views
 	// cost 2% of a frame of 10,000 meshes on the M1 (3rs/reports/inst-regression.md), hence the one field t.
-	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, mv: null, nm: null, t: ex !== null ? new Detached() : null };
+	const handle = { i, x: COL_XF.at( i ), f: COL_META.ptr( i ) + 12, wv: - 1, mw: null, mv: null, nm: null, t: ex !== null ? FRESH : null };
 
 	if ( ex === null ) { // no kernel yet to reset the slot: the stock defaults of what three's code reads (TRS, flags)
 
@@ -1142,10 +1142,12 @@ const _xyz = {
 	}
 };
 
-// Detached storage. An Object3D is born outside any tree and may stay there for good, as a calculator. Until something
-// needs its transform in the slab (a matrix pass or an organ reaches it: settleTRS), the numbers live in a plain object
-// on its handle: the views' kO is negative and says so. Settling is one way and drops that object; the views stay the same,
-// so a reference taken before is good after. What a detached object costs is then what a stock one costs.
+// Detached storage. A scratch Object3D (set, updateMatrix, read .matrix; never in a scene) is not worth the slab: when
+// updateMatrix() is called on an object that no matrix pass or organ has reached (h.t is FRESH), the numbers move out to a
+// plain object on its handle, and the views' kO, negative, says so. What it costs from then on is near what a stock one costs.
+// The first pass or organ to reach it moves them back, for good (settleTRS). The views are the same objects throughout, so a
+// reference taken at any time stays good. Objects built and put into a scene never leave the slab and carry nothing extra:
+// giving every object its numbers at birth cost 3 to 4% of a frame of 10,000 moving meshes, by the holes it left in the heap.
 //   px .. sz   the transform        p, q, s   the views to point at the slab on settling
 //   lm         the matrix mirror (object[ kMatrix ]) once user code holds it (X_L set), else null
 const DETACHED_POS = - 1, DETACHED_SCALE = - 2, DETACHED_QUAT = - 3;
@@ -1160,15 +1162,36 @@ function Detached() {
 
 }
 
+const FRESH = new Detached(); // shared mark, never written: its lm is null
+
+/** updateMatrix() by hand on `o`, which nothing has reached yet: its transform moves out of the slab. Returns it, or null if it must stay. */
+function detachTRS( o, h ) {
+
+	const p = o.position, q = o.quaternion, s = o.scale, x = h.x;
+	h.t = null;
+	if ( p[ kO ] !== x || q[ kO ] !== x + XF_QUAT || s[ kO ] !== x + XF_SCALE ) return null; // user code put something else there
+
+	const t = h.t = new Detached();
+	t.px = F64[ x ]; t.py = F64[ x + 1 ]; t.pz = F64[ x + 2 ];
+	t.qx = F64[ x + 3 ]; t.qy = F64[ x + 4 ]; t.qz = F64[ x + 5 ]; t.qw = F64[ x + 6 ];
+	t.sx = F64[ x + 7 ]; t.sy = F64[ x + 8 ]; t.sz = F64[ x + 9 ];
+	t.p = p; t.q = q; t.s = s;
+	if ( ( U8[ h.f + 1 ] & X_L ) !== 0 ) t.lm = o[ kMatrix ];
+	p[ kO ] = DETACHED_POS; q[ kO ] = DETACHED_QUAT; s[ kO ] = DETACHED_SCALE;
+	return t;
+
+}
+
 /**
- * The transform of `h`'s object moves into the slab, for good. Call it before anything reads or writes TRS there.
- * ANY is left alone: no cached order can contain a detached object (building one settles it), so no tree that calls
+ * A pass or an organ reaches `h`'s object: its transform, if it was out of the slab, moves back in, for good. Call it before
+ * anything reads or writes TRS there. ANY is left alone: no cached order can contain a detached object (building one settles it), so no tree that calls
  * itself quiet has to look again.
  */
 export function settleTRS( h ) {
 
 	const t = h.t, x = h.x;
 	h.t = null;
+	if ( t === FRESH ) return;
 	F64[ x ] = t.px; F64[ x + 1 ] = t.py; F64[ x + 2 ] = t.pz;
 	F64[ x + 3 ] = t.qx; F64[ x + 4 ] = t.qy; F64[ x + 5 ] = t.qz; F64[ x + 6 ] = t.qw;
 	F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;
@@ -1220,10 +1243,9 @@ SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 	_w: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qw : F64[ o + 3 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qw = v; return; } F64[ o + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
 } );
 
-// before the kernel is there ( h.t null ) the views are born on the slab: takeOver and three's own code use it at once
-export function positionView( h ) { const t = h.t; return t === null ? new SlabVector3( h.x + XF_POS, h ) : t.p = new SlabVector3( DETACHED_POS, h ); }
-export function scaleView( h ) { const t = h.t; return t === null ? new SlabVector3( h.x + XF_SCALE, h ) : t.s = new SlabVector3( DETACHED_SCALE, h ); }
-export function quaternionView( h ) { const t = h.t; return t === null ? new SlabQuaternion( h.x + XF_QUAT, h ) : t.q = new SlabQuaternion( DETACHED_QUAT, h ); }
+export function positionView( h ) { return new SlabVector3( h.x + XF_POS, h ); }
+export function scaleView( h ) { return new SlabVector3( h.x + XF_SCALE, h ); }
+export function quaternionView( h ) { return new SlabQuaternion( h.x + XF_QUAT, h ); }
 // kept for trunk compatibility: the matrices of a slab-backed object are plain Matrix4 mirrors now
 export function matrixView() { return new Matrix4(); }
 export function matrixWorldView() { return new Matrix4(); }
@@ -1455,7 +1477,7 @@ export function exposeLocal( o ) {
 
 	}
 
-	if ( h.t !== null ) h.t.lm = m;
+	if ( h.t !== null && h.t !== FRESH ) h.t.lm = m;
 	return m;
 
 }
@@ -1469,7 +1491,7 @@ export function goForeign( o ) {
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = X_L | X_W;
-	if ( h.t !== null ) h.t.lm = o[ kMatrix ];
+	if ( h.t !== null && h.t !== FRESH ) h.t.lm = o[ kMatrix ];
 	o[ kForeign ] = true;
 	treeChanged( o );
 
@@ -1523,7 +1545,9 @@ export function mark( o, bits ) {
  */
 export function composeLocal( o ) {
 
-	const h = o[ kSlot ], f = h.f, t = h.t, x = h.x;
+	const h = o[ kSlot ], f = h.f, x = h.x;
+	let t = h.t;
+	if ( t === FRESH ) t = detachTRS( o, h );
 
 	if ( t !== null ) { // detached: no order can contain it (ANY)
 
