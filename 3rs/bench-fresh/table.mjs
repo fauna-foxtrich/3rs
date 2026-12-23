@@ -5,7 +5,7 @@ const [ files, base, ...rest ] = process.argv.slice( 2 );
 const metrics = rest.includes( '--metric' ) ? rest[ rest.indexOf( '--metric' ) + 1 ].split( ',' ) : [ 'cpu', 'frame' ];
 const rows = files.split( ',' ).flatMap( f => fs.readFileSync( f, 'utf8' ).trim().split( '\n' ).map( l => JSON.parse( l ) ) );
 const med = a => { const s = [ ...a ].sort( ( x, y ) => x - y ); return ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2; };
-let seed = 1; const rnd = () => ( seed = ( seed * 1103515245 + 12345 ) % 2147483648 ) / 2147483648;
+let seed = 1; const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul( seed ^ seed >>> 15, 1 | seed ); t = t + Math.imul( t ^ t >>> 7, 61 | t ) ^ t; return ( ( t ^ t >>> 14 ) >>> 0 ) / 4294967296; }; // mulberry32
 const pick = a => a.map( () => a[ Math.floor( rnd() * a.length ) ] );
 const q = ( a, p ) => { const s = [ ...a ].sort( ( x, y ) => x - y ); return s[ Math.min( s.length - 1, Math.floor( p * s.length ) ) ]; };
 const scenes = [ ...new Set( rows.map( r => r.scene ) ) ], trees = [ ...new Set( rows.map( r => r.tree ) ) ].sort( ( a, b ) => ( b === base ) - ( a === base ) );
