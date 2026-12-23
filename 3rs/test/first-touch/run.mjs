@@ -41,7 +41,8 @@ function pristine() {
 
 }
 
-const avoid = has( 'all' ) ? [] : KNOWN.map( k => k.avoid );
+// --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
+const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
 let first = has( 'random' ) ? Date.now() % 0x3fffffff : Number( opt( 'seed', 1 ) );
 
