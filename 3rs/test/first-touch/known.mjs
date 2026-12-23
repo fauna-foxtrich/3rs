@@ -4,11 +4,13 @@
 const isHook = op => op.op === 'hook' || op.op === 'classhook';
 const hook = ( op, ...points ) => isHook( op ) && points.includes( op.point );
 const TREE = [ 'add', 'attach', 'remove', 'clear', 'reorder', 'clone', 'obj', 'lod' ];
+const hasChildren = ( p, id ) => id[ 0 ] === 's' || ( function f( ops ) { return ops.some( o => o.parent === id || TREE.includes( o.op ) && o.on === id && o.op !== 'obj' || o.kind === 'skinned' && id.startsWith( o.id ) || o.body && f( o.body ) ); } )( p.ops );
 export const KNOWN = [
 	{ name: 'intersects-frustum', avoid: op => { if ( op.sub && op.sub.includes( 'intersectsFrustum' ) ) delete op.sub; return hook( op, 'intersectsFrustum' ); } },
 	{ name: 'lod-update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) },
 	{ name: 'mixer-patched', avoid: op => op.op === 'hook' && [ 'interpolant', 'binding', 'mixerApply', '_update' ].includes( op.point ) },
-	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) && ( op.op === 'poke' || op.prop === 'matrixWorld' ) },
+	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) &&
+		( op.op === 'poke' || op.prop === 'matrixWorld' && op.on !== inside.on && hasChildren( p, op.on ) ) },
 	{ name: 'tree-in-cull', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'computeBoundingSphere', 'update' ) && TREE.includes( op.op ) },
 	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload' ) && op.op === 'render' },
 	{ name: 'sort-mutates', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'sort' ) && op.op !== 'read' && op.op !== 'ask' && op.op !== 'peek' },

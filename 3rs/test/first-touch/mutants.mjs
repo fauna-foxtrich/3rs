@@ -13,7 +13,12 @@ const opt = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i <
 const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js';
 
 const MUTANTS = [ // organ, what is broken, file, from, to
-	[ 'matrix', 'the old override bug: listExposed does not stop at an object driven from JS', S, 'if ( isBarrier( a, a.parent ) ) return;', '' ],
+	// The bug of override-first-touch.md. Since refreshLate() either half of its fix is enough by itself, so both are taken out;
+	// the next one, half of it, has to pass.
+	[ 'matrix', 'the old override bug: a world matrix first read inside an override is thrown away', S,
+		[ 'if ( isBarrier( a, a.parent ) ) return;', 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );' ], [ '', 'refreshList( late, 0, late.e.length );' ] ],
+	[ 'matrix', 'half of it: listExposed does not stop at an object driven from JS', S, 'if ( isBarrier( a, a.parent ) ) return;', '', 'refreshLate() leaves these alone, nothing can differ' ],
+	[ 'matrix', 'a world matrix of an object the pass has gone by is refreshed (B8)', S, 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );', 'refreshList( late, 0, late.e.length );' ],
 	[ 'matrix', 'a matrix handed out after the order was built is not listed', S, 'if ( c !== undefined && c.version === allOrders ) listMirror(', 'if ( false ) listMirror(' ],
 	[ 'matrix', 'matrixAutoUpdate / matrixWorldAutoUpdate changed after a quiet frame', S, 'U8[ f ] = n; U8[ ANY ] = 1;', 'U8[ f ] = n;' ],
 	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, '\tU8[ f + 1 ] = X_L | X_W;\n\to[ kForeign ] = true;\n\ttreeChanged( o );', '\tU8[ f + 1 ] = X_L | X_W;\n\to[ kForeign ] = true;' ],
@@ -53,9 +58,9 @@ try {
 	for ( const [ organ, what, file, from, to, missed ] of MUTANTS ) {
 
 		if ( ! ( organ + ' ' + what ).includes( only ) ) continue;
-		const f = path.join( copy, file ), src = fs.readFileSync( path.join( tree, file ), 'utf8' );
-		if ( src.split( from ).length !== 2 ) { console.log( `${organ}: ${what}: the text to change is there ${src.split( from ).length - 1} times, not once` ); bad ++; continue; }
-		fs.writeFileSync( f, src.replace( from, () => to ) );
+		const f = path.join( copy, file ), src = fs.readFileSync( path.join( tree, file ), 'utf8' ), froms = [ from ].flat(), tos = [ to ].flat();
+		if ( froms.some( t => src.split( t ).length !== 2 ) ) { console.log( `${organ}: ${what}: the text to change is not there exactly once` ); bad ++; continue; }
+		fs.writeFileSync( f, froms.reduce( ( t, x, i ) => t.replace( x, () => tos[ i ] ), src ) );
 		const r = play();
 		fs.writeFileSync( f, src );
 		n ++;

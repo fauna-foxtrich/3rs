@@ -200,6 +200,8 @@ function generateAny( seed ) {
 		else { h.op = 'classhook'; h.cls = pick( [ 'Mesh', 'Object3D', 'Group', 'InstancedMesh' ] ); h.point = pick( h.cls === 'Group' || h.cls === 'Object3D' ? OBJECT_HOOKS : [ ...OBJECT_HOOKS, 'raycast', 'intersectsFrustum', 'onBeforeRender' ] ); }
 		if ( h.on === null || h.point === undefined ) return null;
 		h.body = coin( 0.15 ) ? [] : body( depth );
+		// what overrides of these are for: writing the object's own matrices, or those of something below or beside it
+		if ( OBJECT_HOOKS.includes( h.point ) && h.op === 'hook' && coin( 0.4 ) ) h.body.push( { op: 'setmatrix', on: coin( 0.6 ) ? h.on : one( 'o' ), prop: coin( 0.7 ) ? 'matrixWorld' : 'matrix', v: vec( 3 ), needs: coin( 0.3 ) } );
 		return h;
 
 	}
