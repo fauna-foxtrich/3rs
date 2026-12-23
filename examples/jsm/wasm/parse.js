@@ -27,7 +27,23 @@ const MAX_STRING = 0x1FFFFFE8;
  * kernel answered / handed back to the stock code (below the first-parse size, unsupported format, too large).
  */
 export const coverage = { handled: 0, declined: 0 };
-function tally( r ) { if ( r === false || r === null || r === undefined ) coverage.declined ++; else coverage.handled ++; return r; }
+/** Why the declined ones were declined (`<entry>:<reason>` -> count), for diagnosis (3rs/tools/cov-node.mjs). */
+export const declineReasons = {};
+let why = '';
+function tally( r, entry ) {
+
+	if ( r === false || r === null || r === undefined ) {
+
+		coverage.declined ++;
+		const k = entry + ':' + ( why || 'input' );
+		declineReasons[ k ] = ( declineReasons[ k ] || 0 ) + 1;
+
+	} else coverage.handled ++;
+
+	why = '';
+	return r;
+
+}
 
 // organ switch, read on every call so one page can run A/B
 export function parseOn() {
@@ -52,12 +68,13 @@ export function parseOn() {
 // __3RS.alwaysWasm = true switches the policy off (tests and the bed, which must exercise the kernel).
 
 const FIRST_BYTES = {
-	// crossover in a fresh process: Mac bed (before binary STL was chunked) / hearth (current code)
-	stlBinaryColor: 2 << 20, // near 1.2 MB (24k triangles) / below 50 kB (1k triangles)
-	stlAscii: 2 << 20, // near 1.4 MB (7k triangles) / below 0.2 MB (1k)
-	plyBinary: 8 << 20, // near 2.4 MB (100k triangles), stock close behind well past it / near 70 kB (3k)
-	plyAscii: 1 << 20, // near 0.4 MB (7k triangles) / below 50 kB (1k)
-	obj: 1 << 20 // near 0.5 MB (7k triangles) / near 0.1 MB (1k)
+	// Mac bed, Chrome 159, fresh process per sample, kernel forced vs stock (3rs/reports/coverage-low.md; the round-one
+	// crossovers were measured before binary STL was chunked and sat far higher):
+	stlBinaryColor: 96 << 10, // 50 kB x1.10, 100 kB x1.27, colored.stl 108 kB x1.40 (hearth x1.6)
+	stlAscii: 2 << 20, // slotted_disk 81 kB x0.67, pr2_head_pan 206 kB x1.00; round one: near 1.4 MB (7k triangles)
+	plyBinary: 1400 << 10, // 1.5 MB x1.34, 2.0 MB x1.28, Lucy100k 1.9 MB x1.25 (hearth x1.74); 32 kB x0.96
+	plyAscii: 1 << 20, // dolphins 45 kB x1.03 (a tie); round one: near 0.4 MB (7k triangles)
+	obj: 96 << 10 // 56 kB x1.38 (positions), 79 kB x1.11 (v/vt/vn), tree.obj 125 kB x1.30, male02 465 kB x1.74
 };
 
 const warm = { stlBinary: false, stlAscii: false, plyBinary: false, plyAscii: false, obj: false };
@@ -251,11 +268,13 @@ const STL_CHUNK = 1 << 11; // faces per kernel call for binary STL: 250 kB of sc
 // typed arrays in an ASCII description are views onto scratch memory and die when build returns.
 // The exported entry points are small on purpose: an input the first-parse policy leaves to stock
 // must not pay for the engine compiling the large function behind them.
-export function stlParse( data, linearize, build ) { return tally( stlParse_( data, linearize, build ) ); }
+export function stlParse( data, linearize, build ) { return tally( stlParse_( data, linearize, build ), 'stl' ); }
 function stlParse_( data, linearize, build ) {
 
 	// nothing warm and under every STL threshold: stock, whatever kind of STL this turns out to be
+	why = 'cold-small';
 	if ( ! warm.stlBinary && ! warm.stlAscii && data.byteLength < FIRST_BYTES.stlBinaryColor && data.byteLength < FIRST_BYTES.stlAscii && ! forced() ) return null;
+	why = '';
 	return stlKernel( data, linearize, build );
 
 }
@@ -316,11 +335,11 @@ function stlKernel( data, linearize, build ) {
 
 				if ( hasColors ) {
 
-					if ( ! warm.stlBinary && len < FIRST_BYTES.stlBinaryColor ) return null;
+					if ( ! warm.stlBinary && len < FIRST_BYTES.stlBinaryColor ) { why = 'cold-small'; return null; }
 
 				} else if ( ! warm.stlBinary ) {
 
-					return null;
+					why = 'cold-plain-binary'; return null;
 
 				}
 
@@ -395,7 +414,7 @@ function stlKernel( data, linearize, build ) {
 		} else {
 
 			if ( len > MAX_STRING ) return null;
-			if ( ! warm.stlAscii && len < FIRST_BYTES.stlAscii && ! forced() ) return null;
+			if ( ! warm.stlAscii && len < FIRST_BYTES.stlAscii && ! forced() ) { why = 'cold-small'; return null; }
 			const inp = copyIn( u8 );
 			if ( inp === 0 ) return null;
 
@@ -450,11 +469,11 @@ const plyType = name => ( typeof name === 'string' && Object.prototype.hasOwnPro
 // data: ArrayBuffer; header: PLYLoader's parsed header; describe: its getAttributeDescriptor;
 // color: { linearize( r, g, b ), scale( type ) } (the loader's Color.setRGB and getColorScale);
 // build( buffer ): the loader's post-processing, fed typed-array views that die when it returns.
-export function plyParse( data, header, customPropertyMapping, describe, color, build ) { return tally( plyParse_( data, header, customPropertyMapping, describe, color, build ) ); }
+export function plyParse( data, header, customPropertyMapping, describe, color, build ) { return tally( plyParse_( data, header, customPropertyMapping, describe, color, build ), 'ply' ); }
 function plyParse_( data, header, customPropertyMapping, describe, color, build ) {
 
 	const kind = header.format === 'ascii' ? 'plyAscii' : 'plyBinary';
-	if ( ! warm[ kind ] && data.byteLength < FIRST_BYTES[ kind ] && ! forced() ) return null;
+	if ( ! warm[ kind ] && data.byteLength < FIRST_BYTES[ kind ] && ! forced() ) { why = 'cold-small'; return null; }
 	return plyKernel( data, header, customPropertyMapping, describe, color, build );
 
 }
@@ -747,10 +766,10 @@ let encoder = null;
 // arrays as Float32Array views onto scratch memory. cb: { linearize( r, g, b ), usemap(), unexpected( line ) }.
 // Returns true when the state is ready for the loader's assembly code (which must call
 // parseRelease() when it has copied the arrays), false when the stock loop must run instead.
-export function objParse( text, state, cb ) { return tally( objParse_( text, state, cb ) ); }
+export function objParse( text, state, cb ) { return tally( objParse_( text, state, cb ), 'obj' ); }
 function objParse_( text, state, cb ) {
 
-	if ( ! warm.obj && text.length < FIRST_BYTES.obj && ! forced() ) return false;
+	if ( ! warm.obj && text.length < FIRST_BYTES.obj && ! forced() ) { why = 'cold-small'; return false; }
 	return objKernel( text, state, cb );
 
 }

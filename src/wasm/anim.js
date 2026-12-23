@@ -65,6 +65,9 @@ export { organOff };
  * kernel, `declined` by three's JS (organ off for that phase, unsupported track or binding, override).
  */
 export const coverage = { handled: 0, declined: 0 };
+/** Why the declined ones were declined (reason -> units), for diagnosis (3rs/tools/cov-node.mjs). */
+export const declineReasons = {};
+const decline = ( why, n ) => { coverage.declined += n; declineReasons[ why ] = ( declineReasons[ why ] || 0 ) + n; };
 
 export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, skinningWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapFailed: 0 };
 
@@ -265,7 +268,7 @@ export function skeletonUpdate( skeleton ) {
 
 	if ( st === null ) {
 
-		stats.skeletonJS ++; coverage.declined ++; return false;
+		stats.skeletonJS ++; decline( 'skeleton', 1 ); return false;
 
 	}
 
@@ -359,7 +362,7 @@ function copyIn( array, offset, length, to ) {
 export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
 	if ( skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) === true ) { coverage.handled ++; return true; }
-	coverage.declined ++;
+	decline( 'skinned-bounds', 1 );
 	return false;
 
 }
@@ -579,6 +582,7 @@ const kPMMix = Symbol( '3rs_pm_mix' ); // PropertyMixer: 0 lerp, 1 slerp, 2 sele
 const kWB = Symbol( '3rs_wb' ); // PropertyMixer: its kernel binding (undefined: not known yet, null: none)
 const kMS = Symbol( '3rs_ms' ); // PropertyMixer and AnimationMixer: the MixerState
 const kOwner = Symbol( '3rs_owner' ); // PropertyBinding: the PropertyMixer that owns it
+const kStJS = Symbol( '3rs_st_js' ), kStK = Symbol( '3rs_st_k' ); // PropertyMixer: last table build that gave it a JS / kernel track
 const kAT = Symbol( '3rs_at' ); // AnimationAction: its track table
 const kAGen = Symbol( '3rs_agen' ); // AnimationAction: memGen its interpolants' result buffers were checked at
 
@@ -800,7 +804,11 @@ function kernelBinding( pm, ms ) {
 
 	decide: {
 
-		if ( pm[ kPMB ] === 0 || pm[ kPMGen ] === PRIVATE || Object.getPrototypeOf( b ) !== PropertyBindingPrototype || b.setValue !== stockSetValue ) break decide;
+		if ( pm[ kPMB ] === 0 || pm[ kPMGen ] === PRIVATE || Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) break decide;
+
+		// one component of a position or scale ( `.position[y]` ): the binding's resolvedProperty[ propertyIndex ] = v
+		const element = b.setValue === PropertyBindingPrototype.SetterByBindingTypeAndVersioning[ 2 ][ 2 ];
+		if ( b.setValue !== stockSetValue && element === false ) break decide;
 
 		const node = b.targetObject, rp = b.resolvedProperty;
 		if ( ! node || node.isObject3D !== true || node[ kI ] === undefined || node[ kSlot ] === null || node[ kSlot ] === undefined || ! rp ) break decide;
@@ -809,6 +817,19 @@ function kernelBinding( pm, ms ) {
 		if ( handle === undefined || handle.i !== node[ kI ] ) break decide; // not this object's slab view
 
 		let size, quat = false;
+
+		if ( element ) {
+
+			const c = b.propertyIndex === 'x' ? 0 : b.propertyIndex === 'y' ? 1 : b.propertyIndex === 'z' ? 2 : - 1;
+			if ( c < 0 || ( rp !== node.position && rp !== node.scale ) || pm.valueSize !== 1 || pm[ kPMMix ] !== MIX_LERP ) break decide;
+			// the seam's own accessor for that component (both views of the object share it)
+			const d = Object.getOwnPropertyDescriptor( rp, b.propertyIndex ), other = Object.getOwnPropertyDescriptor( rp === node.position ? node.scale : node.position, b.propertyIndex );
+			if ( d === undefined || d.set === undefined || other === undefined || other.set !== d.set ) break decide;
+			if ( findSetter( node, 'matrixWorldNeedsUpdate' ) !== needsUpdateSetter() ) break decide;
+			wb = { buf: pm[ kPMB ], dest: ( rp[ kO ] + c ) * 8, flags: node[ kF ], stale: 0, stride: 1, mix: MIX_LERP, slot: node[ kI ] };
+			break decide;
+
+		}
 
 		if ( rp === node.position || rp === node.scale ) {
 
@@ -827,12 +848,20 @@ function kernelBinding( pm, ms ) {
 		if ( findSetter( node, 'matrixWorldNeedsUpdate' ) !== needsUpdateSetter() ) break decide;
 		if ( quat && lazyEulerOk( node ) === false ) break decide;
 
-		wb = { buf: pm[ kPMB ], dest: rp[ kO ] * 8, flags: node[ kF ], stale: quat ? ROT_STALE.ptr( node[ kI ] ) : 0, stride: size, mix, slot: node[ kI ], stampJS: 0, stampKernel: 0 };
+		wb = { buf: pm[ kPMB ], dest: rp[ kO ] * 8, flags: node[ kF ], stale: quat ? ROT_STALE.ptr( node[ kI ] ) : 0, stride: size, mix, slot: node[ kI ] };
 
 	}
 
 	pm[ kWB ] = wb;
 	return wb;
+
+}
+
+// A PropertyMixer whose accumulation the kernel can do: buffer in wasm memory, lerp or slerp.
+function evaluable( pm ) {
+
+	const mix = pm[ kPMMix ];
+	return pm[ kPMB ] !== 0 && pm[ kPMGen ] !== PRIVATE && pm[ kPMGen ] !== undefined && mix !== MIX_SELECT && pm.valueSize <= 255 && ( mix !== MIX_SLERP || pm.valueSize === 4 );
 
 }
 
@@ -941,21 +970,26 @@ function buildActionTable( action, ms ) {
 	for ( let j = 0; j < nTracks; j ++ ) {
 
 		const pm = pms[ j ];
-		const wb = pm !== undefined ? kernelBinding( pm, ms ) : null;
 		let kind = - 1;
 
-		if ( wb !== null ) {
+		// The kernel evaluates and accumulates a track whenever its PropertyMixer's buffer is in wasm memory
+		// and mixes by lerp or slerp, whoever applies the binding afterwards: evaluation and accumulation touch
+		// only that buffer (and the interpolant's state, kept in the table). Applying is decided separately
+		// (kernelBinding, buildApply); a binding stock applies reads the buffer after the kernel has run.
+		if ( pm !== undefined && evaluable( pm ) ) {
 
+			kernelBinding( pm, ms ); // registers the mixer: a (re)bind of this binding rebuilds the table
 			kind = trackKind( action, interpolants[ j ], pm );
 			if ( kind !== - 1 && ( keyframePtr( interpolants[ j ].parameterPositions ) === 0 || keyframePtr( interpolants[ j ].sampleValues ) === 0 ) ) kind = - 1;
 
+			// a JS track into a buffer the kernel may also accumulate into (from this or another action): jsShared
 			if ( kind === - 1 ) {
 
-				wb.stampJS = stamp; jsShared = true; if ( wb.stampKernel === stamp ) mixed = true;
+				pm[ kStJS ] = stamp; jsShared = true; if ( pm[ kStK ] === stamp ) mixed = true;
 
 			} else {
 
-				wb.stampKernel = stamp; n ++; if ( wb.stampJS === stamp ) mixed = true;
+				pm[ kStK ] = stamp; n ++; if ( pm[ kStJS ] === stamp ) mixed = true;
 
 			}
 
@@ -1081,7 +1115,7 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 	if ( ms === null || ms.mixer !== action._mixer ) {
 
 		if ( at !== undefined && at.live ) writeBack( action, at ); // the JS interpolants take over
-		coverage.declined += action._interpolants.length;
+		decline( 'mixer-off', action._interpolants.length );
 		return false;
 
 	}
@@ -1115,7 +1149,7 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 	if ( js !== null ) {
 
-		coverage.declined += js.length;
+		decline( 'track', js.length );
 		// a JS track accumulating into a buffer the kernel also accumulates into: catch up first, to keep stock's order
 		if ( at.jsShared && nCmd > 0 ) flush();
 
@@ -1190,15 +1224,23 @@ function buildApply( ms ) {
 
 	}
 
-	// Kernel-applied and JS-applied bindings commute unless they write the same object.
+	// Kernel-applied and JS-applied bindings commute unless a JS one can touch what the kernel writes: the
+	// position / scale / quaternion of an object (and through rotation, matrix or a user accessor, more of it).
 	let conflict = false;
 
 	if ( js.length > 0 && k > 0 ) {
 
-		slots = new Set();
+		slots = new Map(); // slot -> the vectors the kernel writes on that object
 		for ( let i = 0; i < n; i ++ ) {
 
-			const wb = bindings[ i ][ kWB ]; if ( wb ) slots.add( wb.slot );
+			const wb = bindings[ i ][ kWB ];
+			if ( wb ) {
+
+				const w = slots.get( wb.slot );
+				const rp = bindings[ i ].binding.resolvedProperty;
+				if ( w === undefined ) slots.set( wb.slot, [ rp ] ); else w.push( rp );
+
+			}
 
 		}
 
@@ -1212,7 +1254,8 @@ function buildApply( ms ) {
 			} // a Composite (AnimationObjectGroup)
 
 			const target = b.targetObject;
-			if ( target && target[ kI ] !== undefined && slots.has( target[ kI ] ) ) {
+			const written = target && target[ kI ] !== undefined ? slots.get( target[ kI ] ) : undefined;
+			if ( written !== undefined && commutes( b, target, written ) === false ) {
 
 				conflict = true; break;
 
@@ -1230,6 +1273,78 @@ function buildApply( ms ) {
 
 }
 
+// Whether a stock-applied binding on an object whose `written` vectors the kernel applies can be applied after
+// the kernel instead of in stock's order: it writes neither those vectors nor anything that sets them.
+// A setter is one of PropertyBinding's own (bound, not patched); the property is a plain data property, the
+// seam's `visible`, a component of a position / scale the kernel does not write, or morphTargetInfluences.
+function commutes( b, node, written ) {
+
+	if ( node.isObject3D !== true ) return false;
+	const table = PropertyBindingPrototype.SetterByBindingTypeAndVersioning; // [ Direct, EntireArray, ArrayElement, HasFromToArray ][ versioning ]
+	const setter = b.setValue;
+	const name = b.parsedPath.propertyName, rp = b.resolvedProperty;
+
+	if ( table[ 0 ].includes( setter ) ) {
+
+		// targetObject[ propertyName ] = v: a plain writable data property, or the seam's `visible`
+		if ( b.propertyName !== name || name === 'matrixWorldNeedsUpdate' ) return false;
+		const d = findDescriptor( node, name );
+		if ( d === undefined ) return false;
+		if ( 'value' in d ) return d.writable === true && typeof d.value !== 'object' && typeof d.value !== 'function';
+		return name === 'visible' && d.set === stockVisibleSetter();
+
+	}
+
+	if ( table[ 1 ].includes( setter ) || table[ 2 ].includes( setter ) ) {
+
+		// every element of an array, or resolvedProperty[ propertyIndex ] = v
+		if ( rp === node.morphTargetInfluences && Array.isArray( rp ) ) return true;
+		if ( table[ 2 ].includes( setter ) && ( rp === node.position || rp === node.scale ) && written.includes( rp ) === false ) {
+
+			const i = b.propertyIndex;
+			if ( i !== 'x' && i !== 'y' && i !== 'z' ) return false;
+			const d = Object.getOwnPropertyDescriptor( rp, i );
+			if ( d === undefined ) return false;
+			if ( 'value' in d ) return d.writable === true;
+			// the seam's accessor (both views of a slab-backed object share it)
+			const other = Object.getOwnPropertyDescriptor( rp === node.position ? node.scale : node.position, i );
+			return rp[ kH ] !== undefined && other !== undefined && other.set === d.set;
+
+		}
+
+	}
+
+	return false;
+
+}
+
+function findDescriptor( o, name ) {
+
+	for ( ; o !== null; o = Object.getPrototypeOf( o ) ) {
+
+		const d = Object.getOwnPropertyDescriptor( o, name );
+		if ( d !== undefined ) return d;
+
+	}
+
+	return undefined;
+
+}
+
+let stockVisible;
+function stockVisibleSetter() {
+
+	if ( stockVisible === undefined ) {
+
+		const d = Object.getOwnPropertyDescriptor( Object3DPrototype, 'visible' );
+		stockVisible = d !== undefined && d.set !== undefined ? d.set : null;
+
+	}
+
+	return stockVisible;
+
+}
+
 // AnimationMixer.update, in place of its binding loop.
 export function mixerEnd( ms, accuIndex ) {
 
@@ -1240,7 +1355,7 @@ export function mixerEnd( ms, accuIndex ) {
 		// stock order, stock setters; the kernel only catches up on accumulation
 		if ( nCmd > 0 ) flush();
 		const bindings = ms.mixer._bindings, nBindings = ms.mixer._nActiveBindings;
-		coverage.declined += nBindings;
+		decline( 'apply-conflict', nBindings );
 		for ( let i = 0; i !== nBindings; ++ i ) bindings[ i ].apply( accuIndex );
 
 	} else {
@@ -1255,7 +1370,7 @@ export function mixerEnd( ms, accuIndex ) {
 		}
 
 		const js = ms.js;
-		coverage.handled += ms.nApply; coverage.declined += js.length;
+		coverage.handled += ms.nApply; if ( js.length > 0 ) decline( 'apply', js.length );
 		for ( let i = 0, l = js.length; i !== l; ++ i ) js[ i ].apply( accuIndex );
 
 	}

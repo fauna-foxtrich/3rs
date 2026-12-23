@@ -3,6 +3,7 @@
 //   PORT=8332 node 3rs/tools/parse-bed.mjs bench <format> [sizes=100000,1000000,5000000]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs mem <format> [sizes]
 //   PORT=8332 node 3rs/tools/parse-bed.mjs cold <format> [sizes=1000000]
+//   PORT=8332 node 3rs/tools/parse-bed.mjs cold-files <format> <path,...>   real files (repository paths); stock / kernel forced / policy, fresh process each
 // VARIANTS=a,b limits bench / mem / cold to those variants. cold runs with the glue's first-parse policy in force unless POLICY=0. REPS=n sets the processes per cold sample (default 3). SETS=a,b limits diff to those sets; SIZES=n limits the size ladders to their first n rungs.
 // Run from the repository root. Chrome comes from PUPPETEER_EXECUTABLE_PATH (headless).
 import puppeteer from 'puppeteer';
@@ -88,6 +89,39 @@ try {
 
 		}
 
+	} else if ( mode === 'cold-files' ) {
+
+		const med = a => a.slice().sort( ( x, y ) => x - y )[ a.length >> 1 ];
+		const reps = Number( process.env.REPS || 7 );
+
+		for ( const file of a3.split( ',' ) ) {
+
+			const t = { stock: [], forced: [], policy: [] };
+			let bytes = 0;
+
+			for ( let rep = 0; rep < reps; rep ++ ) for ( const which of [ 'stock', 'forced', 'policy' ] ) {
+
+				const { browser, page } = await open();
+
+				try {
+
+					await page.evaluate( p => window.bed.setPolicy( p ), which === 'policy' );
+					bytes = ( await page.evaluate( ( u, f ) => window.bed.loadFile( u, f ), '/' + file, format ) ).bytes;
+					const r = await page.evaluate( w => window.bed.runBench( 1, 0, w ), which === 'stock' ? 'stock' : 'ours' );
+					t[ which ].push( which === 'stock' ? r.stock : r.ours );
+
+				} finally {
+
+					await browser.close();
+
+				}
+
+			}
+
+			console.log( JSON.stringify( { mode, format, file, bytes, reps, stockMs: med( t.stock ), forcedMs: med( t.forced ), policyMs: med( t.policy ), ratioForced: med( t.stock ) / med( t.forced ), all: t } ) );
+
+		}
+
 	} else if ( mode === 'cold' ) {
 
 		// the very first parse a page ever does: no JIT warm-up on either side (wasm starts in its
@@ -116,7 +150,7 @@ try {
 				try {
 
 					await page.evaluate( p => window.bed.setPolicy( p ), process.env.POLICY !== '0' );
-					await page.evaluate( ( f, v, n ) => window.bed.makeBench( f, v, n ), format, variant, n );
+					t.bytes = ( await page.evaluate( ( f, v, n ) => window.bed.makeBench( f, v, n ), format, variant, n ) ).bytes;
 					const r = await page.evaluate( w => window.bed.runBench( 1, 0, w ), which );
 					t[ which ].push( r[ which ] );
 
@@ -128,7 +162,7 @@ try {
 
 			}
 
-			console.log( `${format} ${variant} ${n} tris, cold first parse (median of ${coldReps} fresh processes): stock ${med( t.stock ).toFixed( 1 )} ms, kernel ${med( t.ours ).toFixed( 1 )} ms, x${( med( t.stock ) / med( t.ours ) ).toFixed( 2 )}` );
+			console.log( `${format} ${variant} ${n} tris (${t.bytes} bytes), cold first parse (median of ${coldReps} fresh processes): stock ${med( t.stock ).toFixed( 1 )} ms, kernel ${med( t.ours ).toFixed( 1 )} ms, x${( med( t.stock ) / med( t.ours ) ).toFixed( 2 )}` );
 
 		}
 
