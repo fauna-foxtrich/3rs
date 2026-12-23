@@ -79,9 +79,13 @@ function K() {
 
 }
 
-// Whole-memory views. slab replaces them whenever the memory grows, so they are re-read in every
-// alloc(); between an alloc() and the next nothing in this module can grow the memory.
+// Whole-memory views. slab replaces them whenever the memory grows: they are re-read in every alloc(), and
+// they follow slab.onGrow (registered with the first block), since user code this module runs between two
+// alloc()s (a point's getter, a curve's getSpacedPoints) may allocate. A value read from user code goes into a
+// local before the view it is written to is named (`F64[ o ] = p.x` fetches F64 before the getter runs).
 let U32, F32, F64;
+let viewsFollow = false;
+function takeViews() { U32 = slab.U32; F32 = slab.F32; F64 = slab.F64; }
 
 const NO_MEMORY = { name: '3rs shape: no memory' }; // thrown by alloc(), caught by every door: stock path
 
@@ -105,6 +109,7 @@ function takeBlock( bytes ) {
 
 	}
 
+	if ( viewsFollow === false ) { viewsFollow = true; slab.onGrow( takeViews ); }
 	_n ++;
 	_raw[ _n ] = ptr;
 	_cs[ _n ] = ptr + ( 16 - ptr % 16 ) % 16;
@@ -328,7 +333,7 @@ function earcutFlat_( data, holeIndices, dim ) {
 		}
 
 		const ho = holesPtr >>> 2;
-		for ( let i = 0; i < nh; i ++ ) U32[ ho + i ] = holeIndices[ i ];
+		for ( let i = 0; i < nh; i ++ ) { const h = holeIndices[ i ]; U32[ ho + i ] = h; }
 		return true;
 
 	} );
@@ -1340,7 +1345,8 @@ function extrudeBuffers_( shapes, options ) {
 
 						const v = src[ s ];
 						if ( ! isNum3( v ) ) return null;
-						F64[ o ] = v.x; F64[ o + 1 ] = v.y; F64[ o + 2 ] = v.z;
+						const x = v.x, y = v.y, z = v.z;
+						F64[ o ] = x; F64[ o + 1 ] = y; F64[ o + 2 ] = z;
 
 					}
 
@@ -1540,7 +1546,8 @@ function _areaKernel_( contour ) {
 	let o = ptr >>> 3;
 	for ( let i = 0; i < n; i ++, o += 2 ) {
 
-		F64[ o ] = contour[ i ].x; F64[ o + 1 ] = contour[ i ].y;
+		const p = contour[ i ], x = p.x, y = p.y;
+		F64[ o ] = x; F64[ o + 1 ] = y;
 
 	}
 
