@@ -39,6 +39,7 @@ try {
 	const r0 = scenes();
 	ok = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
 	console.log( `unmutated: ${ ok ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
+	if ( ok === false ) MUTANTS.length = 0; // no kill means anything then
 	for ( const [ name, file, ...pairs ] of MUTANTS ) {
 
 		const src = orig.get( file );
