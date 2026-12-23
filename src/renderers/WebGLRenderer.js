@@ -1764,7 +1764,7 @@ class WebGLRenderer {
 			const shadowsArray = currentRenderState.state.shadowsArray;
 
 			// 3rs: a wrapped one is user code, which may change anything before and after the shadow pass
-			const wrapped = shadowMap.render !== _shadowRender;
+			const wrapped = shadowMap.render !== _shadowRender && shadowMap.render.observer !== true; // observer: it says that it changes nothing (a timer)
 			if ( wrapped ) userCode();
 			shadowMap.render( shadowsArray, scene, camera );
 			if ( wrapped ) userCode();
