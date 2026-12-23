@@ -13,14 +13,14 @@ const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
 const J = path.join( tree, 'src/wasm/submit.js' ), K = path.join( tree, '3rs/kernel/src/submit/plan.rs' );
 const MUTANTS = [
-	[ 'user code inside setProgram not seen', J, 'if ( userEpoch !== epoch0 ) {\n\n\t\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\t\theadLive' ],
+	[ 'user code inside setProgram not seen', J, 'if ( userEpoch !== epoch0 ) {\n\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\theadLive' ],
 	[ 'user code inside setup not seen', J, '( bits & B_GEO ) !== 0 && userEpoch !== epoch0', 'false' ],
 	[ 'matrix caches not compared', J, 'if ( j === n ) return;\n\tif ( n === 16 )', 'if ( n === 16 )' ],
 	[ 'matrix caches not written', J, 'for ( j = 0; j < n; j ++ ) c[ j ] = F64[ b + j ];', '' ],
 	[ 'front face not taken from the plan', J, 'state.setMaterial( material, ( bits & B_FLIP ) !== 0 );', 'state.setMaterial( material, false );' ],
 	[ 'material properties of the previous run kept', J, 'material = it.material; mp = null;', 'material = it.material;' ],
 	[ 'after user code: wireframe not read again', J, 'const wire = material.wireframe === true', 'const wire = false' ],
-	[ 'after user code: the rest of the list not planned again', J, 'nHead ++; from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;\n\t\t\t\t\t\tcontinue outer;', 'nHead ++; last = k; k ++; continue;' ],
+	[ 'after user code: the rest of the list not planned again', J, 'nHead ++; from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;\n\t\t\t\t\tplan = true; continue;', 'nHead ++; last = k; k ++; continue;' ],
 	[ 'after user code: the model matrix not uploaded', J, 'if ( ctx.mmU !== null ) ctx.mmU.setValue( gl, worldOfDraw( o ) );', '' ],
 	[ 'after user code: the normal matrix not uploaded', J, 'if ( ctx.nmU !== null ) ctx.nmU.setValue( gl, o[ kNM ] );', '' ],
 	[ 'no SYNC before a HEAD', K, 'if state & PS_RUN != 0 {\n                enc.sync();\n            }\n            if p.heads', 'if p.heads' ],
