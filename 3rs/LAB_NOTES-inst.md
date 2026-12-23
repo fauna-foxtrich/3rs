@@ -2,3 +2,8 @@
 
 - 2026-12-23 08:45 harness `3rs/bench-fresh/` (one build per page, one browser per page, interleaved); first Mac batch queued behind the lock.
 - 08:49 **Rule broken by me:** ran a Node microbench on the Mac WITHOUT the lock (~08:48:35-08:49:37), overlapping fix/wasm-uploads' `upl-micro` batch. Reported to the maintainer so that batch can be rerun. My own numbers from it are provisional: loop 103 ns (stock), 207 (trunk), 106-115 (trunk, calculator object born stock); decompose 55 / 132 / 55-63; updateMatrix 6.7 / 26.7 / 6.4. To be repeated under the lock.
+- 08:50 cause confirmed, Mac, 4 pages each (out/cause.jsonl): inst stock 1.55, trunk 1.96, trunk with only the scratch Object3D born stock 1.23. The slab-backed scratch object costs 0.73 ms per 10k; without it trunk beats stock (InstancedMesh.computeBoundingSphere organ).
+- 09:00 step 1: Euler lazy on JS quaternion writes; compose straight into a held Matrix4; per-axis Euler accessors (one shared keyed site was megamorphic). Under the lock: loop 207 -> 122 ns, stock 102. New scenario scratch-object.js caught a real bug in it (quaternion._onChange replaced while angles are stale); fixed.
+- 09:30 step 2 (g): TRS stay in the views until a pass or an organ needs them (settleTRS). loop 105, stock 102-111. Slab selftest caught one needless crossing (settle set ANY); fixed.
+- 10:21 Mac pages (out/v3.jsonl, 6 pages): inst stock 1.54, trunk 1.95, step 1 1.58, step 2 1.32; instpose (position.set + rotation.set + updateMatrix) 1.108 / 1.420 / 1.168 / 1.056. Step 2 kept.
+- 10:25 scratch-object with mixers: trunk differs from stock when user code replaces quaternion._onChange AFTER a mixer bound the object (anim organ checks at bind only). Not this branch's; excluded from the scenario, listed in the report.

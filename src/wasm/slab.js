@@ -2,6 +2,8 @@
 // Object3D.updateMatrixWorld() on a tree is one wasm call that recomputes only what changed.
 //
 // position / quaternion / scale are views: their components are accessors that read and write the slab.
+// An object starts out detached: until a matrix pass or an organ first needs them, the numbers are in the views
+// themselves (settleTRS), so an Object3D that is only ever a calculator never touches the slab's transform.
 // matrix / matrixWorld are ordinary Matrix4 objects ("mirrors"). The slab holds the truth; a mirror is filled
 // from it when somebody asks for it. Once user code has been handed a mirror (`obj.matrixWorld`), it may write
 // it at any time, so from then on the glue compares it with the slab before every pass and copies it back out
