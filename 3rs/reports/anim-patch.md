@@ -1,11 +1,11 @@
 # Animation steps patched after the mixer's first update (branch fix/anim-patch)
 
-Off trunk 929feaa. Lab notes: `3rs/LAB_NOTES-anim-patch.md`. Follows the "found, not fixed" note in
+Off trunk 929feaa; trunk 6622479 merged. Lab notes: `3rs/LAB_NOTES-anim-patch.md`. Follows the "found, not fixed" note in
 `growth-hazards.md`: an interpolant patched after its action's first update was not honoured on the kernel path.
 
 **It reproduces, and it is a class, not one case.** Stock looks up every method, array and target again on each
-update. The kernel path decided once, when it built its tables, and then never looked again. Of 93 cases of user code
-changing something, trunk differs from stock in 85. All 93 now match stock bit for
+update. The kernel path decided once, when it built its tables, and then never looked again. Of the first 93 cases of user code
+changing something, trunk differs from stock in 85. All 96 now match stock bit for
 bit, with nothing added per track.
 
 ## The class
@@ -40,9 +40,9 @@ somebody *took* the thing, not that they changed it:
    A read after the kernel copied the array retires the copy; from then on JS plays the array itself. Track factories
    are exempt, or the second character playing a clip would retire the first one's copies (my first version did that, and
    was 3x slower on a crowd). The scenario now checks that a crowd spawned later stays on the kernel.
-3. **25 compares per `mixer.update`** cover the prototypes and statics. Written so that every operand hangs off a module
-   constant, V8 folds them away: no instructions measured beyond trunk (see Speed).
-4. **`_onChange` on a slab quaternion** calls a hook, which also computes the Euler the old callback still owed.
+3. **25 compares in `AnimationMixer.update`** cover the prototypes and statics. Every operand hangs off one module constant,
+   so V8 folds them away; written out in place, because as a function they cost the call (see Speed).
+4. **`_onChange` on a slab quaternion** computes the Euler the old callback still owed, then calls a hook for the mixer.
 
 Patches made by a `loop` / `finished` listener count for the rest of the same update, as in stock.
 
@@ -68,10 +68,10 @@ Also: a prototype patched from inside a track's own `evaluate` or a setter (not 
 
 ## Tests
 
-- `3rs/diff/scenarios/anim-patch.js` (gate entry `anim-patch.scenario.mjs`, 4 seeds): 93 cases, each run twice, once
-  with the hand-out in the same step as the change and once two frames before it. 2,988 records and 92,510 numbers per
-  seed. Bit-exact here; on trunk 85 of the 93 differ.
-- `python3 3rs/tools/anim-patch-mutants.py`: 81 mutants, one per compare, hook, accessor and rebuild. **All 81 fail.**
+- `3rs/diff/scenarios/anim-patch.js` (gate entry `anim-patch.scenario.mjs`, 4 seeds): 96 cases, each run three times: with
+  the hand-out in the same step as the change, with it two frames earlier, and on targets whose transforms are detached from
+  the slab (`detachTRS`). 5,760 records and 198,960 numbers per seed. Bit-exact here; on trunk 85 of the 93 differ.
+- `python3 3rs/tools/anim-patch-mutants.py`: 107 mutants, one per compare, hook, accessor and rebuild. **All 107 fail.**
   Not mutated: the setters of the three PropertyMixer accessors (a case would need a hand-built list of PropertyMixers).
 - `growth-hazards` still bit-exact, and its two anim mutants still fail. Its patched action now runs wholly in JS, because the
   scenario reads `_interpolants`; the growth sites it aims at are in that path.
@@ -81,7 +81,30 @@ Also: a prototype patched from inside a track's own `evaluate` or a setter (not 
 
 ## Speed
 
-Two Mac jobs so far, and each found a regression that was then fixed. **The final code, 9f700f0, has not run on the Mac.**
+### Final: e837974 against trunk 6622479 on the Mac (Chrome 159, 15:22 to 15:27; Spotlight 5.5 % before a page, 3.4 % after, 15.9 % at most)
+
+| scene | trunk | branch | ratio [min-max over pages] | pages |
+|---|---:|---:|---:|---:|
+| gate clip x 300 | 1.160 ms | 1.145 ms | 0.998 [0.983-1.018] | 6 |
+| gate clip x 1 | 2.8 us | 2.8 us | 0.997 [0.982-1.000] | 6 |
+| 180 tracks x 300 | 1.600 ms | 1.600 ms | 1.002 [0.990-1.011] | 6 |
+| Horse x 3000 | 0.516 ms | 0.527 ms | **median 1.014, mean 1.020** (s.e. 0.004) [1.000-1.062] | 20 |
+
+**Horse costs about 2 %, some 3 ns per `mixer.update`.** It is small but real: no page of 20 was faster than trunk. The row is
+3,000 mixers with one track each, so it shows only the fixed cost; from 180 tracks per mixer (or the gate clip) on, nothing shows.
+
+How it got from 8 % to 2 %, by ablation on the Mac (`anim-patch-mac/ablation-*.log`):
+
+- The prototype check was most of it, and in the end **the cost was the call, not the compares**: a function of the same size
+  with nothing to do cost as much (1.040 and 1.040), the same compares written out in `AnimationMixer.update` 1.012.
+- Two guesses of mine were wrong on the way: that the compares did not fold (they mostly did), and that the check pushed
+  `mixerBegin` out of V8's inlining (it did, but undoing that changed nothing: 1.065). Making `actionEvaluate` small enough to inline
+  gained nothing measurable either, and is not in the branch.
+- A generation stamp on every PropertyMixer and two fields on every track table are gone; about 2 % each at the time.
+- What is left has no single cause: each remaining piece undone alone moves the row by 1 % or less, and with all of them undone it
+  still reads 1.011 (14 pages each, `ablation-8.log`, against fix/inst-regression 65832de).
+
+The sections below are the history.
 
 ### Second Mac job: b21142a against 929feaa (6 pages per side, one locked job, 12:33:09 to 12:35:23)
 
@@ -128,32 +151,40 @@ action); mixer + clipAction + play about 295 us both; `new Object3D` 3.9 us both
 
 ## Bundle
 
-`node 3rs/shake-report.mjs` (unminified bytes), trunk 929feaa, then this branch:
+`node 3rs/shake-report.mjs` (unminified bytes), trunk 6622479, then this branch:
 
 | entry | trunk | branch | wasm kept |
 |---|---:|---:|---|
-| Object3D only | 347,732 | 347,912 (+180) | KERNEL |
-| Scene+Mesh+BoxGeometry+camera | 700,276 | 700,456 (+180) | KERNEL GEOM |
-| +Raycaster | 740,708 | 740,888 (+180) | KERNEL GEOM RAYCAST |
-| +AnimationMixer | 520,603 | 537,530 (+16,927) | KERNEL ANIM |
-
-The gate allows 2 KB min+gzip per entry; +AnimationMixer uses most of that (figure under State). No new wasm module.
+| Object3D only | 366,007 | 366,077 (+70) | KERNEL |
+| Scene+Mesh+BoxGeometry+camera | 718,595 | 718,665 (+70) | KERNEL GEOM |
+| +Raycaster | 759,027 | 759,097 (+70) | KERNEL GEOM RAYCAST |
+| +AnimationMixer | 539,038 | 557,739 (+18,701) | KERNEL ANIM |
 
 ## For the maintainer
 
-- Touches one seam-owned file: `src/wasm/slab.js` (+12 lines: `onQuaternionRebind`, `_onChange` on SlabQuaternion).
+- Touches one seam-owned file: `src/wasm/slab.js` (`onQuaternionRebind`, and `_onChange` on SlabQuaternion, merged with inst-regression's).
+- `quaternion._onChange( fn )` on an object a mixer already drives is called now. Its entry in TEST-DEVIATIONS.md is gone, and
+  `scratch-object` no longer avoids it.
+- Not mine, on trunk too: with `object.position` redefined by `Object.defineProperty`, `updateMatrix()` still uses the old one (no
+  mixer needed). In no list yet.
+- first-touch: take `mixer-patched` out of `known.mjs` when this merges. While it is there, the random programs avoid patched mixers.
 - Proposed for SEAM.md: **a table built from user-reachable objects needs a way to notice the hand-out**, and three's own
   code must read those objects by another route (symbols), or it trips the notice itself.
 - Proposed for SEAM.md: **give an object all its organ symbols in one place, when it is made.** One added at first
   use cost 5 to 16 % here with no other change in work.
+- Proposed for SEAM.md: **on a path that runs once per object, a call is worth about 5 ns on the M1**, whatever is in it. Measure an empty
+  one before optimizing its body.
 
 ## State
 
-- Merge-ready: correctness yes; speed not confirmed. Horse missed the bar at b21142a, and its fix (9f700f0) needs a Mac run.
-- Branch fix/anim-patch, not merged, not pushed. No kernel change. Trunk was still 929feaa when the gate finished.
-- Gate: quick gate **PASS** on 9f700f0 (`3rs-thor-run animp`, Thor, 551 s; the commit after it touches only this report, its logs and the lab notes):
-  oracle PASS 4985 x 3 (45 within tolerance, Thor's clean-tree baseline); bundle PASS against 929feaa (+1,763 B
-  min+gzip largest, +AnimationMixer, of 2 KB allowed; no new wasm); unit PASS +0 −0; diff PASS 16 scenarios, 1,226,635,719
-  cases, 0 mismatches; trace PASS 25/25 identical (83,159 GL calls); coverage PASS (all equal to base); churn PASS.
-- Also rerun on that code: the 93 cases (0 differ) and the 81 mutants (all fail). `mixer-diff` and `gltf-diff` last ran on 31f899a.
-- Left: the Mac run; the six documented cases, of which the array held from before the first update matters most.
+- Merge-ready: yes, if 2 % on a crowd of one-track mixers is acceptable (the maintainer's call; every other row is level).
+- Branch fix/anim-patch, trunk 6622479 merged, not pushed. No kernel change.
+- Gate: quick gate **PASS** on e837974 (`3rs-thor-run animp`, Thor; the commit after it touches only reports, logs and lab notes):
+  oracle PASS 4985 x 3 (45 within tolerance, Thor's baseline); bundle PASS against 6622479 (+2,010 B min+gzip largest,
+  +AnimationMixer, of 2,048 allowed; no new wasm); unit PASS +0 −0; diff PASS 16 scenarios, 1,229,047,613 cases, 0 mismatches;
+  trace PASS 25/25 (83,159 GL calls); coverage PASS, all equal to base; churn PASS.
+- first-touch (its commit 0805e48, seeds 1 to 3000), this tree against trunk 6622479: as shipped, the same 677 seeds differ from r187 at
+  the same record. With `--all`, which lets it patch mixers, 821 on both; seed 464 gets further here (trunk misses a patched
+  `evaluate`). The fixed case `mixer-patched` now matches r187. **No difference that trunk does not have.**
+- The bundle has 38 B of room left: the next addition to the animation organ has to save something first.
+- `mixer-diff` and `gltf-diff` last ran on 31f899a. Left: the six documented cases.

@@ -9,3 +9,4 @@
 - 11:59 Same rows on hearth's Chrome reproduce it (+9 %, +7 %). kWBGen was added to PropertyMixers at first use; set in mixerBuffer instead, both are level (1.005, 0.994). Not re-timed on the Mac: the task allowed one job.
 - 12:33 Second Mac job (b21142a): gate clip level, Horse +8 % in all six pages.
 - 12:45 Cause: the prototype check, 100 instructions per mixer.update by perf stat. Only its four PropertyMixer compares, read through let variables, did not fold. Through constant objects: level with trunk in instructions (9f700f0). Needs a Mac run.
+- 13:16-15:27 Horse, 8 % to 2 %: ablations on the Mac. The cost was a function call per update, not its 25 compares; they now sit in AnimationMixer.update. Trunk 6622479 merged; first-touch finds nothing trunk does not have.
