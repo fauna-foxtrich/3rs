@@ -603,6 +603,7 @@ export const PRIVATE = - 2;
 export function mixerBuffer( pm, typeName, length ) {
 
 	pm[ kWB ] = undefined;
+	pm[ kWBGen ] = 0; // (added here, not at first use: every PropertyMixer keeps one shape)
 	pm[ kMS ] = null;
 	pm.binding[ kOwner ] = pm;
 
