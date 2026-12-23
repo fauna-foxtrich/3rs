@@ -1,5 +1,14 @@
-const hook = ( op, ...points ) => ( op.op === 'hook' || op.op === 'classhook' ) && points.includes( op.point ) || ( op.sub && points.some( p => op.sub.includes( p ) ) && ( op.sub = undefined, false ) );
+// Differences from r187 that this test found and that are not fixed yet: each names the report's entry (F1, ... in
+// 3rs/reports/first-touch.md), says which ops to leave out of generated programs so that the rest can be seen, and has its
+// minimal program in cases/ (run.mjs checks that it still differs, and says so when it no longer does: then delete it).
+const isHook = op => op.op === 'hook' || op.op === 'classhook';
+const hook = ( op, ...points ) => isHook( op ) && points.includes( op.point );
+const TREE = [ 'add', 'attach', 'remove', 'clear', 'reorder', 'clone', 'obj', 'lod' ];
 export const KNOWN = [
-	{ name: 'intersectsFrustum', avoid: op => hook( op, 'intersectsFrustum' ) },
-	{ name: 'LOD.update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) }
+	{ name: 'intersects-frustum', avoid: op => { if ( op.sub && op.sub.includes( 'intersectsFrustum' ) ) delete op.sub; return hook( op, 'intersectsFrustum' ); } },
+	{ name: 'lod-update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) },
+	{ name: 'mixer-patched', avoid: op => op.op === 'hook' && [ 'interpolant', 'binding', 'mixerApply', '_update' ].includes( op.point ) },
+	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) && ( op.op === 'poke' || op.prop === 'matrixWorld' ) },
+	{ name: 'tree-in-cull', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'computeBoundingSphere', 'update' ) && TREE.includes( op.op ) },
+	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload' ) && op.op === 'render' }
 ];
