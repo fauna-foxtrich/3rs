@@ -1,0 +1,19 @@
+{
+"about": "B9. onAfterShadow removes a sibling: r187 draws what is left and then throws.",
+"cfg": {"shadows":1,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c1","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.087,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m4","type":"basic","c":0.226,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l0","kind":"point","cast":true,"parent":"s0"},
+{"op":"obj","id":"o5","kind":"mesh","parent":"s0","p":[1.368,2.684,-0.968],"cast":true,"geo":"g2","mat":["m4"]},
+{"op":"obj","id":"o6","kind":"mesh","parent":"s0","geo":"g1","mat":["m3"]},
+{"op":"obj","id":"o7","kind":"mesh","parent":"s0","cast":true,"geo":"g0","mat":["m3"]},
+{"op":"hook","nth":1,"when":"pre","on":"o5","point":"onAfterShadow","body":[{"op":"remove","on":"o6"}]},
+{"op":"render","on":"s0","cam":"c1"}
+]
+}

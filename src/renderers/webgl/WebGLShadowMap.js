@@ -552,14 +552,23 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		_queued = 0; _resume = null;
 
-		collectCasters( scene, camera, shadowCamera, light, layers, type );
-		if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+		try {
 
-		for ( let tries = 0; _resume !== null; tries ++ ) {
-
-			// after a few interruptions, finish the traversal with the stock function
-			resumeCasters( scene, tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
+			collectCasters( scene, camera, shadowCamera, light, layers, type );
 			if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+
+			for ( let tries = 0; _resume !== null; tries ++ ) {
+
+				// after a few interruptions, finish the traversal with the stock function
+				resumeCasters( scene, tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
+				if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+
+			}
+
+		} catch ( e ) {
+
+			flushCasters( camera, shadowCamera, light, type ); // stock has drawn these by the time its walk throws
+			throw e;
 
 		}
 
