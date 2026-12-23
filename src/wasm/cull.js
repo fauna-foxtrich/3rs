@@ -553,6 +553,11 @@ function ensureKeys( rows ) {
 
 // ---- per render ------------------------------------------------------------------------------
 
+// A scene of this many nodes or fewer goes to stock: setting up the crossing costs more than it saves. The full-screen
+// quads of post-processing are such scenes (one node), rendered many times a frame. Mac, bloom:1, whole frame, 10 fresh
+// pages a side: 0.124 ms with the organ, 0.100 without (trunk 0.120).
+const TINY = 4;
+
 let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();
 
@@ -849,7 +854,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
 
-	if ( ord === null || ord.partial === true ) { cullStats.stock ++; coverage.declined ++; return 0; }
+	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof
 	if ( c.ordStamp !== ord.stamp ) derive( c, ord );

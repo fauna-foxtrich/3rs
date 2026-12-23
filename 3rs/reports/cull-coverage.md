@@ -50,12 +50,14 @@ Measured on b78e262; after it came a reordering of tests in the kernel's walk an
 | static:10000:shadow | 13.02 | 7.241 | 7.242 | 1.00 | 0.777 → 0.805 |
 | moving:10000:shadow | 14.03 | 7.681 | 7.654 | 1.00 | 0.799 → 0.830 |
 | unique-moving:10000:shadow | 49.02 | 47.69 | 47.85 | 1.00 | 4.531 → 4.554 |
-| bloom:1 | 0.089 | 0.118 | 0.127 | 1.08 | several tiny renders per frame |
+| bloom:1 | 0.089 | 0.118 | 0.127 | 1.08 | several tiny renders per frame; before the rule below |
 
 **What it costs.** The visibility phase of scenes that have none of these kinds is 4 to 6% slower: +0.04 ms (10% in view) to +0.18 ms (all
 in view) at 50,000 objects, about +0.03 ms at 10,000, most of it in the kernel's walk (1.80 → 1.92 ms; a second page of trunk repeats to
 0.01). In the whole frame no scene's range leaves trunk's, except **bloom:1: +0.009 ms, ranges 0.115-0.120 against 0.125-0.132**.
-BLOOM
+That one is now fixed: a scene of 4 nodes or fewer goes to stock (`TINY`). Second run, 10 pages a side: trunk 0.120, this branch without the rule 0.124,
+**with it 0.100**; in the same run skin:1 0.090 → 0.085 and gltf:1 0.449 → 0.400.
+
 A second copy of the walk without the new kinds would remove the first cost for about 1 KB more kernel in every bundle; not done.
 
 Phase alone, 50,000 objects, ms (`speed-ab.mjs`, 6 rounds; trunk sent the first, fourth and fifth rows to stock whole):
