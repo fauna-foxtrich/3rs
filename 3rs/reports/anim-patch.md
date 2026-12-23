@@ -120,3 +120,15 @@ The gate allows 2 KB min+gzip per entry; +AnimationMixer uses most of that (figu
   code must read those objects by another route (symbols), or it trips the notice itself.
 - Proposed for SEAM.md: **give an object all its organ symbols in one place, when it is made.** One added at first
   use cost 5 to 16 % here with no other change in work.
+
+## State
+
+- Merge-ready: yes for correctness; rerun the Mac speed rows first (above). Branch fix/anim-patch, not merged, not pushed. No kernel
+  change. Trunk was still 929feaa when the gate finished.
+- Gate: quick gate **PASS** on b21142a (`3rs-thor-run animp`, Thor, 585 s; the commit after it touches only this report):
+  oracle PASS 4985 x 3 (45 within tolerance, Thor's clean-tree baseline); bundle PASS against 929feaa (+1,659 B
+  min+gzip largest, +AnimationMixer, of 2 KB allowed; no new wasm); unit PASS +0 −0; diff PASS 16 scenarios, 1,226,635,719
+  cases, 0 mismatches; trace PASS 25/25 identical (83,159 GL calls); coverage PASS (anim 92 %, all equal to base); churn PASS.
+- Also rerun on that code: the 93 cases (0 differ) and the 80 mutants (all fail). `mixer-diff` and `gltf-diff` ran on
+  31f899a, before the one-line shape fix.
+- Left: a Mac rerun of the gate clip and Horse; the six documented cases, of which the array held from before the first update matters most.
