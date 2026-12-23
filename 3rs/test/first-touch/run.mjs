@@ -116,7 +116,7 @@ files.forEach( ( file, i ) => {
 	if ( r.i < 0 === known ) { failed ++; console.log( known ? `case ${name}: the same as r187 now: take it out of known.mjs` : `case ${name}: DIFFERENT at record ${r.i}\n  r187 ${line( r.a[ r.i ] )}\n  3rs  ${line( r.b[ r.i ] )}` ); }
 
 } );
-if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${KNOWN.length} of them known differences, ${failed} not as expected` );
+if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${files.filter( f => KNOWN.some( k => k.name + '.json' === f ) ).length} of them known differences, ${failed} not as expected` );
 
 const cases = Number( opt( 'cases', 1500 ) ), until = has( 'minutes' ) ? Date.now() + 60000 * Number( opt( 'minutes' ) ) : 0, keep = Number( opt( 'keep', 40 ) );
 const kinds = new Map();

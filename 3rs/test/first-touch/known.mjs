@@ -10,5 +10,8 @@ export const KNOWN = [
 	{ name: 'mixer-patched', avoid: op => op.op === 'hook' && [ 'interpolant', 'binding', 'mixerApply', '_update' ].includes( op.point ) },
 	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) && ( op.op === 'poke' || op.prop === 'matrixWorld' ) },
 	{ name: 'tree-in-cull', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'computeBoundingSphere', 'update' ) && TREE.includes( op.op ) },
-	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload' ) && op.op === 'render' }
+	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload' ) && op.op === 'render' },
+	{ name: 'sort-mutates', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'sort' ) && op.op !== 'read' && op.op !== 'ask' && op.op !== 'peek' },
+	// (shows only with the shipped thresholds, --default, so it has no file in cases/)
+	{ name: 'texture-unit', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'onBeforeCompile', 'customProgramCacheKey', 'texture' ) && op.op === 'render' }
 ];
