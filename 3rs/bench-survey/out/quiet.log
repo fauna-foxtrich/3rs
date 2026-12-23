@@ -1,0 +1,65 @@
+spotlight 16.9 load { 4.33 9.26 10.10 }
+16:31:27 unique_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:31:28 unique_10000 stock built 161 ms, first frame 403 ms
+16:31:38 unique_10000 stock cpu 29.92 gpuSide 10.89 frame 30.04; profiled 100 frames, 3206 ms, calls 10000
+16:31:39 unique_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:31:40 unique_10000 trunk built 167 ms, first frame 399 ms
+16:31:50 unique_10000 trunk cpu 29.17 gpuSide 10.89 frame 29.24; profiled 103 frames, 3206 ms, calls 10000
+spotlight-after 4.9
+spotlight 10.7 load { 5.54 8.93 9.94 }
+16:32:05 multi_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:32:05 multi_10000 stock built 83 ms, first frame 67 ms
+16:32:13 multi_10000 stock cpu 20.08 gpuSide 5.91 frame 20.17; profiled 149 frames, 3206 ms, calls 20001
+16:32:14 multi_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:32:14 multi_10000 trunk built 76 ms, first frame 84 ms
+16:32:21 multi_10000 trunk cpu 18.04 gpuSide 7.20 frame 18.12; profiled 166 frames, 2997 ms, calls 20001
+spotlight-after 4.9
+spotlight 5.5 load { 4.33 8.31 9.68 }
+16:32:39 mixed_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:32:39 mixed_10000 stock built 95 ms, first frame 64 ms
+16:32:44 mixed_10000 stock cpu 13.80 gpuSide 2.75 frame 9.06; profiled 217 frames, 2474 ms, calls 12501
+16:32:45 mixed_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:32:45 mixed_10000 trunk built 90 ms, first frame 90 ms
+16:32:50 mixed_10000 trunk cpu 13.35 gpuSide 2.66 frame 8.20; profiled 225 frames, 2424 ms, calls 12499
+spotlight-after 3.4
+spotlight 13 load { 3.49 7.73 9.42 }
+16:33:09 unique-moving_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:33:10 unique-moving_10000_shadow stock built 168 ms, first frame 480 ms
+16:33:24 unique-moving_10000_shadow stock cpu 48.80 gpuSide 12.93 frame 49.10; profiled 61 frames, 3108 ms, calls 20001
+16:33:24 unique-moving_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:33:25 unique-moving_10000_shadow trunk built 138 ms, first frame 493 ms
+16:33:39 unique-moving_10000_shadow trunk cpu 48.25 gpuSide 13.09 frame 48.50; profiled 62 frames, 3097 ms, calls 20001
+spotlight-after 6.6
+spotlight 12.2 load { 4.03 7.27 9.16 }
+16:33:54 skin_50 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:33:55 skin_50 stock built 137 ms, first frame 109 ms
+16:33:56 skin_50 stock cpu 2.69 gpuSide 3.71 frame 2.92; profiled 300 frames, 828 ms, calls 201
+16:33:57 skin_50 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:33:57 skin_50 trunk built 148 ms, first frame 67 ms
+16:33:59 skin_50 trunk cpu 2.13 gpuSide 3.69 frame 2.32; profiled 300 frames, 652 ms, calls 201
+spotlight-after 5
+spotlight 9.1 load { 3.73 6.62 8.79 }
+16:34:52 inst_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:34:52 inst_10000 stock built 125 ms, first frame 15 ms
+16:34:53 inst_10000 stock cpu 1.54 gpuSide 1.12 frame 1.69; profiled 300 frames, 484 ms, calls 1
+16:34:54 inst_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:34:54 inst_10000 trunk built 147 ms, first frame 16 ms
+16:34:55 inst_10000 trunk cpu 1.97 gpuSide 1.38 frame 2.09; profiled 300 frames, 616 ms, calls 1
+spotlight-after 4.8
+spotlight 13.8 load { 13.61 9.40 9.54 }
+16:37:21 static_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:37:21 static_50000 stock built 156 ms, first frame 72 ms
+16:37:33 static_50000 stock cpu 36.74 gpuSide 7.38 frame 36.68; profiled 82 frames, 3121 ms, calls 50000
+16:37:33 static_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:37:34 static_50000 trunk built 179 ms, first frame 113 ms
+16:37:41 static_50000 trunk cpu 16.98 gpuSide 8.02 frame 17.09; profiled 177 frames, 3047 ms, calls 50000
+spotlight-after 6.2
+spotlight 5.9 load { 6.58 8.08 9.02 }
+16:38:36 moving_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:38:36 moving_50000 stock built 158 ms, first frame 86 ms
+16:38:49 moving_50000 stock cpu 44.37 gpuSide 7.38 frame 44.52; profiled 68 frames, 3129 ms, calls 50000
+16:38:50 moving_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:38:50 moving_50000 trunk built 168 ms, first frame 124 ms
+16:38:58 moving_50000 trunk cpu 20.38 gpuSide 7.53 frame 20.41; profiled 147 frames, 3105 ms, calls 50000
+spotlight-after 5.2
+08:39:04 ALL DONE
