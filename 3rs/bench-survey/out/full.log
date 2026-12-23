@@ -1,0 +1,153 @@
+08:16:21 wait lock skin:1
+load { 8.45 6.07 3.57 }
+16:16:22 skin_1 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:23 skin_1 stock built 111 ms, first frame 491 ms
+16:16:23 skin_1 stock cpu 0.10 gpuSide 1.49 frame 0.20; profiled 300 frames, 26 ms, calls 5
+16:16:24 skin_1 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:24 skin_1 trunk built 112 ms, first frame 42 ms
+16:16:24 skin_1 trunk cpu 0.11 gpuSide 1.52 frame 0.19; profiled 300 frames, 26 ms, calls 5
+08:16:25 wait lock skin:50
+load { 7.93 6.00 3.56 }
+16:16:26 skin_50 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:26 skin_50 stock built 136 ms, first frame 109 ms
+16:16:28 skin_50 stock cpu 2.67 gpuSide 3.69 frame 2.89; profiled 300 frames, 818 ms, calls 201
+16:16:28 skin_50 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:29 skin_50 trunk built 175 ms, first frame 66 ms
+16:16:30 skin_50 trunk cpu 2.09 gpuSide 3.79 frame 2.28; profiled 300 frames, 634 ms, calls 201
+08:16:31 wait lock inst:10000
+load { 7.62 5.97 3.56 }
+16:16:31 inst_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:32 inst_10000 stock built 412 ms, first frame 184 ms
+16:16:33 inst_10000 stock cpu 1.56 gpuSide 1.13 frame 1.69; profiled 300 frames, 482 ms, calls 1
+16:16:34 inst_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:34 inst_10000 trunk built 122 ms, first frame 16 ms
+16:16:35 inst_10000 trunk cpu 1.95 gpuSide 1.37 frame 2.09; profiled 300 frames, 612 ms, calls 1
+08:16:35 wait lock bloom:1
+load { 7.09 5.89 3.55 }
+16:16:36 bloom_1 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:37 bloom_1 stock built 108 ms, first frame 903 ms
+16:16:38 bloom_1 stock cpu 0.08 gpuSide 2.26 frame 0.19; profiled 300 frames, 95 ms, calls 1
+16:16:38 bloom_1 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:39 bloom_1 trunk built 131 ms, first frame 49 ms
+16:16:39 bloom_1 trunk cpu 0.13 gpuSide 2.14 frame 0.22; profiled 300 frames, 96 ms, calls 1
+08:16:40 wait lock gltf:1
+load { 6.76 5.84 3.55 }
+16:16:40 gltf_1 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:41 gltf_1 stock built 148 ms, first frame 242 ms
+16:16:42 gltf_1 stock cpu 0.40 gpuSide 1.96 frame 0.44; profiled 300 frames, 355 ms, calls 79
+16:16:42 gltf_1 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:43 gltf_1 trunk built 126 ms, first frame 238 ms
+16:16:44 gltf_1 trunk cpu 0.41 gpuSide 2.07 frame 0.46; profiled 300 frames, 371 ms, calls 79
+08:16:44 wait lock static:10000
+load { 6.38 5.78 3.54 }
+16:16:45 static_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:45 static_10000 stock built 90 ms, first frame 30 ms
+16:16:49 static_10000 stock cpu 6.43 gpuSide 2.49 frame 6.61; profiled 300 frames, 1999 ms, calls 10000
+16:16:49 static_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:16:50 static_10000 trunk built 70 ms, first frame 45 ms
+16:16:52 static_10000 trunk cpu 3.48 gpuSide 3.15 frame 3.69; profiled 300 frames, 1061 ms, calls 10000
+08:16:52 wait lock static:50000
+load { 7.46 6.04 3.69 }
+16:17:11 static_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:17:12 static_50000 stock built 141 ms, first frame 73 ms
+16:17:23 static_50000 stock cpu 37.71 gpuSide 7.12 frame 37.85; profiled 80 frames, 3132 ms, calls 50000
+16:17:24 static_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:17:24 static_50000 trunk built 170 ms, first frame 113 ms
+16:17:32 static_50000 trunk cpu 16.88 gpuSide 7.72 frame 16.96; profiled 178 frames, 3058 ms, calls 50000
+08:17:32 wait lock moving:10000
+load { 14.88 7.82 4.39 }
+16:17:33 moving_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:17:33 moving_10000 stock built 84 ms, first frame 33 ms
+16:17:37 moving_10000 stock cpu 7.41 gpuSide 2.44 frame 7.66; profiled 300 frames, 2319 ms, calls 10000
+16:17:38 moving_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:17:38 moving_10000 trunk built 71 ms, first frame 47 ms
+16:17:40 moving_10000 trunk cpu 3.45 gpuSide 3.03 frame 3.59; profiled 300 frames, 1045 ms, calls 10000
+08:17:41 wait lock moving:50000
+load { 19.93 9.13 4.89 }
+16:17:41 moving_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:17:42 moving_50000 stock built 156 ms, first frame 84 ms
+16:17:55 moving_50000 stock cpu 45.18 gpuSide 7.38 frame 45.36; profiled 66 frames, 3102 ms, calls 50000
+16:17:56 moving_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:17:56 moving_50000 trunk built 171 ms, first frame 123 ms
+16:18:04 moving_50000 trunk cpu 20.49 gpuSide 7.11 frame 20.50; profiled 146 frames, 3099 ms, calls 50000
+08:18:05 wait lock unique:10000
+load { 26.70 14.18 7.23 }
+16:19:08 unique_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:19:09 unique_10000 stock built 173 ms, first frame 393 ms
+16:19:19 unique_10000 stock cpu 29.99 gpuSide 10.81 frame 30.14; profiled 100 frames, 3209 ms, calls 10000
+16:19:20 unique_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:19:20 unique_10000 trunk built 166 ms, first frame 398 ms
+16:19:31 unique_10000 trunk cpu 29.84 gpuSide 10.69 frame 29.92; profiled 101 frames, 3230 ms, calls 10000
+08:19:31 wait lock unique-moving:10000
+load { 27.69 15.39 7.87 }
+16:19:32 unique-moving_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:19:33 unique-moving_10000 stock built 156 ms, first frame 397 ms
+16:19:43 unique-moving_10000 stock cpu 31.29 gpuSide 10.92 frame 31.92; profiled 96 frames, 3221 ms, calls 10000
+16:19:44 unique-moving_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:19:45 unique-moving_10000 trunk built 137 ms, first frame 404 ms
+16:19:55 unique-moving_10000 trunk cpu 30.47 gpuSide 10.72 frame 30.63; profiled 98 frames, 3143 ms, calls 10000
+08:19:56 wait lock unique-moving:50000
+load { 23.44 16.84 9.13 }
+16:20:56 unique-moving_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:20:58 unique-moving_50000 stock built 497 ms, first frame 2014 ms
+16:21:45 unique-moving_50000 stock cpu 168.64 gpuSide 52.51 frame 170.39; profiled 40 frames, 7251 ms, calls 50000
+16:21:46 unique-moving_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:21:49 unique-moving_50000 trunk built 480 ms, first frame 1992 ms
+16:22:34 unique-moving_50000 trunk cpu 165.46 gpuSide 53.41 frame 165.61; profiled 40 frames, 7036 ms, calls 50000
+08:22:35 wait lock static:10000:shadow
+load { 27.43 21.38 12.93 }
+16:24:55 static_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:24:55 static_10000_shadow stock built 84 ms, first frame 50 ms
+16:25:02 static_10000_shadow stock cpu 13.10 gpuSide 3.36 frame 13.36; profiled 229 frames, 3206 ms, calls 20001
+16:25:02 static_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:25:02 static_10000_shadow trunk built 64 ms, first frame 67 ms
+16:25:07 static_10000_shadow trunk cpu 7.28 gpuSide 3.81 frame 7.50; profiled 300 frames, 2243 ms, calls 20001
+08:25:08 wait lock moving:10000:shadow
+load { 24.20 20.89 12.86 }
+16:25:09 moving_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:25:09 moving_10000_shadow stock built 89 ms, first frame 52 ms
+16:25:16 moving_10000_shadow stock cpu 14.32 gpuSide 3.31 frame 14.44; profiled 210 frames, 3208 ms, calls 20001
+16:25:16 moving_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:25:17 moving_10000_shadow trunk built 70 ms, first frame 69 ms
+16:25:21 moving_10000_shadow trunk cpu 7.86 gpuSide 3.77 frame 8.13; profiled 300 frames, 2399 ms, calls 20001
+08:25:21 wait lock moving:50000:shadow
+load { 20.78 20.29 12.78 }
+16:25:22 moving_50000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:25:23 moving_50000_shadow stock built 161 ms, first frame 137 ms
+16:25:44 moving_50000_shadow stock cpu 78.38 gpuSide 10.80 frame 79.52; profiled 40 frames, 3373 ms, calls 100001
+16:25:44 moving_50000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:25:45 moving_50000_shadow trunk built 172 ms, first frame 183 ms
+16:25:58 moving_50000_shadow trunk cpu 42.87 gpuSide 9.94 frame 42.94; profiled 70 frames, 3072 ms, calls 100001
+08:25:58 wait lock unique-moving:10000:shadow
+load { 8.59 16.71 12.38 }
+16:27:14 unique-moving_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:27:15 unique-moving_10000_shadow stock built 153 ms, first frame 474 ms
+16:27:30 unique-moving_10000_shadow stock cpu 48.61 gpuSide 12.87 frame 48.88; profiled 62 frames, 3152 ms, calls 20001
+16:27:30 unique-moving_10000_shadow console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:27:31 unique-moving_10000_shadow trunk built 143 ms, first frame 495 ms
+16:27:45 unique-moving_10000_shadow trunk cpu 47.62 gpuSide 12.99 frame 47.72; profiled 63 frames, 3108 ms, calls 20001
+08:27:46 wait lock multi:10000
+load { 5.63 14.77 11.88 }
+16:28:02 multi_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:28:03 multi_10000 stock built 95 ms, first frame 66 ms
+16:28:10 multi_10000 stock cpu 19.86 gpuSide 5.54 frame 20.00; profiled 151 frames, 3218 ms, calls 20001
+16:28:11 multi_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:28:11 multi_10000 trunk built 86 ms, first frame 83 ms
+16:28:18 multi_10000 trunk cpu 17.50 gpuSide 7.00 frame 17.68; profiled 171 frames, 3025 ms, calls 20001
+08:28:19 wait lock mixed:10000
+load { 4.48 12.48 11.24 }
+16:29:12 mixed_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:29:12 mixed_10000 stock built 81 ms, first frame 66 ms
+16:29:18 mixed_10000 stock cpu 13.65 gpuSide 2.67 frame 8.98; profiled 220 frames, 2494 ms, calls 12501
+16:29:18 mixed_10000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:29:19 mixed_10000 trunk built 90 ms, first frame 89 ms
+16:29:24 mixed_10000 trunk cpu 13.15 gpuSide 2.62 frame 8.03; profiled 228 frames, 2440 ms, calls 12399
+08:29:24 wait lock mixed:50000
+load { 3.82 11.55 10.95 }
+16:29:42 mixed_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:29:43 mixed_50000 stock built 184 ms, first frame 135 ms
+16:30:02 mixed_50000 stock cpu 92.94 gpuSide 9.37 frame 57.79; profiled 40 frames, 1611 ms, calls 24069
+16:30:03 mixed_50000 console Failed to load resource: the server responded with a status of 404 (Not Found)
+16:30:04 mixed_50000 trunk built 235 ms, first frame 204 ms
+16:30:20 mixed_50000 trunk cpu 78.02 gpuSide 8.41 frame 47.50; profiled 40 frames, 1242 ms, calls 24069
+08:30:21 ALL DONE

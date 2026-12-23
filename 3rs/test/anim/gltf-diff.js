@@ -91,7 +91,7 @@ export default async function ( q ) {
 
 	const frames = Number( q.get( 'frames' ) || 600 );
 	const out = { cases: [], fail: false };
-	const models = ( q.get( 'models' ) || 'Soldier,Xbot,Michelle' ).split( ',' );
+	const models = ( q.get( 'models' ) || 'Soldier,Xbot,Michelle,Horse,RobotExpressive/RobotExpressive' ).split( ',' );
 
 	for ( const name of models ) {
 

@@ -42,7 +42,7 @@ const kCache = Symbol( '3rs_raycast' );
 const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
 
 // Below this many triangles stock's loop is cheaper than a crossing.
-let minTriangles = /*@__PURE__*/ ( () => CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 16 )();
+let minTriangles = /*@__PURE__*/ ( () => CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 12 )();
 const defaultTrust = /*@__PURE__*/ ( () => CFG.raycastTrust )();
 
 const RAY_MAX = 1e50, DIR_MIN = 1e-50; // no intermediate of intersectTriangle can overflow inside these
@@ -61,6 +61,9 @@ let scratchPtr = 0, scratchSize = 0;
 
 /** Escape-hatch coverage (3rs/gate/README.md): Mesh raycasts answered by the kernel / handed to stock's loops. */
 export const coverage = { handled: 0, declined: 0 };
+/** Why the declined ones were declined (reason -> count), for diagnosis (3rs/tools/cov-node.mjs). */
+export const declineReasons = {};
+let why = '';
 
 const stats = { crossings: 0, builds: 0, buildMs: 0, queries: 0, stock: 0, liveBytes: 0, geometries: 0, verifies: 0, stale: 0, scratchBytes: 0, noMemory: 0 };
 
@@ -514,6 +517,7 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	if ( raycastMesh_( object, raycaster, intersects, ray, check ) === true ) { coverage.handled ++; return true; }
 	coverage.declined ++;
+	declineReasons[ why ] = ( declineReasons[ why ] || 0 ) + 1;
 	return false;
 
 }
@@ -522,9 +526,11 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 	const geometry = object.geometry, material = object.material;
 
+	why = 'off';
 	if ( material == null || _wasm === null || organOff( 'raycast' ) || slab.organReady( 'raycast', _wasm ) === false ) return false; // false also while a fetched module is on its way
 
 	// morph targets move vertices per mesh, per frame: stock path
+	why = 'morph';
 	if ( geometry.morphAttributes.position && object.morphTargetInfluences ) return false;
 
 	const multi = Array.isArray( material );
@@ -609,6 +615,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 	if ( c.state !== READY ) {
 
+		why = c.state === COOLING ? 'cooling' : ( c.tris < minTriangles ? 'small' : 'unsupported' );
 		stats.stock ++; return false;
 
 	}
@@ -618,6 +625,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	const ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
 	const om = Math.max( Math.abs( ox ), Math.abs( oy ), Math.abs( oz ) );
 	const dm = Math.max( Math.abs( dx ), Math.abs( dy ), Math.abs( dz ) );
+	why = 'ray';
 	if ( ! ( om <= RAY_MAX ) || ! ( dm <= RAY_MAX ) || ! ( dm >= DIR_MIN || dm === 0 ) ) {
 
 		stats.stock ++; return false;
@@ -631,12 +639,14 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	}
 
 	// far enough away that a narrow triangle's verdict could be noise: stock path
+	why = 'far';
 	if ( c.wMin < W_SAFE * ( om + c.maxAbs ) ) {
 
 		stats.stock ++; return false;
 
 	}
 
+	why = 'other';
 	const nr = c.rangeTris.length;
 	const groups = geometry.groups;
 

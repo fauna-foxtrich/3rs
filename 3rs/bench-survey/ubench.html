@@ -1,0 +1,25 @@
+<!DOCTYPE html><html><body><canvas id=c width=64 height=64></canvas><script>
+// uniformMatrix overloads on ANGLE/Metal: plain (Float32Array(16)) vs (data, srcOffset, srcLength) vs copy-then-plain.
+const gl = document.getElementById( 'c' ).getContext( 'webgl2' );
+const vs = `#version 300 es
+uniform mat4 mv; uniform mat3 nm; void main(){ gl_Position = mv * vec4( nm * vec3( 0.0 ), 1.0 ); gl_PointSize = 1.0; }`;
+const fs = `#version 300 es
+precision mediump float; out vec4 o; void main(){ o = vec4( 1.0 ); }`;
+const sh = ( t, s ) => { const x = gl.createShader( t ); gl.shaderSource( x, s ); gl.compileShader( x ); return x; };
+const p = gl.createProgram(); gl.attachShader( p, sh( gl.VERTEX_SHADER, vs ) ); gl.attachShader( p, sh( gl.FRAGMENT_SHADER, fs ) ); gl.linkProgram( p ); gl.useProgram( p );
+const L4 = gl.getUniformLocation( p, 'mv' ), L3 = gl.getUniformLocation( p, 'nm' );
+const N = 10000, big = new Float32Array( N * 25 ); for ( let i = 0; i < big.length; i ++ ) big[ i ] = Math.random();
+const m16 = new Float32Array( 16 ), m9 = new Float32Array( 9 );
+const variants = {
+	plain: ( draw ) => { for ( let i = 0; i < N; i ++ ) { const o = i * 25; for ( let k = 0; k < 16; k ++ ) m16[ k ] = big[ o + k ]; for ( let k = 0; k < 9; k ++ ) m9[ k ] = big[ o + 16 + k ]; gl.uniformMatrix4fv( L4, false, m16 ); gl.uniformMatrix3fv( L3, false, m9 ); if ( draw ) gl.drawArrays( gl.POINTS, 0, 1 ); } },
+	offset: ( draw ) => { for ( let i = 0; i < N; i ++ ) { const o = i * 25; gl.uniformMatrix4fv( L4, false, big, o, 16 ); gl.uniformMatrix3fv( L3, false, big, o + 16, 9 ); if ( draw ) gl.drawArrays( gl.POINTS, 0, 1 ); } },
+	subarray: ( draw ) => { for ( let i = 0; i < N; i ++ ) { const o = i * 25; gl.uniformMatrix4fv( L4, false, big.subarray( o, o + 16 ) ); gl.uniformMatrix3fv( L3, false, big.subarray( o + 16, o + 25 ) ); if ( draw ) gl.drawArrays( gl.POINTS, 0, 1 ); } },
+};
+const res = {};
+for ( let r = 0; r < 12; r ++ ) for ( const [ k, f ] of Object.entries( variants ) ) for ( const draw of [ false, true ] ) {
+	const t = performance.now(); f( draw ); gl.finish(); const dt = performance.now() - t;
+	if ( r >= 2 ) ( res[ k + ( draw ? '+draw' : '' ) ] = res[ k + ( draw ? '+draw' : '' ) ] || [] ).push( dt );
+}
+const med = a => a.sort( ( x, y ) => x - y )[ a.length >> 1 ];
+window.result = Object.fromEntries( Object.entries( res ).map( ( [ k, v ] ) => [ k, +med( v ).toFixed( 3 ) ] ) );
+</script></body></html>
