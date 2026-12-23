@@ -57,3 +57,4 @@ LOG below (newest last).
 - 12:15 One S8 mutant's kills were a syntax error (page never loads, timeout). Valid, it survived; scene `bindings` now swaps a custom attribute at frame 3; 18/18.
 - 12:27 Spotlight indexing fixed on the Mac; small-difference scenes (static, mixed, multi, moving 50k) timed again in dir `clean`.
 - 13:35 Trunk 5b64a53 (wasm-uploads) merged. hearth --trace-deopt, 450 renders: multi trunk needsUpdate 10180, setup 438, replay 7; s8 needsUpdate 0, replay 4. unique s8 had 91 in replay (88: the counters after the loop have no feedback under OSR): moved to the caller, now 2; multi 2.
+- 14:30 Gate PASS on 5ab1948 (trunk 7832685 merged). Final Mac rows in the report; raw results in 3rs-bench-wholeframe/results/s8-mac.
