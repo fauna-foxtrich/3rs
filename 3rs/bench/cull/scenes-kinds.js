@@ -53,7 +53,7 @@ export function kindsScene( T, o ) {
 	class LoudSprite extends T.Sprite { intersectsFrustum( f ) { log.push( 'sprite', this.id ); return super.intersectsFrustum ? super.intersectsFrustum( f ) : f.intersectsSprite( this ); } }
 	class CenterSprite extends T.Sprite { constructor( m ) { super( m ); let c = this.center; Object.defineProperty( this, 'center', { get() { log.push( 'center', this.id ); return c; }, set( v ) { c = v; } } ); } }
 	class PickySkin extends T.SkinnedMesh { computeBoundingSphere() { log.push( 'skin', this.id ); super.computeBoundingSphere(); this.boundingSphere.radius *= 3; } }
-	class PickyInst extends T.InstancedMesh { intersectsFrustum() { log.push( 'inst', this.id ); return this.id % 2 === 0; } }
+	class PickyInst extends T.InstancedMesh { intersectsFrustum() { log.push( 'inst', this.id ); return this.position.y > 0; } }
 
 	function place( x ) {
 
@@ -75,7 +75,7 @@ export function kindsScene( T, o ) {
 		scene.add( b[ 0 ] );
 		bones.push( b );
 		const s = new T.Skeleton( b );
-		if ( ! o.calm && R() < 0.1 ) { const u = s.update; s.update = function () { log.push( 'skeleton', s.bones.length ); u.call( this ); if ( log.length % 3 === 0 ) { const y = own[ log.length % own.length ]; if ( y.boundingSphere ) y.boundingSphere.radius *= 3; } else if ( all.length > 5 ) { const x = all[ log.length * 3 % all.length ]; if ( ! x.isGroup && ! x.isLOD ) x.visible = ! x.visible; /* not above a LOD: the organ runs every LOD.update of the walk first, so one hidden by such code has already chosen its level (trunk too) */ } }; }
+		if ( ! o.calm && R() < 0.1 ) { const u = s.update, quiet = R() < 0.5; s.update = function () { log.push( 'skeleton ' + s.bones.length ); if ( ! quiet ) u.call( this ); if ( quiet || log.length % 3 === 0 ) { for ( const y of own ) if ( y.boundingSphere ) y.boundingSphere.radius = ( y.boundingSphere.radius * 3 ) % 20; } else if ( all.length > 5 ) { const x = all[ log.length * 3 % all.length ]; if ( ! x.isGroup && ! x.isLOD ) x.visible = ! x.visible; /* not above a LOD: the organ runs every LOD.update of the walk first, so one hidden by such code has already chosen its level (trunk too) */ } }; }
 		return s;
 
 	}
@@ -167,28 +167,40 @@ export function kindsScene( T, o ) {
 
 	}
 
-	for ( let i = 0; i < o.n; i ++ ) { const x = make(); pick( parents ).add( x ); all.push( x ); }
+	if ( o.upload ) {
 
-	if ( o.nan ) for ( let i = 0; i < 4; i ++ ) {
+		// objects.update uploads an attribute at its first use, and three then calls the callback: from inside
+		// projectObject, before the rest of the scene is looked at. Nothing it changes reports itself.
+		for ( let i = 0; i < 4; i ++ ) {
+
+			const g = new T.BoxGeometry(), x = kinds.instanced();
+			x.geometry = g; x.boundingSphere = new T.Sphere( new T.Vector3(), 1e6 );
+			g.attributes.position.onUpload( () => {
+
+				log.push( 'upload ' + i );
+				for ( const s of own ) if ( s.boundingSphere ) s.boundingSphere.radius *= i % 2 ? 0.2 : 4;
+				for ( const p of sprites ) p.center.set( i * 5, 9 );
+				if ( arrays.length > 0 ) arrays[ 0 ].geometry.groups.splice( 2 );
+
+			} );
+			place( x ); x.visible = i !== 2; scene.add( x ); all.push( x );
+
+		}
+
+	}
+
+	for ( let i = 0; i < o.n; i ++ ) { const p = pick( parents ), x = make(); p.add( x ); all.push( x ); }
+
+	if ( o.nan === 'stock' ) { // the only NaN key is on an item stock code builds
+
+		for ( let i = 0; i < 2; i ++ ) { const x = new PickyInst( geoms[ 0 ], mats[ i ], 1 ); x.frustumCulled = false; x.position.x = NaN; pick( parents ).add( x ); }
+
+	} else if ( o.nan ) for ( let i = 0; i < 4; i ++ ) {
 
 		const x = kinds[ [ 'sprite', 'born', 'arrays', 'skinned' ][ i ] ]();
 		x.frustumCulled = false;
 		x.position.x = NaN; pick( parents ).add( x );
 		const y = pick( own ); if ( y && y.boundingSphere ) y.boundingSphere.radius = NaN;
-
-	}
-
-	if ( o.upload ) {
-
-		// objects.update uploads an attribute at its first use, and three then calls the callback: from inside projectObject
-		for ( let i = 0; i < 8; i ++ ) {
-
-			const g = new T.BoxGeometry(), x = kinds.instanced();
-			x.geometry = g; x.boundingSphere = new T.Sphere( new T.Vector3(), 1e6 );
-			g.attributes.position.onUpload( () => { log.push( 'upload', i ); const s = own[ ( i * 13 ) % own.length ]; if ( s.boundingSphere ) s.boundingSphere.radius *= 0.2; const p = sprites[ ( i * 7 ) % Math.max( 1, sprites.length ) ]; if ( p ) p.center.set( 9, 9 ); if ( arrays.length > 0 ) arrays[ 0 ].geometry.groups.splice( 2 ); } );
-			place( x ); pick( parents ).add( x );
-
-		}
 
 	}
 
@@ -235,7 +247,8 @@ export function kindsScene( T, o ) {
 			} else if ( r < 0.78 ) { const a = pick( matArrays ); a[ Math.floor( R() * 6 ) ] = R() < 0.2 ? undefined : pick( mats ); }
 			else if ( r < 0.82 ) { const g = pick( geoms ), l = g.groups.length, q = R(), i = Math.floor( R() * 9 ); if ( l > 0 && q < 0.5 ) g.groups[ i % l ].materialIndex = Math.floor( R() * 7 ); else if ( g.groups.length < 9 ) g.addGroup( 0, 3, Math.floor( R() * 4 ) ); else g.clearGroups(); }
 			else if ( r < 0.87 ) { const m = pick( R() < 0.5 ? mats : spriteMats ), q = R(); if ( q < 0.5 ) m.transparent = ! m.transparent; else m.visible = ! m.visible; }
-			else if ( r < 0.92 ) { const y = make(); pick( parents ).add( y ); all.push( y ); }
+			else if ( r < 0.875 ) { if ( ! x.isGroup && ! x.isLOD ) { x.matrixWorld = new T.Matrix4(); x.matrixWorld.makeTranslation( R() * 9, 0, 0 ); x.matrixWorldAutoUpdate = R() < 0.5; } }
+			else if ( r < 0.92 ) { const p = pick( parents ), y = make(); p.add( y ); all.push( y ); }
 			else if ( r < 0.96 ) { if ( x.parent && ! x.isGroup ) x.removeFromParent(); }
 			else if ( x.parent === null ) scene.add( x );
 
@@ -286,7 +299,7 @@ export function kindsConfigs( base, many ) {
 		for ( const only of [ 'sprite', 'skinned', 'instanced', 'arrays', 'born', 'lod' ] ) out.push( { n: 150, frames: 5, only, calm: k % 2 === 0, transmission: k % 3 === 0 } );
 		out.push( { n: 400, frames: 7, calm: true }, { n: 400, frames: 7, calm: true, transmission: true, ortho: true }, { n: 400, frames: 6 }, { n: 400, frames: 6, transmission: true } );
 		out.push( { n: 300, frames: 5, sort: false }, { n: 300, frames: 5, custom: true, calm: true, transmission: true }, { n: 300, frames: 5, custom: true } );
-		out.push( { n: 300, frames: 5, reversed: true, calm: true, transmission: true }, { n: 300, frames: 5, nan: true }, { n: 300, frames: 5, nan: true, calm: true, transmission: true } );
+		out.push( { n: 300, frames: 5, reversed: true, calm: true, transmission: true }, { n: 300, frames: 5, nan: true }, { n: 300, frames: 5, nan: 'stock', calm: true }, { n: 300, frames: 5, nan: true, calm: true, transmission: true } );
 		out.push( { n: 200, frames: 4, upload: true, calm: true }, { n: 200, frames: 4, upload: true, transmission: true }, { n: 40, frames: 5, only: 'skinned', heavy: true, calm: k % 2 === 1 } );
 		out.push( { n: 1500, frames: 4, calm: true, extent: 25, transmission: true } ); // most of it visible
 

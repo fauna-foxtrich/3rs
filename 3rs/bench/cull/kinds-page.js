@@ -25,7 +25,7 @@ export function runKinds( T, renderer, cfg, base = null ) {
 		draws = []; sorts = []; s.log.length = 0; errors = [];
 		try { renderer.render( s.scene, s.camera ); } catch ( e ) { errors.push( String( e.message ) ); }
 		const lists = listsOf( renderer, s.scene, [] ).map( v => Array.isArray( v ) ? [ rel( v[ 0 ], 0 ), rel( v[ 1 ], 0 ), rel( v[ 2 ], 1 ), rel( v[ 3 ], 2 ), v[ 4 ], num( v[ 5 ] ), num( v[ 6 ] ), cfg.sort === false ? 0 : num( v[ 7 ] ), v[ 8 ] ].join( ' ' ) : v );
-		frames.push( { lists, draws, sorts, log: s.log.map( v => typeof v === 'number' && v > 50 ? rel( v, 0 ) : v ), state: s.state().map( num ), errors } );
+		frames.push( { lists, draws, sorts, log: s.log.map( v => typeof v === 'number' ? rel( v, 0 ) : v ), state: s.state().map( num ), errors } );
 		s.mutate( f );
 
 	}

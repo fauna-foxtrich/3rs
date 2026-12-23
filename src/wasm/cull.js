@@ -1291,8 +1291,9 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
 			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
 			if ( ok ) ok = account( t, list, k, b0, b1, b2 );
+			const user = o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true; // see below
 
-			if ( writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
+			if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
 
 				if ( ok ) noItems( t, e + 1, nvis );
 				const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;

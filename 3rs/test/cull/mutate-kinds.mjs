@@ -23,8 +23,9 @@ const M = [
 	[ 'no objects.update when no material is visible', R, 'if up != 0 {\n            row(', 'if false {\n            row(' ],
 	[ 'reversed depth: z not negated', R, 'let z = if c.reversed { -zv } else { zv };\n    let kind', 'let z = zv;\n    let kind' ],
 	[ 'room checked for one group only', R, 'if n + m.max(1) > c.cap {', 'if n + 1 > c.cap {' ],
-	[ 'upload callbacks not treated as user code (fill)', C, 'if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 )', 'if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 )' ],
+	[ 'upload callbacks not treated as user code (fill)', C, 'if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 )', 'if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 )', 2 ],
 	[ 'a user Skeleton.update not treated as user code', C, '!== true ) user = true;', '!== true ) user = false;' ],
+	[ 'the same, of an object stock code decides', C, 'const user = o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true;', 'const user = false;' ],
 	[ 'a Sprite class with its own intersectsFrustum taken', C, "o.intersectsFrustum[ kStock ] === true && plain( o, 'center' )", "plain( o, 'center' )" ],
 	[ 'a replaced matrixWorld (seen later) keeps its record', C, 'U8[ c.rec[ k ] + R_CF2 ] &= ~ CF2_REC;', '' ],
 	[ 'custom sort functions not called', C, 'sortObjects === true && customSort === false', 'sortObjects === true' ],
@@ -47,7 +48,7 @@ let missed = 0;
 
 const test = () => {
 
-	const r = sh( `node '${ top }/3rs/bench/cull/diff-kinds.mjs' 4 --quiet --seed 30000`, { TREE: out } );
+	const r = sh( `node '${ top }/3rs/bench/cull/diff-kinds.mjs' 4 --quiet --seed ${ process.env.SEED || 9000 }`, { TREE: out } );
 	return { fail: r.status !== 0 && / [1-9]\d* failed/.test( r.stdout ), crash: / [1-9]\d* failed/.test( r.stdout ) === false && r.status !== 0, first: ( r.stdout.match( /^FAIL .*$/m ) || [ '' ] )[ 0 ].slice( 0, 260 ), text: r.stdout.slice( - 300 ) + r.stderr.slice( - 300 ) };
 
 };
@@ -55,11 +56,11 @@ const test = () => {
 const base = test();
 if ( base.fail || base.crash ) { console.log( 'the unmutated tree fails', base ); process.exit( 1 ); }
 
-for ( const [ name, file, from, to ] of M ) {
+for ( const [ name, file, from, to, places = 1 ] of M ) {
 
 	if ( only !== null && ! name.includes( only ) ) continue;
 	const p = path.join( out, file ), text = fs.readFileSync( path.join( top, file ), 'utf8' ), parts = text.split( from );
-	if ( parts.length !== 2 ) { console.log( `DID NOT APPLY (${ parts.length - 1 } places)  ${ name }` ); missed ++; continue; }
+	if ( parts.length !== places + 1 ) { console.log( `DID NOT APPLY (${ parts.length - 1 } places)  ${ name }` ); missed ++; continue; }
 	fs.writeFileSync( p, parts.join( to ) );
 	const rust = file === R;
 
