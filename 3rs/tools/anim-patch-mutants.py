@@ -7,21 +7,22 @@ A, P, X, K, T, S, Q = 'src/wasm/anim.js', 'src/animation/PropertyMixer.js', 'src
 src = open(f'{R}/{A}').read()
 M = {}
 
-# every compare of protosMoved() and of verifyBindings()
-body = src[src.index('	const stock = protoL'):src.index('	if ( stock === true && protos.seen')]
-for c in re.findall(r'(\S+ === \S+?)(?: &&|;)', body): M['proto: ' + c] = (A, body, body.replace(c + ' ', 'true ').replace(c + ';', 'true;'))
+# every compare in AnimationMixer.update, every entry of protosNow(), every compare of verifyBindings()
+mix = open(f'{R}/{X}').read()
+body = mix[mix.index('		if ( ( P.seen === null'):mix.index(' ) === false ) protosMoved();')]
+for c in re.findall(r'(P\.\S+ === [\w.]+)', body): M['update: ' + c] = (X, body, body.replace(c + ' ', 'true ') if c + ' ' in body else body[:-len(c)] + 'true')
+for i in range(25): M[f'protosNow: entry {i}'] = (A, 'if ( same( now, protosStock() ) )', f'if ( now.every( ( f, i ) => i === {i} || f === protosStock()[ i ] ) )')
 body = src[src.index('		if ( s !== undefined && s.setValue'):src.index('		pm[ kSnap ] = {')]
 for c in re.findall(r's\.\w+ === [\w.]+', body): M['binding: ' + c] = (A, body, body.replace(c, 'true'))
 
 def m(name, f, a, b): M[name] = (f, a, b)
-m('begin: protosMoved', A, '	protosMoved();\n	if ( ms.loose ) verifyBindings( ms );\n	ms.prev', '	if ( ms.loose ) verifyBindings( ms );\n	ms.prev')
-m('begin: verifyBindings', A, '	protosMoved();\n	if ( ms.loose ) verifyBindings( ms );\n	ms.prev', '	protosMoved();\n	ms.prev')
+m('update: protosMoved', X, ' ) === false ) protosMoved();', ' ) === false ) ;')
+m('begin: verifyBindings', A, '	if ( ms.loose ) verifyBindings( ms );\n	ms.prev', '	ms.prev')
 m('listener: protosMoved', A, '	protosMoved();\n	if ( current.loose )', '	if ( current.loose )')
 m('listener: verifyBindings', A, '	if ( current.loose ) verifyBindings( current );', '')
 m('protosMoved: kfGen', A, '	kfGen ++;\n	wbGen ++;', '	wbGen ++;')
 m('protosMoved: wbGen', A, '	kfGen ++;\n	wbGen ++;', '	kfGen ++;')
 m('protosMoved: restored', A, '		protos.seen = null; // restored', '		return;')
-m('protosMoved: notices a restore', A, 'stock === true && protos.seen === null', 'stock === true')
 m('verify: replaced PropertyMixer in an action', A, 'if ( pms[ j ] !== seen[ j ] )', 'if ( false )')
 m('verify: gen', A, '	if ( moved ) ms.gen ++;', '')
 m('verify: decided again', A, '		pm[ kWB ] = undefined;\n		moved = true;', '		moved = true;')

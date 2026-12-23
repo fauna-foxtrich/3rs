@@ -753,7 +753,7 @@ const K_CUBIC = 2, K_QUAT = 3;
 
 let PropertyBindingPrototype = null, stockSetValue = null, stockUnbound = null;
 let PropertyMixerPrototype = null, stockPM = null;
-// The same two for protosMoved(), as constant objects: the engine folds a compare between constants away, not one that
+// The same two for `protos`, as constant objects: the engine folds a compare between constants away, not one that
 // goes through a `let`. mixerProbe inherits from PropertyMixer.prototype and has nothing of its own.
 const mixerProbe = {}, mixerStock = {}; // (filled once: a field written twice is no constant)
 const classQuaternion = /*@__PURE__*/ ( () => Quaternion )(); // (an import is read again on every use)
@@ -867,7 +867,7 @@ export function bindingChanged( binding ) {
 // Stock looks up every method, array and target again on each update. The tables are decided once, so each way to
 // change one of them has to be noticed, and at no cost per track while nothing is touched (checking each track and
 // binding on every update was measured: +55% to +135% on mixer.update). Four mechanisms:
-//   prototypes and statics   protosMoved(): 25 compares per mixer.update
+//   prototypes and statics   25 compares in AnimationMixer.update, then protosMoved()
 //   private arrays           `action._interpolants`, `action._propertyBindings`, `mixer._bindings` and
 //                            `mixer._bindingsByRootAndName` are accessors. An action whose interpolants somebody has
 //                            read runs in stock JS; a mixer whose PropertyMixers somebody has read is verified
@@ -878,38 +878,54 @@ export function bindingChanged( binding ) {
 let kfGen = 1; // a keyframe copy was retired, or a prototype changed: track tables rebuild
 let wbGen = 1; // a prototype or a quaternion callback changed: kernel bindings are decided again, apply tables rebuild
 
-const protos = { seen: null }; // the values protosMoved() last saw, null while they are all three's own
+export const protos = {
+	seen: null, // what protosMoved() last saw, null while they are all three's own
+	L: protoL, D: protoD, C: protoC, Q: protoQ, rotation: protoQuaternion, vector: protoVector3, statics: classQuaternion, mixer: mixerProbe, mixerStock,
+	evaluate: stockEvaluate, linear: stockLinear, discrete: stockDiscrete, cubic: stockCubic, quaternion: stockQuaternion, copySample: stockCopySample, noIntervalChanged: stockNoIntervalChanged, cubicIntervalChanged: stockCubicIntervalChanged,
+	getSettings: stockGetSettings, slerpFlat: stockSlerpFlat, multiplyFlat: stockMultiplyFlat, quaternionFromArray: stockQuaternionFromArray, vector3FromArray: stockVector3FromArray
+};
 
 // Every function the kernel stands in for that is looked up through a prototype or a class (the instance's own come with
-// the hand-outs below). Every operand hangs off a module constant on purpose: V8 then folds the compares away while nobody
-// writes to a prototype. The same list with four operands read through a `let` cost 100 instructions per update.
-// One function, with the rare path in it, also on purpose: that makes it too big for V8 to inline (460 bytes of bytecode).
-// Split up, the compares were inlined into mixerBegin, which then no longer fitted into AnimationMixer.update.
-function protosMoved() {
+// the hand-outs below) against three's own. AnimationMixer.update holds the same 25 compares written out, and calls
+// protosMoved() when one fails: V8 folds them away there while nobody writes to a prototype, since every operand hangs off one
+// module constant. A function of its own, however empty, cost 4 % of the update of a one-track mixer (the call, on the M1).
+// (through the subclasses: this sees Interpolant.prototype and an override added below it)
+function protosNow() {
 
-	// (through the subclasses: this sees Interpolant.prototype and an override added below it)
-	const stock = protoL.evaluate === stockEvaluate && protoD.evaluate === stockEvaluate && protoC.evaluate === stockEvaluate && protoQ.evaluate === stockEvaluate &&
-			protoL.interpolate_ === stockLinear && protoD.interpolate_ === stockDiscrete && protoC.interpolate_ === stockCubic && protoQ.interpolate_ === stockQuaternion &&
-			protoL.copySampleValue_ === stockCopySample && protoD.copySampleValue_ === stockCopySample && protoC.copySampleValue_ === stockCopySample && protoQ.copySampleValue_ === stockCopySample &&
-			protoL.intervalChanged_ === stockNoIntervalChanged && protoD.intervalChanged_ === stockNoIntervalChanged && protoC.intervalChanged_ === stockCubicIntervalChanged && protoQ.intervalChanged_ === stockNoIntervalChanged &&
-			protoC.getSettings_ === stockGetSettings && classQuaternion.slerpFlat === stockSlerpFlat && classQuaternion.multiplyQuaternionsFlat === stockMultiplyFlat &&
-			protoQuaternion.fromArray === stockQuaternionFromArray && protoVector3.fromArray === stockVector3FromArray &&
-			mixerProbe.apply === mixerStock.apply && mixerProbe.accumulate === mixerStock.accumulate && mixerProbe.accumulateAdditive === mixerStock.accumulateAdditive && mixerProbe._setAdditiveIdentityNumeric === mixerStock.identityNumeric;
+	const { L, D, C, Q, mixer, statics } = protos;
+	return [ L.evaluate, D.evaluate, C.evaluate, Q.evaluate, L.interpolate_, D.interpolate_, C.interpolate_, Q.interpolate_,
+		L.copySampleValue_, D.copySampleValue_, C.copySampleValue_, Q.copySampleValue_, L.intervalChanged_, D.intervalChanged_, C.intervalChanged_, Q.intervalChanged_,
+		C.getSettings_, statics.slerpFlat, statics.multiplyQuaternionsFlat, protos.rotation.fromArray, protos.vector.fromArray,
+		mixer.apply, mixer.accumulate, mixer.accumulateAdditive, mixer._setAdditiveIdentityNumeric ];
 
-	if ( stock === true && protos.seen === null ) return;
+}
 
-	const M = PropertyMixerPrototype;
-	if ( M === null ) return; // no PropertyMixer yet
+function protosStock() {
 
-	if ( stock === true ) {
+	const P = protos, M = mixerStock;
+	return [ P.evaluate, P.evaluate, P.evaluate, P.evaluate, P.linear, P.discrete, P.cubic, P.quaternion,
+		P.copySample, P.copySample, P.copySample, P.copySample, P.noIntervalChanged, P.noIntervalChanged, P.cubicIntervalChanged, P.noIntervalChanged,
+		P.getSettings, P.slerpFlat, P.multiplyFlat, P.quaternionFromArray, P.vector3FromArray,
+		M.apply, M.accumulate, M.accumulateAdditive, M.identityNumeric ];
 
+}
+
+const same = ( a, b ) => a.every( ( f, i ) => f === b[ i ] );
+
+export function protosMoved() {
+
+	if ( PropertyMixerPrototype === null ) return; // no PropertyMixer yet
+
+	const now = protosNow(), seen = protos.seen;
+
+	if ( same( now, protosStock() ) ) {
+
+		if ( seen === null ) return;
 		protos.seen = null; // restored
 
 	} else {
 
-		const now = [ M.apply, M.accumulate, M.accumulateAdditive, M._setAdditiveIdentityNumeric, Quaternion.slerpFlat, Quaternion.multiplyQuaternionsFlat, protoQuaternion.fromArray, protoVector3.fromArray ];
-		for ( const p of interpolantPrototypes ) now.push( p.evaluate, p.interpolate_, p.copySampleValue_, p.intervalChanged_, p.getSettings_ );
-		if ( protos.seen !== null && now.every( ( f, i ) => f === protos.seen[ i ] ) ) return;
+		if ( seen !== null && same( now, seen ) ) return;
 		protos.seen = now;
 
 	}
@@ -1383,7 +1399,6 @@ export function mixerBegin( mixer ) {
 	}
 
 	const ms = mixer[ kMS ];
-	protosMoved();
 	if ( ms.loose ) verifyBindings( ms );
 	ms.prev = current;
 	current = ms;

@@ -5,7 +5,9 @@ import { PropertyBinding } from './PropertyBinding.js';
 import { PropertyMixer } from './PropertyMixer.js';
 import { AnimationClip } from './AnimationClip.js';
 import { NormalAnimationBlendMode } from '../constants.js';
-import { mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerBeforeEvent, mixerAfterEvent, mixerHandedOut, kInterpolants, kPropertyBindings, kBindings, kBindingsByRoot } from '../wasm/anim.js';
+import { protos, protosMoved, mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerBeforeEvent, mixerAfterEvent, mixerHandedOut, kInterpolants, kPropertyBindings, kBindings, kBindingsByRoot } from '../wasm/anim.js';
+
+const P = /*@__PURE__*/ ( () => protos )(); // 3rs: a constant of this module (an import is read again on every use)
 
 const _controlInterpolantsResultBuffer = new Float32Array( 1 );
 
@@ -726,6 +728,15 @@ class AnimationMixer extends EventDispatcher {
 			timeDirection = Math.sign( deltaTime ),
 
 			accuIndex = this._accuIndex ^= 1;
+
+		// 3rs: has user code patched a step on a prototype, or restored it? Written out here on purpose, see anim.js, protosNow()
+		if ( ( P.seen === null && P.L.evaluate === P.evaluate && P.D.evaluate === P.evaluate && P.C.evaluate === P.evaluate && P.Q.evaluate === P.evaluate &&
+			P.L.interpolate_ === P.linear && P.D.interpolate_ === P.discrete && P.C.interpolate_ === P.cubic && P.Q.interpolate_ === P.quaternion &&
+			P.L.copySampleValue_ === P.copySample && P.D.copySampleValue_ === P.copySample && P.C.copySampleValue_ === P.copySample && P.Q.copySampleValue_ === P.copySample &&
+			P.L.intervalChanged_ === P.noIntervalChanged && P.D.intervalChanged_ === P.noIntervalChanged && P.C.intervalChanged_ === P.cubicIntervalChanged && P.Q.intervalChanged_ === P.noIntervalChanged &&
+			P.C.getSettings_ === P.getSettings && P.statics.slerpFlat === P.slerpFlat && P.statics.multiplyQuaternionsFlat === P.multiplyFlat &&
+			P.rotation.fromArray === P.quaternionFromArray && P.vector.fromArray === P.vector3FromArray &&
+			P.mixer.apply === P.mixerStock.apply && P.mixer.accumulate === P.mixerStock.accumulate && P.mixer.accumulateAdditive === P.mixerStock.accumulateAdditive && P.mixer._setAdditiveIdentityNumeric === P.mixerStock.identityNumeric ) === false ) protosMoved();
 
 		// 3rs: the actions record what to evaluate; the kernel evaluates, accumulates and applies in one call
 		const kernelUpdate = mixerBegin( this );
