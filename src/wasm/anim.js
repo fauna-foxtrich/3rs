@@ -302,6 +302,7 @@ const stockGetters = /*@__PURE__*/ ( () => { const p = BufferAttribute.prototype
 const stockInterleavedGetters = /*@__PURE__*/ ( () => { const p = InterleavedBufferAttribute.prototype; return [ p.getX, p.getY, p.getZ, p.getW ]; } )();
 
 const _src = { array: null, offset: 0, stride: 0 };
+function srcArray() { const a = _src.array; _src.array = null; return a; } // taken out: not held between calls
 
 // Where an attribute's numbers are: fills _src with the typed array, the element offset of component 0 of
 // vertex 0 and the element stride between vertices. False for anything read through a non-stock getter.
@@ -325,8 +326,9 @@ function attributeSource( a, size ) {
 
 	} else return false;
 
-	if ( ( _src.offset | 0 ) !== _src.offset || ( _src.stride | 0 ) !== _src.stride ) return false;
-	return a.getX === getters[ 0 ] && a.getY === getters[ 1 ] && a.getZ === getters[ 2 ] && a.getW === getters[ 3 ];
+	if ( ( _src.offset | 0 ) === _src.offset && ( _src.stride | 0 ) === _src.stride && a.getX === getters[ 0 ] && a.getY === getters[ 1 ] && a.getZ === getters[ 2 ] && a.getW === getters[ 3 ] ) return true;
+	_src.array = null;
+	return false;
 
 }
 
@@ -384,16 +386,16 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	// position: f32. skinIndex: u8 / u16 / f32, not normalized. skinWeight: f32. Plain or interleaved.
 
 	if ( ! attributeSource( position, 3 ) ) return false;
-	const pa = _src.array, pOff = _src.offset, pStride = _src.stride, pLen = count === 0 ? 0 : ( count - 1 ) * pStride + 3;
+	const pa = srcArray(), pOff = _src.offset, pStride = _src.stride, pLen = count === 0 ? 0 : ( count - 1 ) * pStride + 3;
 	if ( ! ( pa instanceof Float32Array ) || pa.length < pOff + pLen ) return false;
 
 	if ( ! attributeSource( skinIndex, 4 ) || skinIndex.itemSize !== 4 ) return false;
-	const ia = _src.array, iOff = _src.offset, iStride = _src.stride, iLen = count === 0 ? 0 : ( count - 1 ) * iStride + 4;
+	const ia = srcArray(), iOff = _src.offset, iStride = _src.stride, iLen = count === 0 ? 0 : ( count - 1 ) * iStride + 4;
 	const indexKind = ia instanceof Uint8Array ? 0 : ia instanceof Uint16Array ? 1 : ia instanceof Float32Array ? 2 : - 1;
 	if ( indexKind === - 1 || ( indexKind !== 2 && skinIndex.normalized ) || ia.length < iOff + iLen ) return false;
 
 	if ( ! attributeSource( skinWeight, 4 ) || skinWeight.itemSize !== 4 ) return false;
-	const wa = _src.array, wOff = _src.offset, wStride = _src.stride, wLen = count === 0 ? 0 : ( count - 1 ) * wStride + 4;
+	const wa = srcArray(), wOff = _src.offset, wStride = _src.stride, wLen = count === 0 ? 0 : ( count - 1 ) * wStride + 4;
 	if ( ! ( wa instanceof Float32Array ) || wa.length < wOff + wLen ) return false;
 
 	const st = skeletonState( skeleton );
@@ -796,6 +798,7 @@ class MixerState {
 		this.conflict = false; // a JS-applied binding writes an object the kernel also writes: keep stock order
 		this.prev = null;
 		this.token = null;
+		this.ref = new WeakRef( this );
 
 	}
 
@@ -810,7 +813,9 @@ export function mixerInit( mixer ) {
 // AnimationMixer._lendBinding / _takeBackBinding
 export function mixerBindingsChanged( mixer ) {
 
-	mixer[ kMS ].applyDirty = true;
+	const ms = mixer[ kMS ];
+	ms.applyDirty = true;
+	if ( ms.js.length > 0 ) ms.js = []; // rebuilt at the next update; an uncached binding is not held until then
 
 }
 
@@ -1110,7 +1115,7 @@ function buildActionTable( action, ms ) {
 const CMD_CAP = 1024;
 const CMD = slab.memory !== null ? slab.alloc( CMD_CAP * CMD_BYTES ) : 0;
 let nCmd = 0;
-let current = null; // the MixerState whose update() is running
+let current = null; // the MixerState whose update() is running (its .ref: an update that threw leaves it here)
 
 function flush() {
 
@@ -1133,7 +1138,7 @@ export function mixerBegin( mixer ) {
 
 	const ms = mixer[ kMS ];
 	ms.prev = current;
-	current = ms;
+	current = ms.ref;
 	return ms;
 
 }
@@ -1150,10 +1155,10 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 	if ( action[ kAGen ] !== memGen ) repointResults( action );
 
-	const ms = current;
+	const ms = current === null ? undefined : current.deref();
 	let at = action[ kAT ];
 
-	if ( ms === null || ms.mixer !== action._mixer ) {
+	if ( ms === undefined || ms.mixer !== action._mixer ) {
 
 		if ( at !== undefined && at.live ) writeBack( action, at ); // the JS interpolants take over
 		decline( 'mixer-off', action._interpolants.length );
