@@ -1,7 +1,9 @@
-// Mutation check for the render seam S7 (shadow continuation draws, src/wasm/shadow.js): each mutant removes one
-// thing the continuation must check or do, and the differential run of the S7 scenes (run.mjs --only shadowruns,
-// shadowvsm; GL stream against pristine r187) must come out DIFFERENT. shadow.js is patched in place and restored in
+// Mutation check for the render seam S7 / S7b (shadow continuation draws, src/wasm/shadow.js; S7b's geometry facts for
+// the shadow walk, src/wasm/cull.js): each mutant removes one thing the continuation must check or do, and the
+// differential run of the S7 and S7b scenes (run.mjs --only shadowruns, shadowvsm, shadowpoint, shadowclip,
+// shadowunique; GL stream against pristine r187) must come out DIFFERENT. The file is patched in place and restored in
 // `finally`. Exit 0 when the scenes are IDENTICAL unmutated and every mutant is killed.
+// A mutant is [ name, ...text pairs ] on shadow.js, or [ name, { file }, ...pairs ] on another file of src/wasm.
 //   node 3rs/test/render/submit/mutants-s7.mjs        env: PORT (default 8566), STOCK_TREE (as run.mjs)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,23 +21,32 @@ const MUTANTS = [
 	[ 'no setup on a geometry change', 'if ( geometry !== geo0 ) {', 'if ( false ) {' ],
 	[ 'upload without arraysEqual', 'if ( j < 16 ) {', 'if ( true ) {' ],
 	[ 'no cache flush', 'for ( let j = 0; j < 16; j ++ ) c[ j ] = F[ prevB + j ];', '' ],
-	[ 'customDepthMaterial ignored', ' || object.customDepthMaterial !== undefined ) break;', ' ) break;' ],
+	[ 'customDepthMaterial ignored', ' || ( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;', ' ) break;' ],
+	[ 'customDistanceMaterial ignored (point runs check customDepthMaterial)', '( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;', 'object.customDepthMaterial !== undefined ) break;' ],
 	[ 'FL_SFAST ignored', '( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST', '( lf & ( FL_STOCKPOS | FL_UPDATE ) ) !== 0' ],
 	[ 'first users of a geometry continued (no objects.update)', '( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST', '( lf & ( FL_SFAST | FL_STOCKPOS ) ) !== FL_SFAST' ],
 	[ 'whole draw range', 'const ds = F[ b + 16 ], dc = F[ b + 17 ];', 'const ds = 0, dc = geometry.index !== null ? geometry.index.count : geometry.attributes.position.count;' ],
 	[ 'no renderer.info', 'info.calls ++;', '' ],
 	[ 'invisible material drawn', 'if ( material.visible !== true ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it', '' ],
 	[ 'run survives an upload callback in setup', 'if ( setup === true && epoch !== mvEpoch ) {', 'if ( false ) {' ],
-	[ 'point lights continue (distance material: modelMatrix)', 'ok: mv !== undefined && map.normalMatrix === undefined && map.modelMatrix === undefined && map.receiveShadow === undefined,', 'ok: mv !== undefined,',
-		'light.isPointLight !== true && renderer.localClippingEnabled', 'renderer.localClippingEnabled' ]
+	// S7b
+	[ 'point: no modelMatrix upload', 'if ( mmLoc !== null ) {', 'if ( false ) {' ],
+	[ 'point: modelMatrix upload without arraysEqual', 'if ( q < 16 ) {', 'if ( true ) {' ],
+	[ 'point: no modelMatrix cache flush', 'if ( mm !== null ) { const d = mm.cache;', 'if ( false ) { const d = mm.cache;' ],
+	[ 'point: modelMatrix from the modelView slot', 'T16[ i ] = F[ b + 18 + i ]; gl.uniformMatrix4fv( mmLoc', 'T16[ i ] = F[ b + i ]; gl.uniformMatrix4fv( mmLoc' ],
+	[ 'clip: no clipping-field check on a material switch', ' || d.clippingPlanes !== cp || d.clipShadows !== cs || d.clipIntersection !== ci ) break;', ' ) break;' ],
+	[ 'clip: clipShadows not compared', ' || d.clipShadows !== cs ||', ' ||' ],
+	[ 'facts: synced once, never refreshed', { file: 'cull.js' }, 'U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;', 'if ( gfacts === false ) U32[ geomFl[ j ] ] = 0; else if ( ( U32[ geomFl[ j ] ] & 1 ) === 0 ) U32[ geomFl[ j ] ] = geometryFacts( g, F64, geomDr[ j ] );' ]
 ];
 
-const scenes = () => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', 'shadowruns:3000,shadowvsm:1500' ],
+const scenes = () => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', 'shadowruns:3000,shadowvsm:1500,shadowpoint:1500,shadowclip:1500,shadowunique:1200' ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8566' }, encoding: 'utf8' } );
 const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|Error/.test( s ) ).map( s => s.slice( 0, 40 ) ).slice( 0, 2 ).join( ' / ' );
 const killed = r => /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0;
 
-const orig = fs.readFileSync( file, 'utf8' );
+const files = [ file, path.join( tree, 'src/wasm/cull.js' ) ];
+const origs = files.map( f => fs.readFileSync( f, 'utf8' ) );
+const restore = () => files.forEach( ( f, i ) => fs.writeFileSync( f, origs[ i ] ) );
 let ok = true;
 try {
 
@@ -43,14 +54,16 @@ try {
 	const pass0 = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
 	console.log( `unmutated: ${ pass0 ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
 	ok = pass0;
-	for ( const [ name, ...pairs ] of MUTANTS ) {
+	for ( const [ name, ...rest ] of MUTANTS ) {
 
+		const target = typeof rest[ 0 ] === 'object' ? path.join( tree, 'src/wasm', rest.shift().file ) : file;
+		const pairs = rest, orig = origs[ files.indexOf( target ) ];
 		let m = orig, there = true;
 		for ( let j = 0; j < pairs.length; j += 2 ) { if ( m.split( pairs[ j ] ).length !== 2 ) there = false; else m = m.replace( pairs[ j ], pairs[ j + 1 ] ); }
 		if ( there === false ) { console.log( `${ name }: the text to mutate is not there once` ); ok = false; continue; }
-		fs.writeFileSync( file, m );
+		fs.writeFileSync( target, m );
 		const r = scenes();
-		fs.writeFileSync( file, orig );
+		restore();
 		console.log( `${ name }: ${ killed( r ) ? 'killed (' + why( r ) + ')' : 'SURVIVED' }` );
 		if ( ! killed( r ) ) ok = false;
 
@@ -58,7 +71,7 @@ try {
 
 } finally {
 
-	fs.writeFileSync( file, orig );
+	restore();
 
 }
 

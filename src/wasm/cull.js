@@ -104,6 +104,8 @@ const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16,
 const CF2_RETAINED = 1, CF2_MESH = 4;
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
+// render seam S7b: renders (stamps) a shadow walk's request for geometry facts holds (ord.shadowFacts, set by shadow.js)
+const SHADOW_FACTS_SPAN = 8;
 
 /**
  * Escape-hatch coverage (3rs/gate/README.md). Unit: one render's visibility pass (a cullProject call while the
@@ -767,13 +769,16 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const stamp = renderSync( depth, ord.ptr, ord.count, ord.stamp, objects ); // this render's stamp (frame context of its depth)
 	const facts = t.facts === true;
+	// render seam S7b: the shadow walks of a recent render of this scene had plain casters (shadow.js): their runs need
+	// the geometry facts too, so they are synced in the same pass (one read of each geometry), materials untouched
+	const gfacts = facts || ( ord.shadowFacts !== 0 && stamp - ord.shadowFacts <= SHADOW_FACTS_SPAN );
 
 	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl;
 
 	for ( let j = 0, l = geoms.length; j < l; j ++ ) {
 
 		const g = geoms[ j ];
-		U32[ geomFl[ j ] ] = facts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
+		U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
 		const s = g.boundingSphere;
 		if ( s === null || s === undefined ) continue; // stays stale: stock computes it for the first object that needs it
 
