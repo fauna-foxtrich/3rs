@@ -13,25 +13,66 @@ whole loss, and more, is the scratch object; the InstancedMesh organ already win
 
 ## What changed
 
-1. **An object's transform stays in its views until something needs it in the slab.** `position`, `quaternion` and
-   `scale` hold their own numbers (`kPX..kPW`, `kO = -1`) from birth. The first matrix pass or organ that reaches the
-   object moves them into the slab, once, one way (`settleTRS` in `slab.js`). The view objects are the same before and
-   after, so `const p = obj.position` taken at any time stays good. An object never reached never pays.
+1. **An object used as a calculator leaves the slab.** Objects are born in it as before. When `updateMatrix()` is called by
+   hand on one that no matrix pass and no organ has reached, its ten numbers move to a plain object on its handle
+   (`detachTRS` in `slab.js`). The first pass or organ that does reach it moves them back, for good (`settleTRS`). The view
+   objects are the same throughout, so `const p = obj.position` taken at any time stays good.
 2. **Euler angles are lazy after quaternion writes.** The write sets one stale byte; `rotation.x` computes on read.
    Replacing `quaternion._onChange`, or `setFromEuler( e, false )`, settles stale angles first.
 3. **`updateMatrix()` composes straight into the Matrix4 the caller holds** when `.matrix` has been handed out, and
    `.matrix` returns that object without a flag test in wasm memory.
-4. Per-axis Euler accessors are written out: one shared keyed site saw three symbols and was megamorphic.
+4. **A write to `rotation` goes straight to the quaternion** while three's own callback is installed, instead of through the
+   constructor's closure and its context (two cache misses per write in a large scene).
+5. Per-axis Euler accessors are written out: one shared keyed site saw three symbols and was megamorphic.
 
-No Rust changed, no column added, no property added to user objects (views and handles carry the fields).
+No Rust changed, no column added, no property added to user objects. An attached object carries one handle field more, and
+one symbol each in its quaternion and Euler views; the public API is unchanged.
 
 ## Speed
 
-@@SPEED@@
+Mac (M1 Max, Chrome 159), one build per page, one browser per page, interleaved. CPU ms per frame, median of page
+medians; ratio with 95% bootstrap interval. Trunk is 5b64a53 (`inst-data/final6*.jsonl`).
+
+| scene | stock r187 | trunk | this branch | against stock | against trunk | pages |
+|---|---:|---:|---:|---|---|---|
+| **inst:10000** | 1.544 | 1.950 | **1.491** | **0.966 [0.964-0.972]** (trunk 1.263) | 0.76 | 6 |
+| inst:10000, whole frame | 1.670 | 2.083 | 1.635 | 0.979 [0.978-0.984] (trunk 1.247) | 0.78 | 6 |
+| moving:10000 | - | 3.405 | 3.417 | - | 1.004 [0.980-1.047] | 12 |
+| unique-moving:10000 | - | 30.02 | 30.12 | - | 1.003 [0.987-1.032] | 3 |
+| skin:50 | - | 2.05 or 2.51 | 2.06 or 2.54 | - | about 1.01, see below | 12 |
+
+skin:50 falls into one of two modes per page, on trunk as well (low mode 13 of 36 trunk pages over the day; here 6 of 12
+trunk, 4 of 12 this branch), so a ratio of medians says nothing. Mode against mode the branch is 0.015-0.03 ms behind (1%).
+
+Position + rotation + updateMatrix per instance (`instpose`, three's other common way to fill an InstancedMesh), measured
+on the version before the last (var5): stock 1.115, trunk 1.435, branch 1.025.
+
+The scratch object alone, Node on the Mac, ns per operation (`bench-inst/scratch-micro.mjs`):
+
+| | stock | trunk | this branch |
+|---|---:|---:|---:|
+| the example's loop body | 104 | 208 | 135 |
+| decompose into it | 55 | 121 | 64 |
+| updateMatrix() | 6.5 | 26.7 | 13.1 |
+| set position + updateMatrix() | 20 | 53 | 37 |
+| set position, rotation, scale + updateMatrix() | 76 | 171 | 105 |
+
+**So the target "costs what stock costs" is met for the frame, not for the object by itself:** it costs about 1.3 times
+stock's, where it cost 2.0. The rest is accessors; the InstancedMesh organ more than pays for it in the frame.
+
+Building a scene, same machine, ns per object, trunk / branch (two runs each): Object3D 2380 / 2275, Mesh 2480 / 2565 (runs
+differ by 3%), placing 165 / 150, add 22 / 21, first matrix pass 65 / 50, move + pass 171 / 158.
+
+**What was tried on the way**, because it decides how the next one is built (data `var1`-`var5`): every object detached
+from birth. That made inst faster still (1.32) and attached scenes slower: unique-moving 1.9%, moving up to 4%, skin's
+`projectObject` 0.42 -> 0.72 ms (profile, `bench-fresh/prof.mjs`). None of that is code executed; it is cache misses. A few
+fields more on a handle or a view, a changed field order (V8's collector lays objects out in the order it meets them), or
+one small object per mesh that dies after the first pass: each shows at 10,000 meshes. An attached object must stay as small
+as it is on trunk.
 
 ## The three small scenes
 
-Mac, 6 fresh pages a side, CPU ms (`inst-data/small.jsonl`); trunk is 152fbdf:
+Mac, 6 fresh pages a side, CPU ms (`inst-data/small.jsonl`), taken in the morning before the Spotlight fix; trunk is 152fbdf:
 
 | scene | stock | trunk | trunk/stock [95%] | verdict |
 |---|---:|---:|---|---|
@@ -47,24 +88,24 @@ two GPU clock states from page to page (0.4 or 2.3 ms, every build alike).
 ## Correctness
 
 - New adversarial scenario `scratch-object` (in the gate's diff list): random mixes of decompose, set, component writes,
-  Euler and quaternion both ways, held views, `_onChange` replaced, reparenting into and out of a rendered scene,
-  clones, raw matrix writes. 30 seeds bit-exact. It caught one real bug in change 2 on the way (stale angles when
+  Euler and quaternion both ways, held views, `_onChange` of either replaced, reparenting into and out of a rendered scene,
+  clones, raw matrix writes. 40 seeds bit-exact. It caught one real bug in change 2 on the way (stale angles when
   `_onChange` was replaced), now fixed and covered.
-- matrix-dirty, matrix-tree, anim-mixer, anim-skeleton: 8 seeds each, bit-exact. Slab selftest 6071 checks, 0 failed.
+- matrix-dirty, matrix-tree, anim-mixer, anim-skeleton bit-exact (more seeds in the gate). Slab selftest 6067 checks, 0 failed.
 
 ## Costs and things to know
 
-- **JS heap: 1892 B per Mesh** (stock 1719, trunk 1603): +289 B over trunk, the detached numbers and handle fields.
-- The views are still accessors, so some isolated calls on a scratch object stay slower than stock (table above).
-- Patching `setFromEuler` on one instance (`obj.quaternion.setFromEuler = ...`) is no longer seen by `rotation` writes;
-  patching it on `Quaternion.prototype` still works.
+- JS heap: 1633 B per attached Mesh (trunk 1604, stock 1719).
+- Patching `setFromEuler`, on `obj.quaternion` or on `Quaternion.prototype`, is no longer seen by writes to `rotation`.
 - Code that writes the private `quaternion._x` directly while angles are stale gets angles from the new numbers.
 - **On trunk already, not from this branch:** if user code replaces `quaternion._onChange` *after* a mixer has bound the
   object, the anim organ does not call the new callback (it looks once, at bind). three.js itself never does this.
   The scenario avoids it. Fix belongs in `anim.js`'s bind check.
-- `src/wasm/anim.js` (the Euler view lives there) is edited here: about 75 lines; anim branches will want to look.
+- `src/wasm/anim.js` (the Euler view lives there) is edited here: about 100 lines; anim branches will want to look.
 - **Process slip:** one Node microbench ran on the Mac without the lock (08:48:35-08:49:37), overlapping the
   wasm-uploads batch. Reported at once; that agent reran. None of its numbers are used here.
+
+Rows not taken, by the maintainer's rule of 11:20: the other whole-frame scenes; they come with the combined trunk.
 
 Harness: `3rs/bench-fresh/run.mjs` (one build per page, one browser per page, builds interleaved, results per page as
 JSON lines) and `table.mjs` (medians, bootstrap intervals); micros in `3rs/bench-inst/`; data in `inst-data/`.

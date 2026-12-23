@@ -1,9 +1,10 @@
 // Whole-frame bench, one build per page, every page in its own browser process, builds interleaved.
 //   node run.mjs out.json --trees stock=../../three-r187,trunk=../../wt-trunk,inst=../.. --scenes static:10000,inst:10000 --pages 6
 // A tree may carry an experiment tag after '@' ( trunk@scratchoff=path ): scenes.js reads it from opts.tag.
-// Scenes come from ../bench-survey/scenes.js. Order: for each scene, for each round, every tree once (order rotated
-// by round), so a drift of the machine falls on all trees alike. Results are appended per page (JSON lines): a run may
-// be split into many short batches ( --rounds a-b ), each under the shared Mac lock, writing to the same file.
+// Scenes come from ../bench-survey/scenes.js. Order: for each round, for each scene, every tree once (order rotated
+// by round), so a drift of the machine falls on all trees alike. Results are appended per page (JSON lines). A page
+// already in the file is skipped, so a run may be split into many short batches under the shared Mac lock:
+// --budget S starts no new scene after S seconds; exit code 3 means pages are still missing, 0 that all are there.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,9 +31,15 @@ const flags = [ '--hide-scrollbars', '--ignore-gpu-blocklist', '--disable-gpu-dr
 	'--js-flags=--expose-gc', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--mute-audio' ];
 const spotlight = () => { try { return + execSync( 'ps -Ao %cpu,command | awk \'/mdworker|\\/mds|mds_stores/{m+=$1} END{print m+0}\'' ).toString(); } catch ( e ) { return null; } };
 
-for ( const sc of scenes ) for ( let r = r0; r <= r1; r ++ ) for ( let k = 0; k < trees.length; k ++ ) {
+const BUDGET = + opt( 'budget', Infinity ), started = Date.now();
+const done = new Set( fs.existsSync( out ) ? fs.readFileSync( out, 'utf8' ).split( '\n' ).filter( l => l ).map( l => { const j = JSON.parse( l ); return `${j.scene} ${j.round} ${j.tree}`; } ) : [] );
+let missing = 0;
+
+for ( let r = r0; r <= r1; r ++ ) for ( const sc of scenes ) for ( let k = 0, late = Date.now() - started > BUDGET * 1000; k < trees.length; k ++ ) {
 
 	const t = trees[ ( k + r ) % trees.length ];
+	if ( done.has( `${sc} ${r} ${t.id}` ) ) continue;
+	if ( late ) { missing ++; continue; }
 	const [ kind, n, sh ] = sc.split( ':' );
 	const spot = spotlight(), load = os.loadavg()[ 0 ];
 	const browser = await puppeteer.launch( { headless: 'new', args: flags, defaultViewport: { width: 1300, height: 740 }, protocolTimeout: 600000 } );
@@ -48,9 +55,10 @@ for ( const sc of scenes ) for ( let r = r0; r <= r1; r ++ ) for ( let k = 0; k 
 		fs.appendFileSync( out, JSON.stringify( row ) + '\n' );
 		console.log( row.at.slice( 11, 19 ), sc, r, t.id, 'cpu', row.cpu.toFixed( 3 ), 'frame', row.frame.toFixed( 3 ), 'build', row.buildMs.toFixed( 0 ), 'spot', spot, 'load', load.toFixed( 1 ) );
 
-	} catch ( e ) { console.log( 'FAILED', t.id, sc, r, String( e.message || e ).slice( 0, 300 ) ); } finally { await browser.close(); }
+	} catch ( e ) { missing ++; console.log( 'FAILED', t.id, sc, r, String( e.message || e ).slice( 0, 300 ) ); } finally { await browser.close(); }
 
 }
 
 srv.close();
-process.exit( 0 );
+if ( missing > 0 ) console.log( `${missing} pages missing` );
+process.exit( missing > 0 ? 3 : 0 );

@@ -1,4 +1,4 @@
-// prof.mjs scene name=tree... : sampled self time by function during 400 frames ( ms per frame ), 3 pages each, medians
+// node prof.mjs scene name=tree... : sampled self time by function during 400 frames ( ms per frame ), 3 pages each, medians
 import { createRequire } from 'node:module'; import path from 'node:path';
 import { serve } from './../bench-survey/server.mjs';
 const [ sc, ...ts ] = process.argv.slice( 2 ), trees = ts.map( t => t.split( '=' ) );
