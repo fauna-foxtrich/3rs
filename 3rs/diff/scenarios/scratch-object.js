@@ -53,7 +53,8 @@ export function run( { THREE, rng: r, record, int, pick } ) {
 		h => { if ( r() < 0.2 ) { h.m = h.o.matrix = rm(); } }, h => { if ( r() < 0.1 ) h.w = h.o.matrixWorld = new Matrix4(); },
 		h => stage.add( h.o ), h => scene.add( h.o ), h => h.o.removeFromParent(), h => { if ( h.o.parent === null ) stage.attach( h.o ); },
 		h => { const k = pick( all ); if ( k !== h && k.o.type === h.o.type ) h.o.copy( k.o, false ); }, h => { const c = h.o.clone( false ); record( 'clone', [ c.rotation.x, c.rotation.y, c.rotation.z, c.matrix.elements[ 0 ], c.matrix.elements[ 12 ] ] ); },
-		h => { h.q._onChange( pick( [ h.q._onChangeCallback, () => { h.calls ++; } ] ) ); },
+		// not once a mixer drives it: the anim organ looks at the callback when it binds, not later (trunk 152fbdf too; inst-regression.md)
+		h => { if ( h.mx === undefined ) h.q._onChange( pick( [ h.q._onChangeCallback, () => { h.calls ++; } ] ) ); },
 		() => { stage.position.x = rv(); stage.rotation.y += 0.1; }, () => { if ( all.length < 30 ) make(); }, () => {}
 	];
 
