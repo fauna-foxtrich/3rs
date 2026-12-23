@@ -34,11 +34,11 @@
 // Read from the render seam: the frame context (render.js), the geometry space (G_SPHERE, G_STAMP at the sync's
 // stamp; G_SEEN, the first-use mark, written with cull's meaning and stamp), the scene's order (orderOf).
 // Read from the cull organ: its record of each object (visible, frustumCulled, kind, layers, geometry and
-// material slots, CF_STALE), and by slot the JS geometry / material its accessors bound (slotGeometries / slotMaterials).
+// material slots, CF_STALE).
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
 import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
-import { recordOf, R_SF, SF_CAST, SF_RECEIVE, slotGeometries, slotMaterials, kStockFrustum } from './cull.js';
+import { recordOf, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
@@ -306,7 +306,21 @@ function ensureMV( t, keep, stride ) {
  */
 export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
-	const r = walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx );
+	let r;
+
+	try {
+
+		r = walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx );
+
+	} finally { // hold nothing of this scene or renderer until the next walk, whenever that is
+
+		const w = WK;
+		if ( w.I !== null ) w.I = w.ord = w.objs = w.camera = w.shadowCamera = w.light = w.layers = w.ctx = null;
+		run = pending = false;
+		rDm = rSrc = rMp = rProg = rCtx = rCP = rGeo = lastObj = null;
+
+	}
+
 	if ( r === false ) shadowCode(); // three's own walk draws this pass: onBeforeShadow / onAfterShadow may run (render seam)
 	return r;
 
@@ -437,8 +451,8 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	const n = t.n;
 	let U32 = slab.U32, U8 = MEM_U8, gen = slab.generation;
-	const objs = ord.objs, SG = slotGeometries, SM = slotMaterials;
-	const OSLOT = t.OSLOT, OPOS = t.OPOS, LF = t.LF, mvAt = t[ kMV ].b >>> 3;
+	const objs = ord.objs;
+	const OPOS = t.OPOS, LF = t.LF, mvAt = t[ kMV ].b >>> 3;
 	const epoch = mvEpoch;
 
 	shadowStats.casters += n;
@@ -454,7 +468,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		I = internals.get( renderer )();
 		const w = WK;
 		w.I = I; w.ord = ord; w.objs = objs; w.camera = camera; w.shadowCamera = shadowCamera; w.light = light; w.layers = layers; w.type = type;
-		w.ctx = ctx; w.OSLOT = OSLOT; w.OPOS = OPOS; w.LF = LF; w.mvAt = mvAt; w.epoch = epoch; w.stride = stride; w.point = point;
+		w.ctx = ctx; w.OPOS = OPOS; w.LF = LF; w.mvAt = mvAt; w.epoch = epoch; w.stride = stride; w.point = point;
 
 	}
 
@@ -476,7 +490,6 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 		const k = U32[ OPOS + r ];
 		const lf = U8[ LF + r ];
-		const slot = U32[ OSLOT + r ]; // read now: a getter in the tests below may grow the memory
 		const object = objs[ k ];
 
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter ) {
@@ -509,8 +522,8 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 		const b = mvAt + r * stride;
 		mvPublishShadowAt( object, b );
 
-		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : SG[ slot ]; // a no-op for every later user of the same geometry
-		const material = SM[ slot ];
+		const geometry = ( lf & FL_UPDATE ) !== 0 ? objects.update( object ) : object[ kGeometry ]; // a no-op for every later user of the same geometry
+		const material = object[ kMaterial ];
 
 		if ( Array.isArray( material ) ) {
 
@@ -574,7 +587,7 @@ function startRun( dm, material, geometry, lf, b, object, I, point ) {
 }
 
 // the walk under way, for cont() (one module object, its fields set per walk)
-const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OSLOT: 0, OPOS: 0, LF: 0, mvAt: 0, epoch: 0, stride: MV_STRIDE, point: false };
+const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OPOS: 0, LF: 0, mvAt: 0, epoch: 0, stride: MV_STRIDE, point: false };
 
 // Continuation draws of the open run from row r: each row is drawn as stock's renderBufferDirect would draw it after
 // the previous one (RENDER-SEAM §6 lemma, shadow form). Stops before the first row that needs anything else (a hook,
@@ -584,9 +597,9 @@ const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, l
 function cont( r, n ) {
 
 	if ( setupPrimed === false ) { setupPrimed = true; setupCallPrime(); } // see setupCall
-	const w = WK, I = w.I, gl = I.gl, info = I.info.render, objs = w.objs, OSLOT = w.OSLOT, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
+	const w = WK, I = w.I, gl = I.gl, info = I.info.render, objs = w.objs, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
 	const light = w.light, type = w.type, getDepthMaterial = w.ctx.getDepthMaterial, epoch = w.epoch;
-	const SG = slotGeometries, SM = slotMaterials;
+	const ord = w.ord, camera = w.camera, shadowCamera = w.shadowCamera, layers = w.layers, ctx = w.ctx; // for a hand-over after user code (which may have rendered)
 	const dm = rDm, side = rSide, ver = rVer, loc = rCtx.loc, mmLoc = rCtx.mmLoc, stride = w.stride, point = w.point;
 	const cp = rCP, cs = rCS, ci = rCI;
 	let src = rSrc, prev = prevB, cw0 = rCw, geo0 = rGeo, idx = rIdx, ty = rType, bpe = rBpe, last = lastObj, pend = pending, fast = 0;
@@ -597,9 +610,9 @@ function cont( r, n ) {
 		if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
 		const lf = U8[ LF + r ];
 		if ( ( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST ) break;
-		const object = objs[ U32[ OPOS + r ] ], slot = U32[ OSLOT + r ]; // the slot first: a getter below may grow the memory
+		const object = objs[ U32[ OPOS + r ] ];
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter || ( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;
-		const material = SM[ slot ], b = mvAt + r * stride;
+		const material = object[ kMaterial ], b = mvAt + r * stride;
 
 		if ( material !== src ) {
 
@@ -633,7 +646,7 @@ function cont( r, n ) {
 		// setMaterial: only the front face can change within a run
 		const cw = ( lf & FL_CW ) !== 0;
 		if ( cw !== cw0 ) { I.state.setFlipSided( ( side === BackSide ) !== cw ); cw0 = cw; }
-		const geometry = SG[ slot ];
+		const geometry = object[ kGeometry ];
 		let setup = false;
 		if ( geometry !== geo0 ) {
 
@@ -657,7 +670,7 @@ function cont( r, n ) {
 			rSrc = src; prevB = prev; rCw = cw0; rGeo = geo0; rIdx = idx; rType = ty; rBpe = bpe; lastObj = last; pending = pend;
 			shadowStats.fast += fast;
 			flush(); run = false;
-			resumeAfter( w.ord, object, w.camera, w.shadowCamera, light, w.layers, type, w.ctx );
+			resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx );
 			return - 1;
 
 		}
