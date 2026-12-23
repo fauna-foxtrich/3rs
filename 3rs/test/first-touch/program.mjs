@@ -89,6 +89,7 @@ function generateAny( seed ) {
 		[ 3, () => ( { op: 'flag', on: any(), prop: pick( [ 'matrixAutoUpdate', 'matrixWorldAutoUpdate' ] ), v: coin( 0.35 ) } ) ],
 		[ 1, () => ( { op: 'flag', on: any(), prop: 'matrixWorldNeedsUpdate', v: coin( 0.8 ) } ) ],
 		[ 8, () => ( { op: 'flag', on: coin( 0.7 ) ? drawn() : one( 'o' ), ...pick( [ { prop: 'visible', v: coin( 0.4 ) }, { prop: 'renderOrder', v: int( 5 ) - 2 }, { prop: 'frustumCulled', v: coin() }, { prop: 'castShadow', v: coin() }, { prop: 'receiveShadow', v: coin() } ] ) } ) ],
+		[ 3, () => ( { op: 'flag', on: drawn(), prop: 'renderOrder', v: int( 5 ) - 2 } ) ],
 		[ 3, () => ( { op: 'mask', on: any(), v: int( 4 ) } ) ],
 		[ 1, () => ( { op: 'layers', on: any(), v: int( 4 ) } ) ],
 		[ 2, () => ( { op: 'pivot', on: one( 'o' ), v: coin( 0.3 ) ? null : vec( 1 ) } ) ],

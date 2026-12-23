@@ -46,7 +46,14 @@ const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'see
 const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-first-touch-mutant-' ) );
 fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } );
 fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.json' ) );
-const play = () => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--nocases', '--noshrink', '--keep', '1', '--cases', cases, '--seed', seed ], { encoding: 'utf8' } ); return { ok: r.status === 0, what: ( r.stdout.match( /^seed \d+: .*$/m ) || r.stdout.match( /^first-touch: .*does not end$/m ) || [ r.stderr.trim().split( '\n' )[ 0 ] ] )[ 0 ] }; };
+const play = () => {
+
+	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--noshrink', '--keep', '1', '--cases', cases, '--seed', seed ], { encoding: 'utf8' } );
+	const bySeed = r.stdout.match( /^seed \d+: .*$/m ) || r.stdout.match( /^first-touch: .*does not end$/m ), byCase = r.stdout.match( /^case [\w-]+: DIFFERENT/mg );
+	const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
+	return { ok: r.status === 0, what: what || r.stderr.trim().split( '\n' )[ 0 ] };
+
+};
 let bad = 0, caught = 0, n = 0;
 
 try {

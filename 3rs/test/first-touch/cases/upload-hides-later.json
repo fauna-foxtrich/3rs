@@ -1,0 +1,17 @@
+{
+"about": "An onUploadCallback that runs while the scene is culled hides an object that comes later and moves another in the order.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,10]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o0","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[-1,0,0]},
+{"op":"obj","id":"o1","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[0,0,-1]},
+{"op":"obj","id":"o2","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[1,0,-2]},
+{"op":"hook","nth":1,"when":"post","on":"g0","point":"upload","body":[{"op":"flag","on":"o1","prop":"visible","v":false},{"op":"flag","on":"o2","prop":"renderOrder","v":-1}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}
