@@ -301,7 +301,7 @@ function replay( R, t, l, base, list, scene, camera ) {
 	const cl = camera.layers;
 
 	let U32 = MEM_U32;
-	U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp; U32[ Q + 12 ] = 0;
+	U32[ Q + 12 ] = 0;
 
 	let from = 0, replans = 0, nFast = 0, nStock = 0;
 	// the run being replayed: what B_RUN0 / B_GEO / B_DRAW looked up
@@ -343,6 +343,8 @@ function replay( R, t, l, base, list, scene, camera ) {
 			const ce = camera.matrixWorldInverse.elements, mask = cl.mask | 0, F64 = MEM_F64;
 			for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
 			U32 = MEM_U32;
+			// all of them at every plan: a render inside a draw hook (a mirror) has planned its own lists with this block
+			U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp;
 			U32[ Q + 4 ] = from; U32[ Q + 6 ] = mask;
 
 			ex.submit_plan( bP );
