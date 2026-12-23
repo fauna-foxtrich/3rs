@@ -9,16 +9,16 @@ const some = ( ops, f ) => ops.some( o => f( o ) || o.body && some( o.body, f ) 
 const isLevel = ( p, id ) => some( p.ops, o => o.op === 'lod' && o.child === id || o.id === id && some( p.ops, q => q.id === o.parent && q.kind === 'lod' ) );
 export const KNOWN = [
 	{ name: 'intersects-frustum', avoid: op => { if ( op.sub && op.sub.includes( 'intersectsFrustum' ) ) delete op.sub; return hook( op, 'intersectsFrustum' ); } },
+	{ name: 'own-transform', avoid: op => op.op === 'own' },
 	{ name: 'lod-update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) },
 	{ name: 'lod-level-elsewhere', avoid: ( op, p ) => ( op.op === 'add' || op.op === 'attach' ) && isLevel( p, op.child ) },
 	{ name: 'mixer-patched', avoid: op => op.op === 'hook' && [ 'interpolant', 'binding', 'mixerApply', '_update' ].includes( op.point ) },
 	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) &&
 		( op.op === 'poke' || op.prop === 'matrixWorld' && op.on !== inside.on && hasChildren( p, op.on ) ) },
 	{ name: 'tree-in-cull', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'computeBoundingSphere', 'update', 'upload' ) && TREE.includes( op.op ) },
-	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload' ) && op.op === 'render' },
+	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload', 'update' ) && op.op === 'render' },
 	{ name: 'sort-mutates', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'sort' ) && op.op !== 'read' && op.op !== 'ask' && op.op !== 'peek' },
 	{ name: 'patched-in-hook', avoid: ( op, p, inside ) => inside !== null && op.op === 'hook' && op.point === 'renderBufferDirect' },
-	{ name: 'shadow-update-matrices', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrices' ) && ! [ 'read', 'ask', 'peek' ].includes( op.op ) },
 	// (shows only with the shipped thresholds, --default, so it has no file in cases/)
 	{ name: 'texture-unit', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'onBeforeCompile', 'customProgramCacheKey', 'texture' ) && op.op === 'render' }
 ];

@@ -57,11 +57,19 @@ function generateAny( seed ) {
 		if ( kind === 'batched' ) ids.batch.push( id );
 		if ( kind === 'lod' ) ids.lod.push( id );
 		if ( kind === 'skinned' ) { ids.skin.push( id ); ids.skel.push( id + 'k' ); ids.o.push( id + 'b0', id + 'b1', id + 'b2' ); }
+		if ( coin( 0.12 ) ) scratch( out, op );
 		out.push( op );
 
 	}
 
+	// An object made and used before it has a parent, or for good without one: 3rs keeps the transform of such an object
+	// out of its slab from the first updateMatrix() by hand until something reaches the object. `add` puts some in later.
+	let loose = null;
+	function scratch( out, op ) { loose = op.id; delete op.parent; queue.push( op.id ); }
+	const queue = [];
+
 	// ---- the scene
+	let keep = 0;
 	for ( let i = 0; i < 2; i ++ ) { const id = 's' + i; ids.scene.push( id ); ops.push( { op: 'obj', id, kind: 'scene' } ); }
 	for ( let i = 0; i < 2; i ++ ) { const id = 'c' + i; ids.cam.push( id ); ops.push( { op: 'obj', id, kind: coin( 0.8 ) ? 'camera' : 'ortho', p: [ val( 2 ), val( 2 ), 6 + 4 * i ], parent: coin( 0.4 ) ? 's0' : undefined } ); }
 	for ( const s of [ 'box', 'ball', pick( [ 'plane', 'soup', 'morph' ] ) ] ) ops.push( newGeo( s ) );
@@ -69,13 +77,13 @@ function generateAny( seed ) {
 	const nl = cfg.shadows ? 1 + int( 2 ) : int( 2 );
 	for ( let i = 0; i < nl; i ++ ) { const id = 'l' + i, kind = pick( [ 'dir', 'dir', 'spot', 'point' ] ); ids.light.push( id ); ids.shadow.push( id + 's' ); ids.o.push( id ); ops.push( { op: 'obj', id, kind, cast: coin( 0.85 ), p: vec( 6 ), parent: 's0' } ); }
 	const n = 4 + int( 9 );
-	for ( let i = 0; i < n; i ++ ) newObject( ops );
+	for ( let i = 0; i < n; i ++ ) { newObject( ops ); if ( loose !== null ) { ops.push( { op: 'compose', on: loose } ); if ( coin( 0.3 ) ) ops.push( { op: 'read', on: loose, what: pick( [ 'position', 'rotation', 'quaternion', 'matrix' ] ), keep: keep ++ } ); loose = null; } }
 	// runs of draws that share a material, which is what the submit and shadow replays are for
 	if ( coin( 0.6 ) ) { const mat = [ one( 'mat' ) ], k = 4 + int( 9 ); for ( let i = 0; i < k; i ++ ) { const id = 'o' + next ++; ids.o.push( id ); ids.mesh.push( id ); ids.tmesh.push( id ); ids.leaf.push( id ); ops.push( { op: 'obj', id, kind: 'mesh', geo: ids.geo[ int( 2 ) ], mat, parent: coin( 0.8 ) ? 's0' : one( 'o' ), p: vec( 3 ), s: coin( 0.15 ) ? size() : undefined, cast: coin( 0.85 ) } ); } }
 
 	// ---- one action
 	const READS = [ 'matrix', 'matrixWorld', 'matrixWorld', 'position', 'quaternion', 'scale', 'rotation', 'layers', 'modelViewMatrix', 'normalMatrix', 'geometry.boundingSphere', 'boundingSphere', 'visible', 'material.opacity', 'parent.matrixWorld' ];
-	let keep = 0;
+	const unattached = () => queue.length === 0 ? one( 'o' ) : pick( queue );
 	const any = () => one( coin( 0.8 ) ? 'o' : coin() ? 'cam' : 'scene' );
 
 	const A = [ // [ weight, make ]
@@ -86,6 +94,11 @@ function generateAny( seed ) {
 		[ 10, () => ( { op: 'move', on: any(), v: vec( 3 ) } ) ],
 		[ 3, () => ( { op: 'turn', on: any(), v: vec( 3 ) } ) ],
 		[ 3, () => ( { op: 'size', on: any(), v: size() } ) ],
+		[ 6, () => ( { op: 'euler', on: coin( 0.3 ) ? unattached() : any(), how: pick( [ 'axis', 'axis', 'order', 'reorder', 'quat', 'qy', 'mul', 'slerp', 'copy', 'fromq', 'frome', 'rot', 'flat', 'rcb', 'qcb' ] ), k: int( 6 ), v: vec( 1.5 ), see: coin( 0.4 ), ref: keep > 0 && coin( 0.2 ) ? int( keep ) : undefined } ) ],
+		[ 1, () => ( { op: 'own', on: any(), prop: pick( [ 'position', 'quaternion', 'scale' ] ), v: vec( 2 ), keep: coin() ? keep ++ : undefined } ) ],
+		[ 3, () => ( { op: 'compose', on: unattached() } ) ],
+		[ 3, () => ( { op: 'move', on: unattached(), v: vec( 3 ) } ) ],
+		[ 4, () => { const child = unattached(); return child === null ? null : { op: 'add', on: coin() ? 's0' : one( 'o' ), child }; } ],
 		[ 3, () => ( { op: 'flag', on: any(), prop: pick( [ 'matrixAutoUpdate', 'matrixWorldAutoUpdate' ] ), v: coin( 0.35 ) } ) ],
 		[ 1, () => ( { op: 'flag', on: any(), prop: 'matrixWorldNeedsUpdate', v: coin( 0.8 ) } ) ],
 		[ 8, () => ( { op: 'flag', on: coin( 0.7 ) ? drawn() : one( 'o' ), ...pick( [ { prop: 'visible', v: coin( 0.4 ) }, { prop: 'renderOrder', v: int( 5 ) - 2 }, { prop: 'frustumCulled', v: coin() }, { prop: 'castShadow', v: coin() }, { prop: 'receiveShadow', v: coin() } ] ) } ) ],

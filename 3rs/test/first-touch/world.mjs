@@ -387,6 +387,24 @@ export const OPS = {
 	move( W, op, t ) { t.position.set( ...op.v ); },
 	turn( W, op, t ) { t.rotation.set( ...op.v ); },
 	size( W, op, t ) { t.scale.set( ...op.v ); },
+	euler( W, op, t ) { // the angles and the quaternion follow each other; 3rs computes stale angles late
+
+		const r = op.ref === undefined ? t.rotation : W.refs[ op.ref ], q = t.quaternion, Q = new W.T.Quaternion().setFromAxisAngle( new W.T.Vector3( 0.6, 0, 0.8 ), op.v[ 1 ] ), log = k => W.rec( 'changed', op.on, k );
+		if ( r === undefined || r === null || r.isEuler !== true ) return;
+		if ( op.how === 'axis' ) r[ 'xyz'[ op.k % 3 ] ] += op.v[ 0 ]; else if ( op.how === 'order' ) r.order = [ 'YXZ', 'ZXY', 'XYZ' ][ op.k % 3 ]; else if ( op.how === 'reorder' ) r.reorder( 'ZYX' );
+		else if ( op.how === 'quat' ) q.copy( Q ); else if ( op.how === 'qy' ) q.y = op.v[ 2 ] / 4; else if ( op.how === 'mul' ) q.multiply( Q ); else if ( op.how === 'slerp' ) q.slerp( Q, 0.3 );
+		else if ( op.how === 'copy' ) r.copy( new W.T.Euler( ...op.v, 'YZX' ) ); else if ( op.how === 'fromq' ) r.setFromQuaternion( Q, undefined, op.k % 2 === 0 ); else if ( op.how === 'frome' ) q.setFromEuler( new W.T.Euler( ...op.v ), op.k % 2 === 0 );
+		else if ( op.how === 'rot' ) t.rotateX( op.v[ 0 ] ); else if ( op.how === 'flat' ) q.fromArray( [ 0, op.v[ 0 ], 0, 1 ] ); else if ( op.how === 'rcb' ) r._onChange( () => log( 'rotation' ) ); else q._onChange( () => log( 'quaternion' ) );
+		if ( op.see ) W.rec( 'euler', op.on, r.x, r.y, r.z, r.order, q.x, q.y, q.z, q.w );
+
+	},
+	own( W, op, t ) { // the user's own vector in place of the object's
+
+		const v = op.prop === 'quaternion' ? new W.T.Quaternion( 0, 0.6, 0, 0.8 ) : new W.T.Vector3( ...op.v );
+		Object.defineProperty( t, op.prop, { value: v, configurable: true, enumerable: true, writable: true } );
+		if ( op.keep !== undefined ) W.refs[ op.keep ] = v;
+
+	},
 	flag( W, op, t ) { t[ op.prop ] = op.v; },
 	mask( W, op, t ) { t.layers.mask = op.v; },
 	layers( W, op, t ) { const l = new W.T.Layers(); l.mask = op.v; t.layers = l; },
