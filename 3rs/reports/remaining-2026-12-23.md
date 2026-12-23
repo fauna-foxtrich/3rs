@@ -3,8 +3,8 @@
 **Question.** After parse, shape, cull, mv, shadow, anim, raycast, batched, skeleton and render S1–S7, where does a
 frame's CPU go on the M1, and which organ is next? **Answer in one line:** on shared-material scenes three's JS is
 95–99% off the stock path and the frame is now GL calls plus our own Rust and glue; on every other scene the largest
-cost is the per-draw program and attribute-binding work that submit declines. That work,  and
-, is the next port.
+cost is the per-draw program and attribute-binding work that submit declines. That work, `setProgram` and
+`bindingStates`, is the next port.
 
 ## Ranking of the next organs
 
