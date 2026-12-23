@@ -487,9 +487,9 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     EXTS = ExtTable { ext: pr.ext, n: pr.next as usize, stamp };
 
     let mut k = pr.start as usize;
-    let mut full = false;
+    let mut room = cap; // 0 once an object's groups did not fit
     while k < count {
-        if n >= cap || full {
+        if n >= room {
             // the table is full: the glue grows it and calls again from here (position k not yet looked at)
             pr.start = k as u32;
             pr.status = NEED_ROWS;
@@ -513,12 +513,13 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         let mut go = if k == 0 { pr.go0 } else { *c_gos.add(*ent.add(2) as usize) };
         let kind = (*o).kind;
         if kind != 0 && ((*o).layers & cam_mask) != 0 {
+            let m = (*o).mat as usize;
             if kind == K_GROUP {
                 go = (*o).ro;
-            } else if (kind == K_ESC && (*o).cf2 & (CF2_SPRITE | CF2_OWN) != 0) || (kind == K_FAST && (*o).mat == 0) {
+            } else if (kind == K_FAST && m == 0) || (kind == K_ESC && (*o).cf2 & (CF2_SPRITE | CF2_OWN) != 0) {
                 let r = special(&mut sp, i, k, go, n);
                 if r == usize::MAX {
-                    full = true; // no room for this object's groups: grow, then look at it again
+                    room = 0; // grow, then look at it again
                     continue;
                 }
                 n = r;
@@ -530,7 +531,6 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                 // K_FAST
                 // resource slots (render seam spaces); their per-render facts are valid at this render's stamp
                 let g = (*o).geom as usize;
-                let m = (*o).mat as usize;
                 let culled = cf & CF_FRUSTUM != 0;
                 let g_ok = g != 0 && *(sc.g_stamp.at(g) as *const u32) == stamp;
                 let mut esc = cf & CF_STALE != 0;
@@ -558,7 +558,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     // the material is looked at only for an object that passed the frustum test, as stock does: a
                     // culled object with no current material facts needs no escape
                     let inside = inside
-                        && if m != 0 && *(sc.m_stamp.at(m) as *const u32) == stamp {
+                        && if *(sc.m_stamp.at(m) as *const u32) == stamp {
                             true
                         } else {
                             rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
@@ -681,6 +681,7 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
     let len = [n_op as usize, n_tm as usize, n_tp as usize];
     let mut fill = base;
     let mut mmask = 0u32;
+    let variants = pr.next != 0 || n != nk; // else every row is a plain mesh's, line's or points': variant 0
     let mut vmask = 0u8;
     let mut var0 = 0u8;
     let mut romask = [0u64; 3];
@@ -714,7 +715,7 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
             let ro = ord(*rw.ro.add(e));
             let go = ord(*rw.go.add(e));
             let j = fill[l];
-            if l == 0 {
+            if l == 0 && variants {
                 let v = *rw.var.add(e);
                 if j == 0 {
                     var0 = v;
