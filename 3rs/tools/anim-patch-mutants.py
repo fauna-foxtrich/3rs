@@ -8,7 +8,7 @@ src = open(f'{R}/{A}').read()
 M = {}
 
 # every compare of protosMoved() and of verifyBindings()
-body = src[src.index('	const stock = protoL'):src.index('	if ( stock === true && _seen')]
+body = src[src.index('	const stock = protoL'):src.index('	if ( stock === true && protos.seen')]
 for c in re.findall(r'(\S+ === \S+?)(?: &&|;)', body): M['proto: ' + c] = (A, body, body.replace(c + ' ', 'true ').replace(c + ';', 'true;'))
 body = src[src.index('		if ( s !== undefined && s.setValue'):src.index('		pm[ kSnap ] = {')]
 for c in re.findall(r's\.\w+ === [\w.]+', body): M['binding: ' + c] = (A, body, body.replace(c, 'true'))
@@ -20,8 +20,8 @@ m('listener: protosMoved', A, '	protosMoved();\n	if ( current.loose )', '	if ( c
 m('listener: verifyBindings', A, '	if ( current.loose ) verifyBindings( current );', '')
 m('protosMoved: kfGen', A, '	kfGen ++;\n	wbGen ++;', '	wbGen ++;')
 m('protosMoved: wbGen', A, '	kfGen ++;\n	wbGen ++;', '	kfGen ++;')
-m('protosMoved: restored', A, '		_seen = null; // restored', '		return;')
-m('protosMoved: notices a restore', A, 'stock === true && _seen === null', 'stock === true')
+m('protosMoved: restored', A, '		protos.seen = null; // restored', '		return;')
+m('protosMoved: notices a restore', A, 'stock === true && protos.seen === null', 'stock === true')
 m('verify: replaced PropertyMixer in an action', A, 'if ( pms[ j ] !== seen[ j ] )', 'if ( false )')
 m('verify: gen', A, '	if ( moved ) ms.gen ++;', '')
 m('verify: decided again', A, '		pm[ kWB ] = undefined;\n		moved = true;', '		moved = true;')
