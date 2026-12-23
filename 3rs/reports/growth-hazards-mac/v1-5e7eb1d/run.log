@@ -1,0 +1,376 @@
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.283 ms load 6.30126953125
+16:39:02 [bench] static:10000 built
+16:39:03 [bench] static:10000 warm
+16:39:04 [bench] static:10000 cpu done
+16:39:05 [bench] static:10000 block 4/12
+16:39:06 [bench] static:10000 block 8/12
+16:39:07 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 21.860 ms load 6.11669921875
+16:39:10 [bench] static:10000 built
+16:39:10 [bench] static:10000 warm
+16:39:12 [bench] static:10000 cpu done
+16:39:13 [bench] static:10000 block 4/12
+16:39:13 [bench] static:10000 block 8/12
+16:39:14 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.461 ms load 6.68115234375
+16:39:18 [bench] static:10000+shadow built
+16:39:19 [bench] static:10000+shadow warm
+16:39:21 [bench] static:10000+shadow cpu done
+16:39:23 [bench] static:10000+shadow block 4/12
+16:39:25 [bench] static:10000+shadow block 8/12
+16:39:27 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.021 ms load 6.041015625
+16:39:30 [bench] static:10000+shadow built
+16:39:31 [bench] static:10000+shadow warm
+16:39:33 [bench] static:10000+shadow cpu done
+16:39:35 [bench] static:10000+shadow block 4/12
+16:39:37 [bench] static:10000+shadow block 8/12
+16:39:39 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.353 ms load 6.57421875
+16:39:42 [bench] mixed:10000 built
+16:39:43 [bench] mixed:10000 warm
+16:39:47 [bench] mixed:10000 cpu done
+16:39:49 [bench] mixed:10000 block 4/12
+16:39:51 [bench] mixed:10000 block 8/12
+16:39:53 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.373 ms load 5.64013671875
+16:39:57 [bench] mixed:10000 built
+16:39:58 [bench] mixed:10000 warm
+16:40:01 [bench] mixed:10000 cpu done
+16:40:03 [bench] mixed:10000 block 4/12
+16:40:06 [bench] mixed:10000 block 8/12
+16:40:07 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.750 ms load 4.9931640625
+16:40:11 [bench] unique:10000 built
+16:40:13 [bench] unique:10000 warm
+16:40:23 [bench] unique:10000 cpu done
+16:40:30 [bench] unique:10000 block 4/12
+16:40:37 [bench] unique:10000 block 8/12
+16:40:43 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.494 ms load 4.03662109375
+16:40:47 [bench] unique:10000 built
+16:40:49 [bench] unique:10000 warm
+16:40:59 [bench] unique:10000 cpu done
+16:41:06 [bench] unique:10000 block 4/12
+16:41:12 [bench] unique:10000 block 8/12
+16:41:19 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.656 ms load 5.4384765625
+16:43:59 [bench] static:10000 built
+16:44:00 [bench] static:10000 warm
+16:44:01 [bench] static:10000 cpu done
+16:44:02 [bench] static:10000 block 4/12
+16:44:03 [bench] static:10000 block 8/12
+16:44:04 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.231 ms load 4.9033203125
+16:44:07 [bench] static:10000 built
+16:44:08 [bench] static:10000 warm
+16:44:09 [bench] static:10000 cpu done
+16:44:10 [bench] static:10000 block 4/12
+16:44:11 [bench] static:10000 block 8/12
+16:44:11 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 21.612 ms load 4.99072265625
+16:44:15 [bench] static:10000+shadow built
+16:44:16 [bench] static:10000+shadow warm
+16:44:18 [bench] static:10000+shadow cpu done
+16:44:20 [bench] static:10000+shadow block 4/12
+16:44:21 [bench] static:10000+shadow block 8/12
+16:44:23 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.556 ms load 4.794921875
+16:44:27 [bench] static:10000+shadow built
+16:44:28 [bench] static:10000+shadow warm
+16:44:30 [bench] static:10000+shadow cpu done
+16:44:32 [bench] static:10000+shadow block 4/12
+16:44:34 [bench] static:10000+shadow block 8/12
+16:44:35 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 21.282 ms load 4.44482421875
+16:44:39 [bench] mixed:10000 built
+16:44:40 [bench] mixed:10000 warm
+16:44:43 [bench] mixed:10000 cpu done
+16:44:45 [bench] mixed:10000 block 4/12
+16:44:48 [bench] mixed:10000 block 8/12
+16:44:50 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 24.168 ms load 4.296875
+16:44:54 [bench] mixed:10000 built
+16:44:55 [bench] mixed:10000 warm
+16:44:58 [bench] mixed:10000 cpu done
+16:45:00 [bench] mixed:10000 block 4/12
+16:45:03 [bench] mixed:10000 block 8/12
+16:45:05 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 21.424 ms load 3.78125
+16:45:08 [bench] unique:10000 built
+16:45:10 [bench] unique:10000 warm
+16:45:20 [bench] unique:10000 cpu done
+16:45:27 [bench] unique:10000 block 4/12
+16:45:34 [bench] unique:10000 block 8/12
+16:45:41 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 21.176 ms load 3.75830078125
+16:45:44 [bench] unique:10000 built
+16:45:46 [bench] unique:10000 warm
+16:45:56 [bench] unique:10000 cpu done
+16:46:03 [bench] unique:10000 block 4/12
+16:46:09 [bench] unique:10000 block 8/12
+16:46:16 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.525 ms load 5.8955078125
+16:50:38 [bench] static:10000 built
+16:50:38 [bench] static:10000 warm
+16:50:39 [bench] static:10000 cpu done
+16:50:40 [bench] static:10000 block 4/12
+16:50:41 [bench] static:10000 block 8/12
+16:50:42 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.782 ms load 5.66357421875
+16:50:45 [bench] static:10000 built
+16:50:46 [bench] static:10000 warm
+16:50:47 [bench] static:10000 cpu done
+16:50:48 [bench] static:10000 block 4/12
+16:50:49 [bench] static:10000 block 8/12
+16:50:50 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.701 ms load 5.173828125
+16:50:53 [bench] static:10000+shadow built
+16:50:54 [bench] static:10000+shadow warm
+16:50:56 [bench] static:10000+shadow cpu done
+16:50:58 [bench] static:10000+shadow block 4/12
+16:51:00 [bench] static:10000+shadow block 8/12
+16:51:02 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.095 ms load 4.90625
+16:51:05 [bench] static:10000+shadow built
+16:51:06 [bench] static:10000+shadow warm
+16:51:08 [bench] static:10000+shadow cpu done
+16:51:10 [bench] static:10000+shadow block 4/12
+16:51:12 [bench] static:10000+shadow block 8/12
+16:51:14 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.381 ms load 4.24365234375
+16:51:17 [bench] mixed:10000 built
+16:51:18 [bench] mixed:10000 warm
+16:51:21 [bench] mixed:10000 cpu done
+16:51:23 [bench] mixed:10000 block 4/12
+16:51:26 [bench] mixed:10000 block 8/12
+16:51:28 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.620 ms load 3.8984375
+16:51:31 [bench] mixed:10000 built
+16:51:32 [bench] mixed:10000 warm
+16:51:36 [bench] mixed:10000 cpu done
+16:51:38 [bench] mixed:10000 block 4/12
+16:51:40 [bench] mixed:10000 block 8/12
+16:51:42 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.779 ms load 3.56298828125
+16:51:46 [bench] unique:10000 built
+16:51:48 [bench] unique:10000 warm
+16:51:57 [bench] unique:10000 cpu done
+16:52:04 [bench] unique:10000 block 4/12
+16:52:11 [bench] unique:10000 block 8/12
+16:52:18 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.522 ms load 3.03857421875
+16:52:21 [bench] unique:10000 built
+16:52:23 [bench] unique:10000 warm
+16:52:33 [bench] unique:10000 cpu done
+16:52:39 [bench] unique:10000 block 4/12
+16:52:46 [bench] unique:10000 block 8/12
+16:52:53 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.368 ms load 3.02490234375
+16:57:28 [bench] static:10000 built
+16:57:28 [bench] static:10000 warm
+16:57:29 [bench] static:10000 cpu done
+16:57:30 [bench] static:10000 block 4/12
+16:57:31 [bench] static:10000 block 8/12
+16:57:32 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.527 ms load 2.712890625
+16:57:35 [bench] static:10000 built
+16:57:36 [bench] static:10000 warm
+16:57:37 [bench] static:10000 cpu done
+16:57:38 [bench] static:10000 block 4/12
+16:57:39 [bench] static:10000 block 8/12
+16:57:40 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.491 ms load 2.5966796875
+16:57:43 [bench] static:10000+shadow built
+16:57:44 [bench] static:10000+shadow warm
+16:57:46 [bench] static:10000+shadow cpu done
+16:57:48 [bench] static:10000+shadow block 4/12
+16:57:50 [bench] static:10000+shadow block 8/12
+16:57:52 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.538 ms load 2.42431640625
+16:57:56 [bench] static:10000+shadow built
+16:57:56 [bench] static:10000+shadow warm
+16:57:58 [bench] static:10000+shadow cpu done
+16:58:00 [bench] static:10000+shadow block 4/12
+16:58:02 [bench] static:10000+shadow block 8/12
+16:58:04 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.718 ms load 2.51220703125
+16:58:08 [bench] mixed:10000 built
+16:58:09 [bench] mixed:10000 warm
+16:58:12 [bench] mixed:10000 cpu done
+16:58:14 [bench] mixed:10000 block 4/12
+16:58:16 [bench] mixed:10000 block 8/12
+16:58:18 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.760 ms load 2.46533203125
+16:58:22 [bench] mixed:10000 built
+16:58:23 [bench] mixed:10000 warm
+16:58:26 [bench] mixed:10000 cpu done
+16:58:28 [bench] mixed:10000 block 4/12
+16:58:31 [bench] mixed:10000 block 8/12
+16:58:32 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.535 ms load 2.4599609375
+16:58:36 [bench] unique:10000 built
+16:58:38 [bench] unique:10000 warm
+16:58:48 [bench] unique:10000 cpu done
+16:58:54 [bench] unique:10000 block 4/12
+16:59:01 [bench] unique:10000 block 8/12
+16:59:08 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.250 ms load 4.7685546875
+16:59:11 [bench] unique:10000 built
+16:59:14 [bench] unique:10000 warm
+16:59:23 [bench] unique:10000 cpu done
+16:59:30 [bench] unique:10000 block 4/12
+16:59:37 [bench] unique:10000 block 8/12
+16:59:44 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 21.572 ms load 2.990234375
+17:04:13 [bench] static:10000 built
+17:04:13 [bench] static:10000 warm
+17:04:14 [bench] static:10000 cpu done
+17:04:15 [bench] static:10000 block 4/12
+17:04:16 [bench] static:10000 block 8/12
+17:04:17 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.531 ms load 2.83740234375
+17:04:21 [bench] static:10000 built
+17:04:21 [bench] static:10000 warm
+17:04:22 [bench] static:10000 cpu done
+17:04:23 [bench] static:10000 block 4/12
+17:04:24 [bench] static:10000 block 8/12
+17:04:25 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.061 ms load 2.68994140625
+17:04:29 [bench] static:10000+shadow built
+17:04:29 [bench] static:10000+shadow warm
+17:04:32 [bench] static:10000+shadow cpu done
+17:04:33 [bench] static:10000+shadow block 4/12
+17:04:35 [bench] static:10000+shadow block 8/12
+17:04:37 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 23.363 ms load 2.52392578125
+17:04:41 [bench] static:10000+shadow built
+17:04:42 [bench] static:10000+shadow warm
+17:04:44 [bench] static:10000+shadow cpu done
+17:04:46 [bench] static:10000+shadow block 4/12
+17:04:48 [bench] static:10000+shadow block 8/12
+17:04:50 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.330 ms load 2.44287109375
+17:04:53 [bench] mixed:10000 built
+17:04:54 [bench] mixed:10000 warm
+17:04:58 [bench] mixed:10000 cpu done
+17:05:00 [bench] mixed:10000 block 4/12
+17:05:02 [bench] mixed:10000 block 8/12
+17:05:04 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.466 ms load 2.2705078125
+17:05:08 [bench] mixed:10000 built
+17:05:09 [bench] mixed:10000 warm
+17:05:12 [bench] mixed:10000 cpu done
+17:05:14 [bench] mixed:10000 block 4/12
+17:05:17 [bench] mixed:10000 block 8/12
+17:05:18 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.337 ms load 2.7578125
+17:05:22 [bench] unique:10000 built
+17:05:24 [bench] unique:10000 warm
+17:05:34 [bench] unique:10000 cpu done
+17:05:40 [bench] unique:10000 block 4/12
+17:05:47 [bench] unique:10000 block 8/12
+17:05:54 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.216 ms load 2.9990234375
+17:05:57 [bench] unique:10000 built
+17:06:00 [bench] unique:10000 warm
+17:06:09 [bench] unique:10000 cpu done
+17:06:16 [bench] unique:10000 block 4/12
+17:06:23 [bench] unique:10000 block 8/12
+17:06:29 [bench] unique:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.423 ms load 3.87939453125
+17:14:23 [bench] static:10000 built
+17:14:23 [bench] static:10000 warm
+17:14:24 [bench] static:10000 cpu done
+17:14:25 [bench] static:10000 block 4/12
+17:14:26 [bench] static:10000 block 8/12
+17:14:27 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 23.130 ms load 3.80859375
+17:14:31 [bench] static:10000 built
+17:14:31 [bench] static:10000 warm
+17:14:32 [bench] static:10000 cpu done
+17:14:33 [bench] static:10000 block 4/12
+17:14:34 [bench] static:10000 block 8/12
+17:14:35 [bench] static:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.708 ms load 3.59716796875
+17:14:39 [bench] static:10000+shadow built
+17:14:39 [bench] static:10000+shadow warm
+17:14:41 [bench] static:10000+shadow cpu done
+17:14:43 [bench] static:10000+shadow block 4/12
+17:14:45 [bench] static:10000+shadow block 8/12
+17:14:47 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 24.512 ms load 3.57861328125
+17:14:51 [bench] static:10000+shadow built
+17:14:51 [bench] static:10000+shadow warm
+17:14:54 [bench] static:10000+shadow cpu done
+17:14:56 [bench] static:10000+shadow block 4/12
+17:14:57 [bench] static:10000+shadow block 8/12
+17:14:59 [bench] static:10000+shadow block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.289 ms load 3.296875
+17:15:03 [bench] mixed:10000 built
+17:15:04 [bench] mixed:10000 warm
+17:15:07 [bench] mixed:10000 cpu done
+17:15:09 [bench] mixed:10000 block 4/12
+17:15:12 [bench] mixed:10000 block 8/12
+17:15:14 [bench] mixed:10000 block 12/12
+  page error Failed to load resource: the server responded with a status of 404 (Not Found)
+{"renderer":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)","timerQuery":false,"isolated":true,"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"} idle rAF 22.636 ms load 2.99658203125
+17:15:17 [bench] mixed:10000 built
+17:15:18 [bench] mixed:10000 warm
+17:15:22 [bench] mixed:10000 cpu done
+scene failed [ 'mixed', 10000, false ] Protocol error (Runtime.callFunctionOn): Target closed
+file:///Users/fauna/3rs.noindex/three-r187/node_modules/puppeteer-core/lib/puppeteer/util/decorators.js:99
+                throw new Error(message(this));
+                      ^
+
+Error: Attempted to use detached Frame 'DFA9E79EB95A3D440D3B54239ACB9854'.
+    at CdpFrame.<anonymous> (file:///Users/fauna/3rs.noindex/three-r187/node_modules/puppeteer-core/lib/puppeteer/util/decorators.js:99:23)
+    at CdpPage.evaluate (file:///Users/fauna/3rs.noindex/three-r187/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:832:43)
+    at file:///Users/fauna/3rs.noindex/grow2/bench/run.mjs:67:14
+
+Node.js v22.24.0
