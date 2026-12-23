@@ -147,8 +147,17 @@ min+gzip, within 2 KB, no new wasm module).
 
 ## State
 
-- Merge-ready: **yes** (gate result and hash below).
-- Gate: see the summary pasted below.
+- Merge-ready: **yes**. Branch contains trunk b90e371 (and 8a7f8c0); working tree clean; build.sh rebuilds identical wasm.
+- Gate: `GATE_PORT=8720 node 3rs/gate/run.mjs --quick --base 7e89746` **PASS** on 3b0116a (code commit; the commit after
+  it adds only these report lines):
+
+      unit: PASS  +0 −0
+      diff: PASS  14 scenarios, 1226135821 cases, 0 mismatches, max abs diff 0
+      trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)
+      bundle: PASS  5 entries against b90e37141: all within 2 KB min+gzip and no new wasm module; largest change +608 B (+AnimationMixer)
+      coverage: PASS  anim 92% (47%), parse 38% (38%), raycast 86% (37%), others unchanged
+      churn: PASS; oracle, size, deviations: PASS
+      PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
 - Speed: anim mixer per frame no slower anywhere (Mac gate-clip scene 2.6x, Horse x3000 1.2x, robot level); raycast
   box picks 1.24x per ray on the Mac, 2000-box scene level; parse newly admitted files 1.25x-1.78x faster cold on the Mac.
 - Left: morph-target raycasts (by design), `visible` / bool tracks (select mixing), plain binary STL and small
