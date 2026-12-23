@@ -10,6 +10,40 @@ import { DiscreteInterpolant } from '../math/interpolants/DiscreteInterpolant.js
 import { BezierInterpolant } from '../math/interpolants/BezierInterpolant.js';
 import * as AnimationUtils from './AnimationUtils.js';
 import { warn, error } from '../utils.js';
+import { keyframesHandedOut, kTimes, kValues } from '../wasm/anim.js';
+
+// 3rs: `times` and `values` are own enumerable accessors where stock has own data properties. The kernel path plays a
+// copy of these arrays, and an element written in place leaves no trace: what it can notice is that somebody took the
+// array. Reading either one after a copy was made retires that copy, and three's JS plays the array itself. The
+// methods below that only measure or duplicate the arrays read them through the symbols.
+const _arrays = {
+	times: {
+		get() {
+
+			return keyframesHandedOut( this[ kTimes ] );
+
+		},
+		set( v ) {
+
+			this[ kTimes ] = v;
+
+		},
+		enumerable: true, configurable: true
+	},
+	values: {
+		get() {
+
+			return keyframesHandedOut( this[ kValues ] );
+
+		},
+		set( v ) {
+
+			this[ kValues ] = v;
+
+		},
+		enumerable: true, configurable: true
+	}
+};
 
 /**
  * Represents a timed sequence of keyframes, which are composed of lists of
@@ -45,14 +79,16 @@ class KeyframeTrack {
 		 *
 		 * @type {Float32Array}
 		 */
-		this.times = AnimationUtils.convertArray( times, this.TimeBufferType );
+		this[ kTimes ] = AnimationUtils.convertArray( times, this.TimeBufferType );
+		Object.defineProperty( this, 'times', _arrays.times ); // 3rs
 
 		/**
 		 * The keyframe values.
 		 *
 		 * @type {Float32Array}
 		 */
-		this.values = AnimationUtils.convertArray( values, this.ValueBufferType );
+		this[ kValues ] = AnimationUtils.convertArray( values, this.ValueBufferType );
+		Object.defineProperty( this, 'values', _arrays.values ); // 3rs
 
 		this.setInterpolation( interpolation || this.DefaultInterpolation );
 
@@ -283,7 +319,7 @@ class KeyframeTrack {
 	 */
 	getValueSize() {
 
-		return this.values.length / this.times.length;
+		return this[ kValues ].length / this[ kTimes ].length;
 
 	}
 
@@ -609,8 +645,8 @@ class KeyframeTrack {
 	 */
 	clone() {
 
-		const times = this.times.slice();
-		const values = this.values.slice();
+		const times = this[ kTimes ].slice();
+		const values = this[ kValues ].slice();
 
 		const TypedKeyframeTrack = this.constructor;
 		const track = new TypedKeyframeTrack( this.name, times, values );

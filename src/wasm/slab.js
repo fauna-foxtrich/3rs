@@ -1215,6 +1215,11 @@ SlabVector3.prototype = Object.create( Vector3.prototype, {
 	constructor: { value: Vector3, writable: true, configurable: true } // clone() yields a plain Vector3
 } );
 
+// Called with a slab quaternion whose change callback user code is about to replace (the anim organ, whose kernel path
+// writes animated quaternions without calling it; null until that organ drives a quaternion).
+let _rebindHook = null;
+export function onQuaternionRebind( fn ) { _rebindHook = fn; }
+
 function SlabQuaternion( o, h ) {
 
 	this[ kO ] = o;
@@ -1235,7 +1240,18 @@ SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 	constructor: { value: Quaternion, writable: true, configurable: true },
 	isQuaternion: { value: true },
 	_fromEuler: { value: Quaternion.prototype.setFromEuler }, // for onRotationChange (Object3D.js): stock's method, past the check below, which the setters of the Euler have made
-	_onChange: { value: function _onChange( callback ) { if ( this[ kEu ] !== null ) settleEuler( this ); return Quaternion.prototype._onChange.call( this, callback ); }, writable: true, configurable: true }, // null: the constructor
+	_onChange: { value: function _onChange( callback ) {
+
+		if ( this[ kEu ] !== null ) { // null: the constructor's own call
+
+			settleEuler( this );
+			if ( _rebindHook !== null ) _rebindHook( this ); // a mixer may be driving it
+
+		}
+
+		return Quaternion.prototype._onChange.call( this, callback );
+
+	}, writable: true, configurable: true },
 	setFromEuler: { value: function setFromEuler( euler, update = true ) { if ( update !== true ) settleEuler( this ); return Quaternion.prototype.setFromEuler.call( this, euler, update ); }, writable: true, configurable: true },
 	_x: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qx : F64[ o ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qx = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
 	_y: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qy : F64[ o + 1 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qy = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },

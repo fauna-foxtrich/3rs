@@ -1,5 +1,5 @@
 {
-"about": "B5, known (fixed by fix/anim-patch). An interpolant patched while its action plays.",
+"about": "B5. An interpolant patched while its action plays.",
 "cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},

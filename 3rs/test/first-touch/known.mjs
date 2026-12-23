@@ -13,7 +13,6 @@ export const KNOWN = [
 	{ name: 'own-transform-late', avoid: ( op, p, inside ) => op.op === 'own' && ( inside !== null || op.on.includes( 'b' ) || some( p.ops, o => o.id === op.on && o.kind === 'skinned' ) || p.ops.indexOf( op ) > p.ops.findIndex( o => [ 'render', 'compose', 'applym', 'update', 'updatew', 'ask', 'ray' ].includes( o.op ) ) ) },
 	{ name: 'lod-update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) },
 	{ name: 'lod-level-elsewhere', avoid: ( op, p ) => ( op.op === 'add' || op.op === 'attach' ) && isLevel( p, op.child ) },
-	{ name: 'mixer-patched', avoid: op => op.op === 'hook' && [ 'interpolant', 'binding', 'mixerApply', '_update' ].includes( op.point ) },
 	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) &&
 		( op.op === 'poke' || op.prop === 'matrixWorld' && op.on !== inside.on && hasChildren( p, op.on ) ) },
 	{ name: 'tree-in-cull', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'computeBoundingSphere', 'update', 'upload' ) && TREE.includes( op.op ) },
