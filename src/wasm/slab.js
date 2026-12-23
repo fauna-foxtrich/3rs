@@ -1804,7 +1804,7 @@ function walk( o, parentPos ) {
 			// this point of the traversal, as in stock, and its own call re-enters the kernel below it. Its
 			// positions are in the order for the other readers; the matrix pass steps over them.
 			_barriers.push( child );
-			_bat.push( _n );
+			_bat.push( _n ); _bup.push( k, c );
 			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
 			_bend.push( _n );
 
@@ -1841,14 +1841,14 @@ function walkListed( o, parentPos ) {
 
 function buildOrder( root, c ) {
 
-	if ( c === undefined ) {
+	if ( c === undefined || c.busy !== 0 ) { // busy: a pass is under way with it (a render inside an override), and goes on with what it has
 
-		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0 };
+		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, busy: 0 };
 		segRegistry.register( c, c.seg );
 
 	}
 
-	_n = 0; _barriers = []; _bat = []; _bend = []; _ex = mirrorList(); _objs = c.objs; _partial = false;
+	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false;
 
 	try {
 
@@ -1877,10 +1877,10 @@ function buildOrder( root, c ) {
 	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
 	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial;
 	c.barriers = nb > 0 ? _barriers : null;
-	c.bat = _bat; c.bend = _bend; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
+	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
 	c.quietEpoch = - 1;
-	_barriers = null; _bat = null; _bend = null; _ex = null;
+	_barriers = null; _bat = null; _bend = null; _bup = null; _ex = null;
 	return c;
 
 }
@@ -2079,7 +2079,17 @@ export function updateTree( root, force, viaUWM ) {
 		const forced = at < bu[ j ];
 		from = bend[ j ];
 		e0 = epoch;
+		c.busy ++; // (left up if the child throws: the next build then takes a new record, no harm)
 		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
+		c.busy --;
+
+		if ( c.version !== allOrders || root[ kOrder ] !== c ) { // its code changed the tree: the rest goes as three's own loops would go on
+
+			c.quietEpoch = - 1;
+			finishByHand( root, c, j, bu[ j ], viaUWM );
+			return;
+
+		}
 
 	}
 
@@ -2091,6 +2101,33 @@ export function updateTree( root, force, viaUWM ) {
 	} else if ( quiet === false ) {
 
 		c.quietEpoch = - 1;
+
+	}
+
+}
+
+// A JS-driven child (barrier j) changed the tree in the middle of a pass: added, removed or replaced something, or gave an
+// object its own method. The order no longer says what three would visit, so what is left of the pass is made with three's
+// own loops, entered where they stand now: the children after j's object, then those after each ancestor up to the root,
+// by index and with the length each array had when its loop began, as in stock (which throws where an array has shrunk).
+function finishByHand( root, c, j, u, viaUWM ) {
+
+	let q = c.bup[ 2 * j ], i = c.bup[ 2 * j + 1 ];
+
+	for ( ; ; ) {
+
+		const node = c.objs[ q ], children = node.children, end = U32[ ( c.ptr >>> 2 ) + 3 * q + 1 ];
+		const force = end <= u; // the updated set reaches the end of this node's subtree: the node is in it
+		let l = children.length;
+		if ( c.partial === false ) { l = 0; for ( let s = q + 1; s < end; s = U32[ ( c.ptr >>> 2 ) + 3 * s + 1 ] ) l ++; }
+
+		for ( i ++; i < l; i ++ ) if ( viaUWM === true ) children[ i ].updateWorldMatrix( false, true, force ); else children[ i ].updateMatrixWorld( force );
+
+		if ( node === root ) return;
+
+		const p = U32[ ( c.ptr >>> 2 ) + 3 * q + 2 ];
+		if ( c.partial === false ) { i = 0; for ( let s = p + 1; s !== q; s = U32[ ( c.ptr >>> 2 ) + 3 * s + 1 ] ) i ++; } else i = c.objs[ p ].children.indexOf( node );
+		q = p;
 
 	}
 
