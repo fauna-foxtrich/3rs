@@ -1330,7 +1330,7 @@ class Object3D extends EventDispatcher {
 	updateMatrix() {
 
 		// 3rs: a slab-backed object without a pivot composes straight into the slab
-		if ( this[ kForeign ] === false && this[ kPivot ] === null && ownsTransform( this ) ) { composeLocal( this ); return; }
+		if ( this[ kForeign ] === false && this[ kPivot ] === null && composeLocal( this ) === true ) return;
 
 		// with a pivot: into its own Matrix4, without handing it out
 		const slabbed = this[ kForeign ] === false;

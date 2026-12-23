@@ -24,7 +24,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;\n\ttreeChanged( o );', 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;' ],
 	[ 'matrix', 'a write into a handed-out local matrix after a quiet frame', S, 'U8[ f ] = fl | D_LX; U8[ ANY ] = 1;', 'U8[ f ] = fl | D_LX;' ],
 	[ 'matrix', 'an override that changes the tree: the pass goes on by its order', S, 'if ( c.version !== allOrders || root[ kOrder ] !== c ) {', 'if ( false ) {' ],
-	[ 'matrix', 'an object used by hand before it is in a scene: its transform is not marked when it comes back to the slab', S, '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;\n\tU8[ h.f ] |= D_TRS;', '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;' ],
+	[ 'matrix', 'an object used by hand before it is in a scene: its transform is not marked when it comes back to the slab', S, '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;\n\tU8[ h.f ] |= D_TRS;', '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;', 'the bit is set at birth, and nothing clears it before a pass or an organ settles the object' ],
 	[ 'matrix', 'the same: its scale stays behind', S, 'F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;', '' ],
 	[ 'matrix', 'the same: a matrix handed out earlier is forgotten', S, 'if ( ( U8[ h.f + 1 ] & X_L ) !== 0 ) t.lm = o[ kMatrix ];', '' ],
 	[ 'cull', 'a property changed by an upload callback during culling', C, 'writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {\n\n\t\t\t\t\t// what', 'false ) {\n\n\t\t\t\t\t// what' ],

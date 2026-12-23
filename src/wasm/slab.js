@@ -1561,19 +1561,26 @@ export function mark( o, bits ) {
  * (absorbList / absorbOne), and JS readers of a handed-out local read the Matrix4 (localOf, goForeign). An
  * Object3D used as a calculator (set, updateMatrix, read .matrix; never in a scene) goes from its views
  * straight into its Matrix4, as in stock.
+ * Returns false, with nothing done, if the transform is not the slab's (ownsTransform): three's code composes it.
  */
 export function composeLocal( o ) {
 
 	const h = o[ kSlot ], f = h.f, x = h.x;
 	let t = h.t;
-	if ( t === FRESH ) t = detachTRS( o, h );
+
+	if ( t === null || t === FRESH ) { // a detached one was looked at when it went: a scratch object pays nothing more per call
+
+		if ( ownsTransform( o ) === false ) return false;
+		if ( t === FRESH ) t = detachTRS( o, h );
+
+	}
 
 	if ( t !== null ) { // detached: no order can contain it (ANY)
 
 		if ( t.lm !== null ) composeInto( t.lm.elements, t.px, t.py, t.pz, t.qx, t.qy, t.qz, t.qw, t.sx, t.sy, t.sz );
 		else composeSlab( x + XF_LOCAL, t.px, t.py, t.pz, t.qx, t.qy, t.qz, t.qw, t.sx, t.sy, t.sz );
 		U8[ f ] |= F_NEEDS | D_W; // D_TRS comes with settleTRS
-		return;
+		return true;
 
 	}
 
@@ -1590,6 +1597,8 @@ export function composeLocal( o ) {
 	}
 
 	U8[ ANY ] = 1;
+
+	return true;
 
 }
 
