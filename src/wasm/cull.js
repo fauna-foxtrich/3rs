@@ -108,6 +108,8 @@ const CF2_RETAINED = 1, CF2_MESH = 4, CF2_SPRITE = 8, CF2_OWN = 16, CF2_LIGHT = 
 const FL_KIND = 64, FL_SPRITE = 128; // cull.rs: main-list rows written from a cullkinds.js record; of a Sprite
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
+// render seam S7b: renders (stamps) a shadow walk's request for geometry facts holds (ord.shadowFacts, set by shadow.js)
+const SHADOW_FACTS_SPAN = 8;
 
 /**
  * Escape-hatch coverage (3rs/gate/README.md). Unit: one render's visibility pass (a cullProject call while the
@@ -743,6 +745,9 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 
 	const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32;
 	const facts = t.facts === true;
+	// render seam S7b: the shadow walks of a recent render of this scene had plain casters sharing geometry (shadow.js):
+	// their runs need the geometry facts too, so they are synced in the same pass (one read of each geometry), materials untouched
+	const gfacts = facts || ( ord.shadowFacts !== 0 && stamp - ord.shadowFacts <= SHADOW_FACTS_SPAN );
 	const byRust = sortObjects === true && customSort === false;
 
 	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl;
@@ -750,7 +755,7 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 	for ( let j = 0, l = geoms.length; j < l; j ++ ) {
 
 		const g = geoms[ j ];
-		U32[ geomFl[ j ] ] = facts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
+		U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
 		const s = g.boundingSphere;
 		if ( s === null || s === undefined ) continue; // stays stale: stock computes it for the first object that needs it
 

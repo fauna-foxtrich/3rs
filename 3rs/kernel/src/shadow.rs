@@ -24,6 +24,9 @@ pub const FL_SFAST: u8 = 64;
 pub const FL_CW: u8 = 128;
 /// f64 per row of a walk's output block: modelViewMatrix (16), then draw start, draw count (FL_SFAST rows)
 pub const MV_STRIDE: usize = 18;
+/// a point light's walk (R_POINT, render seam S7b): the row also carries the world matrix (16) for the distance
+/// material's modelMatrix upload, after the draw range
+pub const MV_STRIDE_POINT: usize = 34;
 
 // the object column's shadow byte (Rec.sf; written by the Object3D accessors and the cull organ's classify)
 const SF_CAST: u8 = 1; // object.castShadow is truthy
@@ -31,6 +34,7 @@ const SF_RECEIVE: u8 = 2; // object.receiveShadow is truthy
 const SF_BLIND: u8 = 4; // one of the two is shadowed by a class or an own property: stock reads it
 
 const R_VSM: u32 = 1; // shadowMap.type === VSMShadowMap
+const R_POINT: u32 = 2; // light.isPointLight: rows of MV_STRIDE_POINT f64 (S7b)
 
 const NEED_ROWS: u32 = 1;
 
@@ -45,8 +49,12 @@ pub struct Params {
     start: u32, // in: order position to walk from (0 on a first call); out: where a full table stopped
     status: u32, // out: 0 done, NEED_ROWS (the table is full at `start`)
     items: *mut DrawItems, // this (light, viewport)'s table: one row per entry, in traversal order
-    mv: *mut f64, // out: MV_STRIDE f64 per row: object.modelViewMatrix of the item rows (the glue copies it at the stock moment), draw start, count
+    mv: *mut f64, // out: MV_STRIDE (R_POINT: MV_STRIDE_POINT) f64 per row: object.modelViewMatrix of the item rows (the glue copies it at the stock moment), draw start, count (, world matrix)
+    plain: u32, // out (S7b): rows that are plain single-material Meshes with a current sphere, facts synced or not
     mvi: [f64; 16], // shadowCamera.matrixWorldInverse.elements
+    same: u32, // out (S7b): of those, rows with the previous plain row's geometry (a run's draw without a setup). The
+               // glue asks cull for the geometry facts of the next renders when most plain rows share it (shadow.js)
+    prev_g: u32, // carry between calls of one walk: the last plain row's geometry slot
 }
 
 #[no_mangle]
@@ -63,11 +71,14 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
     let pl = pr.planes;
     let mv = pr.mv;
     let mvi = pr.mvi;
+    let point = pr.flags & R_POINT != 0;
+    let stride = if point { MV_STRIDE_POINT } else { MV_STRIDE };
     // castShadow || ( receiveShadow && type === VSMShadowMap )
     let want = if pr.flags & R_VSM != 0 { SF_CAST | SF_RECEIVE } else { SF_CAST } | SF_BLIND;
 
     // a continued call picks the walk up where the last one stopped
     let mut n = t.n as usize;
+    let (mut plain, mut same, mut prev_g) = if pr.start == 0 { (0u32, 0u32, 0usize) } else { (pr.plain, pr.same, pr.prev_g as usize) };
     let mut items = t.len[0];
     pr.status = 0;
 
@@ -87,6 +98,9 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                 // the table is full: the glue grows it and calls again from here (position k not yet looked at)
                 pr.start = k as u32;
                 pr.status = NEED_ROWS;
+                pr.plain = plain;
+                pr.same = same;
+                pr.prev_g = prev_g as u32;
                 t.n = n as u32;
                 t.len[0] = items;
                 return;
@@ -136,11 +150,14 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                     // stock moment (mv.js mvPublishShadowAt). Not the `mv` column: the copy is made at every draw anyway,
                     // and the block is read in row order (3rs/reports/s4-shadow-cost.md)
                     let w = crate::world(i);
-                    let out = mv.add(n * MV_STRIDE);
+                    let out = mv.add(n * stride);
                     crate::mv::mul4(&mvi, w, out);
                     // S7: can the glue continue the previous caster's draw with this one (RENDER-SEAM §6 lemma, shadow form)?
                     if g != 0 && o.mat != 0 && kind == K_FAST && o.cf2 & CF2_MESH != 0 && *(sc.g_stamp.at(g) as *const u32) == stamp {
                         let gf = *(sc.g_flags.at(g) as *const u32);
+                        plain += 1;
+                        same += (g == prev_g) as u32;
+                        prev_g = g;
                         if gf & GF_FACTS != 0 && gf & (GF_MORPH | GF_INST) == 0 {
                             if let Some((ds, dc)) = draw_range(sc.g_draw.at(g) as *const f64, gf) {
                                 *out.add(16) = ds as f64;
@@ -148,6 +165,11 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                                 fl |= FL_SFAST;
                                 if det_affine(&*(w as *const [f64; 16])) < 0.0 {
                                     fl |= FL_CW;
+                                }
+                                if point {
+                                    // S7b: setProgram's modelMatrix (object.matrixWorld; the row is not CF_STALE, so the
+                                    // slab holds what the Matrix4 says)
+                                    core::ptr::copy_nonoverlapping(w, out.add(18), 16);
                                 }
                             }
                         }
@@ -166,6 +188,8 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
         k += 1;
     }
     pr.start = count as u32;
+    pr.plain = plain;
+    pr.same = same;
     t.n = n as u32;
     t.nk = n as u32;
     t.len[0] = items;

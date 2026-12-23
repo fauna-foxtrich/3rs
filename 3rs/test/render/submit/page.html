@@ -12,7 +12,8 @@
 import { build as buildMV } from '/mvt/scenes.js';
 import { build as buildS6, SCENES as S6 } from '/t/scenes-s6.js'; // render seam S6: hook bits
 import { build as buildS7, SCENES as S7 } from '/t/scenes-s7.js'; // render seam S7: shadow runs
-const build = ( THREE, name, ...a ) => ( S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
+import { build as buildS7b, SCENES as S7b } from '/t/scenes-s7b.js'; // render seam S7b: point lights, local clipping, unique materials
+const build = ( THREE, name, ...a ) => ( S7b[ name ] !== undefined ? buildS7b : S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
 
 const q = new URLSearchParams( location.search );
 const off = q.get( 'off' );

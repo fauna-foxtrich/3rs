@@ -226,6 +226,18 @@ at the next render, so it pins nothing beyond one render).
    on its first call, or when a render target's `pmremVersion` moves (user code); shadow-map sampler uniforms re-bind
    the same units, so `setValueT1` and `state.bindTexture` emit nothing; `textures.resetTextureUnits` emits no GL.
    The spike's 11 scenes, `mixed` included, are the evidence; the lemma is the argument.
+4. *The shadow form* (S7, extended by S7b). In a shadow walk the per-draw state is the depth (or distance) material,
+   not the source material. If casters i−1 and i are plain single-material Meshes (the kernel's `FL_SFAST`: geometry
+   facts of this render, no morph, not instanced, a plain draw range), `getDepthMaterial` gives both the same
+   depth-material object with the same `side`, `version` and clipping fields (`clippingPlanes`, `clipShadows`,
+   `clipIntersection`, which it copies from the source), it is not wireframe, neither has a custom depth (or, for a
+   point light, distance) material or a shadow hook, and no user code ran between them, then stock's
+   `renderBufferDirect` for i emits only: `modelViewMatrix` where `arraysEqual` fails, `modelMatrix` likewise (a point
+   light's distance material; the row carries the world matrix), `frontFace` where the flip changes, the VAO bind and
+   setup where the geometry changes, and the draw. With local clipping, `clipping.setState( material, camera, true )`
+   (same camera, same material id) rewrites the values the run's first draw left. A depth program has no
+   `receiveShadow` uniform; `materialProperties.receiveShadow` is still written, with the uniform caches, before three
+   code runs again. Evidence: `3rs/test/render/submit/scenes-s7.js`, `scenes-s7b.js` and `mutants-s7.mjs`.
 
 What the comparisons must mirror: `arraysEqual` semantics (NaN differs, −0 equals 0); `setValueV1i` compares with
 `===`, so its caches stay JS arrays (the spike's finding); the `cmdT` result: draw parameters are revalidated every
@@ -339,7 +351,8 @@ paired ratios of the submit loop (measured on a loaded box) or are marked.
 | **S4** | mv mirrors: `modelViewMatrix` / `normalMatrix` accessors, handed-out bits, `mv` column; shadow-pass matrices from Rust (organ/mv's shadow half) | S1 | parallel B | shadow pass −3% (mv report) |
 | **S5** | Submit, run continuation, main passes: plan + replay (`STOCK` / `FAST` / `SYNC`), `G_DRAW` / `G_FLAGS` / `G_SHAPE` added to the sync, JS pack (SCAFFOLD), eager publication until S4, decline-to-stock | S0, S2 | parallel C | submit 0.38–0.43, render() 0.53–0.76 (spike) |
 | **S6** | Fuse: the plan reads rows directly; hook bits by accessor; JS pack deleted | S4, S5 | serial | submit about 0.32–0.38 (estimate: spike's pack share removed; not measured) |
-| **S7** | Shadow draws through the same replay (depth key continuation) | S3, S5 | parallel with S6 | not measured; the shadow pass was 34% of a shadowed frame, mostly draws |
+| **S7** | Shadow draws through the same replay (depth key continuation) | S3, S5 | parallel with S6 | **done, merged (b90e371)**: Mac render() 0.85–0.88 of trunk on shared-material shadowed scenes, the rest level (render-s7.md) |
+| **S7b** | The rest of S7: point lights (modelMatrix), local clipping, geometry facts asked by the shadow walk for scenes whose main lists submit declines | S7 | any | **done** (render-s7b.md): Mac render() 0.82 of trunk with a point-light shadow and 0.91 with local clipping; unique-geometry and shared-material shadowed scenes level (1.00) |
 | S8 | (optional, an optimisation PR) item 10 above | S6 | any | only with its trigger |
 
 S3, S4 and S5 touch different functions (shadow `renderObject`, Object3D accessors, `renderObjects`), so three people

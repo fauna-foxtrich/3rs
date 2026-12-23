@@ -1859,7 +1859,7 @@ function buildOrder( root, c ) {
 
 	if ( c === undefined ) {
 
-		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0 };
+		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0 };
 		segRegistry.register( c, c.seg );
 
 	}
