@@ -1,3 +1,4 @@
+import { kTimes } from '../wasm/anim.js';
 import * as AnimationUtils from './AnimationUtils.js';
 import { KeyframeTrack } from './KeyframeTrack.js';
 import { BooleanKeyframeTrack } from './tracks/BooleanKeyframeTrack.js';
@@ -308,7 +309,8 @@ class AnimationClip {
 
 			const track = this.tracks[ i ];
 
-			duration = Math.max( duration, track.times[ track.times.length - 1 ] );
+			const times = track[ kTimes ] || track.times; // 3rs: reading `times` would hand it out
+			duration = Math.max( duration, times[ times.length - 1 ] );
 
 		}
 

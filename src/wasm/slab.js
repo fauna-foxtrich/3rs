@@ -1152,6 +1152,11 @@ SlabVector3.prototype = Object.create( Vector3.prototype, {
 	constructor: { value: Vector3, writable: true, configurable: true } // clone() yields a plain Vector3
 } );
 
+// Called with a slab quaternion whose change callback user code is about to replace (the anim organ, whose kernel path
+// writes animated quaternions without calling it; null until that organ drives a quaternion).
+let _rebindHook = null;
+export function onQuaternionRebind( fn ) { _rebindHook = fn; }
+
 function SlabQuaternion( o, h ) {
 
 	this[ kO ] = o;
@@ -1165,6 +1170,13 @@ function SlabQuaternion( o, h ) {
 SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 	constructor: { value: Quaternion, writable: true, configurable: true },
 	isQuaternion: { value: true },
+	_onChange: { value: function ( callback ) {
+
+		if ( _rebindHook !== null && Object.hasOwn( this, '_onChangeCallback' ) ) _rebindHook( this ); // not the constructor's own call
+		this._onChangeCallback = callback;
+		return this;
+
+	}, writable: true, configurable: true },
 	_x: { get() { return F64[ this[ kO ] ]; }, set( v ) { F64[ this[ kO ] ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
 	_y: { get() { return F64[ this[ kO ] + 1 ]; }, set( v ) { F64[ this[ kO ] + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
 	_z: { get() { return F64[ this[ kO ] + 2 ]; }, set( v ) { F64[ this[ kO ] + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },

@@ -1,0 +1,85 @@
+# python3 3rs/tools/anim-patch-mutants.py [name part ...]
+# Each mutant takes one check of 3rs/reports/anim-patch.md out of a copy of src/; the anim-patch differential (in Node,
+# 3rs/diff/node-run.mjs) must then fail. Exits 1 if one survives. The worktree is not touched.
+import concurrent.futures, os, re, shutil, subprocess, sys, tempfile
+R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
+A, P, X, K, T, S, Q = 'src/wasm/anim.js', 'src/animation/PropertyMixer.js', 'src/animation/AnimationMixer.js', 'src/animation/KeyframeTrack.js', 'src/animation/AnimationAction.js', 'src/wasm/slab.js', 'src/animation/PropertyBinding.js'
+src = open(f'{R}/{A}').read()
+M = {}
+
+# every compare of protosStock() and of verifyBindings()
+body = src[src.index('function protosStock('):src.index('function protosMoved(')]
+for c in re.findall(r'(\S+ === \S+?)(?: &&|;)', body): M['proto: ' + c] = (A, body, body.replace(c + ' ', 'true ').replace(c + ';', 'true;'))
+body = src[src.index('		if ( s !== undefined && s.setValue'):src.index('		pm[ kSnap ] = {')]
+for c in re.findall(r's\.\w+ === [\w.]+', body): M['binding: ' + c] = (A, body, body.replace(c, 'true'))
+
+def m(name, f, a, b): M[name] = (f, a, b)
+m('begin: protosMoved', A, '	protosMoved();\n	if ( ms.loose ) verifyBindings( ms );\n	ms.prev', '	if ( ms.loose ) verifyBindings( ms );\n	ms.prev')
+m('begin: verifyBindings', A, '	protosMoved();\n	if ( ms.loose ) verifyBindings( ms );\n	ms.prev', '	protosMoved();\n	ms.prev')
+m('listener: protosMoved', A, '	protosMoved();\n	if ( current.loose )', '	if ( current.loose )')
+m('listener: verifyBindings', A, '	if ( current.loose ) verifyBindings( current );', '')
+m('protosMoved: kfGen', A, '	kfGen ++;\n	wbGen ++;', '	wbGen ++;')
+m('protosMoved: wbGen', A, '	kfGen ++;\n	wbGen ++;', '	kfGen ++;')
+m('protosMoved: restored', A, '		if ( _seen === null ) return;\n		_seen = null; // restored', '		return;')
+m('verify: replaced PropertyMixer in an action', A, 'if ( pms[ j ] !== at.pms[ j ] )', 'if ( false )')
+m('verify: gen', A, '	if ( moved ) ms.gen ++;', '')
+m('verify: decided again', A, '		pm[ kWB ] = undefined;\n		moved = true;', '		moved = true;')
+m('hand-out: _interpolants getter', T, '		interpolantsHandedOut( this );\n		return', '		return')
+m('hand-out: _interpolants setter', T, '		if ( this[ kInterpolants ] !== undefined ) interpolantsHandedOut( this ); // not the constructor\'s\n', '')
+m('hand-out: _propertyBindings', T, '		mixerHandedOut( this._mixer );\n		return', '		return')
+m('hand-out: _bindings', X, '		mixerHandedOut( this );\n		return this[ kBindings ];', '		return this[ kBindings ];')
+m('hand-out: _bindingsByRootAndName', X, '		mixerHandedOut( this );\n		return this[ kBindingsByRoot ];', '		return this[ kBindingsByRoot ];')
+m('interpolants: tracks stay in JS', A, '	if ( action[ kALoose ] === true ) return - 1;\n', '')
+m('interpolants: state written back', A, '	if ( at !== undefined && at.live ) writeBack( action, at ); // the table is built again at the next update', '	if ( at !== undefined ) at.live = false;')
+m('interpolants: repointed', A, '	if ( action[ kAGen ] !== memGen && action[ kAGen ] !== undefined ) repointResults( action );\n', '')
+m('interpolants: values retired', A, 'retireKeyframes( interpolant.sampleValues, true );', '')
+m('interpolants: times retired', A, 'retireKeyframes( interpolant.parameterPositions, true );', '')
+m('interpolants: pending commands run first', A, '	if ( nCmd > 0 ) flush();\n	const at = action[ kAT ];', '	const at = action[ kAT ];')
+m('interpolants: user factory', A, '	if ( track !== undefined && track.getInterpolation() === undefined ) return - 1;', '')
+m('settings: the captured object', A, 'const settings = at.settings;', 'const settings = action._interpolantSettings;')
+m('keyframes: times', K, 'return keyframesHandedOut( this[ kTimes ] );', 'return this[ kTimes ];')
+m('keyframes: values', K, 'return keyframesHandedOut( this[ kValues ] );', 'return this[ kValues ];')
+m('keyframes: retired', A, '	keyframes.set( array, 0 );\n', '')
+m('keyframes: tables rebuilt', A, ' || at.kfGen !== kfGen )', ' )')
+m('keyframes: pending commands run first', A, '	if ( nCmd > 0 ) flush(); // a pending command reads it\n', '')
+m('keyframes: factories do not retire', A, '	making = true;', '	making = false;')
+m('keyframes: getValueSize does not retire', K, 'return this[ kValues ].length / this[ kTimes ].length;', 'return this.values.length / this.times.length;')
+m('keyframes: clone does not retire', K, 'const values = this[ kValues ].slice();', 'const values = this.values.slice();')
+m('keyframes: resetDuration does not retire', 'src/animation/AnimationClip.js', 'track[ kTimes ] || track.times', 'track.times')
+m('stats do not hand out', X, 'return scope[ kBindings ].length;', 'return scope._bindings.length;')
+m('buffer replaced', P, '		bufferReplaced( this );\n', '')
+m('quaternion: hook', S, "		if ( _rebindHook !== null && Object.hasOwn( this, '_onChangeCallback' ) ) _rebindHook( this ); // not the constructor's own call\n", '')
+m('quaternion: Euler owed', A, '	if ( U8[ stale ] !== 0 ) { U8[ stale ] = 0; q._onChangeCallback(); }\n', '')
+m('quaternion: bindings decided again', A, ' && pm[ kWBGen ] === wbGen )', ' )')
+m('apply table: wbGen', A, ' || ms.wbGen !== wbGen )', ' )')
+m('decide: apply', A, 'pm.apply !== stockPM.apply || stockMixing( pm ) === false ) break decide;', 'stockMixing( pm ) === false ) break decide;')
+m('decide: mixing (apply)', A, 'pm.apply !== stockPM.apply || stockMixing( pm ) === false ) break decide;', 'pm.apply !== stockPM.apply ) break decide;')
+m('decide: accumulate', A, 'pm.accumulate === stockPM.accumulate && ', '')
+m('decide: accumulateAdditive', A, 'pm.accumulateAdditive === stockPM.accumulateAdditive && stockMixing', 'stockMixing')
+m('decide: mixing (tracks)', A, 'pm.accumulateAdditive === stockPM.accumulateAdditive && stockMixing( pm )', 'pm.accumulateAdditive === stockPM.accumulateAdditive')
+m('order: patched apply conflicts', A, 'js[ i ].apply !== stockPM.apply || ', '')
+m('order: patched setter conflicts', A, ' || ( b.setValue !== stockSetValue && b.setValue !== stockUnbound && ownSetter( b ) === false )', '')
+
+def run(name):
+    d = tempfile.mkdtemp(prefix='animpatch-')
+    try:
+        shutil.copytree(f'{R}/src', f'{d}/src'); shutil.copytree(f'{R}/3rs/diff', f'{d}/3rs/diff'); shutil.copy(f'{R}/package.json', d)
+        if name != 'none':
+            f, a, b = M[name]
+            s = open(f'{d}/{f}').read()
+            if s.count(a) != 1 or a == b: return name, None, f'PATTERN x{s.count(a)}'
+            open(f'{d}/{f}', 'w').write(s.replace(a, b))
+        r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'anim-patch.js', os.environ.get('SEEDS', '1')], cwd=d, capture_output=True, text=True)
+        out = [l for l in (r.stdout + r.stderr).split('\n') if 'anim-patch' in l and 'file://' not in l and 'throw' not in l or 'Error' in l]
+        return name, r.returncode != 0, (out[-1] if out else '')[:200]
+    finally: shutil.rmtree(d)
+
+names = [n for n in M if not sys.argv[1:] or any(a in n for a in sys.argv[1:])]
+bad = 0
+with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('JOBS', '2'))) as ex:
+    for name, caught, line in ex.map(run, ['none'] + names):
+        ok = caught is False if name == 'none' else caught is True
+        bad += not ok
+        print(('ok      ' if ok else 'SURVIVED' if caught is False else 'ERROR   '), name, '::', re.sub(r'^.*?(DIFFERS|BIT)', r'\1', line), flush=True)
+print(f'{len(names)} mutants, {bad} not as expected')
+sys.exit(1 if bad else 0)
