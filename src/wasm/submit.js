@@ -324,6 +324,9 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 	if ( bP === 0 && init() === false ) return declineList( n, t );
 
 	const fast = replay( R, t, l, base, list, scene, camera, organOff( 'submithead' ) === false );
+	coverage.handled += fast + lastHeads;
+	coverage.declined += n - fast - lastHeads;
+	submitStats.fast += fast; submitStats.heads += lastHeads; submitStats.stock += lastStock;
 
 	// two low plans in a row (a table's first render is all stock-built rows, so one is no evidence); a probe after
 	// a decline is one plan (its rows are the kernel's), and each probe that stays low doubles the wait (to
@@ -350,8 +353,8 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 }
 
-// plans and replays the segment; returns the number of FAST draws ( lastHeads: of HEAD draws )
-let lastHeads = 0;
+// plans and replays the segment; returns the number of FAST draws ( lastHeads: of HEAD draws, lastStock: of three's )
+let lastHeads = 0, lastStock = 0;
 
 function replay( R, t, l, base, list, scene, camera, heads ) {
 
@@ -561,10 +564,9 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 	}
 
-	coverage.handled += nFast + nHead;
-	coverage.declined += n - nFast - nHead;
-	submitStats.fast += nFast; submitStats.heads += nHead; submitStats.stock += nStock;
-	lastHeads = nHead;
+	// the counts are added by the caller: code after the loop has no type feedback when V8 compiles the loop by OSR, so a
+	// property access here is a deopt at the end of the list (88 in 450 renders of unique 10k)
+	lastHeads = nHead; lastStock = nStock;
 	return nFast;
 
 }
