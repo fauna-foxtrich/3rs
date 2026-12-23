@@ -85,3 +85,24 @@ a path ending in `|off` is the same tree with `off: ['cull']`.
 - Differential: odd 16 scen. 26,475 items 0 fail; full 105 scen. 981,548 items 0 fail, both against stock r187.
 - 22:10 PST maintainer's bug (mv-draw shadowuser): stock runs user code from inside projectObject (attribute onUpload in objects.update) and it flips frustumCulled / visible of objects later in the walk, which stock then sees; the kernel had decided them all already. Now fill() watches a write counter (cull setters), slab.crossings and the seam's ANY byte around every call into three's code; on a change it finishes that object as stock does and hands the rest of the traversal to stock (resume, list returned unsorted). Second finding on the way (vsm, also on trunk): stock items merged into the kernel's sorted run with a NaN z: stock's comparator then depends on input order; such lists now stay in traversal order. mv-draw: BIT-EXACT, 2 seeds.
 - 23:30 PST final speed run (4 trees, 5 rounds) -> 3rs/bench/cull/results-speed-round2.json; decline threshold moved from 7/8 to 3/4 escaping (75% rows were parity, one cell 0.96x of off). Fresh-page rerun of the declined sprite rows: 0.98x / 1.01x of off (the in-run 0.78x / 0.89x was page history). shake: Object3D only 298,093 B (+1,480).
+
+## Coverage (branch cull/coverage), 2026-12-23
+
+- 08:32 Survey profiles drilled (Mac). skin:50: every drawable escapes, so `mostlyStock` sends the whole scene (about 2,600
+  nodes, bones included) to stock, and the shadow walk with it. mixed:10000: projectStock, account, addStock and a JS sort.
+- 08:50 First version: records per render for Sprites, own spheres, material arrays (cullkinds.js); full-table kernel sort.
+- 08:55 base0 died half way: Chrome on the Mac was updating itself on disk (dyld: framework 159.0.8154.113 not there yet).
+  drive.mjs now retries a launch once. Its skin:50 rows (6 pages): stock 2.686, trunk 2.309.
+- 09:02 wip1, 6 fresh pages a side, mds 9.7: skin:50 2.728 / 2.276 / 1.679 (stock / trunk / wip), mixed 9.085 / 7.592 / 6.654.
+- 09:05 Differential for the kinds written. Findings on the way:
+  - sortObjects = false: stock leaves in item.z whatever its scratch vector held last, from any scene. Not compared.
+  - a user LOD.update runs up front, before the walk, and a LOD hidden by user code inside the walk has already chosen
+    its level. Trunk does the same. Kept, documented.
+  - real bug, fixed: a user Skeleton.update can change spheres already read without leaving a trace (no write, no
+    crossing). It now ends the kernel's verdicts for the rest of that walk, on both the record and the escape path.
+  - on a resumed walk a user LOD.update ran twice (trunk too): now once.
+- 09:14 Profile of the new mixed frame: LOD.update was 0.5-0.65 of the 1.08 ms left (setVisible 0.33, worldOf 0.19), against
+  almost nothing visible in stock: level flags written through accessors, two or three per LOD, every frame, unchanged.
+  Built updateLods: flags read in the records, stored only when they change.
+- 09:25 Hearth is overloaded: gates and mutants moved to Thor (3rs-thor-run). Trunk 152fbdf merged (dc90b4c).
+- 09:30 My mistake: synced a new build into ~/3rs/cull2/rc while its mixed:10000 row was running. That row is void; rerun.
