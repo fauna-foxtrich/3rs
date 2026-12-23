@@ -93,6 +93,9 @@ export function renderBegin( depth ) {
 	U32[ f + F_STAMP ] = nextStamp();
 	U32[ f + F_SYNCED ] = 0;
 	latest = depth;
+	// S7c: a render inside a render ran from user code of the outer one (a hook, a callback, a getter): for the outer
+	// render's loops that is user code, whatever site it came from (GL state, matrices and lists may all have moved)
+	if ( depth > 0 ) userCode();
 
 }
 
