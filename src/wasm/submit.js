@@ -117,18 +117,14 @@ function syncCaches( ctx, k ) {
 
 }
 
-// The facts of the rows at positions [ from, n ) again, for this render's stamp: user code ran since cull's sync
-// (or cull did not sync them: the list was declined last render). Rows hold what stock fixed at push time, so the
-// resources are the RenderItems' own.
-function resync( t, l, list, base, from, n ) {
+// resync's reads and writes, one pass
+function resyncRows( t, list, base, from, n ) {
 
 	const stamp = t.stamp, PERM = t.PERM + base, LF = t.LF, GEO = t.GEO, MAT = t.MAT;
 	let pm = - 1, pg = - 1;
 
 	for ( let i = from; i < n; i ++ ) {
 
-		// the facts are user-reachable properties: a getter may allocate and grow the memory, so every value is read
-		// into a local before the (live) array it goes to is named, and the draw facts are written again if it grew
 		const U32 = MEM_U32, row = U32[ PERM + i ];
 		if ( ( MEM_U8[ LF + row ] & FL_ESC ) !== 0 ) continue;
 		const ms = U32[ MAT + row ], gs = U32[ GEO + row ];
@@ -137,9 +133,7 @@ function resync( t, l, list, base, from, n ) {
 		if ( gs !== pg && gs !== 0 ) {
 
 			pg = gs;
-			const g = list[ i ].geometry, gen = slab.generation;
-			let f = geometryFacts( g, MEM_F64, G.DRAW.at( gs ) );
-			if ( slab.generation !== gen ) f = geometryFacts( g, MEM_F64, G.DRAW.at( gs ) ); // its G_DRAW went to dead arrays
+			const g = list[ i ].geometry, f = geometryFacts( g, MEM_F64, G.DRAW.at( gs ) );
 			MEM_U32[ G.FLAGS.at( gs ) ] = f;
 			const s = g.boundingSphere;
 			if ( s !== null && s !== undefined ) {
@@ -153,8 +147,22 @@ function resync( t, l, list, base, from, n ) {
 
 	}
 
+}
+
+// The facts of the rows at positions [ from, n ) again, for this render's stamp: user code ran since cull's sync
+// (or cull did not sync them: the list was declined last render). Rows hold what stock fixed at push time, so the
+// resources are the RenderItems' own.
+function resync( t, l, list, base, from, n ) {
+
+	// The facts are user-reachable properties: a getter may allocate and grow the memory, after which writes through
+	// arrays fetched before it are lost. Values are read into locals before the (live) array they go to is named, and
+	// the rows are read again if the memory grew meanwhile (rare: the same reads again, so the same values).
+	const gen = slab.generation;
+	resyncRows( t, list, base, from, n );
+	if ( slab.generation !== gen ) resyncRows( t, list, base, from, n );
+
 	// valid for this list's rows only (cull's whole-table sync is t.factsAt): another list of the table re-reads its own
-	t.fAt[ l ] = stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
+	t.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
 	submitStats.resyncs ++;
 
 }
