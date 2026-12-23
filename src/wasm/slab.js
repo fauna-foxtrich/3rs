@@ -1147,7 +1147,11 @@ const _xyz = {
 // a reference taken before is good after. What a detached object costs is then what a stock one costs.
 const kPX = Symbol( '3rs_px' ), kPY = Symbol( '3rs_py' ), kPZ = Symbol( '3rs_pz' ), kPW = Symbol( '3rs_pw' );
 
-/** The transform of `h`'s object moves into the slab, for good. Call it before anything reads or writes TRS there. */
+/**
+ * The transform of `h`'s object moves into the slab, for good. Call it before anything reads or writes TRS there.
+ * ANY is left alone: no cached order can contain a detached object (building one settles it), so no tree that calls
+ * itself quiet has to look again.
+ */
 export function settleTRS( h ) {
 
 	const p = h.p, q = h.q, s = h.s, x = h.x;
@@ -1156,7 +1160,7 @@ export function settleTRS( h ) {
 	F64[ x + 3 ] = q[ kPX ]; F64[ x + 4 ] = q[ kPY ]; F64[ x + 5 ] = q[ kPZ ]; F64[ x + 6 ] = q[ kPW ];
 	F64[ x + 7 ] = s[ kPX ]; F64[ x + 8 ] = s[ kPY ]; F64[ x + 9 ] = s[ kPZ ];
 	p[ kO ] = x; q[ kO ] = x + XF_QUAT; s[ kO ] = x + XF_SCALE;
-	U8[ h.f ] |= D_TRS; U8[ ANY ] = 1;
+	U8[ h.f ] |= D_TRS;
 
 }
 
@@ -1495,28 +1499,35 @@ export function mark( o, bits ) {
 
 /**
  * updateMatrix() by hand on a slab-backed object without a pivot: Matrix4.compose(), operation for operation.
- * Two targets. If nobody holds the Matrix4, the slab. If user code holds it, that Matrix4 alone (composeHeld):
+ * Two targets. If nobody holds the Matrix4, the slab. If user code holds it, that Matrix4 alone:
  * the slab's local matrix is then stale until a pass wants it, and D_TRS stays set. Every reader copes: with
  * matrixAutoUpdate the kernel composes it again, without it the glue first takes the handed-out matrix in
  * (absorbList / absorbOne), and JS readers of a handed-out local read the Matrix4 (localOf, goForeign). An
- * Object3D used as a calculator (set, updateMatrix, read .matrix; never in a scene) lives in composeHeld.
+ * Object3D used as a calculator (set, updateMatrix, read .matrix; never in a scene) goes from its views
+ * straight into its Matrix4, as in stock.
  */
 export function composeLocal( o ) {
 
-	const h = o[ kSlot ], f = h.f, held = ( U8[ f + 1 ] & X_L ) !== 0;
+	const h = o[ kSlot ], f = h.f, m = h.lm, x = h.x;
 
-	if ( held === true ) {
+	if ( h.d === true ) { // detached: from the views, and no order can contain it (ANY)
 
-		const e = o[ kMatrix ].elements, x = h.x;
-		if ( h.d === true ) { const p = h.p, q = h.q, s = h.s; composeInto( e, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] ); }
-		else composeInto( e, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
+		const p = h.p, q = h.q, s = h.s;
+		if ( m !== null ) composeInto( m.elements, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] );
+		else composeSlab( x + XF_LOCAL, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] );
+		U8[ f ] |= F_NEEDS | D_W; // D_TRS comes with settleTRS
+		return;
+
+	}
+
+	if ( m !== null ) {
+
+		composeInto( m.elements, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
 		U8[ f ] |= D_TRS | F_NEEDS | D_W;
 
 	} else {
 
-		const x = h.x;
-		if ( h.d === true ) { const p = h.p, q = h.q, s = h.s; composeSlab( x + XF_LOCAL, p[ kPX ], p[ kPY ], p[ kPZ ], q[ kPX ], q[ kPY ], q[ kPZ ], q[ kPW ], s[ kPX ], s[ kPY ], s[ kPZ ] ); }
-		else composeSlab( x + XF_LOCAL, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
+		composeSlab( x + XF_LOCAL, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
 		U8[ f ] = ( U8[ f ] & ~ D_TRS ) | F_NEEDS | D_W;
 
 	}

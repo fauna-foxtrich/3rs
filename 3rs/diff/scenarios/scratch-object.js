@@ -7,7 +7,7 @@ export const name = 'scratch-object';
 
 export function run( { THREE, rng: r, record, int, pick } ) {
 
-	const { Object3D, Mesh, Group, PerspectiveCamera, Vector3, Quaternion, Matrix4, Euler, Scene } = THREE;
+	const { Object3D, Mesh, Group, PerspectiveCamera, Vector3, Quaternion, Matrix4, Euler, Scene, AnimationMixer, AnimationClip, VectorKeyframeTrack, QuaternionKeyframeTrack, NumberKeyframeTrack } = THREE;
 	const rv = () => r() * 20 - 10, ra = () => r() * 7 - 3.5;
 	const rq = () => new Quaternion( r() - 0.5, r() - 0.5, r() - 0.5, r() - 0.5 ).normalize();
 	const rm = () => new Matrix4().compose( new Vector3( rv(), rv(), rv() ), rq(), new Vector3( 0.5 + r(), r() < 0.1 ? 0 : 0.5 + r(), r() < 0.2 ? - 1 : 0.5 + r() ) );
@@ -27,7 +27,11 @@ export function run( { THREE, rng: r, record, int, pick } ) {
 	for ( let i = 0; i < 12; i ++ ) make();
 	const v = new Vector3(), q = new Quaternion(), m = new Matrix4();
 
+	// a mixer writes the slab from the kernel, whether or not the object was ever in a scene
+	const clip = new AnimationClip( 'c', 1, [ new VectorKeyframeTrack( '.position', [ 0, 1 ], [ 0, 0, 0, 1, 2, 3 ] ), new QuaternionKeyframeTrack( '.quaternion', [ 0, 1 ], [ 0, 0, 0, 1, 0, 1, 0, 0 ] ), new NumberKeyframeTrack( '.scale[x]', [ 0, 1 ], [ 1, 2 ] ) ] );
+
 	const ops = [
+		h => { if ( h.mx === undefined ) { if ( r() < 0.9 ) return; h.mx = new AnimationMixer( h.o ); h.mx.clipAction( clip ).play(); } h.mx.update( r() ); },
 		h => h.o.matrix.decompose( h.o.position, h.o.quaternion, h.o.scale ),
 		h => rm().decompose( h.p, h.q, h.s ),
 		h => { m.copy( h.o.matrix ); m.decompose( h.p, h.q, h.s ); h.p.y = rv(); h.o.updateMatrix(); },

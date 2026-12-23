@@ -503,6 +503,16 @@ SlabEuler.prototype = Object.create( Euler.prototype, {
 		set( v ) { if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); this[ kEZ ] = v; },
 		enumerable: true, configurable: true
 	},
+	set: { // all four are overwritten, so stale angles need no computing: one flag write for the four checks of the setters
+		value: function set( x, y, z, order = this[ kEOrder ] ) {
+
+			U8[ this[ kEStale ] ] = 0;
+			this[ kEX ] = x; this[ kEY ] = y; this[ kEZ ] = z; this[ kEOrder ] = order;
+			this._onChangeCallback();
+			return this;
+
+		}, writable: true, configurable: true
+	},
 	_order: {
 		get() {
 
@@ -536,6 +546,9 @@ export function objectEulerBind( object, rotation, quaternion, onQuaternionChang
 	object[ kSlot ].eu = rotation;
 
 }
+
+/** onRotationChange of a slab-backed Object3D: stock's method past the view's own (slab.js), whose check the Euler's setters made. */
+export function quaternionFromEuler( quaternion, rotation ) { Quaternion.prototype.setFromEuler.call( quaternion, rotation, false ); }
 
 /** onQuaternionChange of a slab-backed Object3D: its Euler recomputes itself when next read or written. */
 export function eulerStale( rotation ) { U8[ rotation[ kEStale ] ] = 1; }
