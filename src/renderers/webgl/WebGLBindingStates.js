@@ -21,7 +21,13 @@ function WebGLBindingStates( gl, attributes ) {
 		if ( forceUpdate === false ) {
 
 			const state = bindFind( program, geometry, index );
-			if ( state !== null ) return enter( state );
+
+			if ( state !== null ) {
+
+				if ( currentState !== state ) gl.bindVertexArray( ( currentState = state ).object );
+				return state;
+
+			}
 
 		}
 
@@ -30,19 +36,6 @@ function WebGLBindingStates( gl, attributes ) {
 		// an index upload callback inside may have changed the geometry after three saved what it set up: no record then
 		bindKeep( currentState, object, material, program, geometry, index, attributes, epoch === userEpoch );
 		return currentState;
-
-	}
-
-	function enter( state ) {
-
-		if ( currentState !== state ) {
-
-			currentState = state;
-			gl.bindVertexArray( state.object );
-
-		}
-
-		return state;
 
 	}
 
@@ -686,8 +679,6 @@ function WebGLBindingStates( gl, attributes ) {
 	return {
 
 		setup: setup,
-		forced: () => forceUpdate, // 3rs
-		enter: enter, // 3rs
 		reset: reset,
 		resetDefaultState: resetDefaultState,
 		dispose: dispose,

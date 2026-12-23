@@ -17,7 +17,8 @@
 // program does not use is compared too (a miss costs three's setup, which then finds nothing to do). ib.version is what
 // attributes.update( index ) compares; WebGLAttributes.remove sets it to - 1. three's release functions drop the
 // record ( bindDrop ). A record that failed the comparison is void until three's setup has run and it is written again.
-// Not exact, by choice: a `.data` property that user code adds to a plain BufferAttribute after the record was made. Not kept (three's setup every time, as before): a program with an active attribute outside the
+// Not exact, by choice: a `.data` property that user code adds to a plain BufferAttribute after the record was made.
+// Not kept (three's setup every time, as before): a program with an active attribute outside the
 // eight (instancing, skinning, custom shaders), an InstancedMesh (its VAO is per object), RawShaderMaterial (its program can be
 // shared with an InstancedMesh), an interleaved index, wireframe ( setup does not ask ).
 
@@ -28,6 +29,7 @@ export const bindStats = { kept: 0, found: 0 };
 
 const kPlain = Symbol( '3rs_bindPlain' ); // on three's WebGLProgram: its active attributes are all among the eight
 const MAX_RECORDS = 8;
+const NAMES = [ 'position', 'normal', 'uv', 'color', 'tangent', 'uv1', 'uv2', 'uv3' ];
 
 function plainProgram( program ) {
 
@@ -37,8 +39,7 @@ function plainProgram( program ) {
 
 	for ( const name in a ) {
 
-		if ( a[ name ].location < 0 ) continue;
-		if ( name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color' && name !== 'tangent' && name !== 'uv1' && name !== 'uv2' && name !== 'uv3' ) plain = false;
+		if ( a[ name ].location >= 0 && NAMES.includes( name ) === false ) plain = false;
 
 	}
 
@@ -49,7 +50,7 @@ function plainProgram( program ) {
 const data = a => a ? a.data : undefined; // needsUpdate: `geometryAttribute && cached.data !== geometryAttribute.data`
 
 /** The record's comparison: would three's needsUpdate say false, and its attributes.update( index ) do nothing? */
-export function bindHolds( r, geometry, index ) {
+function bindHolds( r, geometry, index ) {
 
 	const a = geometry.attributes;
 	if ( r.index !== index || r.p !== a.position || r.n !== a.normal || r.u !== a.uv || r.c !== a.color || r.t !== a.tangent || r.u1 !== a.uv1 || r.u2 !== a.uv2 || r.u3 !== a.uv3 ) return false;
@@ -60,8 +61,8 @@ export function bindHolds( r, geometry, index ) {
 
 function holdsData( d, a ) {
 
-	return d[ 0 ] === data( a.position ) && d[ 1 ] === data( a.normal ) && d[ 2 ] === data( a.uv ) && d[ 3 ] === data( a.color ) &&
-		d[ 4 ] === data( a.tangent ) && d[ 5 ] === data( a.uv1 ) && d[ 6 ] === data( a.uv2 ) && d[ 7 ] === data( a.uv3 );
+	for ( let i = 0; i < 8; i ++ ) if ( d[ i ] !== data( a[ NAMES[ i ] ] ) ) return false;
+	return true;
 
 }
 
@@ -124,7 +125,7 @@ export function bindKeep( state, object, material, program, geometry, index, att
 	const a = geometry.attributes;
 	r.p = a.position; r.n = a.normal; r.u = a.uv; r.c = a.color; r.t = a.tangent; r.u1 = a.uv1; r.u2 = a.uv2; r.u3 = a.uv3;
 	r.index = index; r.ib = ib;
-	const d = [ data( a.position ), data( a.normal ), data( a.uv ), data( a.color ), data( a.tangent ), data( a.uv1 ), data( a.uv2 ), data( a.uv3 ) ];
+	const d = NAMES.map( name => data( a[ name ] ) );
 	r.il = d.every( x => x === undefined ) ? null : d;
 	bindStats.kept ++;
 
