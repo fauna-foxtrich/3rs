@@ -51,3 +51,8 @@ LOG below (newest last).
 - 10:00 Thor: submit differential 18/18 IDENTICAL, both modes. New scene `heads:700` IDENTICAL with 3548 HEAD draws. mutants-s8-heads 12/12 killed.
   One planned mutant (a FAST draw after a ShaderMaterial HEAD) is not visible in GL: dropped, the rule is only caution.
 - 10:12 Quick gate on Thor: bundle over its 2,048 B by 152 B (WebGLRenderer app); everything up to trace passes. Trimmed to +2,157 B.
+- 11:25 Trunk 929feaa merged. Coordinator: the 09:15 Mac page `p1_multi:10000_s8` overlapped another job; dropped (moved to j1/dropped on the Mac), multi timed again
+  at 11:36 (0.969, binding only). Mac rules changed: one job, no pristine, only deciding scenes.
+- 11:20-11:37 Mac: HEAD pays on unique (see report). Kept; bundle growth declared.
+- 12:15 One S8 mutant's kills were a syntax error (page never loads, timeout). Valid, it survived; scene `bindings` now swaps a custom attribute at frame 3; 18/18.
+- 12:27 Spotlight indexing fixed on the Mac; small-difference scenes (static, mixed, multi, moving 50k) timed again in dir `clean`.
