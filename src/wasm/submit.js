@@ -245,12 +245,13 @@ function factsStale( t ) {
 // __3RS.submitDecline === false (tests, the threshold bench): never decline a list. Read when a plan comes out low.
 function noDecline() { const c = globalThis.__3RS; return c !== undefined && c !== null && c.submitDecline === false; }
 
-// rows of the segment the cull kernel wrote (a stock-built one is never a HEAD draw)
+// rows of the segment that may be HEAD draws: the cull kernel wrote them, for a plain object with one material ( GEO 0: sprites,
+// skinned, instanced, batched, material arrays; the plan leaves them to three )
 function kernelRows( t, base, n ) {
 
 	if ( organOff( 'submithead' ) ) return 0;
 	let c = 0;
-	for ( let i = t.PERM + base, e = i + n; i < e; i ++ ) if ( ( MEM_U8[ t.LF + MEM_U32[ i ] ] & FL_ESC ) === 0 ) c ++;
+	for ( let i = t.PERM + base, e = i + n; i < e; i ++ ) { const row = MEM_U32[ i ]; if ( ( MEM_U8[ t.LF + row ] & FL_ESC ) === 0 && MEM_U32[ t.GEO + row ] !== 0 ) c ++; }
 	return c;
 
 }

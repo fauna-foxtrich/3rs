@@ -1,7 +1,8 @@
 // speed of the visibility + sort phase for several trees in one browser, interleaved round by round:
 //   node 3rs/bench/cull/speed-ab.mjs [rounds] [filter]
 //   TREES='stock=/path/to/r187,before=/path/to/tree,after=.'  (default: stock r187, trunk, this tree)
-//   A path ending in '|off' is that tree with __3RS = { off: [ 'cull' ] } (its own stock path).
+//   A path ending in '|off' is that tree with __3RS = { off: [ 'cull' ] } (its own stock path); '|prof' sets
+//   __3RS.prof, and the row then ends with the split of the phase (cullStats.ms*, ms per render).
 // Same method as speed.mjs (CPU ms from scene.onBeforeRender to renderer.info.reset(), JIT warm, median over
 // frames, then the median over rounds); each tree has its own page, the order of the pages rotates per round.
 import puppeteer from 'puppeteer';
@@ -16,7 +17,7 @@ const port = Number( process.env.PORT || 8431 );
 const rounds = Number( process.argv[ 2 ] || 5 );
 const filter = process.argv[ 3 ] ? new RegExp( process.argv[ 3 ] ) : null;
 const specs = ( process.env.TREES || `stock=/home/giblfiz/hearth/3rs-three-r187,before=/home/giblfiz/hearth/3rs-trunk,after=${tree}` )
-	.split( ',' ).map( s => s.split( '=' ) ).map( ( [ k, v ] ) => ( { name: k, root: path.resolve( tree, v.replace( /\|off$/, '' ) ), off: v.endsWith( '|off' ) } ) );
+	.split( ',' ).map( s => s.split( '=' ) ).map( ( [ k, v ] ) => ( { name: k, root: path.resolve( tree, v.replace( /\|(off|prof)$/, '' ) ), off: v.endsWith( '|off' ), prof: v.endsWith( '|prof' ) } ) );
 const trees = Object.fromEntries( specs.map( t => [ t.name, t.root ] ) );
 const names = specs.map( t => t.name );
 
@@ -78,7 +79,7 @@ try {
 
 		const page = pages[ name ] = await browser.newPage();
 		page.on( 'pageerror', e => console.log( name, 'pageerror', e.message ) );
-		const off = specs.find( t => t.name === name ).off ? '&cfg=' + encodeURIComponent( JSON.stringify( { off: [ 'cull' ] } ) ) : '';
+		const off = specs.find( t => t.name === name ).off ? '&cfg=' + encodeURIComponent( JSON.stringify( { off: [ 'cull' ] } ) ) : ( specs.find( t => t.name === name ).prof ? '&cfg=' + encodeURIComponent( '{"prof":true}' ) : '' );
 		await page.goto( `http://localhost:${port}/bench/page.html?tree=${name}${off}` );
 		await page.waitForFunction( 'globalThis.ready === true', { timeout: 60000 } );
 
@@ -112,6 +113,7 @@ try {
 		const s0 = row.ms[ names[ 0 ] ];
 		console.log( `${cfg.label.padEnd( 26 )} n=${String( cfg.n ).padStart( 5 )} in=${String( cfg.inside * 100 ).padStart( 3 )}%  ` +
 			names.map( n => `${n} ${row.ms[ n ].toFixed( 3 )}` + ( n === names[ 0 ] ? '' : ` (x${( s0 / row.ms[ n ] ).toFixed( 2 )})` ) ).join( '  ' ) +
+			names.filter( n => stats[ n ] && stats[ n ].msKernel > 0 ).map( n => `  {${n}: ` + Object.keys( stats[ n ] ).filter( k => k.startsWith( 'ms' ) ).map( k => k.slice( 2 ) + ' ' + ( stats[ n ][ k ] / stats[ n ].calls ).toFixed( 3 ) ).join( ' ' ) + '}' ).join( '' ) +
 			names.filter( n => stats[ n ] ).map( n => `  [${n}: stock ${stats[ n ].stock}/${stats[ n ].calls}` + ( stats[ n ].resumes !== undefined ? ` resumes ${stats[ n ].resumes}` : "" ) + "]" ).join( '' ) );
 
 	}

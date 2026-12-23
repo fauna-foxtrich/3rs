@@ -1,6 +1,7 @@
 import { Vector3 } from '../math/Vector3.js';
 import { Object3D } from '../core/Object3D.js';
 import { worldOf } from '../wasm/slab.js';
+import { markStockLodUpdate } from '../wasm/cull.js';
 
 const _v1 = /*@__PURE__*/ new Vector3();
 const _v2 = /*@__PURE__*/ new Vector3();
@@ -39,6 +40,8 @@ class LOD extends Object3D {
 	constructor() {
 
 		super();
+
+		if ( _stockMarked === false ) { _stockMarked = true; markStockLodUpdate( _stockUpdate ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -326,5 +329,8 @@ class LOD extends Object3D {
 
 }
 
+// 3rs cull: three's own update, taken at load (a pure expression) and marked on the first construction
+const _stockUpdate = /*@__PURE__*/ ( () => LOD.prototype.update )();
+let _stockMarked = false;
 
 export { LOD };

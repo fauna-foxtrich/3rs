@@ -9,6 +9,7 @@ import { generateUUID } from '../math/MathUtils.js';
 import { warn } from '../utils.js';
 import { skeletonUpdate } from '../wasm/anim.js';
 import { worldOf } from '../wasm/slab.js';
+import { markStockSkeletonUpdate } from '../wasm/cull.js';
 
 const _offsetMatrix = /*@__PURE__*/ new Matrix4();
 const _identityMatrix = /*@__PURE__*/ new Matrix4();
@@ -46,6 +47,8 @@ class Skeleton {
 	 * If not provided, these matrices will be computed automatically via {@link Skeleton#calculateInverses}.
 	 */
 	constructor( bones = [], boneInverses = [] ) {
+
+		if ( _stockMarked === false ) { _stockMarked = true; markStockSkeletonUpdate( _stockUpdate ); } // 3rs cull
 
 		this.uuid = generateUUID();
 
@@ -414,5 +417,9 @@ class Skeleton {
 	}
 
 }
+
+// 3rs cull: three's own update, taken at load (a pure expression) and marked on the first construction
+const _stockUpdate = /*@__PURE__*/ ( () => Skeleton.prototype.update )();
+let _stockMarked = false;
 
 export { Skeleton };

@@ -85,3 +85,44 @@ a path ending in `|off` is the same tree with `off: ['cull']`.
 - Differential: odd 16 scen. 26,475 items 0 fail; full 105 scen. 981,548 items 0 fail, both against stock r187.
 - 22:10 PST maintainer's bug (mv-draw shadowuser): stock runs user code from inside projectObject (attribute onUpload in objects.update) and it flips frustumCulled / visible of objects later in the walk, which stock then sees; the kernel had decided them all already. Now fill() watches a write counter (cull setters), slab.crossings and the seam's ANY byte around every call into three's code; on a change it finishes that object as stock does and hands the rest of the traversal to stock (resume, list returned unsorted). Second finding on the way (vsm, also on trunk): stock items merged into the kernel's sorted run with a NaN z: stock's comparator then depends on input order; such lists now stay in traversal order. mv-draw: BIT-EXACT, 2 seeds.
 - 23:30 PST final speed run (4 trees, 5 rounds) -> 3rs/bench/cull/results-speed-round2.json; decline threshold moved from 7/8 to 3/4 escaping (75% rows were parity, one cell 0.96x of off). Fresh-page rerun of the declined sprite rows: 0.98x / 1.01x of off (the in-run 0.78x / 0.89x was page history). shake: Object3D only 298,093 B (+1,480).
+
+## Coverage (branch cull/coverage), 2026-12-23
+
+- 08:32 Survey profiles drilled (Mac). skin:50: every drawable escapes, so `mostlyStock` sends the whole scene (about 2,600
+  nodes, bones included) to stock, and the shadow walk with it. mixed:10000: projectStock, account, addStock and a JS sort.
+- 08:50 First version: records per render for Sprites, own spheres, material arrays (cullkinds.js); full-table kernel sort.
+- 08:55 base0 died half way: Chrome on the Mac was updating itself on disk (dyld: framework 159.0.8154.113 not there yet).
+  drive.mjs now retries a launch once. Its skin:50 rows (6 pages): stock 2.686, trunk 2.309.
+- 09:02 wip1, 6 fresh pages a side, mds 9.7: skin:50 2.728 / 2.276 / 1.679 (stock / trunk / wip), mixed 9.085 / 7.592 / 6.654.
+- 09:05 Differential for the kinds written. Findings on the way:
+  - sortObjects = false: stock leaves in item.z whatever its scratch vector held last, from any scene. Not compared.
+  - a user LOD.update runs up front, before the walk, and a LOD hidden by user code inside the walk has already chosen
+    its level. Trunk does the same. Kept, documented.
+  - real bug, fixed: a user Skeleton.update can change spheres already read without leaving a trace (no write, no
+    crossing). It now ends the kernel's verdicts for the rest of that walk, on both the record and the escape path.
+  - on a resumed walk a user LOD.update ran twice (trunk too): now once.
+- 09:14 Profile of the new mixed frame: LOD.update was 0.5-0.65 of the 1.08 ms left (setVisible 0.33, worldOf 0.19), against
+  almost nothing visible in stock: level flags written through accessors, two or three per LOD, every frame, unchanged.
+  Built updateLods: flags read in the records, stored only when they change.
+- 09:25 Hearth is overloaded: gates and mutants moved to Thor (3rs-thor-run). Trunk 152fbdf merged (dc90b4c).
+- 09:30 My mistake: synced a new build into ~/3rs/cull2/rc while its mixed:10000 row was running. That row is void; rerun.
+- 10:10 Scenes with 25/50% material arrays had become slower in the phase bench (1.60 -> 1.76, 2.15 -> 2.45 ms). Pair records (one per
+  distinct geometry + material array) bring them back: 1.62, and 2.18 / 2.25.
+- 10:40 Scenes without any of these kinds pay +0.04 to +0.18 ms at 50k objects (4-6% of the phase). Reordering the hot walk did not help.
+- 11:00 bloom:1 looked slower than trunk (0.125 against 0.120). 10 pages a side, mds 11.5, trunk / without / with "4 nodes or fewer
+  go to stock": 0.120 / 0.124 / 0.100. Adopted (TINY). skin:1 0.090 / 0.085 / 0.085, gltf:1 0.449 / 0.396 / 0.400.
+- 11:20 New Mac rules (one queued job, no pristine timings). Growth-hazards (929feaa) merged: syncInputs kept, params 17-21 pass in it.
+- 11:43 TINY committed (b5a2c97); gate and mutants restarted on Thor on that commit.
+- 12:15 Gate passes at b5a2c97. Mutants there: 35 of 37. "Custom sort functions not called" did not apply (the line is in two places since
+  the growth merge; the mutant now changes both). "LOD: more levels than the cache has" survived: levels past the cache land in the next
+  LOD's cells, which repair themselves, or a resumed walk runs update() again. The code is right, the scenes were weak: new
+  'levels' scenes (one LOD of 11 levels, no user code, moved far and near) catch it at 4 seeds of 4.
+- 12:40 Gate passes at b11f37b. The new scenes shifted the seeds and three other mutants slipped through 4 rounds, so the runner now tries two
+  more blocks of seeds before it calls one missed; the scene for a NaN key on stock-built items has 8 of them, not 2 (3 seeds of 3).
+- 12:45 Spotlight was indexing Chrome's profiles during Mac runs until 12:27 (fixed in tools/env.sh, which mac.sh sources). My rows from
+  before that hold for differences well over 5%. Rerun queued, clean, final build against trunk 929feaa: static:50000, unique:10000, skin:50.
+- 13:15 Clean run 1 (mds 114 at start): static:50000 1.01, unique:10000 0.99, skin:50 2.056 / 1.737. Run 2 (mds 7.3), old trunk / trunk / this:
+  skin:50 2.449 / 2.429 / 1.711, mixed:10000 7.551 / 7.528 / 6.489. Trunk's skin:50 pages are bimodal (2.06 and 2.45).
+- 13:16 Trunk 5b64a53 (wasm-uploads) merged without conflicts, kernel rebuilt.
+- 13:35 Trunk 2dee3e8 (override-first-touch) merged the same way; final gate on that merge.
+- 13:50 Gate passes at 7676101 (749 s on Thor). Done.

@@ -1374,6 +1374,7 @@ function listExposed( o, h, world ) {
 		const c = a[ kOrder ];
 		if ( c !== undefined && c.version === allOrders ) listMirror( c.late, o, h, world, 0 );
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: let the orders be rebuilt instead
+		if ( isBarrier( a, a.parent ) ) return; // the passes from further up do not compute what is below it (see walkListed)
 		a = a.parent;
 
 	}
@@ -1638,6 +1639,13 @@ function enter( o, parentPos ) {
 
 }
 
+// a child of `o` that a tree pass drives from JS instead of computing it
+function isBarrier( child, o ) {
+
+	return child[ kForeign ] !== false || child[ kPivot ] !== null || child.parent !== o || child.updateMatrixWorld !== _baseUMW || child.updateWorldMatrix !== _baseUWM;
+
+}
+
 function walk( o, parentPos ) {
 
 	const k = enter( o, parentPos ), i = o[ kI ];
@@ -1650,7 +1658,7 @@ function walk( o, parentPos ) {
 
 		const child = children[ c ];
 
-		if ( child[ kForeign ] !== false || child[ kPivot ] !== null || child.parent !== o || child.updateMatrixWorld !== _baseUMW || child.updateWorldMatrix !== _baseUWM ) {
+		if ( isBarrier( child, o ) ) {
 
 			// escape hatch ("barrier"): this subtree is driven from JS (stock object, replaced matrix, pivot,
 			// overridden method, or a parent pointer that disagrees with the children list). It is called at
