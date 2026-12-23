@@ -87,6 +87,18 @@ export function shadowRegisterRenderer( renderer, get ) {
 
 // the program's uniforms the continuation touches; ok only for a program with a modelViewMatrix and none of the other
 // per-object uniforms setProgram sets at every draw (normalMatrix, modelMatrix, receiveShadow): MeshDepthMaterial
+// three's bindingStates.setup, called so that it is never inlined into the caller. setup inlines needsUpdate, whose
+// for-in over program.getAttributes() deoptimizes ("wrong map") about 25 times per render in pristine r187 too (one
+// attributes object per program, each its own map). Inlined into a long loop here, every such deopt threw the whole
+// loop's code away: the loop ran unoptimized until a background recompile, many times a render (Mac multi 10k:
+// renderer CPU 40 ms per frame against 20 for three's loop; 3rs/reports/wasm-uploads.md). The call site below has
+// seen two function literals (primed with a no-op on first use, enough calls for V8 to have given setupCall its
+// feedback vector first), so its feedback is megamorphic and TurboFan keeps it a call.
+function setupCall( fn, a, b, c, d, e ) { fn( a, b, c, d, e ); }
+function setupCallNoop() {}
+function setupCallPrime() { for ( let i = 0; i < 512; i ++ ) setupCall( setupCallNoop ); }
+let setupPrimed = false;
+
 function progCtx( program ) {
 
 	const map = program.getUniforms().map, mv = map.modelViewMatrix;
@@ -537,6 +549,7 @@ const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, l
 // upload callback in bindingStates.setup: the rest of the walk is then stock's, as in trunk).
 function cont( r, n ) {
 
+	if ( setupPrimed === false ) { setupPrimed = true; setupCallPrime(); } // see setupCall
 	const w = WK, I = w.I, gl = I.gl, info = I.info.render, objs = w.objs, OSLOT = w.OSLOT, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
 	const light = w.light, type = w.type, getDepthMaterial = w.ctx.getDepthMaterial, epoch = w.epoch;
 	const SG = slotGeometries, SM = slotMaterials;
@@ -577,7 +590,7 @@ function cont( r, n ) {
 		let setup = false;
 		if ( geometry !== geo0 ) {
 
-			I.bindingStates.setup( object, dm, rProg, geometry, geometry.index );
+			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );
 			geo0 = geometry; setup = true;
 			const index = geometry.index;
 			idx = index !== null;

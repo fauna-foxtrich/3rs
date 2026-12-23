@@ -66,8 +66,20 @@ let bP = 0, P = 0, Q = 0, bCMD = 0, CMD = 0, PAY = 0, PUB = 0, ex = null;
 const kCtx = Symbol( '3rs_submitProgram' );
 let OBR = null, OAR = null, MBR = null;
 
+// three's bindingStates.setup, called so that it is never inlined into the caller. setup inlines needsUpdate, whose
+// for-in over program.getAttributes() deoptimizes ("wrong map") about 25 times per render in pristine r187 too (one
+// attributes object per program, each its own map). Inlined into a long loop, every such deopt threw the whole loop's
+// code away: the loop ran unoptimized until a background recompile, many times a render (Mac multi 10k: renderer
+// CPU 40 ms per frame against 20 for three's loop; 3rs/reports/wasm-uploads.md). The call site below has seen two
+// function literals (primed with a no-op on first use, enough calls for V8 to have given setupCall its feedback
+// vector first), so its feedback is megamorphic and TurboFan keeps it a call.
+function setupCall( fn, a, b, c, d, e ) { fn( a, b, c, d, e ); }
+function setupCallNoop() {}
+function setupCallPrime() { for ( let i = 0; i < 512; i ++ ) setupCall( setupCallNoop ); }
+
 function init() {
 
+	setupCallPrime(); // the call site's second function literal (see setupCall)
 	const cfg = globalThis.__3RS;
 	if ( cfg !== undefined && cfg !== null && ( cfg.submitChunk | 0 ) > 0 ) { FAST_CAP = Math.min( 1 << 16, cfg.submitChunk | 0 ); CMD_CAP = 4 * FAST_CAP + 16; }
 	if ( cfg !== undefined && cfg !== null ) cfg.submitStats = submitStats; // bench / test hook: only when the page set __3RS up
@@ -279,150 +291,159 @@ function replay( R, t, l, base, list, scene, camera ) {
 	let material = null, mp = null, program = null, ctx = null, geometry = null;
 	let indexed = false, type = 0, bpe = 0, dStart = 0, dCount = 0;
 
-	outer: while ( from < n ) {
+	// One loop, not a plan loop around a command loop. V8 compiles a hot replay by OSR at the loop it is running, and
+	// leaving an OSR'd inner loop for an outer one deoptimizes the function (Maglev: "exit from OSR'd inner loop"); a
+	// 10k list is 5 plans, so that was a deopt and a background recompile of replay about every render
+	// (3rs/reports/wasm-uploads.md).
+	let plan = true, epoch0 = 0, w = 0, k = 0, pending = false, last = - 1;
 
-		if ( replans > MAX_REPLANS || list.length !== n ) {
+	for ( ; ; ) {
 
-			// mv's cap: the rest is three's loop (also if user code changed the list's length)
-			submitStats.capped ++;
-			for ( let i = from, il = list.length; i < il; i ++ ) {
+		if ( plan === true ) {
 
-				const it = list[ i ], o = it.object;
-				if ( o.layers.test( cl ) ) { renderObject( o, scene, camera, it.geometry, it.material, it.group ); nStock ++; }
+			if ( from >= n ) break;
 
-			}
+			if ( replans > MAX_REPLANS || list.length !== n ) {
 
-			break;
+				// mv's cap: the rest is three's loop (also if user code changed the list's length)
+				submitStats.capped ++;
+				for ( let i = from, il = list.length; i < il; i ++ ) {
 
-		}
-
-		// facts are valid while no user code ran since they were synced (R3); re-read the rest of the list if it did
-		if ( factsValid( t, l ) === false ) resync( t, l, list, base, from, n );
-
-		// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
-		const F64 = MEM_F64, ce = camera.matrixWorldInverse.elements;
-		for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
-		U32 = MEM_U32;
-		U32[ Q + 4 ] = from; U32[ Q + 6 ] = cl.mask | 0;
-
-		ex.submit_plan( bP );
-		slab.crossings ++; submitStats.crossings ++;
-		const epoch0 = userEpoch;
-		let w = CMD, k = 0, pending = false, last = - 1;
-
-		for ( ; ; ) {
-
-			const word = MEM_U32[ w ], op = word & 255;
-
-			if ( op === OP_FAST ) {
-
-				const pos = word >>> 8, bits = MEM_U32[ w + 1 ];
-				w += 2;
-				if ( ( bits & B_DRAW ) !== 0 ) { dStart = MEM_U32[ w ]; dCount = MEM_U32[ w + 1 ]; w += 2; }
-				const it = list[ pos ], o = it.object;
-
-				if ( o.onBeforeRender !== OBR || o.onAfterRender !== OAR ) {
-
-					// SCAFFOLD (S6: hook bits by accessor): a hook the plan could not see. Three draws it; the rest is replanned.
-					if ( pending ) syncCaches( ctx, last );
-					renderObject( o, scene, camera, it.geometry, it.material, it.group );
-					factsStale( t ); // the hook may have changed anything the facts say: read them again (not a global epoch bump:
-					// trunk's loop runs object hooks without one, and shadowBegin would take the next shadow pass stock)
-					nStock ++;
-					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
-					continue outer;
+					const it = list[ i ], o = it.object;
+					if ( o.layers.test( cl ) ) { renderObject( o, scene, camera, it.geometry, it.material, it.group ); nStock ++; }
 
 				}
 
-				if ( ( bits & B_RUN0 ) !== 0 ) {
-
-					material = it.material;
-					mp = properties.get( material );
-					program = mp.currentProgram;
-					ctx = program[ kCtx ];
-					if ( ctx === undefined ) ctx = makeCtx( program );
-
-				}
-
-				// setProgram, as stock runs it for a continuation draw
-				const rs = o[ kReceiveShadow ]; // the accessor's own field: the plan made objects with a shadowed accessor STOCK (SF_BLIND)
-				if ( mp.receiveShadow !== rs ) { mp.receiveShadow = rs; ctx.u.setValue( gl, 'receiveShadow', rs ); }
-
-				// publication at the stock moment (RENDER-SEAM S4 mirrors): the kernel wrote the slot's `mv` column where
-				// it was free (or found these exact bits there), so making the two matrices public is setting the C bits
-				if ( ( bits & B_PUB ) === 0 ) { const f = o[ kF ] + 3, s = MEM_U8[ f ]; if ( ( s & MV_CURRENT ) !== MV_CURRENT ) MEM_U8[ f ] = s | MV_CURRENT; } else mvPublishFast( o, PUB + k * W );
-
-				const pay = PAY + k * W;
-				if ( ( bits & B_MV ) !== 0 && ctx.mv !== null ) gl.uniformMatrix4fv( ctx.mv, false, MEM_F32, pay, 16 );
-				if ( ( bits & B_NM ) !== 0 && ctx.nm !== null ) gl.uniformMatrix3fv( ctx.nm, false, MEM_F32, pay + 16, 9 );
-				if ( ( bits & B_MM ) !== 0 && ctx.mm !== null ) gl.uniformMatrix4fv( ctx.mm, false, MEM_F32, pay + 25, 16 );
-
-				// setMaterial: only the front face can change within a run
-				if ( ( bits & B_FLIPCHG ) !== 0 ) state.setFlipSided( ( bits & B_FLIP ) !== 0 );
-
-				if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; bindingStates.setup( o, material, program, geometry, geometry.index ); }
-
-				if ( ( bits & B_DRAW ) !== 0 ) {
-
-					if ( ( bits & B_GEO ) === 0 ) geometry = it.geometry;
-					const index = geometry.index;
-					indexed = index !== null;
-					if ( indexed ) { const a = attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
-
-				}
-
-				if ( indexed ) gl.drawElements( 4, dCount, type, dStart * bpe ); else gl.drawArrays( 4, dStart, dCount );
-				info.calls ++;
-				info.triangles += dCount / 3;
-
-				pending = true; last = k; k ++; nFast ++;
-
-				if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) {
-
-					// an attribute's onUploadCallback ran inside setup: the rest is replanned
-					syncCaches( ctx, last );
-					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
-					continue outer;
-
-				}
-
-			} else if ( op === OP_STOCK ) {
-
-				const pos = word >>> 8;
-				w ++;
-				const it = list[ pos ], o = it.object;
-
-				if ( o.layers.test( cl ) ) {
-
-					const m = it.material;
-					const hooked = o.onBeforeRender !== OBR || o.onAfterRender !== OAR || m.onBeforeRender !== MBR; // user code runs in there
-					renderObject( o, scene, camera, it.geometry, m, it.group );
-					nStock ++;
-
-					if ( hooked || userEpoch !== epoch0 ) {
-
-						if ( hooked ) factsStale( t );
-
-						from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
-						continue outer;
-
-					}
-
-				}
-
-			} else if ( op === OP_SYNC ) {
-
-				syncCaches( ctx, word >>> 8 );
-				pending = false;
-				w ++;
-
-			} else {
-
-				// END: the plan stopped (payload full) or the list is done; its carry goes on in the next call
-				from = MEM_U32[ Q + 4 ];
 				break;
 
 			}
+
+			// facts are valid while no user code ran since they were synced (R3); re-read the rest of the list if it did
+			if ( factsValid( t, l ) === false ) resync( t, l, list, base, from, n );
+
+			// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
+			const F64 = MEM_F64, ce = camera.matrixWorldInverse.elements;
+			for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
+			U32 = MEM_U32;
+			U32[ Q + 4 ] = from; U32[ Q + 6 ] = cl.mask | 0;
+
+			ex.submit_plan( bP );
+			slab.crossings ++; submitStats.crossings ++;
+			epoch0 = userEpoch;
+			w = CMD; k = 0; pending = false; last = - 1;
+			plan = false;
+
+		}
+
+		const word = MEM_U32[ w ], op = word & 255;
+
+		if ( op === OP_FAST ) {
+
+			const pos = word >>> 8, bits = MEM_U32[ w + 1 ];
+			w += 2;
+			if ( ( bits & B_DRAW ) !== 0 ) { dStart = MEM_U32[ w ]; dCount = MEM_U32[ w + 1 ]; w += 2; }
+			const it = list[ pos ], o = it.object;
+
+			if ( o.onBeforeRender !== OBR || o.onAfterRender !== OAR ) {
+
+				// SCAFFOLD (S6: hook bits by accessor): a hook the plan could not see. Three draws it; the rest is replanned.
+				if ( pending ) syncCaches( ctx, last );
+				renderObject( o, scene, camera, it.geometry, it.material, it.group );
+				factsStale( t ); // the hook may have changed anything the facts say: read them again (not a global epoch bump:
+				// trunk's loop runs object hooks without one, and shadowBegin would take the next shadow pass stock)
+				nStock ++;
+				from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
+				plan = true; continue;
+
+			}
+
+			if ( ( bits & B_RUN0 ) !== 0 ) {
+
+				material = it.material;
+				mp = properties.get( material );
+				program = mp.currentProgram;
+				ctx = program[ kCtx ];
+				if ( ctx === undefined ) ctx = makeCtx( program );
+
+			}
+
+			// setProgram, as stock runs it for a continuation draw
+			const rs = o[ kReceiveShadow ]; // the accessor's own field: the plan made objects with a shadowed accessor STOCK (SF_BLIND)
+			if ( mp.receiveShadow !== rs ) { mp.receiveShadow = rs; ctx.u.setValue( gl, 'receiveShadow', rs ); }
+
+			// publication at the stock moment (RENDER-SEAM S4 mirrors): the kernel wrote the slot's `mv` column where
+			// it was free (or found these exact bits there), so making the two matrices public is setting the C bits
+			if ( ( bits & B_PUB ) === 0 ) { const f = o[ kF ] + 3, s = MEM_U8[ f ]; if ( ( s & MV_CURRENT ) !== MV_CURRENT ) MEM_U8[ f ] = s | MV_CURRENT; } else mvPublishFast( o, PUB + k * W );
+
+			const pay = PAY + k * W;
+			if ( ( bits & B_MV ) !== 0 && ctx.mv !== null ) gl.uniformMatrix4fv( ctx.mv, false, MEM_F32, pay, 16 );
+			if ( ( bits & B_NM ) !== 0 && ctx.nm !== null ) gl.uniformMatrix3fv( ctx.nm, false, MEM_F32, pay + 16, 9 );
+			if ( ( bits & B_MM ) !== 0 && ctx.mm !== null ) gl.uniformMatrix4fv( ctx.mm, false, MEM_F32, pay + 25, 16 );
+
+			// setMaterial: only the front face can change within a run
+			if ( ( bits & B_FLIPCHG ) !== 0 ) state.setFlipSided( ( bits & B_FLIP ) !== 0 );
+
+			if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; setupCall( bindingStates.setup, o, material, program, geometry, geometry.index ); }
+
+			if ( ( bits & B_DRAW ) !== 0 ) {
+
+				if ( ( bits & B_GEO ) === 0 ) geometry = it.geometry;
+				const index = geometry.index;
+				indexed = index !== null;
+				if ( indexed ) { const a = attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
+
+			}
+
+			if ( indexed ) gl.drawElements( 4, dCount, type, dStart * bpe ); else gl.drawArrays( 4, dStart, dCount );
+			info.calls ++;
+			info.triangles += dCount / 3;
+
+			pending = true; last = k; k ++; nFast ++;
+
+			if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) {
+
+				// an attribute's onUploadCallback ran inside setup: the rest is replanned
+				syncCaches( ctx, last );
+				from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
+				plan = true; continue;
+
+			}
+
+		} else if ( op === OP_STOCK ) {
+
+			const pos = word >>> 8;
+			w ++;
+			const it = list[ pos ], o = it.object;
+
+			if ( o.layers.test( cl ) ) {
+
+				const m = it.material;
+				const hooked = o.onBeforeRender !== OBR || o.onAfterRender !== OAR || m.onBeforeRender !== MBR; // user code runs in there
+				renderObject( o, scene, camera, it.geometry, m, it.group );
+				nStock ++;
+
+				if ( hooked || userEpoch !== epoch0 ) {
+
+					if ( hooked ) factsStale( t );
+
+					from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
+					plan = true; continue;
+
+				}
+
+			}
+
+		} else if ( op === OP_SYNC ) {
+
+			syncCaches( ctx, word >>> 8 );
+			pending = false;
+			w ++;
+
+		} else {
+
+			// END: the plan stopped (payload full) or the list is done; its carry goes on in the next call
+			from = MEM_U32[ Q + 4 ];
+			plan = true;
 
 		}
 
