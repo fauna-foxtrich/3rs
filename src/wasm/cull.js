@@ -57,7 +57,7 @@
 // same render, reads the same verdict (render seam S3: no handover object).
 
 import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
-import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
+import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
@@ -1141,9 +1141,11 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 // order meanwhile (it reached orderOf on the scene), positions mean nothing any more: the path is the parent
 // chain, lengths are read live and groupOrder is worked out from the ancestors as they are now.
 // Returns 1: the list is in traversal order, the caller sorts.
-function resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
+function resume( ord, stamp0, user, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
 
-	userCode(); // what was synced for submit and for the shadow pass was read before the user code that brought us here
+	// what was synced for submit was read before what brought us here. If that is known to be the user's code, the shadow
+	// pass cannot go by it either (a wasm call alone may be three's own: a bounding sphere computed by the geom organ)
+	if ( user ) userCode(); else shadowCode();
 	cullStats.resumes ++;
 
 	const kids = o.children;
@@ -1411,7 +1413,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 				if ( ok ) noItems( t, e + 1, nvis );
 				const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
-				const r = resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+				const r = resume( ord, stamp0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
 				if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
 				return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 
@@ -1441,7 +1443,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 					else finishStock( o, geometry, camera, slab.F64[ t.GO + e ], sortObjects, list, projScreenMatrix );
 					if ( ok ) ok = account( t, list, k, b0, b1, b2 );
 					const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
-					const r = resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+					const r = resume( ord, stamp0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
 					if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
 					return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 
