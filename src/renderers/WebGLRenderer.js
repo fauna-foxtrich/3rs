@@ -2160,7 +2160,7 @@ class WebGLRenderer {
 
 		function renderObjects( renderList, scene, camera ) {
 
-			if ( _submit === null ) _submit = { gl: _gl, state, bindingStates, properties, attributes, info, renderObject };
+			if ( _submit === null ) _submit = { gl: _gl, state, bindingStates, properties, attributes, info, renderObject, setProgram, geometries, getTargetPixelRatio };
 			const gated = _clippingEnabled === true || _nodesHandler !== null || _this.renderBufferDirect !== _renderBufferDirect || ( scene.isScene === true && scene.overrideMaterial !== null );
 			if ( submitList( _submit, renderList, currentRenderList, scene, camera, gated ) === false ) renderObjectsStock( renderList, scene, camera );
 
@@ -2456,7 +2456,7 @@ class WebGLRenderer {
 
 		}
 
-		function setProgram( camera, scene, geometry, material, object ) {
+		function setProgram( camera, scene, geometry, material, object, head ) { // 3rs S8: `head`, the caller (submit.js) uploads the three matrices
 
 			if ( scene.isScene !== true ) scene = _emptyScene; // scene could be a Mesh, Line, Points, ...
 
@@ -2895,6 +2895,7 @@ class WebGLRenderer {
 
 			// common matrices
 
+			if ( head === true ) return program;
 			const _nmU = p_uniforms.map.normalMatrix; // 3rs: one lookup serves mvSync's question and the upload (WebGLUniforms.setValue's body)
 			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object, _nmU !== undefined ) ); // 3rs S4: up to date, not handed out; the normal matrix only where uploaded (mv.js)
 			if ( _nmU !== undefined ) _nmU.setValue( _gl, object[ kNM ] );
