@@ -1,4 +1,6 @@
 ﻿import { IntType } from '../../constants.js';
+import { bindFind, bindKeep, bindDrop } from '../../wasm/bind.js';
+import { userEpoch } from '../../wasm/render.js';
 
 function WebGLBindingStates( gl, attributes ) {
 
@@ -10,7 +12,41 @@ function WebGLBindingStates( gl, attributes ) {
 	let currentState = defaultState;
 	let forceUpdate = false;
 
+	// 3RS-HOOK: submit S8 (RENDER-SEAM §8 wrapper; src/wasm/bind.js): the state three would find for this draw, when its
+	// needsUpdate would say false and its index upload would do nothing; else three's own setup below. Returns the state.
 	function setup( object, material, program, geometry, index ) {
+
+		if ( material.wireframe === true ) { setupStock( object, material, program, geometry, index ); return currentState; }
+
+		if ( forceUpdate === false ) {
+
+			const state = bindFind( program, geometry, index );
+			if ( state !== null ) return enter( state );
+
+		}
+
+		const epoch = userEpoch;
+		setupStock( object, material, program, geometry, index );
+		// an index upload callback inside may have changed the geometry after three saved what it set up: no record then
+		bindKeep( currentState, object, material, program, geometry, index, attributes, epoch === userEpoch );
+		return currentState;
+
+	}
+
+	function enter( state ) {
+
+		if ( currentState !== state ) {
+
+			currentState = state;
+			gl.bindVertexArray( state.object );
+
+		}
+
+		return state;
+
+	}
+
+	function setupStock( object, material, program, geometry, index ) {
 
 		let updateBuffers = false;
 
@@ -140,7 +176,8 @@ function WebGLBindingStates( gl, attributes ) {
 			attributeDivisors: attributeDivisors,
 			object: vao,
 			attributes: {},
-			index: null
+			index: null,
+			b: null // 3rs: what bindFind compares (src/wasm/bind.js)
 
 		};
 
@@ -503,7 +540,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 					for ( const wireframe in stateMap ) {
 
-						deleteVertexArrayObject( stateMap[ wireframe ].object );
+						deleteVertexArrayObject( bindDrop( stateMap[ wireframe ] ).object ); // 3rs: no longer found by bindFind
 
 						delete stateMap[ wireframe ];
 
@@ -537,7 +574,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 				for ( const wireframe in stateMap ) {
 
-					deleteVertexArrayObject( stateMap[ wireframe ].object );
+					deleteVertexArrayObject( bindDrop( stateMap[ wireframe ] ).object ); // 3rs: no longer found by bindFind
 
 					delete stateMap[ wireframe ];
 
@@ -569,7 +606,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 				for ( const wireframe in stateMap ) {
 
-					deleteVertexArrayObject( stateMap[ wireframe ].object );
+					deleteVertexArrayObject( bindDrop( stateMap[ wireframe ] ).object ); // 3rs: no longer found by bindFind
 
 					delete stateMap[ wireframe ];
 
@@ -601,7 +638,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 				for ( const wireframe in stateMap ) {
 
-					deleteVertexArrayObject( stateMap[ wireframe ].object );
+					deleteVertexArrayObject( bindDrop( stateMap[ wireframe ] ).object ); // 3rs: no longer found by bindFind
 
 					delete stateMap[ wireframe ];
 
@@ -649,6 +686,8 @@ function WebGLBindingStates( gl, attributes ) {
 	return {
 
 		setup: setup,
+		forced: () => forceUpdate, // 3rs
+		enter: enter, // 3rs
 		reset: reset,
 		resetDefaultState: resetDefaultState,
 		dispose: dispose,

@@ -360,14 +360,15 @@ function replay( R, t, l, base, list, scene, camera ) {
 				// setMaterial: only the front face can change within a run
 				if ( ( bits & B_FLIPCHG ) !== 0 ) state.setFlipSided( ( bits & B_FLIP ) !== 0 );
 
-				if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; bindingStates.setup( o, material, program, geometry, geometry.index ); }
+				let bind = null; // S8 (bind.js): the state's record names the index's buffer
+				if ( ( bits & B_GEO ) !== 0 ) { geometry = it.geometry; bind = bindingStates.setup( o, material, program, geometry, geometry.index ).b; }
 
 				if ( ( bits & B_DRAW ) !== 0 ) {
 
 					if ( ( bits & B_GEO ) === 0 ) geometry = it.geometry;
 					const index = geometry.index;
 					indexed = index !== null;
-					if ( indexed ) { const a = attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
+					if ( indexed ) { const a = bind !== null ? bind.ib : attributes.get( index ); type = a.type; bpe = a.bytesPerElement; }
 
 				}
 
