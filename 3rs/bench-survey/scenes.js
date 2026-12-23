@@ -16,7 +16,7 @@ export async function build( THREE, kind, N, opts = {} ) {
 	const canvas = document.createElement( 'canvas' );
 	canvas.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;z-index:0`;
 	document.body.appendChild( canvas );
-	const renderer = new THREE.WebGLRenderer( { canvas, antialias: [ 'gltf', 'skin', 'inst', 'bloom' ].includes( kind ), powerPreference: 'high-performance' } );
+	const renderer = new THREE.WebGLRenderer( { canvas, antialias: [ 'gltf', 'skin', 'inst', 'instpose', 'bloom' ].includes( kind ), powerPreference: 'high-performance' } );
 	renderer.setPixelRatio( 1 );
 	renderer.setSize( W, H, false );
 
@@ -262,7 +262,7 @@ export async function build( THREE, kind, N, opts = {} ) {
 		camera.position.set( 1, 2 + side * 0.4, - 5 - side * 1.1 ); camera.lookAt( 0, 1, 0 );
 		mutate = () => { for ( let i = 0; i < mixers.length; i ++ ) mixers[ i ].update( 1 / 60 ); };
 
-	} else if ( kind === 'inst' ) {
+	} else if ( kind === 'inst' || kind === 'instpose' ) {
 
 		// three's webgl_instancing_dynamic: 100x100 InstancedMesh, RoomEnvironment PMREM, every instance's matrix
 		// decomposed / recomposed / set each frame by the app, computeBoundingSphere each frame; colour tween off
@@ -302,6 +302,16 @@ export async function build( THREE, kind, N, opts = {} ) {
 			target.set( Math.sin( time / 4 ) * - 8, 0, Math.cos( time / 2 ) * - 8 );
 			camera.lookAt( target );
 			for ( let i = 0; i < mesh.count; i ++ ) {
+
+				if ( kind === 'instpose' ) { // the other common idiom: every instance's pose set from numbers, nothing read back
+
+					dummy.position.set( offset - i % amount, Math.sin( time + i ), offset - Math.floor( i / amount ) );
+					dummy.rotation.set( 0, time + i, 0 );
+					dummy.updateMatrix();
+					mesh.setMatrixAt( i, dummy.matrix );
+					continue;
+
+				}
 
 				mesh.getMatrixAt( i, dummy.matrix );
 				dummy.matrix.decompose( dummy.position, dummy.quaternion, dummy.scale );
