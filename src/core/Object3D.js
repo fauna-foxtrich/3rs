@@ -81,7 +81,7 @@ function _installSlabAccessors() {
 	// An instance (or subclass prototype) that is assigned its own updateMatrixWorld / updateWorldMatrix must be
 	// driven from JS from then on. Assignment cannot be observed on a plain method, so these two become accessors
 	// that hand out the same functions; assigning defines an ordinary data property, as it would in stock.
-	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix' ] ) {
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ] ) {
 
 		const method = Object3D.prototype[ name ];
 		Object.defineProperty( Object3D.prototype, name, {
@@ -167,7 +167,7 @@ function _pendingWorld( object ) {
 // can this slab-backed object's matrices be computed by the kernel?
 function _kernelDriven( object ) {
 
-	if ( object[ kForeign ] !== false || object[ kPivot ] !== null ) return false;
+	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix ) return false;
 	const parent = object.parent;
 	return parent === null || parent[ kForeign ] === false;
 
@@ -1950,7 +1950,7 @@ Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 const _organStock = /*@__PURE__*/ ( () => {
 
 	const p = Object3D.prototype, o = {};
-	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers', 'onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow', 'castShadow', 'receiveShadow' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers', 'onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow', 'castShadow', 'receiveShadow' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
 	return o;
 
 } )();

@@ -1760,11 +1760,11 @@ const OUT_U = wasmBroken ? 0 : _map.outU >>> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 3 << 11 );
-let _n, _barriers, _bat, _bend, _ex, _objs, _partial;
-let _baseUMW, _baseUWM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
+let _n, _barriers, _bat, _bend, _bup, _ex, _objs, _partial;
+let _baseUMW, _baseUWM, _baseUM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
 
 /** Called once by Object3D.js. */
-export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; }
+export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; _baseUM = proto.updateMatrix; }
 
 function enter( o, parentPos ) {
 
@@ -1781,7 +1781,7 @@ function enter( o, parentPos ) {
 // a child of `o` that a tree pass drives from JS instead of computing it
 function isBarrier( child, o ) {
 
-	return child[ kForeign ] !== false || child[ kPivot ] !== null || child.parent !== o || child.updateMatrixWorld !== _baseUMW || child.updateWorldMatrix !== _baseUWM;
+	return child[ kForeign ] !== false || child[ kPivot ] !== null || child.parent !== o || child.updateMatrixWorld !== _baseUMW || child.updateWorldMatrix !== _baseUWM || child.updateMatrix !== _baseUM;
 
 }
 
