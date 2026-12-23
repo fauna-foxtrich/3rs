@@ -7,3 +7,5 @@
 - 11:38 80 mutants, all fail. 19 survived the first round: most because the change came in the same step as the hand-out. Every case now also runs with the hand-out two frames earlier.
 - 11:47 The one Mac job (on 31f899a): gate clip +16 %, Horse +5 %, 180-track scene level.
 - 11:59 Same rows on hearth's Chrome reproduce it (+9 %, +7 %). kWBGen was added to PropertyMixers at first use; set in mixerBuffer instead, both are level (1.005, 0.994). Not re-timed on the Mac: the task allowed one job.
+- 12:33 Second Mac job (b21142a): gate clip level, Horse +8 % in all six pages.
+- 12:45 Cause: the prototype check, 100 instructions per mixer.update by perf stat. Only its four PropertyMixer compares, read through let variables, did not fold. Through constant objects: level with trunk in instructions (9f700f0). Needs a Mac run.

@@ -40,8 +40,8 @@ somebody *took* the thing, not that they changed it:
    A read after the kernel copied the array retires the copy; from then on JS plays the array itself. Track factories
    are exempt, or the second character playing a clip would retire the first one's copies (my first version did that, and
    was 3x slower on a crowd). The scenario now checks that a crowd spawned later stays on the kernel.
-3. **25 compares per `mixer.update`** cover the prototypes and statics. Written against constants they cost about 10 ns;
-   the same list through `X.prototype` cost 40.
+3. **25 compares per `mixer.update`** cover the prototypes and statics. Written so that every operand hangs off a module
+   constant, V8 folds them away: no instructions measured beyond trunk (see Speed).
 4. **`_onChange` on a slab quaternion** calls a hook, which also computes the Euler the old callback still owed.
 
 Patches made by a `loop` / `finished` listener count for the rest of the same update, as in stock.
@@ -71,7 +71,7 @@ Also: a prototype patched from inside a track's own `evaluate` or a setter (not 
 - `3rs/diff/scenarios/anim-patch.js` (gate entry `anim-patch.scenario.mjs`, 4 seeds): 93 cases, each run twice, once
   with the hand-out in the same step as the change and once two frames before it. 2,988 records and 92,510 numbers per
   seed. Bit-exact here; on trunk 85 of the 93 differ.
-- `python3 3rs/tools/anim-patch-mutants.py`: 80 mutants, one per compare, hook, accessor and rebuild. **All 80 fail.**
+- `python3 3rs/tools/anim-patch-mutants.py`: 81 mutants, one per compare, hook, accessor and rebuild. **All 81 fail.**
   Not mutated: the setters of the three PropertyMixer accessors (a case would need a hand-built list of PropertyMixers).
 - `growth-hazards` still bit-exact, and its two anim mutants still fail. Its patched action now runs wholly in JS, because the
   scenario reads `_interpolants`; the growth sites it aims at are in that path.
@@ -81,8 +81,35 @@ Also: a prototype patched from inside a track's own `evaluate` or a setter (not 
 
 ## Speed
 
-**The one Mac job allowed measured 31f899a, not the final code, and found a regression.** It is fixed since, but the fix has
-only been timed on hearth. Ratios are branch / trunk, `mixer.update` only, `3rs/test/anim/cov-bench.js` in Chrome.
+Two Mac jobs so far, and each found a regression that was then fixed. **The final code, 9f700f0, has not run on the Mac.**
+
+### Second Mac job: b21142a against 929feaa (6 pages per side, one locked job, 12:33:09 to 12:35:23)
+
+| scene | trunk | b21142a | ratio [min-max over pages] | reading |
+|---|---:|---:|---:|---|
+| gate clip x 300 | 1.160 ms | 1.160 ms | 1.007 [1.000-1.018] | level (the timer steps are 0.02 ms) |
+| gate clip x 1 | 2.85 us | 2.85 us | 0.997 [0.982-1.000] | level |
+| 180 tracks x 300 | 1.600 ms | 1.625 ms | 1.012 [1.000-1.021] | at most one timer step (0.033 ms); unresolved |
+| Horse x 3000 | 0.525 ms | 0.5625 ms | **1.080** [1.048-1.107] | **slower in all six pages** |
+
+TMPDIR was `~/3rs/tmp/`. Spotlight averaged 6.6 % CPU before a page and 3.8 % after, 24.9 % at most, so it was not
+silent, but the Horse gap is also there on pages where it was near zero. Raw: `anim-patch-mac/run2-b21142a.log`.
+
+**Why Horse was slower.** It is one track per mixer, so it shows the fixed cost: about 14 ns per `mixer.update`. Instructions
+per `mixer.update` in Node on hearth (`perf stat`, a one-track morph clip x 3000, two runs each):
+
+| trunk | b21142a | b21142a, prototype check stubbed out | 9f700f0 |
+|---:|---:|---:|---:|
+| 2,602-2,624 | 2,685-2,715 | 2,582-2,612 | 2,590-2,624 |
+
+The prototype check accounts for all the extra instructions; that those are the 14 ns is inferred. 21 of its 25 compares already folded to nothing; the four on PropertyMixer read
+their operands through `let` variables, which V8 cannot fold. They now go through constant objects, and the rare path is a
+function of its own. Horse on hearth's Chrome, 16 pages: b21142a 1.053, 9f700f0 0.998, but single pages spread from 0.5 to 1.8, so
+that is agreement, not proof (`anim-patch-mac/hearth-chrome-horse.log`; `r187` is b21142a, `tree` is 9f700f0).
+
+### First Mac job: 31f899a
+
+"Final code" in this table is b21142a. Ratios are branch / trunk, `mixer.update` only, `3rs/test/anim/cov-bench.js` in Chrome.
 
 | scene | Mac trunk | Mac, 31f899a (6 pages) | hearth, 31f899a (8 pages) | hearth, final code (8 pages) |
 |---|---:|---:|---:|---:|
@@ -93,9 +120,8 @@ only been timed on hearth. Ratios are branch / trunk, `mixer.update` only, `3rs/
 
 Mac: mean ratio; hearth: median of paired ratios, pages interleaved; [min-max] over pages. The cause: `kWBGen` was added to
 each PropertyMixer at first use, so PropertyMixers ended up with several hidden classes. I infer that from the effect: the
-fix is the one line that gives them all one shape, in `mixerBuffer`. hearth was a shared, loaded box (load 3 to 6), so it rules out
-the 5 to 16 % seen before, not a 1 or 2 % effect. **The Mac rows need a rerun on the final commit.**
-Raw logs: `anim-patch-mac/run.log` (Mac), `anim-patch-mac/hearth-chrome.log` (there `r187` is 31f899a and `tree` is the final code).
+fix is the one line that gives them all one shape, in `mixerBuffer`. hearth was a shared, loaded box (load 3 to 6), and its
+level Horse row was wrong: the second Mac job found 8 %. Raw logs: `anim-patch-mac/run.log` (Mac), `anim-patch-mac/hearth-chrome.log` (there `r187` is 31f899a and `tree` is the final code).
 
 Set-up costs, hearth Node, trunk / 31f899a: `new KeyframeTrack` 0.37 / 0.69 us; first update of 120 tracks 64 / 93 us (once per
 action); mixer + clipAction + play about 295 us both; `new Object3D` 3.9 us both.
@@ -109,7 +135,7 @@ action); mixer + clipAction + play about 295 us both; `new Object3D` 3.9 us both
 | Object3D only | 347,732 | 347,912 (+180) | KERNEL |
 | Scene+Mesh+BoxGeometry+camera | 700,276 | 700,456 (+180) | KERNEL GEOM |
 | +Raycaster | 740,708 | 740,888 (+180) | KERNEL GEOM RAYCAST |
-| +AnimationMixer | 520,603 | 536,789 (+16,186) | KERNEL ANIM |
+| +AnimationMixer | 520,603 | 537,530 (+16,927) | KERNEL ANIM |
 
 The gate allows 2 KB min+gzip per entry; +AnimationMixer uses most of that (figure under State). No new wasm module.
 
@@ -123,12 +149,11 @@ The gate allows 2 KB min+gzip per entry; +AnimationMixer uses most of that (figu
 
 ## State
 
-- Merge-ready: yes for correctness; rerun the Mac speed rows first (above). Branch fix/anim-patch, not merged, not pushed. No kernel
-  change. Trunk was still 929feaa when the gate finished.
-- Gate: quick gate **PASS** on b21142a (`3rs-thor-run animp`, Thor, 585 s; the commit after it touches only this report):
-  oracle PASS 4985 x 3 (45 within tolerance, Thor's clean-tree baseline); bundle PASS against 929feaa (+1,659 B
+- Merge-ready: correctness yes; speed not confirmed. Horse missed the bar at b21142a, and its fix (9f700f0) needs a Mac run.
+- Branch fix/anim-patch, not merged, not pushed. No kernel change. Trunk was still 929feaa when the gate finished.
+- Gate: quick gate **PASS** on 9f700f0 (`3rs-thor-run animp`, Thor, 551 s; the commit after it touches only this report, its logs and the lab notes):
+  oracle PASS 4985 x 3 (45 within tolerance, Thor's clean-tree baseline); bundle PASS against 929feaa (+1,763 B
   min+gzip largest, +AnimationMixer, of 2 KB allowed; no new wasm); unit PASS +0 −0; diff PASS 16 scenarios, 1,226,635,719
-  cases, 0 mismatches; trace PASS 25/25 identical (83,159 GL calls); coverage PASS (anim 92 %, all equal to base); churn PASS.
-- Also rerun on that code: the 93 cases (0 differ) and the 80 mutants (all fail). `mixer-diff` and `gltf-diff` ran on
-  31f899a, before the one-line shape fix.
-- Left: a Mac rerun of the gate clip and Horse; the six documented cases, of which the array held from before the first update matters most.
+  cases, 0 mismatches; trace PASS 25/25 identical (83,159 GL calls); coverage PASS (all equal to base); churn PASS.
+- Also rerun on that code: the 93 cases (0 differ) and the 81 mutants (all fail). `mixer-diff` and `gltf-diff` last ran on 31f899a.
+- Left: the Mac run; the six documented cases, of which the array held from before the first update matters most.
