@@ -138,7 +138,15 @@ in `geometry.groups`, or -1) and VAR (materialVariant) are filled. In the shadow
 
 ## State
 
-Merge-ready: GATESTATE
+Merge-ready: **yes**. Contains trunk 2dee3e8. Quick gate on Thor at 7676101 (only this report and the lab notes change after it):
+
+```
+deviations PASS; unit PASS +0 −0; oracle PASS 4985 × 3, 45 within tolerance (Thor's figure on a clean tree)
+diff PASS 15 scenarios, 1,227,501,664 cases, 0 mismatches; trace PASS 25/25 streams, 83,159 GL calls
+coverage PASS, all organs unchanged (cull 100%); churn PASS, heap 17.1 MB (bound 17.5)
+bundle PASS, largest +4,845 B (WebGLRenderer app), 5 entries declared; speed not measured (--quick)
+PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
+```
 
 - skin:50 2.429 → 1.711 ms, mixed:10000 7.528 → 6.489 ms against trunk (table above). bloom:1 0.120 → 0.100 (run before the Spotlight fix).
 - Left: 4 to 6% of the visibility phase in scenes without these kinds (about 0.1 ms of 15.7 at 50,000 objects; whole-frame ranges overlap).

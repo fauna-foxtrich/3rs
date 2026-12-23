@@ -125,3 +125,4 @@ a path ending in `|off` is the same tree with `off: ['cull']`.
   skin:50 2.449 / 2.429 / 1.711, mixed:10000 7.551 / 7.528 / 6.489. Trunk's skin:50 pages are bimodal (2.06 and 2.45).
 - 13:16 Trunk 5b64a53 (wasm-uploads) merged without conflicts, kernel rebuilt.
 - 13:35 Trunk 2dee3e8 (override-first-touch) merged the same way; final gate on that merge.
+- 13:50 Gate passes at 7676101 (749 s on Thor). Done.
