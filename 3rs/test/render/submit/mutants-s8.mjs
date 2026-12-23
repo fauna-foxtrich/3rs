@@ -21,7 +21,7 @@ const MUTANTS = [
 	[ 'record never voided', B, "r.index = undefined; // void: three's setup is about to change what the state was set up from", '', 'if ( state.b !== null ) state.b.index = undefined; return;', 'return;' ],
 	[ 'InstancedMesh recorded', B, 'object.isInstancedMesh === true || material.isRawShaderMaterial === true || ', '' ],
 	[ 'RawShaderMaterial recorded', B, ' || material.isRawShaderMaterial === true', '' ],
-	[ 'any program recorded', B, "plain = false;", '' ],
+	[ 'any program recorded', B, 'plain = false;', 'plain = true;' ],
 	[ 'released states still found', B, 'if ( i !== - 1 ) b.splice( i, 1 );', '' ],
 	[ 'forceUpdate ignored', S, 'if ( forceUpdate === false ) {', 'if ( true ) {' ],
 	[ 'removed buffer not marked', A, 'data.version = - 1;', '' ]
@@ -30,7 +30,7 @@ const MUTANTS = [
 const scenes = () => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', 'bindings:400' ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8567' }, encoding: 'utf8' } );
 const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|Error/.test( s ) ).map( s => ( /first differing frame \d+/.exec( s ) || [ s.slice( 0, 60 ) ] )[ 0 ] ).slice( 0, 2 ).join( ' / ' );
-const killed = r => /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0;
+const killed = r => /TimeoutError|SyntaxError/.test( r.stdout + r.stderr ) === false && ( /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0 ); // a page that never loads is a broken mutant, not a kill
 
 const orig = new Map( [ B, S, A ].map( f => [ f, fs.readFileSync( f, 'utf8' ) ] ) );
 let ok = true;

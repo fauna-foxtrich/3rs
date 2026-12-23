@@ -30,7 +30,7 @@ const MUTANTS = [
 const scenes = () => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', 'heads:700' ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8567' }, encoding: 'utf8' } );
 const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|Error/.test( s ) ).map( s => ( /first differing frame \d+/.exec( s ) || [ s.slice( 0, 60 ) ] )[ 0 ] ).slice( 0, 2 ).join( ' / ' );
-const killed = r => /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0;
+const killed = r => /TimeoutError|SyntaxError/.test( r.stdout + r.stderr ) === false && ( /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0 ); // a page that never loads is a broken mutant, not a kill
 
 const wasm = fs.readdirSync( path.join( tree, 'src/wasm' ) ).filter( f => /\.wasm/.test( f ) ).map( f => path.join( tree, 'src/wasm', f ) );
 const addon = path.join( tree, 'examples/jsm/wasm/parse.wasm.js' );

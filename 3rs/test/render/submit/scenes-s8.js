@@ -5,7 +5,7 @@
 // bindingStates.setup looks at, one that must send the draw back to three's setup:
 //   frame 1   nothing (the records of frame 0 are used)
 //   frame 2   a position attribute replaced (setAttribute); an attribute map entry replaced by plain assignment
-//   frame 3   normal, uv, uv1, color, tangent replaced, one geometry each
+//   frame 3   normal, uv, uv1, color, tangent and a ShaderMaterial's own attribute replaced, one geometry each
 //   frame 4   an index replaced; an index removed; an index's version bumped
 //   frame 5   an InterleavedBufferAttribute's data object replaced
 //   frame 6   a geometry disposed (and hidden) whose index another geometry shares; two disposed and drawn again
@@ -127,6 +127,7 @@ export function build( THREE, name, n, renderer, R ) {
 
 		if ( f === 2 ) { G.pos.setAttribute( 'position', G.pos.attributes.position.clone() ); G.assign.attributes.position = G.assign.attributes.position.clone(); }
 		if ( f === 3 ) for ( const k of [ 'normal', 'uv', 'uv1', 'color', 'tangent' ] ) G[ k ].attributes[ k ] = G[ k ].attributes[ k ].clone();
+		if ( f === 3 ) G.shaderA.attributes.wobble = G.shaderA.attributes.wobble.clone(); // the attribute only a custom program reads
 		if ( f === 4 ) { G.index.setIndex( G.index.index.clone() ); G.noindex.setIndex( null ); G.version.index.needsUpdate = true; }
 		if ( f === 5 ) G.inter.attributes.position.data = ib1;
 		if ( f === 6 ) { G.shareA.dispose(); for ( const m of users.shareA ) m.visible = false; G.disposed.dispose(); G.flat.dispose(); }
