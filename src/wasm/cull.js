@@ -263,7 +263,19 @@ function materialRecord( m ) {
 // Mesh / Line / Points: object.geometry and object.material are accessors that keep GEOM / MAT current.
 // Nothing here may hold the JS objects from a module-level table: a material or geometry that leads back to its mesh
 // (onBeforeCompile, userData, a dispose listener) would keep all of them alive for good. The per-render code finds
-// them by order position on the scene's own cache (c.geos, c.mats: syncBound).
+// them by order position on the scene's own cache (c.geos, c.bmats: syncBound).
+//
+// Only the latest few thousand are noted here, until the running task ends. That is for the garbage collector: it lays
+// objects out in the order it finds them, and found through the scene, each between its mesh and its attributes, they
+// cost the per-render sync a cache miss more apiece (10,000 meshes with a geometry and a material each: 1.1 ms).
+
+const RECENT = 4096;
+const _geos = [], _mats = [];
+let geoAt = 0, matAt = 0, noted = false;
+
+function forget() { _geos.length = _mats.length = geoAt = matAt = 0; noted = false; }
+
+function note() { noted = true; queueMicrotask( forget ); }
 
 export function bindGeometry( o, g ) {
 
@@ -272,6 +284,8 @@ export function bindGeometry( o, g ) {
 	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
 	writes ++;
+	if ( noted === false ) note();
+	_geos[ geoAt ++ & ( RECENT - 1 ) ] = g;
 	const r = geometryRecord( g ); // may grow the memory: the arrays are read after it
 	MEM_U32[ ( p + R_GEOM ) >>> 2 ] = r;
 	const cf = U8[ p + R_CF ];
@@ -292,6 +306,8 @@ export function bindMaterial( o, m ) {
 	if ( p === undefined ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
 	writes ++;
+	if ( noted === false ) note();
+	_mats[ matAt ++ & ( RECENT - 1 ) ] = m;
 	const r = materialRecord( m );
 	MEM_U32[ ( p + R_MAT ) >>> 2 ] = r;
 	if ( ( U8[ p + R_CF ] & CF_KINDED ) !== 0 ) bindVersion ++;
@@ -437,7 +453,7 @@ function derive( c, ord ) {
 
 }
 
-// c.geos / c.mats: the geometry and material bound at each position the kernel decides. An object is read only where its
+// c.geos / c.bmats: the geometry and material bound at each position the kernel decides. An object is read only where its
 // record names another slot than the one kept (c.geoSlot, c.matSlot; 0, no slot, is read every time): what is kept here
 // is alive, so its slot is still its own, and the same slot is the same object whatever moved in the order meanwhile.
 function syncBound( c, ord ) {
