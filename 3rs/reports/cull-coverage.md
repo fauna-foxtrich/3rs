@@ -29,7 +29,21 @@ change; nothing is written to user objects.
 
 Mac (M1 Max), whole frame, CPU ms per frame, median of 6 fresh browser pages a side, sides interleaved, under the lock.
 `node 3rs/bench/cull/frames/drive.mjs`. Spotlight 8 to 15 before each batch, except the two marked rows (93 at the start).
-Measured on b78e262; after it came a reordering of tests in the kernel's walk and the growth-hazards merge.
+Measured on b78e262, before 12:27, when Spotlight was still indexing Chrome's profiles during the runs: this table holds for
+differences well over 5%, not for the rows near 1.00. Those that decide something were run again on 8d271dc against trunk 929feaa
+(CPU ms, median and range of 6 pages a side):
+
+| scene, second run | trunk | this | this / trunk |
+|---|---:|---:|---:|
+| **skin:50** (Spotlight 7) | 2.429 [2.065-2.520] | **1.711** [1.608-1.977] | 0.70 |
+| **mixed:10000** (Spotlight 7) | 7.528 [7.485-7.602] | **6.489** [6.435-6.705] | 0.86 |
+| static:50000 (Spotlight 114 at the start) | 15.73 [15.25-16.44] | 15.91 [15.50-16.91] | 1.01 |
+| unique:10000 (same batch) | 29.36 [29.11-29.52] | 29.17 [28.90-29.47] | 0.99 |
+
+Trunk's skin:50 pages come in two speeds, near 2.06 and near 2.45 ms. In the batch that started at Spotlight 114 most were fast ones, and the same
+comparison gave 2.056 against 1.737 (0.84). So the gain is 15 to 30%, by which kind of page trunk gets.
+
+First run:
 
 | scene | stock | trunk | this | this / trunk | visibility + sort: trunk → this |
 |---|---:|---:|---:|---:|---:|
@@ -79,11 +93,14 @@ against 0.39, because the declined scene took the shadow walk with it: built. Mi
 
 - `3rs/bench/cull/diff-kinds.mjs [rounds] [--seed N]`: seeded scenes (`scenes-kinds.js`) on pristine r187 and this tree, two pages.
   Compared per frame: every field of every render item in list order, the draws, the arguments of every call to a user sort
-  function, calls to overridden methods, and the spheres, bone matrices and LOD levels left behind. 840 scenes, 1,069,392 draws, 0 failed.
+  function, calls to overridden methods, and the spheres, bone matrices and LOD levels left behind. At 8d271dc:
+  440 scenes, 552,210 draws, 0 failed (840 scenes, 1,069,392 draws at b5f0878, before the growth merge).
 - `3rs/bench/cull/diff.mjs` against r187: full 105 scenes, 981,548 items, 0 failed; `odd` 16 scenes, 26,475 items, 0 failed
   (repeated at b5f0878, LOD part included).
 - Gate: scenario `cull-kinds.js` added to `cull.scenario.mjs`.
-- Mutants, `3rs/test/cull/mutate-kinds.mjs`: 37 of 37 caught, on the kernel and the glue.
+- Mutants, `3rs/test/cull/mutate-kinds.mjs`: 37, on the kernel and the glue. At 8d271dc 36 fail the comparison; the last ("room checked
+  for one group only") corrupted a list so that reading it threw, which the runner prints as CRASHED and "1 not caught". At its default seeds that
+  one fails the comparison normally. A mutant that survives one block of seeds gets two more.
 
 ## Known limits
 
@@ -121,4 +138,9 @@ in `geometry.groups`, or -1) and VAR (materialVariant) are filled. In the shadow
 
 ## State
 
-STATE
+Merge-ready: GATESTATE
+
+- skin:50 2.429 → 1.711 ms, mixed:10000 7.528 → 6.489 ms against trunk (table above). bloom:1 0.120 → 0.100 (run before the Spotlight fix).
+- Left: 4 to 6% of the visibility phase in scenes without these kinds (about 0.1 ms of 15.7 at 50,000 objects; whole-frame ranges overlap).
+- Not timed since the Spotlight fix or on the final merge: the other scenes of the table. The maintainer's full run on the combined trunk covers them.
+- Not done: shadow casters of these kinds (s7b, wiring above); a second kernel walk to remove the 4 to 6%; the decline for overridden classes.

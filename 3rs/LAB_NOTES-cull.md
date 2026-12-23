@@ -121,3 +121,6 @@ a path ending in `|off` is the same tree with `off: ['cull']`.
   more blocks of seeds before it calls one missed; the scene for a NaN key on stock-built items has 8 of them, not 2 (3 seeds of 3).
 - 12:45 Spotlight was indexing Chrome's profiles during Mac runs until 12:27 (fixed in tools/env.sh, which mac.sh sources). My rows from
   before that hold for differences well over 5%. Rerun queued, clean, final build against trunk 929feaa: static:50000, unique:10000, skin:50.
+- 13:20 Clean run 1 (mds 114 at start): static:50000 1.01, unique:10000 0.99, skin:50 2.056 / 1.737. Run 2 (mds 7.3), old trunk / trunk / this:
+  skin:50 2.449 / 2.429 / 1.711, mixed:10000 7.551 / 7.528 / 6.489. Trunk's skin:50 pages are bimodal (2.06 and 2.45).
+- 14:20 Trunk 5b64a53 (wasm-uploads) merged without conflicts, kernel rebuilt, final gate on the merge.
