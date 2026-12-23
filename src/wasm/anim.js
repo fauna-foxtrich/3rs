@@ -716,6 +716,9 @@ const K_CUBIC = 2, K_QUAT = 3;
 
 let PropertyBindingPrototype = null, stockSetValue = null, stockUnbound = null;
 let PropertyMixerPrototype = null, stockPM = null;
+// The same two for protosStock(), as constant objects: the engine folds a compare between constants away, not one that
+// goes through a `let`. mixerProbe inherits from PropertyMixer.prototype and has nothing of its own.
+const mixerProbe = {}, mixerStock = { apply: null, accumulate: null, accumulateAdditive: null, identityNumeric: null };
 let Object3DPrototype = null, stockNeedsUpdateSetter;
 
 // PropertyBinding.js and Object3D.js hand their prototypes over (importing them here would be circular)
@@ -733,6 +736,8 @@ export function registerPropertyMixer( proto, stock ) {
 
 	PropertyMixerPrototype = proto;
 	stockPM = stock;
+	Object.setPrototypeOf( mixerProbe, proto );
+	Object.assign( mixerStock, { apply: stock.apply, accumulate: stock.accumulate, accumulateAdditive: stock.accumulateAdditive, identityNumeric: stock.identityNumeric } );
 
 }
 
@@ -838,9 +843,9 @@ let wbGen = 1; // a prototype or a quaternion callback changed: kernel bindings 
 let _seen = null; // the values protosMoved() last saw, null while they are all three's own
 
 // Every function the kernel stands in for that is looked up through a prototype or a class (the instance's own come with
-// the hand-outs below). Written out against constants on purpose: the engine folds most of these compares away while
-// nobody writes to a prototype, and the 25 cost about 10 ns per update; through `X.prototype` nine cost 40.
-function protosStock( M, m ) {
+// the hand-outs below). Every operand hangs off a module constant on purpose: V8 then folds the compares away while nobody
+// writes to a prototype. The same list with four operands read through a `let` cost 100 instructions per update.
+function protosStock() {
 
 	// (through the subclasses: this sees Interpolant.prototype and an override added below it)
 	return protoL.evaluate === stockEvaluate && protoD.evaluate === stockEvaluate && protoC.evaluate === stockEvaluate && protoQ.evaluate === stockEvaluate &&
@@ -849,18 +854,24 @@ function protosStock( M, m ) {
 		protoL.intervalChanged_ === stockNoIntervalChanged && protoD.intervalChanged_ === stockNoIntervalChanged && protoC.intervalChanged_ === stockCubicIntervalChanged && protoQ.intervalChanged_ === stockNoIntervalChanged &&
 		protoC.getSettings_ === stockGetSettings && Quaternion.slerpFlat === stockSlerpFlat && Quaternion.multiplyQuaternionsFlat === stockMultiplyFlat &&
 		protoQuaternion.fromArray === stockQuaternionFromArray && protoVector3.fromArray === stockVector3FromArray &&
-		M.apply === m.apply && M.accumulate === m.accumulate && M.accumulateAdditive === m.accumulateAdditive && M._setAdditiveIdentityNumeric === m.identityNumeric;
+		mixerProbe.apply === mixerStock.apply && mixerProbe.accumulate === mixerStock.accumulate && mixerProbe.accumulateAdditive === mixerStock.accumulateAdditive && mixerProbe._setAdditiveIdentityNumeric === mixerStock.identityNumeric;
 
 }
 
 function protosMoved() {
 
+	const stock = protosStock();
+	if ( stock === false || _seen !== null ) protosChanged( stock );
+
+}
+
+function protosChanged( stock ) {
+
 	const M = PropertyMixerPrototype;
-	if ( M === null ) return;
+	if ( M === null ) return; // no PropertyMixer yet
 
-	if ( protosStock( M, stockPM ) === true ) {
+	if ( stock === true ) {
 
-		if ( _seen === null ) return;
 		_seen = null; // restored
 
 	} else {
