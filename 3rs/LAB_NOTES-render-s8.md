@@ -27,5 +27,18 @@ User code inside step 2 (getProgram hooks, texture.onUpdate) moves `userEpoch`; 
 Kernel side: S9's own words go **directly before** the HEAD word they belong to, opcodes `0x10-0x3f` (RENDER-SEAM §6). `plan.rs`
 has, per HEAD, the material slot `mat`, the previous drawn material slot `prev_mat` and the program facts `pb`: call your encoder there.
 
+**Update 09:20 (read this first).** Binding is done without the kernel and needs nothing from you: `bindingStates.setup( object, material,
+program, geometry, index )` keeps its name and arguments, is now a wrapper that answers from a per-(geometry, program) record compared live
+(`src/wasm/bind.js`; no stamps, no epoch), and returns the binding state. `state.b` (null if not recorded) `.ib` is `attributes.get( index )`:
+no WeakMap lookup for the index type. Your `B_MAT` + `B_GEO` draws get it by calling `setup` as FAST draws do. HEAD (above) is **not built yet**:
+your B_MAT draws cover the same items; HEAD would only serve draws you leave to STOCK. Its unsafe ceiling is about 1 ms of 26 on unique 10k.
+I decide on HEAD after the ceiling pages below; please keep the order of steps 3-6 as they are.
+
 LOG below (newest last).
 ## 2026-12-23 08:43 PST start
+- Unsafe ceilings (Mac, whole-frame harness, trees outside the repo). ceilA: `setup` answers from a table by geometry slot on the program,
+  nothing validated. ceilB: A + HEAD draws (every eligible draw planned; three's setProgram without its matrix uploads; matrices from the payload,
+  caches not kept). ceilC: B + the kernel names the VAO (no setup call, no geometry load, no `attributes.get`).
+- First page, render() ms: multi trunk 17.9-18.0, A 17.1-17.6, B 16.8-17.1, C 17.6; unique trunk 29.4-30.6, A 25.8-26.0, B 24.9, C 24.8.
+  So the survey's 5.5 ms on multi is not there (1 ms at most), unique's 4.9 is, and naming the VAO in Rust (C against B) shows nothing.
+- s8 v1 (d0): the live record. Submit differential 17/17 IDENTICAL.

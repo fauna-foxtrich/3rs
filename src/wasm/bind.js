@@ -23,15 +23,17 @@
 
 import { G } from './render.js';
 
-export const bindStats = { kept: 0 };
+/** kept: records written after three's setup. found: draws answered from a record. */
+export const bindStats = { kept: 0, found: 0 };
 
 const kPlain = Symbol( '3rs_bindPlain' ); // on three's WebGLProgram: its active attributes are all among the eight
 const MAX_RECORDS = 8;
 
 function plainProgram( program ) {
 
-	const a = program.getAttributes();
+	const a = program.getAttributes(), cfg = globalThis.__3RS;
 	let plain = true;
+	if ( cfg !== undefined && cfg !== null ) cfg.bindStats = bindStats; // tests and benches: only when the page set __3RS up
 
 	for ( const name in a ) {
 
@@ -80,7 +82,7 @@ export function bindFind( program, geometry, index ) {
 
 		if ( r.pid === pid ) {
 
-			if ( bindHolds( r, geometry, index ) ) return r.state;
+			if ( bindHolds( r, geometry, index ) ) { bindStats.found ++; return r.state; }
 			r.index = undefined; // void: three's setup is about to change what the state was set up from
 			return null;
 
