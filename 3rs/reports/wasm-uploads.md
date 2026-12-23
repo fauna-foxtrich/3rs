@@ -156,7 +156,9 @@ Thor's oracle line, "45 within tolerance", is that host's clean-tree baseline. S
 
 - **Merge-ready: yes**, as a correctness-neutral fix that saves JS. Branch `fix/wasm-uploads`; the final commit is in the
   reply. trunk 929feaa (growth-hazards) is merged; the conflict in submit.js was resolved by applying the same two
-  edits to trunk's file. Gate `--quick` on Thor: PASS on the final commit (summary above, re-run after the merge).
+  edits to trunk's file. Gate `--quick` on Thor: PASS on 8491ed9, after the merge (diff 15 scenarios 0 mismatches, trace 25/25, submit
+  coverage 85%, bundle +115 B against 929feaa; the summary block above is the pre-merge run on 7828736). Submit
+  differential on 8491ed9: ALL IDENTICAL.
 - **Finding:** the slice upload from wasm memory is not slow on either machine. The cost was deopt churn of
   `replay` (an OSR exit, and three's own needsUpdate deopt loop inlined into it), now removed. On the Mac,
   multi 10k is GPU-process bound (97%), so no change to the page moves its frame.
