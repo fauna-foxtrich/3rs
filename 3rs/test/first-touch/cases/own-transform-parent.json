@@ -1,0 +1,18 @@
+{
+"about": "B19. The scale of an object that has been updated before is replaced, then only its child is updated.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.608,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m5","type":"basic","c":0.043,"transparent":false,"side":0,"map":false},
+{"op":"geo","id":"g7","shape":"box"},
+{"op":"obj","id":"o6","kind":"skinned","geo":"g7","mat":["m5"]},
+{"op":"obj","id":"o12","kind":"mesh","parent":"s0","geo":"g0","mat":["m3"]},
+{"op":"own","on":"o6","prop":"scale","v":[-0.697,-0.243,0.319]},
+{"op":"hook","nth":1,"when":"post","on":"o12","point":"onAfterRender","body":[{"op":"look","on":"o6b0","v":[-2.746,2.661,2.553]}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"dump"}
+]
+}

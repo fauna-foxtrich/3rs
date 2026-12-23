@@ -165,9 +165,10 @@ function _pendingWorld( object ) {
 }
 
 // can this slab-backed object's matrices be computed by the kernel?
-function _kernelDriven( object ) {
+// ( with `below`, and an order of its own already: that has looked at the transform )
+function _kernelDriven( object, below ) {
 
-	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix || ( object[ kOrder ] === undefined && ownsTransform( object ) === false ) ) return false;
+	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix || ( ( below !== true || object[ kOrder ] === undefined ) && ownsTransform( object ) === false ) ) return false;
 	const parent = object.parent;
 	return parent === null || parent[ kForeign ] === false;
 
@@ -1369,7 +1370,7 @@ class Object3D extends EventDispatcher {
 
 		// 3rs: one wasm call for this node and everything below it. The stock code below remains for stock
 		// objects (matrix organ off) and for objects with a replaced matrix / matrixWorld or a pivot.
-		if ( this[ kI ] !== undefined && _kernelDriven( this ) ) {
+		if ( this[ kI ] !== undefined && _kernelDriven( this, true ) ) {
 
 			updateTree( this, force, false );
 			return;
@@ -1441,7 +1442,7 @@ class Object3D extends EventDispatcher {
 		}
 
 		// 3rs: as in updateMatrixWorld()
-		if ( this[ kI ] !== undefined && _kernelDriven( this ) ) {
+		if ( this[ kI ] !== undefined && _kernelDriven( this, updateChildren ) ) {
 
 			if ( updateChildren === true ) updateTree( this, force, true ); else updateOne( this, force );
 			return;
