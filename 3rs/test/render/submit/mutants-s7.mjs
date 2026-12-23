@@ -16,7 +16,7 @@ const file = path.join( tree, 'src/wasm/shadow.js' );
 const MUTANTS = [
 	[ 'no version check (alphaTest bump)', 'd.side !== side || d.version !== ver || d.wireframe', 'd.side !== side || d.wireframe' ],
 	[ 'no side check', 'd !== dm || d.side !== side ||', 'd !== dm ||' ],
-	[ 'no wireframe check on a material switch', ' || d.wireframe !== false ) break;', ' ) break;' ],
+	[ 'no wireframe check on a material switch', ' || d.wireframe !== false || d.clippingPlanes', ' || d.clippingPlanes' ],
 	[ 'no front-face flip', 'if ( cw !== cw0 ) {', 'if ( false ) {' ],
 	[ 'no setup on a geometry change', 'if ( geometry !== geo0 ) {', 'if ( false ) {' ],
 	[ 'upload without arraysEqual', 'if ( j < 16 ) {', 'if ( true ) {' ],
@@ -36,6 +36,7 @@ const MUTANTS = [
 	[ 'point: modelMatrix from the modelView slot', 'T16[ i ] = F[ b + 18 + i ]; gl.uniformMatrix4fv( mmLoc', 'T16[ i ] = F[ b + i ]; gl.uniformMatrix4fv( mmLoc' ],
 	[ 'clip: no clipping-field check on a material switch', ' || d.clippingPlanes !== cp || d.clipShadows !== cs || d.clipIntersection !== ci ) break;', ' ) break;' ],
 	[ 'clip: clipShadows not compared', ' || d.clipShadows !== cs ||', ' ||' ],
+	[ 'clip: clipIntersection not compared', ' || d.clipIntersection !== ci ) break;', ' ) break;' ],
 	[ 'facts: synced once, never refreshed', { file: 'cull.js' }, 'U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;', 'if ( gfacts === false ) U32[ geomFl[ j ] ] = 0; else if ( ( U32[ geomFl[ j ] ] & 1 ) === 0 ) U32[ geomFl[ j ] ] = geometryFacts( g, F64, geomDr[ j ] );' ]
 ];
 

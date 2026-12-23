@@ -226,6 +226,18 @@ at the next render, so it pins nothing beyond one render).
    on its first call, or when a render target's `pmremVersion` moves (user code); shadow-map sampler uniforms re-bind
    the same units, so `setValueT1` and `state.bindTexture` emit nothing; `textures.resetTextureUnits` emits no GL.
    The spike's 11 scenes, `mixed` included, are the evidence; the lemma is the argument.
+4. *The shadow form* (S7, extended by S7b). In a shadow walk the per-draw state is the depth (or distance) material,
+   not the source material. If casters i−1 and i are plain single-material Meshes (the kernel's `FL_SFAST`: geometry
+   facts of this render, no morph, not instanced, a plain draw range), `getDepthMaterial` gives both the same
+   depth-material object with the same `side`, `version` and clipping fields (`clippingPlanes`, `clipShadows`,
+   `clipIntersection`, which it copies from the source), it is not wireframe, neither has a custom depth (or, for a
+   point light, distance) material or a shadow hook, and no user code ran between them, then stock's
+   `renderBufferDirect` for i emits only: `modelViewMatrix` where `arraysEqual` fails, `modelMatrix` likewise (a point
+   light's distance material; the row carries the world matrix), `frontFace` where the flip changes, the VAO bind and
+   setup where the geometry changes, and the draw. With local clipping, `clipping.setState( material, camera, true )`
+   (same camera, same material id) rewrites the values the run's first draw left. A depth program has no
+   `receiveShadow` uniform; `materialProperties.receiveShadow` is still written, with the uniform caches, before three
+   code runs again. Evidence: `3rs/test/render/submit/scenes-s7.js`, `scenes-s7b.js` and `mutants-s7.mjs`.
 
 What the comparisons must mirror: `arraysEqual` semantics (NaN differs, −0 equals 0); `setValueV1i` compares with
 `===`, so its caches stay JS arrays (the spike's finding); the `cmdT` result: draw parameters are revalidated every

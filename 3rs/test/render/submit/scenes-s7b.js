@@ -18,13 +18,15 @@
 // and clipShadows (a depth-material variant each), the same planes without clipShadows (the shared depth material, its
 // clippingPlanes field changed by getDepthMaterial: a run of the shared material must end there), clipIntersection,
 // an empty plane array, materials without planes; a global plane on some frames.
+// Array-like planes (not an Array: no variant) on the shared depth material, with clipShadows and clipIntersection
+// differing on one planes object.
 //   frame 1  a plane's constant moved (user code between renders)
 //   frame 2  renderer.clippingPlanes gets a global plane
 //   frame 3  clipShadows turned off on one material, clipIntersection on another; localClippingEnabled off
 //   frame 4  localClippingEnabled on again; the global plane removed
 //
-// shadowunique (PCF): every caster its own geometry and its own material (the submit organ declines the main lists,
-// so no geometry facts unless the shadow walk asks for them), a sun and a spot light.
+// shadowunique (PCF): every caster its own material, geometries shared in blocks (the submit organ declines the main
+// lists, so no geometry facts unless the shadow walk asks for them), a sun and a spot light.
 //   frame 1  the first render with facts (the shadow walks of frame 0 asked for them)
 //   frame 2  a drawRange changed, a geometry's index removed (non-indexed now), a mesh given a morph-target geometry, a
 //            geometry swapped between two meshes
@@ -125,10 +127,18 @@ export function build( THREE, name, n, renderer, R ) {
 		const C2 = new THREE.MeshStandardMaterial( { color: 0x88ffcc, clippingPlanes: P1 } ); // the shared depth material, planes copied on
 		const C3 = new THREE.MeshStandardMaterial( { color: 0xcc88ff, clippingPlanes: P2, clipShadows: true, clipIntersection: true } );
 		const C4 = new THREE.MeshLambertMaterial( { color: 0x88ccff, clippingPlanes: [], clipShadows: true } ); // empty: no clipping
+		// planes that are not an Array (array-like): getDepthMaterial makes no variant, so the shared depth material
+		// clips with them; three sets only these fields apart (clipShadows, clipIntersection), on one planes object
+		const AL = { length: 1, 0: new THREE.Plane( new THREE.Vector3( 0, - 1, 0 ), side * 0.4 ) };
+		const C5 = new THREE.MeshStandardMaterial( { color: 0xaaff88 } ); C5.clippingPlanes = AL; C5.clipShadows = true;
+		const C6 = new THREE.MeshStandardMaterial( { color: 0xaa88ff } ); C6.clippingPlanes = AL; C6.clipShadows = false;
+		const C7 = new THREE.MeshStandardMaterial( { color: 0x88aaff } ); C7.clippingPlanes = AL; C7.clipShadows = true; C7.clipIntersection = true;
 		const matOf = i => {
 
 			const r = rnd();
+			if ( i % 100 >= 50 && i % 100 < 58 ) return [ C5, C5, C6, C6, C7, C7, C5, C6 ][ i % 100 - 50 ]; // switches on one planes object
 			if ( r < 0.04 ) return C2; if ( r < 0.06 ) return C4; if ( r < 0.075 ) return C3;
+			if ( r < 0.10 ) return r < 0.085 ? C5 : r < 0.093 ? C6 : C7;
 			const block = Math.floor( i / 120 ) % 3;
 			return block === 0 ? A : block === 1 ? ( i % 2 ? A : B ) : ( i % 4 === 0 ? C1b : C1 );
 
@@ -158,9 +168,13 @@ export function build( THREE, name, n, renderer, R ) {
 	} else {
 
 		const spot = new THREE.SpotLight( 0xffffff, 500, 0, 0.6 ); spot.position.set( - side, side, side * 1.5 ); spot.castShadow = true; spot.shadow.mapSize.set( 128, 128 ); scene.add( spot );
+		const pool = [];
+		for ( let i = 0; i < 40; i ++ ) pool.push( i % 2 ? new THREE.BoxGeometry( 0.5 + rnd(), 0.5 + rnd(), 0.5 + rnd() ) : new THREE.SphereGeometry( 0.4 + rnd() * 0.4, 6 + ( i % 5 ), 4 + ( i % 3 ) ) );
 		for ( let i = 0; i < n; i ++ ) {
 
-			const g = i % 2 ? new THREE.BoxGeometry( 0.5 + rnd(), 0.5 + rnd(), 0.5 + rnd() ) : new THREE.SphereGeometry( 0.4 + rnd() * 0.4, 6 + ( i % 5 ), 4 + ( i % 3 ) );
+			// blocks of casters on one geometry (the walk asks for facts: most plain casters share the previous one's
+			// geometry), every 9th a geometry of its own
+			const g = i % 9 === 4 ? new THREE.BoxGeometry( 0.5 + rnd(), 0.6, 0.7 ) : pool[ Math.floor( i / 30 ) % pool.length ];
 			const mat = i % 3 ? new THREE.MeshStandardMaterial( { color: new THREE.Color( rnd(), rnd(), rnd() ) } ) : new THREE.MeshLambertMaterial( { color: new THREE.Color( rnd(), rnd(), rnd() ), side: i % 29 === 0 ? THREE.DoubleSide : THREE.FrontSide } );
 			const m = new THREE.Mesh( g, mat );
 			place( m, i ); m.castShadow = i % 23 !== 0; m.receiveShadow = i % 2 === 0;

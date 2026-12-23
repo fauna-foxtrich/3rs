@@ -50,9 +50,10 @@ export const kReceiveShadow = Symbol( '3rs_receiveShadow' );
 let ex = null; // the kernel, once it is there (a fetched kernel arrives later: src/wasm/slab.js, "loading"); until then stock
 
 // parameter block (made on the first walk): f64 planes[ 24 ] @0, u32 order count mask flags stamp start status
-// items mv @192, f64 matrixWorldInverse[ 16 ] @232
+// items mv plain @192, f64 matrixWorldInverse[ 16 ] @232, u32 same prevGeometry @360
 let bPARAMS = 0, P_F64 = 0, P_U32 = 0, P_MVI = 0;
 const NEED_ROWS = 1;
+const SHADOW_FACTS_MIN = 64; // S7b: plain casters sharing the previous one's geometry before a walk asks for facts
 const kMV = Symbol( '3rs_shadowMV' ); // on a DrawItems table: { b, cap } its output block
 const MV_STRIDE = 18, MV_STRIDE_POINT = 34; // shadow.rs: modelViewMatrix (16), draw start, draw count (, a point light's walk: world matrix 16)
 
@@ -330,7 +331,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	if ( bPARAMS === 0 ) {
 
-		bPARAMS = slab.tryMalloc( 360 );
+		bPARAMS = slab.tryMalloc( 368 );
 		if ( bPARAMS === 0 ) { shadowStats.stock ++; coverage.declined ++; return false; }
 		P_F64 = bPARAMS / 8; P_U32 = ( bPARAMS + 192 ) / 4; P_MVI = ( bPARAMS + 232 ) / 8;
 
@@ -362,7 +363,7 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 	slab.I32[ P_U32 + 2 ] = layers.mask;
 	U32[ P_U32 + 3 ] = ( type === VSMShadowMap ? 1 : 0 ) | ( point ? 2 : 0 ); // shadow.rs R_VSM, R_POINT
 	U32[ P_U32 + 4 ] = stamp;
-	U32[ P_U32 + 5 ] = 0; // walk from the root
+	U32[ P_U32 + 5 ] = 0; // walk from the root (the kernel then also starts its counters: plain, same, prevGeometry)
 	U32[ P_U32 + 7 ] = t.h;
 	U32[ P_U32 + 8 ] = t[ kMV ].b;
 	const mvi = shadowCamera.matrixWorldInverse.elements;
@@ -389,9 +390,13 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 	}
 
 	coverage.handled ++;
-	// S7b: plain casters in this walk: the next renders of this scene sync their geometry facts (cull.js), which a
-	// scene whose main lists the submit organ declines (unique materials, local clipping) would not otherwise have
-	if ( slab.U32[ P_U32 + 9 ] !== 0 && organOff( 'shadowdraw' ) === false && mvPatched( renderer ) === false ) ord.shadowFacts = stamp;
+	// S7b: a walk whose plain casters mostly share the previous one's geometry: the next renders of this scene sync the
+	// geometry facts (cull.js), which a scene whose main lists the submit organ declines (local clipping, unique
+	// materials) would not otherwise have. Not where most plain casters change geometry (unique geometries): there a
+	// continuation still pays getDepthMaterial and bindingStates.setup per draw, and the Mac gained nothing
+	// (render-s7b.md, ceiling B), so that scene keeps trunk's cost
+	const same = slab.U32[ P_U32 + 42 ];
+	if ( same >= SHADOW_FACTS_MIN && same * 2 >= slab.U32[ P_U32 + 9 ] && organOff( 'shadowdraw' ) === false && mvPatched( renderer ) === false ) ord.shadowFacts = stamp;
 	t.kernelRows();
 	t.len[ 0 ] = slab.U32[ ( t.h >>> 2 ) + 6 ];
 	t.finish( stamp, depth );

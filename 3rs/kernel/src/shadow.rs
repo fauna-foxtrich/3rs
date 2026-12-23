@@ -50,9 +50,11 @@ pub struct Params {
     status: u32, // out: 0 done, NEED_ROWS (the table is full at `start`)
     items: *mut DrawItems, // this (light, viewport)'s table: one row per entry, in traversal order
     mv: *mut f64, // out: MV_STRIDE (R_POINT: MV_STRIDE_POINT) f64 per row: object.modelViewMatrix of the item rows (the glue copies it at the stock moment), draw start, count (, world matrix)
-    plain: u32, // out (S7b): rows that are plain single-material Meshes with a current sphere, facts synced or not (the
-                // glue asks cull for the geometry facts of the next render when a walk has them: shadow.js)
+    plain: u32, // out (S7b): rows that are plain single-material Meshes with a current sphere, facts synced or not
     mvi: [f64; 16], // shadowCamera.matrixWorldInverse.elements
+    same: u32, // out (S7b): of those, rows with the previous plain row's geometry (a run's draw without a setup). The
+               // glue asks cull for the geometry facts of the next renders when most plain rows share it (shadow.js)
+    prev_g: u32, // carry between calls of one walk: the last plain row's geometry slot
 }
 
 #[no_mangle]
@@ -76,7 +78,7 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
 
     // a continued call picks the walk up where the last one stopped
     let mut n = t.n as usize;
-    let mut plain = if pr.start == 0 { 0u32 } else { pr.plain };
+    let (mut plain, mut same, mut prev_g) = if pr.start == 0 { (0u32, 0u32, 0usize) } else { (pr.plain, pr.same, pr.prev_g as usize) };
     let mut items = t.len[0];
     pr.status = 0;
 
@@ -97,6 +99,8 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                 pr.start = k as u32;
                 pr.status = NEED_ROWS;
                 pr.plain = plain;
+                pr.same = same;
+                pr.prev_g = prev_g as u32;
                 t.n = n as u32;
                 t.len[0] = items;
                 return;
@@ -152,6 +156,8 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                     if g != 0 && o.mat != 0 && kind == K_FAST && o.cf2 & CF2_MESH != 0 && *(sc.g_stamp.at(g) as *const u32) == stamp {
                         let gf = *(sc.g_flags.at(g) as *const u32);
                         plain += 1;
+                        same += (g == prev_g) as u32;
+                        prev_g = g;
                         if gf & GF_FACTS != 0 && gf & (GF_MORPH | GF_INST) == 0 {
                             if let Some((ds, dc)) = draw_range(sc.g_draw.at(g) as *const f64, gf) {
                                 *out.add(16) = ds as f64;
@@ -183,6 +189,7 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
     }
     pr.start = count as u32;
     pr.plain = plain;
+    pr.same = same;
     t.n = n as u32;
     t.nk = n as u32;
     t.len[0] = items;
