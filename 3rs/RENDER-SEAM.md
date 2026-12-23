@@ -352,7 +352,7 @@ paired ratios of the submit loop (measured on a loaded box) or are marked.
 | **S5** | Submit, run continuation, main passes: plan + replay (`STOCK` / `FAST` / `SYNC`), `G_DRAW` / `G_FLAGS` / `G_SHAPE` added to the sync, JS pack (SCAFFOLD), eager publication until S4, decline-to-stock | S0, S2 | parallel C | submit 0.38–0.43, render() 0.53–0.76 (spike) |
 | **S6** | Fuse: the plan reads rows directly; hook bits by accessor; JS pack deleted | S4, S5 | serial | submit about 0.32–0.38 (estimate: spike's pack share removed; not measured) |
 | **S7** | Shadow draws through the same replay (depth key continuation) | S3, S5 | parallel with S6 | **done, merged (b90e371)**: Mac render() 0.85–0.88 of trunk on shared-material shadowed scenes, the rest level (render-s7.md) |
-| **S7b** | The rest of S7: point lights (modelMatrix), local clipping, geometry facts asked by the shadow walk for scenes whose main lists submit declines | S7 | any | @@S7B@@ |
+| **S7b** | The rest of S7: point lights (modelMatrix), local clipping, geometry facts asked by the shadow walk for scenes whose main lists submit declines | S7 | any | **done** (render-s7b.md): Mac render() 0.82 of trunk with a point-light shadow and 0.91 with local clipping; unique-geometry and shared-material shadowed scenes level (1.00) |
 | S8 | (optional, an optimisation PR) item 10 above | S6 | any | only with its trigger |
 
 S3, S4 and S5 touch different functions (shadow `renderObject`, Object3D accessors, `renderObjects`), so three people

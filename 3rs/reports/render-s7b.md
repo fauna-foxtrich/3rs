@@ -1,6 +1,6 @@
 # Render seam, stage S7b: the rest of the shadow replay (point lights, local clipping, declined scenes, the ceiling)
 
-2026-12-23, hearth + summerhome + thor. Branch `render/s7b-shadow`, off trunk b90e371, trunk 152fbdf merged in (worktree
+2026-12-23, hearth + summerhome + thor. Branch `render/s7b-shadow`, off trunk b90e371, trunk merged in up to 7832685 (152fbdf, 929feaa growth-hazards, 5b64a53 wasm-uploads, 7832685 cull/coverage) (worktree
 `/home/giblfiz/hearth/3rs-wt/s7b`). Lab notes: `3rs/LAB_NOTES-render-s7b.md`. Read first: `render-s7.md`, RENDER-SEAM §6, §10.
 S7 left four things: (a) point-light shadows and local clipping skipped the replay, (b) shadowed scenes whose main lists
 the submit organ declines got nothing (no geometry facts), (c) about half the measured S7 ceiling was unclaimed, (d) the
@@ -61,7 +61,7 @@ light's walk, the field `getDepthMaterial` reads there).
 
 ## Tests
 
-- **Differential** (`node 3rs/test/render/submit/run.mjs`, GL stream against pristine r187): 20/20 IDENTICAL on the final tree 21b1813 (Thor). Shadow FAST
+- **Differential** (`node 3rs/test/render/submit/run.mjs`, GL stream against pristine r187): 20/20 IDENTICAL on 21b1813, 892f7b2 and the gated tree 2e04c37 (Thor). Shadow FAST
   draws: shadowruns 7,697, shadowvsm 3,265, hookbits 5,328, shadowpoint 14,702, shadowclip 7,364, shadowunique 6,698
   (vsm:1000 4); the 14 S5/S6 scenes as on trunk. The new scenes are in
   `3rs/test/render/submit/scenes-s7b.js`: `shadowpoint:1500` (two point lights and a sun; coincident casters,
@@ -71,7 +71,7 @@ light's walk, the field `getDepthMaterial` reads there).
   object with differing clipShadows / clipIntersection, a global plane added and removed, localClippingEnabled off and on),
   `shadowunique:1200` (a material per caster, geometries in blocks, so the facts come only from the walk's request;
   a drawRange change, an index removed, a morph geometry, a geometry swap, shadow maps not updated for a frame).
-- **Mutants** (`node 3rs/test/render/submit/mutants-s7.mjs`, now over the S7 and S7b scenes): 23/23 killed on 21b1813 (Thor), the 9 new ones included:
+- **Mutants** (`node 3rs/test/render/submit/mutants-s7.mjs`, now over the S7 and S7b scenes): 23/23 killed on 21b1813 and 2e04c37 (Thor), the 9 new ones included:
   customDistanceMaterial ignored; point: no modelMatrix upload, upload without arraysEqual, no modelMatrix cache flush,
   modelMatrix taken from the modelView slot; clip: no clipping-field check, clipShadows not compared, clipIntersection
   not compared; facts synced once and never refreshed (cull.js). Trunk's `3rs/tools/growth-hazard-mutants.py`: 14/14
@@ -79,7 +79,27 @@ light's walk, the field `getDepthMaterial` reads there).
   (`mvAt + r * stride`, the point/depth custom-material ternary), the only change to that file.
 - **Gate**: see State.
 
-@@SPEED@@
+## Speed (Mac summerhome, render() CPU, branch over trunk, paired by page, fresh Chrome per run, Mac lock held)
+
+Under the 11:20 rules: branch against trunk only, on the scenes the work should speed up, plus the ones that could be
+slower. Branch = 21b1813 (this work over trunk 929feaa); trunk = 929feaa. The later merges (5b64a53's setupCall,
+7832685's cull kinds) came after these runs; they change both sides alike, and the maintainer's full run covers them.
+Spotlight was indexing each fresh Chrome profile until 12:27 (coordinator): pages before that time carry that noise on
+both sides, and these rows are kept because their differences are well over 5 %.
+
+| scene | pages | trunk render / shadow ms | branch render / shadow ms | branch / trunk render [range] (p) | frame |
+|---|---|---|---|---|---|
+| static:10000:point | 6 (p6 clean) | 10.21 / 6.53 | 8.44 / 4.82 | **0.822** [0.804–0.834] (<0.01) | 0.826 |
+| static:10000:clip | 6 (p6 clean) | 12.36 / 4.71 | 11.23 / 3.48 | **0.912** [0.900–0.929] (<0.01) | 0.903 |
+| unique-moving:10000:shadow (declines) | 3, clean | 47.86 / 9.69 | 48.25 / 10.00 | 1.004 [0.990–1.013] (0.62) | 1.004 |
+| moving:50000:shadow (shared, S7's path) | 3, clean | 43.10 / 17.09 | 42.83 / 17.32 | 0.999 [0.989–1.015] (0.93) | 1.000 |
+
+The decline row, ceilB, rested on a 1.4 % difference taken before the Spotlight fix, so it was queued again clean
+(`uq`, facts free, against trunk b90e371): 3 clean pages, 1.022 [1.009–1.036] (p 0.11),
+shadow pass 9.72 → 9.34 ms. Syncing the facts for unique geometry costs more than the 0.4 ms it saves in the shadow
+pass, so the decline stands. (Spotlight before each run: 0–13.)
+
+Not taken: pristine r187 (the 11:20 rules), the other 11 scenes (the maintainer's full run), and the (c) ceiling.
 
 ## RENDER-SEAM
 
@@ -88,4 +108,23 @@ material identity, side, version and clipping fields replace the program-state c
 material; clipping.setState idempotent under useCache). §10's S7 row now says done (merged b90e371, Mac 0.85-0.88 on
 shared-material shadowed scenes), and an S7b row records this stage.
 
-@@STATE@@
+## State, and what's next
+
+Branch `render/s7b-shadow`, gated commit 2e04c37 (only this report and the lab notes after it) (trunk 7832685 merged in). Thor quick gate PASS (oracle 45 within tolerance, kernel.wasm 30,029 B, bundle +571 B largest, unit +0 −0, diff 1,227,501,664 cases 0 mismatches, trace 25/25, coverage shadow 100 %, churn PASS). Differential,
+mutants and growth mutants on the same tree: differential 20/20 IDENTICAL (shadow FAST counts as above), mutants 23/23 killed, growth mutants 14/14 caught.
+
+Changed in files that other branches own (minimal edits): `src/wasm/cull.js` (`SHADOW_FACTS_SPAN` and `gfacts` in
+`syncInputs`; cull2/coverage), `src/wasm/slab.js` (`shadowFacts: 0` in the order record; inst),
+`3rs/tools/growth-hazard-mutants.py` (two patterns retargeted; growth-hazards).
+
+**Next stage, not built here: cull's new caster kinds in the shadow replay.** Since 7832685 cull handles skinned,
+instanced and batched meshes and material arrays in its kinds table, but they reach the shadow walk as K_ESC (skinned,
+instanced) or with no material slot (arrays), so the stock loop draws them. To bring them in:
+1. the kernel walk needs a kind-aware FL_SFAST test, and a per-kind row: material arrays give one row per group (the
+   depth material is chosen per group material, and a run ends at each change of the source's side or clipping);
+2. skinned meshes need `bindMatrix` / `bindMatrixInverse` and the bone texture bound per draw (setProgram's skinning
+   uploads) in `cont()`, with the same arraysEqual cache as modelMatrix; instanced meshes need the instancing
+   attribute setup (a binding change on every draw, so they gain only where they share geometry), and batched meshes
+   need their own texture uploads;
+3. each kind gets its own differential scene and mutants, and a Mac ceiling first: skinned scenes are bone-bound, and
+   the S7b finding (unique geometry gains nothing) suggests instanced/batched will be level.

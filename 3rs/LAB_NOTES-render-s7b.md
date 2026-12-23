@@ -55,3 +55,12 @@ Report: `3rs/reports/render-s7b.md`. Mac timing runs under `flock /home/giblfiz/
 - 12:50 coordinator: trunk 5b64a53 (wasm-uploads: setupCall). Merged clean as 892f7b2; cont's single bindingStates.setup site
   already goes through setupCall; no other binding call sites on this branch. Thor gate + diff + mutants rerun on 892f7b2.
   The Mac rows still running (finalB, ceilB2) are on 21b1813 / 929feaa: they measure this branch's change, not setupCall.
+- 13:34 Mac finalB (21b1813 / 929feaa, 3 clean pages): unique-moving 10k shadow 1.004 [0.990-1.013] (declines: trunk's path),
+  moving 50k shadow 0.999 [0.989-1.015]. Level, as expected.
+- 13:50 coordinator: trunk 7832685 (cull/coverage). Stopped my Thor run on 892f7b2. Merged as 2e04c37: kernel outputs rebuilt
+  from the merged Rust (md5 differs from trunk's: contains shadow.rs); cull.js gfacts / slab.js shadowFacts auto-merged and read:
+  still gate the geometry-facts sync. The new kinds stay off the replay (skinned/instanced K_ESC, arrays o.mat == 0).
+- 14:00 Thor quick gate on 2e04c37: PASS (kernel.wasm 30,029 B, diff 0 mismatches, trace 25/25).
+- 14:06 ceilB2 (uq / trunk b90e371, 3 clean pages): unique-moving 10k shadow 1.022 [1.009-1.036], shadow 9.72 -> 9.34. Decline stands.
+  Mac: all my jobs done, no processes of mine left there.
+- 14:55 Thor on 2e04c37: differential 20/20 IDENTICAL, mutants 23/23, growth mutants 14/14. Report and notes committed.
