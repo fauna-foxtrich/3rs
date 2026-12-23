@@ -149,7 +149,7 @@ function WebGLRenderList() {
 	// SCAFFOLD: remove when the draw organ lands
 	// list: 0 opaque, 1 transmissive, 2 transparent
 
-	function pushItem( id, object, geometry, material, groupOrder, renderOrder, z, list ) {
+	function pushItem( id, object, geometry, material, groupOrder, renderOrder, z, list, variant, group ) {
 
 		let renderItem = renderItems[ renderItemsIndex ];
 
@@ -160,11 +160,11 @@ function WebGLRenderList() {
 				object: object,
 				geometry: geometry,
 				material: material,
-				materialVariant: 0,
+				materialVariant: variant,
 				groupOrder: groupOrder,
 				renderOrder: renderOrder,
 				z: z,
-				group: null
+				group: group
 			};
 
 			renderItems[ renderItemsIndex ] = renderItem;
@@ -175,11 +175,11 @@ function WebGLRenderList() {
 			renderItem.object = object;
 			renderItem.geometry = geometry;
 			renderItem.material = material;
-			renderItem.materialVariant = 0;
+			renderItem.materialVariant = variant;
 			renderItem.groupOrder = groupOrder;
 			renderItem.renderOrder = renderOrder;
 			renderItem.z = z;
-			renderItem.group = null;
+			renderItem.group = group;
 
 		}
 

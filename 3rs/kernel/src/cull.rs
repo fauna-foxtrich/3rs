@@ -18,6 +18,9 @@ pub(super) const K_ESC: u8 = 3; // decided by stock JS (lights, sprites, skinned
 
 // entry flags: the DrawItem table's `fl` and `list` columns (render seam)
 use crate::render::{DrawItems, FL_STOCKPOS, FL_TWO_PASS, FL_UPDATE, LIST_NONE};
+/// main-list rows only: written from an Ext record (the glue takes geometry, material and group from the object)
+const FL_KIND: u8 = 64;
+const FL_SPRITE: u8 = 128; // and the object is a Sprite
 
 // material flags (the material space's M_FLAGS column)
 use crate::render::{space_cols, MF_TRANSMISSIVE, MF_TRANSPARENT, MF_TWO_PASS, MF_VISIBLE};
@@ -46,6 +49,62 @@ pub(super) struct Rec {
 const CF2_AFFINE: u8 = 2;
 /// (glue, at classify) a K_FAST Mesh: not a Line / Points (the submit organ's continuation draws are Mesh draws)
 pub(super) const CF2_MESH: u8 = 4;
+// (glue, at classify) what a K_ESC object is, when this kernel can decide it from its `Ext` record all the same. The
+// kind stays K_ESC so that a reader which does not know these (shadow, submit) leaves the object to stock code.
+pub(super) const CF2_SPRITE: u8 = 8; // a Sprite with three's own frustum test
+pub(super) const CF2_OWN: u8 = 16; // a Mesh / Line / Points with a sphere of its own (skinned, instanced, batched ...)
+const CF2_LIGHT: u8 = 32; // a light: stock code visits it, and it never makes a render item
+
+/// What this pass needs of an object that is not a plain K_FAST one with a single material: written by the glue
+/// (src/wasm/cullkinds.js) at every render, in order position, ascending. 56 bytes.
+#[repr(C)]
+pub(super) struct Ext {
+    pub(super) pos: u32,
+    pub(super) fl: u32,          // X_*
+    pub(super) sphere: [f64; 4], // object-level bounding sphere, or the Sprite's (0, 0, 0, radius); valid with X_SPHERE
+    pub(super) geom: u32,        // geometry slot (0: none)
+    pub(super) items: u32,       // X_GROUPS: first entry in the groups block; else the material slot
+    pub(super) n: u32,           // X_GROUPS: entries; else 1 (0: the material is not visible)
+    pub(super) list: u32,        // the material's list (not X_GROUPS); bits 8-15: materialVariant
+}
+pub(super) const X_OK: u32 = 1; // the record can stand for the object this render (else stock decides it)
+pub(super) const X_SPHERE: u32 = 2; // `sphere` is the object's (without X_OWN / X_SPRITE the geometry's is used)
+pub(super) const X_OWN: u32 = 4;
+pub(super) const X_SPRITE: u32 = 8;
+const X_GROUPS: u32 = 16; // a material array: one item per entry of the groups block
+const X_EACH: u32 = 32; // objects.update does something for every object, not once per geometry (skinned, instanced)
+
+/// One visible group of a (geometry, material array) pair: index into geometry.groups | list << 30, material slot.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Group {
+    group: u32,
+    mat: u32,
+}
+
+/// The Ext records of the pass that ran last, for the other render-path organs (same render: check the stamp first).
+#[allow(dead_code)]
+pub(super) struct ExtTable {
+    pub(super) ext: *const Ext,
+    pub(super) n: usize,
+    pub(super) stamp: u32,
+}
+#[allow(dead_code)]
+pub(super) static mut EXTS: ExtTable = ExtTable { ext: core::ptr::null(), n: 0, stamp: 0 };
+
+/// The record at order position `k`, or null. `cur` is the caller's cursor (0 at the start of a walk): positions must
+/// be asked for in ascending order.
+#[inline(always)]
+pub(super) unsafe fn ext_at(ext: *const Ext, n: usize, cur: &mut usize, k: usize) -> *const Ext {
+    while *cur < n && ((*ext.add(*cur)).pos as usize) < k {
+        *cur += 1;
+    }
+    if *cur < n && (*ext.add(*cur)).pos as usize == k {
+        ext.add(*cur)
+    } else {
+        core::ptr::null()
+    }
+}
 
 static mut COL: usize = 0;
 
@@ -91,6 +150,10 @@ pub struct Params {
     start: u32,     // in: order position to walk from (0 on a first call; `count` when only the sort is left)
     status: u32,    // out: 0 done, NEED_ROWS (the table is full at `start`), NEED_KEYS (sort scratch too small)
     sortable: u32,  // in / out: sorting here is still possible (no NaN key seen so far)
+    ext: *const Ext, // records of the objects that are not plain K_FAST ones, ascending by position
+    next: u32,
+    groups: *const Group,
+    escapes: u32,   // in / out: a position that stock code decides and that may make items was met
 }
 
 /// Bytes of sort scratch per row: (z, id, row) keys twice (ping-pong) and material.id. (cull.js KEY_BYTES)
@@ -148,6 +211,174 @@ fn ord(x: f64) -> u64 {
     } else {
         b | (1 << 63)
     }
+}
+
+/// The z of an item whose sphere (local `s`, world `ws`) belongs to slot `i`.
+/// stock: Vector4.copy( center ) (w = 1), applyMatrix4( matrixWorld ), applyMatrix4( projScreen ).
+/// When the world matrix is affine (row 3 = 0 0 0 1) and the center finite, the first product is the world sphere's
+/// center, operation for operation (Vector3.applyMatrix4 divides by that same row, which is exactly 1), and w is
+/// exactly 1: the matrix is not read again.
+#[inline(always)]
+unsafe fn sphere_z(i: usize, o: *mut Rec, s: *const f64, ws: *const f64, pj: &[f64; 16]) -> f64 {
+    let wv = (*crate::meta(i)).wv;
+    let mut affine = (*o).cf2 & CF2_AFFINE != 0 && (*o).aff_wv == wv;
+    if !affine {
+        let e = crate::world(i) as *const f64;
+        if *e.add(3) == 0.0 && *e.add(7) == 0.0 && *e.add(11) == 0.0 && *e.add(15) == 1.0 {
+            (*o).cf2 |= CF2_AFFINE;
+            (*o).aff_wv = wv;
+            affine = true;
+        } else {
+            (*o).cf2 &= !CF2_AFFINE;
+        }
+    }
+    let (x, y, z) = (*s, *s.add(1), *s.add(2));
+    if affine && x - x == 0.0 && y - y == 0.0 && z - z == 0.0 {
+        pj[2] * *ws + pj[6] * *ws.add(1) + pj[10] * *ws.add(2) + pj[14] * 1.0
+    } else {
+        let e = crate::world(i) as *const f64;
+        let x1 = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12) * 1.0;
+        let y1 = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13) * 1.0;
+        let z1 = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14) * 1.0;
+        let w1 = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15) * 1.0;
+        pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1
+    }
+}
+
+/// What `special` keeps between objects.
+struct Sp<'a> {
+    rw: Rows,
+    cap: usize,
+    pl: &'a [f64; 24],
+    pj: &'a [f64; 16],
+    want_z: bool,
+    reversed: bool,
+    stamp: u32,
+    ext: *const Ext,
+    next: usize,
+    cur: usize,
+    groups: *const Group,
+    counts: [u32; 3],
+    sortable: bool,
+    escapes: bool,
+}
+
+/// projectObject for the object at position `k` (slot `i`, visible, in the camera's layers) that has an Ext record:
+/// a Sprite, an object with its own sphere, a material array. `n`: rows written. Returns the new `n`, or usize::MAX
+/// if the table has no room for its items (nothing was written).
+#[inline(never)]
+unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usize {
+    let o = rec(i);
+    let rw = c.rw;
+    let cf = (*o).cf;
+    let x = ext_at(c.ext, c.next, &mut c.cur, k);
+    let culled = cf & CF_FRUSTUM != 0;
+    let fl = if x.is_null() { 0 } else { (*x).fl };
+    let mut ok = fl & X_OK != 0 && cf & CF_STALE == 0;
+    let sc = space_cols();
+    let need = culled || (c.want_z && fl & X_SPRITE == 0);
+    let g = if x.is_null() { 0 } else { (*x).geom as usize };
+    let mut s: *const f64 = core::ptr::null();
+    let mut ws: *const f64 = core::ptr::null();
+    if ok && need {
+        if fl & (X_OWN | X_SPRITE) != 0 {
+            ok = fl & X_SPHERE != 0; // a null sphere: stock computes it
+            s = (*x).sphere.as_ptr();
+        } else {
+            ok = g != 0 && *(sc.g_stamp.at(g) as *const u32) == c.stamp;
+            if ok {
+                s = sc.g_sphere.at(g) as *const f64;
+            }
+        }
+        if ok {
+            ws = world_sphere_of(i, s);
+            ok = !ws.is_null();
+        }
+    }
+    if !ok {
+        rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
+        c.escapes = true;
+        return n + 1;
+    }
+    let x = &*x;
+    if culled && !sphere_inside(c.pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3)) {
+        return n;
+    }
+    let grouped = fl & X_GROUPS != 0;
+    let m = x.n as usize;
+    if n + m.max(1) > c.cap {
+        return usize::MAX;
+    }
+    let mut zv = 0.0;
+    if c.want_z {
+        zv = if fl & X_SPRITE != 0 {
+            // Vector4.setFromMatrixPosition( matrixWorld ).applyMatrix4( projScreen )
+            let e = crate::world(i) as *const f64;
+            c.pj[2] * *e.add(12) + c.pj[6] * *e.add(13) + c.pj[10] * *e.add(14) + c.pj[14] * 1.0
+        } else {
+            sphere_z(i, o, s, ws, c.pj)
+        };
+    }
+    // objects.update: once per geometry, or for every object
+    let mut up = 0u8;
+    if g == 0 {
+        up = FL_UPDATE;
+    } else {
+        let seen = sc.g_seen.at(g) as *mut u32;
+        if *seen != c.stamp {
+            up = FL_UPDATE;
+            *seen = c.stamp;
+        }
+    }
+    if fl & X_EACH != 0 {
+        up = FL_UPDATE;
+    }
+    let ro = (*o).ro;
+    if zv != zv || ro != ro || go != go {
+        if m > 0 {
+            c.sortable = false;
+        }
+    }
+    let z = if c.reversed { -zv } else { zv };
+    let kind = if fl & X_SPRITE != 0 { FL_KIND | FL_SPRITE } else { FL_KIND };
+    let row = |n: usize, lf: u8, mat: u32, group: i32| {
+        *rw.oslot.add(n) = i as u32;
+        *rw.opos.add(n) = k as u32;
+        *rw.go.add(n) = go;
+        *rw.lf.add(n) = lf | kind;
+        *rw.geo.add(n) = 0; // not a draw the submit organ may plan from the geometry's facts
+        *rw.mat.add(n) = mat;
+        *rw.group.add(n) = group;
+        *rw.ro.add(n) = ro;
+        *rw.z.add(n) = z;
+        *rw.oid.add(n) = (*o).oid;
+        *rw.var.add(n) = (x.list >> 8) as u8;
+    };
+    if m == 0 {
+        // no visible material: the row is for objects.update alone
+        if up != 0 {
+            row(n, LIST_NONE | up, 0, -1);
+            n += 1;
+        }
+        return n;
+    }
+    if !grouped {
+        let l = x.list & 3;
+        c.counts[l as usize] += 1;
+        row(n, l as u8 | up, x.items, -1);
+        return n + 1;
+    }
+    let mut j = 0;
+    while j < m {
+        let e = *c.groups.add(x.items as usize + j);
+        let l = e.group >> 30;
+        c.counts[l as usize] += 1;
+        row(n, l as u8 | up, e.mat, (e.group & 0x3fff_ffff) as i32);
+        up = 0;
+        n += 1;
+        j += 1;
+    }
+    n
 }
 
 // the columns of a DrawItem table, hoisted (valid for one call: the glue re-points them only between calls)
@@ -221,19 +452,38 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
 
     // resource columns, hoisted (render seam spaces)
     let sc = space_cols();
+    let mut sp = Sp {
+        rw,
+        cap,
+        pl: &pl,
+        pj: &pj,
+        want_z,
+        reversed,
+        stamp,
+        ext: pr.ext,
+        next: pr.next as usize,
+        cur: 0,
+        groups: pr.groups,
+        counts: [0; 3],
+        sortable: true,
+        escapes: pr.escapes != 0,
+    };
+    EXTS = ExtTable { ext: pr.ext, n: pr.next as usize, stamp };
 
     let mut k = pr.start as usize;
+    let mut full = false;
     while k < count {
-        if n >= cap {
+        if n >= cap || full {
             // the table is full: the glue grows it and calls again from here (position k not yet looked at)
             pr.start = k as u32;
             pr.status = NEED_ROWS;
             pr.nvis = n as u32;
             t.n = n as u32;
-            pr.nopaque = n_op;
-            pr.ntransmissive = n_tm;
-            pr.ntransparent = n_tp;
-            pr.sortable = sortable as u32;
+            pr.nopaque = n_op + sp.counts[0];
+            pr.ntransmissive = n_tm + sp.counts[1];
+            pr.ntransparent = n_tp + sp.counts[2];
+            pr.sortable = (sortable && sp.sortable) as u32;
+            pr.escapes = sp.escapes as u32;
             return;
         }
         let ent = order.add(k * 3);
@@ -249,8 +499,16 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         if kind != 0 && ((*o).layers & cam_mask) != 0 {
             if kind == K_GROUP {
                 go = (*o).ro;
+            } else if (kind == K_ESC && (*o).cf2 & (CF2_SPRITE | CF2_OWN) != 0) || (kind == K_FAST && (*o).mat == 0) {
+                let r = special(&mut sp, i, k, go, n);
+                if r == usize::MAX {
+                    full = true; // no room for this object's groups: grow, then look at it again
+                    continue;
+                }
+                n = r;
             } else if kind == K_ESC {
                 rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
+                sp.escapes |= (*o).cf2 & CF2_LIGHT == 0;
                 n += 1;
             } else {
                 // K_FAST
@@ -265,6 +523,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                 }
                 if esc {
                     rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
+                    sp.escapes = true;
                     n += 1;
                 } else {
                     let s = sc.g_sphere.at(g) as *const f64;
@@ -274,6 +533,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     let inside = if (culled || want_z) && ws.is_null() {
                         // no sphere column (cannot happen once the glue has registered it): stock decides
                         rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
+                        sp.escapes = true;
                         n += 1;
                         false
                     } else {
@@ -286,40 +546,12 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                             true
                         } else {
                             rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
+                            sp.escapes = true;
                             n += 1;
                             false
                         };
                     if inside {
-                        let mut zv = 0.0;
-                        if want_z {
-                            // stock: Vector4.copy( center ) (w = 1), applyMatrix4( matrixWorld ), applyMatrix4( projScreen ).
-                            // When the world matrix is affine (row 3 = 0 0 0 1) and the center finite, the first product
-                            // is the world sphere's center, operation for operation (Vector3.applyMatrix4 divides by
-                            // that same row, which is exactly 1), and w is exactly 1: the matrix is not read again.
-                            let wv = (*crate::meta(i)).wv;
-                            let mut affine = (*o).cf2 & CF2_AFFINE != 0 && (*o).aff_wv == wv;
-                            if !affine {
-                                let e = crate::world(i) as *const f64;
-                                if *e.add(3) == 0.0 && *e.add(7) == 0.0 && *e.add(11) == 0.0 && *e.add(15) == 1.0 {
-                                    (*o).cf2 |= CF2_AFFINE;
-                                    (*o).aff_wv = wv;
-                                    affine = true;
-                                } else {
-                                    (*o).cf2 &= !CF2_AFFINE;
-                                }
-                            }
-                            let (x, y, z) = (*s, *s.add(1), *s.add(2));
-                            if affine && x - x == 0.0 && y - y == 0.0 && z - z == 0.0 {
-                                zv = pj[2] * *ws + pj[6] * *ws.add(1) + pj[10] * *ws.add(2) + pj[14] * 1.0;
-                            } else {
-                                let e = crate::world(i) as *const f64;
-                                let x1 = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12) * 1.0;
-                                let y1 = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13) * 1.0;
-                                let z1 = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14) * 1.0;
-                                let w1 = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15) * 1.0;
-                                zv = pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1;
-                            }
-                        }
+                        let zv = if want_z { sphere_z(i, o, s, ws, &pj) } else { 0.0 };
                         let mf = *(sc.m_flags.at(m) as *const u32);
                         let mut li = 0u8;
                         if mf & MF_VISIBLE == 0 {
@@ -376,6 +608,10 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         k += 1;
     }
 
+    n_op += sp.counts[0];
+    n_tm += sp.counts[1];
+    n_tp += sp.counts[2];
+    sortable &= sp.sortable;
     pr.start = count as u32;
     pr.nvis = n as u32;
     t.n = n as u32;
@@ -385,16 +621,36 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     pr.ntransparent = n_tp;
     pr.sortable = sortable as u32;
     pr.sorted_ok = 0;
-    if !sortable {
-        return;
+    pr.escapes = sp.escapes as u32;
+    if !sortable || sp.escapes {
+        return; // escapes: stock code adds items first, then cull_sort takes the whole table
     }
     if n > pr.keys_cap as usize {
         pr.status = NEED_KEYS; // the glue grows the scratch and calls again: the walk is done, the sort is left
         return;
     }
+    sort_rows(pr, rw, n, n, n_op, n_tm, n_tp);
+}
+
+/// Sorts all rows of the table, the kernel's and those the glue appended for items stock code built (their
+/// material.id is in the scratch, row by row, where sort_rows looks for it). nvis: the table's rows; nopaque ...:
+/// the lists' lengths; the caller has made sure that the scratch is large enough and no key is NaN.
+#[no_mangle]
+pub unsafe extern "C" fn cull_sort(p: *mut Params) {
+    let pr = &mut *p;
+    let t = &*pr.items;
+    let rw = Rows::of(t);
+    sort_rows(pr, rw, pr.nvis as usize, t.nk as usize, pr.nopaque, pr.ntransmissive, pr.ntransparent);
+}
+
+/// The lists' stock order into the table's `perm`: n rows, of which [0, nk) are this kernel's.
+#[inline(never)]
+unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n_tm: u32, n_tp: u32) {
+    let sc = space_cols();
 
     // ---- sort: reproduces painterSortStable / reversePainterSortStable -------------------------
-    // opaque:                    groupOrder, renderOrder, material.id, materialVariant (0 here), z, id
+    // opaque:                    groupOrder, renderOrder, material.id, materialVariant, z, id (then push order: the
+    //                            groups of one object can share a material; rows of one object are in push order)
     // transmissive, transparent: groupOrder, renderOrder, -z, id
     // A stable byte-radix sort, least significant key first, that skips every byte which is the
     // same for the whole list (in most scenes: all of renderOrder and groupOrder, the top bytes of
@@ -409,6 +665,8 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let len = [n_op as usize, n_tm as usize, n_tp as usize];
     let mut fill = base;
     let mut mmask = 0u32;
+    let mut vmask = 0u8;
+    let mut var0 = 0u8;
     let mut romask = [0u64; 3];
     let mut gomask = [0u64; 3];
     let mut lomask = [0u64; 3];
@@ -430,10 +688,23 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             let hi = if l == 0 { ord(zs) } else { !ord(zs) };
             let id = *rw.oid.add(e);
             let lo = ((id as u64) << 32) | e as u64;
-            let mid = if l == 0 { *(sc.m_id.at(*rw.mat.add(e) as usize) as *const u32) } else { 0 };
+            let mid = if l != 0 {
+                0
+            } else if e < nk {
+                *(sc.m_id.at(*rw.mat.add(e) as usize) as *const u32)
+            } else {
+                *em.add(e)
+            };
             let ro = ord(*rw.ro.add(e));
             let go = ord(*rw.go.add(e));
             let j = fill[l];
+            if l == 0 {
+                let v = *rw.var.add(e);
+                if j == 0 {
+                    var0 = v;
+                }
+                vmask |= v ^ var0;
+            }
             if j == base[l] {
                 first[l] = (mid, ro, go, lo, hi);
             } else {
@@ -459,7 +730,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         }
         e += 1;
     }
-    let (r_ro, r_go) = (rw.ro, rw.go);
+    let (r_ro, r_go, r_var) = (rw.ro, rw.go, rw.var);
     let mut l = 0;
     while l < 3 {
         let m = len[l];
@@ -526,20 +797,22 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                 pass += 1;
             }
         }
-        // material.id (opaque only), renderOrder, groupOrder: by row index, ping-ponging between the dead (z, id)
+        // materialVariant, material.id (opaque only), renderOrder, groupOrder: by row index, ping-ponging between the dead (z, id)
         // buffer and this list's segment of `perm`, started so that the last pass lands in `perm`
         let live_pass = |pass: usize| -> bool {
-            if pass < 4 {
-                l == 0 && !by_mid && (mmask >> (pass * 8)) & 0xff != 0
-            } else if pass < 12 {
-                (romask[l] >> ((pass - 4) * 8)) & 0xff != 0
+            if pass == 0 {
+                l == 0 && !by_mid && vmask != 0
+            } else if pass < 5 {
+                l == 0 && !by_mid && (mmask >> ((pass - 1) * 8)) & 0xff != 0
+            } else if pass < 13 {
+                (romask[l] >> ((pass - 5) * 8)) & 0xff != 0
             } else {
-                (gomask[l] >> ((pass - 12) * 8)) & 0xff != 0
+                (gomask[l] >> ((pass - 13) * 8)) & 0xff != 0
             }
         };
         let mut lives = 0;
         let mut pass = 0;
-        while pass < 20 {
+        while pass < 21 {
             if live_pass(pass) {
                 lives += 1;
             }
@@ -554,14 +827,16 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             j += 1;
         }
         pass = 0;
-        while pass < 20 {
+        while pass < 21 {
             if live_pass(pass) {
-                let (word, shift) = if pass < 4 {
-                    (0, pass * 8)
-                } else if pass < 12 {
-                    (1, (pass - 4) * 8)
+                let (word, shift) = if pass == 0 {
+                    (3, 0)
+                } else if pass < 5 {
+                    (0, (pass - 1) * 8)
+                } else if pass < 13 {
+                    (1, (pass - 5) * 8)
                 } else {
-                    (2, (pass - 12) * 8)
+                    (2, (pass - 13) * 8)
                 };
                 let mut count = [0u32; 256];
                 let digit = |e: u32| -> usize {
@@ -569,6 +844,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                     (match word {
                         0 => (*em.add(e) >> shift) as usize,
                         1 => (ord(*r_ro.add(e)) >> shift) as usize,
+                        3 => *r_var.add(e) as usize,
                         _ => (ord(*r_go.add(e)) >> shift) as usize,
                     }) & 0xff
                 };
