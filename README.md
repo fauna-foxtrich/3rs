@@ -25,6 +25,8 @@ The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock thr
 - Differential scenarios that run seeded scenes through stock and Rust side by side: 438,711,428 values compared on the current trunk, zero mismatches.
 - **GL call-trace equality**: every WebGL call, with its arguments, recorded for stock and for 3rs across 20 scenes and examples, and required to be identical. If the GPU receives the same instructions, the pixels are the same on any hardware, and this runs without a GPU.
 
+Apart from the gate, 25 popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 26 scenes on r187 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
+
 What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), Firefox and Safari (only Chrome and Node have been tested), and the WebGPU renderer (untouched).
 
 ### Known problems (2026-12-23)
