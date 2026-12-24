@@ -1145,8 +1145,10 @@ class WebGLRenderer {
 			const shadowMapNeedsUpdate = shadowMap.needsUpdate;
 			const shadowMapType = shadowMap.type;
 
+			const lost = objects; // 3rs
 			initGLContext();
-			_submit = null; // 3rs: it holds the state, properties and bindings of the lost context
+			lost.next = objects;
+			if ( _submit !== null ) Object.assign( _submit, submitParts() ); // 3rs: the state, properties and bindings of the lost context (a draw may be under way)
 
 			info.autoReset = infoAutoReset;
 			shadowMap.enabled = shadowMapEnabled;
@@ -2173,9 +2175,11 @@ class WebGLRenderer {
 		// false = not taken, three's loop below draws it.
 		let _submit = null;
 
+		function submitParts() { return { gl: _gl, state, bindingStates, properties, attributes, info, renderObject, setProgram, geometries, getTargetPixelRatio }; }
+
 		function renderObjects( renderList, scene, camera ) {
 
-			if ( _submit === null ) _submit = { gl: _gl, state, bindingStates, properties, attributes, info, renderObject, setProgram, geometries, getTargetPixelRatio };
+			if ( _submit === null ) _submit = submitParts();
 			const gated = _clippingEnabled === true || _nodesHandler !== null || _this.renderBufferDirect !== _renderBufferDirect || ( scene.isScene === true && scene.overrideMaterial !== null );
 			if ( submitList( _submit, renderList, currentRenderList, scene, camera, gated ) === false ) renderObjectsStock( renderList, scene, camera );
 

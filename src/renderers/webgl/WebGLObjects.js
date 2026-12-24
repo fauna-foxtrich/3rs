@@ -88,7 +88,8 @@ function WebGLObjects( gl, geometries, attributes, bindingStates, info ) {
 	return {
 
 		update: update,
-		dispose: dispose
+		dispose: dispose,
+		next: null // 3rs: the one made when the context was restored (cull.js, current)
 
 	};
 

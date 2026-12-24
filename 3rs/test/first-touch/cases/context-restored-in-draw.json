@@ -1,0 +1,24 @@
+{
+"about": "The context is lost and restored in an onBeforeRender, in the middle of the list: the draws after it use the new one's state, properties and buffers.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,10]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m1","type":"basic","c":0.6,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"a0","kind":"mesh","parent":"s0","geo":"g0","mat":["m0"],"p":[-2.0,0,0]},
+{"op":"obj","id":"a1","kind":"mesh","parent":"s0","geo":"g0","mat":["m1"],"p":[-1.5,0,0]},
+{"op":"obj","id":"a2","kind":"mesh","parent":"s0","geo":"g1","mat":["m0"],"p":[-1.0,0,0]},
+{"op":"obj","id":"a3","kind":"mesh","parent":"s0","geo":"g0","mat":["m1"],"p":[-0.5,0,0]},
+{"op":"obj","id":"a4","kind":"mesh","parent":"s0","geo":"g0","mat":["m0"],"p":[0.0,0,0]},
+{"op":"obj","id":"a5","kind":"mesh","parent":"s0","geo":"g1","mat":["m1"],"p":[0.5,0,0]},
+{"op":"obj","id":"a6","kind":"mesh","parent":"s0","geo":"g0","mat":["m0"],"p":[1.0,0,0]},
+{"op":"obj","id":"a7","kind":"mesh","parent":"s0","geo":"g0","mat":["m1"],"p":[1.5,0,0]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"pre","on":"a3","point":"onBeforeRender","body":[{"op":"ctx","on":"renderer","how":"lose"},{"op":"ctx","on":"renderer","how":"restore"}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}
