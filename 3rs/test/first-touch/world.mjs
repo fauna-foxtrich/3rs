@@ -454,6 +454,13 @@ export const OPS = {
 
 	},
 	flag( W, op, t ) { t[ op.prop ] = op.v; },
+	// a property of the object, geometry or material becomes the user's accessor: the body runs at its nth read from here on
+	getter( W, op, t ) {
+
+		let v = t[ op.prop ], n = 0;
+		Object.defineProperty( t, op.prop, { configurable: true, enumerable: true, get() { if ( ++ n === op.nth ) W.run( op.body ); return v; }, set( x ) { v = x; } } );
+
+	},
 	mask( W, op, t ) { t.layers.mask = op.v; },
 	layers( W, op, t ) { if ( op.v === null ) { t.layers = null; return; } const l = new W.T.Layers(); l.mask = op.v; t.layers = l; },
 	pivot( W, op, t ) { t.pivot = op.v === null ? null : new W.T.Vector3( ...op.v ); },

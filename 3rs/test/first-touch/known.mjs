@@ -16,6 +16,12 @@ export const KNOWN = [
 	{ name: 'patched-in-hook', avoid: ( op, p, inside ) => inside !== null && op.op === 'hook' && op.point === 'renderBufferDirect' },
 	{ name: 'uncache-in-apply', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'mixerApply', 'binding' ) && op.how === 'uncache' },
 	{ name: 'stop-in-apply', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'mixerApply', 'binding' ) && op.op === 'act' && ( op.how === 'stop' || op.how === 'stopall' ) },
+	// Before other code of the user's than a getter, LODs three's walk has not reached are put back as they were (cull.js, _lodLog).
+	// Nothing says beforehand that a property three reads there (a material's visible, a geometry's index, an object's renderOrder,
+	// camera.zoom, a level's visible, lod.autoUpdate) is a getter: to look at each of them would cost every object at every frame, and
+	// to treat a class with one (troika's Text) as user code would hand each frame in which some LOD changes its level to three.
+	// The same for what such a getter writes: LODs, camera and tree have been read. (program.mjs makes no such getters)
+	{ name: 'lod-seen-by-getter', avoid: () => false },
 	{ name: 'child-keeps-its-matrices', avoid: () => false }, // own.mjs does not make them
 	{ name: 'child-shares-modelview', avoid: () => false },
 	// (shows only with the shipped thresholds, --default, so it has no file in cases/)
