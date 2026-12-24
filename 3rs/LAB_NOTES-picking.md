@@ -20,3 +20,12 @@
 - 17:35 Thor, 7f94dfb: deviations, unit, oracle pass; differentials exact; 6 of 35 mutants survive. Scenario extended, three mutants that could only add candidates replaced.
 - Thor: a cancelled run left a `flock` child holding the tree lock; stopped by hand (my own processes only). Cancel by killing the remote process group.
 - 18:15 trunk 378ab0e merged, modules rebuilt, checks repeated on Thor: pass.
+- Size objection (+9.3 KB for a renderer app). batched.js crash first: not seeds but memory above 2 GB, signed `>> 2` in trunk's batched.js; area4's `>>>` fixes it. Ten-line program sent to the maintainer.
+- integ/fixes 86d757f merged. Rays behind the first Raycaster (pick.js holds one variable): renderer app -291 B. +Raycaster still +9.4 KB (5.5 wasm, 3.9 glue).
+- Kernel rewritten on flat f64 arrays, copies made in JS: no attribute kinds, no structs. +5.2 KB, and about twice as quick at 20,000 (each vertex computed once).
+- pick_skin 3.6 to 1.3 KB by leaving matrixWorld * boneInverse to Matrix4.multiplyMatrices.
+- raycast.js's scratch block not shared: a user accessor that casts a plain mesh in the middle would free it under the copy.
+- Break-even again: minimum sizes 4 to 20 times lower. quantRay 12: 1.20 in one run; 60 processes a side show the same two speeds on both trees.
+- Throwaway prices: tree box +1,683 B everywhere, precise box +0.9 to 1.0 KB with a Raycaster only.
+- trunk 37ae54b merged (8cec303).
+- Thor on 8cec303: all differentials exact. Mutant run stopped after two (release trains). batched.js, 6 seeds: now out of memory at 4 GB, the same on trunk 37ae54b.
