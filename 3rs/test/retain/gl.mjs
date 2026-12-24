@@ -13,7 +13,7 @@ export function fakeGL( log ) { // log( name, args ): called for every call that
 		getParameter: p => p === constant( 'VERSION' ) ? 'WebGL 2.0' : ( p === constant( 'SCISSOR_BOX' ) || p === constant( 'VIEWPORT' ) ? [ 0, 0, 64, 64 ] : 1024 ),
 		getShaderPrecisionFormat: () => ( { precision: 23 } ), getShaderInfoLog: () => '', getProgramInfoLog: () => '', getShaderParameter: () => true,
 		getProgramParameter: ( p, w ) => w === constant( 'ACTIVE_UNIFORMS' ) ? p.uniforms : ( w === constant( 'ACTIVE_ATTRIBUTES' ) ? 1 : true ),
-		getActiveUniform: ( p, i ) => ( { name: UNIFORMS[ i ], type: 0x8b5c, size: 1 } ), getActiveAttrib: () => ( { name: 'position', type: 0x8b51, size: 1 } ),
+		getActiveUniform: ( p, i ) => ( { name: UNIFORMS[ i ], type: i === 3 ? 0x8b5b : 0x8b5c, size: 1 } ), getActiveAttrib: () => ( { name: 'position', type: 0x8b51, size: 1 } ),
 		shaderSource: ( s, text ) => { s.uniforms = text.includes( 'SHADER_TYPE MeshDepthMaterial' ) ? 2 : ( text.includes( 'SHADER_TYPE MeshDistanceMaterial' ) ? 3 : 4 ); }, attachShader: ( p, s ) => { p.uniforms = s.uniforms; },
 		getUniformLocation: ( p, name ) => ( { name } ), getAttribLocation: () => 0, checkFramebufferStatus: () => constant( 'FRAMEBUFFER_COMPLETE' )
 	};

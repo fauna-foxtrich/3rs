@@ -56,7 +56,8 @@
 // that render. Its CF_STALE bit stays set until the next cullProject starts, so the shadow kernel, later in the
 // same render, reads the same verdict (render seam S3: no handover object).
 
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
+import { kidsOf } from './kids.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
@@ -68,7 +69,6 @@ export const kRenderOrder = Symbol( '3rs_renderOrder' );
 export const kLayers = Symbol( '3rs_layers' );
 export const kGeometry = Symbol( '3rs_geometry' );
 export const kMaterial = Symbol( '3rs_material' );
-const kC = Symbol( '3rs_cullRecord' ); // byte address of the object's record in the "cull" column
 const kMask = Symbol( '3rs_mask' );
 const kP = Symbol( '3rs_maskIndex' );
 const kHandle = Symbol( '3rs_slotHandle' );
@@ -149,10 +149,14 @@ export function cullInit( o, slot ) {
 
 }
 
+// a write that changes something, on an object that only inherits its slot ( Object.create( mesh ): slab.js, lent )
+export function borrows( o, was, v ) { return v !== was && was !== undefined && lent( o ); }
+
 export function setVisible( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'visible', v ); return; }
+	if ( borrows( o, o[ kVisible ], v ) ) { own( o, 'visible', v ); return; }
 	o[ kVisible ] = v;
 	writes ++;
 	if ( v === false ) U8[ p + R_CF ] &= ~ CF_VISIBLE;
@@ -169,6 +173,7 @@ export function setFrustumCulled( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'frustumCulled', v ); return; }
+	if ( borrows( o, o[ kFrustumCulled ], v ) ) { own( o, 'frustumCulled', v ); return; }
 	o[ kFrustumCulled ] = v;
 	writes ++;
 	if ( v ) U8[ p + R_CF ] |= CF_FRUSTUM; else U8[ p + R_CF ] &= ~ CF_FRUSTUM;
@@ -179,6 +184,7 @@ export function setRenderOrder( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'renderOrder', v ); return; }
+	if ( borrows( o, o[ kRenderOrder ], v ) ) { own( o, 'renderOrder', v ); return; }
 	o[ kRenderOrder ] = v;
 	writes ++;
 
@@ -225,7 +231,7 @@ let bLOST = 0;
 export function setLayers( o, v ) {
 
 	const p = o[ kC ];
-	if ( p === undefined ) { own( o, 'layers', v ); return; }
+	if ( p === undefined || lent( o ) ) { own( o, 'layers', v ); return; }
 	const old = o[ kLayers ];
 	if ( old === v ) return;
 	if ( old[ kP ] === ( p + R_LAY ) >>> 2 ) { if ( bLOST === 0 ) bLOST = slab.malloc( 8 ); old[ kP ] = bLOST >>> 2; }
@@ -288,7 +294,7 @@ function note() { noted = true; queueMicrotask( forget ); }
 export function bindGeometry( o, g ) {
 
 	const p = o[ kC ];
-	if ( p === undefined ) { own( o, 'geometry', g ); return; }
+	if ( p === undefined || borrows( o, o[ kGeometry ], g ) ) { own( o, 'geometry', g ); return; }
 	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
 	writes ++;
@@ -311,7 +317,7 @@ export function bindGeometry( o, g ) {
 export function bindMaterial( o, m ) {
 
 	const p = o[ kC ];
-	if ( p === undefined ) { own( o, 'material', m ); return; }
+	if ( p === undefined || borrows( o, o[ kMaterial ], m ) ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
 	writes ++;
 	if ( noted === false ) note();
@@ -424,7 +430,7 @@ function classify( o, p ) {
 function derive( c, ord ) {
 
 	const count = ord.count, objs = ord.objs, at = ord.ptr >>> 2;
-	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >> 3 ) );
+	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >>> 3 ) );
 	const rec = c.rec, fastPos = c.fastPos, fastFlags = c.fastFlags;
 	const lods = [], lodPos = [], lodFlags = [], lodWorld = [];
 	let stock = false, esc = 0;
@@ -556,7 +562,7 @@ function ensureScratch( count ) {
 	if ( count <= scratchCap ) return true;
 
 	if ( bScratch !== 0 ) slab.free( bScratch );
-	const n = Math.max( count, 1024, scratchCap + ( scratchCap >> 1 ) );
+	const n = Math.max( count, 1024, scratchCap + ( scratchCap >>> 1 ) );
 	bScratch = slab.tryMalloc( n * 8 );
 	if ( bScratch === 0 ) { scratchCap = 0; return false; } // memory full
 	scratchCap = n;
@@ -871,18 +877,10 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( c === undefined ) {
 
 		c = scene[ kCull ] = {
-			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false, children: scene.children, childCount: scene.children.length,
+			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false,
 			fastPos: [], fastFlags: [], fastE: null, fastB: null, escKinds: 0, mostlyStock: false,
 			bindVersion: 0, geos: [], bmats: [], geoSlot: [], matSlot: [], geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
-
-	}
-
-	if ( c.children !== scene.children || c.childCount !== scene.children.length ) {
-
-		// also catches the root's children array being replaced or edited in place, which nobody reports
-		c.children = scene.children; c.childCount = scene.children.length;
-		treeChanged( scene );
 
 	}
 
@@ -923,7 +921,22 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// LOD.update() only writes the visible flag of the LOD's levels; stock runs it when the walk
 	// reaches the LOD, before it descends. Run them up front, parents before children.
 
-	if ( c.lods !== null ) updateLods( c, ord, camera );
+	if ( c.lods !== null ) {
+
+		const stamp0 = ord.stamp;
+		updateLods( c, ord, camera );
+
+		if ( _lodDone !== null && orderOf( scene ).stamp !== stamp0 ) {
+
+			// a user's LOD.update changed the tree: three's walk makes this list, without calling those again
+			t.drop(); userCode();
+			cullStats.stock ++; coverage.declined ++;
+			projectRec( scene, camera, 0, sortObjects, list, state, objects, frustum, projScreenMatrix );
+			return 1;
+
+		}
+
+	}
 
 	const kinds = c.kinds;
 	if ( kinds.n > 0 && kindsSync( kinds, scene, geometryRecord, materialRecord ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
@@ -1017,6 +1030,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	for ( ; ; ) {
 
 		ex.cull_run( bPARAMS );
+		_runs ++;
 		cullStats.crossings ++;
 		slab.crossings ++;
 		const status = slab.U32[ P_U32 + 15 ];
@@ -1047,7 +1061,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	coverage.handled ++;
 	t.kernelRows();
+	ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
 	const r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth );
+	ord.busy --;
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
@@ -1141,7 +1157,7 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 	}
 
-	const children = object.children;
+	const children = kidsOf( object );
 
 	for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -1153,59 +1169,51 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 // Stock's traversal from the point where it has just processed `o`, at position k of the order (its subtree
 // not yet entered): o's children, then the remaining children of each ancestor, innermost first, as stock's
-// unwinding recursion visits them. Every ancestor of o was entered (o was reached). A children array is read
-// live, with the length stock read: o's own now, an ancestor's as it was when stock started that loop (the
-// count in the order). The groupOrder an ancestor passes on is the kernel's (GOS). If the user code rebuilt the
-// order meanwhile (it reached orderOf on the scene), positions mean nothing any more: the path is the parent
-// chain, lengths are read live and groupOrder is worked out from the ancestors as they are now.
+// unwinding recursion visits them. Every ancestor of o was entered (o was reached), so its loop goes on over the array
+// and the length it began with (kidsThen, the count in the order), reading the elements live. The groupOrder an ancestor
+// passes on is the kernel's (GOS), unless user code had another scene culled meanwhile ( runs0: _runs after our run ).
 // Returns 1: the list is in traversal order, the caller sorts.
-function resume( ord, stamp0, user, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
+let _runs = 0;
+
+function resume( ord, runs0, user, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
 
 	// what was synced for submit was read before what brought us here. If that is known to be the user's code, the shadow
 	// pass cannot go by it either (a wasm call alone may be three's own: a bounding sphere computed by the geom organ)
 	if ( user ) userCode(); else shadowCode();
 	cullStats.resumes ++;
 
-	const kids = o.children;
-	const valid = ord.stamp === stamp0;
-	const at = ord.ptr >>> 2, GOS = bGOS >>> 3;
+	const objs = ord.objs, at = ord.ptr >>> 2, GOS = bGOS >>> 3;
+	const own = _runs === runs0; // read now: what follows may run user code too
+	const go = [];
 
-	const goOf = ( node, q ) => {
+	for ( let q = k; ; q = slab.U32[ at + 3 * q + 2 ] ) {
 
-		if ( valid ) return slab.F64[ GOS + q ];
-		for ( let a = node; a !== null; a = a.parent ) if ( a.isGroup && a.layers.test( camera.layers ) ) return a.renderOrder;
-		return 0;
+		if ( own ) go.push( slab.F64[ GOS + q ] );
+		else {
 
-	};
-
-	for ( let i = 0, l = kids.length; i < l; i ++ ) projectRec( kids[ i ], camera, goOf( o, k ), sortObjects, list, state, objects, frustum, projScreenMatrix );
-
-	const root = ord.objs[ 0 ];
-	let child = o, q = k;
-
-	for ( let a = o.parent; child !== root && a !== null; a = a.parent ) {
-
-		const children = a.children;
-		let i, l;
-
-		if ( valid === false ) {
-
-			i = children.indexOf( child ); l = children.length;
-
-		} else {
-
-			// position of a; index of child among a's children and how many there were, from the order
-			const pa = slab.U32[ at + 3 * q + 2 ], end = slab.U32[ at + 3 * pa + 1 ];
-			l = 0;
-			for ( let s = pa + 1; s < end; s = slab.U32[ at + 3 * s + 1 ] ) { if ( s === q ) i = l; l ++; }
-			q = pa;
+			let g = 0;
+			for ( let p = q; ; p = slab.U32[ at + 3 * p + 2 ] ) { const a = objs[ p ]; if ( a.isGroup && a.layers.test( camera.layers ) ) { g = a.renderOrder; break; } if ( p === 0 ) break; }
+			go.push( g );
 
 		}
 
-		const go = goOf( a, q );
-		for ( i ++; i < l; i ++ ) projectRec( children[ i ], camera, go, sortObjects, list, state, objects, frustum, projScreenMatrix );
+		if ( q === 0 ) break;
 
-		child = a;
+	}
+
+	const kids = kidsOf( o );
+	for ( let i = 0, l = kids.length; i < l; i ++ ) projectRec( kids[ i ], camera, go[ 0 ], sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+	for ( let q = k, d = 1; q !== 0; d ++ ) {
+
+		// position of the parent; index of q among its children and how many there were, from the order
+		const U32 = slab.U32, pa = U32[ at + 3 * q + 2 ], end = U32[ at + 3 * pa + 1 ], children = kidsThen( ord, objs[ pa ] );
+		let i = 0, l = 0;
+		for ( let s = pa + 1; s < end; s = U32[ at + 3 * s + 1 ] ) { if ( s === q ) i = l; l ++; }
+
+		for ( i ++; i < l; i ++ ) projectRec( children[ i ], camera, go[ d ], sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+		q = pa;
 
 	}
 
@@ -1413,7 +1421,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 	// userEpoch moves when an upload callback of the user's is about to run in there.
 
-	const w0 = writes, a0 = U8[ bANY ], stamp0 = ord.stamp, ep0 = userEpoch;
+	const w0 = writes, a0 = U8[ bANY ], runs0 = _runs, ep0 = userEpoch;
 	let x0 = slab.crossings;
 
 	for ( let e = 0; e < nvis; e ++ ) {
@@ -1433,7 +1441,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 				if ( ok ) noItems( t, e + 1, nvis );
 				const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
-				const r = resume( ord, stamp0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+				const r = resume( ord, runs0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
 				if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
 				return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 
@@ -1463,7 +1471,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 					else finishStock( o, geometry, camera, slab.F64[ t.GO + e ], sortObjects, list, projScreenMatrix );
 					if ( ok ) ok = account( t, list, k, b0, b1, b2 );
 					const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
-					const r = resume( ord, stamp0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+					const r = resume( ord, runs0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
 					if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
 					return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 

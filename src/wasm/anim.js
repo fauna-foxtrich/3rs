@@ -118,7 +118,7 @@ class SkeletonState {
 		this.n = - 1; // bones.length at build
 		this.ok = false; // eligible for the kernel
 		this.bones = []; // per bone: the bone the table was built from
-		this.flags = null; // Int32Array per bone: address of the bone's flag byte (the "handed out" byte follows it), -1 = no bone
+		this.flags = null; // Uint32Array per bone: address of the bone's flag byte (the "handed out" byte follows it), NO_BONE: none
 		this.world = null; // Int32Array per bone: Float64 index of the bone's world matrix in the slab
 		this.topo = - 1; // slab topology version at build (a bone's matrixWorld cannot have been replaced since)
 		this.ptr = 0; // the block
@@ -131,6 +131,8 @@ class SkeletonState {
 	}
 
 }
+
+const NO_BONE = 0xFFFFFFFF;
 
 function buildSkeleton( skeleton, st ) {
 
@@ -153,13 +155,13 @@ function buildSkeleton( skeleton, st ) {
 		if ( st.ptr === 0 ) return;
 		st.cap = n;
 		registry.register( st, st.ptr, st.token = {} );
-		st.flags = new Int32Array( n );
+		st.flags = new Uint32Array( n );
 		st.world = new Int32Array( n );
 		st.outGen = - 1;
 
 	}
 
-	const t = st.ptr >> 2, inverses = st.ptr + st.cap * 8;
+	const t = st.ptr >>> 2, inverses = st.ptr + st.cap * 8;
 
 	for ( let i = 0; i < n; i ++ ) {
 
@@ -175,7 +177,7 @@ function buildSkeleton( skeleton, st ) {
 		} else {
 
 			U32[ t + i * 2 ] = 0xFFFFFFFF;
-			st.flags[ i ] = - 1;
+			st.flags[ i ] = NO_BONE;
 
 		}
 
@@ -231,7 +233,7 @@ function skeletonState( skeleton ) {
 
 		const f = flags[ i ];
 
-		if ( f !== - 1 && ( U8[ f + 1 ] & 2 ) !== 0 ) {
+		if ( f !== NO_BONE && ( U8[ f + 1 ] & 2 ) !== 0 ) {
 
 			const e = cached[ i ][ kMatrixWorld ].elements, w = world[ i ];
 			for ( let k = 0; k < 16; k ++ ) if ( Object.is( e[ k ], F64[ w + k ] ) === false ) return null;
@@ -240,7 +242,7 @@ function skeletonState( skeleton ) {
 
 	}
 
-	let o = ( st.ptr + st.cap * 8 ) >> 3;
+	let o = ( st.ptr + st.cap * 8 ) >>> 3;
 
 	for ( let i = 0; i < n; i ++ ) {
 
@@ -272,7 +274,7 @@ export function skeletonUpdate( skeleton ) {
 
 	}
 
-	const count = Math.min( st.n, bm.length >> 4 );
+	const count = Math.min( st.n, bm.length >>> 4 );
 	const out = st.ptr + st.cap * 136;
 
 	K().anim_skel_update( st.ptr, count, out );
@@ -282,7 +284,7 @@ export function skeletonUpdate( skeleton ) {
 
 	if ( st.outGen !== memGen || st.outLen !== count ) {
 
-		st.outView = F32.subarray( out >> 2, ( out >> 2 ) + count * 16 );
+		st.outView = F32.subarray( out >>> 2, ( out >>> 2 ) + count * 16 );
 		st.outGen = memGen; st.outLen = count;
 
 	}
@@ -353,9 +355,9 @@ function scratchFor( bytes ) {
 function copyIn( array, offset, length, to ) {
 
 	const src = offset === 0 && length === array.length ? array : array.subarray( offset, offset + length );
-	if ( array instanceof Float32Array ) F32.set( src, to >> 2 );
+	if ( array instanceof Float32Array ) F32.set( src, to >>> 2 );
 	else if ( array instanceof Uint8Array ) U8.set( src, to );
-	else U16.set( src, to >> 1 );
+	else U16.set( src, to >>> 1 );
 
 }
 
@@ -402,7 +404,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	if ( st === null ) return false;
 
 	const n = st.n;
-	const posBytes = ( pLen * 4 + 7 ) & ~ 7, idxBytes = ( iLen * ia.BYTES_PER_ELEMENT + 7 ) & ~ 7, wBytes = wLen * 4;
+	const posBytes = ( ( pLen * 4 + 7 ) & ~ 7 ) >>> 0, idxBytes = ( ( iLen * ia.BYTES_PER_ELEMENT + 7 ) & ~ 7 ) >>> 0, wBytes = wLen * 4;
 	const base = scratchFor( 320 + n * 128 + posBytes + idxBytes + wBytes );
 	if ( base === 0 ) return false;
 
@@ -412,7 +414,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	const bm = mesh.bindMatrix.elements, bi = mesh.bindMatrixInverse.elements;
 	for ( let i = 0; i < 16; i ++ ) {
 
-		F64[ ( bind >> 3 ) + i ] = bm[ i ]; F64[ ( bindInverse >> 3 ) + i ] = bi[ i ];
+		F64[ ( bind >>> 3 ) + i ] = bm[ i ]; F64[ ( bindInverse >>> 3 ) + i ] = bi[ i ];
 
 	}
 
@@ -426,7 +428,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
 	stats.skinningWasm ++;
 
-	const o = out >> 3;
+	const o = out >>> 3;
 
 	if ( mode === 0 ) {
 
@@ -668,7 +670,7 @@ export function mixerBuffer( pm, typeName, length ) {
 	const tok = {};
 	registry.register( tok, off );
 	pm[ kPMA ] = null;
-	pm[ kPMW ] = off >> 3;
+	pm[ kPMW ] = off >>> 3;
 	pm[ kPMB ] = off + 16;
 	pm[ kPMTok ] = tok;
 	mixerBufferView( pm );
@@ -1163,7 +1165,7 @@ function keyframePtr( array ) {
 		off = heapAlloc( array.length * 4 );
 		if ( off !== 0 ) {
 
-			F32.set( array, off >> 2 ); registry.register( array, off, array ); nCopies ++;
+			F32.set( array, off >>> 2 ); registry.register( array, off, array ); nCopies ++;
 
 		}
 
@@ -1239,14 +1241,14 @@ function writeBack( action, at ) {
 	for ( let k = 0; k < at.n; k ++ ) {
 
 		const e = at.ptr + k * TRACK_BYTES, interpolant = interpolants[ idx[ k ] ];
-		interpolant._cachedIndex = U32[ ( e + 20 ) >> 2 ];
+		interpolant._cachedIndex = U32[ ( e + 20 ) >>> 2 ];
 
 		if ( U8[ e + 13 ] === K_CUBIC ) {
 
-			interpolant._offsetPrev = U32[ ( e + 24 ) >> 2 ];
-			interpolant._offsetNext = U32[ ( e + 28 ) >> 2 ];
-			interpolant._weightPrev = F64[ ( e + 32 ) >> 3 ];
-			interpolant._weightNext = F64[ ( e + 40 ) >> 3 ];
+			interpolant._offsetPrev = U32[ ( e + 24 ) >>> 2 ];
+			interpolant._offsetNext = U32[ ( e + 28 ) >>> 2 ];
+			interpolant._weightPrev = F64[ ( e + 32 ) >>> 3 ];
+			interpolant._weightNext = F64[ ( e + 40 ) >>> 3 ];
 
 		}
 
@@ -1336,7 +1338,7 @@ function buildActionTable( action, ms ) {
 		}
 
 		const interpolant = interpolants[ j ], pm = pms[ j ];
-		const e = at.ptr + k * TRACK_BYTES, e4 = e >> 2;
+		const e = at.ptr + k * TRACK_BYTES, e4 = e >>> 2;
 		const timesPtr = keyframePtr( interpolant.parameterPositions ), valuesPtr = keyframePtr( interpolant.sampleValues ); // both exist already
 		U32[ e4 ] = timesPtr;
 		U32[ e4 + 1 ] = valuesPtr;
@@ -1351,8 +1353,8 @@ function buildActionTable( action, ms ) {
 
 			U32[ e4 + 6 ] = interpolant._offsetPrev;
 			U32[ e4 + 7 ] = interpolant._offsetNext;
-			F64[ ( e + 32 ) >> 3 ] = interpolant._weightPrev;
-			F64[ ( e + 40 ) >> 3 ] = interpolant._weightNext;
+			F64[ ( e + 32 ) >>> 3 ] = interpolant._weightPrev;
+			F64[ ( e + 40 ) >>> 3 ] = interpolant._weightNext;
 
 		}
 
@@ -1445,12 +1447,12 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 		if ( nCmd === CMD_CAP ) flush();
 
 		const settings = at.settings;
-		const c = CMD + nCmd * CMD_BYTES, c4 = c >> 2;
+		const c = CMD + nCmd * CMD_BYTES, c4 = c >>> 2;
 		U32[ c4 ] = at.ptr;
 		U32[ c4 + 1 ] = at.n;
 		U32[ c4 + 2 ] = ( additive ? 1 : 0 ) | ( accuIndex << 1 ) | ( endingCode( settings.endingStart ) << 8 ) | ( endingCode( settings.endingEnd ) << 16 );
-		F64[ ( c + 16 ) >> 3 ] = clipTime;
-		F64[ ( c + 24 ) >> 3 ] = weight;
+		F64[ ( c + 16 ) >>> 3 ] = clipTime;
+		F64[ ( c + 24 ) >>> 3 ] = weight;
 		nCmd ++;
 
 	}
@@ -1522,7 +1524,7 @@ function buildApply( ms ) {
 
 		}
 
-		const e = ms.apply + k * APPLY_BYTES, e4 = e >> 2;
+		const e = ms.apply + k * APPLY_BYTES, e4 = e >>> 2;
 		U32[ e4 ] = wb.buf;
 		U32[ e4 + 1 ] = wb.dest;
 		U32[ e4 + 2 ] = wb.flags;

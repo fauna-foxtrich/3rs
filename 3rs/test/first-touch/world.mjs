@@ -8,6 +8,7 @@
 // the GL calls (gl.mjs), the render lists and the calls into hooks. The program ends with a dump that reads it all.
 import { copyof, fields, proxy, shared, toRaw } from './own.mjs';
 import { makeGL, makeCanvas } from './gl.mjs';
+import { kids, reaches } from './kids.mjs';
 
 const num = v => typeof v === 'number' ? v : v === true ? 1 : v === false ? 0 : v === null ? 'null' : v === undefined ? 'undefined' : String( v );
 const nums = v => v === null || v === undefined || typeof v !== 'object' ? [ num( v ) ] : v.elements !== undefined ? Array.from( v.elements ) : typeof v.toArray === 'function' ? v.toArray().map( num ) : v.isSphere ? [ ...v.center.toArray(), v.radius ] : v.isBox3 ? [ ...v.min.toArray(), ...v.max.toArray() ] : v.mask !== undefined ? [ v.mask ] : ArrayBuffer.isView( v ) || Array.isArray( v ) ? Array.from( v, num ) : [ 'object' ];
@@ -169,7 +170,7 @@ export class World {
 
 const super_ = ( Base, m ) => Base.prototype[ m ];
 
-function isAbove( a, b ) { a = toRaw( a ); for ( let n = b; n; n = n.parent ) if ( toRaw( n ) === a ) return true; return false; }
+function isAbove( a, b ) { a = toRaw( a ); for ( let n = b; n; n = n.parent ) if ( toRaw( n ) === a ) return true; return reaches( a, b ); } // (by the arrays too: kids.mjs)
 
 // ---- making things ----------------------------------------------------------------------------------
 
@@ -461,6 +462,7 @@ export const OPS = {
 	add( W, op, t ) { const c = W.get( op.child ); if ( c && ! isAbove( c, t ) ) t.add( c ); },
 	attach( W, op, t ) { const c = W.get( op.child ); if ( c && ! isAbove( c, t ) ) t.attach( c ); },
 	remove( W, op, t ) { t.removeFromParent(); },
+	kids,
 	clear( W, op, t ) { t.clear(); },
 	clone( W, op, t ) { const c = t.clone( op.deep ); W.name( op.id, c ); const p = W.get( op.parent ); if ( p ) p.add( c ); },
 	copy( W, op, t ) { const s = W.get( op.from ); if ( s && s !== t && s.type === t.type ) t.copy( s, false ); W.name( op.on, t ); },

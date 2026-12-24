@@ -92,9 +92,9 @@ function init() {
 	const bytes = 544 + CMD_CAP * 4 + FAST_CAP * W * 4 + FAST_CAP * W * 8 + 16;
 	const b = slab.tryMalloc( bytes );
 	if ( b === 0 ) return false;
-	bP = ( b + 7 ) & ~ 7;
+	bP = ( ( b + 7 ) & ~ 7 ) >>> 0; // (above 2 GiB & gives a negative number)
 	bCMD = bP + 544;
-	const bPAY = bCMD + CMD_CAP * 4, bPUB = ( bPAY + FAST_CAP * W * 4 + 7 ) & ~ 7;
+	const bPAY = bCMD + CMD_CAP * 4, bPUB = ( ( bPAY + FAST_CAP * W * 4 + 7 ) & ~ 7 ) >>> 0;
 	P = bP >>> 3; Q = ( bP + 456 ) >>> 2; CMD = bCMD >>> 2; PAY = bPAY >>> 2; PUB = bPUB >>> 3;
 	const U32 = MEM_U32;
 	U32[ Q + 7 ] = bCMD; U32[ Q + 8 ] = CMD_CAP; U32[ Q + 9 ] = bPAY; U32[ Q + 10 ] = bPUB; U32[ Q + 11 ] = FAST_CAP;
