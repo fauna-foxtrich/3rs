@@ -1034,9 +1034,9 @@ class BufferGeometry extends EventDispatcher {
 			}
 
 			// the kernel also runs normalizeNormals(), unless that method has been overridden
-			const fused = this.normalizeNormals === BufferGeometry.prototype.normalizeNormals;
+			const fused = this.normalizeNormals === STOCK.normalizeNormals;
 
-			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) {
+			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused, normalsStock ) ) {
 
 				if ( fused === false ) this.normalizeNormals();
 
@@ -1131,7 +1131,7 @@ class BufferGeometry extends EventDispatcher {
 
 		const normals = this.attributes.normal;
 
-		if ( geomOn() && geomNormalize( normals ) ) return;
+		if ( geomOn() && geomNormalize( normals, normalsStock ) ) return;
 
 		for ( let i = 0, il = normals.count; i < il; i ++ ) {
 
@@ -1520,6 +1520,28 @@ class BufferGeometry extends EventDispatcher {
 		raycastRelease( this ); // 3rs organ "raycast": free the wasm copy now, not at garbage collection
 
 	}
+
+}
+
+// what the loops of computeVertexNormals() and normalizeNormals() call, taken before user code can patch any of it
+const STOCK = /*@__PURE__*/ ( () => {
+
+	const { fromBufferAttribute, subVectors, cross, crossVectors, add, normalize, divideScalar, multiplyScalar, length } = Vector3.prototype;
+	const { getX, getY, getZ, setXYZ } = BufferAttribute.prototype;
+	return {
+		v: Vector3.prototype, a: BufferAttribute.prototype, // here and not looked up in normalsStock(): measured, about 10 ns a call
+		fromBufferAttribute, subVectors, cross, crossVectors, add, normalize, divideScalar, multiplyScalar, length,
+		getX, getY, getZ, setXYZ, sqrt: Math.sqrt, normalizeNormals: BufferGeometry.prototype.normalizeNormals
+	};
+
+} )();
+
+function normalsStock() {
+
+	const s = STOCK, v = s.v, a = s.a;
+	return v.fromBufferAttribute === s.fromBufferAttribute && v.subVectors === s.subVectors && v.cross === s.cross && v.crossVectors === s.crossVectors &&
+		v.add === s.add && v.normalize === s.normalize && v.divideScalar === s.divideScalar && v.multiplyScalar === s.multiplyScalar && v.length === s.length &&
+		a.getX === s.getX && a.getY === s.getY && a.getZ === s.getZ && a.setXYZ === s.setXYZ && Math.sqrt === s.sqrt;
 
 }
 

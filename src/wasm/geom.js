@@ -423,15 +423,16 @@ function geomSphere_( sphere, position, morphs, relative ) {
 
 /**
  * BufferGeometry.computeVertexNormals: the accumulation loop and, when `normalize` is set, the
- * normalizeNormals() pass, in one call. `normal` has the same count as `position`.
+ * normalizeNormals() pass, in one call. `normal` has the same count as `position`. stock() says whether everything
+ * three's own loops would call is unpatched; it is asked only for sizes the kernel would take.
  */
-export function geomNormals( index, position, normal, normalize ) { return tally( geomNormals_( index, position, normal, normalize ) ); }
-function geomNormals_( index, position, normal, normalize ) {
+export function geomNormals( index, position, normal, normalize, stock ) { return tally( geomNormals_( index, position, normal, normalize, stock ) ); }
+function geomNormals_( index, position, normal, normalize, stock ) {
 
 	if ( f32Attribute( position, 3 ) === false || f32Attribute( normal, 3 ) === false || normal.itemSize !== 3 ) return false;
 
 	const nv = position.count;
-	if ( nv < MIN.normals || normal.count !== nv || overlap( position.array, normal.array ) ) return false;
+	if ( nv < MIN.normals || stock() === false || normal.count !== nv || overlap( position.array, normal.array ) ) return false;
 
 	let kind = 0, ni = 0;
 
@@ -461,10 +462,10 @@ function geomNormals_( index, position, normal, normalize ) {
 }
 
 /** BufferGeometry.normalizeNormals */
-export function geomNormalize( normal ) { return tally( geomNormalize_( normal ) ); }
-function geomNormalize_( normal ) {
+export function geomNormalize( normal, stock ) { return tally( geomNormalize_( normal, stock ) ); }
+function geomNormalize_( normal, stock ) {
 
-	if ( f32Attribute( normal, 3 ) === false || normal.count < MIN.apply ) return false;
+	if ( f32Attribute( normal, 3 ) === false || normal.count < MIN.apply || stock() === false ) return false;
 
 	begin();
 	const p = stage( normal.array );

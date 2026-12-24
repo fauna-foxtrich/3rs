@@ -11,10 +11,6 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 
 	const T = THREE;
 
-	// False while Vector3, Math or BufferAttribute is patched: computeVertexNormals / normalizeNormals, which a polyhedron ends with, belong to the
-	// geom organ, and that one does not look at those (as on trunk; see 3rs/reports/port-shapes.md).
-	let normals = true;
-
 	// not where this runs with the organ off, or with modules that arrive while it does (async.scenario.mjs)
 	const cfg = globalThis.__3RS, mustRun = cfg.deferKernel !== true && ! ( Array.isArray( cfg.off ) && cfg.off.includes( 'solids' ) );
 
@@ -25,7 +21,7 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 			names.map( n => { const a = g.attributes[ n ]; return [ a.constructor.name, a.array.constructor.name, a.itemSize, a.count, a.normalized, a.version, a.usage, a.array.byteOffset, a.array.byteLength === a.array.buffer.byteLength ]; } ),
 			g.groups, g.drawRange, Object.keys( g.parameters ) ] ) );
 		if ( g.index !== null ) record( label + ' index', g.index.array );
-		for ( const n of names ) if ( n !== 'normal' || normals || ! ( g instanceof T.PolyhedronGeometry ) ) record( label + ' ' + n, g.attributes[ n ].array );
+		for ( const n of names ) record( label + ' ' + n, g.attributes[ n ].array );
 
 	};
 
@@ -244,22 +240,20 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 
 		const own = object[ key ];
 		object[ key ] = value( own );
-		normals = object !== V && object !== Math && object !== T.BufferAttribute.prototype;
 
 		try {
 
 			for ( const k in some ) {
 
 				const c = called;
-				const g = make( `${label}: ${k}`, () => build( k, some[ k ] ) );
-				if ( ! ( g instanceof T.PolyhedronGeometry ) ) record( `${label}: ${k} calls`, called - c );
+				make( `${label}: ${k}`, () => build( k, some[ k ] ) );
+				record( `${label}: ${k} calls`, called - c );
 
 			}
 
 		} finally {
 
 			object[ key ] = own;
-			normals = true;
 
 		}
 
