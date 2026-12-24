@@ -28,7 +28,6 @@ M = {
  'fold-pos-zero': (RS, 'hi = if get(&self.pos, c).to_bits() >> 63 != 0 { 0.0 } else { -0.0 };', 'hi = -0.0;'),
  'ints-max': (RS, 'hi[c] = if x > hi[c] { x } else { hi[c] };', 'hi[c] = if x > lo[c] { x } else { hi[c] };'),
  'ints-first': (RS, 'let mut hi = lo;', 'let mut hi = [0 as $t; 3];'),
- 'radius-nan': (RS, 'nan |= d != d;', ''),
  'tree-empty-box': (RS, 'if !(x[3] < x[0] || x[4] < x[1] || x[5] < x[2]) {', 'if true {'),
  # glue
  'line-start': (JS, 'i = closing ? end - 1 : start + list[ c ]', 'i = closing ? end - 1 : list[ c ]'),

@@ -12,7 +12,6 @@ import { arrayNeedsUint32, warn, error } from '../utils.js';
 import { raycastRelease } from '../wasm/raycast.js';
 import { spaceDispose } from '../wasm/dispose.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
-import { PICK_MIN, pickRadiusSq } from '../wasm/pick.js';
 
 let _id = 0;
 
@@ -793,11 +792,9 @@ class BufferGeometry extends EventDispatcher {
 			// second, try to find a boundingSphere with a radius smaller than the
 			// boundingSphere of the boundingBox: sqrt(3) smaller in the best case
 
-			let maxRadiusSq = position.count >= PICK_MIN.radius ? pickRadiusSq( position, center ) : - 1; // 3rs picking: the loop in one wasm call
-			const done = maxRadiusSq !== - 1;
-			if ( done === false ) maxRadiusSq = 0;
+			let maxRadiusSq = 0;
 
-			for ( let i = 0, il = done ? 0 : position.count; i < il; i ++ ) {
+			for ( let i = 0, il = position.count; i < il; i ++ ) {
 
 				_vector.fromBufferAttribute( position, i );
 

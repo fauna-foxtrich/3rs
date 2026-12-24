@@ -6,7 +6,7 @@
 //                                        interleaved or non-finite positions, and geometries whose BVH is not worth building
 //   bounds, in the geom module         Box3.expandByObject / setFromObject: vertices (precise), boxes of a whole tree (not precise)
 //                                      Box3.setFromArray (typed) / setFromBufferAttribute (integers)
-//                                      the radius of BufferGeometry.computeBoundingSphere, computeLineDistances
+//                                      Line / LineSegments.computeLineDistances
 //
 // Nothing is cached: each call copies what it reads into a scratch block, so results follow the live data as stock's do.
 // The ray functions only pick candidates; three's own per-hit code then runs on each, in stock's order, and builds the
@@ -27,8 +27,8 @@ const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === t
 
 // Below these sizes stock's loop is at least as quick (measured: 3rs/reports/picking.md).
 export const PICK_MIN = ALWAYS
-	? { segments: 1, points: 1, triangles: 1, deformed: 1, boxTree: 1, vertices: 1, deformedVertices: 1, attribute: 1, radius: 1, array: 1, distances: 2 }
-	: { segments: 128, points: 384, triangles: 512, deformed: 32, boxTree: 4, vertices: 64, deformedVertices: 48, attribute: 96, radius: 384, array: 192, distances: 32 };
+	? { segments: 1, points: 1, triangles: 1, deformed: 1, boxTree: 1, vertices: 1, deformedVertices: 1, attribute: 1, array: 1, distances: 2 }
+	: { segments: 128, points: 384, triangles: 512, deformed: 32, boxTree: 4, vertices: 64, deformedVertices: 48, attribute: 96, array: 192, distances: 32 };
 
 /** Escape-hatch coverage (3rs/gate/README.md): calls the kernel answered / calls it left to stock's loop (not those the hooks found too small). */
 export const coverage = { handled: 0, declined: 0 };
@@ -348,7 +348,8 @@ function readSource( position, mesh ) {
 }
 
 const deforms = () => _source.morph === 1 || _source.mesh !== null;
-const boneCost = () => ALWAYS || _source.mesh === null ? 0 : _source.bones.length; // each bone is copied and multiplied once, however few vertices there are
+// each bone is copied and multiplied once, however few vertices there are
+const boneCost = object => ALWAYS || object.isSkinnedMesh !== true || ! object.skeleton || ! object.skeleton.bones ? 0 : object.skeleton.bones.length;
 
 function sourceBytes( n ) {
 
@@ -572,7 +573,7 @@ function pickPoints( object, raycaster, intersects, ray, limit, matrixWorld, tes
 function pickTriangles( object, raycaster, intersects, ray, check ) {
 
 	const geometry = object.geometry, plain = object.isSkinnedMesh !== true && geometry.morphAttributes.position === undefined;
-	if ( tooFew( geometry, 3 * ( plain ? PICK_MIN.triangles : PICK_MIN.deformed ) ) ) return small();
+	if ( tooFew( geometry, 3 * ( plain ? PICK_MIN.triangles : PICK_MIN.deformed + boneCost( object ) / 4 ) ) ) return small();
 	return tally( pickTriangles_( object, raycaster, intersects, ray, check ) );
 
 }
@@ -608,7 +609,7 @@ function pickTriangles_( object, raycaster, intersects, ray, check ) {
 
 	if ( tris < PICK_MIN.deformed || readSource( position, object ) === false ) return false;
 	const deformed = deforms();
-	if ( tris < ( deformed ? PICK_MIN.deformed + boneCost() / 4 : PICK_MIN.triangles ) ) return false;
+	if ( tris < ( deformed ? PICK_MIN.deformed + boneCost( object ) / 4 : PICK_MIN.triangles ) ) return false;
 	if ( index !== null ? readIndex( index, hi ) === false || ( _position.count > ( deformed ? 64 : 8 ) * tris + 256 ) : hi > _position.count ) return false;
 
 	const o = ray.origin, d = ray.direction, ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
@@ -749,8 +750,9 @@ export function pickVertices( box, object, position, expand ) {
 function pickVertices_( box, object, position, expand ) {
 
 	if ( boundsOff() || busy === true || box.expandByPoint !== expand ) return false;
+	const plain = object.isSkinnedMesh !== true && object.geometry.morphAttributes.position === undefined;
+	if ( position.count < ( plain ? PICK_MIN.vertices : PICK_MIN.deformedVertices + boneCost( object ) / 2 ) ) return false;
 	if ( readSource( position, object.isMesh === true ? object : null ) === false ) return false;
-	if ( position.count < ( deforms() ? PICK_MIN.deformedVertices + boneCost() / 2 : PICK_MIN.vertices ) ) return false;
 	return vertices( box, worldOf( object ).elements );
 
 }
@@ -786,31 +788,6 @@ function vertices( box, world ) {
 		close();
 
 	}
-
-}
-
-/** maxRadiusSq = Math.max( maxRadiusSq, center.distanceToSquared( p ) ) over an attribute, from 0; - 1: stock. */
-export function pickRadiusSq( attribute, center ) {
-
-	if ( boundsOff() || busy === true || _position.read( attribute, 3 ) === false ) {
-
-		tally( false ); return - 1;
-
-	}
-
-	const k = geomKernel(), n = _position.count, p = k === null ? 0 : open( 16 + _position.bytes( n ) );
-	if ( p === 0 ) {
-
-		tally( false ); return - 1;
-
-	}
-
-	_position.put( p, p + 16, 0, n );
-	crossed();
-	const r = k.pick_radius_sq( p, n, center.x, center.y, center.z );
-	close();
-	tally( true );
-	return r;
 
 }
 

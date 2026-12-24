@@ -1,0 +1,11 @@
+start Wed Dec 23 17:22:48 PST 2026 spotlight 0 v22.24.0
+17:22  up 5 days, 21:57, 2 users, load averages: 2.23 3.88 3.65
+quantRay               30  trunk     3.500  branch     2.144  0.613  (trunk 2.12..3.84, branch 2.10..3.52)
+geoSphereInter         30  trunk    0.3249  branch    0.4423  1.361  (trunk 0.319..0.682, branch 0.432..0.554)
+geoSphereI16           30  trunk    0.4056  branch    0.4096  1.010  (trunk 0.398..0.498, branch 0.405..0.504)
+skinnedRay             30  trunk     21.70  branch     22.89  1.055  (trunk 21.2..22.7, branch 21.9..27.2)
+points                 30  trunk    0.3756  branch    0.3810  1.014  (trunk 0.371..0.380, branch 0.376..0.397)
+boxPrecise             30  trunk    0.6344  branch    0.6377  1.005  (trunk 0.627..0.695, branch 0.635..0.641)
+treeStill              30  trunk     2.011  branch     2.005  0.997  (trunk 1.52..2.13, branch 1.57..2.05)
+7 rows, worst 1.361
+end Wed Dec 23 17:23:38 PST 2026

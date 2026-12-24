@@ -626,21 +626,6 @@ mod bounds {
         f.settle(&mut *b);
     }
 
-    /// The radius loop of BufferGeometry.computeBoundingSphere:
-    /// maxRadiusSq = Math.max( maxRadiusSq, center.distanceToSquared( p ) ) over n points, from 0.
-    #[no_mangle]
-    pub unsafe extern "C" fn pick_radius_sq(a: *const Attr, n: usize, cx: f64, cy: f64, cz: f64) -> f64 {
-        let (mut m, mut nan) = (0.0f64, false);
-        for i in 0..n {
-            let p = (*a).v3(i);
-            let (dx, dy, dz) = (cx - p[0], cy - p[1], cz - p[2]);
-            let d = dx * dx + dy * dy + dz * dz; // never -0, so a compare is Math.max but for NaN
-            m = if d > m { d } else { m };
-            nan |= d != d;
-        }
-        if nan { f64::NAN } else { m }
-    }
-
     /// Line / LineSegments.computeLineDistances. The running length is an f64; `out` gets it rounded to f32, as the
     /// Float32BufferAttribute stores it. pairs: 0 for Line (n values), 1 for LineSegments (n even).
     #[no_mangle]
