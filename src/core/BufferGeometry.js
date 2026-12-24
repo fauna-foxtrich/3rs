@@ -11,7 +11,7 @@ import { generateUUID } from '../math/MathUtils.js';
 import { arrayNeedsUint32, warn, error } from '../utils.js';
 import { raycastRelease } from '../wasm/raycast.js';
 import { spaceDispose } from '../wasm/dispose.js';
-import { dataOn, dataSphere, dataNormals, dataNormalize, dataTangents, dataGather } from '../wasm/data.js';
+import { dataOn, dataKit, dataSphere, dataNormals, dataNormalize, dataTangents, dataGather } from '../wasm/data.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
 
 let _id = 0;
@@ -22,6 +22,12 @@ const _offset = /*@__PURE__*/ new Vector3();
 const _box = /*@__PURE__*/ new Box3();
 const _boxMorphTargets = /*@__PURE__*/ new Box3();
 const _vector = /*@__PURE__*/ new Vector3();
+const _boxKit = /*@__PURE__*/ ( () => dataKit( Box3.prototype ) )(); // 3rs data: Box3's own methods, to notice a patched one
+function _boxOwn() {
+
+	return _box.expandByPoint === _boxKit.expandByPoint && _box.setFromBufferAttribute === _boxKit.setFromBufferAttribute && _box.getCenter === _boxKit.getCenter;
+
+}
 
 /**
  * A representation of mesh, line, or point geometry. Includes vertex
@@ -743,7 +749,7 @@ class BufferGeometry extends EventDispatcher {
 		if ( position ) {
 
 			if ( ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ||
-				( dataOn() && dataSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ) { // 3RS-HOOK: data
+				( dataOn() && _boxOwn() && dataSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ) { // 3RS-HOOK: data
 
 				if ( isNaN( this.boundingSphere.radius ) ) {
 

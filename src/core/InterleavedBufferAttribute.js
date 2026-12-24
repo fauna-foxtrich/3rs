@@ -24,7 +24,11 @@ class InterleavedBufferAttribute {
 	 */
 	constructor( interleavedBuffer, itemSize, offset, normalized = false ) {
 
-		if ( _dataBound === false ) { _dataBound = true; dataBind( 2, _dataKit ); } // 3rs data
+		if ( _dataBound === false ) {
+
+			_dataBound = true; dataBind( 2, _dataKit );
+
+		} // 3rs data
 
 		/**
 		 * This flag can be used for type testing.

@@ -33,7 +33,11 @@ class BufferAttribute extends EventDispatcher {
 
 		super();
 
-		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); dataBind( 0, _dataKit ); } // 3rs geom, data
+		if ( _geomBound === false ) {
+
+			_geomBound = true; geomBind( BufferAttribute.prototype ); dataBind( 0, _dataKit );
+
+		} // 3rs geom, data
 
 		if ( Array.isArray( array ) ) {
 
@@ -924,7 +928,11 @@ class Float16BufferAttribute extends BufferAttribute {
 
 		super( new Uint16Array( array ), itemSize, normalized );
 
-		if ( _halfBound === false ) { _halfBound = true; dataBind( 1, _dataKitHalf ); } // 3rs data
+		if ( _halfBound === false ) {
+
+			_halfBound = true; dataBind( 1, _dataKitHalf );
+
+		} // 3rs data
 
 		this.isFloat16BufferAttribute = true;
 

@@ -495,6 +495,16 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
+		for ( const key of [ 'expandByPoint', 'setFromBufferAttribute', 'getCenter' ] ) { // Box3 patched: the bounding sphere is made with one
+
+			const was = THREE.Box3.prototype[ key ], g = new THREE.BufferGeometry(); g.setAttribute( 'position', Q() );
+			THREE.Box3.prototype[ key ] = function ( p ) { calls.push( 1 ); const r = was.call( this, p ); if ( key === 'getCenter' ) p.x += 1; return r; };
+			try { on( key === 'expandByPoint' ? 'stock' : 'any', 'Box3-patched ' + key, () => g.computeBoundingSphere() ); } finally { THREE.Box3.prototype[ key ] = was; }
+			record( 'sphere', [ g.boundingSphere.center, g.boundingSphere.radius ] );
+			on( 'wasm', 'Box3-restored ' + key, () => g.computeBoundingSphere() ); record( 'sphere', [ g.boundingSphere.center, g.boundingSphere.radius ] );
+
+		}
+
 		// a user's code calling back in while three's loop runs
 		{
 

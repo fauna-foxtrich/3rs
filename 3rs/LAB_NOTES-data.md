@@ -1,0 +1,15 @@
+# LAB NOTES: array loops (branch port/data, off trunk cce2c49)
+All times 2026-12-23, Pacific. Commits in order: 500c7f0, 9dd2e7e, d3cf232, 7380204, 8088107 and the two scenario commits after it.
+- First working version: one descriptor (array kind, stride, offset, count, scale) for every attribute layout, in geom's module on geom's scratch memory. Differential in Node bit-exact.
+- `mod data` in the middle of lib.rs moved the line numbers in kernel.wasm's panic messages, so the core kernel changed for nothing. New modules go at the end of lib.rs.
+- In-place loops first copied whole arrays; for large ones that cost more than the arithmetic. Chunks of 192 kB.
+- ImageUtils importing the glue pulled geom.wasm into bundles that only use textures. src/wasm/datalink.js breaks that link: the first BufferAttribute fills it in.
+- 16:37 Bundle +17.2 KB. HDR, Ultra HDR and light probe loops moved to a module of their own (examples/jsm/wasm/image.js, the pattern of parse.js). IESLoader and RectAreaLightTexturesLib went back to stock: small, once per load. Bundle +13.5 KB.
+- 16:43 Mac job 1, no floors (data-mac/1). Dropped: applyMatrix3 on two components (2x slower), normalizeSkinWeights on floats (0.83 to 1.16).
+- 16:46 Hearth, stride 32: every in-place and read-only loop loses, because whole rows go through scratch. A bytes-per-element limit was added (`thin`).
+- 16:49 Mac job 2. sRGB on float images is 2.4x SLOWER: one Math.pow per value, called out of wasm. Dropped. The first run had shown 1.00 for all sRGB rows: the bench never built a BufferAttribute, so the kernel was never linked in. A ratio of exactly 1.00 above the floor means "did not run". Spotlight was at 148 % when this job began; it is not used for any claim.
+- 17:00 Mac job 3 (data-mac/2): light probes on sRGB floats 1.57x slower (same reason, dropped); applyMatrix4 on Float32 with stride 12 1.13x slower at 1500 vertices only.
+- Mac jobs 4 and 5 (data-mac/3, 4): that bump is real and sits where 60 to 90 kB are copied in and out. Smaller chunks make large arrays slower (up to 1.35x), so the chunk stays and the row limit for in-place loops became 32 bytes (Float32), 24 (Float64), 16 (integers), 48 (normalised, half).
+- Mac job 6 (data-mac/5): 93 operations at 5 sizes, none above 1.02.
+- Mutants, first run on Thor: 100 of 100 caught. Too good, and wrong: the untouched scenario failed there too. three stores a NaN in a half float with whatever sign and payload the host's compiler tier leaves, and Thor's CPU differs. The runner now runs the untouched tree first, and the scenario treats all half NaNs as one.
+- Second run: a mutant that inverts Ultra HDR's gamma test survived. The scenario's "random" Uint8ClampedArray bytes were all 255 (large integers, clamped). Fixed there and in the benchmark; the gain-map rows were timed again (data-mac/6). Also added: arrays shared by tangents and their inputs, odd groups, malformed lanes, a projective matrix with every term, NaN pixels, the switches. No difference to three turned up in any of them.
