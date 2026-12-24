@@ -58,7 +58,7 @@ Yes: about 1.5 times as fast over our scenes, most where materials are shared, l
 | World-matrix update, with dirty tracking | about 2.4x when everything moved; a frame where nothing moved costs nothing | 1.2–1.5x when app code reads every `matrixWorld` each frame |
 | Frustum culling and sorting | 4.9–5.2x (50k meshes, shared geometry) | 1.0–1.65x when every mesh has its own geometry and material; 0.6–1.0x when most objects take the stock path (material arrays, sprites) |
 | BatchedMesh / InstancedMesh per-frame work | 2–16x (Mac: 4.5–21x) | building and some setters are slower than stock |
-| Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x |
+| Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x. **The first pick on a big mesh is slower than stock**, because it builds the index: 1.2–2.1 s against about 0.16 s at 2M triangles. A mesh that is edited and then picked four or more times builds it again after every edit: about 320 ms at 500k triangles, where stock's worst pick takes about 50 ms. A fix is being built |
 | Geometry processing (normals, tangents, merging, bounds, built-in shapes) | 2.3–10x | |
 | Skeleton and animation mixing | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x; the Horse example, animated by morph targets, takes 1.34 times as long as stock |
 | Mesh file parsing (STL, PLY, OBJ) | 2.3–8.7x at 100k elements | binary STL of 1M triangles: parity |
