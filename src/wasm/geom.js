@@ -208,11 +208,10 @@ function stageOut( array ) {
 
 }
 
-function unstage( array, p ) {
+function unstage( array, p, n = array.byteLength ) { // ( n: after stageOut, the bytes the kernel has written; what follows them in the array is the user's )
 
 	if ( inArena( array ) ) return;
 
-	const n = array.byteLength;
 	new Uint8Array( array.buffer, array.byteOffset, n ).set( U8.subarray( p, p + n ) );
 	geomStats.copiedOut += n;
 
@@ -542,7 +541,7 @@ function geomNormals_( index, position, normal, normalize ) {
 	const status = K().geom_normals( pp, nv, position.itemSize, ip, ni, kind, np, normalize ? 1 : 0 );
 	geomStats.crossings ++; slab.crossings ++;
 
-	if ( status === 0 ) unstage( normal.array, np );
+	if ( status === 0 ) unstage( normal.array, np, nv * 12 );
 
 	end();
 	return status === 0;

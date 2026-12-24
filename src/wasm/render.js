@@ -46,7 +46,7 @@
 // Nothing here runs on import (SEAM.md, bundle rules): the frame contexts' address is fetched on the first
 // render(), the spaces are made on first use, the stock defaults are captured through a pure expression.
 
-import { slab, MEM_U32, kI } from './slab.js';
+import { slab, MEM_U32, MEM_F64, kI } from './slab.js';
 import { stamps } from './stamp.js';
 import { Material } from '../materials/Material.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
@@ -358,17 +358,20 @@ export function materialFlags( m ) {
 
 /**
  * G_FLAGS of a geometry, writing its G_DRAW (f64 element index `d`): what renderBufferDirect and setProgram read
- * of it at each draw. 0 (not eligible for anything) for an index that is neither null nor an attribute.
+ * of it at each draw. A getter there may grow the memory: each value is a number before the live array is named.
+ * 0 (not eligible for anything) for an index that is neither null nor an attribute.
  */
-export function geometryFacts( g, F64, d ) {
+export function geometryFacts( g, d ) {
 
 	const a = g.attributes, index = g.index, position = a.position, ma = g.morphAttributes;
 	if ( index === undefined ) return 0;
 	let f = GF_FACTS;
 	const dr = g.drawRange;
-	F64[ d ] = dr.start; F64[ d + 1 ] = dr.count;
-	if ( index !== null ) { f |= GF_INDEX; F64[ d + 2 ] = index.count; } else F64[ d + 2 ] = - 1;
-	if ( position !== undefined && position !== null ) { f |= GF_POS; F64[ d + 3 ] = position.count; } else F64[ d + 3 ] = - 1;
+	const start = + dr.start, count = + dr.count;
+	let ni = - 1, np = - 1;
+	if ( index !== null ) { f |= GF_INDEX; ni = + index.count; }
+	if ( position !== undefined && position !== null ) { f |= GF_POS; np = + position.count; }
+	MEM_F64[ d ] = start; MEM_F64[ d + 1 ] = count; MEM_F64[ d + 2 ] = ni; MEM_F64[ d + 3 ] = np;
 	const color = a.color;
 	if ( !! color && color.itemSize === 4 ) f |= GF_COLOR4;
 	if ( !! a.tangent ) f |= GF_TANGENT;
@@ -605,6 +608,7 @@ export class DrawItems {
 		const U32 = slab.U32, n = this.n;
 		let j = this.PERM;
 		const lists = [ opaque, transmissive, transparent ];
+		if ( opaque.length + transmissive.length + transparent.length > this.cap ) { this.drop(); return false; } // a sort function of the user's put more in
 
 		for ( let l = 0; l < 3; l ++ ) {
 

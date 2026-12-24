@@ -742,7 +742,7 @@ function cont( r, n ) {
 
 		if ( material !== src ) {
 
-			if ( material.visible !== true ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it
+			if ( ! material.visible ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it
 			// stock's getDepthMaterial; if it gives something the run cannot continue with, the walk calls it again for
 			// this row (the same writes: no version moves, the variant cache is filled already)
 			const g = object[ kGeometry ]; // stock's renderObject has it before getDepthMaterial

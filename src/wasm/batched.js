@@ -126,12 +126,14 @@ const InfoView = /*@__PURE__*/ ( () => {
 			get() {
 
 				const st = this[ kSt ], f = FLAG_BYTES[ st.pFlags + this[ kIdx ] ];
+				if ( this[ kIdx ] >= st.cap ) return false; // kept by user code while the mesh was given fewer (copy()): nothing of it is left
 				return ( f & xbit ) === 0 ? ( f & bit ) !== 0 : st.exoticValues.get( this[ kIdx ] * 3 + field );
 
 			},
 			set( v ) {
 
 				const st = this[ kSt ], o = st.pFlags + this[ kIdx ];
+				if ( this[ kIdx ] >= st.cap ) return;
 				let f = FLAG_BYTES[ o ];
 				if ( ( f & xbit ) !== 0 ) {
 
@@ -162,12 +164,14 @@ const InfoView = /*@__PURE__*/ ( () => {
 		get() {
 
 			const st = this[ kSt ], i = this[ kIdx ];
+			if ( i >= st.cap ) return - 1;
 			return ( FLAG_BYTES[ st.pFlags + i ] & X_GEOM ) === 0 ? slab.I32[ st.pGeom + i ] : st.exoticValues.get( i * 3 + 2 );
 
 		},
 		set( v ) {
 
 			const st = this[ kSt ], i = this[ kIdx ], o = st.pFlags + i;
+			if ( i >= st.cap ) return;
 			if ( ( FLAG_BYTES[ o ] & X_GEOM ) !== 0 ) {
 
 				st.exotic --; FLAG_BYTES[ o ] &= ~ X_GEOM;
@@ -187,6 +191,15 @@ const InfoView = /*@__PURE__*/ ( () => {
 	return InfoView;
 
 } )();
+
+/** setInstanceCount took this one off the end of the list: whoever holds it has a plain object from now on, as in stock. */
+export function batchedLetGo( info ) {
+
+	if ( info[ kSt ] === undefined ) return;
+	const { visible, active, geometryIndex } = plainInstanceInfo( info ), plain = value => ( { value, writable: true, enumerable: true, configurable: true } );
+	Object.defineProperties( info, { visible: plain( visible ), active: plain( active ), geometryIndex: plain( geometryIndex ) } );
+
+}
 
 /** three's `{ ...info }`, which finds no data fields on a view. */
 export function plainInstanceInfo( info ) {
@@ -688,7 +701,7 @@ function stockOnCopies( mesh, st, camera, geometry, material, drawFormat ) {
 		st.inStock = false;
 		// the views as they are now (a growth inside has replaced them on the state, not on the mesh, which held the copies)
 		const views = [ st.mstarts, st.mcounts, st.gstarts, st.gcounts, st.ginst, st.indirect ];
-		const held = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, mesh._indirectTexture.image.data ]; // (setInstanceCount makes a new texture)
+		const held = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, mesh._indirectTexture !== null ? mesh._indirectTexture.image.data : null ]; // (setInstanceCount makes a new texture, dispose() leaves none)
 		// A user's array is left alone. An instance added by the callback may have moved the state to a fresh block: the
 		// mesh then holds its new views, copied from ours before stock had finished with them.
 		for ( let k = 0; k < 6; k ++ ) if ( held[ k ] === js[ k ] || ( held[ k ] === views[ k ] && held[ k ].length === js[ k ].length ) ) views[ k ].set( js[ k ] );
@@ -736,7 +749,7 @@ function batchedUpdate_( mesh, camera, geometry, material, drawFormat ) {
 
 	}
 
-	const F64 = slab.F64, U32 = slab.U32, q = st.Q, h = st.H, world = worldOf( mesh );
+	const world = worldOf( mesh ), opts = ( cull ? OPT_CULL : 0 ) | ( sort ? OPT_SORT : 0 ) | ( material.transparent ? OPT_DESC : 0 ) | ( drawFormat === 'merged' ? OPT_MERGED : 0 );
 
 	if ( cull ) {
 
@@ -746,7 +759,7 @@ function batchedUpdate_( mesh, camera, geometry, material, drawFormat ) {
 
 		_frustum.setFromProjectionMatrix( _matrix, camera.coordinateSystem, camera.reversedDepth );
 
-		const planes = _frustum.planes;
+		const planes = _frustum.planes, F64 = slab.F64, q = st.Q; // after the last read of a user's object: a getter may grow the memory
 
 		for ( let k = 0; k < 6; k ++ ) {
 
@@ -763,13 +776,15 @@ function batchedUpdate_( mesh, camera, geometry, material, drawFormat ) {
 		_matrix.copy( world ).invert();
 		_cameraPosition.setFromMatrixPosition( cameraWorld ).applyMatrix4( _matrix );
 		_forward.set( 0, 0, - 1 ).transformDirection( cameraWorld ).transformDirection( _matrix );
+		const F64 = slab.F64, q = st.Q;
 		F64[ q + Q_CAM ] = _cameraPosition.x; F64[ q + Q_CAM + 1 ] = _cameraPosition.y; F64[ q + Q_CAM + 2 ] = _cameraPosition.z;
 		F64[ q + Q_FWD ] = _forward.x; F64[ q + Q_FWD + 1 ] = _forward.y; F64[ q + Q_FWD + 2 ] = _forward.z;
 
 	}
 
+	const U32 = slab.U32, h = st.H;
 	U32[ h + H_N ] = st.n;
-	U32[ h + H_OPTS ] = ( cull ? OPT_CULL : 0 ) | ( sort ? OPT_SORT : 0 ) | ( material.transparent ? OPT_DESC : 0 ) | ( drawFormat === 'merged' ? OPT_MERGED : 0 );
+	U32[ h + H_OPTS ] = opts;
 	U32[ h + H_SMUL ] = smul;
 	U32[ h + H_CMUL ] = multiDrawMultiplier;
 

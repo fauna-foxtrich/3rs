@@ -529,7 +529,7 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 	const exposed = ex.mv_update( bLIST, count, 1 | flagF32 );
 
 	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++;
-	next = 0;
+	beginRun( count );
 	mvComputed = true;
 
 	if ( exposed !== 0 ) {
@@ -564,6 +564,16 @@ export function mvRun( list, i, l, camera, overrideMaterial ) {
 }
 
 let next = 0; // run position of the next item to publish
+let left = 0; // items of the run under way: LIST and OUT are its own as long as next < left
+
+// A run begins. If another one is not through (a getter of the user's, asked between two of its draws, renders with a
+// second renderer), its results are about to be written over: the epoch tells its loop to compute the rest again.
+function beginRun( count ) {
+
+	if ( next < left ) userCode(); // (also after a run that was given up: the facts are read once more, no harm)
+	next = 0; left = count;
+
+}
 
 /** The next computed item is being drawn: make its matrices public where stock would have computed them just now. */
 // SCAFFOLD: remove when the draw loop lands: the submit replay then publishes from the plan.
@@ -601,7 +611,7 @@ export function mvShadowFlush( objects, count, shadowCamera ) {
 	ex.mv_update( bLIST, count, flagF32 );
 
 	slab.crossings ++; mvStats.crossings ++; mvStats.runs ++; mvStats.batched += count;
-	next = 0;
+	beginRun( count );
 
 }
 
