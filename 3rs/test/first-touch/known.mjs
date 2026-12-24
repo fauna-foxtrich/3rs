@@ -19,6 +19,7 @@ export const KNOWN = [
 	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload', 'indexupload', 'update' ) && op.op === 'render' },
 	{ name: 'sort-mutates', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'sort' ) && op.op !== 'read' && op.op !== 'ask' && op.op !== 'peek' },
 	{ name: 'patched-in-hook', avoid: ( op, p, inside ) => inside !== null && op.op === 'hook' && op.point === 'renderBufferDirect' },
+	{ name: 'uncache-in-apply', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'mixerApply', 'binding' ) && op.how === 'uncache' },
 	// (shows only with the shipped thresholds, --default, so it has no file in cases/)
 	{ name: 'texture-unit', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'onBeforeCompile', 'customProgramCacheKey', 'texture' ) && op.op === 'render' }
 ];
