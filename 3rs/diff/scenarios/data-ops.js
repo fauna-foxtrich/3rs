@@ -178,6 +178,19 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
+		// longer than one scratch chunk, with a tail
+		for ( const v of variants ) {
+
+			const a = attribute( ...v, 3, 40001, false, 0.4 );
+			on( 'any', `applyMatrix4-long ${tag( v )}`, () => a.applyMatrix4( m4 ) );
+			put( 'long', a );
+			if ( v[ 1 ] === 'half' ) { a.array[ 3 * 40000 ] = 0x7bff; on( 'stock', 'applyMatrix4-refused', () => a.applyMatrix4( new THREE.Matrix4().makeScale( 2, 2, 2 ) ) ); put( 'refused at the end', a ); }
+
+		}
+
+		// a lane that begins beyond the first stride
+		{ const a = new THREE.InterleavedBufferAttribute( new THREE.InterleavedBuffer( fill( Int16Array, 60 * 5, false ), 5 ), 3, 7, true ); a.data.count = 58; on( 'wasm', 'applyMatrix4 far offset', () => a.applyMatrix4( m4 ) ); put( 'far offset', a ); }
+
 		// normals and tangents: the position in any kind, the normal new, or present in any kind
 		for ( const v of variants ) for ( const special of [ false, true ] ) for ( const indexType of [ null, Uint8Array, Uint16Array, Uint32Array ] ) {
 
@@ -531,7 +544,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'applyMatrix3-2', 'computeBoundingBox', 'computeBoundingSphere', 'normalizeSkinWeights', 'computeLineDistances',
 			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'setFromArray', 'clone', 'wireframe', 'morphtargets', 'sRGBToLinear', 'fromCubeTexture',
-			'HDRLoader', 'RectAreaLightTexturesLib', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
+			'HDRLoader', 'RectAreaLightTexturesLib', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) && ! ( op === 'toNonIndexed-lanes' && THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ].on() === false ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
 
 	} finally {
 

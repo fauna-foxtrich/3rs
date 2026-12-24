@@ -195,19 +195,58 @@ function stageIndex( d ) {
 
 }
 
-// Runs `call( desc address )` on one attribute that is read and written in place.
-function inPlace( d, call ) {
+// A plain Float32 lane: geom's own kernel functions take a stride, and are faster than going through doubles.
+function f32( d ) { return d.type === 0 && d.scale === 0; }
+
+const CHUNK = 196608; // bytes of an attribute that go through scratch at a time: inside geom's kept block and a processor's L2 cache
+
+// Applies data_apply's `op` to an attribute in place. `e`: the matrix elements, `ne` of them.
+function inPlace( d, op, e, ne ) {
+
+	// Half floats go in one piece: the kernel may refuse at any element, and nothing may have been written by then.
+	const row = d.stride * d.array.BYTES_PER_ELEMENT;
+	const rows = d.type === T_HALF || d.offset + d.nc > d.stride ? d.count : Math.min( d.count, Math.max( 1, Math.floor( CHUNK / row ) ) );
+	const whole = rows === d.count;
 
 	geomBegin();
-	const at = talloc( 24 ), p = stage( d.array );
+	const at = talloc( 24 ), mp = talloc( 128 ), p = talloc( whole ? d.array.byteLength : rows * row );
 	if ( geomFailed ) { geomDone(); return false; }
 
-	put( at, d, p );
-	const status = call( at );
-	crossed();
-	if ( status === 0 ) unstage( d.array, p );
+	const F64 = slab.F64, k = K();
+	for ( let i = 0, o = mp >>> 3; i < ne; i ++ ) F64[ o + i ] = e[ i ];
+
+	const part = { array: d.array, type: d.type, stride: d.stride, offset: d.offset, count: 0, scale: d.scale };
+
+	for ( let i = 0; i < d.count; i += rows ) {
+
+		const n = part.count = Math.min( rows, d.count - i ), bytes = whole ? bytesOf( d.array, 0, d.array.length ) : bytesOf( d.array, i * d.stride, n * d.stride );
+		slab.U8.set( bytes, p );
+		let status = 0;
+
+		if ( f32( d ) && op < 5 ) {
+
+			const q = p + d.offset * 4;
+			if ( op === 0 ) k.geom_apply_m4( q, n, d.stride, mp );
+			else if ( op === 3 ) k.geom_transform_dir( q, n, d.stride, mp );
+			else if ( op === 4 ) k.geom_normalize( q, n, d.stride );
+			else k.geom_apply_m3( q, n, d.stride, mp, op === 2 ? 1 : 0 );
+
+		} else {
+
+			put( at, part, p );
+			status = k.data_apply( at, op, mp );
+
+		}
+
+		crossed();
+		if ( status !== 0 ) { geomDone(); return false; }
+		bytes.set( slab.U8.subarray( p, p + bytes.length ) );
+		geomStats.copiedIn += bytes.length; geomStats.copiedOut += bytes.length;
+
+	}
+
 	geomDone();
-	return status === 0;
+	return true;
 
 }
 
@@ -227,21 +266,8 @@ function dataApply_( attribute, op, m ) {
 	const d = describe( attribute, nc, GETS[ nc ], PACK[ nc ] );
 	if ( d === null || own( two ? Vector2.prototype : Vector3.prototype, two ? V2 : V3, APPLY[ op ] ) === false ) return false;
 
-	const e = m.elements, n = ( op === 0 || op === 3 ) ? 16 : 9;
-	if ( e === undefined || e === null ) return false;
-
-	geomBegin();
-	const at = talloc( 24 ), mp = talloc( 128 ), p = stage( d.array );
-	if ( geomFailed ) { geomDone(); return false; }
-
-	put( at, d, p );
-	const F64 = slab.F64;
-	for ( let i = 0, o = mp >>> 3; i < n; i ++ ) F64[ o + i ] = e[ i ];
-	const status = K().data_apply( at, two ? 5 : op, mp );
-	crossed();
-	if ( status === 0 ) unstage( d.array, p );
-	geomDone();
-	return status === 0;
+	const e = m.elements;
+	return e !== undefined && e !== null && inPlace( d, two ? 5 : op, e, op === 0 || op === 3 ? 16 : 9 );
 
 }
 
@@ -251,7 +277,7 @@ function dataNormalize_( normal ) {
 
 	if ( ! ( normal.count >= DATA_MIN.apply ) ) return false;
 	const d = describe( normal, 3, GETS[ 3 ], PACK[ 3 ] );
-	return d !== null && own( Vector3.prototype, V3, NORMALIZE ) && inPlace( d, at => K().data_apply( at, 4, 0 ) );
+	return d !== null && own( Vector3.prototype, V3, NORMALIZE ) && inPlace( d, 4, null, 0 );
 
 }
 
@@ -261,7 +287,7 @@ function dataSkinWeights_( weights ) {
 
 	if ( ! ( weights.count >= DATA_MIN.apply ) ) return false;
 	const d = describe( weights, 4, GETS[ 4 ], PACK[ 4 ] );
-	return d !== null && own( Vector4.prototype, V4, [ 'fromBufferAttribute', 'manhattanLength', 'multiplyScalar', 'set' ] ) && inPlace( d, at => K().data_apply( at, 6, 0 ) );
+	return d !== null && own( Vector4.prototype, V4, [ 'fromBufferAttribute', 'manhattanLength', 'multiplyScalar', 'set' ] ) && inPlace( d, 6, null, 0 );
 
 }
 
@@ -275,8 +301,19 @@ function bounds( list, relative, mode ) {
 	for ( let i = 0; i < list.length && ! geomFailed; i ++ ) p.push( stage( list[ i ].array ) );
 	if ( geomFailed ) { geomDone(); return 0; }
 
-	for ( let i = 0; i < list.length; i ++ ) put( at + i * 24, list[ i ], p[ i ] );
-	K().data_bounds( at, list.length - 1, relative ? 1 : 0, mode, out );
+	if ( list.every( f32 ) ) {
+
+		// geom's morph table: address, count, stride
+		for ( let i = 1, U = slab.U32, o = at >>> 2; i < list.length; i ++, o += 3 ) { U[ o ] = p[ i ] + list[ i ].offset * 4; U[ o + 1 ] = list[ i ].count; U[ o + 2 ] = list[ i ].stride; }
+		K().geom_bounds( p[ 0 ] + list[ 0 ].offset * 4, list[ 0 ].count, list[ 0 ].stride, at, list.length - 1, relative ? 1 : 0, mode, out );
+
+	} else {
+
+		for ( let i = 0; i < list.length; i ++ ) put( at + i * 24, list[ i ], p[ i ] );
+		K().data_bounds( at, list.length - 1, relative ? 1 : 0, mode, out );
+
+	}
+
 	crossed();
 	return out;
 
@@ -363,14 +400,17 @@ function dataNormals_( index, position, normal, normalize ) {
 	} else if ( p.count % 3 !== 0 ) return false;
 
 	geomBegin();
-	const at = talloc( 48 ), scratch = talloc( p.count * 24 );
+	const plain = f32( p ) && f32( n ) && n.stride === 3 && n.offset === 0; // geom's function writes tight normals
+	const at = talloc( 48 ), scratch = plain ? 0 : talloc( p.count * 24 );
 	const np = stage( n.array ), pp = p.array === n.array ? np : stage( p.array ), ip = ix !== null ? stageIndex( ix ) : 0;
 	if ( geomFailed ) { geomDone(); return false; }
 
 	put( at, p, pp ); put( at + 24, n, np );
-	let status = K().data_normals( at, ip, ix !== null ? ix.count : 0, at + 24, scratch );
+	let status;
+	if ( plain ) status = K().geom_normals( slab.U32[ at >>> 2 ], p.count, p.stride, ip, ix !== null ? ix.count : 0, ix !== null ? 4 : 0, np, normalize ? 1 : 0 );
+	else status = K().data_normals( at, ip, ix !== null ? ix.count : 0, at + 24, scratch );
 	crossed();
-	if ( status === 0 && normalize ) { status = K().data_apply( at + 24, 4, 0 ); crossed(); }
+	if ( status === 0 && normalize && ! plain ) { status = K().data_apply( at + 24, 4, 0 ); crossed(); }
 	if ( status === 0 ) unstage( n.array, np );
 	geomDone();
 	return status === 0;

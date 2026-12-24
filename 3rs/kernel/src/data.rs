@@ -9,7 +9,7 @@
 
 use crate::exact::{abs, floor, sqrt};
 use crate::host::js_pow;
-use core::arch::wasm32::{f64x2_extract_lane, f64x2_max, f64x2_min, f64x2_splat};
+use core::arch::wasm32::*;
 
 const STOCK: u32 = 1;
 const OK: u32 = 0;
@@ -22,17 +22,6 @@ fn jmin(a: f64, b: f64) -> f64 {
 #[inline(always)]
 fn jmax(a: f64, b: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_max(f64x2_splat(a), f64x2_splat(b)))
-}
-
-/// Math.round: halves go towards +Infinity.
-#[inline(always)]
-fn jround(x: f64) -> f64 {
-    let f = floor(x);
-    if x - f >= 0.5 {
-        f + 1.0
-    } else {
-        f
-    }
 }
 
 /// ToInt32 (also ToUint32 / 16 / 8 after truncation of the result): modulo 2^32, NaN and infinities give 0.
@@ -228,13 +217,24 @@ unsafe fn decode_t<T: El>(d: &Desc, start: usize, n: usize, nc: usize, out: *mut
     }
 }
 
+/// `f` over `n` doubles in place, two at a time. An odd `n` also passes the double after the last through `f`:
+/// every buffer has room for it (Buf is longer than any chunk of odd size; data.js rounds scratch up to 16 bytes).
+#[inline(always)]
+unsafe fn pairs(p: *mut f64, n: usize, f: impl Fn(v128) -> v128) {
+    let mut i = 0;
+    while i < n {
+        let q = p.add(i) as *mut v128;
+        v128_store(q, f(v128_load(q)));
+        i += 2;
+    }
+}
+
 /// `nc` components of elements start .. start + n, as three's getters read them.
 unsafe fn decode(d: &Desc, start: usize, n: usize, nc: usize, out: *mut f64) {
     with_type!(d.ty, T => decode_t::<T>(d, start, n, nc, out));
     if d.scale != 0.0 {
-        for i in 0..n * nc {
-            *out.add(i) = jmax(*out.add(i) / d.scale, -1.0);
-        }
+        let (scale, low) = (f64x2_splat(d.scale), f64x2_splat(-1.0));
+        pairs(out, n * nc, |v| f64x2_max(f64x2_div(v, scale), low));
     }
 }
 
@@ -256,9 +256,13 @@ unsafe fn encode_t<T: El>(d: &Desc, start: usize, n: usize, nc: usize, src: *con
 /// Err: a half float three would warn about, or a NaN half.
 unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) -> Result<(), ()> {
     if d.scale != 0.0 {
-        for i in 0..n * nc {
-            *src.add(i) = jround(*src.add(i) * d.scale);
-        }
+        // Math.round: halves go towards +Infinity
+        let (scale, half, one) = (f64x2_splat(d.scale), f64x2_splat(0.5), f64x2_splat(1.0));
+        pairs(src, n * nc, |v| {
+            let x = f64x2_mul(v, scale);
+            let f = f64x2_floor(x);
+            f64x2_add(f, v128_and(f64x2_ge(f64x2_sub(x, f), half), one))
+        });
     }
     with_type!(d.ty, T => encode_t::<T>(d, start, n, nc, src))
 }
@@ -271,6 +275,16 @@ fn inv_len(x: f64, y: f64, z: f64) -> f64 {
 }
 
 // ---- transforms -------------------------------------------------------------------------------
+
+#[inline(always)]
+fn skin_weights(v: [f64; 4]) -> [f64; 4] {
+    let s = 1.0 / (abs(v[0]) + abs(v[1]) + abs(v[2]) + abs(v[3]));
+    if s != f64::INFINITY {
+        [v[0] * s, v[1] * s, v[2] * s, v[3] * s]
+    } else {
+        [1.0, 0.0, 0.0, 0.0]
+    }
+}
 
 /// op: 0 applyMatrix4, 1 applyMatrix3, 2 applyNormalMatrix, 3 transformDirection, 4 normalizeNormals,
 /// 5 applyMatrix3 of two components, 6 normalizeSkinWeights (four components).
@@ -287,6 +301,22 @@ pub unsafe extern "C" fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u
         for i in 0..(if op == 0 || op == 3 { 16 } else { 9 }) {
             e[i] = *m.add(i);
         }
+    }
+    if op == 6 && d.ty == 0 && d.scale == 0.0 {
+        // Float32 weights, the usual kind: no detour through the chunk
+        let mut p = d.ptr as *mut f32;
+        for _ in 0..d.count {
+            let mut v = [0f64; 4];
+            for c in 0..4 {
+                v[c] = *p.add(c) as f64;
+            }
+            v = skin_weights(v);
+            for c in 0..4 {
+                *p.add(c) = v[c] as f32;
+            }
+            p = p.wrapping_add(d.stride);
+        }
+        return OK;
     }
     let mut buf: Buf = [0.0; CAP];
     let b = buf.as_mut_ptr();
@@ -306,12 +336,7 @@ pub unsafe extern "C" fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u
             }
             let z = *p.add(2);
             if op == 6 {
-                let w = *p.add(3);
-                let s = 1.0 / (abs(x) + abs(y) + abs(z) + abs(w));
-                let r = if s != f64::INFINITY { [x * s, y * s, z * s, w * s] } else { [1.0, 0.0, 0.0, 0.0] };
-                for c in 0..4 {
-                    *p.add(c) = r[c];
-                }
+                *(p as *mut [f64; 4]) = skin_weights([x, y, z, *p.add(3)]);
                 p = p.add(4);
                 continue;
             }
@@ -387,21 +412,35 @@ struct B3 {
 
 #[inline(never)]
 unsafe fn box_of(d: &Desc, b: *mut f64) -> B3 {
-    let mut r = B3 { min: [f64::INFINITY; 3], max: [f64::NEG_INFINITY; 3] };
+    // reading a normalized value (v / scale, not below -1) keeps the order, so the raw values are compared and only
+    // the six results converted
+    let raw = Desc { scale: 0.0, ..*d };
+    let (inf, neg) = (f64x2_splat(f64::INFINITY), f64x2_splat(f64::NEG_INFINITY));
+    let (mut lo, mut loz, mut hi, mut hiz) = (inf, inf, neg, neg);
     let mut i = 0;
     while i < d.count {
         let n = if d.count - i < CAP / 3 { d.count - i } else { CAP / 3 };
-        decode(d, i, n, 3, b);
+        decode(&raw, i, n, 3, b);
         for k in 0..n {
-            for c in 0..3 {
-                let v = *b.add(k * 3 + c);
-                r.min[c] = jmin(r.min[c], v);
-                r.max[c] = jmax(r.max[c], v);
-            }
+            let xy = v128_load(b.add(k * 3) as *const v128);
+            let z = v128_load64_splat(b.add(k * 3 + 2) as *const u64);
+            lo = f64x2_min(lo, xy);
+            hi = f64x2_max(hi, xy);
+            loz = f64x2_min(loz, z);
+            hiz = f64x2_max(hiz, z);
         }
         i += n;
     }
-    r
+    if d.scale != 0.0 && d.count > 0 {
+        let (scale, low) = (f64x2_splat(d.scale), f64x2_splat(-1.0));
+        for v in [&mut lo, &mut loz, &mut hi, &mut hiz] {
+            *v = f64x2_max(f64x2_div(*v, scale), low);
+        }
+    }
+    B3 {
+        min: [f64x2_extract_lane::<0>(lo), f64x2_extract_lane::<1>(lo), f64x2_extract_lane::<0>(loz)],
+        max: [f64x2_extract_lane::<0>(hi), f64x2_extract_lane::<1>(hi), f64x2_extract_lane::<0>(hiz)],
+    }
 }
 
 #[inline(always)]
@@ -503,7 +542,7 @@ pub unsafe extern "C" fn data_normals(pos: *const Desc, idx: *const u32, ni: usi
         return STOCK;
     }
     decode(p, 0, nv, 3, scratch);
-    let mut zero = [0f64; 3];
+    let mut zero = [0f64; 4];
     for i in 0..nv {
         let _ = encode(nd, i, 1, 3, zero.as_mut_ptr());
     }
@@ -522,15 +561,15 @@ pub unsafe extern "C" fn data_normals(pos: *const Desc, idx: *const u32, ni: usi
         let (cx, cy, cz) = at3(scratch, t[2]);
         let (cbx, cby, cbz) = (cx - bx, cy - by, cz - bz);
         let (abx, aby, abz) = (ax - bx, ay - by, az - bz);
-        let f = [cby * abz - cbz * aby, cbz * abx - cbx * abz, cbx * aby - cby * abx];
+        let f = [cby * abz - cbz * aby, cbz * abx - cbx * abz, cbx * aby - cby * abx, 0.0];
         // three reads all three normals before it writes any: it matters when two indices coincide
-        let mut v = [[0f64; 3]; 3];
+        let mut v = [[0f64; 4]; 3];
         if plain {
             let base = nd.ptr as *mut f32;
             if !idx.is_null() {
                 for k in 0..3 {
                     let q = base.add(t[k] * nd.stride);
-                    v[k] = [*q as f64, *q.add(1) as f64, *q.add(2) as f64];
+                    v[k] = [*q as f64, *q.add(1) as f64, *q.add(2) as f64, 0.0];
                 }
                 for k in 0..3 {
                     let q = base.add(t[k] * nd.stride);
