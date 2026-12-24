@@ -14,12 +14,16 @@
 // wasmAsync( { embed: [ 'kernel' ] } ) keeps the named modules embedded: they run at once and wherever the bundle runs, also
 // where nothing copies the .wasm files next to it (plain Rollup, esbuild); embed: true keeps all that have the form.
 //
+// wasmAsync( { home: 'three/build' } ), for the published package: Vite up to 7 bundles the packages of a project in development into
+// node_modules/.vite/deps/ and leaves the .wasm files behind; from there they are looked for in node_modules/ + home.
+// An app that imported three/inline-wasm has them already: globalThis.__3RS.wasm( name ) gives an address (3rs/package/build.mjs).
+//
 // geom and solids have only the fetched form, in src/ too; for them this plugin just emits the file.
 // Addon organs (examples/jsm/wasm/*.wasm.js, parse) have no fetched form and stay embedded.
 import fs from 'node:fs';
 import path from 'node:path';
 
-export default function wasmAsync( { embed = [] } = {} ) {
+export default function wasmAsync( { embed = [], home = null } = {} ) {
 
 	return {
 
@@ -40,7 +44,8 @@ export default function wasmAsync( { embed = [] } = {} ) {
 			if ( ! id.endsWith( '.wasm.url.js' ) ) return null;
 			const wasm = id.replace( /\.url\.js$/, '' );
 			this.emitFile( { type: 'asset', fileName: path.basename( wasm ), source: fs.readFileSync( wasm ) } );
-			return null; // the module itself as it is on disk
+			if ( home === null ) return null; // the module itself as it is on disk
+			return fs.readFileSync( id, 'utf8' ).replace( /\{ return (new URL\( '\.\/(\w+)\.wasm', import\.meta\.url \)); \}/, ( m, url, name ) => `{ const c = globalThis.__3RS; if ( c && c.wasm ) return c.wasm( '${ name }' ); const u = ${ url }; return u.href.includes( '/.vite/deps/' ) ? new URL( '../../${ home }/' + '${ name }.wasm', u ) : u; }` );
 
 		}
 
