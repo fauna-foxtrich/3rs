@@ -1,7 +1,11 @@
-// random scenes through WebGLRenderer on a recording GL; compares, per draw, the whole GL state the draw sees
+// Random scenes, edits and draw hooks through WebGLRenderer on a stand-in for WebGL that records every call. run.mjs plays it on two trees
+// and compares. argv: the tree. Environment: A, B the seeds; STEPS frames of each; V=1 a line per frame ( V=N: and all GL calls of
+// frame N ); FORCE the submit organ never declines a list; MANY 90 more like meshes; THROW hooks are frequent and some throw;
+// OWN some objects have accessors of their own; NO=hooks,kinds,read leaves those out. The numbers drawn are part of a seed: a new edit goes
+// at the end of the switch and changes what every seed plays.
 if ( process.env.FORCE ) globalThis.__3RS = { submitDecline: false };
 const T = await import( process.argv[ 2 ] + '/src/Three.js' );
-const { makeGL } = await import( './gl/gl.mjs' );
+const { makeGL } = await import( '../first-touch/gl.mjs' );
 globalThis.self ??= globalThis;
 let s = 1; const R = () => ( s = ( s * 1103515245 + 12345 ) % 2147483648 ) / 2147483648, I = n => Math.floor( R() * n ), pick = a => a[ I( a.length ) ];
 const A = + process.env.A || 1, B = + process.env.B || 60, V = process.env.V, STEPS = + process.env.STEPS || 40, NO = new Set( ( process.env.NO || '' ).split( ',' ) );
@@ -98,10 +102,9 @@ for ( let seed = A; seed <= B; seed ++ ) {
 		} } catch ( x ) { extra = 'E ' + x.message; }
 		log.length = 0; errs = [];
 		try { if ( I( 8 ) === 0 ) { r.setRenderTarget( rt ); r.render( scene, cam ); r.setRenderTarget( null ); } else { ( who ? r2 : r ).render( scene, cur ); if ( I( 9 ) === 0 ) ( who ? r : r2 ).render( scene, cur ); } } catch ( x ) { e = 'E ' + x.message.slice( 0, 90 ); r.setRenderTarget( null ); }
-		const st = scan( log );
-		out.push( note.join( ' ' ) + J( extra ) + ' | ' + st.draws.length + ' ' + HS( J( st.draws ) ) + ' ' + e + ' ' + J( [ r.info.render.calls, r.info.render.triangles, r.info.memory, errs ] ) + ( + V === k + 1 ? '\n' + st.draws.map( J ).join( '\n' ) : '' ) );
+		const calls = log.slice();
+		out.push( note.join( ' ' ) + J( extra ) + ' | ' + calls.length + ' ' + HS( J( calls ) ) + ' ' + e + ' ' + J( [ r.info.render.calls, r.info.render.triangles, r.info.memory, errs ] ) + ( + V === k + 1 ? '\n' + calls.map( J ).join( '\n' ) : '' ) );
 		if ( e && process.env.STOP ) break;
 	}
 	if ( V ) out.forEach( ( l, i ) => console.log( seed + '.' + ( i + 1 ), l ) ); else console.log( seed, HS( out.join() ) );
 }
-function scan( log ) { return { draws: log.slice() }; }

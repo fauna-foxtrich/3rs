@@ -1,6 +1,6 @@
 // finding 2: an onBeforeRender hook changes a mesh drawn EARLIER in the same list; the list is drawn twice in the frame
 // (glass in the scene: transmission pass, then main pass; or an ArrayCamera / XR: once per eye)
-const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( './gl/gl.mjs' );
+const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( '../../test/first-touch/gl.mjs' );
 globalThis.self ??= globalThis;
 const edits = {
 	none() {}, drawRange( g ) { g.setDrawRange( 0, 6 ); }, wireframe( g, m ) { m.wireframe = true; }, side( g, m ) { m.side = T.BackSide; },

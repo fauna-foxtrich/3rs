@@ -1,6 +1,6 @@
 // finding 3: an onBeforeRender hook of a DOUBLE-SIDED glass mesh changes opaque or transparent meshes: three draws the glass's back in the
 // transmission pass, outside any list, and the main pass comes after it
-const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( './gl/gl.mjs' );
+const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( '../../test/first-touch/gl.mjs' );
 globalThis.self ??= globalThis;
 const edits = {
 	none() {}, drawRange( g ) { g.setDrawRange( 0, 6 ); }, wireframe( g, m ) { m.wireframe = true; }, side( g, m ) { m.side = T.BackSide; },

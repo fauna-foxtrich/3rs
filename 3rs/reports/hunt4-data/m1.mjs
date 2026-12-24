@@ -1,5 +1,5 @@
 // matrices replaced, frozen, shared or redefined between frames; every draw's GL calls are hashed
-const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( './gl/gl.mjs' ); globalThis.self ??= globalThis;
+const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( '../../test/first-touch/gl.mjs' ); globalThis.self ??= globalThis;
 const HS = x => { let h = 0; for ( let i = 0; i < x.length; i ++ ) h = ( h * 31 + x.charCodeAt( i ) ) | 0; return h; };
 const cases = {
 	replaceWorld: o => { o.matrixWorld = new T.Matrix4().makeTranslation( 1, 1, 0 ); o.matrixWorldAutoUpdate = false; }, replaceWorldThenWrite: ( o, k ) => { if ( k === 1 ) o.matrixWorld = new T.Matrix4(); else o.matrixWorld.elements[ 12 ] = k; o.matrixWorldAutoUpdate = false; },

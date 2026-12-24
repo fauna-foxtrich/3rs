@@ -1,5 +1,5 @@
 // smaller claims of the second reader, one block each
-const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( './gl/gl.mjs' );
+const T = await import( process.argv[ 2 ] + '/src/Three.js' ); const { makeGL } = await import( '../../test/first-touch/gl.mjs' );
 globalThis.self ??= globalThis;
 const tryIt = ( name, f ) => { let x; try { x = f(); } catch ( e ) { x = 'THROWS ' + e.message; } console.log( name, JSON.stringify( x ) ); };
 function setup() {
