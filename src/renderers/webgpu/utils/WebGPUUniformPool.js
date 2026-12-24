@@ -228,7 +228,13 @@ class WebGPUUniformPool {
 
 		}
 
-		this.submitted( null );
+		if ( this.open.size > 0 ) {
+
+			// begin and finish of a pass are in one synchronous call: what is still open afterwards has thrown and will not be submitted
+
+			if ( this.leaving.length === 1 ) queueMicrotask( () => { this.open.clear(); this.submitted( null ); } );
+
+		} else this.submitted( null );
 
 	}
 
@@ -243,13 +249,12 @@ class WebGPUUniformPool {
 
 	}
 
+	/** Pages in use stay: the device may be the application's and outlive the renderer, and three does not destroy the buffers of objects here either. */
 	dispose() {
 
-		for ( const page of this.pages ) page.buffer.destroy();
-		this.pages.length = 0;
+		for ( const page of this.pages ) if ( page.used === 0 ) page.buffer.destroy();
+		this.pages = this.pages.filter( page => page.used > 0 );
 		this.free.clear();
-		this.leaving.length = 0;
-		this.detached.clear();
 
 	}
 

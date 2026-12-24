@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases, quiet } from './cases.mjs';
 import { program } from './random.mjs';
-import { poolCases, poolProgram } from './pool.mjs';
+import { poolCases, poolProgram, disposedWhileDrawn } from './pool.mjs';
 import { load, play, differ } from './world.mjs';
 import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
@@ -45,6 +45,7 @@ for ( const [ name, c ] of all ) {
 		// disposed while drawn: three submits a destroyed buffer, WebGPU refuses the submit and the frame is lost. A slot of a page is still
 		// there; without user writes to it ( the cases ) it holds what stock would have shown
 
+		if ( disposedWhileDrawn[ name ] !== undefined && ( ! a.some( l => l.startsWith( REFUSED ) ) || b.some( l => l.startsWith( REFUSED ) ) ) ) { bad ++; console.log( name, 'is not the known difference any more ( TEST-DEVIATIONS.md )' ); }
 		for ( let k = 0; k < a.length; k ++ ) if ( a[ k ].startsWith( REFUSED ) && a[ k ] !== b[ k ] ) { a[ k ] = name.startsWith( 'random' ) && b[ k ]?.startsWith( '  reads' ) ? b[ k ] : a[ k ].slice( REFUSED.length ); refused ++; }
 
 	}

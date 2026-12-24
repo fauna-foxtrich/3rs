@@ -30,25 +30,49 @@ const mutants = [
 	[ 'the guess forgets the source material', C + 'RenderObjects.js', 'renderObject._sourceMaterial !== sourceMaterial', 'false' ],
 	[ 'the guess forgets the pass', C + 'RenderObjects.js', 'renderObject._chainMap !== chainMap', 'false' ],
 	[ 'a disposed render object is still found', C + 'RenderObjects.js', 'this._forget( renderObject );', '' ],
-	[ 'a material value is not kept', O, 'values[ i ] = mtlValue;\n\n					changed', 'changed' ],
-	[ 'equal objects are not looked into', O, "( value === null || typeof value !== 'object' ) ) continue;", 'true ) continue; if ( value !== null && value.equals !== undefined ) continue;' ],
+	[ 'a material value is not kept', O, 'values[ i ] = mtlValue;\n\n				changed', 'changed' ],
+];
+
+// the uniform pool, by run.mjs --pool
+const P = 'src/renderers/webgpu/utils/WebGPUUniformPool.js';
+const pool = [
+	[ 'a reused slot keeps its old bytes', P, 'page.words.fill( 0, offset / 4, ( offset + stride ) / 4 );', '' ],
+	[ 'zeroing a slot is not written', P, 'page.mark( offset, offset + stride );', '' ],
+	[ 'a slot is reused while commands may read it', P, 'if ( this.open.size > 0 || this.leaving.length === 0 ) return;', 'if ( this.leaving.length === 0 ) return;', 'if ( this.open.size > 0 ) {', 'if ( false ) {' ],
+	[ 'a throw leaves the pool open for good', P, 'this.open.clear(); this.submitted( null );', '' ],
+	[ 'a range is one word short', P, 'l = start + count; k < l', 'l = start + count - 1; k < l' ],
+	[ 'values go through floats', P, "binding._getBufferForType( 'uint' )", "Uint32Array.from( binding.buffer )" ],
+	[ 'the last dirty chunk is not written', P, 'l = Math.ceil( to / CHUNK )', 'l = Math.max( Math.floor( from / CHUNK ) + 1, Math.ceil( to / CHUNK ) - 1 )' ],
+	[ 'chunks behind a gap are lost', P, 'for ( let i = 0; i < l; i ++ ) {\n\n				if ( dirty', 'for ( let i = 0, one = 0; i < l && one < 1; i ++ ) {\n\n				if ( dirty[ i ] === 1 ) one ++;\n				if ( dirty' ],
+	[ 'a run ends one chunk early', P, 'end = k + 1;', 'end = k;' ],
+	[ 'the submit does not wait for the writes', B, 'if ( this.uniformPool !== null ) this.uniformPool.flush();\n\n		submit( this.device, renderContextData', 'submit( this.device, renderContextData' ],
+	[ 'nor does the one of compute', B, 'if ( this.uniformPool !== null ) this.uniformPool.flush();\n\n		submit( this.device, groupData', 'submit( this.device, groupData' ],
+	[ 'a buffer somebody asked for starts empty', P, 'backend.device.queue.writeBuffer( block.own', 'if ( false ) backend.device.queue.writeBuffer( block.own' ],
+	[ 'what users write to it is not seen', P, 'if ( this.detached.size > 0 ) this.copy();', '' ],
+	[ 'three does not write to it any more', 'src/renderers/webgpu/utils/WebGPUBindingUtils.js', 'if ( data.own === null ) return;', 'return;' ],
+	[ 'a disposed block is still copied', P, 'this.detached.delete( block );', '' ],
+	[ 'a page in use is destroyed', P, 'if ( page.used > 0 ) continue;', 'if ( page.used > 9 ) continue;' ],
+	[ 'free slots of a page that is gone', P, 'free.filter( slot => slot.page !== page )', 'free' ],
+	[ 'slots overlap', P, 'page.top += stride;', 'page.top += this.align;' ],
+	[ 'off the grid', P, 'Math.ceil( size / this.align ) * this.align', 'size' ],
+	[ 'the pool takes nothing', P, 'binding.isNodeUniformsGroup !== true', 'true' ],
 ];
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
-for ( const [ name, file, ...edits ] of mutants ) {
+for ( const [ list, how ] of [ [ mutants, [] ], [ pool, [ '--pool' ] ] ] ) for ( const [ name, file, ...edits ] of list ) {
 
 	const at = path.join( tmp, file ), was = fs.readFileSync( at, 'utf8' ); let now = was;
 	for ( let i = 0; i < edits.length; i += 2 ) { if ( ! now.includes( edits[ i ] ) ) throw new Error( `${name}: "${edits[ i ]}" is not in ${file} any more` ); now = now.replace( edits[ i ], () => edits[ i + 1 ] ); }
 	fs.writeFileSync( at, now );
-	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp ], { encoding: 'utf8' } ); fs.writeFileSync( at, was );
-	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices)/gm ) ].map( m => m[ 1 ] );
+	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); fs.writeFileSync( at, was );
+	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices|the case)/gm ) ].map( m => m[ 1 ] );
 	if ( r.status === 0 ) alive ++;
 	console.log( r.status === 0 ? 'ALIVE ' : 'killed', name, '|', by.length ? by.slice( 0, 6 ).join( ' ' ) + ( by.length > 6 ? ` and ${by.length - 6} more` : '' ) : r.status === 0 ? '' : r.stderr.slice( 0, 200 ) );
 
 }
 
 fs.rmSync( tmp, { recursive: true } );
-console.log( `${mutants.length - alive} of ${mutants.length} killed` );
+console.log( `${mutants.length + pool.length - alive} of ${mutants.length + pool.length} killed` );
 process.exit( alive ? 1 : 0 );

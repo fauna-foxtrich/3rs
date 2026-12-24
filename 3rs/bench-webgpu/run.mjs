@@ -98,7 +98,7 @@ for ( let r = 0; r < rounds; r ++ ) for ( const sc of opt( 'scenes' ).split( ','
 		await page.goto( `http://127.0.0.1:${port}/@bench/page.html` );
 		await page.waitForFunction( () => window.ready, { timeout: 60000 } );
 		const size = device === 'real' ? {} : { width: 320, height: 180 };
-		await page.evaluate( o => window.setup( o ), { prefix: `/@t/${t.id}/`, kind, n, opts, device, ...size } );
+		await page.evaluate( o => window.setup( o ), { prefix: `/@t/${t.id}/`, kind, n, opts: { ...opts, pool: t.id.startsWith( 'pool' ) }, device, ...size } );
 		const err = await page.evaluate( k => window.warm( k ), + opt( 'warm', 60 ) );
 		if ( err.length ) console.log( 'GPU errors', t.id, sc, err );
 		if ( pace !== undefined ) {
@@ -123,8 +123,15 @@ for ( let r = 0; r < rounds; r ++ ) for ( const sc of opt( 'scenes' ).split( ','
 
 			}
 
+			const sess = await page.createCDPSession(); await sess.send( 'HeapProfiler.collectGarbage' ); const heap = await sess.send( 'Runtime.getHeapUsage' );
+			const infos = ( await cdp.send( 'SystemInfo.getProcessInfo' ) ).processInfo, rss = type => Math.max( ...infos.filter( p => p.type === type ).map( p => + execFileSync( 'ps', [ '-o', 'rss=', '-p', String( p.id ) ] ).toString() / 1024 ) );
+			const mem = { memory: true, scene: sc, tree: t.id, round: r, buffers: await page.evaluate( () => window.live.size ), bufferMB: await page.evaluate( () => { let s = 0; for ( const b of window.live.values() ) s += b; return s / 1048576; } ), heapMB: heap.usedSize / 1048576, arraysMB: ( heap.backingStorageSize || 0 ) / 1048576, gpuRssMB: rss( 'GPU' ), pageRssMB: rss( 'renderer' ), writes: await page.evaluate( () => W.renderer.backend.uniformPool?.writes ) };
+			fs.appendFileSync( out, JSON.stringify( mem ) + '\n' );
+			console.log( '   memory', Object.entries( mem ).slice( 4 ).map( ( [ k, v ] ) => k + ' ' + ( typeof v === 'number' ? + v.toFixed( 2 ) : v ) ).join( ' ' ) );
+
 			const m = await page.evaluate( f => window.measure( { frames: f } ), 20 ); if ( opts.ts ) m.gpuTime = await page.evaluate( () => window.gpuTime( 20 ) );
 			fs.appendFileSync( out, JSON.stringify( { pace: true, alone: true, host: os.hostname(), device, scene: sc, tree: t.id, round: r, ...m } ) + '\n' );
+			if ( ! args.includes( '--replay' ) ) console.log( '   picture', t.id, JSON.stringify( await page.evaluate( () => window.picture() ) ) );
 			if ( m.errors ) console.log( '   first error:', await page.evaluate( () => W.errors[ 0 ] ) );
 			console.log( '   alone: js', m.cpu.toFixed( 2 ), 'to queue done', m.gpu.toFixed( 2 ), 'draws', m.calls, 'err', m.errors, 'gpu time', m.gpuTime );
 			continue;

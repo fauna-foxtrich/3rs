@@ -80,6 +80,9 @@ function scene( T, kind, N, { shadow, moved, bundle, flag, held, calls } ) {
 
 window.setup = async function ( { prefix, kind, n, opts, device, width = 1280, height = 720 } ) {
 
+	if ( opts.pool ) ( globalThis.__3RS ??= {} ).webgpuPool = true; // the uniform pool (3rs/reports/webgpu-plan.md)
+	const live = window.live = new Map(); // GPU buffers alive -> bytes; a finalizer would not tell, so only destroy() takes one out
+	if ( device === 'real' ) { const c = GPUDevice.prototype.createBuffer, d = GPUBuffer.prototype.destroy; GPUDevice.prototype.createBuffer = function ( x ) { const b = c.call( this, x ); live.set( b, x.size ); return b; }; GPUBuffer.prototype.destroy = function () { live.delete( this ); return d.call( this ); }; }
 	const T = await import( prefix + 'src/Three.WebGPU.js' );
 	const canvas = document.createElement( 'canvas' );
 	document.body.appendChild( canvas );
@@ -101,6 +104,7 @@ window.setup = async function ( { prefix, kind, n, opts, device, width = 1280, h
 	const errors = []; renderer.onError = e => errors.push( e.message );
 	await renderer.init();
 	if ( renderer.backend.isWebGPUBackend !== true ) throw new Error( 'three fell back to WebGL: no adapter' );
+	if ( opts.pool && ! renderer.backend.uniformPool ) throw new Error( 'no pool' );
 	const built = scene( T, kind, n, opts );
 	const W = window.W = { T, prefix, renderer, stub, errors, f: 0, ...built };
 	W.frame = () => { W.mutate( W.f ++ ); W.renderer.render( W.S, W.camera ); };
@@ -311,6 +315,20 @@ window.ceiling = async function ( { frames } ) {
 
 	delete r._renderObjects;
 	return out;
+
+};
+
+// one frame more, into a texture that can be read: a hash of the picture, how many colours it has, and what WebGPU refused. Two trees that got here
+// by the same number of frames must agree; and a fast run that draws nothing shows here.
+window.picture = async function () {
+
+	const r = W.renderer, d = r.backend.device, rt = new W.T.RenderTarget( 1280, 720 );
+	d.pushErrorScope( 'validation' ); W.mutate( W.f ++ ); r.render( W.S, W.camera ); const err = await d.popErrorScope(); // as the bench draws it
+	r.setRenderTarget( rt ); r.render( W.S, W.camera ); r.setRenderTarget( null );
+	const px = await r.readRenderTargetPixelsAsync( rt, 0, 0, 1280, 720 ), u = new Uint8Array( px.buffer, px.byteOffset, px.byteLength ), seen = new Set(); let h = 2166136261;
+	for ( let i = 0; i < u.length; i ++ ) h = Math.imul( h ^ u[ i ], 16777619 );
+	for ( let i = 0; i < u.length; i += 4 * 97 ) seen.add( u[ i ] | u[ i + 1 ] << 8 | u[ i + 2 ] << 16 );
+	return { frame: W.f, hash: h >>> 0, colours: seen.size, refused: err ? err.message.slice( 0, 300 ) : null };
 
 };
 

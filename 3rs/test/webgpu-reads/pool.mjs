@@ -42,6 +42,10 @@ export const poolCases = {
 
 };
 
+// a callback disposes what this frame has already drawn: case -> frame. Stock submits a destroyed buffer, which WebGPU refuses, and the frame is lost;
+// here the slot is still there and the frame is drawn ( 3rs/TEST-DEVIATIONS.md )
+export const disposedWhileDrawn = { disposals: 3 /* in the shadow pass: the old map stays, the picture is the same */, goneWhileDrawn: 3, nestedGone: 2 };
+
 // a random program of random.mjs, and around it blocks that come and go, bundles, compute, and hands on the buffers
 export const poolProgram = seed => async ( T, api ) => {
 
