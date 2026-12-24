@@ -366,6 +366,26 @@ export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 
 	}
 
+	// an inverse that is a bone's world matrix: stock writes the one bone before it reads the next one's inverse
+	for ( const at of [ 7, 3 ] ) {
+
+		const { bones, skeleton } = makeRig( r, 12 );
+		skeleton.boneInverses[ at ] = bones[ 5 ].matrixWorld;
+		skeleton.boneInverses[ 5 ].makeTranslation( 2, 0, 0 );
+		skeleton.pose();
+		record( 'inverse of a bone', bones.map( b => [ b.position, b.quaternion, b.scale, b.matrixWorld ] ) );
+
+	}
+
+	// a track without values, whose size is its class's to say
+	{
+
+		const t = new THREE.NumberKeyframeTrack( 'x', [ 0, 1 ], [ 1, 2 ] );
+		t.getValueSize = () => 1;
+		for ( const none of [ null, undefined ] ) { t.values = none; record( 'no values', String( attempt( () => t.validate() ) ) ); }
+
+	}
+
 	THREE.setConsoleFunction( consoleBefore );
 	sizes.none = before;
 

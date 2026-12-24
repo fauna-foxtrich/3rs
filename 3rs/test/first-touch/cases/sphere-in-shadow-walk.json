@@ -1,0 +1,24 @@
+{
+"about": "User code in a caster's draw takes a later caster away: its bounding sphere is not computed ahead of that draw (B35).",
+"cfg": {"shadows":3,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","parent":"s0"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.772,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m5","type":"basic","c":0.346,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o6","kind":"mesh","parent":"s0","cast":true,"geo":"g1","mat":["m5"]},
+{"op":"obj","id":"o7","kind":"mesh","parent":"s0","cast":true,"geo":"g0","mat":["m3"]},
+{"op":"obj","id":"o18","kind":"mesh","geo":"g0","mat":["m5"],"parent":"s0","cast":true},
+{"op":"obj","id":"lx","kind":"spot","cast":true,"parent":"s0"},
+{"op":"obj","id":"ox","kind":"mesh","geo":"g1","mat":["m3"]},
+{"op":"kids","on":"s0","how":"push","child":"ox","other":"ox","k":0,"n":1},
+{"op":"depthmat","on":"o7","how":"depth","id":"d2","k":3},
+{"op":"hook","on":"d2","point":"onBeforeCompile","nth":1,"when":"pre","body":[{"op":"remove","on":"o18"}]},
+{"op":"depthmat","on":"o6","how":"depth","id":"d3","k":0},
+{"op":"hook","on":"d3","point":"customProgramCacheKey","nth":1,"when":"pre","body":[{"op":"setgeo","on":"o18","geo":"g2"}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"dump"}
+]}

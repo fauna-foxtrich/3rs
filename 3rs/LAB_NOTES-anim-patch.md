@@ -10,3 +10,4 @@
 - 12:33 Second Mac job (b21142a): gate clip level, Horse +8 % in all six pages.
 - 12:45 Cause: the prototype check, 100 instructions per mixer.update by perf stat. Only its four PropertyMixer compares, read through let variables, did not fold. Through constant objects: level with trunk in instructions (9f700f0). Needs a Mac run.
 - 13:16-15:27 Horse, 8 % to 2 %: ablations on the Mac. The cost was a function call per update, not its 25 compares; they now sit in AnimationMixer.update. Trunk 6622479 merged; first-touch finds nothing trunk does not have.
+- 2026-12-23 fix/keyframes: arrays held from before the copy are now honoured. Copying whole arrays on each update was 2.4 to 3x on hearth; copying only the keyframes the evaluation reads, with the interval shared between tracks, is what is in. Mac: loaded clips level, the caller's typed arrays 1.79x of integ/ports (0.50 of r187). GLTFLoader marks its arrays as its own; without the mark Robot costs 1.66x.

@@ -104,7 +104,7 @@ function load( geometry, start, end, mesh ) {
 	if ( busy || organOff( 'picking' ) || organOff( 'raycast' ) || Vector3.prototype.fromBufferAttribute !== _stock.read ) return null;
 	const n = index !== null ? position.count : m;
 	if ( ! Number.isInteger( start ) || ! Number.isInteger( n ) || ! Number.isInteger( m ) || end > ( index || position ).count ) return null;
-	if ( index !== null && ( n > 4 * m + 1024 || index.normalized || index.itemSize !== 1 || stockReads( index ) === false || end > index.array.length ) ) return null; // (few indices into many vertices: the copy would cost more than the loop)
+	if ( index !== null && ( n < 0 || n > 4 * m + 1024 || index.isInterleavedBufferAttribute === true || index.normalized || index.itemSize !== 1 || stockReads( index ) === false || end > index.array.length ) ) return null; // (few indices into many vertices: the copy would cost more than the loop)
 	const k = raycastKernel();
 	if ( k === null ) return null;
 	busy = true;
@@ -272,7 +272,7 @@ function triangles( object, raycaster, intersects, ray, check, skin, drawn ) {
 	const multi = Array.isArray( material ), ranges = [];
 	const min = skin || geometry.morphAttributes.position !== undefined ? MIN.deformed + ( skin && object.skeleton ? MIN.bones * object.skeleton.bones.length : 0 ) : MIN.triangles;
 	if ( ! material || ! ( drawn.count >= 3 * min ) ) return false;
-	if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return false;
+	if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) || ( skin && ( ! object.skeleton || ( d.x === 0 && d.y === 0 && d.z === 0 ) ) ) ) return false; // (the last two: stock may throw)
 
 	// one range per stock loop: [ start, end ) in steps of 3
 	let lo = Infinity, hi = 0, tris = 0;
@@ -283,7 +283,7 @@ function triangles( object, raycaster, intersects, ray, check, skin, drawn ) {
 		const start = Math.max( multi ? group.start : 0, dr.start ), end = Math.min( drawn.count, multi ? group.start + group.count : Infinity, dr.start + dr.count );
 		if ( ! ( end > start ) ) continue;
 		const n = 3 * Math.ceil( ( end - start ) / 3 );
-		if ( ! m || isData( m, 'side' ) === false || ! Number.isInteger( start ) || start + n > drawn.count ) return false; // (the last: stock reads past the end)
+		if ( ! m || isData( m, 'side' ) === false || ! Number.isInteger( start ) || start < 0 || start + n > drawn.count ) return false; // (the last two: stock reads outside the data)
 		ranges.push( { start, n, m, group, list: null } );
 		tris += n / 3; lo = Math.min( lo, start ); hi = Math.max( hi, start + n );
 

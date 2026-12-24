@@ -60,9 +60,13 @@ const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => 
 const generate = ( seed, avoid, pose ) => {
 
 	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid, pose ) );
-	// a pass may have put a first use of the object in front of what the filter had let through
-	const late = KNOWN.find( k => k.name === 'own-transform-late' ).avoid;
-	if ( l.length > 0 && avoid.includes( late ) ) p.ops = p.ops.filter( o => ! late( o, p, null ) );
+	// a pass may have put a first use of the object in front of what the filter had let through, or moved a level of a LOD
+	const again = KNOWN.filter( k => k.name === 'own-transform-late' || k.name === 'lod-level-elsewhere' ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
+	if ( l.length > 0 ) ( function clean( ops, inside ) {
+
+		for ( let i = ops.length - 1; i >= 0; i -- ) if ( again.some( f => f( ops[ i ], p, inside ) ) ) ops.splice( i, 1 ); else if ( ops[ i ].body ) clean( ops[ i ].body, ops[ i ] );
+
+	} )( p.ops, null );
 	return p;
 
 };
@@ -103,6 +107,7 @@ globalThis.__3RS = { alwaysWasm: ! has( 'default' ) };
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
+await ( await import( '../../gate/pages/organs.js' ) ).organsHere( pathToFileURL( path.resolve( subject ) ).href + '/' ); // fetched organs: bulk geometry goes to the kernel from the first case on
 if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
 
 // a case that never ends (an endless loop in one of the copies) is a finding too: a second thread names it and stops the run

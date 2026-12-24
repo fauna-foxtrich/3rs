@@ -1,6 +1,7 @@
 import { Quaternion } from '../math/Quaternion.js';
 import { AdditiveAnimationBlendMode } from '../constants.js';
 import { isTypedArray } from '../utils.js';
+import { makeInterpolant, keyframesOf, setKeyframes, keyframesEdited } from '../wasm/anim.js';
 import { orderKeys, subclipKeys, subtractReference } from '../wasm/clips.js'; // 3rs clips
 
 /**
@@ -194,14 +195,15 @@ function subclip( sourceClip, name, startFrame, endFrame, fps = 30 ) {
 		const track = clip.tracks[ i ];
 		const valueSize = track.getValueSize();
 
-		const kept = subclipKeys( track.times, track.values, valueSize, startFrame, endFrame, fps ); // 3rs
+		const trackTimes = keyframesOf( track, 'times' ), trackValues = keyframesOf( track, 'values' );
+		const kept = subclipKeys( trackTimes, trackValues, valueSize, startFrame, endFrame, fps ); // 3rs
 
 		if ( kept !== false ) {
 
 			if ( kept.times === null ) continue;
 
-			track.times = kept.times;
-			track.values = kept.values;
+			setKeyframes( track, 'times', kept.times );
+			setKeyframes( track, 'values', kept.values );
 
 			tracks.push( track );
 			continue;
@@ -211,17 +213,17 @@ function subclip( sourceClip, name, startFrame, endFrame, fps = 30 ) {
 		const times = [];
 		const values = [];
 
-		for ( let j = 0; j < track.times.length; ++ j ) {
+		for ( let j = 0; j < trackTimes.length; ++ j ) {
 
-			const frame = track.times[ j ] * fps;
+			const frame = trackTimes[ j ] * fps;
 
 			if ( frame < startFrame || frame >= endFrame ) continue;
 
-			times.push( track.times[ j ] );
+			times.push( trackTimes[ j ] );
 
 			for ( let k = 0; k < valueSize; ++ k ) {
 
-				values.push( track.values[ j * valueSize + k ] );
+				values.push( trackValues[ j * valueSize + k ] );
 
 			}
 
@@ -229,8 +231,8 @@ function subclip( sourceClip, name, startFrame, endFrame, fps = 30 ) {
 
 		if ( times.length === 0 ) continue;
 
-		track.times = convertArray( times, track.times.constructor );
-		track.values = convertArray( values, track.values.constructor );
+		setKeyframes( track, 'times', convertArray( times, trackTimes.constructor ) );
+		setKeyframes( track, 'values', convertArray( values, trackValues.constructor ) );
 
 		tracks.push( track );
 
@@ -244,9 +246,11 @@ function subclip( sourceClip, name, startFrame, endFrame, fps = 30 ) {
 
 	for ( let i = 0; i < clip.tracks.length; ++ i ) {
 
-		if ( minStartTime > clip.tracks[ i ].times[ 0 ] ) {
+		const startTime = keyframesOf( clip.tracks[ i ], 'times' )[ 0 ];
 
-			minStartTime = clip.tracks[ i ].times[ 0 ];
+		if ( minStartTime > startTime ) {
+
+			minStartTime = startTime;
 
 		}
 
@@ -319,28 +323,29 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 
 		}
 
-		const lastIndex = referenceTrack.times.length - 1;
+		const referenceTimes = keyframesOf( referenceTrack, 'times' ), referenceValues = keyframesOf( referenceTrack, 'values' );
+		const lastIndex = referenceTimes.length - 1;
 		let referenceValue;
 
 		// Find the value to subtract out of the track
-		if ( referenceTime <= referenceTrack.times[ 0 ] ) {
+		if ( referenceTime <= referenceTimes[ 0 ] ) {
 
 			// Reference frame is earlier than the first keyframe, so just use the first keyframe
 			const startIndex = referenceOffset;
 			const endIndex = referenceValueSize - referenceOffset;
-			referenceValue = referenceTrack.values.slice( startIndex, endIndex );
+			referenceValue = referenceValues.slice( startIndex, endIndex );
 
-		} else if ( referenceTime >= referenceTrack.times[ lastIndex ] ) {
+		} else if ( referenceTime >= referenceTimes[ lastIndex ] ) {
 
 			// Reference frame is after the last keyframe, so just use the last keyframe
 			const startIndex = lastIndex * referenceValueSize + referenceOffset;
 			const endIndex = startIndex + referenceValueSize - referenceOffset;
-			referenceValue = referenceTrack.values.slice( startIndex, endIndex );
+			referenceValue = referenceValues.slice( startIndex, endIndex );
 
 		} else {
 
 			// Interpolate to the reference value
-			const interpolant = referenceTrack.createInterpolant();
+			const interpolant = makeInterpolant( referenceTrack ); // 3rs
 			interpolant.evaluate( referenceTime );
 			referenceValue = interpolant.resultBuffer.slice();
 
@@ -356,10 +361,11 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 
 		// Subtract the reference value from all of the track values
 
-		const numTimes = targetTrack.times.length;
-		if ( subtractReference( targetTrack.values, numTimes, targetValueSize, targetOffset, referenceValue, referenceTrackType === 'quaternion' ) ) continue; // 3rs
+		const targetValues = keyframesOf( targetTrack, 'values' );
+		const numTimes = keyframesOf( targetTrack, 'times' ).length;
+		const done = subtractReference( targetValues, numTimes, targetValueSize, targetOffset, referenceValue, referenceTrackType === 'quaternion' ); // 3rs
 
-		for ( let j = 0; j < numTimes; ++ j ) {
+		if ( done === false ) for ( let j = 0; j < numTimes; ++ j ) {
 
 			const valueStart = j * targetValueSize + targetOffset;
 
@@ -367,11 +373,11 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 
 				// Multiply the conjugate for quaternion track types
 				Quaternion.multiplyQuaternionsFlat(
-					targetTrack.values,
+					targetValues,
 					valueStart,
 					referenceValue,
 					0,
-					targetTrack.values,
+					targetValues,
 					valueStart
 				);
 
@@ -382,13 +388,15 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 				// Subtract each value for all other numeric track types
 				for ( let k = 0; k < valueEnd; ++ k ) {
 
-					targetTrack.values[ valueStart + k ] -= referenceValue[ k ];
+					targetValues[ valueStart + k ] -= referenceValue[ k ];
 
 				}
 
 			}
 
 		}
+
+		keyframesEdited( targetValues );
 
 	}
 

@@ -18,7 +18,7 @@
 // Switches: __3RS.off = true | [ 'solids', ... ] (read at call time); __3RS.alwaysWasm = true (read at load): no minimum sizes.
 
 import { slab, organOff } from './slab.js';
-import { SOLIDS_WASM } from './solids.wasm.js';
+import { SOLIDS_WASM } from './solids.wasm.url.js';
 import { Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute, BufferAttribute } from '../core/BufferAttribute.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Triangle } from '../math/Triangle.js';
@@ -83,12 +83,12 @@ let _k = null; // this organ's own wasm module, from the first successful take()
 let _block = 0; // this call's own block, 0 if none
 
 // Byte address of `bytes` of 8-aligned workspace, or 0: no module yet, or no memory (stock then).
-function take( bytes ) {
+function take( bytes ) { // 32 bytes a vertex and more
 
 	if ( bytes > MAX_BYTES ) return 0;
 	if ( _k === null ) {
 
-		if ( slab.organReady( 'solids', SOLIDS_WASM ) === false ) return 0; // a fetched module on its way
+		if ( slab.organReady( 'solids', SOLIDS_WASM, ALWAYS || bytes > 50000 ) === false ) return 0; // about 1000 vertices call the module in (loading: see geom.js)
 		_k = slab.loadOrgan( 'solids', SOLIDS_WASM );
 		if ( _k === null ) return 0;
 
@@ -331,7 +331,7 @@ export function buildPolyhedron( geometry, vertices, indices, radius, detail ) {
 function indexKind( a ) {
 
 	if ( a === null ) return 0;
-	if ( a === undefined || a.isBufferAttribute !== true || a.normalized !== false || a.itemSize !== 1 || a.getX !== S.getX ) return - 1;
+	if ( a === undefined || a.isBufferAttribute !== true || ! a.array || a.normalized !== false || a.itemSize !== 1 || a.getX !== S.getX ) return - 1;
 	const c = a.array.constructor;
 	return c === Uint16Array ? 2 : ( c === Uint32Array ? 4 : - 1 );
 
@@ -339,7 +339,7 @@ function indexKind( a ) {
 
 function positionOk( a ) {
 
-	return a !== null && a !== undefined && a.isBufferAttribute === true && a.normalized === false && a.array.constructor === Float32Array &&
+	return a !== null && a !== undefined && a.isBufferAttribute === true && a.normalized === false && !! a.array && a.array.constructor === Float32Array &&
 		Number.isInteger( a.itemSize ) && a.itemSize >= 3 && a.getX === S.getX && a.getY === S.getY && a.getZ === S.getZ;
 
 }

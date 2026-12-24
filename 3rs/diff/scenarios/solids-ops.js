@@ -292,4 +292,15 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 	make( 'big wireframe', () => new T.WireframeGeometry( big ), true );
 	make( 'big icosahedron', () => new T.IcosahedronGeometry( 1, 60 ), true );
 
+	// ---- attributes without an array: stock takes the geometry for an empty one, or throws ----
+	for ( const none of [ undefined, null ] ) for ( const what of [ 'position', 'index' ] ) for ( const Class of [ T.EdgesGeometry, T.WireframeGeometry ] ) {
+
+		const g = new T.BoxGeometry(), a = new T.BufferAttribute( undefined, what === 'index' ? 1 : 3 );
+		a.array = none;
+		if ( what === 'index' ) g.index = a; else { g.attributes.position = a; g.index = null; }
+		const label = `${Class.name}: ${what} array ${none}`, made = make( label, () => new Class( g ) ) !== null;
+		if ( made !== ( what === 'position' || Class === T.EdgesGeometry ) ) throw new Error( `${label}: ${made ? 'made' : 'threw'}, not as in r187` ); // (the tests before the kernel run on side A too)
+
+	}
+
 }

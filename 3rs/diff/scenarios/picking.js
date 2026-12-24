@@ -745,4 +745,84 @@ export function run( ctx ) {
 
 	}
 
+	// ---- a group and a draw range that both start below 0: stock reads vertices that are not there ----
+
+	for ( const Type of [ Float64Array, Int16Array ] ) for ( const withIndex of [ false, true ] ) {
+
+		const g = new T.BufferGeometry(), at = Array( 24 ).fill( [ - 1, - 1, 0, 1, - 1, 0, 0, 1, 0 ] ).flat();
+		g.setAttribute( 'position', new T.BufferAttribute( new Type( at ), 3 ) );
+		if ( withIndex ) g.setIndex( new T.BufferAttribute( Uint16Array.from( { length: 72 }, ( _, i ) => i ), 1 ) );
+		g.boundingSphere = new T.Sphere( new T.Vector3(), 9 );
+		g.addGroup( - 3, 75, 0 ); g.setDrawRange( - 3, 75 );
+		const o = new T.Mesh( g, [ new T.MeshBasicMaterial() ] ), found = [];
+		attempt( 'negative start', () => { o.raycast( new T.Raycaster( new T.Vector3( 0, 0, 1 ), new T.Vector3( 0, 0, - 1 ) ), found ); } );
+		hits( 'negative start', found );
+
+	}
+
+	// ---- odd input that must reach stock (review of release 2): an index that is every second number of an interleaved buffer,
+	// a vertex count below 0, a skinned mesh without a skeleton, a ray that goes nowhere, an instance count below 0 ----
+
+	const down = ( x, y = 0 ) => new T.Raycaster( new T.Vector3( x, y, 9 ), new T.Vector3( 0, 0, - 1 ) );
+	const shoot = ( label, o, ray ) => { const found = []; attempt( label, () => { o.raycast( ray, found ); } ); hits( label, found ); };
+	const odd = ( Type, at, index ) => { const g = new T.BufferGeometry(); g.setAttribute( 'position', new T.BufferAttribute( new Type( at ), 3 ) ); g.index = index; g.boundingSphere = new T.Sphere( new T.Vector3(), 900 ); return g; };
+
+	for ( const what of [ 'interleaved', 'negative count' ] ) {
+
+		const index = n => {
+
+			if ( what !== 'interleaved' ) return new T.BufferAttribute( Uint16Array.from( { length: n }, ( _, i ) => i ), 1 );
+			const a = new Uint16Array( 2 * n );
+			for ( let i = 0; i < n; i ++ ) { a[ 2 * i ] = n - 1; a[ 2 * i + 1 ] = i; }
+			return new T.InterleavedBufferAttribute( new T.InterleavedBuffer( a, 2 ), 1, 1 );
+
+		};
+
+		const row = Array.from( { length: 600 }, ( _, i ) => i % 3 ? 0 : i / 3 ), tris = Array.from( { length: 60 }, ( _, i ) => [ i * 3 - 1, - 1, 0, i * 3 + 1, - 1, 0, i * 3, 1, 0 ] ).flat();
+		const list = [ new T.Points( odd( Float32Array, row, index( 200 ) ) ), new T.Line( odd( Float32Array, row, index( 200 ) ) ), new T.LineSegments( odd( Float32Array, row, index( 200 ) ) ), new T.Mesh( odd( Int16Array, tris, index( 180 ) ), new T.MeshBasicMaterial() ) ];
+		for ( const o of list ) { if ( what !== 'interleaved' ) o.geometry.attributes.position.count = - 1; shoot( what + ' ' + o.type, o, down( 60 ) ); }
+
+	}
+
+	// a count beyond the end of the array: stock reads undefined there, and a line with such an end is a hit at distance NaN.
+	// The line before it is long, whole and far from the ray, so its vertices are what a kernel left with old memory would see
+
+	for ( const K of [ T.Line, T.LineSegments, T.LineLoop, T.Points ] ) {
+
+		const away = Array.from( { length: 600 }, ( _, i ) => i % 3 === 1 ? 500 : i );
+		shoot( 'whole ' + K.name, new K( odd( Float32Array, away, null ) ), down( 0 ) );
+		const o = new K( odd( Float32Array, away.slice( 0, 300 ), null ) );
+		o.geometry.attributes.position.count = 200;
+		shoot( 'short array ' + K.name, o, down( 0 ) );
+
+	}
+
+	{
+
+		const skinned = ( index ) => {
+
+			const g = odd( Float32Array, Array( 180 ).fill( 1 ), index );
+			g.setAttribute( 'skinIndex', new T.BufferAttribute( new Uint16Array( 240 ), 4 ) ); g.setAttribute( 'skinWeight', new T.BufferAttribute( new Float32Array( 240 ).fill( 1 ), 4 ) );
+			const o = new T.SkinnedMesh( g, new T.MeshBasicMaterial() );
+			o.bind( new T.Skeleton( [ new T.Bone() ] ) ); o.boundingSphere = g.boundingSphere;
+			return o;
+
+		};
+
+		const none = skinned( null ); none.skeleton = null;
+		shoot( 'no skeleton', none, down( 0 ) );
+		const past = Uint16Array.from( { length: 60 }, ( _, i ) => i === 59 ? 70 : i );
+		shoot( 'no direction', skinned( new T.BufferAttribute( past, 1 ) ), new T.Raycaster( new T.Vector3(), new T.Vector3( 0, 0, 0 ) ) );
+
+		const less = new T.InstancedMesh( new T.BoxGeometry(), new T.MeshBasicMaterial(), 2 );
+		less.boundingSphere = new T.Sphere( new T.Vector3(), 10 );
+		for ( const n of [ - 1, NaN, 0 ] ) { less.count = n; shoot( 'instances ' + n, less, down( 0 ) ); if ( less.geometry.boundingSphere !== null ) throw new Error( 'instances ' + n + ': the geometry got a bounding sphere, which r187 does not make' ); } // (side A asks too)
+
+		const g = new T.BoxGeometry(), bare = new T.InstancedMesh( g, new T.MeshBasicMaterial(), 0 );
+		g.computeBoundingBox = g.computeBoundingSphere = () => {};
+		attempt( 'no instances, no box', () => bare.computeBoundingBox() ); box( 'no instances, no box', bare.boundingBox );
+		attempt( 'no instances, no sphere', () => bare.computeBoundingSphere() ); ball( 'no instances, no sphere', bare.boundingSphere );
+
+	}
+
 }

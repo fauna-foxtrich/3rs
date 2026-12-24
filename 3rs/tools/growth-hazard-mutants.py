@@ -33,7 +33,7 @@ for name in only:
     if not ok: continue
     open(p, 'w').write(s)
     try:
-        r = subprocess.run(['node', '3rs/diff/run.mjs', '--seeds=1', '--entry=/src/Three.js', '--cfg={"mvMain":true,"alwaysWasm":true,"raycastMinTriangles":0}', 'growth-hazards.js'],
+        r = subprocess.run(['node', '3rs/diff/run.mjs', '--seeds=1', '--entry=/src/Three.js', '--cfg={"alwaysWasm":true,"raycastMinTriangles":0}', 'growth-hazards.js'],
                            cwd=R, capture_output=True, text=True, env={**os.environ, 'PORT': os.environ.get('PORT') or str(int(os.environ.get('GATE_PORT', '8730')) + 2)})
         out = r.stdout + r.stderr
     finally:

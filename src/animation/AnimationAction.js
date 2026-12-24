@@ -40,7 +40,7 @@ class AnimationAction {
 
 		for ( let i = 0; i !== nTracks; ++ i ) {
 
-			const interpolant = makeInterpolant( tracks[ i ] ); // 3rs: createInterpolant( null )
+			const interpolant = makeInterpolant( tracks[ i ], null ); // 3rs: createInterpolant( null )
 			interpolants[ i ] = interpolant;
 			interpolant.settings = interpolantSettings;
 

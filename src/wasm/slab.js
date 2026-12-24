@@ -150,6 +150,7 @@ const growListeners = [];
 // `live`: the real kernel is installed. slab.kernel is null until then; slab.whenReady() resolves then.
 
 const DEFER = CFG.deferKernel === true && KERNEL_MAP !== null; // only with the fetched form
+const HOLD = DEFER || CFG.holdOrgans === true; // the same for the organ modules, also under an embedded kernel (3rs/test/fetched)
 let live = false, _kernelLive = null;
 const kernelListeners = [];
 let _readyResolve = null, _readyPromise = null;
@@ -186,23 +187,21 @@ function syncBytes( src ) {
 
 }
 
+// A fetched-form source -> Promise of the compiled module, with one request. async: src() throws where a bundler left no
+// import.meta.url. A server without application/wasm, and one that answers with a web page: compile from the bytes, or fail.
+async function compileLater( src ) {
+
+	const url = src(), r = await fetch( url );
+	if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status );
+	return typeof WebAssembly.compileStreaming === 'function' && r.headers.get( 'content-type' ) === 'application/wasm' ? WebAssembly.compileStreaming( r ) : WebAssembly.compile( await r.arrayBuffer() );
+
+}
+
 // A source -> instance exports, synchronously, or null if the source must be fetched.
 function instantiateNow( src ) {
 
 	const mod = compileNow( src );
 	return mod === null ? null : new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
-
-}
-
-// A fetched-form source -> Promise of instance exports.
-function instantiateLater( src ) {
-
-	const url = src(), imports = { env: { memory, ...HOST_MATH } };
-	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.instantiate( b, imports ) );
-	const p = typeof WebAssembly.instantiateStreaming === 'function'
-		? WebAssembly.instantiateStreaming( fetch( url ), imports ).catch( slow ) // a server without application/wasm: compile from bytes
-		: slow();
-	return p.then( r => r.instance.exports );
 
 }
 
@@ -221,9 +220,18 @@ function install( k ) {
 
 }
 
+// A module that does not come is no error: three's own code does its work. One message a page, whatever is missing.
+let _told = false;
+function lost( name, e ) {
+
+	if ( _told === false ) console.warn( '3rs: ' + name + '.wasm did not load, three.js runs its own code instead. ' + e );
+	_told = true;
+
+}
+
 function kernelLost( e ) {
 
-	console.warn( '3rs: wasm kernel unavailable, staying on the stock three.js code paths. ' + e );
+	lost( 'kernel', e );
 	_pendingObjs.length = 0; // they stay pending: driven by three's own code for good
 	kernelGone = true; // and objects born from now on are stock (matrixOff)
 	if ( _readyResolve !== null ) _readyResolve( false );
@@ -267,7 +275,7 @@ try {
 		_map = KERNEL_MAP;
 		_readyPromise = new Promise( r => { _readyResolve = r; } );
 		if ( DEFER ) holdBack( 'kernel', KERNEL_WASM );
-		else instantiateLater( KERNEL_WASM ).then( install ).catch( kernelLost );
+		else compileLater( KERNEL_WASM ).then( m => install( new WebAssembly.Instance( m, { env: { memory, ...HOST_MATH } } ).exports ) ).catch( kernelLost );
 
 	}
 
@@ -293,15 +301,6 @@ function compileNow( src ) {
 
 }
 
-// A fetched-form source -> Promise of the compiled module.
-function compileLater( src ) {
-
-	const url = src();
-	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.compile( b ) );
-	return typeof WebAssembly.compileStreaming === 'function' ? WebAssembly.compileStreaming( fetch( url ) ).catch( slow ) : slow();
-
-}
-
 /**
  * An off-frame organ's own wasm module (src/wasm/<organ>.wasm.js, or .wasm.url.js in async bundles), instantiated
  * against the slab's memory: returns a fresh instance's exports, or null if the module is not there yet. The
@@ -324,11 +323,13 @@ function loadOrgan( name, src ) {
 /**
  * Can the organ's module be instantiated now (loadOrgan would not give null)? An embedded module always can and
  * is not compiled by this question; a fetched one is asked for here if it has not been yet. Glue asks this where it
- * commits to the kernel path, before it changes anything, and takes the stock path on false.
+ * commits to the kernel path, before it changes anything, and takes the stock path on false. `much` = false: the work is
+ * too small to start a download for (it is done by the kernel all the same if the module is there).
  */
-function organReady( name, src ) {
+function organReady( name, src, much = true ) {
 
-	if ( typeof src === 'string' && DEFER === false ) return memory !== null;
+	if ( typeof src === 'string' && HOLD === false ) return memory !== null;
+	if ( much === false && _modules.has( name ) === false ) return false;
 	return moduleOf( name, src ) !== null;
 
 }
@@ -340,13 +341,14 @@ function moduleOf( name, src ) {
 
 	if ( mod === undefined ) {
 
-		mod = DEFER ? null : compileNow( src );
-		_modules.set( name, mod );
+		mod = null;
+		_modules.set( name, null );
+		if ( HOLD === false ) try { _modules.set( name, mod = compileNow( src ) ); } catch ( e ) { lost( name, e ); return null; }
 
 		if ( mod === null ) {
 
-			if ( DEFER ) holdBack( name, src );
-			else compileLater( src ).then( m => { _modules.set( name, m ); } ).catch( e => console.warn( '3rs: organ module ' + name + ' unavailable, its work stays on the stock path. ' + e ) );
+			if ( HOLD ) holdBack( name, src );
+			else _aheadPending.push( compileLater( src ).then( m => { _modules.set( name, m ); } ).catch( e => lost( name, e ) ) );
 
 		}
 
@@ -2011,19 +2013,26 @@ function ownFields( o ) {
 
 }
 
-/** Before the matrices of `o` are copied, from or to: a field that is one of them counts from its birth. */
-export function ownMatrices( o ) {
-
-	const f = o[ kForeign ];
-	if ( ( f === false || f === null ) && ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) ) ownFields( o );
-
-}
-
 /** The same for an object born before the kernel arrived, the first time three's own code updates it (h.wv, unused until then, says so). */
 export function pendingFields( o ) {
 
 	const h = o[ kSlot ];
 	if ( h.wv === - 1 ) { h.wv = 0; ownFields( o ); }
+
+}
+
+/** For code that reads or writes the matrices of `o` outside an update: are they class fields of the user's, not looked at yet? */
+export function matrixFields( o ) {
+
+	if ( o[ kSlot ] !== undefined && o[ kForeign ] !== true && ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) ) ownFields( o );
+
+}
+
+/** The same for the parent of an object that is updated alone: once ( h.wv = - 2: looked at, its world never read; a version is >= 0 ). */
+export function parentFields( o ) {
+
+	const h = o[ kSlot ];
+	if ( h !== undefined && h.wv === - 1 && o[ kForeign ] === false ) { h.wv = - 2; matrixFields( o ); }
 
 }
 

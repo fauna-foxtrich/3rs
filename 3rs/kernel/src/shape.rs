@@ -1328,7 +1328,7 @@ pub unsafe extern "C" fn shape_curve_spaced(desc: *const f64, lengths: *const f6
 
 /// CurvePath.getSpacedPoints( divisions ): out[ d ] = CurvePath.getPoint( d / divisions ). `curves`: per curve the
 /// addresses of its descriptor and of its arc-length table, and the table's length. `ends`: the path's cumulative
-/// curve lengths, `nc` finite values, the last not negative. Returns 0 when some point has no curve (stock gives null).
+/// curve lengths, `nc` finite values, the last not negative. Returns 0 when some point has no curve (stock gives null) or no t.
 #[no_mangle]
 pub unsafe extern "C" fn shape_path_spaced(curves: *const u32, nc: u32, ends: *const f64, divisions: u32, out: *mut f64) -> u32 {
     let nc = nc as usize;
@@ -1349,7 +1349,11 @@ pub unsafe extern "C" fn shape_path_spaced(curves: *const u32, nc: u32, ends: *c
         let segment_length = *lengths.add(il - 1);
         let u = if segment_length == 0.0 { 0.0 } else { 1.0 - (*ends.add(i) - d) / segment_length };
         let kind = *desc as u32;
-        let (x, y, z) = eval(kind, desc.add(1), if is_line(kind) { u } else { u_to_t(lengths, il, u) });
+        let t = if is_line(kind) { u } else { u_to_t(lengths, il, u) };
+        if t != t {
+            return 0; // the lengths are out of date: stock works on undefined entries, and may throw
+        }
+        let (x, y, z) = eval(kind, desc.add(1), t);
         let o = out.add(k as usize * 3);
         *o = x;
         *o.add(1) = y;

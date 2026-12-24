@@ -31,6 +31,7 @@ globalThis.__3RS = {}; // thresholds as shipped
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
+await ( await import( '../../gate/pages/organs.js' ) ).organsHere( pathToFileURL( path.resolve( subject ) ).href + '/' ); // fetched organs: bulk geometry goes to the kernel from the first case on
 if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
 const { slab } = await import( pathToFileURL( path.join( subject, 'src/wasm/slab.js' ) ).href );
 
