@@ -95,7 +95,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'binding', 'an attribute only a custom shader reads', D, 'keep = plain === undefined ? plainProgram( program ) : plain;', 'if ( plain === undefined ) plainProgram( program );' ],
 	[ 'renderer', 'the context lost and restored (B20)', 'src/renderers/WebGLRenderer.js', 'if ( _parts !== null ) Object.assign( _parts, parts() );', '' ],
 	[ 'submit', 'a listed mesh given another geometry (B21)', M, 'if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) {', 'if ( false ) {' ],
-	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ],
+	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq || ( hw === true', 'if ( ( hw === true' ],
 	[ 'submit', 'a camera\'s new layers in a list planned too often (B23)', 'src/wasm/submit.js', 'if ( o.layers.test( camera.layers ) ) { renderObject(', 'if ( o.layers.test( cl ) ) { renderObject(' ],
 	[ 'binding', 'the record of another geometry of the same id (B24)', 'src/wasm/bind.js', 'if ( state.b !== null ) clear( state.b );\n\tif ( quiet === false ) return;', 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }' ],
 	[ 'submit', 'an onAfterRender given to the object in its own draw', M, 'o.onAfterRender( R.renderer, scene, camera, it.geometry, material, it.group ); // that', '// that' ],
