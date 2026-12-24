@@ -2455,7 +2455,8 @@ export function updateTree( root, force, viaUWM ) {
 		c = buildOrder( root, c );
 		if ( root[ kForeign ] !== false ) { // it came out only now that the root is three's own code's
 
-			if ( viaUWM === true ) root.updateWorldMatrix( false, true, force ); else root.updateMatrixWorld( force );
+			// three's own method, not the root's: an override of the user's has called it, and is still running
+			if ( viaUWM === true ) _baseUWM.call( root, false, true, force ); else _baseUMW.call( root, force );
 			return;
 
 		}
