@@ -55,7 +55,15 @@ const jobs = Number( opt( 'jobs', 1 ) );
 const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts };
 // --mix: each program gets some of them, by its seed ( class fields wait for fix/objects )
 const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => k !== 'fields' && ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
-const generate = ( seed, avoid ) => passes( seed ).reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid ) );
+const generate = ( seed, avoid ) => {
+
+	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid ) );
+	// a pass may have put a first use of the object in front of what the filter had let through
+	const late = KNOWN.find( k => k.name === 'own-transform-late' ).avoid;
+	if ( l.length > 0 && avoid.includes( late ) ) p.ops = p.ops.filter( o => ! late( o, p, null ) );
+	return p;
+
+};
 let first = has( 'random' ) ? Date.now() % 0x3fffffff : Number( opt( 'seed', 1 ) );
 
 // a long run goes in blocks, each in a process of its own (3rs keeps some of the scenes made here alive: L1 in the report)
