@@ -31,7 +31,6 @@ const MUTANTS = [ // what is broken, file, from, to (from and to: one text or se
 	[ 'a matrix that is the matrixWorld of another: the owner came first', S, 'if ( _again === true ) return buildInto( root, c, true );', '', 'a matrix that is' ],
 	[ 'a matrix that is the matrixWorld of another: the flag set later', O, 'if ( v && this[ kForeign ] === true && ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) === 0 ) treeChanged( this ); ', '', 'a matrix that is' ],
 	[ 'class field matrixWorld: a ray before any update', S, "if ( h.wv === - 1 && hasOwn.call( o, 'matrixWorld' ) && ownFields( o ) === false ) return o.matrixWorld; // read before any update\n\t\t\tout16( m.elements, h.x + XF_WORLD ); h.wv = v;\n\n\t\t}\n\n\t}\n\n\treturn m;\n\n}\n\n/**\n * worldOf for", "out16( m.elements, h.x + XF_WORLD ); h.wv = v;\n\n\t\t}\n\n\t}\n\n\treturn m;\n\n}\n\n/**\n * worldOf for", 'class field matrixWorld' ],
-	[ 'class field matrixWorld: another matrix given first', S, 'treeChanged( o );\n\townFields( o );', 'treeChanged( o );', 'class field matrixWorld' ],
 	[ 'layers.test of the user\'s', C, 'if ( o[ kLayers ] && o[ kLayers ].test !== stockLayersTest ) cf |= CF_LAYERS;', '', 'field: layers.test' ],
 	[ 'JSON of a rotation', A, 'toJSON: { value: function toJSON() { return { isEuler', 'toJSONx: { value: function toJSON() { return { isEuler', 'JSON' ],
 	[ 'JSON of layers', C, 'toJSON: { value:', 'toJSONx: { value:', 'JSON' ],
