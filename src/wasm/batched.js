@@ -200,7 +200,7 @@ class BatchedState {
 
 	constructor( mesh ) {
 
-		this.mesh = mesh;
+		this.mesh = new WeakRef( mesh ); // a texture image leads here (kOwner), and a clone shares it: it must not hold the source mesh
 		this.dead = false; // the mesh holds something this organ cannot mirror: stock path for good
 		this.block = null; // token of the arena block; every array handed out holds it too
 		// addresses in the kernel memory (h: bytes; the rest: indices into the slab array of their type)
@@ -277,7 +277,7 @@ const VIEW_TYPES = [ Float32Array, Uint32Array, Int32Array, Int32Array, Int32Arr
 // the old ones were. A property that no longer holds this state's array is left alone.
 function review( st ) {
 
-	const mesh = st.mesh, buffer = slab.buffer, p = st.pViews, token = st.block;
+	const mesh = st.mesh.deref() || {}, buffer = slab.buffer, p = st.pViews, token = st.block;
 	const old = [ st.matrices, st.indirect, st.mstarts, st.mcounts, st.gstarts, st.gcounts, st.ginst ];
 	const lens = st.viewLens, now = [];
 

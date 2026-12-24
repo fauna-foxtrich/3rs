@@ -5,6 +5,7 @@ Object3D only: +4 KB the submit organ's kernel code (submit_plan, 5.7 KB raw) ri
 Scene+Mesh+BoxGeometry+camera: +4 KB as above, the core kernel's growth (measured +3,619 B)
 +Raycaster: +4 KB as above, the core kernel's growth (measured +3,269 B)
 +AnimationMixer: +4 KB as above, the core kernel's growth (measured +3,957 B)
+WebGLRenderer app: +3 KB render seam S8: the binding records (src/wasm/bind.js) and the HEAD draws of the submit organ (src/wasm/submit.js, submit_plan); every renderer draws through them (measured +2,157 B min+gzip at render/s8-draw dc3ca99 against 152fbdf)
 WebGLRenderer app: +5 KB the cull organ decides Sprites, objects with a sphere of their own (skinned, instanced, batched) and material arrays, sorts lists with stock-built items in the kernel and runs LOD.update itself: src/wasm/cullkinds.js, cull.js and 4.5 KB raw of kernel (measured +4,599 B min+gzip at cull/coverage dc90b4c against 152fbdf)
 Object3D only: +3 KB as above, the core kernel's growth, embedded in every entry (measured +2,410 B)
 Scene+Mesh+BoxGeometry+camera: +3 KB as above, the core kernel's growth (measured +2,392 B)

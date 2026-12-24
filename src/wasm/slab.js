@@ -1485,7 +1485,7 @@ function listExposed( o, h, world ) {
 		a = a.parent;
 		// user code has had this parent's array: it may have taken `o` out by hand, and then no pass from up here may write
 		// its matrix. The next pass makes its order again, which lists what is really there.
-		if ( ( U8[ a[ kF ] + 1 ] & X_C ) !== 0 ) doubt = true;
+		if ( a !== null && a !== undefined && a[ kF ] !== undefined && ( U8[ a[ kF ] + 1 ] & X_C ) !== 0 ) doubt = true;
 
 	}
 
@@ -1795,8 +1795,28 @@ export function treeChanged( o ) {
 	for ( let a = o; a !== null && a !== undefined; a = a.parent ) {
 
 		const c = a[ kOrder ];
-		if ( c !== undefined ) c.version = 0;
+		if ( c !== undefined && c.version !== 0 ) { c.version = 0; if ( _lapsed.push( c ) === 1 ) queueMicrotask( dropLapsed ); }
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: rebuild them all instead
+
+	}
+
+}
+
+// An order that is not rebuilt would hold what was removed from the tree for as long as its root lives. Once the code
+// that changed the tree has returned (never inside a render or a pass, whose arrays these are), the orders nothing has
+// rebuilt let go of their objects, and a visibility cache that no render has renewed of its own (cull.js lapse).
+let _lapsed = [];
+
+function dropLapsed() {
+
+	const a = _lapsed;
+	_lapsed = [];
+
+	for ( let j = 0; j < a.length; j ++ ) {
+
+		const c = a[ j ];
+		if ( c.version !== allOrders ) { c.version = 0; c.objs.length = 0; c.barriers = null; c.kids = kidList(); c.prev = null; }
+		if ( c.lapse !== null ) c.lapse( c );
 
 	}
 
@@ -2041,7 +2061,7 @@ function buildOrder( root, c ) {
 		let prev = isNew ? null : c;
 		for ( let p = c, n = 0; p !== null && p !== undefined; p = p.prev ) if ( ++ n === 8 ) p.prev = null; // ( busy stays up where a child threw )
 
-		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, busy: 0 };
+		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
 		segRegistry.register( c, c.seg );
 
 	}
