@@ -8,21 +8,11 @@
 //! been decided yet. No allocation and no mutable statics; src/wasm/data.js hands in every buffer.
 
 use crate::exact::{abs, floor, sqrt};
-use crate::host::js_pow;
+use crate::num::*;
 use core::arch::wasm32::*;
 
 const STOCK: u32 = 1;
 const OK: u32 = 0;
-
-/// Math.min / Math.max: wasm's f64.min / f64.max have exactly JavaScript's rules (NaN wins, -0 < +0).
-#[inline(always)]
-fn jmin(a: f64, b: f64) -> f64 {
-    f64x2_extract_lane::<0>(f64x2_min(f64x2_splat(a), f64x2_splat(b)))
-}
-#[inline(always)]
-fn jmax(a: f64, b: f64) -> f64 {
-    f64x2_extract_lane::<0>(f64x2_max(f64x2_splat(a), f64x2_splat(b)))
-}
 
 /// ToInt32 (also ToUint32 / 16 / 8 after truncation of the result): modulo 2^32, NaN and infinities give 0.
 #[inline(always)]
@@ -46,42 +36,6 @@ fn to_int32_big(x: f64) -> i32 {
     } else {
         m
     }
-}
-
-/// DataUtils.fromHalfFloat for a 16-bit value.
-#[inline(always)]
-fn from_half(h: u16) -> f64 {
-    let sign = ((h as u32) & 0x8000) << 16;
-    let e = ((h >> 10) & 31) as u32;
-    let m = (h & 0x3ff) as u32;
-    if e == 0 {
-        let v = m as f64 * (1.0 / 16777216.0); // subnormal: m * 2^-24, exact
-        return if sign != 0 { -v } else { v };
-    }
-    let bits = if e == 31 { 0x7f80_0000 | (m << 13) } else { ((e + 112) << 23) | (m << 13) };
-    f32::from_bits(sign | bits) as f64
-}
-
-/// DataUtils.toHalfFloat, which truncates. Err for NaN (whose sign and payload three takes from the host) and for
-/// values it warns about.
-#[inline(always)]
-fn to_half(x: f64) -> Result<u16, ()> {
-    if !(abs(x) <= 65504.0) {
-        return Err(());
-    }
-    let f = (x as f32).to_bits();
-    let sign = ((f >> 16) & 0x8000) as u16;
-    let e = ((f >> 23) & 0xff) as i32 - 127;
-    let m = f & 0x7f_ffff;
-    let v = if e < -27 {
-        0
-    } else if e < -14 {
-        (0x400u32 >> (-e - 14)) + (m >> (-e - 1))
-    } else {
-        // the clamp above keeps e <= 15
-        (((e + 15) as u32) << 10) + (m >> 13)
-    };
-    Ok(sign | v as u16)
 }
 
 // ---- elements ---------------------------------------------------------------------------------
@@ -265,13 +219,6 @@ unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) -> 
         });
     }
     with_type!(d.ty, T => encode_t::<T>(d, start, n, nc, src))
-}
-
-/// `1 / ( length || 1 )`
-#[inline(always)]
-fn inv_len(x: f64, y: f64, z: f64) -> f64 {
-    let l = sqrt(x * x + y * y + z * z);
-    1.0 / if l > 0.0 { l } else { 1.0 }
 }
 
 // ---- transforms -------------------------------------------------------------------------------
@@ -789,16 +736,6 @@ pub unsafe extern "C" fn data_line(d: *const Desc, segments: u32, out: *mut f32)
 
 // ---- images -----------------------------------------------------------------------------------
 
-/// ColorManagement's SRGBToLinear.
-#[inline(always)]
-unsafe fn srgb_to_linear(c: f64) -> f64 {
-    if c < 0.04045 {
-        c * 0.0773993808
-    } else {
-        js_pow(c * 0.9478672986 + 0.0521327014, 2.4)
-    }
-}
-
 /// The 256 results of ImageUtils.sRGBToLinear for 8-bit data. canvas: ImageData's clamped, rounded store; else Math.floor.
 #[no_mangle]
 pub unsafe extern "C" fn data_srgb_table(canvas: u32, out: *mut u8) {
@@ -828,177 +765,5 @@ pub unsafe extern "C" fn data_srgb(d: *const Desc) {
         }
         let _ = encode(d, i, n, 1, b); // never a half float: Uint16Array means its integers here
         i += n;
-    }
-}
-
-/// `DataUtils.toHalfFloat` over an array. STOCK for NaN or an out-of-range value.
-#[no_mangle]
-pub unsafe extern "C" fn data_to_half(p: *const f64, n: usize, out: *mut u16) -> u32 {
-    for i in 0..n {
-        match to_half(*p.add(i)) {
-            Ok(v) => *out.add(i) = v,
-            Err(()) => return STOCK,
-        }
-    }
-    OK
-}
-
-/// HDRLoader: `2 ^ ( e - 128 ) / 255` for the 256 exponents.
-#[no_mangle]
-pub unsafe extern "C" fn data_rgbe_table(out: *mut f64) {
-    for e in 0..256 {
-        *out.add(e) = js_pow(2.0, e as f64 - 128.0) / 255.0;
-    }
-}
-/// HDRLoader: RGBE bytes to RGBA half floats (half 1) or floats.
-#[no_mangle]
-pub unsafe extern "C" fn data_rgbe(table: *const f64, src: *const u8, n: usize, half: u32, out: *mut u8) {
-    for i in 0..n {
-        let s = src.add(i * 4);
-        let scale = *table.add(*s.add(3) as usize);
-        if half != 0 {
-            let o = (out as *mut u16).add(i * 4);
-            for c in 0..3 {
-                // finite and never above 65504: to_half cannot refuse
-                *o.add(c) = to_half(jmin(*s.add(c) as f64 * scale, 65504.0)).unwrap_or(0);
-            }
-            *o.add(3) = 0x3c00;
-        } else {
-            let o = (out as *mut f32).add(i * 4);
-            for c in 0..3 {
-                *o.add(c) = (*s.add(c) as f64 * scale) as f32;
-            }
-            *o.add(3) = 1.0;
-        }
-    }
-}
-
-/// UltraHDRLoader, tables. p: gainMapMin, gainMapMax, invGamma, weightFactor. out[ 0 .. 256 ]: the boost for each
-/// gain-map byte; out[ 256 .. 1280 ]: the loader's SRGB_TO_LINEAR.
-#[no_mangle]
-pub unsafe extern "C" fn data_gain_table(p: *const f64, gamma_one: u32, out: *mut f64) {
-    let (lo, hi, inv, weight) = (*p, *p.add(1), *p.add(2), *p.add(3));
-    for i in 0..256 {
-        let g = i as f64 * 0.00392156862745098;
-        let rec = if gamma_one != 0 { g } else { js_pow(g, inv) };
-        let boost = lo + (hi - lo) * rec;
-        *out.add(i) = if boost * weight == 0.0 { 1.0 } else { js_pow(2.0, boost * weight) };
-    }
-    for i in 0..1024 {
-        *out.add(256 + i) = js_pow(i as f64 * 0.003717127 + 0.0521327014, 2.4);
-    }
-}
-/// UltraHDRLoader: `n` RGBA pixels of SDR image and gain map to linear HDR; the output's alpha is left alone. STOCK on NaN.
-#[no_mangle]
-pub unsafe extern "C" fn data_gain(table: *const f64, sdr: *const u8, gain: *const u8, n: usize, off_sdr: f64, off_hdr: f64, half: u32, out: *mut u8) -> u32 {
-    for i in 0..n * 4 {
-        if i & 3 == 3 {
-            continue;
-        }
-        let v = (*sdr.add(i) as f64 + off_sdr) * *table.add(*gain.add(i) as usize) - off_hdr;
-        let lin = if v < 10.31475 {
-            v * 0.000303527
-        } else if v < 1024.0 {
-            *table.add(256 + v as usize)
-        } else {
-            js_pow(v * 0.003717127 + 0.0521327014, 2.4)
-        };
-        let lin = jmin(jmax(lin, 0.0), 65504.0);
-        if half != 0 {
-            match to_half(lin) {
-                Ok(h) => *(out as *mut u16).add(i) = h,
-                Err(()) => return STOCK,
-            }
-        } else {
-            *(out as *mut f32).add(i) = lin as f32;
-        }
-    }
-    OK
-}
-
-/// LightProbeGenerator: the 256 linear values of an 8-bit channel.
-#[no_mangle]
-pub unsafe extern "C" fn data_probe_table(srgb: u32, out: *mut f64) {
-    for i in 0..256 {
-        let c = i as f64 / 255.0;
-        *out.add(i) = if srgb != 0 { srgb_to_linear(c) } else { c };
-    }
-}
-/// LightProbeGenerator: projects `n` RGBA pixels of cube face `face`, beginning with pixel `first` of a face `width`
-/// wide, onto the nine spherical harmonics. ty: 3 bytes (through `table`), 0 floats, 9 half floats. flip 0: fromCubeTexture;
-/// 1 or -1: fromCubeRenderTarget's sign. acc: total weight, then 9 x RGB.
-#[no_mangle]
-pub unsafe extern "C" fn data_probe(p: *const u8, ty: u32, first: usize, n: usize, width: usize, face: u32, flip: f64, srgb: u32, table: *const f64, acc: *mut f64) {
-    let pixel = 2.0 / width as f64;
-    let mut total = *acc;
-    let mut sh = [0f64; 27];
-    for i in 0..27 {
-        sh[i] = *acc.add(1 + i);
-    }
-    for i in 0..n {
-        let mut rgb = [0f64; 3];
-        for c in 0..3 {
-            let k = i * 4 + c;
-            rgb[c] = if ty == 3 {
-                *table.add(*p.add(k) as usize)
-            } else {
-                let v = if ty == 0 { *(p as *const f32).add(k) as f64 } else { from_half(*(p as *const u16).add(k)) };
-                if srgb != 0 {
-                    srgb_to_linear(v)
-                } else {
-                    v
-                }
-            };
-        }
-        let at = first + i;
-        let u = ((at % width) as f64 + 0.5) * pixel;
-        let row = 1.0 - ((at / width) as f64 + 0.5) * pixel;
-        let (x, y, z);
-        if flip == 0.0 {
-            let col = -1.0 + u;
-            (x, y, z) = match face {
-                0 => (-1.0, row, -col),
-                1 => (1.0, row, col),
-                2 => (-col, 1.0, -row),
-                3 => (-col, -1.0, row),
-                4 => (-col, row, 1.0),
-                _ => (col, row, -1.0),
-            };
-        } else {
-            let col = (1.0 - u) * flip;
-            (x, y, z) = match face {
-                0 => (-1.0 * flip, row, col * flip),
-                1 => (1.0 * flip, row, -col * flip),
-                2 => (col, 1.0, -row),
-                3 => (col, -1.0, row),
-                4 => (col, row, 1.0),
-                _ => (-col, row, -1.0),
-            };
-        }
-        let len2 = x * x + y * y + z * z;
-        let weight = 4.0 / (sqrt(len2) * len2);
-        total += weight;
-        let s = inv_len(x, y, z);
-        let (x, y, z) = (x * s, y * s, z * s);
-        let basis = [
-            0.282095,
-            0.488603 * y,
-            0.488603 * z,
-            0.488603 * x,
-            1.092548 * x * y,
-            1.092548 * y * z,
-            0.315392 * (3.0 * z * z - 1.0),
-            1.092548 * x * z,
-            0.546274 * (x * x - y * y),
-        ];
-        for j in 0..9 {
-            for c in 0..3 {
-                sh[j * 3 + c] += basis[j] * rgb[c] * weight;
-            }
-        }
-    }
-    *acc = total;
-    for i in 0..27 {
-        *acc.add(1 + i) = sh[i];
     }
 }

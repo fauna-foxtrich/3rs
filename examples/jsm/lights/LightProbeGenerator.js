@@ -1,5 +1,4 @@
 import {
-	BufferAttribute,
 	Color,
 	LightProbe,
 	LinearSRGBColorSpace,
@@ -12,16 +11,14 @@ import {
 	WebGLCoordinateSystem,
 	FloatType
 } from 'three';
-
-// 3rs: the data organ (src/wasm/data.js), found on this copy of three. Undefined on stock three.
-const _data = BufferAttribute.prototype[ Symbol.for( '3rs.data' ) ];
+import { imageProbe } from '../wasm/image.js'; // 3rs
 
 function _projectFace( data, kind, width, face, flip, colorSpace, coefficients, totalWeight ) {
 
 	// the two cases convertColorToLinear() knows; for the rest three warns per pixel
 	const srgb = colorSpace === SRGBColorSpace;
-	if ( _data === undefined || ! _data.on() || ! ( srgb || colorSpace === LinearSRGBColorSpace || colorSpace === NoColorSpace ) ) return null;
-	return _data.probe( data, kind, width, face, flip, srgb, coefficients, totalWeight );
+	if ( ! ( srgb || colorSpace === LinearSRGBColorSpace || colorSpace === NoColorSpace ) ) return null;
+	return imageProbe( data, kind, width, face, flip, srgb, coefficients, totalWeight );
 
 }
 

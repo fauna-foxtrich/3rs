@@ -31,16 +31,18 @@ const SPECIAL = [ 0, - 0, NaN, Infinity, - Infinity, 1e-45, 3.4e38, 1, - 1, 0.5,
 
 export async function run( { THREE, rng, record, int, pick, side } ) {
 
-	const data = await import( root + 'src/wasm/data.js' );
+	const data = await import( root + 'src/wasm/data.js' ), image = await import( root + 'examples/jsm/wasm/image.js' );
+	const total = () => ( { handled: data.coverage.handled + image.coverage.handled, declined: data.coverage.declined + image.coverage.declined } );
 	const DU = THREE.DataUtils, V3 = THREE.Vector3;
 	const seen = new Map();
 
 	// runs `fn`, and on side B checks who did the work
 	function on( who, label, fn ) {
 
-		const c = data.coverage, h = c.handled, d = c.declined;
+		const { handled: h, declined: d } = total();
 		let result;
 		try { result = fn(); } catch ( e ) { record( label + ' threw', e.constructor.name ); return; }
+		const c = total();
 		if ( side === 'B' && who !== 'any' ) {
 
 			const did = c.handled > h && c.declined === d ? 'wasm' : ( c.handled === h ? 'stock' : 'mixed' );
@@ -357,11 +359,11 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 				for ( const type of [ THREE.UnsignedByteType, THREE.HalfFloatType, THREE.FloatType ] ) for ( const coordinateSystem of [ THREE.WebGLCoordinateSystem, THREE.WebGPUCoordinateSystem ] ) for ( const special of [ false, true ] ) {
 
-					const size = pick( [ 8, 95 ] ), before = data.coverage.handled;
+					const size = pick( [ 8, 95 ] ), before = total().handled;
 					const renderer = { isWebGLRenderer: true, coordinateSystem, readRenderTargetPixelsAsync: async ( t, x, y, w, h, out ) => { out.set( fill( out.constructor, out.length, special, 1.5 ) ); if ( type === THREE.HalfFloatType && ! special ) for ( let i = 0; i < out.length; i ++ ) out[ i ] = DU.toHalfFloat( rng() * 2 ); } };
 					const p = await LightProbeGenerator.fromCubeRenderTarget( renderer, { width: size, texture: { type, colorSpace } } );
 					record( `probe ${type} ${coordinateSystem} ${special}`, p.sh.coefficients );
-					if ( side === 'B' && colorSpace !== 'display-p3' && data.coverage.handled !== before + 6 ) throw new Error( 'data-ops: fromCubeRenderTarget stayed with stock' );
+					if ( side === 'B' && colorSpace !== 'display-p3' && total().handled !== before + 6 ) throw new Error( 'data-ops: fromCubeRenderTarget stayed with stock' );
 
 				}
 
@@ -378,9 +380,9 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 				loader.type = type;
 				if ( odd === 2 ) loader._srgbToLinear = v => v * 0.5; // replaced: three's loop must call it
 				const meta = { gainMapMin: odd === 1 ? - 30 : 0, gainMapMax: odd === 1 ? 40 : 2.3, gamma, offsetSDR: 1 / 64, offsetHDR: 1 / 64, hdrCapacityMin: 0, hdrCapacityMax: 2.3 };
-				const before = data.coverage.handled;
+				const before = total().handled;
 				const out = await new Promise( ( ok, bad ) => loader._applyGainmapToSDR( meta, null, null, ( b, w, h ) => ok( [ b, w, h ] ), bad ) );
-				if ( side === 'B' && data.coverage.handled !== before + ( odd === 2 ? 0 : 1 ) ) throw new Error( 'data-ops: UltraHDRLoader: wrong side did the work' );
+				if ( side === 'B' && total().handled !== before + ( odd === 2 ? 0 : 1 ) ) throw new Error( 'data-ops: UltraHDRLoader: wrong side did the work' );
 				record( `ultrahdr ${type} ${gamma} ${odd} ${out[ 0 ].constructor.name}`, out[ 0 ] );
 
 			}
@@ -408,20 +410,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
-		// ---- DataUtils over arrays ----
-		const { IESLoader } = await addon( 'loaders/IESLoader.js' );
-		record( 'IESLoader', typeof IESLoader );
-		const { RectAreaLightTexturesLib } = await addon( 'lights/RectAreaLightTexturesLib.js' );
-		on( 'wasm', 'RectAreaLightTexturesLib', () => RectAreaLightTexturesLib.init() );
-		record( 'ltc 1', RectAreaLightTexturesLib.LTC_HALF_1.image.data ); record( 'ltc 2', RectAreaLightTexturesLib.LTC_HALF_2.image.data );
-
-		// every exponent, both signs, and the mantissa's edges, against three's own conversion
-		const f = new Float32Array( 512 * 40 ), u = new Uint32Array( f.buffer );
-		for ( let i = 0; i < u.length; i ++ ) { const k = i % 40; u[ i ] = ( ( ( i / 40 | 0 ) << 23 ) | ( k < 14 ? 1 << k + 9 : ( k < 27 ? ( 1 << k - 4 ) - 1 : int( 1 << 23 ) ) ) ) >>> 0; }
-		const fine = Array.from( f ).filter( v => Math.abs( v ) <= 65504 );
-		const viaOrgan = side === 'B' ? data.dataToHalf( fine ) : null;
-		record( 'toHalfFloat', viaOrgan !== null ? viaOrgan : Uint16Array.from( fine, v => DU.toHalfFloat( v ) ) );
-		if ( side === 'B' && ( viaOrgan === null || data.dataToHalf( [ ...fine, 65505 ] ) !== null || data.dataToHalf( [ ...fine, NaN ] ) !== null ) ) throw new Error( 'data-ops: toHalf took what three warns about' );
 		const all = new THREE.Float16BufferAttribute( new Uint16Array( 65538 ).map( ( _, i ) => i ), 3 ); // every half float, read by the kernel through the morph target path
 		{
 
@@ -544,7 +532,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'applyMatrix3-2', 'computeBoundingBox', 'computeBoundingSphere', 'normalizeSkinWeights', 'computeLineDistances',
 			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'setFromArray', 'clone', 'wireframe', 'morphtargets', 'sRGBToLinear', 'fromCubeTexture',
-			'HDRLoader', 'RectAreaLightTexturesLib', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) && ! ( op === 'toNonIndexed-lanes' && THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ].on() === false ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
+			'HDRLoader', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) && ! ( op === 'toNonIndexed-lanes' && THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ].on() === false ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
 
 	} finally {
 

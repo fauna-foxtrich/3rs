@@ -1,6 +1,6 @@
 // 3rs organ `data`: the loops over whole arrays that organ `geom` leaves to JavaScript, in the renderer (morph target
 // textures, wireframe indices), in attributes geom does not read (integer, normalized, half-float, interleaved), in the
-// line and skin helpers, in ImageUtils, and in a few addons (light probes, HDR and Ultra HDR images, interleaving).
+// line and skin helpers, in ImageUtils, and in BufferGeometryUtils' interleaving. (Pixel loops of the addons: examples/jsm/wasm/image.js.)
 // Rust: 3rs/kernel/src/data.rs, in the geom module; scratch memory and the module instance are geom.js's.
 //
 // Every entry point returns false / null when the kernel cannot do exactly what three's JS does, before it has changed
@@ -16,6 +16,7 @@
 
 import { slab, organOff } from './slab.js';
 import { geomKernel as K, geomBegin, geomDone, geomFailed, talloc, stage, unstage, stageOut, mark, rewind, overlap, geomStats, gOpen, gIndex, gKind, gCount, gMax, fresh } from './geom.js';
+import { dataLink } from './datalink.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector4 } from '../math/Vector4.js';
@@ -63,7 +64,7 @@ let kitPlain = null, kitHalf = null, kitInter = null;
 /** Called by the first construction of each class: nothing of that class can reach this organ earlier. */
 export function dataBind( kind, kit ) {
 
-	if ( kind === 0 ) kitPlain = kit; else if ( kind === 1 ) kitHalf = kit; else kitInter = kit;
+	if ( kind === 0 ) { kitPlain = kit; dataLink.srgb = dataSRGB; } else if ( kind === 1 ) kitHalf = kit; else kitInter = kit;
 
 }
 
@@ -640,7 +641,7 @@ function dataWireframe_( source, out ) {
 
 // ---- images ----------------------------------------------------------------------------------------------------------
 
-const PIXELS = 8192; // per chunk: with two inputs of 4 bytes and an output of 16 bytes a pixel it fits the kept block
+const VALUES = 16384; // per chunk: 8 bytes each at most, inside the kept block
 
 function bytesOf( array, at, n ) {
 
@@ -650,7 +651,7 @@ function bytesOf( array, at, n ) {
 }
 
 /** ImageUtils.sRGBToLinear, the loop, in place. `canvas`: the ImageData branch, whose store rounds. */
-export function dataSRGB( data, canvas ) { return tally( dataSRGB_( data, canvas ) ); }
+export function dataSRGB( data, canvas ) { return dataOn() && tally( dataSRGB_( data, canvas ) ); }
 function dataSRGB_( data, canvas ) {
 
 	const type = TYPE.get( data.constructor ), n = data.length;
@@ -658,7 +659,7 @@ function dataSRGB_( data, canvas ) {
 
 	const eight = type === 3 || type === 4;
 	geomBegin();
-	const chunk = Math.min( n, PIXELS * 2 ), table = talloc( 256 ), at = talloc( 24 ), p = talloc( chunk * data.BYTES_PER_ELEMENT );
+	const chunk = Math.min( n, VALUES ), table = talloc( 256 ), at = talloc( 24 ), p = talloc( chunk * data.BYTES_PER_ELEMENT );
 	if ( geomFailed ) { geomDone(); return false; }
 
 	if ( eight ) K().data_srgb_table( canvas ? 1 : 0, table );
@@ -683,134 +684,6 @@ function dataSRGB_( data, canvas ) {
 
 	geomDone();
 	return true;
-
-}
-
-/** DataUtils.toHalfFloat over an array (plain or typed) of numbers: a new Uint16Array, or null. */
-export function dataToHalf( values ) { return tally( dataToHalf_( values ) ); }
-function dataToHalf_( values ) {
-
-	const n = values.length;
-	if ( ! ( n >= DATA_MIN.image ) ) return null;
-	const array = values.constructor === Float64Array ? values : new Float64Array( values );
-
-	const out = new Uint16Array( n );
-	geomBegin();
-	const chunk = Math.min( n, PIXELS * 2 ), p = talloc( chunk * 8 ), o = talloc( chunk * 2 );
-	if ( geomFailed ) { geomDone(); return null; }
-
-	let status = 0;
-
-	for ( let i = 0; i < n && status === 0; i += chunk ) {
-
-		const count = Math.min( chunk, n - i );
-		slab.U8.set( bytesOf( array, i, count ), p );
-		status = K().data_to_half( p, count, o );
-		crossed();
-		out.set( slab.U16.subarray( o >>> 1, ( o >>> 1 ) + count ), i );
-
-	}
-
-	geomDone();
-	return status === 0 ? out : null;
-
-}
-
-// RGBA pixels: `inputs` byte arrays of 4 a pixel and one output, chunk by chunk. call( pixels, output address, ...input addresses )
-function pixels( inputs, out, tableBytes, prepare, call ) {
-
-	const n = inputs[ 0 ].length / 4;
-	if ( ! ( n >= DATA_MIN.image ) || ! Number.isInteger( n ) || out.length !== n * 4 ) return false;
-	for ( const a of inputs ) if ( ( TYPE.get( a.constructor ) !== 3 && TYPE.get( a.constructor ) !== 4 ) || a.length !== n * 4 ) return false;
-
-	const wide = 4 * out.BYTES_PER_ELEMENT;
-	geomBegin();
-	const table = talloc( tableBytes ), chunk = Math.min( n, PIXELS ), o = talloc( chunk * wide ), p = inputs.map( () => talloc( chunk * 4 ) );
-	if ( geomFailed ) { geomDone(); return false; }
-
-	prepare( table );
-	let status = 0;
-
-	for ( let i = 0; i < n && status === 0; i += chunk ) {
-
-		const count = Math.min( chunk, n - i );
-		for ( let k = 0; k < p.length; k ++ ) slab.U8.set( bytesOf( inputs[ k ], i * 4, count * 4 ), p[ k ] );
-		status = call( table, count, o, p[ 0 ], p[ 1 ] );
-		crossed();
-		if ( status !== 1 ) { status = 0; bytesOf( out, i * 4, count * 4 ).set( slab.U8.subarray( o, o + count * wide ) ); }
-
-	}
-
-	geomDone();
-	return status === 0;
-
-}
-
-/** HDRLoader: RGBE bytes into a Uint16Array of half floats or a Float32Array. */
-export function dataRGBE( source, out ) { return tally( dataRGBE_( source, out ) ); }
-function dataRGBE_( source, out ) {
-
-	const half = out.constructor === Uint16Array ? 1 : 0;
-	return pixels( [ source ], out, 2048, t => K().data_rgbe_table( t ), ( t, n, o, p ) => { K().data_rgbe( t, p, n, half, o ); return 0; } );
-
-}
-
-/** UltraHDRLoader: SDR pixels and gain map into `out` (Uint16Array of half floats or Float32Array); alpha is written as 1. */
-export function dataGainMap( sdr, gain, out, min, max, invGamma, gammaOne, weight, offsetSDR, offsetHDR ) { return tally( dataGainMap_( sdr, gain, out, min, max, invGamma, gammaOne, weight, offsetSDR, offsetHDR ) ); }
-function dataGainMap_( sdr, gain, out, min, max, invGamma, gammaOne, weight, offsetSDR, offsetHDR ) {
-
-	for ( const v of [ min, max, invGamma, weight, offsetSDR, offsetHDR ] ) if ( typeof v !== 'number' ) return false;
-	const half = out.constructor === Uint16Array ? 1 : 0;
-
-	return pixels( [ sdr, gain ], out, 1280 * 8, t => {
-
-		slab.F64.set( [ min, max, invGamma, weight ], t >>> 3 ); // the table overwrites its own parameters: the kernel reads them first
-		K().data_gain_table( t, gammaOne ? 1 : 0, t );
-
-	}, ( t, n, o, p, q ) => {
-
-		if ( half ) slab.U16.fill( 15360, o >>> 1, ( o >>> 1 ) + n * 4 ); else slab.F32.fill( 1, o >>> 2, ( o >>> 2 ) + n * 4 );
-		return K().data_gain( t, p, q, n, offsetSDR, offsetHDR, half, o );
-
-	} );
-
-}
-
-/**
- * LightProbeGenerator: one cube face of RGBA pixels added to `coefficients` (nine Vector3). `kind`: 'float', 'half' or
- * 'byte', what three's loop takes the data for. flip: 0 for fromCubeTexture, else fromCubeRenderTarget's 1 or -1.
- * Returns the new total weight, or null.
- */
-export function dataProbe( data, kind, width, face, flip, srgb, coefficients, totalWeight ) { return tally( dataProbe_( data, kind, width, face, flip, srgb, coefficients, totalWeight ) ); }
-function dataProbe_( data, kind, width, face, flip, srgb, coefficients, totalWeight ) {
-
-	const type = TYPE.get( data.constructor ), n = data.length / 4;
-	if ( ! ( n >= DATA_MIN.image ) || ! Number.isInteger( n ) || ! Number.isInteger( width ) || width < 1 ) return null;
-	if ( kind === 'float' ? type !== 0 : ( kind === 'half' ? type !== 6 : type !== 3 && type !== 4 ) ) return null;
-
-	const bytes = data.BYTES_PER_ELEMENT;
-	geomBegin();
-	const chunk = Math.min( n, PIXELS ), acc = talloc( 224 ), table = talloc( 2048 ), p = talloc( chunk * 4 * bytes );
-	if ( geomFailed ) { geomDone(); return null; }
-
-	const F64 = slab.F64, o = acc >>> 3;
-	F64[ o ] = totalWeight;
-	for ( let j = 0; j < 9; j ++ ) { const c = coefficients[ j ]; F64[ o + 1 + j * 3 ] = c.x; F64[ o + 2 + j * 3 ] = c.y; F64[ o + 3 + j * 3 ] = c.z; }
-	if ( bytes === 1 ) K().data_probe_table( srgb ? 1 : 0, table );
-
-	for ( let i = 0; i < n; i += chunk ) {
-
-		const count = Math.min( chunk, n - i );
-		slab.U8.set( bytesOf( data, i * 4, count * 4 ), p );
-		K().data_probe( p, bytes === 1 ? 3 : ( bytes === 2 ? T_HALF : 0 ), i, count, width, face, flip, srgb ? 1 : 0, table, acc );
-		crossed();
-
-	}
-
-	for ( let j = 0; j < 9; j ++ ) { const c = coefficients[ j ]; c.x = F64[ o + 1 + j * 3 ]; c.y = F64[ o + 2 + j * 3 ]; c.z = F64[ o + 3 + j * 3 ]; }
-	const total = F64[ o ];
-	geomDone();
-	return total;
 
 }
 
@@ -851,5 +724,5 @@ function dataConvert_( src, dst, start, nc, component ) {
 export const kData = /*@__PURE__*/ Symbol.for( '3rs.data' );
 export const dataHooks = {
 	on: dataOn, stats: coverage, MIN: DATA_MIN,
-	convert: dataConvert, toHalf: dataToHalf, rgbe: dataRGBE, gainMap: dataGainMap, probe: dataProbe
+	convert: dataConvert
 };

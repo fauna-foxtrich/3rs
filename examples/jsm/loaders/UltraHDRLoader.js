@@ -1,5 +1,4 @@
 import {
-	BufferAttribute,
 	ClampToEdgeWrapping,
 	DataTexture,
 	DataUtils,
@@ -12,9 +11,7 @@ import {
 	RGBAFormat,
 	UVMapping,
 } from 'three';
-
-// 3rs: the data organ (src/wasm/data.js), found on this copy of three. Undefined on stock three.
-const _data = BufferAttribute.prototype[ Symbol.for( '3rs.data' ) ];
+import { imageGainMap } from '../wasm/image.js'; // 3rs
 
 /**
  * UltraHDR Image Format - https://developer.android.com/media/platform/hdr-image-format
@@ -711,8 +708,8 @@ class UltraHDRLoader extends Loader {
 					? new Uint16Array( dataLength ).fill( 15360 )
 					: new Float32Array( dataLength ).fill( 1.0 );
 
-				const converted = _data !== undefined && _data.on() && srgbToLinear === _stockSrgbToLinear &&
-					_data.gainMap( sdrData, gainmapData, hdrBuffer, gainMapMin, gainMapMax, invGamma, useGammaOne, weightFactor, offsetSDR, offsetHDR );
+				const converted = srgbToLinear === _stockSrgbToLinear &&
+					imageGainMap( sdrData, gainmapData, hdrBuffer, gainMapMin, gainMapMax, invGamma, useGammaOne, weightFactor, offsetSDR, offsetHDR );
 
 				if ( converted === false ) for ( let i = 0; i < dataLength; i += 4 ) {
 

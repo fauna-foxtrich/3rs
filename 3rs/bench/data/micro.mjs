@@ -1,11 +1,11 @@
-// Organ `data`, Node microbenchmark: trunk's code for each loop (`off: ['data']`; geom stays on, as on trunk) against the kernel path.
+// Organ `data`, Node microbenchmark: trunk's code for each loop (`off: ['data', 'image']`; geom stays on, as on trunk) against the kernel path.
 //   node 3rs/bench/data/micro.mjs [op,op,..] [size,size,..]      one fresh process per operation, so three's loop keeps clean type feedback
 // Each sample is a batch of at least 0.3 ms; sides alternate; medians, in microseconds per call. `min: 0` ignores the size floors.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const OPS = [ 'apply4-i16n', 'apply4-f32i', 'applyN-i8n', 'apply4-half', 'dir-i8ni', 'apply3-u8n2', 'box-i16n', 'box-f32i', 'boxarray-f32', 'sphere-i16n', 'sphere-f32i', 'normals-i16n', 'normals-f32i', 'normals-into-i8n', 'normalize-i8n',
-	'tangents-i16n', 'skinw-f32', 'skinw-u8n', 'line-f32', 'segments-f32', 'nonindexed-f32i', 'clone-i16i', 'wire-u16', 'wire-u32', 'wire-none', 'morph-f32', 'morph-i16n', 'srgb-u8', 'srgb-f32', 'tohalf', 'rgbe-half', 'rgbe-float', 'gain-half', 'probe-u8', 'probe-half',
+	'tangents-i16n', 'skinw-f32', 'skinw-u8n', 'line-f32', 'segments-f32', 'nonindexed-f32i', 'clone-i16i', 'wire-u16', 'wire-u32', 'wire-none', 'morph-f32', 'morph-i16n', 'srgb-u8', 'srgb-f32', 'rgbe-half', 'rgbe-float', 'gain-half', 'probe-u8', 'probe-half',
 	'interleave-f32', 'interleave-i16n', 'deinterleave-i16n', 'merge-i16n' ];
 const DEFAULT = [ 32, 1000, 100000 ];
 
@@ -29,7 +29,7 @@ const { register } = await import( 'node:module' );
 const three = new URL( '../../../src/Three.js', import.meta.url ).href;
 register( 'data:text/javascript,' + encodeURIComponent( `export async function resolve( s, c, n ) { return s === 'three' ? { url: '${three}', shortCircuit: true } : n( s, c ); }` ) );
 const THREE = await import( three );
-const { DATA_MIN, dataRGBE } = await import( '../../../src/wasm/data.js' );
+const { DATA_MIN } = await import( '../../../src/wasm/data.js' );
 if ( process.env.MIN0 ) for ( const k in DATA_MIN ) DATA_MIN[ k ] = 0;
 
 const [ , , , op, sizes ] = process.argv, [ what, kind = '' ] = op.split( /-(?!into)/ );
@@ -84,7 +84,6 @@ const make = {
 
 	},
 	srgb: n => { const image = { data: kind === 'u8' ? values( Uint8Array, n * 4 ) : values( Float32Array, n * 4 ).map( Math.abs ), width: n, height: 1 }; return () => THREE.ImageUtils.sRGBToLinear( image ); },
-	tohalf: async n => { const { dataToHalf, dataOn } = await import( '../../../src/wasm/data.js' ), a = Array.from( values( Float32Array, n ) ); return () => ( dataOn() ? dataToHalf( a ) : null ) || Uint16Array.from( a.map( v => THREE.DataUtils.toHalfFloat( v ) ) ); },
 	rgbe: async n => {
 
 		const { HDRLoader } = await import( '../../../examples/jsm/loaders/HDRLoader.js' ), head = [ ...new TextEncoder().encode( `#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ${n} +X 1\n` ) ];
@@ -126,7 +125,7 @@ for ( const n of sizes.split( ',' ).map( Number ) ) {
 	for ( let k = 0; performance.now() - t0 < budget || k < 14; k ++ ) {
 
 		const side = k & 1;
-		globalThis.__3RS.off = side ? [] : [ 'data' ];
+		globalThis.__3RS.off = side ? [] : [ 'data', 'image' ];
 		const s = performance.now();
 		for ( let i = 0; i < reps[ side ]; i ++ ) { const r = fn(); if ( wait( r ) ) await r; }
 		const d = performance.now() - s;

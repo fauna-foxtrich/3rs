@@ -16,6 +16,7 @@ geom = []
 raycast = []
 parse = []
 shape = []
+image = []
 
 [profile.release]
 opt-level = 3

@@ -688,3 +688,7 @@ mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; insta
 // port/data, below parse for the same reason
 #[cfg(feature = "geom")]
 mod data; // the array loops geom leaves (typed, normalized, interleaved attributes; textures): same module as geom
+#[cfg(feature = "image")]
+mod image; // pixel loops of the HDR, Ultra HDR and light probe addons; instantiated on its own memory, as parse is
+#[cfg(any(feature = "geom", feature = "image"))]
+mod num;

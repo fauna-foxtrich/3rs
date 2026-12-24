@@ -11,6 +11,7 @@
 #   src/wasm/<organ>.wasm.js  one per off-frame organ; instantiated by its glue on first use (slab.loadOrgan)
 #   examples/jsm/wasm/parse.wasm.js  the loaders' organ: only addons import it; instantiated on first parse, on a
 #                             memory of its own (see examples/jsm/wasm/parse.js for why not the shared one)
+#   examples/jsm/wasm/image.wasm.js  the pixel loops of HDRLoader, UltraHDRLoader and LightProbeGenerator, likewise
 # All import the same memory. Each module's stack and statics sit in a window fixed here (the memory map in
 # 3rs/kernel/src/lib.rs); a module that outgrows its window fails this build.
 set -e
@@ -58,3 +59,4 @@ module geom    geom    GEOM_WASM_BASE64    0x0f0000 0x130000 3
 module raycast raycast RAYCAST_WASM_BASE64 0x130000 0x170000 3
 module parse   parse   PARSE_WASM_BASE64   0x170000 0x1b0000 3 examples/jsm/wasm
 module shape   shape   SHAPE_WASM_BASE64   0x1b0000 0x1f0000 3
+module image   image   IMAGE_WASM_BASE64   -        0x020000 3 examples/jsm/wasm
