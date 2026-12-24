@@ -14,6 +14,7 @@ import { Frustum } from '../../math/Frustum.js';
 import { DepthTexture } from '../../textures/DepthTexture.js';
 import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 
+import { userTest } from '../../wasm/cull.js';
 import { shadowBegin, shadowWalk } from '../../wasm/shadow.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
@@ -25,7 +26,6 @@ import { Object3D } from '../../core/Object3D.js';
 import { Camera } from '../../cameras/Camera.js';
 import { LightShadow } from '../../lights/LightShadow.js';
 import { SpotLightShadow } from '../../lights/SpotLightShadow.js';
-import { kStockFrustum } from '../../wasm/cull.js';
 import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN, mvW } from '../../wasm/mv.js';
 
 const _cubeDirections = [
@@ -621,7 +621,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 			const casts = object.castShadow || ( object.receiveShadow && type === VSMShadowMap );
 
-			if ( casts && _queued > 0 && object.frustumCulled && object.intersectsFrustum?.[ kStockFrustum ] !== true ) { // the user's: stock has drawn those before it by now
+			if ( casts && object.frustumCulled && _queued > 0 && userTest( object ) === true ) { // 3rs: a test that runs the user's code comes after the draws before it, as in stock
 
 				flushCasters( camera, shadowCamera, light, type );
 				if ( _resume !== null ) return;
