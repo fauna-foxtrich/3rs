@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, lent, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, worldOf, treeChanged, bumpTopology, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
@@ -81,13 +81,13 @@ function _installSlabAccessors() {
 	// An instance (or subclass prototype) that is assigned its own updateMatrixWorld / updateWorldMatrix must be
 	// driven from JS from then on. Assignment cannot be observed on a plain method, so these two become accessors
 	// that hand out the same functions; assigning defines an ordinary data property, as it would in stock.
-	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix' ] ) {
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ] ) {
 
 		const method = Object3D.prototype[ name ];
 		Object.defineProperty( Object3D.prototype, name, {
 			configurable: true,
 			get() { return method; },
-			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); treeChanged( this ); }
+			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); if ( this[ kI ] === undefined ) bumpTopology(); else treeChanged( this ); } // without a slot: a class patched late, whose objects are in any order
 		} );
 
 	}
@@ -166,9 +166,10 @@ function _pendingWorld( object ) {
 }
 
 // can this slab-backed object's matrices be computed by the kernel?
-function _kernelDriven( object ) {
+// ( with `below`, and an order of its own already: that has looked at the transform )
+function _kernelDriven( object, below ) {
 
-	if ( object[ kForeign ] !== false || object[ kPivot ] !== null ) return false;
+	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix || ( ( below !== true || object[ kOrder ] === undefined ) && ownsTransform( object ) === false ) ) return false;
 	const parent = object.parent;
 	return ( parent === null || parent[ kForeign ] === false ) && lent( object ) === false;
 
@@ -1331,7 +1332,7 @@ class Object3D extends EventDispatcher {
 	updateMatrix() {
 
 		// 3rs: a slab-backed object without a pivot composes straight into the slab
-		if ( this[ kForeign ] === false && this[ kPivot ] === null ) { composeLocal( this ); return; }
+		if ( this[ kForeign ] === false && this[ kPivot ] === null && composeLocal( this ) === true ) return;
 
 		// with a pivot: into its own Matrix4, without handing it out
 		const slabbed = this[ kForeign ] === false;
@@ -1371,7 +1372,7 @@ class Object3D extends EventDispatcher {
 
 		// 3rs: one wasm call for this node and everything below it. The stock code below remains for stock
 		// objects (matrix organ off) and for objects with a replaced matrix / matrixWorld or a pivot.
-		if ( this[ kI ] !== undefined && _kernelDriven( this ) ) {
+		if ( this[ kI ] !== undefined && _kernelDriven( this, true ) ) {
 
 			updateTree( this, force, false );
 			return;
@@ -1443,7 +1444,7 @@ class Object3D extends EventDispatcher {
 		}
 
 		// 3rs: as in updateMatrixWorld()
-		if ( this[ kI ] !== undefined && _kernelDriven( this ) ) {
+		if ( this[ kI ] !== undefined && _kernelDriven( this, updateChildren ) ) {
 
 			if ( updateChildren === true ) updateTree( this, force, true ); else updateOne( this, force );
 			return;
@@ -1952,7 +1953,7 @@ Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 const _organStock = /*@__PURE__*/ ( () => {
 
 	const p = Object3D.prototype, o = {};
-	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers', 'onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow', 'castShadow', 'receiveShadow' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
+	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix', 'visible', 'frustumCulled', 'renderOrder', 'layers', 'onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow', 'castShadow', 'receiveShadow' ] ) Object.defineProperty( o, name, Object.getOwnPropertyDescriptor( p, name ) );
 	return o;
 
 } )();

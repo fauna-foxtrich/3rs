@@ -325,6 +325,7 @@ export function build( THREE, kind, N, opts = {} ) {
 	scene.updateMatrixWorld = function ( force ) { const t = performance.now(); origUMW.call( this, force ); timers.umw += performance.now() - t; };
 	const origShadow = renderer.shadowMap.render;
 	renderer.shadowMap.render = function ( a, b, c ) { const t = performance.now(); origShadow.call( this, a, b, c ); timers.shadow += performance.now() - t; };
+	renderer.shadowMap.render.__3rsObserver = true; // a timer: it changes nothing (3rs/SEAM.md, 6)
 
 	const dispose = () => {
 

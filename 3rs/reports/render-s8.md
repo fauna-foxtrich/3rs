@@ -169,23 +169,29 @@ Evidence:
 
   Without the first-touch fixes, seeds 1-1000: trunk's code before S8 230 differ, with S8 the same 230 (`run.mjs` itself stops at 742 cases there, so these were run by seed).
 - Records in the shadow pass: found 15,232 times in `shadowpoint:1500`, 13,214 in `shadowclip:1500`, 6,183 in `shadowunique:1200`; all IDENTICAL.
+- On 223192c, Thor: submit differential 23 of 23 scenes IDENTICAL, by default and with `--nodecline --dump-last`. Mutants: `mutants-s8-heads.mjs` 16 of 16 and
+  `mutants-s8.mjs` 18 of 18 killed. `mutants-s7.mjs` was stopped to free the machine: 14 of its 23 run, all killed. `mutants.mjs` (S5, 2) not run again; both were
+  complete on 5ab1948 or before.
+- Deopts of `replay` over 450 renders at 10k: unique 5, multi 3, all from warm-up. The Mac was not timed again after the follow-up.
+- The gate's churn line shows 551.8 MB high water (144.6 before). `fix/inst-regression` (03afcc9), which has no S8, shows the same 551.8 MB and the same slot
+  count, so it does not come from S8; probably it depends on when gc runs. Not confirmed by repeated runs.
 - Retention (`retain-s8.mjs`, 300 of each): meshes, geometries and replaced attributes alive after gc are equal in stock, trunk and S8.
 
 ## State
 
-- **Merge-ready: yes.** Trunk 7832685 merged, wasm rebuilt from source. **Gated commit: 5ab1948**; the commits after it touch only this report and the lab notes.
+- **Merge-ready: yes.** Trunk 6622479 merged, wasm rebuilt from source. **Gated commit: 223192c** (before the follow-up: 5ab1948); the commits after it touch only this report and the lab notes.
 - Quick gate on Thor (45 within tolerance is that host's clean-tree baseline):
 
 ```
-[gate    0s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.3 s)
-[gate    6s] oracle: PASS  4985 cases × 3 configurations, 45 within tolerance but not bit-exact  (5.5 s)
-[gate   26s] size: PASS  kernel.wasm 30,963 B (new); three.core.js + three.module.js +503,319 B  (25.8 s)
-[gate   35s] bundle: PASS  5 entries against 783268528: all within 2 KB min+gzip and no new wasm module; largest change +2,240 B (WebGLRenderer app); 1 declared in 3rs/BUNDLE-CHANGES.md  (34.2 s)
-[gate   37s] unit: PASS  +0 −0  (36.8 s)
-[gate  484s] diff: PASS  15 scenarios, 1227501664 cases, 0 mismatches, max abs diff 0  (446.8 s)
-[gate  640s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (156.4 s)
-[gate  659s] coverage: PASS  10 organs counted: anim 92% (92%), batched 100% (100%), cull 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 86% (86%), shadow 100% (100%), shape 75% (75%), submit 92% (85%)  (1
-[gate  675s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 144.6 MB high water; heap 17.1 MB after warm-up, 17.1 MB forced (bound 17.5 MB); slots 14,202 → 169,122 
+[gate    1s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.8 s)
+[gate    9s] oracle: PASS  4985 cases × 3 configurations, 45 within tolerance but not bit-exact  (8.1 s)
+[gate   53s] size: PASS  kernel.wasm 31,210 B (new); three.core.js + three.module.js +519,843 B  (52.0 s)
+[gate   72s] bundle: PASS  5 entries against 662247982: all within 2 KB min+gzip and no new wasm module; largest change +2,278 B (WebGLRenderer app); 1 declared in 3rs/BUNDLE-CHANGES.md  (70.9 s)
+[gate   74s] unit: PASS  +0 −0  (72.5 s)
+[gate  525s] diff: PASS  15 scenarios, 1228250637 cases, 0 mismatches, max abs diff 0  (451.3 s)
+[gate  645s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (120.5 s)
+[gate  658s] coverage: PASS  10 organs counted: anim 92% (92%), batched 100% (100%), cull 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 86% (86%), shadow 100% (100%), shape 75% (75%), submit 92% (85%)  (12.3 s)
+[gate  670s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 551.8 MB high water; heap 17.1 MB after warm-up, 17.1 MB forced (bound 17.5 MB); slots 14,202 → 674,582 (0.98 of never reclaiming), 40 live at the end; survivors, tags, fresh slots, views and canaries intact  (11.9 s)
 PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
   tests: +0 −0
   render: GL call trace equality: pass
