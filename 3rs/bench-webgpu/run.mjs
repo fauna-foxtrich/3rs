@@ -123,6 +123,14 @@ for ( let r = 0; r < rounds; r ++ ) for ( const sc of opt( 'scenes' ).split( ','
 
 			}
 
+			if ( args.includes( '--split' ) ) for ( const split of [ [ null, 'again', 'own' ], [ 'own', null, 'again' ], [ 'again', 'own', null ] ][ r % 3 ] ) { // is it the draws, or the buffers they read?
+
+				const m = await page.evaluate( o => window.replay( o ), { frames: F, split } );
+				fs.appendFileSync( out, JSON.stringify( { pace: true, replay: true, scene: sc, tree: t.id, round: r, ...m } ) + '\n' );
+				console.log( '   replay', split === null ? 'as recorded' : split === 'own' ? 'a buffer per block' : 'pages, new groups', 'calls', m.calls, 'groups made', m.swapped, 'frame', m.frame.toFixed( 2 ), 'js', m.js.toFixed( 2 ), 'err', m.errors );
+
+			}
+
 			const sess = await page.createCDPSession(); await sess.send( 'HeapProfiler.collectGarbage' ); const heap = await sess.send( 'Runtime.getHeapUsage' );
 			const infos = ( await cdp.send( 'SystemInfo.getProcessInfo' ) ).processInfo, rss = type => Math.max( ...infos.filter( p => p.type === type ).map( p => + execFileSync( 'ps', [ '-o', 'rss=', '-p', String( p.id ) ] ).toString() / 1024 ) );
 			const mem = { memory: true, scene: sc, tree: t.id, round: r, buffers: await page.evaluate( () => window.live.size ), bufferMB: await page.evaluate( () => { let s = 0; for ( const b of window.live.values() ) s += b; return s / 1048576; } ), heapMB: heap.usedSize / 1048576, arraysMB: ( heap.backingStorageSize || 0 ) / 1048576, gpuRssMB: rss( 'GPU' ), pageRssMB: rss( 'renderer' ), writes: await page.evaluate( () => W.renderer.backend.uniformPool?.writes ) };

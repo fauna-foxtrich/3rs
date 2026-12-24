@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs       Exit 1 if one survives.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool]      Exit 1 if one survives. --pool: only those of the uniform pool.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,7 +61,7 @@ const pool = [
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
-for ( const [ list, how ] of [ [ mutants, [] ], [ pool, [ '--pool' ] ] ] ) for ( const [ name, file, ...edits ] of list ) {
+for ( const [ list, how ] of process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ] ) for ( const [ name, file, ...edits ] of list ) {
 
 	const at = path.join( tmp, file ), was = fs.readFileSync( at, 'utf8' ); let now = was;
 	for ( let i = 0; i < edits.length; i += 2 ) { if ( ! now.includes( edits[ i ] ) ) throw new Error( `${name}: "${edits[ i ]}" is not in ${file} any more` ); now = now.replace( edits[ i ], () => edits[ i + 1 ] ); }
@@ -74,5 +74,6 @@ for ( const [ list, how ] of [ [ mutants, [] ], [ pool, [ '--pool' ] ] ] ) for (
 }
 
 fs.rmSync( tmp, { recursive: true } );
-console.log( `${mutants.length + pool.length - alive} of ${mutants.length + pool.length} killed` );
+const n = pool.length + ( process.argv.includes( '--pool' ) ? 0 : mutants.length );
+console.log( `${n - alive} of ${n} killed` );
 process.exit( alive ? 1 : 0 );
