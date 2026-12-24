@@ -23,6 +23,7 @@ const ALL = [
 	[ 'static', 10000, true ], [ 'moving', 10000, true ], [ 'moving', 50000, true ], [ 'unique-moving', 10000, true ],
 	[ 'multi', 10000 ],
 	[ 'mixed', 10000 ], [ 'mixed', 50000 ],
+	[ 'glass', 1000 ], [ 'glass', 4000 ], [ 'groups', 1000 ], [ 'groups', 4000 ],
 ];
 const scenes = onlyArg ? onlyArg.split( ',' ).map( s => { const [ k, n, sh ] = s.split( ':' ); return [ k, Number( n ), sh === 'shadow' ]; } ) : ALL;
 const mid = rest.includes( '--mid' ); // the fresh-page series (pages.sh): fewer samples per page, more pages
@@ -31,10 +32,10 @@ const P = mid ? { warmup: 60, rounds: 4, ticks: 30, blocks: 4, blockFrames: 20, 
 const here = path.dirname( new URL( import.meta.url ).pathname );
 const srv = await serve( { '/@stock/': path.resolve( stockTree ) + '/', '/@trunk/': path.resolve( trunkTree ) + '/', '/@s5/': path.resolve( s5Tree ) + '/', '/@bench/': here + '/' }, port );
 process.env.RS3_VK = process.env.RS3_VK || 'nvidia'; // chrome-wrap.sh: hearth's GPU through ANGLE / Vulkan
-const flags = [ '--use-angle=vulkan', '--enable-features=Vulkan', '--hide-scrollbars', '--ignore-gpu-blocklist', '--disable-gpu-driver-bug-workarounds', '--disable-gpu-watchdog', '--no-sandbox', '--enable-precise-memory-info',
+const flags = process.platform === 'darwin' ? [ '--mute-audio', '--enable-precise-memory-info', '--window-size=1300,740', '--js-flags=--expose-gc' ] : [ '--use-angle=vulkan', '--enable-features=Vulkan', '--hide-scrollbars', '--ignore-gpu-blocklist', '--disable-gpu-driver-bug-workarounds', '--disable-gpu-watchdog', '--no-sandbox', '--enable-precise-memory-info',
 	'--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--window-size=1300,740', '--js-flags=--expose-gc' ];
 if ( ! vsync ) flags.push( '--disable-gpu-vsync', '--disable-frame-rate-limit' );
-const browser = await puppeteer.launch( { headless: 'new', executablePath: process.env.BENCH_CHROME || '/home/giblfiz/hearth/3rs-three-r187/3rs-bench/chrome-wrap.sh', args: flags, defaultViewport: { width: 1300, height: 740 }, protocolTimeout: 1800000 } );
+const browser = await puppeteer.launch( { headless: 'new', executablePath: process.env.BENCH_CHROME || ( process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/home/giblfiz/hearth/3rs-three-r187/3rs-bench/chrome-wrap.sh' ), args: flags, defaultViewport: { width: 1300, height: 740 }, protocolTimeout: 1800000 } );
 const result = { variants, started: new Date().toISOString(), host: os.hostname(), cpu: os.cpus()[ 0 ].model, cores: os.cpus().length, params: P, vsync, chrome: await browser.version(), scenes: [] };
 const save = () => fs.writeFileSync( outFile, JSON.stringify( result, null, 1 ) );
 try {

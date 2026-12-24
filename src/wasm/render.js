@@ -239,6 +239,10 @@ const _stock = /*@__PURE__*/ ( () => ( {
 /** three's own Material.prototype.onBeforeRender (as it was when the class was defined). */
 export function stockMaterialHook() { return _stock.MBR; }
 
+/** three's own Material.prototype.onBeforeCompile and customProgramCacheKey, likewise. */
+export function stockCompile() { return _stock.MBC; }
+export function stockCacheKey() { return _stock.MCK; }
+
 /** 3RS-HOOK: WebGLRenderer.getProgram( material, ... ) */
 export function hookProgram( material ) {
 

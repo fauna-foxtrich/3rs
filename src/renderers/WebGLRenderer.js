@@ -59,6 +59,7 @@ import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
 import { mvRegisterRenderer, mvBoth, mvSync, nmOf, stockBeforeRender, stockAfterRender } from '../wasm/mv.js';
+import { programStats } from '../wasm/programs.js';
 import { renderBegin, hookProgram, userCode, shadowCode, stockMaterialHook } from '../wasm/render.js';
 import { submitList } from '../wasm/submit.js';
 import { geomWanted } from '../wasm/geom.js';
@@ -2283,10 +2284,24 @@ class WebGLRenderer {
 
 			const lightsStateVersion = lights.state.version;
 
-			const parameters = programCache.getParameters( material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray );
-			const programCacheKey = programCache.getProgramCacheKey( parameters );
-
 			let programs = materialProperties.programs;
+
+			// 3RS-HOOK: programs (src/wasm/programs.js): the key found last for these very inputs, if this material still has its program
+			const memo = programs === undefined ? null : programCache.memo.find( materialProperties.programMemos || ( materialProperties.programMemos = new Map() ), material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray );
+
+			let parameters, programCacheKey;
+
+			if ( memo !== null && memo.key !== null && programs.has( memo.key ) ) {
+
+				parameters = memo.common; programCacheKey = memo.key; programStats.hits ++;
+
+			} else {
+
+				parameters = programCache.getParameters( material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray );
+				programCacheKey = programCache.getProgramCacheKey( parameters );
+				if ( memo !== null ) { programCache.memo.keep( memo, programCacheKey, parameters ); programStats.misses ++; }
+
+			}
 
 			// always update environment and fog - changing these trigger an getProgram call, but it's possible that the program doesn't change
 
