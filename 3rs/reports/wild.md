@@ -56,8 +56,10 @@ asks for, other renderers, loaders, the Stats panel. (c) the app and its other l
 
 "Apart": every run of one build lies on the same side of every run of the other. Two or three runs are few: read a difference of 3 % as none.
 
-chili3d by what is being done (stock / 3rs): turning, 1,555 draws, 5.42 / 6.47 (**1.19**); nearer, 1,269 draws, 5.01 / 6.02 (1.20); smaller window, 506 draws, 4.44 / 5.13 (1.16);
-moving the pointer, which picks in every frame, 12.23 / 9.32 (**0.76**). The mean of 1.05 hides both.
+chili3d by what is being done (stock / 3rs; `--sum --frames A-B`, chosen by hand inside each part of the session, frames that draw only): turning, 125-415, 1,555 draws,
+5.42 / 6.47 (**1.19**; medians 5.35 / 6.20); moving the pointer, which picks in every frame, 425-520, 12.23 / 9.32 (**0.76**); nearer, 545-740, 1,383 draws, 5.46 / 6.56 (1.20);
+smaller window, 765-890, 615 draws, 5.38 / 6.22 (1.15, runs overlap). The mean of 1.05 hides both directions. Three pairs only; a repeat with more on `fix/small-scenes` is under way
+because eight other runs of the whole session gave 0.99.
 
 **What 3rs could gain at most, and what it gains.** The most is all of three's own time gone, (a) three and (b):
 

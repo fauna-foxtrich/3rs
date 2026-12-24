@@ -2,6 +2,7 @@
 //   flock LOCK env WILD=DIR node 3rs/test/wild/mac.mjs APP [--order stock,3rs] [--host mac]
 //   ... APP --profile: a CPU profile of each instead ( apart from the timing: it disturbs ), DIR/APP/profile-BUILD.json
 //   ... APP --sum: what all runs so far come to ( DIR/APP/times.json )
+//   ... APP --sum --frames 125-415: of those frames only ( the last not included ); the split below by the profile's shares is still of the whole session
 // Chrome runs there without a window, muted, with a profile that lasts one run; everything it asks for comes back here through ssh, where the server of
 // run.mjs answers it or refuses it: nothing of the apps is copied. The clock of the page is that of run.mjs, so both builds do the same work in the same
 // frame. GATE_PORT (8770)
@@ -92,7 +93,7 @@ function add( { nodes, samples, timeDeltas }, of, all ) {
 
 if ( process.argv[ 1 ] === import.meta.filename ) {
 
-	const sum = argv.includes( '--sum' ), profile = argv.includes( '--profile' ), name = argv[ 0 ], app = APPS[ name ], dir = path.join( process.env.WILD, name );
+	const [ from, to ] = ( opt( 'frames', '0-1e9' ) ).split( '-' ).map( Number ), sum = argv.includes( '--sum' ), profile = argv.includes( '--profile' ), name = argv[ 0 ], app = APPS[ name ], dir = path.join( process.env.WILD, name );
 	const file = path.join( dir, 'times.json' ), runs = fs.existsSync( file ) ? JSON.parse( fs.readFileSync( file ) ) : [], file3 = v => path.join( dir, `profile-${ v }.json` );
 	if ( ! sum && on( 'osascript -e "output muted of (get volume settings)"' ) !== 'true' ) console.log( 'the Mac is not muted (this Chrome is)' );
 	for ( const v of sum ? [] : order ) {
@@ -113,7 +114,7 @@ if ( process.argv[ 1 ] === import.meta.filename ) {
 	if ( ! sum ) process.exit();
 
 	const n = Math.min( ...runs.map( r => r.js.length ) ), sort = a => a.slice().sort( ( x, y ) => x - y ), at = ( a, q ) => a[ Math.floor( ( a.length - 1 ) * q ) ], mean = x => x.reduce( ( s, y ) => s + y, 0 ) / x.length, f = x => x.toFixed( 3 );
-	const drawn = runs[ 0 ].calls.map( ( c, i ) => c > 0 ? i : - 1 ).filter( i => i >= 0 && i < n ); // a frame that draws nothing is no frame ( an app that draws when something changed )
+	const drawn = runs[ 0 ].calls.map( ( c, i ) => c > 0 ? i : - 1 ).filter( i => i >= from && i < Math.min( n, to ) ); // a frame that draws nothing is no frame ( an app that draws when something changed )
 	const each = ( v, k ) => { const rs = runs.filter( r => r.v === v ); return drawn.map( i => mean( rs.map( r => r[ k ][ i ] ) ) ); }; // of each frame the mean of its runs
 	console.log( `${ name }: ${ drawn.length } frames that draw, of ${ n }; ${ mean( drawn.map( i => runs[ 0 ].calls[ i ] ) ).toFixed( 0 ) } draw calls and ${ mean( runs[ 0 ].objects.filter( x => x > 0 ) ).toFixed( 0 ) } objects each; runs ${ runs.map( r => r.v ).join( ', ' ) }` );
 	for ( const k of [ 'js', 'render', 'done' ] ) {
