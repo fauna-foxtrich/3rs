@@ -1,8 +1,8 @@
 //! 3rs organ `data`: the renderer's and utilities' loops over whole arrays that organ
 //! `geom` leaves to JavaScript. geom handles plain Float32 attributes; everything here reads and writes attributes
-//! through a descriptor, so any typed-array kind, normalized or not, half floats and interleaved layouts included.
+//! through a descriptor, so any typed-array kind, Float16Array included, normalized or not, and interleaved layouts included.
 //!
-//! Arithmetic is three.js r187's, in f64, in three's order. An element is read as three's getX does
+//! Arithmetic is three.js r188's, in f64, in three's order. An element is read as three's getX does
 //! (`Math.max( v / scale, - 1 )` when normalized) and stored as setX does (`Math.round( x * scale )`, then the
 //! typed array's own conversion). Status STOCK means "three's JS must run": nothing the caller copies back has
 //! been decided yet. No allocation and no mutable statics; src/wasm/data.js hands in every buffer.
@@ -44,7 +44,7 @@ fn to_int32_big(x: f64) -> i32 {
 trait El: Copy {
     fn get(self) -> f64;
     /// The typed array's own store conversion.
-    fn put(x: f64) -> Result<Self, ()>;
+    fn put(x: f64) -> Self;
 }
 macro_rules! int_el {
     ($t:ty) => {
@@ -54,8 +54,8 @@ macro_rules! int_el {
                 self as f64
             }
             #[inline(always)]
-            fn put(x: f64) -> Result<Self, ()> {
-                Ok(to_int32(x) as $t)
+            fn put(x: f64) -> Self {
+                to_int32(x) as $t
             }
         }
     };
@@ -72,8 +72,8 @@ impl El for f32 {
         self as f64
     }
     #[inline(always)]
-    fn put(x: f64) -> Result<Self, ()> {
-        Ok(x as f32)
+    fn put(x: f64) -> Self {
+        x as f32
     }
 }
 impl El for f64 {
@@ -82,8 +82,8 @@ impl El for f64 {
         self
     }
     #[inline(always)]
-    fn put(x: f64) -> Result<Self, ()> {
-        Ok(x)
+    fn put(x: f64) -> Self {
+        x
     }
 }
 #[derive(Clone, Copy)]
@@ -95,18 +95,18 @@ impl El for Clamped {
         self.0 as f64
     }
     #[inline(always)]
-    fn put(x: f64) -> Result<Self, ()> {
+    fn put(x: f64) -> Self {
         // Uint8ClampedArray: NaN is 0, halves round to even
         if !(x > 0.0) {
-            return Ok(Clamped(0));
+            return Clamped(0);
         }
         if x >= 255.0 {
-            return Ok(Clamped(255));
+            return Clamped(255);
         }
         let f = floor(x);
         let d = x - f;
         let i = f as u8;
-        Ok(Clamped(if d > 0.5 || (d == 0.5 && i & 1 == 1) { i + 1 } else { i }))
+        Clamped(if d > 0.5 || (d == 0.5 && i & 1 == 1) { i + 1 } else { i })
     }
 }
 #[derive(Clone, Copy)]
@@ -118,8 +118,19 @@ impl El for Half {
         from_half(self.0)
     }
     #[inline(always)]
-    fn put(x: f64) -> Result<Self, ()> {
-        to_half(x).map(Half)
+    fn put(x: f64) -> Self {
+        // the nearest half, of two the even one; not DataUtils.toHalfFloat, which truncates
+        let b = x.to_bits();
+        let (sign, b) = ((b >> 48) as u16 & 0x8000, b & 0x7FFF_FFFF_FFFF_FFFF);
+        let a = f64::from_bits(b);
+        Half(if a < 6.103515625e-5 {
+            sign | f64x2_extract_lane::<0>(f64x2_nearest(f64x2_splat(a * 16777216.0))) as u16 // subnormal, or up to the least normal one
+        } else if a < 65520.0 {
+            let b = b - (1008 << 52);
+            sign | ((b + 0x1FF_FFFF_FFFF + (b >> 42 & 1)) >> 42) as u16
+        } else {
+            sign | if a >= 65520.0 { 0x7C00 } else { 0x7E00 }
+        })
     }
 }
 
@@ -163,8 +174,7 @@ struct Args {
 
 const SIZE: [u8; 10] = [4, 8, 1, 1, 1, 2, 2, 4, 4, 2];
 
-/// The type code of a lane, from what data.js gives: ten times the length of the typed array's name plus its element size;
-/// twice that for the bits of half floats in a Uint16Array.
+/// The type code of a lane, from what data.js gives: ten times the length of the typed array's name plus its element size.
 fn kind(x: f64) -> Result<usize, ()> {
     Ok(match int(x)? {
         124 => 0, // Float32Array
@@ -176,7 +186,7 @@ fn kind(x: f64) -> Result<usize, ()> {
         112 => 6, // Uint16Array
         104 => 7, // Int32Array
         114 => 8, // Uint32Array
-        224 => 9, // Uint16Array of a Float16BufferAttribute
+        122 => 9, // Float16Array
         _ => return Err(()),
     })
 }
@@ -204,10 +214,10 @@ impl Args {
         }
         let p = self.at.add(i * 7);
         let (ty, stride, offset, count, mut scale) = (kind(*p.add(1))?, int(*p.add(2))?, int(*p.add(3))?, int(*p.add(4))?, *p.add(5));
-        if ty == 0 && scale == -1.0 {
-            scale = 0.0; // a normalized Float32Array: three has no scale for it and returns the value
+        if (ty == 0 || ty == 9) && scale == -1.0 {
+            scale = 0.0; // a normalized Float32Array or Float16Array: three has no scale for it and returns the value
         }
-        if stride < nc || !(scale == 0.0 || (scale > 0.0 && ty >= 2)) {
+        if stride < nc || !(scale == 0.0 || (scale > 0.0 && ty >= 2 && ty < 9)) {
             return Err(());
         }
         if count > 0 && offset as f64 + (count - 1) as f64 * stride as f64 + nc as f64 > *p.add(6) {
@@ -265,7 +275,8 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
                 return Err(()); // three reads undefined there
             }
             let d = a.lane(0, 3)?;
-            done(data_apply(&d, op, at_extra(&a)))
+            data_apply(&d, op, at_extra(&a));
+            Ok(())
         }
         5 | 14 => {
             // extra: none, or what the block before left at `out`: centre, radius, box, square of the radius
@@ -313,7 +324,10 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
                 return Err(());
             }
             done(data_normals(&p, idx, ni, &n, out))?;
-            if a.extra(0) != 0.0 { done(data_apply(&n, 4, core::ptr::null())) } else { Ok(()) }
+            if a.extra(0) != 0.0 {
+                data_apply(&n, 4, core::ptr::null());
+            }
+            Ok(())
         }
         8 => {
             let d = [a.lane(0, 3)?, a.lane(1, 3)?, a.lane(2, 2)?, a.lane(3, 4)?];
@@ -326,10 +340,9 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
             let whole = [0.0, ni as f64];
             let (groups, ng) = if a.ne == 0 { (whole.as_ptr(), 1) } else { (at_extra(&a), a.ne / 2) };
             for g in 0..ng {
-                // three reads past the index otherwise
-                let (start, count) = (int(*groups.add(g * 2))?, int(*groups.add(g * 2 + 1))?);
-                if start + (count + 2) / 3 * 3 > ni {
-                    return Err(());
+                let (start, end) = (*groups.add(g * 2), *groups.add(g * 2 + 1));
+                if end > start && int(start)? + (int(end)? - int(start)? + 2) / 3 * 3 > ni {
+                    return Err(()); // the last triangle runs past the index
                 }
             }
             done(data_tangents(d.as_ptr(), idx, ni, groups, ng, out, idx.add(ni) as *mut u8))
@@ -345,12 +358,9 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
         }
         10 => {
             let item = int(a.extra(0))?;
-            let mut d = a.lane(0, item)?;
+            let d = a.lane(0, item)?;
             if item == 0 {
                 return Err(());
-            }
-            if d.ty == 9 {
-                d.ty = 6; // the bits
             }
             let size = SIZE[d.ty as usize] as usize;
             let (mut idx, mut n, mut kind) = (core::ptr::null(), d.count, 0);
@@ -417,12 +427,13 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
             if d.count != s.count {
                 return Err(());
             }
-            if s.ty == d.ty && s.ty != 9 && s.scale == 0.0 && d.scale == 0.0 {
+            if s.ty == d.ty && s.scale == 0.0 && d.scale == 0.0 {
                 let size = SIZE[s.ty as usize] as usize; // the same number comes out as went in
                 data_pick(s.ptr, s.stride * size, nc * size, core::ptr::null(), 0, s.count, d.ptr, d.stride * size);
                 return Ok(());
             }
-            done(data_convert(&s, &d, nc))
+            data_convert(&s, &d, nc);
+            Ok(())
         }
     }
 }
@@ -460,23 +471,36 @@ unsafe fn pairs(p: *mut f64, n: usize, f: impl Fn(v128) -> v128) {
     }
 }
 
-/// The first three floats at `p`, the fourth 0.
+/// The first three floats at `p`, or (H) half floats, the fourth 0.
 #[inline(always)]
-unsafe fn load3(p: *const f32) -> v128 {
-    v128_load32_lane::<2>(v128_load64_zero(p as *const u64), p.add(2) as *const u32)
+unsafe fn load3<const H: bool>(p: *const u8) -> v128 {
+    if H {
+        let h = u32x4_extend_low_u16x8(v128_load16_lane::<2>(v128_load32_zero(p as *const u32), p.add(4) as *const u16));
+        let m = v128_and(h, u32x4_splat(0x7FFF));
+        // read as a float it is 2^-112 of its value; infinities and NaN need their exponent
+        let f = f32x4_mul(u32x4_shl(m, 13), f32x4_splat(5.192296858534828e33));
+        let f = v128_or(f, v128_and(u32x4_gt(m, u32x4_splat(0x7BFF)), u32x4_splat(0x7F80_0000)));
+        v128_or(f, u32x4_shl(v128_andnot(h, u32x4_splat(0x7FFF)), 16))
+    } else {
+        v128_load32_lane::<2>(v128_load64_zero(p as *const u64), p.add(8) as *const u32)
+    }
 }
 
 /// `nc` components of elements start .. start + n, as three's getters read them.
 unsafe fn decode(d: &Desc, start: usize, n: usize, nc: usize, out: *mut f64) {
-    if d.ty == 0 && nc == 3 {
-        let mut p = (d.ptr as *const f32).wrapping_add(start * d.stride);
+    #[inline(always)]
+    unsafe fn floats<const H: bool>(d: &Desc, start: usize, n: usize, out: *mut f64) {
+        let size = d.stride * if H { 2 } else { 4 };
+        let mut p = d.ptr.wrapping_add(start * size);
         for k in 0..n {
-            let (v, o) = (load3(p), out.add(k * 3));
+            let (v, o) = (load3::<H>(p), out.add(k * 3));
             v128_store(o as *mut v128, f64x2_promote_low_f32x4(v));
             *o.add(2) = f32x4_extract_lane::<2>(v) as f64;
-            p = p.wrapping_add(d.stride);
+            p = p.wrapping_add(size);
         }
-        return; // a Float32Array has no scale (Args::lane)
+    }
+    if nc == 3 && (d.ty == 0 || d.ty == 9) {
+        return if d.ty == 0 { floats::<false>(d, start, n, out) } else { floats::<true>(d, start, n, out) }; // these have no scale (Args::lane)
     }
     if d.ty == 1 && nc == 3 && d.scale == 0.0 {
         let mut p = (d.ptr as *const f64).wrapping_add(start * d.stride);
@@ -495,22 +519,20 @@ unsafe fn decode(d: &Desc, start: usize, n: usize, nc: usize, out: *mut f64) {
 }
 
 #[inline(always)]
-unsafe fn encode_t<T: El>(d: &Desc, start: usize, n: usize, nc: usize, src: *const f64) -> Result<(), ()> {
+unsafe fn encode_t<T: El>(d: &Desc, start: usize, n: usize, nc: usize, src: *const f64) {
     for c in 0..nc {
         let mut p = (d.ptr as *mut T).wrapping_add(start * d.stride + c);
         let mut s = src.wrapping_add(c);
         for _ in 0..n {
-            *p = T::put(*s)?;
+            *p = T::put(*s);
             s = s.wrapping_add(nc);
             p = p.wrapping_add(d.stride);
         }
     }
-    Ok(())
 }
 
 /// Stores `src` as three's setters do; a normalized attribute scales and rounds it in place first.
-/// Err: a half float three would warn about, or a NaN half.
-unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) -> Result<(), ()> {
+unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) {
     if d.scale != 0.0 {
         // Math.round: halves go towards +Infinity
         let (scale, half, one) = (f64x2_splat(d.scale), f64x2_splat(0.5), f64x2_splat(1.0));
@@ -528,7 +550,7 @@ unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) -> 
             *p.add(2) = *s.add(2) as f32;
             p = p.wrapping_add(d.stride);
         }
-        return Ok(());
+        return;
     }
     with_type!(d.ty, T => encode_t::<T>(d, start, n, nc, src))
 }
@@ -536,7 +558,7 @@ unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) -> 
 // ---- transforms -------------------------------------------------------------------------------
 
 /// op: 0 applyMatrix4, 1 applyMatrix3, 2 applyNormalMatrix, 3 transformDirection, 4 normalizeNormals.
-unsafe fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u32 {
+unsafe fn data_apply(d: *const Desc, op: u32, m: *const f64) {
     let d = &*d;
     let nc = 3;
     // the matrix by columns, the third row of each beside the fourth
@@ -576,16 +598,13 @@ unsafe fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u32 {
             v128_store64_lane::<0>(zw, p.add(2) as *mut u64);
             p = p.add(3);
         }
-        if encode(d, i, n, nc, b).is_err() {
-            return STOCK;
-        }
+        encode(d, i, n, nc, b);
         i += n;
     }
-    OK
 }
 
 /// Element by element `dst.setN( i, src.getN( i ) )` over `nc` components (at most 16) and src.count elements.
-unsafe fn data_convert(src: *const Desc, dst: *const Desc, nc: usize) -> u32 {
+unsafe fn data_convert(src: *const Desc, dst: *const Desc, nc: usize) {
     let (s, d) = (&*src, &*dst);
     let mut buf: Buf = [0.0; CAP];
     let b = buf.as_mut_ptr();
@@ -594,12 +613,9 @@ unsafe fn data_convert(src: *const Desc, dst: *const Desc, nc: usize) -> u32 {
     while i < s.count {
         let n = if s.count - i < step { s.count - i } else { step };
         decode(s, i, n, nc, b);
-        if encode(d, i, n, nc, b).is_err() {
-            return STOCK;
-        }
+        encode(d, i, n, nc, b);
         i += n;
     }
-    OK
 }
 
 // ---- bounds -----------------------------------------------------------------------------------
@@ -610,15 +626,15 @@ struct B3 {
     max: [f64; 3],
 }
 
-/// box_of for a Float32Array: compared as floats, four elements side by side, since each min waits for the one before.
-unsafe fn box_f32(d: &Desc) -> B3 {
+/// box_of for a Float32Array or (H) Float16Array: compared as floats, four elements side by side, since each min waits for the one before.
+unsafe fn box_f32<const H: bool>(d: &Desc) -> B3 {
     let (mut lo, mut hi) = ([f32x4_splat(f32::INFINITY); 4], [f32x4_splat(f32::NEG_INFINITY); 4]);
-    let mut p = d.ptr as *const f32;
+    let mut p = d.ptr;
     for k in 0..d.count {
-        let v = load3(p);
+        let v = load3::<H>(p);
         lo[k & 3] = f32x4_min(lo[k & 3], v);
         hi[k & 3] = f32x4_max(hi[k & 3], v);
-        p = p.wrapping_add(d.stride);
+        p = p.wrapping_add(d.stride * if H { 2 } else { 4 });
     }
     let l = f32x4_min(f32x4_min(lo[0], lo[1]), f32x4_min(lo[2], lo[3]));
     let h = f32x4_max(f32x4_max(hi[0], hi[1]), f32x4_max(hi[2], hi[3]));
@@ -633,7 +649,10 @@ unsafe fn box_of(d: &Desc, b: *mut f64) -> B3 {
     // reading a normalized value (v / scale, not below -1) keeps the order, so the raw values are compared and only
     // the six results converted
     if d.ty == 0 {
-        return box_f32(d);
+        return box_f32::<false>(d);
+    }
+    if d.ty == 9 {
+        return box_f32::<true>(d);
     }
     let raw = Desc { scale: 0.0, ..*d };
     let (inf, neg) = (f64x2_splat(f64::INFINITY), f64x2_splat(f64::NEG_INFINITY));
@@ -746,10 +765,11 @@ unsafe fn data_bounds(a: &Args, out: *mut f64) -> Result<(), ()> {
         }
         let mb = box_of(&d, t);
         if relative {
-            let v = [b.min[0] + mb.min[0], b.min[1] + mb.min[1], b.min[2] + mb.min[2]];
-            expand(&mut b, v);
-            let v = [b.max[0] + mb.max[0], b.max[1] + mb.max[1], b.max[2] + mb.max[2]];
-            expand(&mut b, v);
+            // both from the box as it was
+            let lo = [b.min[0] + mb.min[0], b.min[1] + mb.min[1], b.min[2] + mb.min[2]];
+            let hi = [b.max[0] + mb.max[0], b.max[1] + mb.max[1], b.max[2] + mb.max[2]];
+            expand(&mut b, lo);
+            expand(&mut b, hi);
         } else {
             expand(&mut b, mb.min);
             expand(&mut b, mb.max);
@@ -770,6 +790,18 @@ unsafe fn data_bounds(a: &Args, out: *mut f64) -> Result<(), ()> {
 unsafe fn at3(p: *const f64, i: usize) -> (f64, f64, f64) {
     let p = p.add(i * 3);
     (*p, *p.add(1), *p.add(2))
+}
+
+/// computeTangents, a degenerate tangent: `tmp` (normalized) of length 0 becomes a direction across the normal.
+#[inline(always)]
+fn or_across(t: [f64; 3], (nx, ny, nz): (f64, f64, f64)) -> [f64; 3] {
+    if t[0] * t[0] + t[1] * t[1] + t[2] * t[2] != 0.0 {
+        return t; // NaN too
+    }
+    let (bx, by, bz) = if abs(nx) < 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 1.0, 0.0) };
+    let (x, y, z) = (ny * bz - nz * by, nz * bx - nx * bz, nx * by - ny * bx);
+    let s = inv_len(x, y, z);
+    [x * s, y * s, z * s]
 }
 
 unsafe fn over(idx: *const u32, ni: usize, nv: usize) -> bool {
@@ -794,7 +826,7 @@ unsafe fn data_normals(pos: *const Desc, idx: *const u32, ni: usize, nor: *const
     decode(p, 0, nv, 3, scratch);
     let mut zero = [0f64; 4];
     for i in 0..nv {
-        let _ = encode(nd, i, 1, 3, zero.as_mut_ptr());
+        encode(nd, i, 1, 3, zero.as_mut_ptr());
     }
     let plain = nd.ty == 0 && nd.scale == 0.0;
     let n = if idx.is_null() { nv } else { ni };
@@ -850,15 +882,13 @@ unsafe fn data_normals(pos: *const Desc, idx: *const u32, ni: usize, nor: *const
             v = [f, f, f];
         }
         for k in 0..3 {
-            if encode(nd, t[k], 1, 3, v[k].as_mut_ptr()).is_err() {
-                return STOCK;
-            }
+            encode(nd, t[k], 1, 3, v[k].as_mut_ptr());
         }
     }
     OK
 }
 
-/// BufferGeometry.computeTangents. `descs`: position, normal, uv, tangent. `groups`: (start, count) pairs, checked.
+/// BufferGeometry.computeTangents. `descs`: position, normal, uv, tangent. `groups`: (start, end) pairs, checked.
 /// `scratch`: 14 doubles per vertex (position 3, uv 2, tan1 3, tan2 3, normal 3), `used`: a byte per vertex.
 unsafe fn data_tangents(descs: *const Desc, idx: *const u32, ni: usize, groups: *const f64, ngroups: usize, scratch: *mut f64, used: *mut u8) -> u32 {
     let nv = (*descs).count;
@@ -872,8 +902,10 @@ unsafe fn data_tangents(descs: *const Desc, idx: *const u32, ni: usize, groups: 
     core::ptr::write_bytes(tan, 0, nv * 6);
     core::ptr::write_bytes(used, 0, nv);
     for g in 0..ngroups {
-        let mut j = *groups.add(g * 2) as usize;
-        let end = j + *groups.add(g * 2 + 1) as usize;
+        if !(*groups.add(g * 2 + 1) > *groups.add(g * 2)) {
+            continue; // three's loop ends before it begins, NaN too
+        }
+        let (mut j, end) = (*groups.add(g * 2) as usize, *groups.add(g * 2 + 1) as usize);
         while j < end {
             let t = [*idx.add(j) as usize, *idx.add(j + 1) as usize, *idx.add(j + 2) as usize];
             j += 3;
@@ -925,10 +957,9 @@ unsafe fn data_tangents(descs: *const Desc, idx: *const u32, ni: usize, groups: 
         let (x, y, z) = (tx - nx * d, ty - ny * d, tz - nz * d);
         let s = inv_len(x, y, z);
         let test = (ny * tz - nz * ty) * *t.add(3) + (nz * tx - nx * tz) * *t.add(4) + (nx * ty - ny * tx) * *t.add(5);
-        let mut r = [x * s, y * s, z * s, if test < 0.0 { -1.0 } else { 1.0 }];
-        if encode(out, v, 1, 4, r.as_mut_ptr()).is_err() {
-            return STOCK;
-        }
+        let [x, y, z] = or_across([x * s, y * s, z * s], (nx, ny, nz));
+        let mut r = [x, y, z, if test < 0.0 { -1.0 } else { 1.0 }];
+        encode(out, v, 1, 4, r.as_mut_ptr());
     }
     OK
 }
@@ -968,13 +999,16 @@ unsafe fn data_pick(src: *const u8, stride: usize, item: usize, idx: *const u8, 
 /// float `at` of the `rows` floats every vertex has.
 #[inline(never)]
 unsafe fn data_morph(d: &Desc, count: usize, at: usize, nc: usize, last: f32, rows: usize, out: *mut f32) {
-    if d.ty == 0 && nc == 3 {
-        let mut p = d.ptr as *const f32;
+    #[inline(always)]
+    unsafe fn floats<const H: bool>(d: &Desc, count: usize, last: f32, rows: usize, out: *mut f32) {
+        let mut p = d.ptr;
         for i in 0..count {
-            v128_store(out.add(i * rows + at) as *mut v128, f32x4_replace_lane::<3>(load3(p), last));
-            p = p.wrapping_add(d.stride);
+            v128_store(out.add(i * rows) as *mut v128, f32x4_replace_lane::<3>(load3::<H>(p), last));
+            p = p.wrapping_add(d.stride * if H { 2 } else { 4 });
         }
-        return;
+    }
+    if nc == 3 && (d.ty == 0 || d.ty == 9) {
+        return if d.ty == 0 { floats::<false>(d, count, last, rows, out.add(at)) } else { floats::<true>(d, count, last, rows, out.add(at)) };
     }
     let mut buf: Buf = [0.0; CAP];
     let b = buf.as_mut_ptr();

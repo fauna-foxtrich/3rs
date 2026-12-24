@@ -60,8 +60,8 @@ export const GEOM_ARENA = /*@__PURE__*/ ( () => {
 // Minimum element counts below which stock JS is at least as fast (measured, see
 // 3rs/reports/geom.md). Results are bit-identical on both sides of every threshold.
 export const MIN = ALWAYS
-	? { bounds: 0, normals: 0, apply: 0, tangents: 0, gather: 0, index: 0, triMode: 0, mergeVertices: 0, generate: 0 }
-	: { bounds: 64, normals: 12, apply: 96, tangents: 12, gather: 256, index: 192, triMode: 16, mergeVertices: 64, generate: 24 };
+	? { bounds: 0, normals: 0, apply: 0, tangents: 0, gather: 0, index: 0, triMode: 0, generate: 0 }
+	: { bounds: 64, normals: 12, apply: 96, tangents: 12, gather: 256, index: 192, triMode: 16, generate: 24 };
 
 // crossings: wasm calls (also added to slab.crossings); copiedIn / copiedOut: bytes moved between JS and wasm memory
 export const geomStats = { crossings: 0, copiedIn: 0, copiedOut: 0 };
@@ -387,12 +387,12 @@ export { once, open as begin, end, talloc, stage, stageOut, unstage, failed, fre
 // the operation is stock's. Asked after the size tests. The prototypes stand in S because looking them up costs about 10 ns.
 const S = /*@__PURE__*/ ( () => {
 
-	const { fromBufferAttribute, copy, add, addVectors, addScaledVector, sub, subVectors, cross, crossVectors, dot, multiplyScalar, divideScalar, length, normalize, min, max, distanceToSquared, applyMatrix3, applyMatrix4, applyNormalMatrix, transformDirection } = Vector3.prototype;
+	const { fromBufferAttribute, copy, add, addVectors, addScaledVector, sub, subVectors, cross, crossVectors, dot, multiplyScalar, divideScalar, length, lengthSq, set, normalize, min, max, distanceToSquared, applyMatrix3, applyMatrix4, applyNormalMatrix, transformDirection } = Vector3.prototype;
 	const w = Vector2.prototype;
 	return {
 		v: Vector3.prototype, w, wFrom: w.fromBufferAttribute, wSub: w.sub, wApply: w.applyMatrix3,
-		fromBufferAttribute, copy, add, addVectors, addScaledVector, sub, subVectors, cross, crossVectors, dot, multiplyScalar, divideScalar, length, normalize, min, max, distanceToSquared, applyMatrix3, applyMatrix4, applyNormalMatrix, transformDirection,
-		sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, mMin: Math.min, mMax: Math.max, trunc: Math.trunc
+		fromBufferAttribute, copy, add, addVectors, addScaledVector, sub, subVectors, cross, crossVectors, dot, multiplyScalar, divideScalar, length, lengthSq, set, normalize, min, max, distanceToSquared, applyMatrix3, applyMatrix4, applyNormalMatrix, transformDirection,
+		sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, mMin: Math.min, mMax: Math.max
 	};
 
 } )();
@@ -414,7 +414,7 @@ function normalsStock() {
 function tangentsStock() { // besides normalsStock()
 
 	const s = S, v = s.v, w = s.w;
-	return v.sub === s.sub && v.copy === s.copy && v.addScaledVector === s.addScaledVector && v.dot === s.dot && w.fromBufferAttribute === s.wFrom && w.sub === s.wSub;
+	return v.sub === s.sub && v.copy === s.copy && v.addScaledVector === s.addScaledVector && v.dot === s.dot && v.lengthSq === s.lengthSq && v.set === s.set && Math.min === s.mMin && w.fromBufferAttribute === s.wFrom && w.sub === s.wSub;
 
 }
 
@@ -647,10 +647,11 @@ function geomTangents_( index, position, normal, uv, tangent, groups ) {
 
 	for ( let i = 0; i < ng; i ++ ) {
 
-		const start = groups[ i ].start, count = groups[ i ].count;
+		const start = groups[ i ].start, count = Math.min( ni, start + groups[ i ].count ) - start;
+		if ( count <= 0 ) continue; // it begins beyond the index
 		ranges.push( start, count );
 
-		if ( ! ( start >= 0 && count >= 0 ) || start !== Math.floor( start ) || count !== Math.floor( count ) ) return false;
+		if ( ! ( start >= 0 ) || start !== Math.floor( start ) || count !== Math.floor( count ) ) return false;
 		if ( start + Math.ceil( count / 3 ) * 3 > ni ) return false; // stock would read past the index
 
 	}
@@ -658,13 +659,13 @@ function geomTangents_( index, position, normal, uv, tangent, groups ) {
 	begin( nv );
 	const pp = stage( position.array ), np = stage( normal.array ), up = stage( uv.array ), ip = stage( index.array );
 	const tp = stage( tangent.array ); // vertices no triangle uses keep their old tangent
-	const gp = talloc( ng * 8 ), scratch = talloc( nv * 48 ), used = talloc( nv );
+	const gp = talloc( ranges.length * 4 ), scratch = talloc( nv * 48 ), used = talloc( nv );
 
 	if ( failed ) { end(); return false; }
 
 	U32.set( ranges, gp >>> 2 );
 
-	const status = K().geom_tangents( pp, position.itemSize, np, normal.itemSize, up, uv.itemSize, nv, ip, ni, kind, gp, ng, scratch, used, tp );
+	const status = K().geom_tangents( pp, position.itemSize, np, normal.itemSize, up, uv.itemSize, nv, ip, ni, kind, gp, ranges.length / 2, scratch, used, tp );
 	geomStats.crossings ++; slab.crossings ++;
 
 	if ( status === 0 ) unstage( tangent.array, tp );
@@ -674,7 +675,7 @@ function geomTangents_( index, position, normal, uv, tangent, groups ) {
 
 }
 
-// ---- gather: toNonIndexed, remapAttribute -------------------------------------------------------
+// ---- gather: toNonIndexed -------------------------------------------------------
 
 const GATHER_TYPES = /*@__PURE__*/ ( () => {
 
@@ -855,100 +856,10 @@ function geomTriMode_( index, count, fan, geometry, reader ) {
 
 }
 
-/** Ends an operation whose result view (geomMergeIndex, geomTriMode, geomMergeVertices) has been consumed. */
+/** Ends an operation whose result view (geomMergeIndex, geomTriMode) has been consumed. */
 export function geomEnd() {
 
 	end();
-
-}
-
-// ---- mergeVertices ------------------------------------------------------------------------------
-
-const NUM_TYPE = new Map( [
-	[ Float32Array, 0 ], [ Float64Array, 1 ], [ Int8Array, 2 ], [ Uint8Array, 3 ], [ Uint8ClampedArray, 3 ],
-	[ Int16Array, 4 ], [ Uint16Array, 5 ], [ Int32Array, 6 ], [ Uint32Array, 7 ]
-] );
-
-/**
- * BufferGeometryUtils.mergeVertices, the hashing loop. Returns
- * { newIndices: Uint32Array, sourceIndices: Uint32Array, needsUint32 } (transient views: consume
- * them, then call geomEnd()), or null.
- */
-export const geomMergeVertices = /*@__PURE__*/ once( geomMergeVertices_, null );
-function geomMergeVertices_( geometry, hashMultiplier, hashAdditive ) {
-
-	const indices = geometry.index;
-	const positions = geometry.attributes.position;
-	if ( positions === undefined || geometry.setIndex !== own.geometry.setIndex || geometry.getAttribute !== own.geometry.getAttribute || Math.trunc !== S.trunc ) return null;
-
-	let kind = 0;
-
-	if ( indices ) {
-
-		kind = indexKind( indices );
-		if ( kind === 0 ) return null;
-
-	}
-
-	const vertexCount = indices ? indices.count : positions.count;
-	if ( vertexCount < MIN.mergeVertices || vertexCount !== Math.floor( vertexCount ) ) return null;
-
-	const names = Object.keys( geometry.attributes );
-	let components = 0, minCount = Infinity;
-
-	for ( let j = 0; j < names.length; j ++ ) {
-
-		const a = geometry.attributes[ names[ j ] ];
-
-		if ( a === undefined || a === null || a.isBufferAttribute !== true || a.normalized !== false || NUM_TYPE.has( a.array.constructor ) === false ||
-			BAp === null || a.getX !== BAp.getX || a.getY !== BAp.getY || a.getZ !== BAp.getZ || a.getW !== BAp.getW ||
-			a.itemSize > 4 || validCount( a ) === false ) return null;
-
-		components += a.itemSize;
-		if ( a.count < minCount ) minCount = a.count;
-
-	}
-
-	if ( names.length === 0 || components > 64 ) return null;
-	if ( kind === 0 && minCount < vertexCount ) return null; // stock hashes undefined
-
-	let cap = 16;
-	while ( cap < vertexCount * 2 ) cap *= 2;
-
-	begin( vertexCount );
-	const desc = talloc( names.length * 12 );
-	const ip = kind !== 0 ? stage( indices.array ) : 0;
-
-	if ( failed ) { end(); return null; }
-
-	if ( kind !== 0 && vertexCount > 0 ) {
-
-		const max = K().geom_index_max( ip, kind, vertexCount ) >>> 0;
-		geomStats.crossings ++; slab.crossings ++;
-		if ( max >= minCount ) { end(); return null; } // stock hashes undefined
-
-	}
-
-	for ( let j = 0; j < names.length && ! failed; j ++ ) {
-
-		const a = geometry.attributes[ names[ j ] ], d = ( desc >>> 2 ) + j * 3;
-		const p = stage( a.array );
-		U32[ d ] = p; U32[ d + 1 ] = a.itemSize; U32[ d + 2 ] = NUM_TYPE.get( a.array.constructor );
-
-	}
-
-	const table = talloc( cap * 4 ), hashes = talloc( vertexCount * 4 ), newIdx = talloc( vertexCount * 4 ), srcIdx = talloc( vertexCount * 4 );
-
-	if ( failed ) { end(); return null; }
-
-	const unique = K().geom_merge_vertices( desc, names.length, ip, kind, vertexCount, hashMultiplier, hashAdditive, table, cap, hashes, newIdx, srcIdx ) >>> 0;
-	geomStats.crossings ++; slab.crossings ++;
-
-	return {
-		newIndices: U32.subarray( newIdx >>> 2, ( newIdx >>> 2 ) + vertexCount ),
-		sourceIndices: U32.subarray( srcIdx >>> 2, ( srcIdx >>> 2 ) + unique ),
-		needsUint32: unique - 1 >= 65535
-	};
 
 }
 
@@ -1060,6 +971,5 @@ function geomSphereBuffers_( geometry, radius, ws, hs, phiStart, phiLength, thet
 // Installed on BufferAttribute.prototype under kGeom by BufferAttribute.js when it loads.
 export const geomHooks = {
 	on: geomOn, typed: geomTyped, stats: geomStats, MIN, arena: GEOM_ARENA,
-	gatherBegin: geomGatherBegin, gather: geomGather, gatherEnd: geomGatherEnd,
-	mergeIndex: geomMergeIndex, triMode: geomTriMode, mergeVertices: geomMergeVertices, end: geomEnd
+	mergeIndex: geomMergeIndex, triMode: geomTriMode, end: geomEnd
 };

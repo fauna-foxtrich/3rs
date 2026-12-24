@@ -29,15 +29,18 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 | anim | the same order in skinned bounds | SkinnedMesh.computeBoundingBox and computeBoundingSphere are three's (`SKIN_R188`, SkinnedMesh.js) | test/anim |
 | clips | makeClipAdditive multiplies every quaternion of a cubic-spline key, tangents included | quaternion tracks with a value size other than 4 are three's (AnimationUtils.js) | test/anim |
 | anim | the mixer keeps Maps; AnimationAction resets `_cachedIndex` when endings change; setTime resets `_loopCount`; PropertyBinding refuses unsafe keys | merged into three's files. The ending reset reads `this._interpolants`, whose getter hands the interpolants out: the kernel writes its cache back first, so it is right, but that action stays three's from then on (follow-up: reset the kernel's cachedIndex instead) | test/anim |
-| data | Float16BufferAttribute holds a Float16Array, not half-float bits | data.js declines every Float16 attribute (`read`, `dataApply`) | test/data |
-| geom, data | computeTangents clamps groups to the index and gives a degenerate tangent a direction | both kernels skipped (`TANGENTS_R188`, BufferGeometry.js) | test/data, unit |
-| solids | CapsuleGeometry turned the sign of the caps' uOffset | buildCapsule declines (`CAPSULE_R188`) | unit, test/data |
-| shape | ExtrudeGeometry rewinds a clockwise hole whatever the outline's direction | shapes with holes are three's (ExtrudeGeometry.js `_noHoles`) | test/data |
-| geom | mergeVertices rewritten (typed arrays, a hash table, NaN as 0.5) | our fast path is gone; r188's runs (BufferGeometryUtils.js) | test/data |
 | image | LightProbeGenerator removed | r188's stub; `imageProbe` is unused | — |
 | batched | `_updateDrawParameters( …, indirectTexture )` for nested WebGPU renders | batchedUpdate only for the object's own indirect texture | test/render (shadowbatched) |
 | cull | LOD `transition` | a LOD in transition is updated by three's update(); `_transitionProgress` is reset as update() does | test/cull, children |
 | matrix | updateWorldMatrix returns whether it computed this world matrix, and a parent's true forces the child | followed: the kernel path returns stock's value (Object3D.js) | children, first-touch, unit |
+
+**Followed by the data and geometry kernels** (`node --js-float16array 3rs/test/data/stock.mjs` compares each with pristine three and checks that the kernel did it):
+- data: Float16BufferAttribute holds a Float16Array. The kernel reads and stores one like any other kind (nearest, ties to even). applyMatrix4 and its kin, normalizeNormals alone, and bounds without a geometry's normals stay three's for half floats: Chrome's JavaScript is as fast there;
+- geom, data: computeTangents clamps groups to the index and gives a degenerate tangent a direction. A group whose last triangle runs past the index is still three's;
+- geom, data: bounds with relative morph targets take both corners from the box as it was before either extended it (r187 took the second from the extended box). Nothing in the merge showed this one: it only differs when every vertex moves one way by more than the box;
+- solids: the sign of the caps' uOffset in CapsuleGeometry; WireframeGeometry clamps groups to the index's count, which the kernel ignored when a group fits the array but not the count;
+- shape: ExtrudeGeometry rewinds a clockwise hole whatever the outline's direction. TubeGeometry.copy needed nothing;
+- geom: mergeVertices is three's own from now on. Against our old path on hearth, r188's typed-array version is 3 times as fast on indexed geometry, up to 1.3 times slower on 600 to 60,000 loose vertices and level at 300,000. The old kernel function is removed.
 
 **Followed by the merge alone:**
 - the Line and Points threshold (computed in three's file and passed to the kernel);

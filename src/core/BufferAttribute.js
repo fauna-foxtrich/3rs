@@ -5,7 +5,7 @@ import { StaticDrawUsage, FloatType } from '../constants.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { geomOn, geomApply, geomBind, geomTyped, geomAdopt, geomHooks, kGeom, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
 import { dataApply, dataHooks } from '../wasm/data.js';
-import { ACCESS, methods, own } from '../wasm/getters.js';
+import { ACCESS, methods } from '../wasm/getters.js';
 import { warnOnce } from '../utils.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
@@ -936,8 +936,6 @@ class Float16BufferAttribute extends BufferAttribute {
 
 		}
 
-		own.half = _stockHalf; // 3rs data
-
 		this.isFloat16BufferAttribute = true;
 
 	}
@@ -974,7 +972,6 @@ class Float32BufferAttribute extends BufferAttribute {
 // accessors, read here before user code can patch them, on the first construction.
 Object.defineProperty( BufferAttribute.prototype, kGeom, { value: geomHooks, enumerable: false, writable: false, configurable: true } );
 const _stock = /*@__PURE__*/ ( () => methods( BufferAttribute, ACCESS ) )();
-const _stockHalf = /*@__PURE__*/ ( () => ( { ..._stock, ...methods( Float16BufferAttribute, ACCESS ) } ) )();
 let _geomBound = false;
 
 export {
