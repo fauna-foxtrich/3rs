@@ -1,6 +1,7 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
 import { worldOf } from '../wasm/slab.js';
+import { kidsOf } from '../wasm/kids.js';
 
 /**
  * Represents an axis-aligned bounding box (AABB) in 3D space.
@@ -376,7 +377,7 @@ class Box3 {
 
 		}
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 

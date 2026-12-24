@@ -6,6 +6,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { worldOf } from '../wasm/slab.js';
+import { kidsOf } from '../wasm/kids.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _boneMatrix = /*@__PURE__*/ new Matrix4();
@@ -183,9 +184,11 @@ function getBoneList( object ) {
 
 	}
 
-	for ( let i = 0; i < object.children.length; i ++ ) {
+	const children = kidsOf( object );
 
-		boneList.push( ...getBoneList( object.children[ i ] ) );
+	for ( let i = 0; i < children.length; i ++ ) {
+
+		boneList.push( ...getBoneList( children[ i ] ) );
 
 	}
 

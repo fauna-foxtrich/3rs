@@ -19,6 +19,7 @@ import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
 import { worldOf } from '../../wasm/slab.js';
+import { kidsOf } from '../../wasm/kids.js';
 import { userCode } from '../../wasm/render.js';
 import { Object3D } from '../../core/Object3D.js';
 import { Camera } from '../../cameras/Camera.js';
@@ -630,7 +631,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		}
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -683,7 +684,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		_resume = null; _queued = 0;
 		mvStats.resumes ++;
 
-		const children = node.children;
+		const children = kidsOf( node );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -697,7 +698,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 			const parent = node.parent;
 			if ( parent === null ) return; // detached by the callback
 
-			const siblings = parent.children;
+			const siblings = kidsOf( parent );
 
 			for ( let i = siblings.indexOf( node ) + 1, l = siblings.length; i < l; i ++ ) {
 
@@ -811,7 +812,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		}
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 

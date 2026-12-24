@@ -1,4 +1,5 @@
 import { cullProject } from '../wasm/cull.js';
+import { kidsOf } from '../wasm/kids.js'; // 3rs: an object's children, read without handing the array out
 import { worldOf, worldOfDraw } from '../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import {
 	REVISION,
@@ -1998,7 +1999,7 @@ class WebGLRenderer {
 
 			}
 
-			const children = object.children;
+			const children = kidsOf( object );
 
 			for ( let i = 0, l = children.length; i < l; i ++ ) {
 

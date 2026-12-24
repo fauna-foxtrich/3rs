@@ -37,7 +37,8 @@
 // material slots, CF_STALE), and by slot the JS geometry / material its accessors bound (slotGeometries / slotMaterials).
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
-import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
+import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen } from './slab.js';
+import { kidsOf } from './kids.js';
 import { recordOf, R_SF, SF_CAST, SF_RECEIVE, slotGeometries, slotMaterials, kStockFrustum } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
@@ -255,7 +256,7 @@ function resume( ord, k, camera, shadowCamera, light, layers, type, ctx ) {
 		let index = 0;
 		for ( let q = parentPos + 1; q !== pos; q = U32[ at + q * 3 + 1 ] ) index ++;
 
-		const children = objs[ parentPos ].children;
+		const children = kidsOf( objs[ parentPos ] );
 		chain.push( children, index, children.length );
 		pos = parentPos;
 
@@ -306,7 +307,10 @@ function ensureMV( t, keep, stride ) {
  */
 export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
-	const r = walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx );
+	const ord = ok === true ? orderOf( scene ) : null;
+	if ( ord !== null ) ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
+	const r = walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx );
+	if ( ord !== null ) ord.busy --;
 	if ( r === false ) shadowCode(); // three's own walk draws this pass: onBeforeShadow / onAfterShadow may run (render seam)
 	return r;
 
@@ -338,7 +342,7 @@ function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera, point )
 
 }
 
-function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
+function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
 	if ( organOff( 'shadow' ) ) return false;
 	if ( ok !== true ) { coverage.declined ++; return false; }
@@ -355,7 +359,6 @@ function walk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ct
 
 	// the frame context: the sync of the render under way, by this renderer, for this scene as it is now
 	// (a patched renderBufferDirect may change anything at any draw, unless it says that it only looks on: `fn.__3rsObserver = true`)
-	const ord = orderOf( scene );
 	const depth = ord === null || ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 : renderCurrent( objects, ord );
 
 	if ( depth < 0 || Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
@@ -673,25 +676,26 @@ function cont( r, n ) {
 
 const kFaceStamp = Symbol( '3rs_shadowFaceStamp' ), kFace = Symbol( '3rs_shadowFace' );
 
-// User code ran inside the update or draw of `node`: stock's recursive walk takes over right after it (its
-// children, then the later siblings of it and of each ancestor), read live, since that code may have changed
-// the tree. The epoch has moved already, so the remaining walks of this render are stock's.
+// User code ran inside the update or draw of `node`: stock's recursive walk takes over right after it (its children, then
+// the later siblings of it and of each ancestor). The loops over those began before that code ran: they go on over the
+// array and to the length they began with (kidsThen, the count in the order), reading the elements live. The epoch has
+// moved already, so the remaining walks of this render are stock's.
 function resumeAfter( ord, node, camera, shadowCamera, light, layers, type, ctx ) {
 
 	shadowStats.resumes ++;
 
-	const renderObject = ctx.renderObject, root = ord.objs[ 0 ];
-	const children = node.children;
+	const renderObject = ctx.renderObject, objs = ord.objs, at = ord.ptr >>> 2;
+	const children = kidsOf( node );
 
 	for ( let i = 0, l = children.length; i < l; i ++ ) renderObject( children[ i ], camera, shadowCamera, light, layers, type );
 
-	while ( node !== root ) {
+	for ( let q = objs.indexOf( node ); q !== 0; ) {
 
-		const parent = node.parent;
-		if ( parent === null ) return; // detached by that code
-		const siblings = parent.children;
-		for ( let i = siblings.indexOf( node ) + 1, l = siblings.length; i < l; i ++ ) renderObject( siblings[ i ], camera, shadowCamera, light, layers, type );
-		node = parent;
+		const U32 = slab.U32, pa = U32[ at + 3 * q + 2 ], end = U32[ at + 3 * pa + 1 ], siblings = kidsThen( ord, objs[ pa ] );
+		let i = 0, l = 0;
+		for ( let s = pa + 1; s < end; s = U32[ at + 3 * s + 1 ] ) { if ( s === q ) i = l; l ++; }
+		for ( i ++; i < l; i ++ ) renderObject( siblings[ i ], camera, shadowCamera, light, layers, type );
+		q = pa;
 
 	}
 

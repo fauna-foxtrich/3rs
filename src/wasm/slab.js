@@ -23,6 +23,7 @@
 // KERNEL_MAP: the fetched form's memory map (seam addresses, read from that very module by 3rs/build.sh); null when embedded.
 import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
 import { disposeRegister } from './dispose.js';
+import { kChildren, kParent, kidsOf } from './kids.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
 import { Matrix4 } from '../math/Matrix4.js';
@@ -50,7 +51,7 @@ export const kH = Symbol( '3rs_h' );
 //              object next moves, where stock would have overwritten it at once. Default false (exact).
 //   organHeapMB  'fixed' only: bytes reserved for slab.malloc / slab.alloc / organ columns (default 256)
 //   finalizer  false: never recycle slots (for measuring)
-//   verifyTopology  true: rebuild the traversal order on every update (finds code that edits .children directly)
+//   verifyTopology  true: rebuild the traversal order on every update (direct edits of .children are seen without it: kidsMoved)
 const CFG = globalThis.__3RS || {};
 
 // ---- kill switch (contract §3) --------------------------------------------------------------
@@ -111,7 +112,7 @@ export const XF_POS = 0, XF_QUAT = 3, XF_SCALE = 7, XF_LOCAL = 10, XF_WORLD = 26
 export const F_AUTO = 1, F_NEEDS = 2, F_WAUTO = 4, F_UPDATED = 8; // F_UPDATED: unused since ABI 2
 /** dirty bits in the flags byte; see 3rs/kernel/src/lib.rs */
 export const D_TRS = 16, D_LX = 32, D_WX = 64, D_W = 128;
-const X_L = 1, X_W = 2; // the `exposed` byte (flags address + 1): user code holds the local / world Matrix4
+const X_L = 1, X_W = 2, X_C = 4; // the `exposed` byte (flags address + 1): user code holds the local / world Matrix4, the children array
 
 // Transcendental functions are not correctly rounded and differ between engines and from Rust's libm in the last
 // bit (organ/anim measured ~3% of Math.sin and ~5.5% of Math.acos calls). A Rust organ that must match stock
@@ -773,7 +774,7 @@ class Space {
 		const h = { slot: 0 };
 
 		try { owner[ this.key ] = h; } catch ( e ) { return 0; } // frozen (strict mode throws)
-		if ( owner[ this.key ] !== h ) return 0;
+		if ( owner[ this.key ] === undefined ) return 0; // (not by identity: an owner held in a Proxy gives a proxy of h)
 
 		let slot;
 
@@ -1191,7 +1192,7 @@ export function settleTRS( h ) {
 
 	const t = h.t, x = h.x;
 	h.t = null;
-	if ( t === FRESH ) return;
+	if ( t.p === null ) return; // FRESH, also through a Proxy (an object held in Vue's reactive state), where identity fails
 	F64[ x ] = t.px; F64[ x + 1 ] = t.py; F64[ x + 2 ] = t.pz;
 	F64[ x + 3 ] = t.qx; F64[ x + 4 ] = t.qy; F64[ x + 5 ] = t.qz; F64[ x + 6 ] = t.qw;
 	F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;
@@ -1362,7 +1363,7 @@ function absorbLocal( o, h ) {
 // A list of handed-out matrices: parallel arrays, so that a pass touches nothing but the elements themselves.
 //   e  Matrix4.elements      b  Float64 index of the matrix in the slab      f  byte address of the slot's flags
 //   w  1 world, 0 local      s  version of the slab matrix last copied out   pos  position in the traversal order
-function mirrorList() { return { e: [], b: [], f: [], w: [], s: [], pos: [] }; }
+function mirrorList() { return { e: [], b: [], f: [], w: [], s: [], pos: [], doubt: false }; }
 
 function listMirror( list, o, h, world, pos ) {
 
@@ -1473,15 +1474,18 @@ function pullExposed( o ) {
 // every traversal order that already contains `o` has to learn that it is exposed
 function listExposed( o, h, world ) {
 
-	let a = o, n = 0;
+	let a = o, n = 0, doubt = false;
 
 	while ( a !== null && a !== undefined ) {
 
 		const c = a[ kOrder ];
-		if ( c !== undefined && c.version === allOrders ) listMirror( c.late, o, h, world, - 1 );
+		if ( c !== undefined && c.version === allOrders ) { listMirror( c.late, o, h, world, - 1 ); if ( doubt ) c.late.doubt = true; }
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: let the orders be rebuilt instead
 		if ( isBarrier( a, a.parent ) ) return; // the passes from further up do not compute what is below it (see walkListed)
 		a = a.parent;
+		// user code has had this parent's array: it may have taken `o` out by hand, and then no pass from up here may write
+		// its matrix. The next pass makes its order again, which lists what is really there.
+		if ( ( U8[ a[ kF ] + 1 ] & X_C ) !== 0 ) doubt = true;
 
 	}
 
@@ -1512,7 +1516,7 @@ export function exposeLocal( o ) {
 
 	}
 
-	if ( h.t !== null && h.t !== FRESH ) h.t.lm = m;
+	if ( h.t !== null && h.t.p !== null ) h.t.lm = m;
 	return m;
 
 }
@@ -1522,11 +1526,11 @@ export function goForeign( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	h.mw = null;
-	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = X_L | X_W; o[ kForeign ] = true; return; } // pending: its matrices are three's already
+	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = xb | X_L | X_W; o[ kForeign ] = true; return; } // pending: its matrices are three's already
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
-	U8[ f + 1 ] = X_L | X_W;
-	if ( h.t !== null && h.t !== FRESH ) h.t.lm = o[ kMatrix ];
+	U8[ f + 1 ] = xb | X_L | X_W;
+	if ( h.t !== null && h.t.p !== null ) h.t.lm = o[ kMatrix ];
 	o[ kForeign ] = true;
 	treeChanged( o );
 
@@ -1584,10 +1588,10 @@ export function composeLocal( o ) {
 	const h = o[ kSlot ], f = h.f, x = h.x;
 	let t = h.t;
 
-	if ( t === null || t === FRESH ) { // a detached one was looked at when it went: a scratch object pays nothing more per call
+	if ( t === null || t.p === null ) { // a detached one was looked at when it went: a scratch object pays nothing more per call
 
 		if ( ownsTransform( o ) === false ) return false;
-		if ( t === FRESH ) t = detachTRS( o, h );
+		if ( t !== null && t.p === null ) t = detachTRS( o, h );
 
 	}
 
@@ -1803,7 +1807,7 @@ const OUT_U = wasmBroken ? 0 : _map.outU >>> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 3 << 11 );
-let _n, _barriers, _bat, _bend, _bup, _ex, _objs, _partial;
+let _n, _barriers, _bat, _bend, _bup, _ex, _objs, _partial, _kids, _odd;
 let _baseUMW, _baseUWM, _baseUM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
 
 /** Called once by Object3D.js. */
@@ -1839,7 +1843,9 @@ export function ownsTransform( o ) {
 // a child of `o` that a tree pass drives from JS instead of computing it
 function isBarrier( child, o ) {
 
-	return child[ kForeign ] !== false || child[ kPivot ] !== null || child.parent !== o || child.updateMatrixWorld !== _baseUMW || child.updateWorldMatrix !== _baseUWM || child.updateMatrix !== _baseUM;
+	// null or undefined in the array: three would call it and throw there; so does the pass, at the same point
+	// ( kParent: a class field `parent` over the accessor leaves it at null, so such an object is always driven from JS )
+	return child === null || child === undefined || child[ kForeign ] !== false || child[ kPivot ] !== null || child[ kParent ] !== o || child.updateMatrixWorld !== _baseUMW || child.updateWorldMatrix !== _baseUWM || child.updateMatrix !== _baseUM;
 
 }
 
@@ -1850,11 +1856,14 @@ function walk( o, parentPos, isNew ) {
 	const xb = U8[ o[ kF ] + 1 ];
 	if ( xb !== 0 ) { const h = o[ kSlot ]; if ( ( xb & X_W ) !== 0 ) listMirror( _ex, o, h, true, k ); if ( ( xb & X_L ) !== 0 ) listMirror( _ex, o, h, false, k ); }
 
-	const children = o.children;
+	const children = kidsOf( o );
+	if ( ( xb & X_C ) !== 0 || children !== o[ kChildren ] ) listKids( _kids, o, children, k );
 
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
+		if ( child === null || child === undefined ) { _barriers.push( child ); _bat.push( _n ); _bup.push( k, c ); _bend.push( _n ); _partial = true; continue; } // three calls it, and throws, at this point of the pass
+
 		const fresh = isNew || ( child[ kForeign ] === false && ( child[ kSlot ].t !== null || I32[ ( child[ kF ] - 12 ) >>> 2 ] !== i ) );
 		if ( fresh && child[ kForeign ] === false ) ownsTransform( child );
 
@@ -1866,7 +1875,7 @@ function walk( o, parentPos, isNew ) {
 			// positions are in the order for the other readers; the matrix pass steps over them.
 			_barriers.push( child );
 			_bat.push( _n ); _bup.push( k, c );
-			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k, fresh ); else _partial = true;
+			if ( child[ kI ] !== undefined && child[ kParent ] === o ) walkListed( child, k, fresh ); else _partial = true;
 			_bend.push( _n );
 
 		} else {
@@ -1887,16 +1896,138 @@ function walk( o, parentPos, isNew ) {
 function walkListed( o, parentPos, isNew ) {
 
 	const k = enter( o, parentPos );
-	const children = o.children;
+	const children = kidsOf( o );
+	if ( ( U8[ o[ kF ] + 1 ] & X_C ) !== 0 || children !== o[ kChildren ] ) listKids( _kids, o, children, k );
 
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
-		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child ); walkListed( child, k, fresh ); } else _partial = true;
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child[ kParent ] === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child ); walkListed( child, k, fresh ); } else _partial = true;
 
 	}
 
 	_scratch[ 3 * k + 1 ] = _n;
+
+}
+
+// ---- children arrays user code holds ------------------------------------------------------------
+// add(), remove() and the setters report what they do (treeChanged). An array that user code has read (object.children,
+// kids.js) can be edited in place without a word: an order therefore keeps a copy of each such array in its tree and
+// compares the elements, by identity, before it is used. An array nobody has read costs nothing.
+//   i, arr, snap, pos   the object's slot, its array, a copy of that, the object's position in the order (- 1: read since the build)
+//   late                how many of them were read since the build
+//   next, open, ci, cp  a pass with JS-driven children: the next entry to begin, those begun and not finished, and for
+//                       each entry the child to look at next and that child's position (kidsHold); run counts such passes
+// An object held in a deep Proxy (Vue's reactive state) gives a proxy of its array, whose elements are proxies: array and copy
+// are taken by the same road, so they agree; objects are told apart by slot, orders by stamp, never by identity.
+
+function kidList() { return { i: [], arr: [], snap: [], pos: [], late: 0, run: 0, next: 0, open: [], ci: [], cp: [] }; }
+const NO_KIDS = [];
+
+function listKids( list, o, children, pos ) {
+
+	if ( list === _kids && children !== o[ kChildren ] && Object.prototype.hasOwnProperty.call( o, 'children' ) ) _odd = true; // a class field over the accessor: replacing it is not reported
+	list.i.push( o[ kI ] ); list.arr.push( children ); list.snap.push( copyKids( children ) ); list.pos.push( pos );
+	if ( pos === - 1 ) list.late ++;
+
+}
+
+function copyKids( a ) {
+
+	if ( a === null || a === undefined || a.length === 0 ) return NO_KIDS; // (three throws where it reads the length: so does the walk)
+	return Array.isArray( a ) ? a.slice() : Array.from( a );
+
+}
+
+/** `object.children` was read, or is about to be replaced: user code holds the array from now on. */
+export function holdKids( o ) {
+
+	const f = o[ kF ];
+	if ( f === undefined || ( U8[ f + 1 ] & X_C ) !== 0 ) return;
+	U8[ f + 1 ] |= X_C;
+	if ( ex === null ) return; // no order yet
+	const children = o[ kChildren ];
+	let n = 0;
+
+	for ( let a = o; a !== null && a !== undefined; a = a.parent ) {
+
+		for ( let c = a[ kOrder ]; c !== undefined && c !== null; c = c.prev ) if ( c.version === allOrders || c.busy !== 0 ) listKids( c.kids, o, children, - 1 );
+		if ( ++ n > 64 ) { allOrders ++; return; }
+
+	}
+
+}
+
+// has user code edited an array of this order in place?
+function kidsMoved( c ) {
+
+	const { arr, snap } = c.kids;
+
+	for ( let j = 0, n = arr.length; j < n; j ++ ) {
+
+		if ( sameKids( arr[ j ], snap[ j ] ) === false ) { topoVersion ++; c.version = 0; return true; }
+
+	}
+
+	return c.odd;
+
+}
+
+function sameKids( a, b ) {
+
+	const l = b.length;
+	if ( a.length !== l ) return false;
+	for ( let i = 0; i < l; i ++ ) if ( a[ i ] !== b[ i ] ) return false;
+	return true;
+
+}
+
+// In a pass with JS-driven children, before the kernel range [ from, to ) and the JS-driven child b at `to` (b past the last:
+// the end): do the held arrays still name what the order has there? Looks at each element once per pass, when the pass gets to it, as three's loops do. A
+// loop that has begun goes by the length the array had then: an element that is gone differs, one added at the end does not count.
+function kidsHold( c, from, to, b ) {
+
+	const { arr, snap, pos, open, ci, cp } = c.kids, objs = c.objs, at = c.ptr >>> 2;
+	const last = b === c.bat.length, holder = last ? - 1 : c.bup[ 2 * b ], index = last ? 0 : c.bup[ 2 * b + 1 ]; // whose loop calls b, and at which element
+	let ok = true;
+
+	for ( let e = c.kids.next; e < pos.length && pos[ e ] < to; e = ++ c.kids.next ) {
+
+		if ( pos[ e ] < from ) continue; // below a JS-driven child: that child's own pass looks at it
+		if ( arr[ e ].length !== snap[ e ].length ) ok = false;
+		ci[ e ] = 0; cp[ e ] = pos[ e ] + 1;
+		open.push( e );
+
+	}
+
+	for ( let j = open.length - 1; j >= 0; j -- ) {
+
+		const e = open[ j ], a = arr[ e ], s = snap[ e ], l = s.length, own = pos[ e ] === holder, end = U32[ at + 3 * pos[ e ] + 1 ];
+		let i = ci[ e ], p = cp[ e ];
+
+		// up to b, and not a step further: b's code may change what comes after it
+		while ( i < l && ( own ? i <= index : p < to || last ) ) {
+
+			if ( a[ i ] !== s[ i ] ) ok = false;
+			if ( p < end && objs[ p ] === s[ i ] ) p = U32[ at + 3 * p + 1 ]; // (one that is not in the order takes no position)
+			i ++;
+
+		}
+
+		ci[ e ] = i; cp[ e ] = p;
+		if ( i >= l ) open.splice( j, 1 );
+
+	}
+
+	return ok;
+
+}
+
+/** The children array `node` had when the order was made (user code that ran since may have given it another). */
+export function kidsThen( c, node ) {
+
+	const j = c.kids.i.indexOf( node[ kI ] );
+	return j === - 1 ? kidsOf( node ) : c.kids.arr[ j ];
 
 }
 
@@ -1906,12 +2037,16 @@ function buildOrder( root, c ) {
 
 	if ( isNew || c.busy !== 0 ) { // busy: a pass is under way with it (a render inside an override), and goes on with what it has
 
-		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, busy: 0 };
+		// a pass or a traversal that goes on with the old record has to hear of arrays user code gets hold of (holdKids)
+		let prev = isNew ? null : c;
+		for ( let p = c, n = 0; p !== null && p !== undefined; p = p.prev ) if ( ++ n === 8 ) p.prev = null; // ( busy stays up where a child threw )
+
+		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, busy: 0 };
 		segRegistry.register( c, c.seg );
 
 	}
 
-	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false;
+	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false; _kids = c.kids = kidList(); _odd = false;
 
 	try {
 
@@ -1919,7 +2054,7 @@ function buildOrder( root, c ) {
 
 	} finally {
 
-		_objs = null;
+		_objs = null; _kids = null;
 
 	}
 
@@ -1938,7 +2073,7 @@ function buildOrder( root, c ) {
 	}
 
 	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
-	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial;
+	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.odd = _odd;
 	c.barriers = nb > 0 ? _barriers : null;
 	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
@@ -1961,14 +2096,15 @@ function buildOrder( root, c ) {
  *            organ off), a non-Object3D child, or a child whose .parent is not the node listing it
  *   stamp    a number no other build of any order has: keep it next to whatever you derive from the order
  *
- * Do not hold on to the returned object's other fields. Editing a `children` array directly is not seen
- * (as for the matrix update): `treeChanged( node )` reports it.
+ * Do not hold on to the returned object's other fields. Every call looks for direct edits of the `children` arrays
+ * user code has got hold of (kidsMoved): call it again where such code may have run. Code that goes on using a record
+ * while user code runs keeps `busy` up meanwhile: an order built then is a new record.
  */
 export function orderOf( root ) {
 
 	if ( root[ kI ] === undefined ) return null;
 	const c = root[ kOrder ];
-	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY ) ? buildOrder( root, c ) : c;
+	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) ) ? buildOrder( root, c ) : c;
 
 }
 
@@ -2055,7 +2191,7 @@ export function updateTree( root, force, viaUWM ) {
 	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
 	const f = force ? 1 : 0;
 
-	if ( root.children.length === 0 ) {
+	if ( kidsOf( root ).length === 0 ) {
 
 		coverage.handled ++;
 		updateLeaf( root, rh, f );
@@ -2065,7 +2201,7 @@ export function updateTree( root, force, viaUWM ) {
 	}
 
 	let c = root[ kOrder ];
-	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.e.length > 0 ) ) c = buildOrder( root, c );
+	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) || c.late.doubt === true || ( c.barriers !== null && ( c.late.e.length > 0 || c.kids.late > 0 ) ) ) c = buildOrder( root, c );
 
 	const count = c.count, p = c.seg.ptr;
 	coverage.handled += c.covered;
@@ -2101,6 +2237,8 @@ export function updateTree( root, force, viaUWM ) {
 	const bat = c.bat, bend = c.bend, bu = c.bu, epos = exl.pos, nb = barriers.length;
 	const e1 = epoch;
 	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch;
+	const kids = c.kids, nk = kids.i.length, run = ++ kids.run, stamp = c.stamp;
+	if ( nk > 0 ) { kids.next = 0; kids.open.length = 0; kidsHold( c, 0, bat[ 0 ], 0 ); } // puts the cursors where the first child is reached
 
 	for ( let j = 0; j <= nb; j ++ ) {
 
@@ -2140,17 +2278,22 @@ export function updateTree( root, force, viaUWM ) {
 
 		// the JS-driven child, at the place stock's traversal reaches it
 		// (its parent is in the updated set, so stock would pass force = true, exactly if the set reaches past here)
-		const forced = at < bu[ j ];
+		const uj = bu[ j ], forced = at < uj;
 		from = bend[ j ];
 		e0 = epoch;
 		c.busy ++; // (left up if the child throws: the next build then takes a new record, no harm)
 		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
 		c.busy --;
+		bu[ j ] = uj; // (a pass over this same order inside that call writes its own)
 
-		if ( c.version !== allOrders || root[ kOrder ] !== c ) { // its code changed the tree: the rest goes as three's own loops would go on
+		// its code changed the tree, or the arrays: the rest goes as three's own loops would go on (also where it got hold of
+		// an array for the first time: once per array, the next pass knows it)
+		if ( c.version !== allOrders || root[ kOrder ].stamp !== stamp || c.odd === true || kids.i.length !== nk || kids.run !== run || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false ) ) {
 
 			c.quietEpoch = - 1;
-			finishByHand( root, c, j, bu[ j ], viaUWM );
+			c.busy ++; // the record is read between calls that may run user code
+			finishByHand( root, c, j, uj, viaUWM );
+			c.busy --;
 			return;
 
 		}
@@ -2182,17 +2325,20 @@ function finishByHand( root, c, j, u, viaUWM ) {
 
 	for ( ; ; ) {
 
-		const node = c.objs[ q ], children = node.children, end = U32[ ( c.ptr >>> 2 ) + 3 * q + 1 ];
+		const node = c.objs[ q ], children = kidsThen( c, node ), end = U32[ ( c.ptr >>> 2 ) + 3 * q + 1 ];
 		const force = end <= u; // the updated set reaches the end of this node's subtree: the node is in it
-		let l = children.length;
-		if ( c.partial === false ) { l = 0; for ( let s = q + 1; s < end; s = U32[ ( c.ptr >>> 2 ) + 3 * s + 1 ] ) l ++; }
+		let l = 0;
+		for ( let s = q + 1; s < end; s = U32[ ( c.ptr >>> 2 ) + 3 * s + 1 ] ) l ++;
+		if ( c.partial === true ) for ( let b = 0; b < c.bat.length; b ++ ) if ( c.bup[ 2 * b ] === q && c.bat[ b ] === c.bend[ b ] ) l ++; // those not in the order
 
 		for ( i ++; i < l; i ++ ) if ( viaUWM === true ) children[ i ].updateWorldMatrix( false, true, force ); else children[ i ].updateMatrixWorld( force );
 
 		if ( node === root ) return;
 
 		const p = U32[ ( c.ptr >>> 2 ) + 3 * q + 2 ];
-		if ( c.partial === false ) { i = 0; for ( let s = p + 1; s !== q; s = U32[ ( c.ptr >>> 2 ) + 3 * s + 1 ] ) i ++; } else i = c.objs[ p ].children.indexOf( node );
+		i = 0;
+		for ( let s = p + 1; s !== q; s = U32[ ( c.ptr >>> 2 ) + 3 * s + 1 ] ) i ++;
+		if ( c.partial === true ) for ( let b = 0; b < j; b ++ ) if ( c.bup[ 2 * b ] === p && c.bat[ b ] === c.bend[ b ] ) i ++;
 		q = p;
 
 	}

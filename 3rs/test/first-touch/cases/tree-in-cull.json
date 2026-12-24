@@ -1,5 +1,5 @@
 {
-"about": "B11, known. A geometry's own computeBoundingSphere changes the tree while the scene is being culled.",
+"about": "B11. A geometry's own computeBoundingSphere changes the tree while the scene is being culled.",
 "cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},
