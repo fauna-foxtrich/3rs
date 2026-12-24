@@ -1,7 +1,7 @@
 # python3 3rs/tools/picking-mutants.py [name ...]
 # Each mutant breaks one decision of the picking organ; scenarios/picking.js (Node harness, no minimum sizes) must then
 # fail: records that differ, or a crash. The kernel's ray functions may offer too many candidates (stock's code checks each
-# again), so only mutants that lose one can show. Those named zeros-..., tasks-... and life-... are for zeros.mjs, tasks.mjs and lifetime.mjs in 3rs/test/picking instead. Rust mutants rebuild the modules. Files are restored after each run.
+# again), so only mutants that lose one can show. Those named zeros-..., tasks-..., life-... and walk-... are for zeros.mjs, tasks.mjs, lifetime.mjs and walk.mjs in 3rs/test/picking instead. Rust mutants rebuild the modules. Files are restored after each run.
 import subprocess, sys, os, time
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
 RS, JS, GET, HOOK = '3rs/kernel/src/pick.rs', 'src/wasm/pickrays.js', 'src/wasm/getters.js', 'src/wasm/pick.js'
@@ -92,6 +92,39 @@ M = {
  'life-later-copies': ('src/wasm/raycast.js', '	watch.unregister( b );', ''),
  'life-no-copies': ('src/wasm/raycast.js', '	if ( c.state === READY && c.block.ptr === 0 ) c.state = 0;', ''),
  'life-watch-again': ('src/wasm/raycast.js', 'c.names = null; c.watched = false;', 'c.names = null;'),
+ # a whole tree in one go
+ 'walk-own-layers': ('src/wasm/raywalk.js', 'kind === ALIEN ? object.layers.test( raycaster.layers ) : ', ''),
+ 'walk-alien': ('src/wasm/raywalk.js', 'if ( hasOwn.call( l, \'mask\' ) || l.test !== _three.test ) kind = ALIEN;', 'if ( false ) kind = ALIEN;'),
+ 'walk-method': ('src/wasm/raywalk.js', '( q === MESH ? f !== mesh : stockRays.get( f ) !== q )', 'false'),
+ 'walk-group-method': ('src/wasm/raywalk.js', 'if ( q === NOTHING && f === nothing ) continue;', 'if ( q === NOTHING ) continue;'),
+ 'walk-geometry': ('src/wasm/raywalk.js', 'q === OTHER || q === NOTHING || U32[ gslot[ k ] ] !== gid[ k ] || (', 'q === OTHER || q === NOTHING || ('),
+ 'walk-held': ('src/wasm/raywalk.js', 'const held = ( U8[ flags[ k ] ] & HANDED_WORLD ) !== 0,', 'const held = false,'),
+ 'walk-near': ('src/wasm/raywalk.js', 'nx = ux + dx * near,', 'nx = ux,'),
+ 'walk-inside': ('src/wasm/raywalk.js', 'if ( ! ( vv <= rr ) ) {', '{'),
+ 'walk-scale': ('src/wasm/raywalk.js', 'e8 * e8 + e9 * e9 + e10 * e10 ) );', '0 ) );'),
+ 'walk-early': ('src/wasm/raywalk.js', '> 1.000001 * R * R * ( e0', '> 0.5 * R * R * ( e0'),
+ 'walk-threshold': ('src/wasm/raywalk.js', 'own ? own.threshold : NaN', '0'),
+ 'walk-line-behind': ('src/wasm/raywalk.js', 'if ( ! ( t < 0 ) ) {', '{'),
+ 'walk-tame-always': ('src/wasm/raywalk.js', '	if ( kind >= ASK || kind === NOTHING ) return false;', '	return true;'),
+ 'walk-tame-vertex': ('src/wasm/raywalk.js', 'object.getVertexAttribute !== a.getVertexAttribute || ', ''),
+ 'walk-tame-side': ('src/wasm/raywalk.js', 'else if ( isValue( m, \'side\' ) === false ) return false;', ''),
+ 'walk-tame-sphere': ('src/wasm/raywalk.js', 'g.computeBoundingSphere !== own.geometry.computeBoundingSphere', 'false'),
+ 'walk-tame-reads': ('src/wasm/raywalk.js', 'if ( a && stockReads( a ) === false ) return false;', ';'),
+ 'walk-tree-changed': ('src/wasm/raywalk.js', 'orderHolds( c ) === false || root[ kOrder ] !== c || c.stamp !== stamp || ', ''),
+ 'walk-patched': ('src/wasm/raywalk.js', '|| threes() === false ) {', ') {'),
+ 'walk-spheres-again': ('src/wasm/raywalk.js', '			_epoch ++;\n			next', '			next'),
+ 'walk-rest-below': ('src/wasm/raywalk.js', '	if ( below ) {\n\n		const children', '	if ( true ) {\n\n		const children'),
+ 'walk-rest-length': ('src/wasm/raywalk.js', 'for ( i ++; i < l; i ++ ) walk(', 'for ( i ++; i < children.length; i ++ ) walk('),
+ 'walk-rest-then': ('src/wasm/raywalk.js', 'children = kidsThen( c, objs[ parent ] )', 'children = kidsOf( objs[ parent ] )'),
+ 'walk-stamp': ('src/wasm/raywalk.js', 'if ( note.stamp !== c.stamp ) {\n\n		const known', 'if ( false ) {\n\n		const known'),
+ 'walk-kids': ('src/wasm/raywalk.js', 'let k = kids ? 1 : 0,', 'let k = 0,'),
+ 'walk-odd': ('src/wasm/raywalk.js', 'c.partial === true || c.odd === true ||', 'c.odd === true ||'),
+ 'walk-accessor': ('src/wasm/raywalk.js', '\'value\' in Object.getOwnPropertyDescriptor( r, \'raycast\' ) === false || ', ''),
+ 'walk-class-geometry': ('src/wasm/raywalk.js', 'return drawn( proto, \'geometry\' ) && drawn( proto, \'material\' ) ? 2 : 1;', 'return 2;'),
+ 'walk-foreign': ('src/wasm/raywalk.js', 'o[ kForeign ] !== false || ', ''),
+ 'walk-says-no': ('src/wasm/raywalk.js', 'next = below ? p + 1 : slab.U32[ ( c.ptr >>> 2 ) + 3 * p + 1 ];', 'next = p + 1;'),
+ 'walk-next': ('src/wasm/raywalk.js', 'next = below ? p + 1 : ', 'next = below ? _upTo : '),
+ 'walk-no-geometry': (JS, '	if ( object.material === undefined ) return UNKNOWN; // three\'s code returns, geometry or no\n', ''),
  'zeros-left-behind': ('src/objects/InstancedMesh.js', '_instanceIntersects.length === 0 ? ', 'true ? '),
 }
 # cannot change a result, and why
@@ -102,12 +135,12 @@ KNOWN = {
 }
 BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
-OWN = {'zeros': ['3rs/test/picking/zeros.mjs'], 'tasks': ['3rs/test/picking/tasks.mjs'], 'life': ['--expose-gc', '3rs/test/picking/lifetime.mjs']}
+OWN = {'walk': ['3rs/test/picking/walk.mjs', '--always', '--seeds', '1200'], 'zeros': ['3rs/test/picking/zeros.mjs'], 'tasks': ['3rs/test/picking/tasks.mjs'], 'life': ['--expose-gc', '3rs/test/picking/lifetime.mjs']}
 def tests(name): return OWN[name.split('-')[0]] if name.split('-')[0] in OWN else ['3rs/diff/node-run.mjs', 'picking.js', '8']
 alive = bad = 0
 # the unchanged tree must pass here: else every mutant below would look killed
 def verdict(test, r):  # True: it passed; False: it found a difference; None: neither, the run says nothing
-    if '/picking/' in test[-1]: return True if r.returncode == 0 and r.stdout.endswith('\nPASS\n') else False if r.stdout.split('\n')[-2:-1] and r.stdout.split('\n')[-2].startswith('FAIL') else None
+    if any('/picking/' in t for t in test): return True if r.returncode == 0 and r.stdout.endswith('\nPASS\n') else False if r.stdout.split('\n')[-2:-1] and r.stdout.split('\n')[-2].startswith('FAIL') else None
     if r.returncode == 0: return True if r.stdout.count('BIT-EXACT') == 8 else None
     return False if 'DIFFERS' in r.stdout or 'scenarios/picking.js' in r.stderr else None # (the scenario throws at what it finds itself)
 def play(test): return subprocess.run(['node', *test], cwd=R, capture_output=True, text=True, env=env, timeout=600)

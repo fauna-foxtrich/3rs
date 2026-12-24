@@ -77,7 +77,7 @@ function program( X, seed ) {
 			if ( chance( 0.02 ) ) { o.layers = new Few(); }
 			if ( chance( 0.02 ) ) { o.layers = new X.Layers(); o.layers.set( Math.floor( r() * 2 ) ); }
 			if ( chance( 0.005 ) ) Object.defineProperty( o, 'children', { value: o.children, writable: true, enumerable: true, configurable: true } );
-			if ( chance( 0.01 ) && o.isMesh && o.getVertexAttribute ) o.getVertexAttribute = function ( n, i, v ) { once( 'vertex ' + o.name, true ); return Object.getPrototypeOf( o ).getVertexAttribute.call( this, n, i, v ); };
+			if ( chance( 0.04 ) && o.isMesh && o.getVertexAttribute ) o.getVertexAttribute = function ( n, i, v ) { once( 'vertex ' + o.name, true ); return Object.getPrototypeOf( o ).getVertexAttribute.call( this, n, i, v ); };
 
 		}
 
@@ -108,14 +108,14 @@ function program( X, seed ) {
 	// what user code may do in the middle of a raycast or between two
 	const act = () => {
 
-		if ( wild !== 2 || deep > 0 || chance( 0.75 ) ) return;
+		if ( wild !== 2 || deep > 0 || chance( within > 0 ? 0.4 : 0.75 ) ) return;
 		change( true );
 
 	};
 	const inside = ( a, o ) => { for ( ; o; o = o.parent ) if ( o === a ) return true; return false; };
 	const change = during => {
 
-		const o = one( all ), b = one( all ), k = Math.floor( r() * ( wild === 0 ? 14 : 28 ) );
+		const o = one( all ), b = one( all ), k = Math.floor( r() * ( wild === 0 ? 14 : 29 ) );
 		log( 'change ' + k + ' ' + o.name );
 
 		switch ( k ) {
@@ -136,7 +136,7 @@ function program( X, seed ) {
 			case 15: { const c = scene.children, i = Math.floor( r() * c.length ); c.push( ...c.splice( i, 1 ) ); break; }
 			case 16: if ( scene.children.length > 1 ) scene.children.length --; break;
 			case 17: if ( chance( 0.3 ) ) scene.children.push( make() ); break; // its parent is not told
-			case 18: o.children = o.children.slice(); break;
+			case 18: o.children = o.children.slice().reverse(); break;
 			case 19: if ( o instanceof Got ) break; o.raycast = chance( 0.5 ) ? () => { log( 'late ' + o.name ); return chance( 0.5 ); } : X.Mesh.prototype.raycast; if ( chance( 0.3 ) ) delete o.raycast; break;
 			case 20: o.layers = chance( 0.5 ) ? new Few() : new X.Layers(); break;
 			case 21: if ( chance( 0.5 ) ) o.material = undefined; break;
@@ -150,6 +150,13 @@ function program( X, seed ) {
 				const P = one( [ X.Mesh, X.Line, X.Points, X.Object3D ] ).prototype, was = P.raycast, first = all.length;
 				P.raycast = function ( c, l ) { if ( this.name === 'o' + first % 7 ) log( 'patched ' + this.name ); return was.call( this, c, l ); };
 				restore = () => { P.raycast = was; restore = null; };
+
+			} else restore(); break;
+			case 28: if ( restore === null ) { // what three's raycast() goes by
+
+				const [ P, name ] = one( [ [ X.Ray, 'intersectSphere' ], [ X.Ray, 'intersectsSphere' ], [ X.Sphere, 'containsPoint' ], [ X.Layers, 'test' ] ] ), was = P.prototype[ name ];
+				P.prototype[ name ] = function ( a, b ) { once( 'patched ' + name ); const x = was.call( this, a, b ); return name === 'containsPoint' ? true : x; };
+				restore = () => { P.prototype[ name ] = was; restore = null; };
 
 			} else restore(); break;
 			case 27: { const g = one( geometries ); if ( g && g.attributes.position && chance( 0.4 ) ) g.boundingSphere = undefined; break; }
@@ -181,7 +188,7 @@ function program( X, seed ) {
 			const list = chance( 0.1 ) ? [ { distance: 2, object: scene } ] : [], from = r();
 			try {
 
-				if ( from < 0.75 ) rc.intersectObject( scene, true, list ); else if ( from < 0.9 ) rc.intersectObjects( scene.children, true, list ); else if ( from < 0.95 ) rc.intersectObjects( scene.children.slice(), true, list ); else rc.intersectObject( one( all ), chance( 0.8 ), list );
+				if ( from < 0.75 ) rc.intersectObject( scene, true, list ); else if ( from < 0.9 ) rc.intersectObjects( scene.children, true, list ); else if ( from < 0.92 ) rc.intersectObjects( scene.children.slice(), true, list ); else if ( from < 0.95 ) rc.intersectObjects( one( all ).children, true, list ); else rc.intersectObject( one( all ), chance( 0.8 ), list );
 
 			} catch ( e ) { log( e.constructor.name ); }
 
@@ -203,6 +210,21 @@ const FIXED = {
 	'removes the next child'( X, log ) { const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry() ), b = a.clone(), c = a.clone(); s.add( a, b, c ); a.raycast = () => { log( 'a' ); s.remove( b ); }; b.name = 'b'; c.name = 'c'; return s; },
 	'says no, and its child is not asked'( X, log ) { const s = new X.Scene(), a = new X.Group(), b = new X.Mesh( new X.BoxGeometry() ), c = b.clone(); a.add( b ); s.add( a, c ); a.raycast = () => { log( 'no' ); return false; }; b.raycast = () => log( 'never' ); return s; },
 	'a layer of its own'( X, log ) { const s = new X.Scene(), a = new X.Group(), b = new X.Mesh( new X.BoxGeometry() ), c = b.clone(); a.add( b ); s.add( a, c ); a.layers.set( 3 ); c.layers.set( 3 ); b.name = 'below'; return s; },
+	'gives its parent other children'( X, log ) { const s = new X.Scene(), g = new X.Group(), a = new X.Group(), b = new X.Mesh( new X.BoxGeometry() ), c = b.clone(); b.name = 'b'; c.name = 'c'; s.add( g ); g.add( a, b, c ); a.raycast = () => { g.children = [ g.children[ 0 ], g.children[ 2 ], g.children[ 1 ] ]; }; return s; },
+	...Object.fromEntries( Object.entries( { // user code inside three's own raycast() brings a mesh that comes later under the ray, and the next ray finds it away again
+		'a vertex method'( a, f ) { a.getVertexAttribute = function ( ...x ) { f(); return Object.getPrototypeOf( a ).getVertexAttribute.apply( this, x ); }; },
+		'a side that is a getter'( a, f ) { Object.defineProperty( a.material, 'side', { get() { f(); return 0; } } ); },
+		'a sphere method'( a, f, X ) { a.geometry.computeBoundingSphere = function () { f(); X.BufferGeometry.prototype.computeBoundingSphere.call( this ); }; a.renew = () => { a.geometry.boundingSphere = null; }; },
+		'a getX'( a, f ) { a.geometry.index.getX = function ( i ) { f(); return Object.getPrototypeOf( this ).getX.call( this, i ); }; }
+	} ).map( ( [ name, hang ] ) => [ name + ' moves another', ( X, log ) => {
+
+		const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry(), new X.MeshBasicMaterial() ), b = new X.Mesh( new X.BoxGeometry(), new X.MeshBasicMaterial() ), away = new X.Group();
+		const to = x => { b.position.x = x; b.updateMatrixWorld(); };
+		hang( a, () => to( 0 ), X ); b.name = 'b';
+		away.raycast = () => { log( 'away' ); to( 50 ); if ( a.renew ) a.renew(); };
+		s.add( away, a, b ); return s;
+
+	} ] ) ),
 	'moved by one that is asked before it'( X, log ) { const s = new X.Scene(), a = new X.Group(), b = new X.Mesh( new X.BoxGeometry() ); s.add( a, b ); b.position.x = 50; a.raycast = () => { b.position.x = 0; b.updateMatrixWorld(); }; return s; }
 };
 

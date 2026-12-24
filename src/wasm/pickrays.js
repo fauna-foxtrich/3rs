@@ -273,7 +273,7 @@ const UNKNOWN = 0, MISSED = 1, REACHED = 2;
 function reach( object, raycaster ) {
 
 	const geometry = object.geometry;
-	if ( geometry === undefined || geometry === null || object.material === undefined ) return UNKNOWN; // three's code returns, or throws
+	if ( object.material === undefined ) return UNKNOWN; // three's code returns, geometry or no
 	const sphere = geometry.boundingSphere;
 	if ( sphere === null || Ray.prototype.intersectSphere !== _stock.sphere || Sphere.prototype.applyMatrix4 !== _stock.move || Sphere.prototype.containsPoint !== _stock.inside ) return UNKNOWN;
 

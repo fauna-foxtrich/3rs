@@ -93,7 +93,9 @@ const noKernel = () => isOff() || slab.organReady( 'batched', _wasm ) === false;
 
 // taken at load through a pure expression, so a bundle without BatchedMesh / InstancedMesh drops it (and Mesh with it)
 const meshRaycast = /*@__PURE__*/ ( () => Mesh.prototype.raycast )();
-const rayIntersectSphere = /*@__PURE__*/ ( () => Ray.prototype.intersectSphere )(); // what the sphere gate of Mesh.raycast calls
+// what the sphere gate of Mesh.raycast calls
+const _gate = /*@__PURE__*/ ( () => ( { hit: Ray.prototype.intersectSphere, move: Sphere.prototype.applyMatrix4, inside: Sphere.prototype.containsPoint } ) )();
+const gateStock = () => Ray.prototype.intersectSphere === _gate.hit && Sphere.prototype.applyMatrix4 === _gate.move && Sphere.prototype.containsPoint === _gate.inside;
 
 // header slots, params slots, flags: keep in step with 3rs/kernel/src/batched.rs
 const H_N = 0, H_OPTS = 1, H_SMUL = 2, H_CMUL = 3, H_MERGED = 4, H_MISSING = 6, H_GCOUNT = 7;
@@ -909,7 +911,7 @@ function batchedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	const st = mesh[ kBatched ];
 
-	if ( st === null || probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere || probe.material === undefined || ready( mesh, st ) === false ) {
+	if ( st === null || probe.raycast !== meshRaycast || gateStock() === false || probe.material === undefined || ready( mesh, st ) === false ) {
 
 		if ( st !== null ) batchedStats.fallbacks ++;
 		return null;
@@ -1052,7 +1054,7 @@ function instancedComputeBoundingSphere_( mesh, geometry, count ) {
 export function instancedRaycastCandidates( mesh, raycaster, probe, count ) { return tally( instancedRaycastCandidates_( mesh, raycaster, probe, count ) ); }
 function instancedRaycastCandidates_( mesh, raycaster, probe, count ) {
 
-	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;
+	if ( probe.raycast !== meshRaycast || gateStock() === false ) return null;
 	if ( ! ( count > 0 ) ) return new Uint32Array( 0 );
 
 	const geometry = probe.geometry;

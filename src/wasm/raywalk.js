@@ -299,7 +299,6 @@ function rest( c, k, below, raycaster, intersects, walk ) {
 // Per root: the stamp of its tree when last seen, for how many rays it has been that, how many it must be before it is read, and
 // the digest. Only for trees in which three's walk found MIN.objects ( Raycaster.js counts them ), so that no small one is ordered to be known as such.
 const notes = /*@__PURE__*/ new WeakMap();
-let busy = false;
 
 /** How many objects three's walk has just visited below and at `root`. */
 export function walked( root, count ) {
@@ -315,7 +314,7 @@ export function walked( root, count ) {
  */
 export function cast( root, kids, raycaster, intersects, walk ) {
 
-	if ( busy === true || root === null || root === undefined || root[ kI ] === undefined ) return false;
+	if ( root === null || root === undefined || root[ kI ] === undefined ) return false;
 	let note = notes.get( root );
 
 	if ( note === undefined ) {
@@ -347,7 +346,7 @@ export function cast( root, kids, raycaster, intersects, walk ) {
 	const d = note.digest !== null ? note.digest : ( note.digest = digest( c ) );
 	if ( d.odd === true || ! raycaster.layers || typeof raycaster.layers.mask !== 'number' || Array.isArray( intersects ) === false || intersects.push !== Array.prototype.push ) return decline();
 
-	busy = true; c.busy ++; // (an order made by user code on the way is then another record: slab.js)
+	c.busy ++; // (an order made by user code on the way is then another record: slab.js)
 
 	try {
 
@@ -355,7 +354,7 @@ export function cast( root, kids, raycaster, intersects, walk ) {
 
 	} finally {
 
-		busy = false; c.busy --;
+		c.busy --;
 		_material = _geometry = null;
 
 	}
@@ -390,14 +389,12 @@ function run( root, c, d, kids, raycaster, intersects, walk ) {
 		for ( let j = 0; j < m; j ++ ) {
 
 			const p = _found[ j ];
-			if ( p < k ) continue; // below one that said no
 			const object = objs[ p ], kind = kinds[ p ];
 			let below = true, f = null;
 			if ( kind === ALIEN ? object.layers.test( raycaster.layers ) : ( slab.U32[ mask[ p ] ] & raycaster.layers.mask ) !== 0 ) { walkStats.called ++; f = object.raycast; below = f.call( object, raycaster, intersects ) !== false; }
 			else if ( kind !== ALIEN ) continue;
 
-			if ( below === false ) k = slab.U32[ ( c.ptr >>> 2 ) + 3 * p + 1 ];
-			if ( tame( object, f, kind ) ) continue;
+			if ( tame( object, f, kind ) ) continue; // (three's own never say no)
 			_material = _geometry = null;
 
 			// Something of the user's may have run. Is the tree still the one that was read?
@@ -412,12 +409,12 @@ function run( root, c, d, kids, raycaster, intersects, walk ) {
 			}
 
 			_epoch ++;
-			next = below ? p + 1 : k;
+			next = below ? p + 1 : slab.U32[ ( c.ptr >>> 2 ) + 3 * p + 1 ];
 			break; // and test the others again
 
 		}
 
-		k = Math.max( k, next );
+		k = next;
 
 	}
 
