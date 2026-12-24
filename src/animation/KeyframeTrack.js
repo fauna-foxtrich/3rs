@@ -11,6 +11,7 @@ import { BezierInterpolant } from '../math/interpolants/BezierInterpolant.js';
 import * as AnimationUtils from './AnimationUtils.js';
 import { warn, error } from '../utils.js';
 import { keyframesHandedOut, kTimes, kValues } from '../wasm/anim.js';
+import { retime, keysValid, optimizeKeys } from '../wasm/clips.js'; // 3rs clips: each stands in for a loop, or declines
 
 // 3rs: `times` and `values` are own enumerable accessors where stock has own data properties. The kernel path plays a
 // copy of these arrays, and an element written in place leaves no trace: what it can notice is that somebody took the
@@ -335,7 +336,7 @@ class KeyframeTrack {
 
 			const times = this.times;
 
-			for ( let i = 0, n = times.length; i !== n; ++ i ) {
+			if ( retime( times, 1, timeOffset, 0 ) === false ) for ( let i = 0, n = times.length; i !== n; ++ i ) {
 
 				times[ i ] += timeOffset;
 
@@ -366,7 +367,7 @@ class KeyframeTrack {
 
 			const times = this.times;
 
-			for ( let i = 0, n = times.length; i !== n; ++ i ) {
+			if ( retime( times, 1, timeScale, 1 ) === false ) for ( let i = 0, n = times.length; i !== n; ++ i ) {
 
 				times[ i ] *= timeScale;
 
@@ -467,6 +468,8 @@ class KeyframeTrack {
 
 		}
 
+		if ( keysValid( times, values ) ) return valid; // 3rs: nothing to report; else the loops below find it, and report
+
 		let prevTime = null;
 
 		for ( let i = 0; i !== nKeys; i ++ ) {
@@ -538,9 +541,11 @@ class KeyframeTrack {
 
 			lastIndex = times.length - 1;
 
-		let writeIndex = 1;
+		let writeIndex = optimizeKeys( times, values, stride, smoothInterpolation ); // 3rs
+		const done = writeIndex !== 0;
+		if ( done === false ) writeIndex = 1;
 
-		for ( let i = 1; i < lastIndex; ++ i ) {
+		if ( done === false ) for ( let i = 1; i < lastIndex; ++ i ) {
 
 			let keep = false;
 
@@ -608,7 +613,7 @@ class KeyframeTrack {
 
 		// flush last keyframe (compaction looks ahead)
 
-		if ( lastIndex > 0 ) {
+		if ( lastIndex > 0 && done === false ) {
 
 			times[ writeIndex ] = times[ lastIndex ];
 
@@ -673,7 +678,7 @@ function shiftTangentTimes( tangents, timeOffset ) {
 
 	// tangents are [ time, value ] pairs, so only every second entry is a time
 
-	for ( let i = 0, n = tangents.length; i !== n; i += 2 ) {
+	if ( retime( tangents, 2, timeOffset, 0 ) === false ) for ( let i = 0, n = tangents.length; i !== n; i += 2 ) {
 
 		tangents[ i ] += timeOffset;
 
@@ -685,7 +690,7 @@ function scaleTangentTimes( tangents, timeScale ) {
 
 	// tangents are [ time, value ] pairs, so only every second entry is a time
 
-	for ( let i = 0, n = tangents.length; i !== n; i += 2 ) {
+	if ( retime( tangents, 2, timeScale, 1 ) === false ) for ( let i = 0, n = tangents.length; i !== n; i += 2 ) {
 
 		tangents[ i ] *= timeScale;
 

@@ -685,3 +685,7 @@ pub unsafe extern "C" fn seam_update_one(i: usize, force: u32) -> u32 {
 // organ/parse, declared last so the core modules' panic locations (line numbers) stay as on trunk
 #[cfg(feature = "parse")]
 mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; instantiated on its own memory (see the module)
+
+// organ/clips: keyframe arrays, Skeleton.pose, skin weights; part of the anim module, declared last for the same reason
+#[cfg(feature = "anim")]
+mod clips;

@@ -58,6 +58,7 @@ takeViews();
 slab.onGrow( takeViews );
 
 export { organOff };
+export { K as animKernel, attributeSource, _src, lazyEulerOk }; // for clips.js, whose Rust is in the same module
 
 /**
  * Escape-hatch coverage (3rs/gate/README.md). Units: one skeleton update, one skinned-bounds computation, one
