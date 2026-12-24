@@ -263,10 +263,7 @@ export function buildTorusKnot( geometry, radius, tube, tubularSegments, radialS
 }
 
 /** Every parameter but `radius` already clamped by the caller. */
-const CAPSULE_R188 = false;
 export function buildCapsule( geometry, radius, height, capSegments, radialSegments, heightSegments ) {
-
-	if ( CAPSULE_R188 === false ) return declined(); // r188 turned the sign of the caps' uOffset; the kernel's is r187's (3rs/UPSTREAM.md)
 
 	if ( ! finite( radius ) || ! finite( height ) || ! count( capSegments ) || ! count( radialSegments ) || ! count( heightSegments ) ) return declined();
 	const rows = capSegments * 2 + heightSegments;
@@ -438,8 +435,9 @@ export function buildWireframe( geometry, source ) {
 
 		for ( let i = 0; i < ( l === 0 ? 1 : l ); i ++ ) {
 
-			const start = l === 0 ? 0 : groups[ i ].start, count = l === 0 ? index.count : groups[ i ].count;
-			if ( ! Number.isInteger( start ) || ! Number.isInteger( count ) || start < 0 || count < 0 ) return declined();
+			const start = l === 0 ? 0 : groups[ i ].start, count = Math.min( index.count, start + ( l === 0 ? index.count : groups[ i ].count ) ) - start;
+			if ( count <= 0 ) continue; // it begins beyond the index
+			if ( ! Number.isInteger( start ) || ! Number.isInteger( count ) || start < 0 ) return declined();
 			const corners = Math.ceil( count / 3 ) * 3;
 			if ( start + corners > index.array.length ) return declined();
 			list.push( start, corners );

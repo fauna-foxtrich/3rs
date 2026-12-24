@@ -6,6 +6,7 @@ export const name = 'shape-ops';
 
 import { polygons, flatten } from '../../shape-test/gen.js';
 import { Earcut } from '../../../src/extras/Earcut.js';
+import { coverage } from '../../../src/wasm/shape.js';
 
 let font = null;
 
@@ -37,7 +38,7 @@ function glyphPath( THREE, g, scale ) {
 
 }
 
-export async function run( { THREE, rng, record, int, seed } ) {
+export async function run( { THREE, rng, record, int, seed, side } ) {
 
 	if ( font === null ) font = await ( await fetch( new URL( '../../../examples/fonts/helvetiker_regular.typeface.json', import.meta.url ) ) ).json();
 
@@ -158,6 +159,18 @@ export async function run( { THREE, rng, record, int, seed } ) {
 		guard( l + ' Extrude', () => geo( l + ' Extrude', new THREE.ExtrudeGeometry( shape, { curveSegments: cs, depth: 2, bevelSegments: 2 } ) ) );
 		guard( l + ' Extrude along path', () => geo( l + ' Extrude along path', new THREE.ExtrudeGeometry( shape, { curveSegments: cs, steps: 5 + int( 30 ), extrudePath: cat( 'centripetal' ) } ) ) );
 		guard( l + ' Extrude array', () => geo( l + ' Extrude array', new THREE.ExtrudeGeometry( [ shape, shape ], { curveSegments: cs, bevelEnabled: false } ) ) );
+
+	}
+
+	// ---- extrusion: both directions of the outline by both of each hole; the kernel must have made it ----
+	for ( let s = 0; s < 8; s ++ ) {
+
+		const ring = ( x, y, r, turn ) => { const p = Array.from( { length: 5 + int( 9 ) }, ( _, i ) => i ); const q = p.map( i => new THREE.Vector2( x + Math.cos( i / p.length * 6.28318 ) * r, y + Math.sin( i / p.length * 6.28318 ) * r ) ); return turn ? q.reverse() : q; };
+		const shape = new THREE.Shape( ring( 0, 0, 10, s & 1 ) );
+		shape.holes.push( new THREE.Path( ring( - 4, 0, 2, s & 2 ) ), new THREE.Path( ring( 4, 0, 2, s & 4 ) ) );
+		const handled = coverage.handled;
+		geo( `winding ${s}`, new THREE.ExtrudeGeometry( shape, { depth: 2, steps: 1 + int( 3 ), bevelEnabled: rng() < 0.7, bevelSize: 0.3, bevelSegments: 2 } ) );
+		if ( side === 'B' && coverage.handled === handled ) throw new Error( 'shape-ops: the kernel did not extrude the shape with holes' );
 
 	}
 

@@ -179,11 +179,14 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 	{ const g = soup( 90, 0, 1, false ), a = g.attributes.position.array; a[ 4 ] = NaN; a[ 22 ] = Infinity; a[ 31 ] = - Infinity; a[ 40 ] = 3e38; a[ 50 ] = 1e-40; both( 'not finite', g ); }
 	{ const g = new T.BufferGeometry(), a = new Float32Array( Array.from( { length: 270 }, () => pick( [ 1 / 32, 0.0312, 0.0313, - 1 / 32, - 0.0312, - 0.0313, 0 ] ) ) ); g.setAttribute( 'position', new T.BufferAttribute( a, 3 ) ); both( 'ties of Math.round', g ); }
 	{ const g = soup( 90, 0, 1, false ), bits = new Uint32Array( g.attributes.position.array.buffer ); for ( let i = 0; i < 90; i ++ ) if ( i % 3 !== 0 ) bits[ i * 3 ] = pick( [ 0x7fc00000, 0x7fc00001, 0xffc00000 ] ); both( 'several NaNs', g ); }
-	for ( const groups of [ [ [ 0, 12, 0 ], [ 6, 30, 1 ] ], [ [ 3, 10, 0 ] ], [ [ 1, 7, 0 ], [ 0, 0, 1 ] ], [ [ 280, 60, 0 ] ], [ [ 0, Infinity, 0 ] ].slice( 1 ), [ [ 0.5, 6, 0 ] ], [ [ - 3, 6, 0 ] ] ] ) {
+	for ( const groups of [ [ [ 0, 12, 0 ], [ 6, 30, 1 ] ], [ [ 3, 10, 0 ] ], [ [ 1, 7, 0 ], [ 0, 0, 1 ] ], [ [ 280, 60, 0 ] ], [ [ 0, Infinity, 0 ] ].slice( 1 ), [ [ 0.5, 6, 0 ] ], [ [ - 3, 6, 0 ] ], [ [ 0, 30, 0 ], [ 30, Infinity, 1 ] ], [ [ 6, 9000, 0 ], [ 600, 9, 1 ] ], [ [ 301, 9, 1 ] ] ] ) {
 
 		const g = soup( 300, 80, 1, true ); for ( const [ a, b, c ] of groups ) g.addGroup( a, b, c ); both( 'groups ' + JSON.stringify( groups ), g, false );
 
 	}
+
+	{ const g = soup( 300, 80, 1, true ); g.addGroup( 0, 150 ); g.addGroup( 150, Infinity ); g.addGroup( 330, 3 ); both( 'groups past the end', g ); } // r188 stops at the index's count
+	{ const g = soup( 300, 80, 1, true ); g.index.count = 210; g.addGroup( 30, 270 ); both( 'groups past a shortened count', g ); }
 
 	// ones the kernel must leave to stock
 	{ const g = soup( 30, 9, 1, true ); g.index.array[ 7 ] = 60000; both( 'index out of range', g, false ); }
@@ -299,7 +302,7 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 		a.array = none;
 		if ( what === 'index' ) g.index = a; else { g.attributes.position = a; g.index = null; }
 		const label = `${Class.name}: ${what} array ${none}`, made = make( label, () => new Class( g ) ) !== null;
-		if ( made !== ( what === 'position' || Class === T.EdgesGeometry ) ) throw new Error( `${label}: ${made ? 'made' : 'threw'}, not as in r187` ); // (the tests before the kernel run on side A too)
+		if ( made === false ) throw new Error( label + ': threw, not as in r188' ); // (the tests before the kernel run on side A too)
 
 	}
 

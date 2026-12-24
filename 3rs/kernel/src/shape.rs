@@ -1,7 +1,7 @@
 //! 3rs organ `shape`: 2D shape and curve tessellation (earcut, curve sampling, Frenet frames,
 //! Shape/Extrude/Tube buffer generation). Glue: src/wasm/shape.js.
 //!
-//! Everything here mirrors three.js r187 operation-for-operation (left-associated f64, no FMA,
+//! Everything here mirrors three.js r188 operation-for-operation (left-associated f64, no FMA,
 //! JS comparison semantics) so index lists and buffers are bit-identical to stock. Nothing in
 //! this module calls trig or pow: Rust's libm differs from the host's in the last bit, so the
 //! glue computes those in JS and passes tables in. No allocator: every buffer is handed in by
@@ -2186,11 +2186,11 @@ pub unsafe extern "C" fn shape_extrude(p: *mut f64) -> i32 {
     let reverse = !(ring_area(ring_ptr(0), ring_len(0)) < 0.0);
     if reverse {
         ring_reverse(ring_ptr(0), ring_len(0));
-        // Maybe we should also check if holes are in the opposite direction, just to be safe ...
-        for h in 1..nrings {
-            if ring_area(ring_ptr(h), ring_len(h)) < 0.0 {
-                ring_reverse(ring_ptr(h), ring_len(h));
-            }
+    }
+    // holes run the other way, whatever the outline did
+    for h in 1..nrings {
+        if ring_area(ring_ptr(h), ring_len(h)) < 0.0 {
+            ring_reverse(ring_ptr(h), ring_len(h));
         }
     }
 

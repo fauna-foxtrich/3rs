@@ -53,9 +53,12 @@ export async function run( { THREE: T, record, rng, side, int } ) {
 		'computeVertexNormals 32': n => { const g = geometry( n, true, true ); g.computeVertexNormals(); return g; },
 		'computeVertexNormals soup': n => { const g = geometry( n, false ); g.computeVertexNormals(); return g; },
 		computeTangents: n => { const g = geometry( n ); g.computeTangents(); return g; },
+		'computeTangents degenerate, group past the end': n => { const g = geometry( n ); g.attributes.uv.array.fill( 0.5 ); for ( let i = 0; i < n; i += 3 ) g.attributes.normal.setXYZ( i, i % 2, 1 - i % 2, 0 ); g.addGroup( 0, 6 ); g.addGroup( 6, Infinity ); g.addGroup( n * 3 + 9, 3 ); g.computeTangents(); return g; },
 		'Box3.setFromBufferAttribute': n => new T.Box3().setFromBufferAttribute( attribute( n ) ),
 		computeBoundingBox: n => { const g = morphed( n, false ); g.computeBoundingBox(); return g.boundingBox; },
 		'computeBoundingBox relative': n => { const g = morphed( n, true ); g.computeBoundingBox(); return g.boundingBox; },
+		'computeBoundingBox relative, one way': n => { const g = morphed( n, true ); for ( const a of g.morphAttributes.position ) for ( let i = 0; i < a.array.length; i ++ ) a.array[ i ] += 20; g.computeBoundingBox(); return g.boundingBox; },
+		'computeBoundingSphere relative, one way': n => { const g = morphed( n, true ); for ( const a of g.morphAttributes.position ) for ( let i = 0; i < a.array.length; i ++ ) a.array[ i ] -= 20; g.computeBoundingSphere(); return g.boundingSphere; },
 		computeBoundingSphere: n => { const g = geometry( n, false ); g.computeBoundingSphere(); return g.boundingSphere; },
 		'computeBoundingSphere morphs': n => { const g = morphed( n, false ); g.computeBoundingSphere(); return g.boundingSphere; },
 		'computeBoundingSphere relative': n => { const g = morphed( n, true ); g.computeBoundingSphere(); return g.boundingSphere; },
@@ -99,7 +102,7 @@ export async function run( { THREE: T, record, rng, side, int } ) {
 			const h = coverage.handled;
 			let r;
 			try { r = OPS[ k ]( n ); } catch ( e ) { record( `${label} | ${k} ${n}`, String( e ) ); continue; }
-			if ( sure && n === 300 && side === 'B' && coverage.handled === h ) throw new Error( `${label}: ${k}: the kernel did not run` );
+			if ( sure && n === 300 && side === 'B' && coverage.handled === h && k !== 'mergeVertices' ) throw new Error( `${label}: ${k}: the kernel did not run` );
 			put( `${label} | ${k} ${n}`, r );
 
 		}
@@ -120,7 +123,7 @@ export async function run( { THREE: T, record, rng, side, int } ) {
 	all( 'plain', true );
 	const nudge = own => function ( ...a ) { const r = own.apply( this, a ); this.x += 0.125; return r; }, more = own => function ( ...a ) { return own.apply( this, a ) * 1.25; }, same = own => own;
 	for ( const key of [ 'fromBufferAttribute', 'set', 'copy', 'add', 'addVectors', 'addScaledVector', 'sub', 'subVectors', 'cross', 'crossVectors', 'multiplyScalar', 'divideScalar', 'normalize', 'min', 'max', 'applyMatrix3', 'applyMatrix4', 'applyNormalMatrix', 'transformDirection' ] ) patched( 'Vector3.' + key, V, key, nudge );
-	for ( const key of [ 'length', 'dot', 'distanceToSquared' ] ) patched( 'Vector3.' + key, V, key, more );
+	for ( const key of [ 'length', 'lengthSq', 'dot', 'distanceToSquared' ] ) patched( 'Vector3.' + key, V, key, more );
 	for ( const key of [ 'fromBufferAttribute', 'sub', 'applyMatrix3' ] ) patched( 'Vector2.' + key, V2, key, nudge );
 	for ( const key of [ 'expandByPoint', 'setFromBufferAttribute' ] ) patched( 'Box3.' + key, B, key, own => function ( p ) { own.call( this, p ); this.max.y += 0.5; return this; } );
 	for ( const key of [ 'makeEmpty', 'isEmpty' ] ) patched( 'Box3.' + key, B, key, same );

@@ -2,7 +2,7 @@
 // directly; that is what stock reads only while nobody has given the attribute, its class or a subclass another getX.
 // Each class hands its methods over on its first construction (no import cycle, and a bundle without the class does
 // not get it from here); until then there is no such attribute, and the test says no.
-export const own = { plain: null, half: null, interleaved: null, geometry: null, mesh: null, skin: null }; // mesh, skin: getVertexPosition and what it calls
+export const own = { plain: null, interleaved: null, geometry: null, mesh: null, skin: null }; // mesh, skin: getVertexPosition and what it calls
 
 /**
  * A class's own methods as they are now, by name (`only`: those that match). Called where the class is defined, before user

@@ -21,21 +21,19 @@ import {
 const _geom = BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
 
 // organ data (src/wasm/data.js): `dst.set?( start + i, src.get?( i ) )` for every element of `src` and its first `nc`
-// components, by getX .. setW, or (`component`) by getComponent / setComponent. false: the loops below must run.
-function _convert( src, dst, start, nc, component, plain ) { // plain: numbers three's loop copies as they are, as fast as this
+// components. false: the loops below must run.
+function _convert( src, dst, start, nc, plain ) { // plain: numbers three's loop copies as they are, as fast as this
 
 	const D = _geom !== undefined ? _geom.data : undefined;
 	if ( D === undefined || D.big( src.count, plain ? Infinity : 4096 ) === false ) return false;
 	const s = D.read( src ), d = D.read( dst );
-	if ( s === null || d === null || ( component && ( src.isFloat16BufferAttribute || dst.isFloat16BufferAttribute ) ) ) return false; // getComponent reads a half float's bits
+	if ( s === null || d === null ) return false;
 	const [ type, stride, offset, , scale ] = d.d, first = offset + start * stride; // only the part of dst that is written goes through scratch
 	if ( ! Number.isInteger( first ) ) return false;
 	const w = D.lane( ( dst.data || dst ).array.subarray( first, first + ( src.count - 1 ) * stride + nc ), type, stride, 0, src.count, scale, stride === nc );
 	return D.once( () => D.blocks( [ s, w ], rows => D.run( 13, rows, 1, [ nc ] ) ), false, D.tally )();
 
 }
-
-let _gatherOpen = false; // a geom gather over mergeVertices' source indices is open
 
 function _geomIndex( r ) {
 
@@ -474,7 +472,7 @@ function mergeAttributes( attributes ) {
 		if ( attribute.isInterleavedBufferAttribute ) {
 
 			const tupleOffset = offset / itemSize;
-			if ( _convert( attribute, result, tupleOffset, itemSize, true ) === false ) for ( let j = 0, l = attribute.count; j < l; j ++ ) {
+			if ( _convert( attribute, result, tupleOffset, itemSize ) === false ) for ( let j = 0, l = attribute.count; j < l; j ++ ) {
 
 				for ( let c = 0; c < itemSize; c ++ ) {
 
@@ -581,7 +579,7 @@ function interleaveAttributes( attributes ) {
 
 		// Move the data for each attribute into the new interleavedBuffer
 		// at the appropriate offset
-		if ( _convert( attribute, iba, 0, itemSize, false ) === false ) for ( let c = 0; c < count; c ++ ) {
+		if ( _convert( attribute, iba, 0, itemSize ) === false ) for ( let c = 0; c < count; c ++ ) {
 
 			for ( let k = 0; k < itemSize; k ++ ) {
 
@@ -622,7 +620,7 @@ function deinterleaveAttribute( attribute ) {
 
 	}
 
-	if ( _convert( attribute, newAttribute, 0, Math.min( itemSize, 4 ), false, attribute.normalized === false ) === false ) for ( let i = 0; i < count; i ++ ) {
+	if ( _convert( attribute, newAttribute, 0, Math.min( itemSize, 4 ), attribute.normalized === false ) === false ) for ( let i = 0; i < count; i ++ ) {
 
 		newAttribute.setX( i, attribute.getX( i ) );
 
@@ -1651,16 +1649,10 @@ function remapAttribute( attribute, sourceIndices, buffers = new Map() ) {
 
 	if ( data === undefined ) {
 
-		let array = _gatherOpen ? _geom.gather( source.array, stride ) : null;
+		const array = new source.array.constructor( sourceIndices.length * stride );
+		for ( let i = 0; i < sourceIndices.length; i ++ ) {
 
-		if ( array === null ) {
-
-			array = new source.array.constructor( sourceIndices.length * stride );
-			for ( let i = 0; i < sourceIndices.length; i ++ ) {
-
-				for ( let j = 0; j < stride; j ++ ) array[ i * stride + j ] = source.array[ sourceIndices[ i ] * stride + j ];
-
-			}
+			for ( let j = 0; j < stride; j ++ ) array[ i * stride + j ] = source.array[ sourceIndices[ i ] * stride + j ];
 
 		}
 

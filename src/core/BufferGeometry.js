@@ -23,7 +23,6 @@ const _offset = /*@__PURE__*/ new Vector3();
 const _box = /*@__PURE__*/ new Box3();
 const _boxMorphTargets = /*@__PURE__*/ new Box3();
 const _vector = /*@__PURE__*/ new Vector3();
-const TANGENTS_R188 = false; // 3rs
 const _min = /*@__PURE__*/ new Vector3();
 const _max = /*@__PURE__*/ new Vector3();
 
@@ -889,9 +888,8 @@ class BufferGeometry extends EventDispatcher {
 
 		}
 
-		// 3rs: r188 clamps groups to the index and gives a degenerate tangent a direction; geom's and data's kernels are r187's (3rs/UPSTREAM.md)
-		if ( TANGENTS_R188 && ( ( geomOn() && geomTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) ||
-			dataTangents( positionAttribute, index, normalAttribute, uvAttribute, tangentAttribute, this.groups ) ) ) { // 3RS-HOOK: data
+		if ( ( geomOn() && geomTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) ||
+			dataTangents( positionAttribute, index, normalAttribute, uvAttribute, tangentAttribute, this.groups ) ) { // 3RS-HOOK: data
 
 			this._transformed = true;
 			return;

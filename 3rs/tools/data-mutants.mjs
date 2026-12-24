@@ -33,8 +33,8 @@ const chosen = [];
 while ( chosen.length < count && all.length > 0 ) chosen.push( all.splice( Math.floor( rnd() * all.length ), 1 )[ 0 ] );
 console.log( `${chosen.length} of ${all.length + chosen.length} possible mutants` );
 const run = ( cmd, args, timeout ) => spawnSync( cmd, args, { encoding: 'utf8', timeout, env: { ...process.env, CFG: '{"alwaysWasm":true}', GUARD: '1' } } );
-// the differential with canaries around every scratch block (3rs/test/data/guard.mjs), then failed allocations, arrival and patches
-const test = () => { const r = run( process.execPath, [ '3rs/diff/data-node.mjs', 'data-ops.js', '1' ], 2e5 ); return r.status !== 0 ? r : run( process.execPath, [ '3rs/test/data/run.mjs' ], 2e5 ); };
+// the differential with canaries around every scratch block (3rs/test/data/guard.mjs), then failed allocations, arrival and patches, then pristine three
+const test = () => { const r = run( process.execPath, [ '--js-float16array', '3rs/diff/data-node.mjs', 'data-ops.js', '1' ], 2e5 ); if ( r.status !== 0 ) return r; const q = run( process.execPath, [ '3rs/test/data/run.mjs' ], 2e5 ); return q.status !== 0 ? q : run( process.execPath, [ '--js-float16array', '3rs/test/data/stock.mjs' ], 2e5 ); };
 
 // control: the untouched tree must build and pass here, or every verdict below would read 'caught'
 const build = run( 'sh', [ '3rs/build.sh' ], 3e5 ), control = test();

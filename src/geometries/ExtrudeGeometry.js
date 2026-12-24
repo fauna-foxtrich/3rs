@@ -61,7 +61,7 @@ class ExtrudeGeometry extends BufferGeometry {
 		// 3rs: every shape (sampling, bevels, triangulation, faces, world UVs) in one wasm call;
 		// null = a custom curve or option the kernel does not mirror, the JS below runs instead
 
-		if ( options !== null && options !== undefined && options.UVGenerator === undefined && ShapeUtils.triangulateShape === _stockTriangulate && ShapeUtils.isClockWise === _stockIsClockWise && shapeOn() && shapes.every( _noHoles ) ) {
+		if ( options !== null && options !== undefined && options.UVGenerator === undefined && ShapeUtils.triangulateShape === _stockTriangulate && ShapeUtils.isClockWise === _stockIsClockWise && shapeOn() ) {
 
 			const fast = extrudeBuffers( shapes, options );
 
@@ -939,7 +939,5 @@ function toJSON( shapes, options, data ) {
 // 3rs: the steps the kernel stands in for, before user code can patch them
 const _stockTriangulate = /*@__PURE__*/ ( () => ShapeUtils.triangulateShape )();
 const _stockIsClockWise = /*@__PURE__*/ ( () => ShapeUtils.isClockWise )();
-// 3rs: r188 rewinds a clockwise hole whatever the outline's direction; the kernel still does it only for a reversed outline (3rs/UPSTREAM.md)
-const _noHoles = shape => ! ( shape.holes && shape.holes.length > 0 );
 
 export { ExtrudeGeometry };

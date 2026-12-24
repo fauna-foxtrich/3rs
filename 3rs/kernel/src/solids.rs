@@ -2,7 +2,7 @@
 //! Polyhedron) and the two edge extractors (EdgesGeometry, WireframeGeometry). A module of its own, so that only pages
 //! that import one of these classes carry it; built for size (3rs/build.sh). Glue: src/wasm/solids.js.
 //!
-//! Every function mirrors the three.js r187 constructor operation for operation in f64 and rounds to f32 where three
+//! Every function mirrors the three.js r188 constructor operation for operation in f64 and rounds to f32 where three
 //! stores into a Float32Array. sin, cos and atan2 are the host's. Where three computes the same call again for every
 //! vertex (the angle of a column, the azimuth of a vertex shared by six triangles), it is computed once here: the
 //! arguments are equal bit for bit, so the results are. Buffers (inputs, outputs, scratch) all come from the glue.
@@ -465,9 +465,9 @@ pub unsafe extern "C" fn solids_capsule(
             w
         };
         let du = if iy == 0 {
-            0.5 / rs as f64
-        } else if iy == rows {
             -0.5 / rs as f64
+        } else if iy == rows {
+            0.5 / rs as f64
         } else {
             0.0
         };
