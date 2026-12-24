@@ -8,6 +8,7 @@ M = {}
 def m(name, f, a, b): M[name] = (f, a, b)
 
 m('none: ready ignores the switch', C, 'organOff( organ ) === false && ', '')
+m('sizes: none', C, 'times.length >= MIN_SUBCLIP || sizes.none', 'sizes.none')
 m('floats: constructor', C, 'a instanceof Float32Array && a.constructor === Float32Array', '( a instanceof Float32Array || a instanceof Float64Array )')
 m('memory: views of the wasm memory handed out (times)', C, 'times: MEM_F32.slice(', 'times: MEM_F32.subarray(')
 m('memory: views of the wasm memory handed out (values)', C, 'values: MEM_F32.slice(', 'values: MEM_F32.subarray(')
@@ -34,6 +35,7 @@ m('weights: normalized kinds', C, 'array.constructor === Uint16Array ? 65535 : -
 m('weights: offset', C, 'array.subarray( offset, offset + length )', 'array.subarray( 0, length )')
 m('weights: stride', C, 'clips_weights( p, n, stride, max )', 'clips_weights( p, n, 4, max )')
 m('pose: patched Matrix4', C, 'inverses.length < n || ! mathIsStock()', 'inverses.length < n')
+m('pose: foreign bone', C, 'if ( b[ kForeign ] !== false ) return false;', '')
 m('pose: own position', C, 'b.position[ kO ] === h.x && ', '')
 m('pose: own scale', C, 'b.scale[ kO ] === h.x + XF_SCALE && ', '')
 m('pose: callbacks and own rotation', C, ' && lazyEulerOk( b ) && //', ' && //')
@@ -68,9 +70,14 @@ m('rust: pose, D_TRS', RS, 'D_TRS | D_W;', 'D_W;')
 m('rust: pose, D_W', RS, 'D_TRS | D_W;', 'D_TRS;')
 m('rust: pose, any', RS, '    (*G).any = 1;\n', '')
 
+# the wasm arriving late: these go through 3rs/diff/async.scenario.mjs in Chrome (GATE_CHROME or PUPPETEER_EXECUTABLE_PATH)
+m('late: foreign bone', C, 'if ( b[ kForeign ] !== false ) return false;', '')
+m('late: nobody asks whether the module is there', C, " && slab.organReady( 'anim', ANIM_WASM );", ';')
+m('late: control', C, '	if ( b[ kForeign ] !== false ) return false;', '	if ( b[ kForeign ] !== false ) return false; // control')
+
 # Tried, and survive because they cannot change a result: without settleTRS in posable() the address checks after it decline
 # (stock's loop, slower); the local version clips_pose counts up has no reader yet (the seam asks every writer to count it);
-# posable()'s kForeign test matters only for an object born before the kernel arrived (async bundles), which this never makes;
+# posable() turns away bones from before the kernel too (kForeign null), but would do them right: all their matrices count as held;
 # subtractReference's `- offset * 2` only lets cubic-spline tracks through: with the whole stride its bounds check declines them.
 
 def run(name):
@@ -87,6 +94,14 @@ def run(name):
         if f == RS:
             r = subprocess.run(['sh', '3rs/build.sh'], cwd=d, capture_output=True, text=True)
             if r.returncode: return name, None, 'BUILD ' + r.stderr[-400:]
+        if name.startswith('late:'):
+            os.symlink(f'{R}/node_modules', f'{d}/node_modules')
+            env = {**os.environ, 'ASYNC_ONLY': 'clips-async.js', 'PORT': os.environ.get('PORT', '8963')}
+            if 'GATE_CHROME' in env: env['PUPPETEER_EXECUTABLE_PATH'] = env['GATE_CHROME']
+            for seed in ('933', '7'):
+                r = subprocess.run(['node', '3rs/diff/gate-check.mjs', '3rs/diff/async.scenario.mjs'], cwd=d, capture_output=True, text=True, timeout=240, env={**env, 'ASYNC_SEED': seed})
+                if r.returncode: return name, True, (r.stdout.strip() or r.stderr.strip())[:170]
+            return name, False, r.stdout.strip()[:170]
         try: r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'clips.js', os.environ.get('SEEDS', '8')], cwd=d, capture_output=True, text=True, timeout=240)
         except subprocess.TimeoutExpired: return name, True, 'never ended'
         bad = [l for l in (r.stdout + r.stderr).split('\n') if 'DIFFERS' in l or 'Error' in l]
@@ -94,9 +109,9 @@ def run(name):
     finally: shutil.rmtree(d, ignore_errors=True)
 
 # the copy itself, with a change that means nothing, must pass: else every mutant below looks caught
-m('control: js', C, 'function ready( organ, size, min ) {', 'function ready( organ, size, min ) { // control')
+m('control: js', C, 'const ready = organ =>', '/* control */ const ready = organ =>')
 m('control: rust', RS, 'D_TRS | D_W;', 'D_TRS | D_W; // control')
-for c in ('control: js', 'control: rust'):
+for c in ('control: js', 'control: rust', 'late: control'):
     n, caught, why = run(c)
     if caught is not False: sys.exit(f'{n} does not pass, nothing below would mean anything: {why}')
     del M[c]

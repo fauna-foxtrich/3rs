@@ -1,0 +1,17 @@
+{
+"about": "B18. A draw hook gives the camera other layers: the objects not drawn yet are tested against those.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c1","kind":"camera","p":[0,0,10]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o0","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[0,0,1]},
+{"op":"obj","id":"o1","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[0,0,0]},
+{"op":"obj","id":"o2","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[1,0,-1]},
+{"op":"obj","id":"o3","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[2,0,-2]},
+{"op":"hook","nth":1,"when":"post","on":"o0","point":"onAfterRender","body":[{"op":"layers","on":"c1","v":2}]},
+{"op":"render","on":"s0","cam":"c1"}
+]
+}

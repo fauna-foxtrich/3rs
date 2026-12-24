@@ -1,15 +1,16 @@
 // organ/clips: animation work outside the mixer. Keyframe tracks and AnimationUtils on every kind of track, edited before and
 // while they play, Skeleton.pose on rigs whose matrices user code holds, writes or replaces, and skin weights in every layout.
-// Odd seeds lift the minimum sizes (__3RS.alwaysWasm); even ones use tracks long enough to pass them.
+// Odd seeds lift the minimum sizes (sizes.none); even ones use tracks long enough to pass them.
 import { rigFor } from '../../test/anim/rig-core.js';
-import { coverage } from '../../../src/wasm/clips.js';
+import { coverage, sizes } from '../../../src/wasm/clips.js';
 
 export const name = 'clips';
 
 export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 
 	const small = ( seed & 1 ) === 0;
-	if ( small ) globalThis.__3RS.alwaysWasm = true;
+	const before = sizes.none;
+	if ( small ) sizes.none = true;
 	const U = THREE.AnimationUtils;
 	const messages = [];
 	const consoleBefore = THREE.getConsoleFunction();
@@ -187,7 +188,7 @@ export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 		const clip = new THREE.AnimationClip( 'edges', - 1, [ new THREE.NumberKeyframeTrack( 'a.weight', ramp, up ) ] );
 		for ( const [ from, to ] of [ [ 60, 15000 ], [ BigInt( 60 ), 15000 ], [ 60, BigInt( 15000 ) ] ] ) { // both ends on a keyframe
 
-			const part = attempt( () => count( 'subclip', () => U.subclip( clip, 'part', from, to, 30 ) ) );
+			const part = attempt( () => count( 'subclip itself', () => U.subclip( clip, 'part', from, to, 30 ) ) );
 			if ( part ) part.tracks.forEach( seeTrack );
 
 		}
@@ -342,6 +343,15 @@ export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 
 	}
 
+	// two bones with one matrix: whoever writes last wins, and the other's children see that
+	for ( const which of [ 'matrix', 'matrixWorld' ] ) {
+
+		const { root, bones, skeleton } = makeRig( r, 12 );
+		bones[ 8 ][ which ] = bones[ 3 ][ which ];
+		for ( let i = 0; i < 2; i ++ ) { skeleton.pose(); record( 'shared matrix', bones.map( b => [ b.position, b.quaternion, b.scale, b.matrix, b.matrixWorld ] ) ); root.updateMatrixWorld(); }
+
+	}
+
 	// a matrix user code holds and has given a step of its own, or single precision
 	for ( const which of [ 'matrix', 'matrixWorld' ] ) for ( const how of [ 'copy', 'invert', 'multiply', 'decompose', 'f32' ] ) {
 
@@ -357,10 +367,10 @@ export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 	}
 
 	THREE.setConsoleFunction( consoleBefore );
-	if ( small ) delete globalThis.__3RS.alwaysWasm;
+	sizes.none = before;
 
 	// stock against stock proves nothing
-	for ( const what of [ 'optimize', 'validate', 'scale', 'shift', 'subclip', 'additive', 'order', 'weights', 'pose' ] ) {
+	for ( const what of [ 'optimize', 'validate', 'scale', 'shift', 'subclip', 'subclip itself', 'additive', 'order', 'weights', 'pose' ] ) {
 
 		const h = handled[ what ] || 0;
 		if ( side === 'A' ? h !== 0 : h === 0 ) throw new Error( `clips: ${what} was done by the kernel ${h} times on side ${side}` );

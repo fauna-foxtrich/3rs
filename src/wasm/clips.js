@@ -11,7 +11,7 @@
 // plain lists for values, so only their times come here.
 //
 // No state is kept between calls, and nothing handed to user code is a view of wasm memory.
-// `__3RS.alwaysWasm = true` lifts the minimum sizes (tests).
+// `__3RS.alwaysWasm = true`, read at import, lifts the minimum sizes (tests).
 
 import { slab, settleTRS, organOff, MEM_F64, MEM_F32, MEM_U32, MEM_U16, MEM_U8, kI, kF, kO, kSlot, kForeign, kMatrix, kMatrixWorld, isHandedOut, HANDED_LOCAL, HANDED_WORLD, XF_QUAT, XF_SCALE, XF_LOCAL, XF_WORLD } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
@@ -27,13 +27,11 @@ import { InterleavedBufferAttribute } from '../core/InterleavedBufferAttribute.j
 export const coverage = { handled: 0, declined: 0 };
 const declined = () => { coverage.declined ++; return false; };
 
-// `size` units of work against the smallest number at which the kernel is not slower (3rs/reports/clips.md)
-function ready( organ, size, min ) {
+// The minimum sizes, below which the kernel is slower (3rs/reports/clips.md), are looked at before anything else, in a function
+// of a line that V8 inlines into three's: most calls are small, and that comparison is all they pay. `none`: no minimum (tests).
+export const sizes = /*@__PURE__*/ ( () => ( { none: ( globalThis.__3RS || {} ).alwaysWasm === true } ) )();
 
-	if ( size < min && ( globalThis.__3RS === undefined || globalThis.__3RS === null || globalThis.__3RS.alwaysWasm !== true ) ) return false;
-	return organOff( organ ) === false && slab.organReady( 'anim', ANIM_WASM );
-
-}
+const ready = organ => organOff( organ ) === false && slab.organReady( 'anim', ANIM_WASM );
 
 // Runs fn( address ) with `bytes` of workspace (8-aligned, not zeroed); false when there is no memory for it, or when fn
 // says so. A block of its own per call, not slab.scratch: where fn reads plain lists or matrices, user code may run (a
@@ -78,8 +76,14 @@ const MIN_RETIME = 4096, MIN_VALID = 512, MIN_OPTIMIZE = 256;
 /** shift ( op 0: + x ) and scale ( op 1: * x ) of every `step`-th element. */
 export function retime( a, step, x, op ) {
 
+	return a.length >= MIN_RETIME || sizes.none ? retimeNow( a, step, x, op ) : declined();
+
+}
+
+function retimeNow( a, step, x, op ) {
+
 	const n = a.length;
-	if ( ! ready( 'clips', n, MIN_RETIME ) || ! floats( a ) || typeof x !== 'number' || n % step !== 0 ) return declined();
+	if ( ! ready( 'clips' ) || ! floats( a ) || typeof x !== 'number' || n % step !== 0 ) return declined();
 
 	return withMemory( n * 4, p => {
 
@@ -95,8 +99,14 @@ export function retime( a, step, x, op ) {
 /** validate: true if neither loop would find anything to report. False says nothing: stock looks, and reports. */
 export function keysValid( times, values ) {
 
+	return times.length + ( values === undefined ? 0 : values.length ) >= MIN_VALID || sizes.none ? keysValidNow( times, values ) : declined();
+
+}
+
+function keysValidNow( times, values ) {
+
 	const n = times.length;
-	if ( values === undefined || ! ready( 'clips', n + values.length, MIN_VALID ) ) return declined();
+	if ( values === undefined || ! ready( 'clips' ) ) return declined();
 	const nv = floats( values ) ? values.length : Array.isArray( values ) ? 0 : - 1; // stock does not look into plain lists
 	if ( nv < 0 || ! floats( times ) ) return declined();
 
@@ -114,8 +124,14 @@ export function keysValid( times, values ) {
 /** optimize: compacts `times` and `values` (copies already) in place; returns the number of keyframes left, or 0. */
 export function optimizeKeys( times, values, stride, smooth ) {
 
+	return times.length >= MIN_OPTIMIZE || sizes.none ? optimizeKeysNow( times, values, stride, smooth ) : Number( declined() );
+
+}
+
+function optimizeKeysNow( times, values, stride, smooth ) {
+
 	const n = times.length, nv = values.length;
-	if ( n < 1 || ! ready( 'clips', n, MIN_OPTIMIZE ) || ! floats( times ) || ! floats( values ) || ! ( stride >= 1 ) || nv !== n * stride || Number.isInteger( stride ) === false ) { declined(); return 0; }
+	if ( n < 1 || ! ready( 'clips' ) || ! floats( times ) || ! floats( values ) || ! ( stride >= 1 ) || nv !== n * stride || Number.isInteger( stride ) === false ) { declined(); return 0; }
 
 	return withMemory( ( n + nv ) * 4, p => {
 
@@ -144,8 +160,14 @@ const MIN_SUBCLIP = 64, MIN_ADDITIVE = 192, MIN_ORDER = 24;
 /** subclip: the keyframes with start <= time * fps < end, as { times, values } ( both null if there are none ), or false. */
 export function subclipKeys( times, values, stride, start, end, fps ) {
 
+	return times.length >= MIN_SUBCLIP || sizes.none ? subclipKeysNow( times, values, stride, start, end, fps ) : declined();
+
+}
+
+function subclipKeysNow( times, values, stride, start, end, fps ) {
+
 	const n = times.length;
-	if ( ! ready( 'clips', n, MIN_SUBCLIP ) || ! floats( times ) || ! floats( values ) || ! ( stride >= 1 ) || values.length !== n * stride || Number.isInteger( stride ) === false ||
+	if ( ! ready( 'clips' ) || ! floats( times ) || ! floats( values ) || ! ( stride >= 1 ) || values.length !== n * stride || Number.isInteger( stride ) === false ||
 		typeof start !== 'number' || typeof end !== 'number' || typeof fps !== 'number' ) return declined();
 
 	return withMemory( ( n + values.length ) * 4, p => {
@@ -165,9 +187,15 @@ const stockMultiplyFlat = /*@__PURE__*/ ( () => Quaternion.multiplyQuaternionsFl
 /** makeClipAdditive: takes `reference` out of all `n` keyframes of `values`, `stride` apart, `offset` into each. */
 export function subtractReference( values, n, stride, offset, reference, quaternion ) {
 
+	return n >= MIN_ADDITIVE || sizes.none ? subtractReferenceNow( values, n, stride, offset, reference, quaternion ) : declined();
+
+}
+
+function subtractReferenceNow( values, n, stride, offset, reference, quaternion ) {
+
 	const size = quaternion ? 4 : stride - offset * 2; // elements changed per keyframe
 
-	if ( n < 1 || ! ready( 'clips', n, MIN_ADDITIVE ) || ! floats( values ) || Number.isInteger( stride ) === false || Number.isInteger( offset ) === false || ! ( size >= 1 ) || offset < 0 ||
+	if ( n < 1 || ! ready( 'clips' ) || ! floats( values ) || Number.isInteger( stride ) === false || Number.isInteger( offset ) === false || ! ( size >= 1 ) || offset < 0 ||
 		( n - 1 ) * stride + offset + size > values.length || size > stride || reference.length < size || ( quaternion && Quaternion.multiplyQuaternionsFlat !== stockMultiplyFlat ) ) return declined();
 
 	for ( let k = 0; k < size; k ++ ) if ( typeof reference[ k ] !== 'number' ) return declined();
@@ -188,8 +216,14 @@ export function subtractReference( values, n, stride, offset, reference, quatern
 /** getKeyframeOrder: fills `result`, which holds 0 .. n - 1, or returns false (`result` untouched). */
 export function orderKeys( times, result ) {
 
+	return result.length >= MIN_ORDER || sizes.none ? orderKeysNow( times, result ) : declined();
+
+}
+
+function orderKeysNow( times, result ) {
+
 	const n = result.length;
-	if ( ! ready( 'clips', n, MIN_ORDER ) || ( Array.isArray( times ) === false && ! floats( times ) ) ) return declined();
+	if ( ! ready( 'clips' ) || ( Array.isArray( times ) === false && ! floats( times ) ) ) return declined();
 
 	// in order already, as most are? Then stock's stable sort changes nothing. (Also turns away what is no number, and the
 	// NaNs: with one of those the comparison is no order, and the result is the engine's own business.)
@@ -234,8 +268,14 @@ const vectorSteps = /*@__PURE__*/ ( () => { const v = Vector4.prototype; return 
 
 export function normalizeWeights( attribute ) {
 
+	return attribute.count >= ( attribute.normalized ? MIN_WEIGHTS : MIN_WEIGHTS_F32 ) || sizes.none ? normalizeWeightsNow( attribute ) : declined();
+
+}
+
+function normalizeWeightsNow( attribute ) {
+
 	const n = attribute.count, v = Vector4.prototype;
-	if ( ! ( n >= 1 ) || ! ready( 'skinning', n, attribute.normalized ? MIN_WEIGHTS : MIN_WEIGHTS_F32 ) || Number.isInteger( n ) === false || ! attributeSource( attribute, 4 ) ) return declined();
+	if ( ! ( n >= 1 ) || ! ready( 'skinning' ) || Number.isInteger( n ) === false || ! attributeSource( attribute, 4 ) ) return declined();
 
 	const { array, offset, stride } = _src;
 	_src.array = null; // keeps nothing of the user's alive
@@ -305,8 +345,14 @@ function posable( b ) {
 /** pose: true if all of it was done, else nothing was. */
 export function poseBones( skeleton ) {
 
+	return skeleton.bones.length >= MIN_BONES || sizes.none ? poseBonesNow( skeleton ) : declined();
+
+}
+
+function poseBonesNow( skeleton ) {
+
 	const bones = skeleton.bones, inverses = skeleton.boneInverses, n = bones.length;
-	if ( ! ready( 'skeleton', n, MIN_BONES ) || inverses.length < n || ! mathIsStock() ) return declined();
+	if ( ! ready( 'skeleton' ) || inverses.length < n || ! mathIsStock() ) return declined();
 
 	return withMemory( n * 136, p => { // n x 16 f64, then n x ( slot, slot of the parent )
 
