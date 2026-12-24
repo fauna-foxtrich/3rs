@@ -99,7 +99,7 @@ function init() {
 
 	bLIST = slab.alloc( CHUNK * 4 ); bOUT = slab.alloc( CHUNK * 200 );
 	bOUT32 = slab.alloc( CHUNK * 100 ); bCAM = slab.alloc( 128 );
-	LIST = bLIST >> 2; OUT = bOUT >> 3; CAM = bCAM >> 3; next = 0;
+	LIST = bLIST >>> 2; OUT = bOUT >>> 3; CAM = bCAM >>> 3; next = 0;
 	LIST_END = LIST + CHUNK;
 	mvScratch.list = bLIST; mvScratch.out = bOUT; mvScratch.out32 = bOUT32; mvScratch.cam = bCAM; mvScratch.capacity = CHUNK;
 
@@ -355,7 +355,7 @@ export const MV_CURRENT = S_CMV | S_CNM;
 
 // ---- for the submit organ ---------------------------------------------------------------------
 // While on, every kernel call also writes OUT32: position k of the run just computed is
-// slab.F32[ ( mvScratch.out32 >> 2 ) + k * 25 .. + 25 ), modelView (16) then normal matrix (9, main passes only),
+// slab.F32[ ( mvScratch.out32 >>> 2 ) + k * 25 .. + 25 ), modelView (16) then normal matrix (9, main passes only),
 // each the f64 result rounded as a Float32Array store rounds it. Valid until the next mvRun / mvShadowFlush.
 
 let flagF32 = 0;

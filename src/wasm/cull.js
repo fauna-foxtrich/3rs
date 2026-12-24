@@ -425,7 +425,7 @@ function classify( o, p ) {
 function derive( c, ord ) {
 
 	const count = ord.count, objs = ord.objs, at = ord.ptr >>> 2;
-	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >> 3 ) );
+	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >>> 3 ) );
 	const rec = c.rec, fastPos = c.fastPos, fastFlags = c.fastFlags;
 	const lods = [], lodPos = [], lodFlags = [], lodWorld = [];
 	let stock = false, esc = 0;
@@ -557,7 +557,7 @@ function ensureScratch( count ) {
 	if ( count <= scratchCap ) return true;
 
 	if ( bScratch !== 0 ) slab.free( bScratch );
-	const n = Math.max( count, 1024, scratchCap + ( scratchCap >> 1 ) );
+	const n = Math.max( count, 1024, scratchCap + ( scratchCap >>> 1 ) );
 	bScratch = slab.tryMalloc( n * 8 );
 	if ( bScratch === 0 ) { scratchCap = 0; return false; } // memory full
 	scratchCap = n;

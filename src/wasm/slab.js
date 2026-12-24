@@ -473,7 +473,7 @@ function _classOf( bytes ) {
 function _classBytes( cls ) {
 
 	if ( cls === 0 ) return 32;
-	const c = cls - 1 + 3 * 4, e = c >> 2, m = c & 3;
+	const c = cls - 1 + 3 * 4, e = c >>> 2, m = c & 3;
 	return ( 5 + m ) * 2 ** e;
 
 }
@@ -658,14 +658,14 @@ class Column {
 	/** Index into `this.array` of the first element of `slot`. Constant for the life of the slot: cache it. */
 	at( slot ) {
 
-		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> this._bs ) ] >>> this._shift ) + ( slot & this._bm ) * this.width;
+		return ( U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >>> this._bs ) ] >>> this._shift ) + ( slot & this._bm ) * this.width;
 
 	}
 
 	/** Byte address of `slot` in wasm memory. */
 	ptr( slot ) {
 
-		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >> this._bs ) ] + ( slot & this._bm ) * this.bytesPerSlot;
+		return U32[ ( DIR >>> 2 ) + this.id * MAX_BLOCKS + ( slot >>> this._bs ) ] + ( slot & this._bm ) * this.bytesPerSlot;
 
 	}
 
@@ -708,7 +708,7 @@ function addColumn( name, type, width = 1, space = null ) {
 	for ( let b = 0; b < blocks; b ++ ) { const p = heapAlloc( slots * col.bytesPerSlot ); U32[ ( DIR >>> 2 ) + col.id * MAX_BLOCKS + b ] = p; } // fresh wasm memory is zero
 	U32[ ( DIR >>> 2 ) + MAX_COLS * MAX_BLOCKS + col.id ] = col.bytesPerSlot;
 	// seam_reset zeroes an Object3D slot in every column but these
-	if ( space !== null ) U32[ ( RES_MASK >>> 2 ) + ( col.id >> 5 ) ] |= 1 << ( col.id & 31 );
+	if ( space !== null ) U32[ ( RES_MASK >>> 2 ) + ( col.id >>> 5 ) ] |= 1 << ( col.id & 31 );
 	columns.push( col );
 	if ( space !== null ) space.columns.push( col );
 	return col;
