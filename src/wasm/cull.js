@@ -54,7 +54,9 @@
 // An object whose world Matrix4 was handed to user code may have been written by hand since the seam last
 // looked; those are compared with the slab before each call, and one that differs is decided by stock JS for
 // that render. Its CF_STALE bit stays set until the next cullProject starts, so the shadow kernel, later in the
-// same render, reads the same verdict (render seam S3: no handover object).
+// same render, reads the same verdict (render seam S3: no handover object), and so does the submit plan. Later in
+// the render they are compared again where user code may have run that the epoch does not count: at the shadow
+// pass (cullHeldRecheck) and before each replan of the submit replay (cullHeldRows); F1, 3rs/reports/held-matrix.md.
 
 import { kidsOf } from './kids.js';
 import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField } from './slab.js';
@@ -119,7 +121,7 @@ const SHADOW_FACTS_SPAN = 8;
  */
 export const coverage = { handled: 0, declined: 0 };
 
-export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, regrows: 0, jsSorts: 0, kernelSorts: 0, fullSorts: 0, kinds: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
+export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, restale: 0, regrows: 0, jsSorts: 0, kernelSorts: 0, fullSorts: 0, kinds: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
 
 // ---- Object3D state --------------------------------------------------------------------------
@@ -903,7 +905,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// the list's DrawItem table is not valid for this render unless the kernel path below finishes it
 	const tbl = list[ kDrawItems ];
 	if ( tbl !== undefined ) tbl.drop();
-	_pending = false; _lodDone = null;
+	_pending = false; _lodDone = null; _heldOrd = null;
 
 	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
@@ -920,7 +922,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false,
-			fastPos: [], fastFlags: [], fastE: null, fastB: null, escKinds: 0, mostlyStock: false,
+			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, escKinds: 0, mostlyStock: false,
 			bindVersion: 0, geos: [], bmats: [], geoSlot: [], matSlot: [], geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
 
@@ -985,70 +987,20 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	const cfg = globalThis.__3RS;
 	const prof = cfg !== undefined && cfg !== null && cfg.prof === true; // __3RS.prof: split the phase time into cullStats.ms*
+	if ( cfg !== undefined && cfg !== null ) cfg.cullStats = cullStats; // bench / test hook: only when the page set __3RS up
 	_prof = prof;
 	const t0 = prof ? performance.now() : 0;
 
-	// nothing below allocates before syncInputs: the array stays valid
-	const F64 = slab.F64;
-
-	// World matrices user code holds (obj.matrixWorld was read): the seam brings Matrix4 and slab together on
-	// each of its passes, but the Matrix4 may have been written since (from scene.onBeforeRender, from an
-	// updateMatrixWorld override, or with scene.matrixWorldAutoUpdate off). One that differs from the slab is
-	// left to stock for this render. ( !== : a NaN counts as different, -0 as equal to +0, as in the seam. )
-
-	const fastFlags = c.fastFlags, stale = _stale;
-	let fastE = c.fastE, fastB = c.fastB;
-
-	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
-
-		if ( ( U8[ fastFlags[ j ] + 1 ] & HANDED_WORLD ) === 0 ) continue; // the byte isHandedOut() reads, by cached address
-
-		// the object's Matrix4 and where its world matrix is in the slab, remembered once seen
-		// (reading the symbol does not hand the matrix out)
-		if ( fastE === null ) { fastE = c.fastE = new Array( l ).fill( null ); fastB = c.fastB = new Uint32Array( l ); }
-
-		let e = fastE[ j ];
-
-		if ( e === null ) {
-
-			const k = c.fastPos[ j ], o = ord.objs[ k ];
-
-			if ( o[ kForeign ] !== false ) {
-
-				// its matrix was replaced since it was classified: three's own code has it from now on, for good
-				U8[ c.rec[ k ] + R_KIND ] = K_ESC;
-				U8[ c.rec[ k ] + R_CF2 ] &= ~ CF2_REC;
-				continue;
-
-			}
-
-			if ( U8[ c.rec[ k ] + R_KIND ] !== K_FAST && ( U8[ c.rec[ k ] + R_CF2 ] & CF2_REC ) === 0 ) continue;
-			e = fastE[ j ] = o[ kMatrixWorld ];
-			fastB[ j ] = o[ kSlot ].x + XF_WORLD;
-
-		}
-
-		const b = fastB[ j ];
-		e = e.elements; // read each time: user code may put another array there
-
-		if ( e[ 12 ] !== F64[ b + 12 ] || e[ 13 ] !== F64[ b + 13 ] || e[ 14 ] !== F64[ b + 14 ] || e[ 0 ] !== F64[ b ] ||
-			e[ 1 ] !== F64[ b + 1 ] || e[ 2 ] !== F64[ b + 2 ] || e[ 3 ] !== F64[ b + 3 ] || e[ 4 ] !== F64[ b + 4 ] ||
-			e[ 5 ] !== F64[ b + 5 ] || e[ 6 ] !== F64[ b + 6 ] || e[ 7 ] !== F64[ b + 7 ] || e[ 8 ] !== F64[ b + 8 ] ||
-			e[ 9 ] !== F64[ b + 9 ] || e[ 10 ] !== F64[ b + 10 ] || e[ 11 ] !== F64[ b + 11 ] || e[ 15 ] !== F64[ b + 15 ] ) {
-
-			const r = c.rec[ c.fastPos[ j ] ];
-			U8[ r + R_CF ] |= CF_STALE;
-			stale.push( r );
-
-		}
-
-	}
+	// world matrices user code holds (obj.matrixWorld was read), compared with the slab (heldCompare)
+	const stale = _stale;
+	c.held = heldCompare( c, ord );
 
 	// spheres and material classes of the distinct geometries / materials in this scene; with the submit organ's
 	// facts (draw range, attributes, material state: render.js materialFlags / geometryFacts) when it plans this
 	// list's table (t.facts, its decline state), else G_FLAGS 0 and M_FLAGS without MF_FACTS
 
 	const stamp = renderSync( depth, ord.ptr, ord.count, ord.stamp, objects ); // this render's stamp (frame context of its depth)
+	_reAt = stamp; _reSh = shadowEpoch; _heldOrd = c.held > 0 ? ord : null; // what heldCompare saw is this render's (F1: the rechecks)
 	// The writes below read user-reachable properties (a geometry's bounds and attributes, a material's flags, the
 	// camera's layers): a getter there may allocate and grow the memory, after which the rest of the writes would go
 	// to dead arrays and the kernel would read the last render's values. They are made again with fresh arrays if the
@@ -1117,6 +1069,117 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
+
+}
+
+// World matrices user code holds (obj.matrixWorld was read): the seam brings Matrix4 and slab together on each of its
+// passes, but the Matrix4 may have been written since (from scene.onBeforeRender, from an updateMatrixWorld override,
+// or with scene.matrixWorldAutoUpdate off). One that differs from the slab is left to stock for this render: CF_STALE
+// on its record, which the cull kernel, the shadow walk and the submit plan read. ( !== : a NaN counts as different,
+// -0 as equal to +0, as in the seam. ) Returns how many of the order's fast objects are held: none, and the
+// shadow pass's recheck (cullHeldRecheck) costs nothing.
+function heldCompare( c, ord ) {
+
+	const F64 = slab.F64, fastFlags = c.fastFlags, stale = _stale;
+	let fastE = c.fastE, fastB = c.fastB, held = 0;
+
+	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
+
+		if ( ( U8[ fastFlags[ j ] + 1 ] & HANDED_WORLD ) === 0 ) continue; // the byte isHandedOut() reads, by cached address
+
+		// the object's Matrix4 and where its world matrix is in the slab, remembered once seen
+		// (reading the symbol does not hand the matrix out)
+		if ( fastE === null ) { fastE = c.fastE = new Array( l ).fill( null ); fastB = c.fastB = new Uint32Array( l ); }
+
+		let e = fastE[ j ];
+
+		if ( e === null ) {
+
+			const k = c.fastPos[ j ], o = ord.objs[ k ];
+
+			if ( o[ kForeign ] !== false ) {
+
+				// its matrix was replaced since it was classified: three's own code has it from now on, for good
+				U8[ c.rec[ k ] + R_KIND ] = K_ESC;
+				U8[ c.rec[ k ] + R_CF2 ] &= ~ CF2_REC;
+				continue;
+
+			}
+
+			if ( U8[ c.rec[ k ] + R_KIND ] !== K_FAST && ( U8[ c.rec[ k ] + R_CF2 ] & CF2_REC ) === 0 ) continue;
+			e = fastE[ j ] = o[ kMatrixWorld ];
+			fastB[ j ] = o[ kSlot ].x + XF_WORLD;
+
+		}
+
+		held ++;
+		const r = c.rec[ c.fastPos[ j ] ];
+		if ( ( U8[ r + R_CF ] & CF_STALE ) !== 0 ) continue; // already seen to differ in this render
+
+		const b = fastB[ j ];
+		e = e.elements; // read each time: user code may put another array there
+
+		if ( e[ 12 ] !== F64[ b + 12 ] || e[ 13 ] !== F64[ b + 13 ] || e[ 14 ] !== F64[ b + 14 ] || e[ 0 ] !== F64[ b ] ||
+			e[ 1 ] !== F64[ b + 1 ] || e[ 2 ] !== F64[ b + 2 ] || e[ 3 ] !== F64[ b + 3 ] || e[ 4 ] !== F64[ b + 4 ] ||
+			e[ 5 ] !== F64[ b + 5 ] || e[ 6 ] !== F64[ b + 6 ] || e[ 7 ] !== F64[ b + 7 ] || e[ 8 ] !== F64[ b + 8 ] ||
+			e[ 9 ] !== F64[ b + 9 ] || e[ 10 ] !== F64[ b + 10 ] || e[ 11 ] !== F64[ b + 11 ] || e[ 15 ] !== F64[ b + 15 ] ) {
+
+			U8[ r + R_CF ] |= CF_STALE;
+			stale.push( r );
+
+		}
+
+	}
+
+	return held;
+
+}
+
+/**
+ * The shadow pass's check of the held world matrices (src/wasm/shadow.js, a walk the kernel takes): three's own walk of
+ * a light the kernel declined runs onBeforeShadow / onAfterShadow, which the user epoch does not count (the shadow epoch
+ * does), and may have written one since cull compared them. Once per shadow epoch after cull's compare, and only for an
+ * order with held fast objects; a matrix found changed gets CF_STALE for the rest of this render, as at cull (the walk
+ * leaves it to stock, the submit plan too). Returns how many.
+ */
+let _reAt = 0, _reSh = 0, _heldOrd = null;
+
+export function cullHeldRecheck( ord, stamp ) {
+
+	const c = ord.cache;
+	if ( c === undefined || c === null || c.held === 0 || c.ordStamp !== ord.stamp || ( _reAt === stamp && _reSh === shadowEpoch ) ) return 0;
+	_reAt = stamp; _reSh = shadowEpoch;
+	const n = _stale.length;
+	c.held = heldCompare( c, ord );
+	return _stale.length - n; // found changed now
+
+}
+
+/** F1: how many of the scene's fast objects had a held world matrix at its last cull (0: none, nothing to check). */
+export function cullHeld( scene ) { const c = scene[ kCull ]; return c === undefined ? 0 : c.held; }
+
+/**
+ * F1, the submit replay (src/wasm/submit.js): before it plans the rest of a list again after user code ran, the world
+ * matrices held among the objects of list[ from, n ) are compared with the slab; one that differs gets CF_STALE for the
+ * rest of this render (the plan leaves it to three), so that one write does not cost a replan per object. Returns how many.
+ */
+export function cullHeldRows( list, from, n ) {
+
+	const F64 = slab.F64;
+	let m = 0;
+
+	for ( let i = from; i < n; i ++ ) {
+
+		const o = list[ i ].object, r = o[ kC ];
+		if ( r === undefined || o[ kForeign ] !== false || ( U8[ o[ kF ] + 1 ] & HANDED_WORLD ) === 0 || ( U8[ r + R_CF ] & CF_STALE ) !== 0 ) continue;
+		const h = o[ kSlot ], mw = h.mw;
+		if ( mw === null ) continue;
+		const e = mw.elements, b = h.x + XF_WORLD;
+		for ( let j = 0; j < 16; j ++ ) if ( e[ j ] !== F64[ b + j ] ) { U8[ r + R_CF ] |= CF_STALE; _stale.push( r ); m ++; break; }
+
+	}
+
+	return m;
 
 }
 
@@ -1419,8 +1482,11 @@ function finishTable( t, ok, r, list, sortObjects, stamp, depth ) {
 }
 
 /** 3RS-HOOK (WebGLRenderList.sort wrapper): the list was sorted by three's code; its table's PERM follows. */
-export function cullSorted( opaque, transmissive, transparent ) {
+export function cullSorted( opaque, transmissive, transparent, custom ) {
 
+	// F1: a sort function of the user's ran (the epoch does not count it): the held world matrices again, before the
+	// shadow pass and the submit plan read the slab
+	if ( custom === true && _pending === true && _heldOrd !== null && _heldOrd.cache.held > 0 ) { const n = _stale.length; _heldOrd.cache.held = heldCompare( _heldOrd.cache, _heldOrd ); cullStats.restale += _stale.length - n; }
 	if ( _pending === true && _shiftedOpaque.deref() === opaque ) { _shifted.deref().permFrom( opaque, transmissive, transparent ); cullStats.permSort ++; } // the list holds its table
 	_pending = false;
 

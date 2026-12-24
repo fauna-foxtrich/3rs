@@ -23,7 +23,8 @@ const { SCENES: S8 } = await import( path.join( here, 'scenes-s8.js' ) ); // ren
 const { SCENES: S8b } = await import( path.join( here, 'scenes-s8b.js' ) ); // render seam S8: HEAD draws
 const { SCENES: S8c } = await import( path.join( here, 'scenes-s8c.js' ) ); // renders inside renders
 const { SCENES: S7c } = await import( path.join( here, 'scenes-s7c.js' ) ); // render seam S7c: material-array groups, BatchedMesh's hook, nested renders
-const SCENES = { ...MV, ...S6, ...S7, ...S7b, ...S7c, ...S8, ...S8b, ...S8c };
+const { SCENES: F1 } = await import( path.join( here, 'scenes-f1.js' ) ); // release 4: held world matrices (F1), own accessors (F2)
+const SCENES = { ...MV, ...S6, ...S7, ...S7b, ...S7c, ...S8, ...S8b, ...S8c, ...F1 };
 // Each scene's paths, as minimums of its counters (half of what it took at d72a52e, the S7c tree after trunk 378ab0e):
 // a scene that stops taking a path it is there for fails, even when its stream stays identical (a test page that
 // switches the organs off, as an unmarked shadowMap.render wrapper did after 3d55503, cannot pass silently). A scene
@@ -47,7 +48,8 @@ const EXPECT = {
 	'userread:1000': { fast: 1428, heads: 25 },
 	// sfast 0, fast 0: its user code (the scene's point), not examined further
 	'shadowuser:2000': { heads: 12 },
-	'exposed:2000': { fast: 30, heads: 36 },
+	// release 4 (F1): held world matrices go FAST where found equal; 69 held draws at fix/held-matrix (hook-heavy: replans)
+	'exposed:2000': { fast: 67, heads: 33, held: 34, restale: 616 },
 	'hookbits:2000': { fast: 4990, heads: 11, sfast: 2664 },
 	'shadowruns:3000': { fast: 7203, heads: 158, sfast: 3849, sgroups: 17 },
 	'shadowvsm:1500': { fast: 3654, heads: 81, sfast: 1633, sgroups: 9 },
@@ -60,9 +62,12 @@ const EXPECT = {
 	'shadownested:400': { fast: 1612, heads: 48, sfast: 808, sgroups: 28, snested: 25 },
 	'bindings:400': { fast: 1962, heads: 883, sfast: 2619 },
 	'heads:700': { fast: 382, heads: 1774, sfast: 387 },
-	'nested:600': { fast: 3563, heads: 1428 }
+	'nested:600': { fast: 3563, heads: 1428 },
+	// release 4, minimums at half of fix/held-matrix's counts (hlive: the one HEAD draw the scene is there for)
+	'held:2000': { fast: 10167, heads: 981, held: 11149, hlive: 1, restale: 1773, sfast: 445 },
+	'heldmoving:3000': { fast: 7492, held: 7500, sfast: 10415 }
 };
-const COUNTERS = [ 'fast', 'heads', 'sfast', 'sgroups', 'sbatched', 'snested' ];
+const COUNTERS = [ 'fast', 'heads', 'held', 'hlive', 'restale', 'sfast', 'sgroups', 'sbatched', 'snested' ];
 const STOCK = process.env.STOCK_TREE || '/home/giblfiz/hearth/3rs-three-r187';
 const roots = { '/stock/': STOCK, '/s5/': tree, '/mvt/': path.join( tree, '3rs/test/mv' ), '/t/': here };
 const args = process.argv.slice( 2 );
@@ -112,7 +117,7 @@ try {
 		if ( b.fast === 0 ) noFast ++;
 		let first = '';
 		if ( ! ok ) { const i = a.perFrame.findIndex( ( h, k ) => h !== b.perFrame[ k ] ); first = ` first differing frame ${ i }`; }
-		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : 'DIFFERENT' }  draws ${ a.draws } uploads ${ a.uploads }/${ b.uploads } hook reads ${ a.hookReads } values ${ a.values } (NaN ${ a.nan })  submit: ${ b.fast } FAST and ${ b.heads } HEAD draws over ${ b.planned } planned lists, shadow ${ b.sfast } FAST, ${ b.sgroups } groups, ${ b.sbatched } batched hooks, ${ b.snested } nested walks; bindings found ${ b.bfound } (${ b.bshadow } in the shadow pass) kept ${ b.bkept }${ first }  [${ a.hash } ${ b.hash }]` );
+		console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } ${ ok ? 'IDENTICAL' : 'DIFFERENT' }  draws ${ a.draws } uploads ${ a.uploads }/${ b.uploads } hook reads ${ a.hookReads } values ${ a.values } (NaN ${ a.nan })  submit: ${ b.fast } FAST and ${ b.heads } HEAD draws over ${ b.planned } planned lists (${ b.held } of held world matrices, ${ b.hlive } found written in a HEAD's setProgram; ${ b.restale } found written at a recheck), shadow ${ b.sfast } FAST, ${ b.sgroups } groups, ${ b.sbatched } batched hooks, ${ b.snested } nested walks; bindings found ${ b.bfound } (${ b.bshadow } in the shadow pass) kept ${ b.bkept }${ first }  [${ a.hash } ${ b.hash }]` );
 
 	}
 
