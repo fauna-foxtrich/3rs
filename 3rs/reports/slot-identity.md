@@ -77,3 +77,15 @@ slab.js, dispose.js, bind.js, raycast.js, render.js, shadow.js, mv.js (`kMV`, `k
 Trunk 378ab0e is merged. In `setLayers()` (cull.js) the `lent( o )` test has to stay in front of first-touch's new lines: they write into the record, which for an `Object.create( mesh )` is the mesh's.
 
 ## State
+
+Merge-ready: **yes**. Contains trunk 378ab0e. Quick gate on Thor at 82b5979 (only this section comes after it), 571 s, exit 0:
+
+```
+deviations PASS; unit PASS +0 −0; oracle PASS 4985 x 3, 45 within tolerance (Thor's figure on a clean tree)
+diff PASS 18 scenarios, 1,229,077,691 cases, 0 mismatches; trace PASS 25/25 streams, 83,159 GL calls
+coverage PASS, all 10 organs unchanged; churn PASS, heap 17.1 MB (bound 17.5)
+bundle PASS, largest +538 B (+Raycaster); speed not measured (--quick)
+```
+
+- Not run: pixels and `--full`.
+- Open for the maintainer: whether `Object.create( mesh )` is worth 14 ns per changed `visible` / `material` / `geometry` write.
