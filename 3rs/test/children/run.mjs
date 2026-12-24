@@ -368,6 +368,25 @@ for ( const edit of [ 'nothing', 'takes itself out', 'takes the next one out', '
 test( 'organs: raycast', T => { const ray = ( g, x ) => { const m = new T.Mesh( g ); m.updateMatrixWorld(); return new T.Raycaster( new T.Vector3( x, .1, 9 ), new T.Vector3( 0, 0, - 1 ) ).intersectObject( m ).map( h => [ h.faceIndex, h.distance ] ); }, g = new T.SphereGeometry( 1, 40, 40 ), out = []; for ( let i = 0; i < 20; i ++ ) out.push( ray( g, i / 40 ) ); g.toNonIndexed(); for ( let i = 0; i < 9; i ++ ) out.push( ray( g.toNonIndexed(), .1 ) ); return out; } );
 test( 'organs: geometry', T => { const g = new T.SphereGeometry( 1, 40, 40 ); g.computeVertexNormals(); g.computeTangents(); g.computeBoundingSphere(); g.computeBoundingBox(); const h = g.toNonIndexed(); h.applyMatrix4( new T.Matrix4().makeRotationX( 1 ) ); return [ sum( g.attributes.normal.array ), sum( g.attributes.tangent.array ), g.boundingSphere.radius, sum( h.attributes.position.array ) ]; } );
 test( 'organs: shapes', T => { const s = new T.Shape(); for ( let i = 0; i < 200; i ++ ) s.lineTo( Math.cos( i / 32 ) * ( 5 + i % 3 ), Math.sin( i / 32 ) * 5 ); const g = new T.ShapeGeometry( s ), e = new T.ExtrudeGeometry( s, {} ), c = new T.CatmullRomCurve3( [ ...Array( 9 ) ].map( ( _, i ) => new T.Vector3( i, i % 2, 0 ) ) ); return [ g.index.count, sum( g.index.array ), sum( e.attributes.position.array ), c.getLength(), sum( new T.TubeGeometry( c, 60 ).attributes.position.array ) ]; } );
+// hunt4: glass draws the opaque list twice in a frame. A hook in the first pass edits a mesh drawn before it: the second pass has to see that
+for ( const edit of [ 'range', 'wireframe', 'index', 'matrix' ] ) test( `glass: a draw hook edits a mesh drawn earlier (${edit})`, T => {
+
+	const { r, log } = renderer( T, false ), s = new T.Scene(), c = new T.PerspectiveCamera( 50, 1.6, .1, 100 ), out = [], os = []; c.position.z = 20;
+	const g = new T.BoxGeometry(), m = new T.MeshBasicMaterial(), row = ( g, m, y ) => { for ( let i = 0; i < 30; i ++ ) { const o = new T.Mesh( g, m ); o.position.set( i % 10 - 5, ( i / 10 | 0 ) + y, 0 ); s.add( o ); os.push( o ); } };
+	row( g, m, - 3 ); const hooked = new T.Mesh( new T.SphereGeometry(), new T.MeshBasicMaterial() ); s.add( hooked ); row( new T.BoxGeometry(), new T.MeshBasicMaterial(), 0 );
+	s.add( new T.Mesh( new T.SphereGeometry(), new T.MeshPhysicalMaterial( { transmission: 1 } ) ) );
+	let f = 0, done = false;
+	hooked.onBeforeRender = () => {
+
+		if ( f !== 70 || done ) return; done = true;
+		if ( edit === 'range' ) g.setDrawRange( 0, 6 ); else if ( edit === 'wireframe' ) m.wireframe = true; else if ( edit === 'index' ) g.setIndex( [ 0, 1, 2 ] ); else os[ 7 ].matrixWorld.makeTranslation( 3, 0, 0 );
+
+	};
+	for ( ; f < 72; f ++ ) { const k = log.length; r.render( s, c ); if ( f > 68 ) for ( const e of log.slice( k ) ) if ( /^(draw|uniformMatrix4)/.test( e[ 0 ] ) ) for ( const x of e.slice( 1 ) ) if ( typeof x === 'number' ) out.push( x ); else if ( ArrayBuffer.isView( x ) ) out.push( ...x ); }
+	return out;
+
+} );
+
 for ( const way of [ 'sort', 'array camera' ] ) test( `batched: a geometry changed while three's own update runs (${way})`, T => { // hunt4: the kernel's table kept the old one
 
 	const out = [], small = new T.SphereGeometry( 1, 8, 6 ), big = new T.SphereGeometry( 5, 16, 12 ), m = new T.BatchedMesh( 10, 5000, 10000, new T.MeshBasicMaterial() );

@@ -47,7 +47,7 @@ import { slab, organOff, worldOfDraw, kF, kSlot, HANDED_WORLD, MEM_U8, MEM_U32, 
 import { drawItemsOf, frameStamp, userEpoch, beforeUserCode, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
 import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT, mvSync, kNM } from './mv.js';
 import { kReceiveShadow } from './shadow.js';
-import { cullHeld, cullHeldRows } from './cull.js';
+import { cullHeldRows } from './cull.js';
 
 /** Escape-hatch coverage (3rs/gate/README.md). Unit: one draw item of a main-pass render list. handled: drawn as a
  * FAST continuation or a HEAD draw (decided in the kernel); declined: drawn by three's code (a run start, an item the plan cannot
@@ -250,17 +250,18 @@ function resync( t, l, list, base, from, n ) {
 	resyncRows( t, list, base, from, n );
 
 	// valid for this list's rows only (cull's whole-table sync is t.factsAt): another list of the table re-reads its own
-	t.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
+	// and from this row on: a transmission pass and the main pass draw the same list, and the second starts at its top again
+	t.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch; t.fRow[ l ] = from;
 	submitStats.resyncs ++;
 
 }
 
 // list l's facts hold: synced at this render (by cull for the table, or re-read for the list) with no user code since
-function factsValid( t, l ) {
+function factsValid( t, l, from ) {
 
 	const st = t.stamp;
 	return ( t.factsAt === st && t.factsEpoch === userEpoch && t.factsShadow === shadowEpoch ) ||
-		( t.fAt[ l ] === st && t.fEp[ l ] === userEpoch && t.fSh[ l ] === shadowEpoch );
+		( t.fAt[ l ] === st && t.fRow[ l ] <= from && t.fEp[ l ] === userEpoch && t.fSh[ l ] === shadowEpoch );
 
 }
 
@@ -422,7 +423,6 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 	U32[ Q + 12 ] = 0;
 
 	let from = 0, replans = 0, nFast = 0, nStock = 0, nHead = 0;
-	const held = cullHeld( scene ) > 0; // F1: world matrices held by user code among the scene's fast objects
 	// the run being replayed: what B_RUN0 / B_GEO / B_DRAW looked up
 	let material = null, mp = null, program = null, ctx = null, geometry = null;
 	let indexed = false, type = 0, bpe = 0, dStart = 0, dCount = 0;
@@ -455,9 +455,10 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 			}
 
 			// facts are valid while no user code ran since they were synced (R3); re-read the rest of the list if it did
-			const valid = factsValid( t, l );
+			const valid = factsValid( t, l, from );
 			// F1: so are the held world matrices that cull (or the shadow pass) found equal to the slab
-			if ( held === true && ( valid === false || replans > 0 ) ) submitStats.heldStale += cullHeldRows( list, from, n );
+			// (whether or not cull saw any held: a draw hook may be the first to read a matrix, and write it)
+			if ( valid === false || replans > 0 ) submitStats.heldStale += cullHeldRows( list, from, n );
 			if ( valid === false ) resync( t, l, list, base, from, n );
 
 			// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
