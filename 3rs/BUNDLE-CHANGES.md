@@ -10,3 +10,4 @@ Object3D only: +3 KB as above, the core kernel's growth, embedded in every entry
 Scene+Mesh+BoxGeometry+camera: +3 KB as above, the core kernel's growth (measured +2,392 B)
 +Raycaster: +3 KB as above, the core kernel's growth (measured +2,507 B)
 +AnimationMixer: +3 KB as above, the core kernel's growth (measured +2,529 B)
++AnimationMixer: +6 KB the clips organ: keyframe tracks, AnimationUtils, Skeleton.pose and skin weights in the anim module (anim.wasm 13.3 -> 20.9 KB raw, about 3.6 KB gzip) and their glue, src/wasm/clips.js (measured +5,460 B min+gzip at port/clips against cce2c49)
