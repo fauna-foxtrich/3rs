@@ -1,5 +1,5 @@
 {
-"about": "B10, known. An override writes the matrixWorld of an object above it: r187 uses it for the siblings that follow.",
+"about": "B10. An override writes the matrixWorld of an object above it: r187 uses it for the siblings that follow.",
 "cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},
