@@ -583,7 +583,9 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 		// S7: rows that continue the open run are drawn by cont(); it stops before the first one that does not
 		if ( run === true ) {
 
-			r = cont( r, n );
+			// in pieces of RUN_PIECE rows, see there (cont keeps its state in this module between calls)
+			let end = 0;
+			do { end = r + RUN_PIECE < n ? r + RUN_PIECE : n; r = cont( r, end ); } while ( r === end && end < n );
 			if ( r < 0 ) return true; // user code ran inside a continuation draw: cont handed the rest to stock
 			if ( r >= n ) break;
 			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
@@ -714,6 +716,11 @@ function startRun( dm, material, geometry, lf, b, object, I, point ) {
 	shadowStats.runs ++;
 
 }
+
+// Rows per call of cont(). One call for a whole walk is one call a frame: V8 then has only an on-stack-replaced version
+// of its loop, which bails out at the loop's end in every frame, until the function's own optimized code comes: with S7c's
+// longer loop after frame 80 to 150 in 51 of 73 pages (release3-mac.md). Called often, it has that code in the first frames
+const RUN_PIECE = 256;
 
 // the walk under way, for cont() (one module object, its fields set per walk)
 const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OPOS: 0, LF: 0, mvAt: 0, epoch: 0, stride: MV_STRIDE, point: false };
