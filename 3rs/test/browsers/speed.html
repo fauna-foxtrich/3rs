@@ -1,0 +1,16 @@
+<!DOCTYPE html><meta charset="utf-8"><body><script type="module">
+// One tree, one scene: CPU time of mutate + render(), and the same with the picture waited for (readPixels), ms a frame. The clock may be coarse (1 ms):
+// blocks of frames are timed, not frames.
+import { build } from '/@t/3rs/bench-survey/scenes.js';
+const q = new URLSearchParams( location.search ), prefix = `/${ q.get( 'tree' ) }/`, turn = () => new Promise( r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage( 0 ); } );
+if ( q.has( 'off' ) ) globalThis.__3RS = { off: q.get( 'off' ).split( ' ' ) };
+const T = await import( prefix + 'src/Three.js' ), S = await build( T, q.get( 'scene' ), Number( q.get( 'n' ) ), { prefix } ), gl = S.renderer.getContext(), px = new Uint8Array( 4 );
+let f = 0;
+const block = async ( n, wait ) => { let t = 0; for ( let i = 0; i < n; i ++ ) { const a = performance.now(); if ( S.mutate ) S.mutate( f ); S.render(); if ( wait ) gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px ); t += performance.now() - a; f ++; if ( ! wait ) gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px ); await turn(); } return t / n; };
+await block( 60, true );
+if ( q.has( 'long' ) ) await block( Number( q.get( 'long' ) ), true ); // for a profiler
+const cpu = await block( 60, false ), frame = await block( 60, true );
+const result = { cpu, frame, calls: S.renderer.info.render.calls, ran: 0 };
+if ( q.get( 'tree' ) !== '@stock' ) for ( const m of [ 'cull', 'submit' ] ) result.ran += ( await import( prefix + `src/wasm/${ m }.js` ) ).coverage.handled; // the glue's own counters: counting calls from outside would be timed too
+window.result = result;
+</script></body>

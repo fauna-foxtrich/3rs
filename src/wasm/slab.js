@@ -22,7 +22,7 @@
 // KERNEL_WASM: a hex string (instantiated now) or, in async bundles, a function returning the .wasm URL (3rs/build.sh).
 // KERNEL_MAP: the fetched form's memory map (seam addresses, read from that very module by 3rs/build.sh); null when embedded.
 import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
-import { disposeRegister } from './dispose.js';
+import { disposeRegister, materialNotes } from './dispose.js';
 import { stamps } from './stamp.js';
 import { kChildren, kParent, kidsOf, unquiet } from './kids.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -753,7 +753,7 @@ class Space {
 	constructor( name, init ) {
 
 		this.name = name;
-		this.handles = stamps(); // owner -> { slot }, not copied with the owner (stamp.js)
+		this.handles = name === 'material' ? materialNotes : stamps(); // owner -> { slot }, not copied with the owner (stamp.js)
 		this.blocks = 0;
 		this.next = 1; // slot 0 is never handed out
 		this.freeSlots = [];

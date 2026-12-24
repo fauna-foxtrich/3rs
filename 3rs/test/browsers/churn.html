@@ -1,0 +1,5 @@
+<!DOCTYPE html><meta charset="utf-8"><script src="/@gate/kernel-calls.js"></script><body><script type="module">
+// The gate's churn test (3rs/gate/pages/churn.js) without gc(): bursts of objects made and dropped while the browser collects when it likes
+const r = await ( await import( '/@gate/churn.js' ) ).run( '/@t/', { burst: { meshes: 12000, groups: 2000, geometries: 2000, materials: 1000 }, cycles: Number( location.search.slice( 1 ) ), forced: 0 } ).catch( e => ( { error: String( e.stack || e ) } ) );
+window.result = r.error ? r : { problems: r.problems, first: r.cycles[ 0 ], start: r.start, last: r.cycles.at( - 1 ), ran: __kernelCalls.take() };
+</script></body>
