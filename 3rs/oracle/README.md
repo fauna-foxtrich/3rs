@@ -234,15 +234,15 @@ instancing, `Sprite` / `LOD` / `InstancedMesh` / `BatchedMesh` raycasts, and any
 | **scene/** (2 files) | **332** | **650** |
 | scene/SceneGraph.json | 267 | 585 |
 | scene/Object3D.json | 65 | 65 |
-| **raycasting/** (5 files) | **224** | **235** |
+| **raycasting/** (5 files) | **224** | **233** |
 | raycasting/Mesh.json | 126 | 118 |
 | raycasting/Line.json | 31 | 27 |
-| raycasting/Points.json | 24 | 26 |
+| raycasting/Points.json | 24 | 24 |
 | raycasting/Scene.json | 19 | 51 |
 | raycasting/Raycaster.json | 24 | 13 |
 | **cameras/** (3 files) | **154** | **110** |
 | cameras/PerspectiveCamera.json | 45 | 37 |
 | cameras/OrthographicCamera.json | 27 | 16 |
 | cameras/Camera.json | 82 | 57 |
-| **total** (50 files, 405 ops) | **4985** | **3345** |
+| **total** (50 files, 405 ops) | **4985** | **3343** |
 <!-- counts:end -->
