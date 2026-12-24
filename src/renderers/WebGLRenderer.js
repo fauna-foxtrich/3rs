@@ -59,8 +59,8 @@ import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
 import { mvRegisterRenderer, mvBoth, mvSync, nmOf, stockBeforeRender, stockAfterRender } from '../wasm/mv.js';
-import { renderBegin, hookProgram, userCode, shadowCode, stockMaterialHook } from '../wasm/render.js';
-import { submitList } from '../wasm/submit.js';
+import { renderBegin, hookProgram, userCode, shadowCode, stockMaterialHook, kDrawItems } from '../wasm/render.js';
+import { submitList, submitDeclined } from '../wasm/submit.js';
 import { geomWanted } from '../wasm/geom.js';
 import { shadowRegisterRenderer } from '../wasm/shadow.js';
 
@@ -2194,6 +2194,9 @@ class WebGLRenderer {
 
 		function renderObjects( renderList, scene, camera ) {
 
+			// no DrawItem table live for this render (the cull organ declined it): submitList would decline every list
+			const t = currentRenderList[ kDrawItems ];
+			if ( t === undefined || t.live !== true ) { submitDeclined( renderList.length ); renderObjectsStock( renderList, scene, camera ); return; }
 			if ( _parts === null ) _parts = parts();
 			const gated = _clippingEnabled === true || _nodesHandler !== null || _this.renderBufferDirect !== _renderBufferDirect || ( scene.isScene === true && scene.overrideMaterial !== null );
 			if ( submitList( _parts, renderList, currentRenderList, scene, camera, gated ) === false ) renderObjectsStock( renderList, scene, camera );

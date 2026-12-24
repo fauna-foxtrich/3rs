@@ -2525,6 +2525,9 @@ function updateLeaf( o, h, f ) {
 
 	if ( h.t !== null ) settleTRS( h );
 	const xb = U8[ h.f + 1 ];
+	// a root nobody touched: node() in the kernel would change nothing and answer with matrixAutoUpdate alone
+	// (no parent to follow, no local or world written, nothing pending, not forced)
+	if ( xb === 0 && f === 0 && ( U8[ h.f ] & ( F_NEEDS | D_TRS | D_LX | D_WX | D_W ) ) === 0 && I32[ ( h.f - 12 ) >>> 2 ] < 0 ) return U8[ h.f ] & F_AUTO;
 	if ( xb !== 0 ) absorbOne( o, h, xb );
 	slab.crossings ++;
 	const r = ex.seam_update_one( h.i, f );

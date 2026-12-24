@@ -1030,6 +1030,20 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( scene[ kC ] === undefined ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
+	// a root without children is one node, under TINY: declined below, but without building it an order first
+	if ( lent( scene ) === false && kidsOf( scene ).length === 0 ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
+
+	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	return cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth, tbl, ord );
+
+}
+
+// cullProject past its declines: kept apart, so that the part every render runs is small (a page's pace runs it cold)
+function cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth, tbl, ord ) {
+
 	let c = scene[ kCull ];
 
 	if ( c === undefined ) {
@@ -1041,10 +1055,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		};
 
 	}
-
-	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
-
-	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	ord.cache = c; ord.lapse = lapse;
 	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof

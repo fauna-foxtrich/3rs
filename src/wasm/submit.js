@@ -301,6 +301,19 @@ function declineList( n, t ) {
 }
 
 /**
+ * 3RS-HOOK (WebGLRenderer.renderObjects, for a render the cull organ declined): what submitList does with a list when
+ * its lists have no DrawItem table live, without entering it. The caller runs three's loop.
+ */
+export function submitDeclined( n ) {
+
+	if ( organOff( 'submit' ) || slab.kernel === null ) return;
+	submitStats.lists ++;
+	coverage.declined += n;
+	submitStats.declinedLists ++;
+
+}
+
+/**
  * 3RS-HOOK (WebGLRenderer.renderObjects wrapper): draws `list` (one of `lists`' three arrays) as three's loop would.
  * `R` holds the renderer's internals; `gated`: a whole-list reason to stay stock (clipping, override material,
  * nodes handler, patched renderBufferDirect). Returns false if not taken (the caller runs three's loop).
