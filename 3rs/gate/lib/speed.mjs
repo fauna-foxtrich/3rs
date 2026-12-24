@@ -1,7 +1,7 @@
 // Component (--full): speed, on the real GPU. Every build runs in its own browser (its own renderer and GPU
 // process), one page each, holding that build's module graph and nothing else.
 //
-//   stock     pristine three r187 (STOCK_REF, or --stock <ref>): the reference every "×stock" number is against
+//   stock     pristine stock three (STOCK_REF from 3rs/stock.mjs, or --stock <ref>): the reference every "×stock" number is against
 //   control   the same pristine build again, in its own browser: the A/A noise check
 //   base      the change's base on trunk (--base, or when that is stock itself the merge-base with trunk): what a
 //             pull request is judged against. Left out when it is stock, or the candidate's own clean commit.
@@ -29,7 +29,8 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { launch, serve, geomean, median, git, gitOk, GATE_DIR, portAt } from './common.mjs';
 
-export const STOCK_REF = '7e89746'; // three.js r187 as released: the root of 3rs
+import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the one place that names the stock release
+export { STOCK_REF, STOCK_REVISION };
 export const NOISE_MARGIN = 0.05;
 export const FLOOR_MS = 0.05;
 export const SCENES = [ [ 'static', 1000 ], [ 'static', 10000 ], [ 'static', 50000 ], [ 'moving', 1000 ], [ 'moving', 10000 ], [ 'moving', 50000 ], [ 'hierarchy', 10000 ], [ 'multi', 10000 ], [ 'culled', 10000 ] ];
@@ -187,7 +188,7 @@ export async function speed( ctx ) {
 	// loaded hearth, base against an identical Rust tree came out 6% "slower" on a scene whose own control was 3.4%.
 	if ( res.noisy.length ) res.status = 'inconclusive';
 	else if ( res.slower.length ) res.status = 'fail';
-	res.summary = `geometric mean ×${res.geomeanVsStock.toFixed( 2 )} over ${res.scenes.length} scenes vs pristine stock r187 (own browser)`
+	res.summary = `geometric mean ×${res.geomeanVsStock.toFixed( 2 )} over ${res.scenes.length} scenes vs pristine stock r${ STOCK_REVISION } (own browser)`
 		+ ( baseSha ? `, ×${res.geomeanVsBase.toFixed( 2 )} vs base ${baseSha.slice( 0, 9 )}` : ` (${baseNote})` )
 		+ `; margin ${( NOISE_MARGIN * 100 ).toFixed( 0 )}%, A/A control worst ${( res.controlWorst * 100 ).toFixed( 1 )}%`
 		+ ( res.slower.length ? `; slower than ${baseSha ? 'base' : 'stock'}: ${res.slower.join( ', ' )}` : '' )

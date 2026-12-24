@@ -978,6 +978,20 @@ export function interpolantsHandedOut( action ) {
 
 }
 
+// r188: AnimationAction._setEndings sets every interpolant's _cachedIndex to 0 when the endings change. Reading
+// `action._interpolants` for that would hand them out (above), so it comes here: the interpolants and, while the kernel
+// holds them, their rows in the action's table (cachedIndex at [20]) are both set to 0.
+export function interpolantsResetCache( action ) {
+
+	const interpolants = action[ kInterpolants ];
+	if ( interpolants === undefined ) return;
+	if ( nCmd > 0 ) flush(); // a pending command reads the row
+	for ( let i = 0, n = interpolants.length; i !== n; ++ i ) interpolants[ i ]._cachedIndex = 0;
+	const at = action[ kAT ];
+	if ( at !== undefined && at.live ) for ( let k = 0; k < at.n; k ++ ) U32[ ( at.ptr + k * TRACK_BYTES + 20 ) >>> 2 ] = 0;
+
+}
+
 // ---- buffers that user code is given
 // Growing the memory replaces every view of it, and any user code may do that (a few thousand new Object3D). A buffer that
 // user code is handed, or that it runs in the middle of using, can therefore not be such a view: the rest of the numbers would be read
