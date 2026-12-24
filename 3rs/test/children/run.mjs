@@ -124,7 +124,7 @@ for ( const to of [ 'null', 'group', 'a later sibling', 'not in a tree, moving',
 	if ( then === 'update' || then === 'splice' ) t( () => o.updateMatrixWorld() );
 	if ( then === 'world' || then === 'filter' ) t( () => o.getWorldPosition( v ).x );
 	w.os[ 0 ].position.x = 3;
-	for ( let i = 0; i < 3; i ++ ) { if ( to.endsWith( 'moving' ) ) { free.position.x ++; if ( i !== 1 ) free.updateMatrixWorld(); } w.os[ 9 ].position.y += .5; t( () => { out.push( w.frame() ); } ); }
+	for ( let i = 0; i < 3; i ++ ) { if ( to.endsWith( 'moving' ) ) { free.position.x ++; if ( i !== 1 ) free.updateMatrixWorld(); } if ( to === 'a later sibling' ) w.os[ 9 ].position.y += .5; t( () => { out.push( w.frame() ); } ); }
 	out.push( fx( o.matrixWorld.elements[ 12 ] ), fx( h.matrixWorld.elements[ 12 ] ) );
 	o.parent = w.gr; if ( ! w.gr.children.includes( o ) ) w.gr.children.push( o ); // and back
 	for ( let i = 0; i < 2; i ++ ) { o.position.y += .1; t( () => { out.push( w.frame() ); } ); }
@@ -132,7 +132,24 @@ for ( const to of [ 'null', 'group', 'a later sibling', 'not in a tree, moving',
 
 } );
 test( 'parent = null, no renderer', T => { const root = new T.Group(), a = new T.Object3D(), b = new T.Object3D(); b.position.x = 2; root.position.x = 1; root.add( a, b ); root.updateMatrixWorld(); b.parent = null; b.updateMatrixWorld(); root.updateMatrixWorld(); return [ a, b ].map( o => o.matrixWorld.elements[ 12 ] ); } );
-test( 'children as a class field', T => { class F extends T.Group { constructor() { super(); Object.defineProperty( this, 'children', { value: [], writable: true, enumerable: true, configurable: true } ); Object.defineProperty( this, 'parent', { value: null, writable: true, enumerable: true, configurable: true } ); } } const s = new T.Scene(), f = new F(), o = new T.Group(), out = []; s.add( f ); f.add( o ); f.position.x = 2; s.updateMatrixWorld(); out.push( o.matrixWorld.elements[ 12 ] ); f.children = []; f.position.x = 3; s.updateMatrixWorld(); out.push( o.matrixWorld.elements[ 12 ] ); f.children = [ o ]; s.updateMatrixWorld(); out.push( o.matrixWorld.elements[ 12 ], f.parent === s, o.parent === f ); return out; } );
+test( 'children behind a getter of a subclass', T => { class F extends T.Group { get children() { return this._k ??= []; } set children( v ) { this._k = v; } } const s = new T.Scene(), f = new F(), o = new T.Group(), out = []; s.add( f ); f.add( o ); const step = () => { f.position.x ++; s.updateMatrixWorld(); out.push( o.matrixWorld.elements[ 12 ], f.matrixWorld.elements[ 12 ] ); }; step(); f._k = []; step(); step(); f._k = [ new T.Group(), o ]; f._k[ 0 ].parent = f; step(); f._k.pop(); step(); return out; } );
+test( 'parent behind a getter of a subclass', T => { class F extends T.Group { get parent() { return this._p === undefined ? null : this._p; } set parent( v ) { this._p = v; } } const s = new T.Scene(), f = new F(), free = new T.Group(), out = []; free.position.x = 9; free.updateMatrixWorld(); s.add( f ); s.position.x = 1; f.position.x = 2; for ( const p of [ s, free, null, s ] ) { f._p = p; s.updateMatrixWorld(); out.push( f.matrixWorld.elements[ 12 ] ); } return out; } );
+for ( const both of [ false, true ] ) test( `children as a class field${both ? ', and parent' : ''}`, T => {
+
+	const own = ( o, k, value ) => Object.defineProperty( o, k, { value, writable: true, enumerable: true, configurable: true } );
+	class F extends T.Group { constructor() { super(); own( this, 'children', [] ); if ( both ) own( this, 'parent', null ); } }
+	const s = new T.Scene(), f = new F(), os = [ 0, 1, 2 ].map( () => new T.Group() ), out = [];
+	s.add( f ); f.add( os[ 0 ], os[ 1 ] );
+	const step = () => { f.position.x ++; s.updateMatrixWorld(); out.push( ...os.map( o => o.matrixWorld.elements[ 12 ] ), f.children.length ); };
+	step(); step();
+	os[ 2 ].parent = f; f.children = [ os[ 2 ] ]; step();
+	f.children = [ os[ 1 ], os[ 2 ] ]; step();
+	f.children = []; step(); step();
+	f.children = [ os[ 0 ] ]; step();
+	f.children.push( os[ 1 ] ); step();
+	return [ out, f.parent === s, os[ 0 ].parent === f ];
+
+} );
 
 // ---- a deep reactive Proxy, as Vue 3 makes them ( data(), ref(), reactive() ): get wraps what it returns, set stores the raw value
 const map = new WeakMap(), RAW = Symbol( 'raw' ), builtin = new Set( Object.getOwnPropertyNames( Symbol ).map( k => Symbol[ k ] ).filter( s => typeof s === 'symbol' ) );

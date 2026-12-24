@@ -1841,10 +1841,10 @@ const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 3 << 11 );
 let _n, _barriers, _bat, _bend, _bup, _ex, _objs, _partial, _kids, _odd;
-let _baseUMW, _baseUWM, _baseUM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
+let _object3D, _baseUMW, _baseUWM, _baseUM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
 
 /** Called once by Object3D.js. */
-export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; _baseUM = proto.updateMatrix; }
+export function registerObject3D( proto ) { _object3D = proto; _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; _baseUM = proto.updateMatrix; }
 
 function enter( o, parentPos ) {
 
@@ -1959,7 +1959,12 @@ const NO_KIDS = [];
 
 function listKids( list, o, children, pos ) {
 
-	if ( list === _kids && children !== o[ kChildren ] && Object.prototype.hasOwnProperty.call( o, 'children' ) ) _odd = true; // a class field over the accessor: replacing it is not reported
+	if ( list === _kids && children !== o[ kChildren ] ) { // a proxy, or a class field or getter over the accessor: what that gives next is not reported
+
+		for ( let p = o; p !== null && p !== _object3D; p = Object.getPrototypeOf( p ) ) if ( Object.prototype.hasOwnProperty.call( p, 'children' ) ) { _odd = true; break; }
+
+	}
+
 	list.i.push( o[ kI ] ); list.arr.push( children ); list.snap.push( copyKids( children ) ); list.pos.push( pos );
 	if ( pos === - 1 ) list.late ++;
 

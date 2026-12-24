@@ -24,7 +24,7 @@ const MUTANTS = [ // what is broken, file, from, to
 	[ 'only the new parent hears of it', O, 'treeChanged( this );\n\t\t\t\tthis[ kParent ] = v;', 'this[ kParent ] = v;' ],
 	[ 'a parent below its own child is taken for a normal one', O, 'noteLoop( this );', '' ],
 	[ 'an object whose parent is not the holder is placed under the holder', S, 'child[ kParent ] !== o || child.updateMatrixWorld', 'child.updateMatrixWorld' ],
-	[ 'a class field over the accessor is trusted', S, "Object.prototype.hasOwnProperty.call( o, 'children' ) ) _odd = true;", "Object.prototype.hasOwnProperty.call( o, 'children' ) ) ;" ],
+	[ 'a class field over the accessor is trusted', S, '{ _odd = true; break; }', 'break;' ],
 	[ 'an update method edits an array the pass is in', S, ' || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false )', '' ],
 	[ 'an update method reads an array for the first time and edits it', S, ' || kids.i.length !== nk', '' ],
 	[ 'an update method replaces an array: the rest goes by the new one', S, 'return j === - 1 ? kidsOf( node ) : c.kids.arr[ j ];', 'return kidsOf( node );' ],
