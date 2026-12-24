@@ -51,7 +51,7 @@ m('loose: refreshed', A, '		if ( at.loose !== null ) refreshLoose( at.loose, cli
 m('loose: times refreshed', A, '		if ( i > 0 ) f32[ pt + i - 1 ] = times[ i - 1 ];\n		if ( i < n ) f32[ pt + i ] = times[ i ];\n', '')
 m('loose: values refreshed', A, 'stride: loose.has( interpolant.sampleValues ) ? interpolant.valueSize : 0 }', 'stride: 0 }')
 m('loose: times out of order', A, '					f32.set( times, pt ); f32.set( values, u32[ e4 + 1 ] >>> 2 );\n', '')
-m('loose: cubic in JS', A, '		if ( loose.has( times ) || loose.has( values ) ) return - 2; // it reads', '		// it reads')
+m('loose: cubic in JS', A, 'times.length < 2 || loose.has( times ) || loose.has( values ) ) return - 2;', 'times.length < 2 ) return - 2;')
 m('loose: three\'s own edits', A, '	F32.set( array, off >>> 2 );\n', '')
 m('arrays: only if changed', A, '			if ( U8[ s.changed ] === 0 ) continue;\n', '')
 m('arrays: one element', A, '			if ( s.index !== - 1 ) array[ s.index ] = F64[ from ];\n			else for', '			for')

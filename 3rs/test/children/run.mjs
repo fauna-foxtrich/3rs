@@ -479,6 +479,17 @@ if ( only === '' ) {
 	for ( let i = 0; i < 6; i ++ ) { d.gr.children.length; d.box.parent.children[ 3 ].position.x += 1; d.box.position.x += 1; w.frame(); if ( i > 1 ) stamps.add( w.s[ kOrder ].stamp ); }
 	if ( stamps.size !== 1 || w.s[ kOrder ].kids.i.length === 0 ) say( 'an array read through a proxy: the order is made again every frame, or the array is not watched' );
 
+	// tracks that three's JS evaluates for a reason of three's own (a smooth one with one key): the kernel applies them, and does the rest
+	{
+
+		const { coverage } = await import( pathToFileURL( path.join( subject, 'src/wasm/anim.js' ) ).href ), o = new B.Object3D(), m = new B.AnimationMixer( o );
+		m.clipAction( new B.AnimationClip( 'c', 1, [ new B.VectorKeyframeTrack( '.position', [ 0 ], [ 1, 2, 3 ], B.InterpolateSmooth ), new B.VectorKeyframeTrack( '.scale', [ 0, 1 ], [ 1, 1, 1, 2, 2, 2 ] ) ] ) ).play();
+		m.update( .1 );
+		const handled = coverage.handled, declined = coverage.declined; m.update( .1 );
+		if ( coverage.handled - handled !== 3 || coverage.declined - declined !== 1 ) say( `a smooth track with one key: the kernel did ${ coverage.handled - handled } of 3, JS ${ coverage.declined - declined } of 1` );
+
+	}
+
 	// an address above 2 GiB is negative after `>> n`, `& n` or `| 0`: shifts in the glue are unsigned, and what is rounded with `& ~` is made unsigned again
 	for ( const f of fs.readdirSync( path.join( subject, 'src/wasm' ) ) ) if ( f.endsWith( '.js' ) && ! f.endsWith( '.wasm.js' ) ) fs.readFileSync( path.join( subject, 'src/wasm', f ), 'utf8' ).split( '\n' ).forEach( ( l, i ) => {
 

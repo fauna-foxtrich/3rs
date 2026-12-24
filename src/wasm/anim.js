@@ -1410,29 +1410,27 @@ function trackKind( action, interpolant, pm, j ) {
 
 	const times = interpolant.parameterPositions, values = interpolant.sampleValues, stride = interpolant.valueSize;
 
-	if ( ! ( times instanceof Float32Array ) || ! ( values instanceof Float32Array ) ) return - 1;
-	if ( stride !== pm.valueSize ) return - 1;
+	if ( ! ( times instanceof Float32Array ) || ! ( values instanceof Float32Array ) ) return ArrayBuffer.isView( times ) && ArrayBuffer.isView( values ) ? - 2 : - 1; // (another kind may be a Proxy)
 	const rb = interpolant.resultBuffer; // the PropertyMixer's buffer, or a view of it from before the memory grew (repointResults)
 	if ( rb !== pm.buffer && ( rb === null || rb === undefined || rb[ kPMAt ] !== pm[ kPMB ] ) ) return - 1;
-	if ( times.length < 1 || values.length < times.length * stride ) return - 1;
+
+	if ( interpolant.intervalChanged_ !== ( kind === K_CUBIC ? stockCubicIntervalChanged : stockNoIntervalChanged ) ) return - 1;
+	if ( kind === K_CUBIC && ( interpolant.getSettings_ !== stockGetSettings || interpolant.settings !== action._interpolantSettings ) ) return - 1;
+
+	// three's own code all through from here on: the buffer can stay in wasm memory, and the kernel applies it
+
+	if ( stride !== pm.valueSize || times.length < 1 || values.length < times.length * stride ) return - 2;
 
 	const cached = interpolant._cachedIndex;
-	if ( ! ( cached >= 0 && cached <= times.length ) || ( cached | 0 ) !== cached ) return - 1;
+	if ( ! ( cached >= 0 && cached <= times.length ) || ( cached | 0 ) !== cached ) return - 2;
 
 	if ( kind === K_CUBIC ) {
 
-		if ( loose.has( times ) || loose.has( values ) ) return - 2; // it reads up to four keyframes, some of them only now and then
-		if ( times.length < 2 || interpolant.intervalChanged_ !== stockCubicIntervalChanged || interpolant.getSettings_ !== stockGetSettings ) return - 1;
-		if ( interpolant.settings !== action._interpolantSettings ) return - 1;
+		if ( times.length < 2 || loose.has( times ) || loose.has( values ) ) return - 2; // loose: it reads up to four keyframes, some of them only now and then
 		const oP = interpolant._offsetPrev, oN = interpolant._offsetNext;
-		if ( ! ( oP >= 0 && oP + stride <= values.length && oN >= 0 && oN + stride <= values.length ) ) return - 1;
+		if ( ! ( oP >= 0 && oP + stride <= values.length && oN >= 0 && oN + stride <= values.length ) ) return - 2;
 
-	} else {
-
-		if ( interpolant.intervalChanged_ !== stockNoIntervalChanged ) return - 1;
-		if ( kind === K_QUAT && stride !== 4 ) return - 1;
-
-	}
+	} else if ( kind === K_QUAT && stride !== 4 ) return - 2;
 
 	return kind;
 
