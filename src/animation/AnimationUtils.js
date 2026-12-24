@@ -367,8 +367,10 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 
 		const targetValues = keyframesOf( targetTrack, 'values' );
 		const numTimes = keyframesOf( targetTrack, 'times' ).length;
-		// 3rs (r188: a cubic spline quaternion track has its tangents multiplied too; clips' kernel does one quaternion a key, so stock's)
-		const done = referenceTrackType === 'quaternion' && targetValueSize !== 4 ? false : subtractReference( targetValues, numTimes, targetValueSize, targetOffset, referenceValue, referenceTrackType === 'quaternion' );
+		// 3rs (a cubic spline has three quaternions a key, tangents included: r188 multiplies all, one after the other)
+		const done = referenceTrackType === 'quaternion' ?
+			targetValueSize % 4 === 0 && subtractReference( targetValues, numTimes * targetValueSize / 4, 4, 0, referenceValue, true ) :
+			subtractReference( targetValues, numTimes, targetValueSize, targetOffset, referenceValue, false );
 
 		if ( done === false ) for ( let j = 0; j < numTimes; ++ j ) {
 

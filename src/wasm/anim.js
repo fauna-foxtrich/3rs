@@ -406,11 +406,11 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
 	const n = st.n;
 	const posBytes = ( ( pLen * 4 + 7 ) & ~ 7 ) >>> 0, idxBytes = ( ( iLen * ia.BYTES_PER_ELEMENT + 7 ) & ~ 7 ) >>> 0, wBytes = wLen * 4;
-	const base = scratchFor( 320 + n * 128 + posBytes + idxBytes + wBytes );
+	const base = scratchFor( 320 + posBytes + idxBytes + wBytes );
 	if ( base === 0 ) return false;
 
-	const bind = base, bindInverse = base + 128, out = base + 256, offsets = base + 320;
-	const pos = offsets + n * 128, idx = pos + posBytes, weights = idx + idxBytes;
+	const bind = base, bindInverse = base + 128, out = base + 256;
+	const pos = base + 320, idx = pos + posBytes, weights = idx + idxBytes;
 
 	const bm = mesh.bindMatrix.elements, bi = mesh.bindMatrixInverse.elements;
 	for ( let i = 0; i < 16; i ++ ) {
@@ -423,7 +423,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	copyIn( ia, iOff, iLen, idx );
 	copyIn( wa, wOff, wLen, weights );
 
-	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
+	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, out );
 	slab.crossings ++;
 	nCrossings ++;
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it

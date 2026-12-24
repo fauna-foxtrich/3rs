@@ -1,5 +1,5 @@
 //! organ/anim: Skeleton.update, CPU skinning bounds, and AnimationMixer track evaluation.
-//! Arithmetic mirrors three.js r187 operation for operation (f64, left-associated, no FMA).
+//! Arithmetic mirrors three.js r188 operation for operation (f64, left-associated, no FMA).
 //! Exports are prefixed `anim_`. All pointers are byte offsets into linear memory, supplied by
 //! src/wasm/anim.js, which owns allocation.
 
@@ -543,8 +543,19 @@ pub unsafe extern "C" fn anim_mix(cmds: *const Command, ncmd: usize, apply: *mut
 
 // ---- SkinnedMesh.computeBoundingBox / computeBoundingSphere ---------------------------------
 // The per-vertex chain getVertexPosition -> applyBoneTransform -> expandByPoint for a whole mesh.
-// Stock recomputes bone.matrixWorld x boneInverse for every influence of every vertex; the product
-// is the same each time, so it is computed once per bone here (same bits).
+// r188 applies the bone's inverse to the vector and then its world matrix (r187 applied their product, which has other bits).
+
+/// Vector4.applyMatrix4: each row's sum is made from the left, two rows at a time.
+#[inline(always)]
+unsafe fn apply4(m: *const f64, v: [core::arch::wasm32::v128; 4]) -> (core::arch::wasm32::v128, core::arch::wasm32::v128) {
+    use core::arch::wasm32::*;
+    let col = |i: usize| (v128_load(m.add(i * 4) as *const v128), v128_load(m.add(i * 4 + 2) as *const v128));
+    let ((a0, a1), (b0, b1), (c0, c1), (d0, d1)) = (col(0), col(1), col(2), col(3));
+    (
+        f64x2_add(f64x2_add(f64x2_add(f64x2_mul(a0, v[0]), f64x2_mul(b0, v[1])), f64x2_mul(c0, v[2])), f64x2_mul(d0, v[3])),
+        f64x2_add(f64x2_add(f64x2_add(f64x2_mul(a1, v[0]), f64x2_mul(b1, v[1])), f64x2_mul(c1, v[2])), f64x2_mul(d1, v[3])),
+    )
+}
 
 #[inline(always)]
 fn js_min(a: f64, b: f64) -> f64 {
@@ -578,7 +589,7 @@ fn js_max(a: f64, b: f64) -> f64 {
 }
 
 /// mode 0: box, out = min xyz, max xyz. mode 1: sphere, out = center xyz, radius.
-/// `offsets` is scratch for n * 16 f64. index_kind: 0 u8, 1 u16, 2 f32. Strides are in elements
+/// index_kind: 0 u8, 1 u16, 2 f32. Strides are in elements
 /// (an attribute's itemSize, or its interleaved buffer's stride).
 /// Returns 0, or 1 when stock would have thrown (a bone index with no bone): the caller reruns stock.
 #[no_mangle]
@@ -596,15 +607,9 @@ pub unsafe extern "C" fn anim_skin_bounds(
     weight_stride: usize,
     count: usize,
     mode: u32,
-    offsets: *mut f64,
     out: *mut f64,
 ) -> u32 {
-    for i in 0..n {
-        let slot = *table.add(i * 2);
-        if slot != NO_BONE {
-            mul(bone_world(slot), *table.add(i * 2 + 1) as usize as *const f64, offsets.add(i * 16));
-        }
-    }
+    use core::arch::wasm32::*;
     let bm = core::ptr::read(bind as *const [f64; 16]);
     let bi = core::ptr::read(bind_inverse as *const [f64; 16]);
 
@@ -620,7 +625,8 @@ pub unsafe extern "C" fn anim_skin_bounds(
         let bz = bm[2] * x + bm[6] * y + bm[10] * z + bm[14] * w;
         let bw = bm[3] * x + bm[7] * y + bm[11] * z + bm[15] * w;
 
-        let (mut tx, mut ty, mut tz) = (0.0f64, 0.0f64, 0.0f64);
+        let base = [f64x2_splat(bx), f64x2_splat(by), f64x2_splat(bz), f64x2_splat(bw)];
+        let (mut txy, mut tz) = (f64x2_splat(0.0), 0.0f64);
         for k in 0..4 {
             let weight = *skin_weight.add(v * weight_stride + k) as f64;
             if weight != 0.0 {
@@ -638,16 +644,21 @@ pub unsafe extern "C" fn anim_skin_bounds(
                 if bone >= n || *table.add(bone * 2) == NO_BONE {
                     return 1;
                 }
-                let e = offsets.add(bone * 16);
-                // _vector4.copy( _baseVector ).applyMatrix4( _matrix4 ), then target.addScaledVector( _vector4, weight )
-                let vx = *e * bx + *e.add(4) * by + *e.add(8) * bz + *e.add(12) * bw;
-                let vy = *e.add(1) * bx + *e.add(5) * by + *e.add(9) * bz + *e.add(13) * bw;
-                let vz = *e.add(2) * bx + *e.add(6) * by + *e.add(10) * bz + *e.add(14) * bw;
-                tx += vx * weight;
-                ty += vy * weight;
-                tz += vz * weight;
+                // _vector4.copy( _baseVector ).applyMatrix4( boneInverse ).applyMatrix4( matrixWorld )
+                let (xy, zw) = apply4(*table.add(bone * 2 + 1) as usize as *const f64, base);
+                let local = [
+                    f64x2_splat(f64x2_extract_lane::<0>(xy)),
+                    f64x2_splat(f64x2_extract_lane::<1>(xy)),
+                    f64x2_splat(f64x2_extract_lane::<0>(zw)),
+                    f64x2_splat(f64x2_extract_lane::<1>(zw)),
+                ];
+                let (xy, zw) = apply4(bone_world(*table.add(bone * 2)), local);
+                // target.addScaledVector( _vector4, weight )
+                txy = f64x2_add(txy, f64x2_mul(xy, f64x2_splat(weight)));
+                tz += f64x2_extract_lane::<0>(zw) * weight;
             }
         }
+        let (tx, ty) = (f64x2_extract_lane::<0>(txy), f64x2_extract_lane::<1>(txy));
         // target.applyMatrix4( bindMatrixInverse )
         let iw = 1.0 / (bi[3] * tx + bi[7] * ty + bi[11] * tz + bi[15]);
         let px = (bi[0] * tx + bi[4] * ty + bi[8] * tz + bi[12]) * iw;

@@ -405,19 +405,16 @@ class SkinnedMesh extends Mesh {
 // 3rs: the methods the kernel stands in for, before user code can patch them
 const _stock = /*@__PURE__*/ ( () => {
 
-	const { getVertexPosition, applyBoneTransform, updateMatrixWorld } = SkinnedMesh.prototype;
-	return { updateMatrixWorld, getVertexPosition, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
+	const { getVertexPosition, getVertexAttribute, applyBoneTransform, updateMatrixWorld } = SkinnedMesh.prototype;
+	return { updateMatrixWorld, getVertexPosition, getVertexAttribute, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
 
 } )();
 let _marked = false;
-const SKIN_R188 = false;
 
 // 3rs: the kernel's answer, while everything stock's loop below would call is three's own. mode: 0 box, 1 sphere
 function kernelBounds( mesh, mode ) {
 
-	// r188: applyBoneTransform's order (boneInverse, then the bone's world, on the vector) is not the anim kernel's yet (3rs/UPSTREAM.md)
-	if ( SKIN_R188 === false ) return false;
-	return own.mesh.proto.getVertexPosition === own.mesh.getVertexPosition && Vector3.prototype.fromBufferAttribute === _stock.read &&
+	return own.mesh.proto.getVertexAttribute === own.mesh.getVertexAttribute && mesh.getVertexAttribute === _stock.getVertexAttribute && Vector3.prototype.fromBufferAttribute === _stock.read &&
 		( mode === 0 ? mesh.boundingBox.expandByPoint === _stock.box : mesh.boundingSphere.expandByPoint === _stock.sphere ) &&
 		skinnedBounds( mesh, mode, _stock.getVertexPosition, _stock.applyBoneTransform );
 
