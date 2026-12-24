@@ -286,31 +286,37 @@ class Mesh extends Object3D {
 
 		const geometry = this.geometry;
 		const material = this.material;
+		const reach = pick.rays !== null ? pick.rays.reach( this, raycaster ) : 0; // 3rs picking: the sphere test below; 0: not known, 1: no, 2: yes
+		if ( reach === 1 ) return;
 		const matrixWorld = worldOf( this ); // 3rs: read without handing the matrix out
 
 		if ( material === undefined ) return;
 
-		// test with bounding sphere in world space
+		if ( reach === 0 ) {
 
-		if ( geometry.boundingSphere === null ) {
+			// test with bounding sphere in world space
 
-			geometry.computeBoundingSphere();
-			worldOf( this ); // 3rs: a method of the user's may have moved the object: brings matrixWorld up to date
+			if ( geometry.boundingSphere === null ) {
 
-		}
+				geometry.computeBoundingSphere();
+				worldOf( this ); // 3rs: a method of the user's may have moved the object: brings matrixWorld up to date
 
-		_sphere.copy( geometry.boundingSphere );
-		_sphere.applyMatrix4( matrixWorld );
+			}
 
-		// check distance from ray origin to bounding sphere
+			_sphere.copy( geometry.boundingSphere );
+			_sphere.applyMatrix4( matrixWorld );
 
-		_ray.copy( raycaster.ray ).recast( raycaster.near );
+			// check distance from ray origin to bounding sphere
 
-		if ( _sphere.containsPoint( _ray.origin ) === false ) {
+			_ray.copy( raycaster.ray ).recast( raycaster.near );
 
-			if ( _ray.intersectSphere( _sphere, _sphereHitAt ) === null ) return;
+			if ( _sphere.containsPoint( _ray.origin ) === false ) {
 
-			if ( _ray.origin.distanceToSquared( _sphereHitAt ) > ( raycaster.far - raycaster.near ) ** 2 ) return;
+				if ( _ray.intersectSphere( _sphere, _sphereHitAt ) === null ) return;
+
+				if ( _ray.origin.distanceToSquared( _sphereHitAt ) > ( raycaster.far - raycaster.near ) ** 2 ) return;
+
+			}
 
 		}
 
@@ -585,6 +591,6 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 // so that a bundle without Mesh does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Mesh.prototype.intersectsFrustum )();
 let _stockMarked = false;
-const _stock = /*@__PURE__*/ ( ( proto = Mesh.prototype ) => ( { proto, getVertexPosition: proto.getVertexPosition, getVertexAttribute: proto.getVertexAttribute } ) )(); // 3rs raycast: likewise
+const _stock = /*@__PURE__*/ ( ( proto = Mesh.prototype ) => ( { proto, getVertexPosition: proto.getVertexPosition, getVertexAttribute: proto.getVertexAttribute, _computeIntersections: proto._computeIntersections } ) )(); // 3rs raycast: likewise
 
 export { Mesh };
