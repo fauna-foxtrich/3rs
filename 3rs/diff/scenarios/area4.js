@@ -3,7 +3,8 @@
 // counts its samplings, a loader called from inside a loader. Each case runs a small thing and records what came out
 // and what the user's code saw, in order. Side B also checks that the ordinary form of each thing still takes the kernel.
 import { stats as animStats } from '../../../src/wasm/anim.js';
-import { coverage as rays } from '../../../src/wasm/raycast.js';
+import { coverage as rays, raycastConfig } from '../../../src/wasm/raycast.js';
+import { coverage as every } from '../../../src/wasm/pickrays.js';
 import { geomStats, coverage as geoms } from '../../../src/wasm/geom.js';
 import { coverage as shapes3rs } from '../../../src/wasm/shape.js';
 import { slab } from '../../../src/wasm/slab.js';
@@ -70,7 +71,11 @@ function animation( env ) {
 }
 
 // ---- f03, f04, f07 and the raycast half of f06
-function raycasts( { THREE, record, side } ) {
+// Twice: with the BVH from the first ray (buildAfter 0), then as a user has it, the first rays testing every triangle.
+function raycasts( env, buildAfter ) {
+
+	const { THREE, side } = env, how = buildAfter === 0 ? ', BVH' : '', record = ( label, x ) => env.record( label + how, x );
+	const answered = () => buildAfter === 0 ? rays.handled : rays.handled + every.handled;
 
 	const ray = new THREE.Raycaster( new THREE.Vector3( 0.21, 0.17, 5 ), new THREE.Vector3( 0, 0, - 1 ) );
 	const far = 7; // user accessors move the mesh by this much; the ray follows
@@ -104,7 +109,7 @@ function raycasts( { THREE, record, side } ) {
 
 	};
 
-	const kernel = ( label, m, want ) => { const n = rays.handled; cast( label, m ); if ( side === 'B' && ( rays.handled > n ) !== want ) throw new Error( `area4: ${label}: kernel ${want ? 'not used' : 'used'}` ); };
+	const kernel = ( label, m, want ) => { const n = answered(); cast( label, m ); if ( side === 'B' && ( answered() > n ) !== want ) throw new Error( `area4: ${label}${how}: kernel ${want ? 'not used' : 'used'}` ); };
 
 	for ( const interleaved of [ false, true ] ) for ( const indexed of [ true, false ] ) {
 
@@ -154,6 +159,14 @@ function raycasts( { THREE, record, side } ) {
 		cast( lock + ', a new mesh', new THREE.Mesh( m.geometry, m.material ) );
 
 	}
+
+}
+
+function rayRounds( env ) {
+
+	const was = raycastConfig( { buildAfter: 0 } );
+	try { raycasts( env, 0 ); } finally { raycastConfig( { buildAfter: was.buildAfter } ); }
+	raycasts( env, was.buildAfter );
 
 }
 
@@ -462,7 +475,7 @@ const sphereOf = THREE => new THREE.SphereGeometry( 1, 20, 14 );
 export async function run( env ) {
 
 	await loaders();
-	animation( env ); raycasts( env ); prototypes( env ); paths( env ); nested( env );
+	animation( env ); rayRounds( env ); prototypes( env ); paths( env ); nested( env );
 	sorting( env ); throwing( env ); reentry( env ); small( env );
 
 }
