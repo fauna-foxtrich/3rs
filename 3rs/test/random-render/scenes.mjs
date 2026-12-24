@@ -105,6 +105,7 @@ for ( let seed = A; seed <= B; seed ++ ) {
 		const calls = log.slice();
 		out.push( note.join( ' ' ) + J( extra ) + ' | ' + calls.length + ' ' + HS( J( calls ) ) + ' ' + e + ' ' + J( [ r.info.render.calls, r.info.render.triangles, r.info.memory, errs ] ) + ( + V === k + 1 ? '\n' + calls.map( J ).join( '\n' ) : '' ) );
 		if ( e && process.env.STOP ) break;
+		if ( /call stack/.test( extra + e + errs ) ) break; // an object below itself: how far that got depends on the size of the stack, in r187 too
 	}
 	if ( V ) out.forEach( ( l, i ) => console.log( seed + '.' + ( i + 1 ), l ) ); else console.log( seed, HS( out.join() ) );
 }
