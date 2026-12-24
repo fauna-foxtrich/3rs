@@ -30,7 +30,7 @@ class Points extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Points.prototype ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.

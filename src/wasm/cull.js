@@ -329,7 +329,13 @@ export function bindMaterial( o, m ) {
 }
 
 // three's own intersectsFrustum implementations (Mesh, Line, Points) are the ones the kernel reproduces
-export function markStockFrustumTest( fn ) { fn[ kStock ] = true; }
+// ( proto: the class whose `geometry` and `material` accessors fill GEOM / MAT; Sprite has plain fields )
+export function markStockFrustumTest( fn, proto ) {
+
+	fn[ kStock ] = true;
+	if ( proto !== undefined ) for ( const name of DRAWN ) Object.getOwnPropertyDescriptor( proto, name ).get[ kStock ] = true;
+
+}
 
 // three's own Skeleton.update: runs no user code, though it calls into the kernel (see fill)
 export function markStockSkeletonUpdate( fn ) { fn[ kStock ] = true; }
@@ -340,6 +346,7 @@ export function markStockLodUpdate( fn ) { fn[ kStock ] = true; }
 // the accessors of Object3D.prototype; a class or an object that shadows one is left to stock. The last two are
 // the shadow organ's (the SF byte): one shadowed makes only that object's shadow-pass test stock's.
 const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers', 'castShadow', 'receiveShadow' ];
+const DRAWN = [ 'geometry', 'material' ];
 let accessors = null;
 const protoOK = new WeakMap();
 
@@ -357,13 +364,22 @@ function own4( proto, j ) {
 
 }
 
-// bit 1: cull's four are Object3D's; bit 2: castShadow and receiveShadow are
+// is what the class answers for `geometry` and `material` three's own? (troika's Text derives its material in a getter)
+function ownDrawn( proto, name ) {
+
+	let p = proto, d;
+	while ( p !== null && ( d = Object.getOwnPropertyDescriptor( p, name ) ) === undefined ) p = Object.getPrototypeOf( p );
+	return d !== undefined && d.get !== undefined && d.get[ kStock ] === true;
+
+}
+
+// bit 1: cull's four are Object3D's; bit 2: castShadow and receiveShadow are; bit 4: geometry and material are Mesh's, Line's, Points'
 function checkProto( proto ) {
 
 	let a = true, b = true;
 	for ( let j = 0; j < 4 && a; j ++ ) a = own4( proto, j );
 	for ( let j = 4; j < 6 && b; j ++ ) b = own4( proto, j );
-	const ok = ( a ? 1 : 0 ) | ( b ? 2 : 0 );
+	const ok = ( a ? 1 : 0 ) | ( b ? 2 : 0 ) | ( DRAWN.every( name => ownDrawn( proto, name ) ) ? 4 : 0 );
 	protoOK.set( proto, ok );
 	return ok;
 
@@ -390,6 +406,9 @@ function classify( o, p ) {
 
 	let cf = U8[ p + R_CF ] | CF_KINDED;
 	let kind = K_NONE, rec = 0;
+	const proto = Object.getPrototypeOf( o );
+	let ok = protoOK.get( proto );
+	if ( ok === undefined ) ok = checkProto( proto );
 
 	// in the order projectObject tests it
 	if ( o.isGroup ) kind = K_GROUP;
@@ -403,7 +422,7 @@ function classify( o, p ) {
 
 		kind = K_ESC;
 
-		if ( o[ kGeometry ] !== undefined && o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true &&
+		if ( ( ok & 4 ) !== 0 && o[ kGeometry ] !== undefined && o[ kMaterial ] !== undefined && o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true &&
 			hasOwn.call( o, 'geometry' ) === false && hasOwn.call( o, 'material' ) === false ) {
 
 			if ( o.boundingSphere !== undefined ) { if ( plain( o, 'boundingSphere' ) ) rec = CF2_OWN; } else if ( o.isInstancedMesh !== true && o.isSkinnedMesh !== true ) kind = K_FAST;
@@ -412,9 +431,6 @@ function classify( o, p ) {
 
 	}
 
-	const proto = Object.getPrototypeOf( o );
-	let ok = protoOK.get( proto );
-	if ( ok === undefined ) ok = checkProto( proto );
 	if ( ( ok & 1 ) === 0 || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'frustumCulled' ) || hasOwn.call( o, 'renderOrder' ) || hasOwn.call( o, 'layers' ) ) cf |= CF_SHADOW;
 	// castShadow / receiveShadow shadowed: the SF bits are blind for this object; the shadow pass asks stock code
 	if ( ( ok & 2 ) === 0 || hasOwn.call( o, 'castShadow' ) || hasOwn.call( o, 'receiveShadow' ) ) U8[ p + R_SF ] |= SF_BLIND;

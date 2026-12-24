@@ -30,7 +30,7 @@ const MUTANTS = [ // what is broken, file, from, to
 	[ 'an update method reads an array for the first time and edits it', S, ' || kids.i.length !== nk', '' ],
 	[ 'an update method replaces an array: the rest goes by the new one', S, 'return j === - 1 ? kidsOf( node ) : c.kids.arr[ j ];', 'return kidsOf( node );' ],
 	[ 'an interrupted shadow walk forgets which array it was in', 'src/renderers/webgl/WebGLShadowMap.js', '_up = up; _i = k; // each time', '_i = k; // each time' ],
-	[ 'the submit organ keeps the managers of a lost context', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3RS-HOOK: submit (the renderer\'s internals were made again)', '' ],
+	[ 'the submit organ keeps the managers of a lost context', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3rs: it holds the state, properties and bindings of the lost context', '' ],
 	[ 'a signed shift of an address', W + 'raycast.js', 'for ( let i = 0, o = idx >>> 2;', 'for ( let i = 0, o = idx >> 2;' ]
 ];
 
