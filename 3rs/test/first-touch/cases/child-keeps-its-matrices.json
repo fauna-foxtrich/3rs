@@ -1,0 +1,14 @@
+{
+"about": "Object.create( mesh ), then the mesh gets another matrixWorld: r187's child has that one, 3rs's keeps the one it was made with.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o1","kind":"mesh","parent":"s0","geo":"g0","mat":["m0"],"p":[1,2,-3]},
+{"op":"copyof","on":"o1","id":"q1","how":"create","parent":"s0","mv":true},
+{"op":"newmatrix","on":"o1","prop":"matrixWorld","v":[2,1,-3]},
+{"op":"dump"}
+]
+}

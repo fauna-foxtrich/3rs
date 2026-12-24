@@ -1326,6 +1326,38 @@ pub unsafe extern "C" fn shape_curve_spaced(desc: *const f64, lengths: *const f6
     }
 }
 
+/// CurvePath.getSpacedPoints( divisions ): out[ d ] = CurvePath.getPoint( d / divisions ). `curves`: per curve the
+/// addresses of its descriptor and of its arc-length table, and the table's length. `ends`: the path's cumulative
+/// curve lengths, `nc` finite values, the last not negative. Returns 0 when some point has no curve (stock gives null).
+#[no_mangle]
+pub unsafe extern "C" fn shape_path_spaced(curves: *const u32, nc: u32, ends: *const f64, divisions: u32, out: *mut f64) -> u32 {
+    let nc = nc as usize;
+    let total = *ends.add(nc - 1);
+    let mut i = 0; // the first curve that ends at or after d: never one before the last point's
+    for k in 0..=divisions {
+        let d = k as f64 / divisions as f64 * total;
+        while i < nc && !(*ends.add(i) >= d) {
+            i += 1;
+        }
+        if i == nc {
+            return 0;
+        }
+        let c = curves.add(i * 3);
+        let desc = *c as *const f64;
+        let lengths = *c.add(1) as *const f64;
+        let il = *c.add(2) as usize;
+        let segment_length = *lengths.add(il - 1);
+        let u = if segment_length == 0.0 { 0.0 } else { 1.0 - (*ends.add(i) - d) / segment_length };
+        let kind = *desc as u32;
+        let (x, y, z) = eval(kind, desc.add(1), if is_line(kind) { u } else { u_to_t(lengths, il, u) });
+        let o = out.add(k as usize * 3);
+        *o = x;
+        *o.add(1) = y;
+        *o.add(2) = z;
+    }
+    1
+}
+
 // ---- Frenet frames (Curve.computeFrenetFrames) ----------------------------------------------------
 
 #[inline(always)]

@@ -28,6 +28,7 @@ function pristine() {
 }
 
 globalThis.__3RS = {}; // thresholds as shipped
+await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
 if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
@@ -152,6 +153,20 @@ for ( const kid of [ false, true ] ) for ( const auto of [ false, true ] ) for (
 	else { a.children.pop(); b.children.push( o ); if ( how.endsWith( 'parent' ) ) o.parent = b; }
 	frame(); frame(); hand(); frame();
 	b.matrixWorldNeedsUpdate = true; hand(); frame(); b.position.x = 20; b.updateMatrix(); frame(); s.updateMatrixWorld( true ); frame();
+	return out;
+
+} );
+// (the first pass takes the object's old matrix for the parent's, and gives it a new one: the next pass has to go on from that)
+for ( const times of [ 1, 2 ] ) for ( const own of [ false, true ] ) test( `scene.parent = an object of another tree, then pushed into it ${times} times${own ? ', an own update method in the scene' : ''}`, T => {
+
+	const s = new T.Scene(), a = new T.Group(), b = new T.Group(), o = new T.Group(), out = [];
+	s.add( a, b ); s.position.x = .5; o.position.x = 2; s.parent = o;
+	if ( own ) { const f = a.updateMatrixWorld; a.updateMatrixWorld = function ( force ) { f.call( this, force ); }; }
+	const frame = () => { s.updateMatrixWorld(); out.push( ...[ s, a, o ].map( q => q.matrixWorld.elements[ 12 ] ) ); };
+	frame();
+	for ( let i = 0; i < times; i ++ ) s.children.push( o );
+	for ( let i = 0; i < 4; i ++ ) frame();
+	o.position.x = 3; for ( let i = 0; i < 3; i ++ ) frame();
 	return out;
 
 } );
@@ -358,5 +373,6 @@ if ( only === '' ) {
 
 }
 
+if ( only === '' ) { const idle = globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit' ] ); if ( idle !== '' ) { bad ++; console.log( idle ); } }
 console.log( `children: ${n} cases${high > 0 ? `, blocks above ${high} MiB` : ''}, ${bad} different; ${( slab.memory.buffer.byteLength / 1048576 ).toFixed( 0 )} MiB of slab memory` );
 process.exit( bad > 0 ? 1 : 0 );

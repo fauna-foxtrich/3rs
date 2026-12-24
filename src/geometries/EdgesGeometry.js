@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildEdges } from '../wasm/solids.js';
 import { DEG2RAD } from '../math/MathUtils.js';
 import { Triangle } from '../math/Triangle.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -59,6 +60,8 @@ class EdgesGeometry extends BufferGeometry {
 			const indexAttr = geometry.getIndex();
 			const positionAttr = geometry.getAttribute( 'position' );
 			const indexCount = indexAttr ? indexAttr.count : positionAttr.count;
+
+			if ( buildEdges( this, indexAttr, positionAttr, indexCount, thresholdDot ) ) return; // 3RS-HOOK: solids
 
 			const indexArr = [ 0, 0, 0 ];
 			const vertKeys = [ 'a', 'b', 'c' ];

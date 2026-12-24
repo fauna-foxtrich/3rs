@@ -9,6 +9,7 @@ const trees = [ process.argv[ 3 ], process.argv[ 2 ] ], T = [];
 if ( globalThis.self === undefined ) globalThis.self = globalThis;
 globalThis.requestAnimationFrame = globalThis.requestAnimationFrame || ( () => 0 );
 globalThis.cancelAnimationFrame = globalThis.cancelAnimationFrame || ( () => 0 );
+await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 for ( const t of trees ) T.push( await import( pathToFileURL( path.resolve( t, 'src/Three.js' ) ).href ) );
 const { fakeGL } = await import( './gl.mjs' );
 
@@ -88,4 +89,6 @@ for ( let s = 1; s <= seeds; s ++ ) {
 }
 
 console.log( `${bad === 0 ? 'PASS' : 'FAIL'} after: ${seeds} programs, ${calls} GL calls compared; ${bad} differ from r187` );
-process.exit( bad === 0 ? 0 : 1 );
+const idle = globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit', 'shadow' ] );
+if ( idle !== '' ) console.log( 'FAIL after: ' + idle );
+process.exit( bad === 0 && idle === '' ? 0 : 1 );

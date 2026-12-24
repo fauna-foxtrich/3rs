@@ -9,6 +9,7 @@ import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
+import { raysFor } from '../wasm/pick.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
 const _vEnd = /*@__PURE__*/ new Vector3();
@@ -225,6 +226,9 @@ class Line extends Object3D {
 
 		const localThreshold = threshold / ( ( this.scale.x + this.scale.y + this.scale.z ) / 3 );
 		const localThresholdSq = localThreshold * localThreshold;
+
+		const organ = raysFor( geometry, 'segments' );
+		if ( organ !== null && organ.lines( this, raycaster, intersects, _ray, localThresholdSq, checkIntersection ) ) return; // 3rs picking: the loops below in one wasm call
 
 		const step = this.isLineSegments ? 2 : 1;
 

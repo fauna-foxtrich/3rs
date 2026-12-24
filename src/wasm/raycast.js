@@ -35,8 +35,11 @@ import { stockReads } from './getters.js';
 // here: this file is reached from methods every page keeps, so an import here would put the bytes in every
 // bundle. Until a constructor has run, the organ counts as off and three's own code does the work.
 let _k = null, _wasm = null;
-export function raycastWasm( source ) { _wasm = source; } // base64, or a function giving the .wasm URL (slab.loadOrgan)
+export function raycastWasm( source ) { _wasm = source; } // hex, or a function giving the .wasm URL (slab.loadOrgan)
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm ) ); }
+
+/** The module's exports for pickrays.js, whose kernel lives in it; null if it is not there (yet). */
+export function raycastKernel() { return _wasm !== null && slab.organReady( 'raycast', _wasm ) ? K() : null; }
 
 const caches = /*@__PURE__*/ stamps();
 

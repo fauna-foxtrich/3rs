@@ -1,13 +1,14 @@
 // Teeth of the first-touch differential: each mutant takes out one thing that makes 3rs notice WHEN user code acts.
-// The mutant goes into a copy of src/; the random programs (without the fixed cases) must then differ from r187. Exit 0
+// The mutant goes into a copy of src/; the fixed cases, or else the random programs, must then differ from r187. Exit 0
 // when the unchanged copy passes and every mutant is caught, but for those marked `missed` with the reason.
-//   node 3rs/test/first-touch/mutants.mjs [--cases 1500] [--seed 1] [--only text]
-import { spawnSync } from 'node:child_process';
+//   node 3rs/test/first-touch/mutants.mjs [--jobs 1] [--cases 1500] [--seed 1] [--only text]
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { PORT_MUTANTS } from './mutants-ports.mjs';
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' );
 const opt = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; };
 const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js', D = W + 'bind.js';
@@ -16,9 +17,9 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	// The bug of override-first-touch.md. Since refreshLate() either half of its fix is enough by itself, so both are taken out;
 	// the next one, half of it, has to pass.
 	[ 'matrix', 'the old override bug: a world matrix first read inside an override is thrown away', S,
-		[ 'if ( isBarrier( a, a.parent ) ) return;', 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );' ], [ '', 'refreshList( late, 0, late.e.length );' ] ],
+		[ 'if ( isBarrier( a, a.parent ) ) return;', 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );' ], [ '', 'refreshList( late, 0, late.m.length );' ] ],
 	[ 'matrix', 'half of it: listExposed does not stop at an object driven from JS', S, 'if ( isBarrier( a, a.parent ) ) return;', '', 'refreshLate() leaves these alone, nothing can differ' ],
-	[ 'matrix', 'a world matrix of an object the pass has gone by is refreshed (B8)', S, 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );', 'refreshList( late, 0, late.e.length );' ],
+	[ 'matrix', 'a world matrix of an object the pass has gone by is refreshed (B8)', S, 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );', 'refreshList( late, 0, late.m.length );' ],
 	[ 'matrix', 'a matrix handed out after the order was built is not listed', S, 'if ( c !== undefined && c.version === allOrders ) listMirror(', 'if ( false ) listMirror(' ],
 	[ 'matrix', 'matrixAutoUpdate / matrixWorldAutoUpdate changed after a quiet frame', S, 'U8[ f ] = n; U8[ ANY ] = 1;', 'U8[ f ] = n;' ],
 	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;\n\ttreeChanged( o );', 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;' ],
@@ -27,18 +28,19 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'an object used by hand before it is in a scene: its transform is not marked when it comes back to the slab', S, '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;\n\tU8[ h.f ] |= D_TRS;', '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;', 'the bit is set at birth, and nothing clears it before a pass or an organ settles the object' ],
 	[ 'matrix', 'the same: its scale stays behind', S, 'F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;', '' ],
 	[ 'matrix', 'the same: a matrix handed out earlier is forgotten', S, 'if ( ( U8[ h.f + 1 ] & X_L ) !== 0 ) t.lm = o[ kMatrix ];', '' ],
+	[ 'matrix', 'an override called again by the update that found its matrix shared (B31)', S, 'else _baseUMW.call( root, force );', 'else root.updateMatrixWorld( force );' ],
 	[ 'cull', 'a property changed by an upload callback during culling', C, 'writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {\n\n\t\t\t\t\t// what', 'false ) {\n\n\t\t\t\t\t// what' ],
 	[ 'cull', 'layers replaced after the first render', C, 'U8[ p + R_CF ] |= CF_LAYERS;\n\ttreeChanged( o );', '' ],
 	[ 'cull', 'renderOrder written after the first render reaches the kernel once only', C, '\tif ( typeof v === \'number\' ) {\n\n\t\tMEM_F64[ p >>> 3 ] = v;', '\tif ( typeof v === \'number\' ) {\n\n\t\tif ( MEM_F64[ p >>> 3 ] === 0 ) MEM_F64[ p >>> 3 ] = v;' ],
 	[ 'submit', 'a render inside a draw hook leaves its parameters behind (F8)', M, 'U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp;', 'if ( from === 0 ) { U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp; }' ],
-	[ 'submit', 'facts not read again after a draw hook', M, 'if ( hooked ) factsStale( t );', '' ],
-	[ 'uniforms', 'a material changed by a hook inside a run of draws', M, 'if ( hooked || userEpoch !== epoch0 ) {', 'if ( false ) {' ],
+	[ 'submit', 'facts not read again after a draw hook', M, 'if ( hooked || planSeq !== seq ) factsStale( t );', 'if ( planSeq !== seq ) factsStale( t );' ],
+	[ 'uniforms', 'a material changed by a hook inside a run of draws', M, 'if ( hooked || userEpoch !== epoch0 || planSeq !== seq ) {', 'if ( false ) {' ],
 	[ 'uniforms', 'three\'s own write of a modelViewMatrix is hidden by the kernel\'s older one', V, 'if ( ( s & S_CMV ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ S_CMV;\n\treturn o[ kMV ] || newMV( o );', 'return o[ kMV ] || newMV( o );' ],
 	[ 'uploads', 'an onUploadCallback is not counted as user code', N, 'if ( f !== _stock.AUC && f !== _stock.IUC ) userCode();', '' ],
 	[ 'shadow', 'user code in a shadow hook does not end the facts of the render', H, '\tuserCode();\n\n\tconst renderObject = ctx.renderObject;', '\tconst renderObject = ctx.renderObject;' ],
 	[ 'shadow', 'renderBufferDirect patched after the first render', H, 'ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 :', 'ord.partial === true ? - 1 :' ],
 	[ 'shadow', 'castShadow turned off after it was on', H, 'else MEM_U8[ p + R_SF ] &= ~ SF_CAST;', '' ],
-	[ 'animation', 'an action started or stopped between two updates', A, 'mixer[ kMS ].applyDirty = true;', '' ],
+	[ 'animation', 'an action started or stopped between two updates', A, 'const ms = mixer[ kMS ];\n\tms.applyDirty = true;', 'const ms = mixer[ kMS ];' ],
 	[ 'animation', 'rotation read after the mixer wrote the quaternion', A, '\tU8[ e[ kEStale ] ] = 0;\n\te.setFromQuaternion( e[ kEQuat ], undefined, false );', '\tU8[ e[ kEStale ] ] = 0;' ],
 	[ 'animation', 'setFromEuler( e, false ) while the angles are stale', S, 'if ( update !== true ) settleEuler( this );', '' ],
 	[ 'animation', 'an onChange callback set while the angles are stale', S, 'settleEuler( this );\n\t\t\tif ( _rebindHook', 'if ( _rebindHook' ],
@@ -58,37 +60,65 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'binding', 'an attribute only a custom shader reads', D, 'if ( plain === false ) return;', '' ],
 	[ 'renderer', 'the context lost and restored (B20)', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3rs', '// 3rs' ],
 	[ 'submit', 'a listed mesh given another geometry (B21)', M, 'if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) {', 'if ( false ) {' ],
-	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ]
+	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ],
+	[ 'submit', 'a camera\'s new layers in a list planned too often (B23)', 'src/wasm/submit.js', 'if ( o.layers.test( camera.layers ) ) { renderObject(', 'if ( o.layers.test( cl ) ) { renderObject(' ],
+	[ 'binding', 'the record of another geometry of the same id (B24)', 'src/wasm/bind.js', 'if ( keep === false ) { if ( state.b !== null ) clear( state.b ); return; }', 'if ( keep === false ) return;' ],
+	[ 'shadow', 'skeleton.update of the user\'s in the shadow walk (B26)', 'src/renderers/webgl/WebGLObjects.js', 'if ( skeleton.update[ kStock ] !== true ) userCode();', 'if ( false ) userCode();' ],
+	[ 'shadow', 'a frustum test that runs user code comes before the queued casters are drawn (B32)', 'src/renderers/webgl/WebGLShadowMap.js', 'if ( _queued > 0 && userTest( object ) === true ) {', 'if ( false ) {' ],
+	[ 'shadow', 'an exception with casters still in the queue (B27)', 'src/renderers/webgl/WebGLShadowMap.js', 'if ( _resume === null ) throw e;', 'throw e;' ],
+	[ 'submit', 'wireframe switched on while the index is uploaded (B28)', 'src/wasm/submit.js', 'if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) drawLive(', 'if ( false ) drawLive(' ],
+	[ 'animation', 'the original value of a track without a node (B29)', 'src/wasm/anim.js', 'tmp[ o + k ] = before[ o + k ];', '' ],
+	[ 'batched', 'instances added by the geometry\'s own computeBoundingSphere (B30)', 'src/wasm/batched.js', 'const array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\n\tconst base', 'count = mesh.count;\n\tconst array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\n\tconst base' ]
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );
-const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'seed', '1' );
-const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-first-touch-mutant-' ) );
-fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } );
-fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.json' ) );
-const play = () => {
+const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'seed', '1' ), jobs = Number( opt( 'jobs', 1 ) );
 
-	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--noshrink', '--keep', '1', '--cases', cases, '--seed', seed ], { encoding: 'utf8' } );
-	const bySeed = r.stdout.match( /^seed \d+: .*$/m ) || r.stdout.match( /^first-touch: .*does not end$/m ), byCase = r.stdout.match( /^case [\w-]+: DIFFERENT/mg );
-	const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
-	return { ok: r.status === 0, what: what || r.stderr.trim().split( '\n' )[ 0 ] };
+// each worker changes a copy of src/ of its own
+const copies = [];
+function newCopy() {
 
-};
+	const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-first-touch-mutant-' ) );
+	copies.push( copy );
+	fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } );
+	fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.json' ) );
+	return copy;
+
+}
+
+const play = ( copy, ...flags ) => new Promise( done => {
+
+	let out = '';
+	const c = spawn( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--noshrink', '--keep', '1', '--seed', seed, ...flags ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+	c.stdout.on( 'data', d => out += d ); c.stderr.on( 'data', d => out += d );
+	c.on( 'close', code => {
+
+		const bySeed = out.match( /^seed \d+: .*$/m ) || out.match( /^first-touch: .*does not end$/m ), byCase = out.match( /^case [\w-]+: DIFFERENT/mg );
+		const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
+		done( { ok: code === 0, what: what || out.trim().split( '\n' )[ 0 ] } );
+
+	} );
+
+} );
+
+// the fixed cases first: a mutant they catch needs no programs
+const programs = ( copy, ports ) => play( copy, '--nocases', '--cases', cases, ...( ports ? [ '--ports' ] : [] ) );
+const attack = async ( copy, ports ) => { const r = await play( copy, '--cases', '0' ); return r.ok ? programs( copy, ports ) : r; };
+
+const list = [ ...MUTANTS.map( m => [ false, ...m ] ), ...PORT_MUTANTS.filter( m => fs.existsSync( path.join( tree, m[ 2 ] ) ) ).map( m => [ true, ...m ] ) ].filter( m => ( m[ 1 ] + ' ' + m[ 2 ] ).includes( only ) );
 let bad = 0, caught = 0, n = 0;
 
-try {
+async function worker() {
 
-	const r0 = play();
-	console.log( `unchanged: ${r0.ok ? 'passes' : 'FAILS ' + r0.what}` );
-	if ( ! r0.ok ) bad ++;
+	const copy = newCopy();
 
-	for ( const [ organ, what, file, from, to, missed ] of MUTANTS ) {
+	for ( let m; ( m = list.shift() ) !== undefined; ) {
 
-		if ( ! ( organ + ' ' + what ).includes( only ) ) continue;
+		const [ ports, organ, what, file, from, to, missed ] = m;
 		const f = path.join( copy, file ), src = fs.readFileSync( path.join( tree, file ), 'utf8' ), froms = [ from ].flat(), tos = [ to ].flat();
 		if ( froms.some( t => src.split( t ).length !== 2 ) ) { console.log( `${organ}: ${what}: the text to change is not there exactly once` ); bad ++; continue; }
 		fs.writeFileSync( f, froms.reduce( ( t, x, i ) => t.replace( x, () => tos[ i ] ), src ) );
-		const r = play();
+		const r = await attack( copy, ports );
 		fs.writeFileSync( f, src );
 		n ++;
 		if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
@@ -96,7 +126,16 @@ try {
 
 	}
 
-} finally { fs.rmSync( copy, { recursive: true, force: true } ); }
+}
+
+try {
+
+	const copy = newCopy(), l = await Promise.all( [ attack( copy, false ), programs( copy, true ) ] );
+	for ( const r of l ) if ( ! r.ok ) { bad ++; console.log( 'unchanged: FAILS ' + r.what ); }
+	if ( bad === 0 ) console.log( 'unchanged: passes' );
+	await Promise.all( Array.from( { length: jobs }, worker ) );
+
+} finally { for ( const c of copies ) fs.rmSync( c, { recursive: true, force: true } ); }
 
 console.log( `${caught} of ${n} mutants caught` );
 process.exit( bad > 0 ? 1 : 0 );

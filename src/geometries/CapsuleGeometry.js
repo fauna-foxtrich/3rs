@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildCapsule } from '../wasm/solids.js';
 import { Vector3 } from '../math/Vector3.js';
 
 /**
@@ -51,6 +52,8 @@ class CapsuleGeometry extends BufferGeometry {
 		capSegments = Math.max( 1, Math.floor( capSegments ) );
 		radialSegments = Math.max( 3, Math.floor( radialSegments ) );
 		heightSegments = Math.max( 1, Math.floor( heightSegments ) );
+
+		if ( buildCapsule( this, radius, height, capSegments, radialSegments, heightSegments ) ) return; // 3RS-HOOK: solids
 
 		// buffers
 

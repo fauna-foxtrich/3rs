@@ -1,0 +1,142 @@
+start Wed Dec 23 18:42:05 PST 2026 spotlight 9.8 v22.24.0
+quantRay                4  trunk    0.6085  branch    0.6177  1.015  (trunk 0.593..0.703, branch 0.595..0.723)
+quantRay               12  trunk     1.104  branch     1.327  1.203  (trunk 1.03..1.50, branch 1.04..1.51)
+quantRay               15  trunk     1.464  branch     1.834  1.252  (trunk 1.38..1.97, branch 1.43..2.06)
+quantRay               30  trunk     2.266  branch     1.367  0.603  (trunk 2.13..3.36, branch 1.30..1.43)
+morphRay                4  trunk    0.7470  branch    0.7696  1.030  (trunk 0.712..0.826, branch 0.739..0.832)
+morphRay               12  trunk     1.560  branch     1.595  1.022  (trunk 1.52..1.72, branch 1.54..1.80)
+morphRay               15  trunk     2.132  branch     1.426  0.669  (trunk 2.12..2.37, branch 1.38..1.49)
+morphRay               30  trunk     3.545  branch     1.489  0.420  (trunk 3.47..3.98, branch 1.46..1.60)
+skinnedRay              4  trunk     3.051  branch     3.035  0.995  (trunk 2.99..3.46, branch 2.93..3.57)
+skinnedRay             12  trunk     8.514  branch     8.407  0.987  (trunk 8.26..9.74, branch 8.17..9.96)
+skinnedRay             15  trunk     12.50  branch     12.55  1.004  (trunk 12.1..14.4, branch 12.2..14.9)
+skinnedRay             30  trunk     21.97  branch     4.596  0.209  (trunk 21.3..25.1, branch 4.50..4.79)
+12 rows, worst 1.252
+end Wed Dec 23 18:42:52 PST 2026
+start Wed Dec 23 18:42:52 PST 2026 spotlight 0 v22.24.0
+line                   12  trunk   0.05108  branch   0.05111  1.001  (trunk 0.0470..0.0557, branch 0.0477..0.0562)
+line                   30  trunk     1.423  branch     1.408  0.989  (trunk 1.39..1.44, branch 1.39..1.42)
+line                   40  trunk     1.928  branch    0.6087  0.316  (trunk 1.91..1.95, branch 0.607..0.611)
+3 rows, worst 1.001
+end Wed Dec 23 18:43:05 PST 2026
+
+trunk quantRay           12: 1.1119 µs
+branch quantRay           12: 1.4370 µs
+trunk quantRay           12: 1.5519 µs
+branch quantRay           12: 1.5180 µs
+trunk quantRay           12: 1.0848 µs
+branch quantRay           12: 1.1049 µs
+trunk quantRay           12: 1.1015 µs
+branch quantRay           12: 1.1711 µs
+trunk quantRay           12: 1.4928 µs
+branch quantRay           12: 1.0942 µs
+trunk quantRay           12: 1.0424 µs
+branch quantRay           12: 1.1253 µs
+trunk quantRay           12: 1.0651 µs
+branch quantRay           12: 1.0970 µs
+trunk quantRay           12: 1.5120 µs
+branch quantRay           12: 1.0653 µs
+trunk quantRay           12: 1.0665 µs
+branch quantRay           12: 1.1155 µs
+trunk quantRay           12: 1.0550 µs
+branch quantRay           12: 1.0722 µs
+trunk quantRay           12: 1.0472 µs
+branch quantRay           12: 1.5117 µs
+trunk quantRay           12: 1.5272 µs
+branch quantRay           12: 1.1054 µs
+trunk quantRay           12: 1.5103 µs
+branch quantRay           12: 1.1416 µs
+trunk quantRay           12: 1.1243 µs
+branch quantRay           12: 1.1378 µs
+trunk quantRay           12: 1.1534 µs
+branch quantRay           12: 1.5146 µs
+trunk quantRay           12: 1.0883 µs
+branch quantRay           12: 1.1034 µs
+trunk quantRay           12: 1.0813 µs
+branch quantRay           12: 1.1582 µs
+trunk quantRay           12: 1.4478 µs
+branch quantRay           12: 1.5129 µs
+trunk quantRay           12: 1.1009 µs
+branch quantRay           12: 1.0990 µs
+trunk quantRay           12: 1.0767 µs
+branch quantRay           12: 1.1185 µs
+trunk quantRay           12: 1.1384 µs
+branch quantRay           12: 1.1355 µs
+trunk quantRay           12: 1.0880 µs
+branch quantRay           12: 1.1048 µs
+trunk quantRay           12: 1.4612 µs
+branch quantRay           12: 1.1703 µs
+trunk quantRay           12: 1.1355 µs
+branch quantRay           12: 1.1007 µs
+trunk quantRay           12: 1.0798 µs
+branch quantRay           12: 1.0826 µs
+trunk quantRay           12: 1.4226 µs
+branch quantRay           12: 1.4652 µs
+trunk quantRay           12: 1.5871 µs
+branch quantRay           12: 1.0878 µs
+trunk quantRay           12: 1.1718 µs
+branch quantRay           12: 1.1031 µs
+trunk quantRay           12: 1.1410 µs
+branch quantRay           12: 1.1064 µs
+trunk quantRay           12: 1.1396 µs
+branch quantRay           12: 1.1329 µs
+trunk quantRay           12: 1.0983 µs
+branch quantRay           12: 1.1301 µs
+trunk quantRay           12: 1.1251 µs
+branch quantRay           12: 1.0905 µs
+trunk quantRay           12: 1.5363 µs
+branch quantRay           12: 1.0901 µs
+trunk quantRay           12: 1.1535 µs
+branch quantRay           12: 1.1047 µs
+trunk quantRay           12: 1.4627 µs
+branch quantRay           12: 1.1204 µs
+trunk quantRay           12: 1.0664 µs
+branch quantRay           12: 1.0640 µs
+trunk quantRay           12: 1.5598 µs
+branch quantRay           12: 1.6571 µs
+trunk quantRay           12: 1.0530 µs
+branch quantRay           12: 1.5043 µs
+trunk quantRay           12: 1.0523 µs
+branch quantRay           12: 1.0948 µs
+trunk quantRay           12: 1.0560 µs
+branch quantRay           12: 1.1018 µs
+trunk quantRay           12: 1.0564 µs
+branch quantRay           12: 1.1020 µs
+trunk quantRay           12: 1.0531 µs
+branch quantRay           12: 1.0956 µs
+trunk quantRay           12: 1.1013 µs
+branch quantRay           12: 1.0948 µs
+trunk quantRay           12: 1.0743 µs
+branch quantRay           12: 1.1354 µs
+trunk quantRay           12: 1.1112 µs
+branch quantRay           12: 1.1443 µs
+trunk quantRay           12: 1.0911 µs
+branch quantRay           12: 1.1037 µs
+trunk quantRay           12: 1.0770 µs
+branch quantRay           12: 1.0863 µs
+trunk quantRay           12: 1.1091 µs
+branch quantRay           12: 1.1150 µs
+trunk quantRay           12: 1.1066 µs
+branch quantRay           12: 1.5122 µs
+trunk quantRay           12: 1.0839 µs
+branch quantRay           12: 1.1071 µs
+trunk quantRay           12: 1.0579 µs
+branch quantRay           12: 1.1040 µs
+trunk quantRay           12: 1.0547 µs
+branch quantRay           12: 1.1336 µs
+trunk quantRay           12: 1.4506 µs
+branch quantRay           12: 1.0905 µs
+trunk quantRay           12: 1.0566 µs
+branch quantRay           12: 1.0893 µs
+trunk quantRay           12: 1.1057 µs
+branch quantRay           12: 1.4757 µs
+trunk quantRay           12: 1.0418 µs
+branch quantRay           12: 1.0726 µs
+trunk quantRay           12: 1.0736 µs
+branch quantRay           12: 1.4367 µs
+trunk quantRay           12: 1.0706 µs
+branch quantRay           12: 1.1301 µs
+trunk quantRay           12: 1.0623 µs
+branch quantRay           12: 1.0934 µs
+trunk quantRay           12: 1.5418 µs
+branch quantRay           12: 1.0630 µs

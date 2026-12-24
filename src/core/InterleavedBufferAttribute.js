@@ -586,8 +586,8 @@ class InterleavedBufferAttribute {
 // 3rs: the accessors before user code can patch them (src/wasm/getters.js)
 const _stock = /*@__PURE__*/ ( () => {
 
-	const { getX, getY, getZ } = InterleavedBufferAttribute.prototype;
-	return { getX, getY, getZ };
+	const { getX, getY, getZ, getW } = InterleavedBufferAttribute.prototype;
+	return { getX, getY, getZ, getW };
 
 } )();
 

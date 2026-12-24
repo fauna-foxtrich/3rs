@@ -64,4 +64,5 @@ try {
 } finally { await browser.close(); server.close(); }
 
 console.log( `${ configs.length } scenes, ${ items } draws compared, ${ errors } stock errors, ${ failed } failed; ${ JSON.stringify( totals ) }` );
+if ( ! ( totals.crossings > 0 ) ) { failed ++; console.log( 'the kernel did not run: stock was compared with stock' ); }
 process.exit( failed ? 1 : 0 );

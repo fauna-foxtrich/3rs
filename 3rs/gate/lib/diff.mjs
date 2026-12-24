@@ -11,12 +11,17 @@
 //            In the page, window.__3RS exists before any module loads, and window.__3RS_GATE.use( 'rust' | 'stock' )
 //            flips the switch ( __3RS.off = false | true ). Call it before importing a graph and again before each
 //            run on it: that is correct whether the organ reads the switch at load or at call time.
+//   kernel   the page's calls into wasm are counted from outside (pages/kernel-calls.js). A scenario fails if there were
+//            none, or, when it is named after an organ, none to that organ's exports: stock would have been compared with
+//            stock. A scenario that runs in processes of its own counts there, fails there, and returns kernelChecked: true.
 //   verdict  the scenario decides what a mismatch is (bit-exact unless it documents a tolerance). The gate fails
 //            the component if mismatches > 0, if run() throws, or if the result is not of this shape.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launch, serve, GATE_DIR, portAt } from './common.mjs';
+
+const ORGANS = [ 'cull', 'submit', 'shadow', 'batched', 'geom', 'raycast', 'anim', 'shape', 'solids', 'clips', 'mv', 'parse' ];
 
 export async function differential( ctx ) {
 
@@ -26,6 +31,7 @@ export async function differential( ctx ) {
 
 	const srv = await serve( [ [ '/', ctx.tree ], [ '/@rust/', ctx.tree ], [ '/@stock/', ctx.tree ], [ '/@gate/', path.join( GATE_DIR, 'pages' ) ] ], portAt( ctx, 4 ), { isolate: true } );
 	const browser = await launch( ctx, 'swiftshader' );
+	const kernelCalls = fs.readFileSync( path.join( GATE_DIR, 'pages/kernel-calls.js' ), 'utf8' );
 	const res = { status: 'pass', scenarios: [], cases: 0, mismatches: 0, maxAbsDiff: 0 };
 	try {
 
@@ -39,6 +45,7 @@ export async function differential( ctx ) {
 				const mod = await import( pathToFileURL( path.join( dir, file ) ).href );
 				if ( typeof mod.name !== 'string' || typeof mod.run !== 'function' ) throw new Error( 'module must export `name` (string) and `run` (async function)' );
 				entry.name = mod.name;
+				await page.evaluateOnNewDocument( kernelCalls );
 				await page.evaluateOnNewDocument( () => {
 
 					window.__3RS = window.__3RS || {};
@@ -51,6 +58,10 @@ export async function differential( ctx ) {
 					new Promise( ( _, reject ) => setTimeout( () => reject( new Error( `timed out after ${timeout} ms` ) ), timeout ).unref() ) ] );
 				if ( ! r || ! Number.isFinite( r.cases ) || ! Number.isFinite( r.mismatches ) || typeof r.maxAbsDiff !== 'number' ) throw new Error( 'run() must resolve { cases, mismatches, maxAbsDiff }' );
 				if ( r.cases === 0 ) throw new Error( 'scenario ran 0 cases' );
+				const kernel = entry.kernel = await page.evaluate( () => window.__kernelCalls.take() );
+				const organ = mod.name.split( '-' )[ 0 ];
+				if ( r.kernelChecked !== true && Object.keys( kernel ).length === 0 ) throw new Error( 'the kernel did not run: no call into any wasm module' );
+				if ( ORGANS.includes( organ ) && ! ( kernel[ organ ] > 0 ) ) throw new Error( `the kernel did not run: no call to ${organ}_*, only ${JSON.stringify( kernel )}` );
 				Object.assign( entry, { cases: r.cases, mismatches: r.mismatches, maxAbsDiff: r.maxAbsDiff, notes: r.notes } );
 
 			} catch ( e ) {

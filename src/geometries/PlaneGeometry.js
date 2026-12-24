@@ -59,7 +59,7 @@ class PlaneGeometry extends BufferGeometry {
 
 		//
 
-		const built = geomOn() ? geomPlane( width, height, gridX, gridY ) : null;
+		const built = geomOn() ? geomPlane( this, width, height, gridX, gridY ) : null;
 
 		if ( built !== null ) {
 

@@ -10,6 +10,8 @@
 //   shadowCont    a material's `displacementMap` getter, read by getDepthMaterial inside a shadow run (S7)
 //   shadowRow     an object's `onBeforeShadow` getter, read by the shadow walk's draw loop (S7)
 //   contRow       an object's `customDepthMaterial` getter, read by a shadow run's continuation (S7)
+//   contSetup     an index's onUploadCallback, fired by bindingStates.setup inside a shadow run's continuation (S7c review:
+//                 a callback inside three's own code, called from an organ loop, not a getter the organ reads)
 //   resync        a geometry's `drawRange` getter, read when submit re-reads facts after an object hook (S5)
 //   replayView    the camera's `matrixWorldInverse` getter, read by submit's view block (S5)
 //   raySide       a group material's `side` getter, read by raycast's side modes (H6)
@@ -41,7 +43,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 	const S = slabNs.slab;
 	const forcing = side === 'B' && S !== null && S !== undefined && S.memory !== null && S.growth === 'grow' && S.growable;
-	const SITES = [ 'cullInputs', 'shadowInputs', 'shadowCont', 'shadowRow', 'contRow', 'resync', 'replayView', 'raySide', 'triRings', 'extrudePath', 'area', 'interp', 'interpOff' ];
+	const SITES = [ 'cullInputs', 'shadowInputs', 'shadowCont', 'shadowRow', 'contRow', 'contSetup', 'resync', 'replayView', 'raySide', 'triRings', 'extrudePath', 'area', 'interp', 'interpOff' ];
 	const grows = {}, done = {}, armed = {};
 
 	// grow the memory now, once per site, if `site` is armed and the stack shows `re` (the caller to hit; with
@@ -123,6 +125,11 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 	for ( let i = 5; i < meshes.length; i += 17 ) growProp( meshes[ i ], 'onBeforeShadow', 'shadowRow', /at walk /, true );
 	for ( let i = 9; i < meshes.length; i += 13 ) growProp( meshes[ i ], 'customDepthMaterial', 'contRow', /at cont /, true );
+	// one caster on a geometry of its own, amid the others: its index is re-uploaded every frame, and the upload callback
+	// (user code inside bindingStates.setup, which a run's continuation calls at the geometry change) allocates
+	const upGeo = new T.BoxGeometry( 1, 1, 1 );
+	upGeo.index.onUploadCallback = () => growIn( 'contSetup', /at cont / );
+	{ const m = meshes[ 121 ]; m.geometry = upGeo; m.castShadow = true; }
 
 	// an object hook (opaque, the first material by id, far: after that material's fast draws) that changes a later mesh's draw range
 	const hookMesh = new T.Mesh( box, mA ); hookMesh.name = 'hook'; hookMesh.position.set( 0, 0, - 9 ); // far: late among its material's draws
@@ -199,6 +206,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 		// armed from frame 2: frames 0 and 1 build the tables and caches (a row's first draws are three's own, and
 		// writes lost then would equal what is there); shadowRow from frame 1 (later, its rows are drawn by runs)
 		for ( const k of SITES ) armed[ k ] = f >= ( k === 'shadowRow' ? 1 : 2 );
+		if ( f >= 2 ) upGeo.index.needsUpdate = true;
 
 		camera.position.x = Math.sin( f * 0.5 ) * 8; camera.lookAt( 0, 0, 0 );
 		spot.position.x = - 20 + f * 1.5;

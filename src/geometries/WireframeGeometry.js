@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildWireframe } from '../wasm/solids.js';
 import { Vector3 } from '../math/Vector3.js';
 
 /**
@@ -47,6 +48,8 @@ class WireframeGeometry extends BufferGeometry {
 		};
 
 		if ( geometry !== null ) {
+
+			if ( buildWireframe( this, geometry ) ) return; // 3RS-HOOK: solids
 
 			// buffer
 

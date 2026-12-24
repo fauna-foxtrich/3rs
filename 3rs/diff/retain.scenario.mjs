@@ -28,6 +28,6 @@ export async function run() {
 
 	}
 
-	return { cases, mismatches, maxAbsDiff: 0, notes: notes.join( '\n' ) };
+	return { cases, mismatches, maxAbsDiff: 0, kernelChecked: true, notes: notes.join( '\n' ) };
 
 }

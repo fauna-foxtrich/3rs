@@ -1,4 +1,5 @@
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildLathe } from '../wasm/solids.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
@@ -58,6 +59,8 @@ class LatheGeometry extends BufferGeometry {
 		// clamp phiLength so it's in range of [ 0, 2PI ]
 
 		phiLength = clamp( phiLength, 0, Math.PI * 2 );
+
+		if ( buildLathe( this, points, segments, phiStart, phiLength ) ) return; // 3RS-HOOK: solids
 
 		// buffers
 

@@ -44,8 +44,8 @@ for ( const tree of trees ) {
 
 	if ( fs.existsSync( wdir ) ) for ( const f of fs.readdirSync( wdir ).filter( f => f.endsWith( '.wasm.js' ) ).sort() ) {
 
-		const text = fs.readFileSync( path.join( wdir, f ), 'utf8' ), m = /_BASE64\s*=\s*"([A-Za-z0-9+/=]*)"/.exec( text );
-		if ( m ) { const b = Buffer.from( m[ 1 ], 'base64' ); row[ f ] = { wasm: b.length, wasmGzip: gz( b ), embedded: Buffer.byteLength( text ), embeddedGzip: gz( text ) }; }
+		const text = fs.readFileSync( path.join( wdir, f ), 'utf8' ), m = /_WASM_(BASE64|HEX)\s*=\s*"([A-Za-z0-9+/=]*)"/.exec( text );
+		if ( m ) { const b = Buffer.from( m[ 2 ], m[ 1 ].toLowerCase() ); row[ f ] = { wasm: b.length, wasmGzip: gz( b ), embedded: Buffer.byteLength( text ), embeddedGzip: gz( text ) }; }
 
 	}
 

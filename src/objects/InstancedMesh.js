@@ -134,7 +134,7 @@ class InstancedMesh extends Mesh {
 
 		}
 
-		if ( instancedComputeBoundingBox( this ) ) return; // 3rs: all instances in one wasm call
+		if ( instancedComputeBoundingBox( this, geometry, count ) ) return; // 3rs: all instances in one wasm call
 
 		this.boundingBox.makeEmpty();
 
@@ -172,7 +172,7 @@ class InstancedMesh extends Mesh {
 
 		}
 
-		if ( instancedComputeBoundingSphere( this ) ) return; // 3rs: all instances in one wasm call
+		if ( instancedComputeBoundingSphere( this, geometry, count ) ) return; // 3rs: all instances in one wasm call
 
 		this.boundingSphere.makeEmpty();
 
@@ -287,7 +287,7 @@ class InstancedMesh extends Mesh {
 
 		// 3rs: one wasm call finds the instances that pass Mesh.raycast's bounding sphere gate;
 		// null means test every instance, as stock does
-		const candidates = instancedRaycastCandidates( this, raycaster, _mesh );
+		const candidates = instancedRaycastCandidates( this, raycaster, _mesh, raycastTimes );
 
 		for ( let k = 0, l = candidates !== null ? candidates.length : raycastTimes; k < l; k ++ ) {
 
