@@ -35,7 +35,7 @@ release for the rest of the second-copy cases. `mutants.mjs` takes each fix out 
 
 integ/set2 (43fac88) is merged. A quick gate on Thor passed on f9bef8a, before the merges. After them: children, identity, retain, objects,
 unit, oracle and 1,500 first-touch programs on 36489a6; the class-field fixes made after that had the objects cases, unit and 1,500
-`--fields` programs (7 differ, all own properties put on a skinned mesh after `bind()`, see TEST-DEVIATIONS.md).
+`--fields` programs (0 differ, once the generator set the fields before `bind()`; own properties added after it are listed in TEST-DEVIATIONS.md).
 Not tested on the last version: trace, coverage, bundle, churn, pixels, speed.
 
 ## Speed (Mac, 6 pages, 31dfc10 against fcbfa41)
