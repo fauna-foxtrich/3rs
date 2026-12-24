@@ -24,7 +24,7 @@
 import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
 import { disposeRegister } from './dispose.js';
 import { stamps } from './stamp.js';
-import { kChildren, kParent, kidsOf } from './kids.js';
+import { kChildren, kParent, kidsOf, unquiet } from './kids.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
 import { Matrix4 } from '../math/Matrix4.js';
@@ -2242,6 +2242,7 @@ function buildOrder( root, c ) {
 
 	} finally {
 
+		unquiet();
 		_n = n0; _barriers = b0; _bat = bat0; _bend = bend0; _bup = bup0; _ex = ex0; _objs = objs0; _partial = p0; _kids = k0; _odd = d0;
 		if ( objs0 !== null ) _scratch = s0;
 
