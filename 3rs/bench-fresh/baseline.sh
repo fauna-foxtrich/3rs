@@ -2,6 +2,7 @@
 # The 15 whole-frame scenes on the Mac, and two :read scenes beside their mean: pristine r187, pristine r188 and this repository, each in its own page.
 #   bash 3rs/bench-fresh/baseline.sh [REF]            REF: commit or branch to measure, default trunk
 #   BASES=r187 bash 3rs/bench-fresh/baseline.sh [REF]  without r188
+#   PREV=REF ...                                    an earlier commit of ours beside it, as the tree "prev"
 #   SMOKE=1 bash 3rs/bench-fresh/baseline.sh [REF]  one very short page per cell: does everything load? No timings.
 # Run it on hearth. It archives the three trees from git, syncs them to ~/3rs/r188-baseline on the Mac, then takes the
 # Mac lock for one batch of under five minutes at a time, releasing it between batches. Interrupted? The same command
@@ -14,8 +15,10 @@ UP=${UPSTREAM:-/home/giblfiz/hearth/upstream-lottery/three}  # a three.js clone 
 R187=7e89746                                                  # our import of pristine r187
 LOCK=${LOCK:-/home/giblfiz/hearth/.3rs-mac.lock}; HOST=${MAC:-mac}; D=3rs/r188-baseline
 SCENES=static:10000,static:50000,moving:10000,moving:50000,unique:10000,unique-moving:10000,unique-moving:50000,static:10000:shadow,moving:10000:shadow,moving:50000:shadow,unique-moving:10000:shadow,multi:10000,mixed:10000,mixed:50000,gltf:1
-SCENES=$SCENES,static:10000:read,moving:10000:read            # every matrixWorld read once after frame 1: beside the mean
+SCENES=$SCENES,static:10000:read,moving:10000:read            # beside the mean: every matrixWorld read once after frame 1,
+SCENES=$SCENES,static:10000:sort,unique:10000:sort,unique:10000:shadow+sort  # and a setOpaqueSort of the app's
 BASES=${BASES:-r187 r188}; TREES=; for b in $BASES; do TREES=$TREES$b=../../$SHA/$b,; done   # BASES=r187 leaves r188 out
+PREV=${PREV:-}; [ -n "$PREV" ] && { PREV=$(git rev-parse --short=9 "$PREV^{commit}"); TREES=${TREES}prev=../../$SHA/prev,; }
 PARTS="src examples/jsm examples/models/gltf/LittlestTokyo.glb package.json"
 OPTS="--pages ${PAGES:-6} --cap 3000 --budget 230"; OUT=$SHA
 [ -n "${SMOKE:-}" ] && { OPTS="--pages 1 --warm 12 --cpu 12 --frames 12 --cap 100 --budget 230"; OUT=smoke-$SHA; }
@@ -25,9 +28,10 @@ mkdir -p "$T"/{r187,r188,trunk}
 git archive $R187 $PARTS | tar x -C "$T/r187"
 git -C "$UP" archive r188 $PARTS | tar x -C "$T/r188"
 git archive "$SHA" $PARTS | tar x -C "$T/trunk"
+[ -n "$PREV" ] && { mkdir "$T/prev"; git archive "$PREV" $PARTS | tar x -C "$T/prev"; rsync_prev="$T/prev"; }
 grep -q "REVISION = '187'" "$T/r187/src/constants.js"; grep -q "REVISION = '188'" "$T/r188/src/constants.js"
 ssh "$HOST" "mkdir -p $D/harness $D/$SHA $D/out"
-rsync -a --delete "$T/r187" "$T/r188" "$T/trunk" "$HOST:$D/$SHA/"
+rsync -a --delete "$T/r187" "$T/r188" "$T/trunk" ${rsync_prev:-} "$HOST:$D/$SHA/"
 rsync -a --delete 3rs/bench-fresh 3rs/bench-survey "$HOST:$D/harness/"
 
 echo "measuring $SHA against $BASES"
@@ -48,5 +52,5 @@ rsync -a "$HOST:$D/out/$OUT.jsonl" 3rs/reports/r188-data/
 [ -n "${SMOKE:-}" ] && { node 3rs/bench-fresh/ran.mjs "3rs/reports/r188-data/$OUT.jsonl"; echo "smoke: every cell loaded and drew"; exit 0; }
 node 3rs/bench-fresh/ran.mjs "3rs/reports/r188-data/$OUT.jsonl"
 cd 3rs/reports/r188-data
-for base in $BASES; do node ../../bench-fresh/table.mjs "$OUT.jsonl" $base --metric frame,cpu; done
+for base in $BASES ${PREV:+prev}; do node ../../bench-fresh/table.mjs "$OUT.jsonl" $base --metric frame,cpu; done
 echo; node -e 'const R=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);const m=k=>Math.max(...R.map(r=>r[k]));console.log(R.length+" pages, "+[...new Set(R.map(r=>r.chrome))]+", "+R[0].host+", Spotlight at most "+m("spot")+"% CPU, load at most "+m("load").toFixed(1))' "$OUT.jsonl"

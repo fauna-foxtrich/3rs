@@ -371,6 +371,9 @@ export async function build( THREE, kind, N, opts = {} ) {
 
 	}
 
+	// `:sort`: the app's own opaque sort, an ordinary compare function ( front to back, ties by id )
+	if ( opts.sort === true ) renderer.setOpaqueSort( ( a, b ) => a.z - b.z || a.id - b.id );
+
 	const draw = draw0 || ( () => renderer.render( scene, camera ) );
 	const dispose = () => {
 

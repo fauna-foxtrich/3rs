@@ -25,7 +25,7 @@ for ( const m of metrics ) {
 
 			const r = med( v[ t ] ) / med( v[ base ] ), bs = [];
 			for ( let i = 0; i < 4000; i ++ ) bs.push( med( pick( v[ t ] ) ) / med( pick( v[ base ] ) ) );
-			if ( ! /:read$/.test( s ) ) { // beside the mean, not in it: the 15 scenes stay comparable between releases
+			if ( ! /read$|sort$/.test( s ) ) { // beside the mean, not in it: the 15 scenes stay comparable between releases
 
 				( logs[ t ] = logs[ t ] || [] ).push( Math.log( r ) ); ( boots[ t ] = boots[ t ] || [] ).push( bs );
 
