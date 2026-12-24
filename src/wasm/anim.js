@@ -21,7 +21,7 @@
 // Nothing that user code can hold is a view onto wasm memory, with one exception: PropertyMixer.buffer (used
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
-import { slab, onQuaternionRebind, settleTRS, ownsTransform, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD, fast } from './slab.js';
+import { slab, onQuaternionRebind, settleTRS, ownsTransform, matrixFields, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD, fast } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -168,6 +168,7 @@ function buildSkeleton( skeleton, st ) {
 
 		if ( b ) {
 
+			matrixFields( b ); // a class field matrixWorld or matrix nothing has looked at yet (a bone outside any updated tree): goes foreign here
 			if ( b[ kForeign ] !== false ) return; // not slab-backed, or matrixWorld was replaced (or not an Object3D at all)
 			U32[ t + i * 2 ] = b[ kI ];
 			st.flags[ i ] = b[ kF ];
