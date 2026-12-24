@@ -16,7 +16,6 @@ os.setPriority( Math.max( os.getPriority(), 15 ) );
 
 // Doors that nobody is expected to use: three's own methods replaced on an object, to change other meshes from in there. And two things at others.
 const KNOWN = [ /^\w+ \| (background\.updateMatrix|map\.updateMatrix|info\.reset|info\.update|renderer\.clear|renderer\.setRenderTarget|shadow\.getFrustum|shadow\.getViewport|spot map, updateMatrices|video texture update) \|/,
-	/LOD\.update \| (attribute|geometry|material|sphere) /, // LODs choose before the walk (TEST-DEVIATIONS.md, "Getters are asked at other times")
 	/sort \| (held|matrix) / ]; // a sort function that is the first to read an object's matrixWorld, and writes it: that frame's shadow
 
 function pristine() {
