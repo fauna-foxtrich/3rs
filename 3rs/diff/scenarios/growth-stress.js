@@ -31,10 +31,10 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	// every organ must do wasm work on side B (its counters move)
 	const W = '../../../src/wasm/';
 	const org = {};
-	for ( const n of [ 'batched', 'anim', 'raycast', 'shape', 'geom', 'shadow', 'cull', 'mv' ] ) org[ n ] = await import( W + n + '.js' );
+	for ( const n of [ 'batched', 'anim', 'raycast', 'shape', 'geom', 'shadow', 'cull', 'submit' ] ) org[ n ] = await import( W + n + '.js' );
 	const work = () => ( {
 		batched: org.batched.coverage.handled, anim: org.anim.coverage.handled, raycast: org.raycast.coverage.handled, shape: org.shape.coverage.handled,
-		geom: org.geom.coverage.handled, shadow: org.shadow.coverage.handled, cull: org.cull.cullStats.crossings, mv: org.mv.mvStats.crossings
+		geom: org.geom.coverage.handled, shadow: org.shadow.coverage.handled, cull: org.cull.cullStats.crossings, submit: org.submit.coverage.handled // (size step 5: the mv organ's batches are gone; the column's writer is submit)
 	} );
 	const work0 = work();
 

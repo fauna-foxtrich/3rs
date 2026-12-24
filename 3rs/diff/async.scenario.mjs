@@ -23,7 +23,7 @@ const SCENARIOS = [
 	[ 'async-takeover.js', CORE, {}, null ], // made for this file: pending objects whose matrices were never handed out
 	[ 'cull-lists.js', FULL, {}, 'cull' ],
 	[ 'shadow-casters.js', FULL, {}, 'shadow' ],
-	[ 'mv-draw.js', FULL, { mvMain: true }, 'mv', 'heavy' ],
+	[ 'mv-draw.js', FULL, {}, null, 'heavy' ], // (size step 5: the mv organ's own batches are gone; its draws are submit's)
 	[ 'anim-mixer.js', CORE, {}, 'anim' ],
 	[ 'anim-skeleton.js', CORE, {}, 'anim' ],
 	[ 'raycast-rays.js', CORE, { raycastMinTriangles: 0 }, 'raycast' ],

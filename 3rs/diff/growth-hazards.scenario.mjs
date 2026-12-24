@@ -2,4 +2,4 @@
 // organ live, its own page: see scenarios/growth-hazards.js)
 import { gateRun } from './gate.mjs';
 export const name = 'growth-hazards';
-export const run = ( page, env ) => gateRun( page, env, { scenarios: [ 'growth-hazards.js' ], seeds: 1, entry: 'src/Three.js', cfg: { mvMain: true, alwaysWasm: true, raycastMinTriangles: 0 } } );
+export const run = ( page, env ) => gateRun( page, env, { scenarios: [ 'growth-hazards.js' ], seeds: 1, entry: 'src/Three.js', cfg: { alwaysWasm: true, raycastMinTriangles: 0 } } );
