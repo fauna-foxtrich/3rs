@@ -1191,7 +1191,7 @@ export function settleTRS( h ) {
 
 	const t = h.t, x = h.x;
 	h.t = null;
-	if ( t === FRESH ) return;
+	if ( t.p === null ) return; // FRESH, also through a Proxy (an object held in Vue's reactive state), where identity fails
 	F64[ x ] = t.px; F64[ x + 1 ] = t.py; F64[ x + 2 ] = t.pz;
 	F64[ x + 3 ] = t.qx; F64[ x + 4 ] = t.qy; F64[ x + 5 ] = t.qz; F64[ x + 6 ] = t.qw;
 	F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;
@@ -1494,7 +1494,7 @@ export function exposeLocal( o ) {
 
 	}
 
-	if ( h.t !== null && h.t !== FRESH ) h.t.lm = m;
+	if ( h.t !== null && h.t.p !== null ) h.t.lm = m;
 	return m;
 
 }
@@ -1508,7 +1508,7 @@ export function goForeign( o ) {
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = X_L | X_W;
-	if ( h.t !== null && h.t !== FRESH ) h.t.lm = o[ kMatrix ];
+	if ( h.t !== null && h.t.p !== null ) h.t.lm = o[ kMatrix ];
 	o[ kForeign ] = true;
 	treeChanged( o );
 
@@ -1564,7 +1564,7 @@ export function composeLocal( o ) {
 
 	const h = o[ kSlot ], f = h.f, x = h.x;
 	let t = h.t;
-	if ( t === FRESH ) t = detachTRS( o, h );
+	if ( t !== null && t.p === null ) t = detachTRS( o, h );
 
 	if ( t !== null ) { // detached: no order can contain it (ANY)
 
