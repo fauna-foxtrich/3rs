@@ -2437,6 +2437,7 @@ export function updateTree( root, force, viaUWM ) {
 	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
 	if ( _loops !== null && _loops.has( root ) && root.matrixAutoUpdate ) { U8[ rf ] |= D_W; U8[ ANY ] = 1; }
 	const f = force ? 1 : 0;
+	const pwv = ps >= 0 ? U32[ pw ] : 0; // what this pass goes by: the parent may be below the root (set by hand) and move during it
 
 	if ( kidsOf( root ).length === 0 ) {
 
@@ -2472,11 +2473,11 @@ export function updateTree( root, force, viaUWM ) {
 		if ( nlate > 0 ) absorbList( late, 0, nlate );
 		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 
-		if ( c.quietEpoch !== epoch || c.quietForce !== f || ( ps >= 0 && U32[ pw ] !== c.rootPwv ) ) {
+		if ( c.quietEpoch !== epoch || c.quietForce !== f || ( ps >= 0 && pwv !== c.rootPwv ) ) {
 
 			slab.crossings ++;
 			const st = ex.seam_update( p, 0, count, f, 0 );
-			if ( ( st & 1 ) === 0 ) { c.quietEpoch = epoch; c.quietForce = f; c.rootPwv = ps >= 0 ? U32[ pw ] : 0; } else c.quietEpoch = - 1;
+			if ( ( st & 1 ) === 0 ) { c.quietEpoch = epoch; c.quietForce = f; c.rootPwv = pwv; } else c.quietEpoch = - 1;
 
 		}
 
@@ -2489,7 +2490,7 @@ export function updateTree( root, force, viaUWM ) {
 	// With JS-driven children the pass comes in pieces: kernel range, child, kernel range, ... Each piece
 	// takes in what user code wrote just before it runs and hands its results out before the child is called.
 	if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
-	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || U32[ pw ] === c.rootPwv );
+	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || pwv === c.rootPwv );
 	const whole = ! quiet;
 	const bat = c.bat, bend = c.bend, bu = c.bu, bq = c.bq, on = bq !== null ? ( bq.on = bq.on.slice() ) : null, epos = exl.pos, nb = barriers.length;
 	const e1 = epoch;
@@ -2580,7 +2581,7 @@ export function updateTree( root, force, viaUWM ) {
 	if ( whole === true && ( st & 1 ) === 0 && epoch === e1 && U8[ ANY ] === 0 ) {
 
 		c.quietEpoch = epoch; c.quietForce = f;
-		c.rootPwv = ps >= 0 ? U32[ pw ] : 0;
+		c.rootPwv = pwv;
 
 	} else if ( quiet === false || epoch !== e1 || U8[ ANY ] !== 0 ) {
 
