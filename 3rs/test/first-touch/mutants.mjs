@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { PORT_MUTANTS } from './mutants-ports.mjs';
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' );
 const opt = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; };
 const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js', D = W + 'bind.js';
@@ -68,13 +69,13 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );
-const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'seed', '1' );
+const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'seed', '1' ), ports = process.argv.includes( '--ports' );
 const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-first-touch-mutant-' ) );
 fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } );
 fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.json' ) );
 const play = () => {
 
-	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--noshrink', '--keep', '1', '--cases', cases, '--seed', seed ], { encoding: 'utf8' } );
+	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--noshrink', '--keep', '1', '--cases', cases, '--seed', seed, ...( ports ? [ '--ports' ] : [] ) ], { encoding: 'utf8' } );
 	const bySeed = r.stdout.match( /^seed \d+: .*$/m ) || r.stdout.match( /^first-touch: .*does not end$/m ), byCase = r.stdout.match( /^case [\w-]+: DIFFERENT/mg );
 	const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
 	return { ok: r.status === 0, what: what || r.stderr.trim().split( '\n' )[ 0 ] };
@@ -88,7 +89,7 @@ try {
 	console.log( `unchanged: ${r0.ok ? 'passes' : 'FAILS ' + r0.what}` );
 	if ( ! r0.ok ) bad ++;
 
-	for ( const [ organ, what, file, from, to, missed ] of MUTANTS ) {
+	for ( const [ organ, what, file, from, to, missed ] of ports ? PORT_MUTANTS.filter( m => fs.existsSync( path.join( copy, m[ 2 ] ) ) ) : MUTANTS ) {
 
 		if ( ! ( organ + ' ' + what ).includes( only ) ) continue;
 		const f = path.join( copy, file ), src = fs.readFileSync( path.join( tree, file ), 'utf8' ), froms = [ from ].flat(), tos = [ to ].flat();
