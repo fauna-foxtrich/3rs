@@ -24,6 +24,8 @@ const puppeteer = require( 'puppeteer' );
 
 const here = path.dirname( new URL( import.meta.url ).pathname );
 const mounts = { '/@bench/': here + '/', '/@survey/': path.resolve( here, '../bench-survey' ) + '/' };
+const ORGANS = { matrix: 'src/wasm/slab.js', cull: 'src/wasm/cull.js', submit: 'src/wasm/submit.js', shadow: 'src/wasm/shadow.js', anim: 'src/wasm/anim.js' };
+for ( const t of trees ) t.organs = Object.fromEntries( Object.entries( ORGANS ).filter( ( [ , f ] ) => fs.existsSync( t.dir + f ) ) );
 for ( const t of trees ) mounts[ '/@t/' + t.id + '/' ] = t.dir;
 const srv = await serve( mounts, port );
 const flags = [ '--hide-scrollbars', '--ignore-gpu-blocklist', '--disable-gpu-driver-bug-workarounds', '--disable-gpu-watchdog', '--no-sandbox',
@@ -50,7 +52,7 @@ for ( let r = r0; r <= r1; r ++ ) for ( const sc of scenes ) for ( let k = 0, la
 		page.on( 'console', m => { if ( m.type() === 'error' ) console.log( 'console', t.id, sc, m.text().slice( 0, 300 ) ); } );
 		await page.goto( `http://127.0.0.1:${port}/@bench/page.html` );
 		await page.waitForFunction( () => window.bench, { timeout: 60000 } );
-		const res = await page.evaluate( o => window.bench( o ), { prefix: '/@t/' + t.id + '/', tag: t.tag, kind, n: + n, shadow: sh === 'shadow', WARM, CPU, IV, CAP } );
+		const res = await page.evaluate( o => window.bench( o ), { prefix: '/@t/' + t.id + '/', tag: t.tag, organs: t.organs, kind, n: + n, shadow: sh === 'shadow', WARM, CPU, IV, CAP } );
 		const row = { at: new Date().toISOString(), scene: sc, tree: t.id, round: r, order: k, spot, load, chrome: await browser.version(), host: os.hostname(), ...res };
 		fs.appendFileSync( out, JSON.stringify( row ) + '\n' );
 		console.log( row.at.slice( 11, 19 ), sc, r, t.id, 'cpu', row.cpu.toFixed( 3 ), 'frame', row.frame.toFixed( 3 ), 'build', row.buildMs.toFixed( 0 ), 'spot', spot, 'load', load.toFixed( 1 ) );

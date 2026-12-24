@@ -5,7 +5,7 @@ import { build } from '/@survey/scenes.js';
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const median = a => { const s = Float64Array.from( a ).sort(); return s.length ? ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2 : NaN; };
 
-window.bench = async function ( { prefix, tag, kind, n, shadow, WARM, CPU, IV, CAP } ) {
+window.bench = async function ( { prefix, tag, organs, kind, n, shadow, WARM, CPU, IV, CAP } ) {
 
 	const THREE = await import( prefix + 'src/Three.js' );
 	const opts = { shadow, prefix, tag };
@@ -15,6 +15,11 @@ window.bench = async function ( { prefix, tag, kind, n, shadow, WARM, CPU, IV, C
 		opts.addons = { ...a, ...b, ...c };
 
 	}
+
+	// what our kernels did in the measured frames: the counters every tree of ours keeps anyway, read outside the timing
+	// (same module instances as Three.js uses). Per organ: handled, declined, draws replayed from a plan.
+	const mods = {}; for ( const [ name, file ] of Object.entries( organs || {} ) ) mods[ name ] = await import( prefix + file );
+	const count = () => { const c = {}; for ( const k in mods ) { const m = mods[ k ], s = m.submitStats || m.shadowStats; c[ k ] = [ m.coverage.handled, m.coverage.declined, s ? s.fast : 0 ]; } return c; };
 
 	await raf();
 	const t0 = performance.now();
@@ -35,9 +40,11 @@ window.bench = async function ( { prefix, tag, kind, n, shadow, WARM, CPU, IV, C
 
 	const phase = async ( k, cap, fn ) => { const end = performance.now() + cap; for ( let i = 0; i < k && ( i < 12 || performance.now() < end ); i ++ ) { await raf(); fn( i ); } };
 	await phase( WARM, CAP * 1.5, () => step( false ) );
+	const c0 = count(), f0 = f;
 	await phase( CPU, CAP, () => step( true ) );
 	let prev = null;
 	await phase( IV, CAP, i => { const now = performance.now(); if ( prev !== null && i > 4 ) ivs.push( now - prev ); prev = now; step( false ); } );
-	return { cpu: median( cpus ), app: median( apps ), frame: median( ivs ), n: [ cpus.length, ivs.length ], buildMs, calls: S.renderer.info.render.calls };
+	const c1 = count(), ran = {}; for ( const k in c1 ) ran[ k ] = c1[ k ].map( ( v, i ) => ( v - c0[ k ][ i ] ) / ( f - f0 ) ); // per frame
+	return { ran, cpu: median( cpus ), app: median( apps ), frame: median( ivs ), n: [ cpus.length, ivs.length ], buildMs, calls: S.renderer.info.render.calls };
 
 };
