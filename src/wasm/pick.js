@@ -4,7 +4,6 @@
 //   rays, in the raycast module        Line / LineSegments / LineLoop / Points.raycast: the loop over the geometry
 //                                      Mesh._computeIntersections: every triangle, for morphed and skinned meshes, integer,
 //                                        interleaved or non-finite positions, and geometries whose BVH is not worth building
-//                                      Raycaster.intersectObject(s): the bounding-sphere gates of a tree's meshes, lines and points
 //   bounds, in the geom module         Box3.expandByObject / setFromObject: vertices (precise), boxes of a whole tree (not precise)
 //                                      Box3.setFromArray (typed) / setFromBufferAttribute (integers)
 //                                      the radius of BufferGeometry.computeBoundingSphere, computeLineDistances
@@ -19,7 +18,7 @@
 // Switches: __3RS.off with 'picking' (all of it), 'raycast' (the ray half too), 'geom' (the bounds half too).
 //           __3RS.alwaysWasm = true (read at load): no minimum sizes (tests)
 
-import { slab, organOff, worldOf, kSlot, kForeign, kPivot, XF_WORLD, F_AUTO, HANDED_WORLD } from './slab.js';
+import { slab, organOff, worldOf, kSlot, kForeign, kPivot, XF_WORLD, F_AUTO } from './slab.js';
 import { geomKernel } from './geom.js';
 import { raycastKernel } from './raycast.js';
 import { BackSide, FrontSide } from '../constants.js';
@@ -28,8 +27,8 @@ const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === t
 
 // Below these sizes stock's loop is at least as quick (measured: 3rs/reports/picking.md).
 export const PICK_MIN = ALWAYS
-	? { segments: 1, points: 1, triangles: 1, deformed: 1, tree: 1, boxTree: 1, vertices: 1, deformedVertices: 1, attribute: 1, array: 1, distances: 2 }
-	: { segments: 128, points: 384, triangles: 512, deformed: 32, tree: 1024, boxTree: 4, vertices: 64, deformedVertices: 48, attribute: 96, array: 192, distances: 32 };
+	? { segments: 1, points: 1, triangles: 1, deformed: 1, boxTree: 1, vertices: 1, deformedVertices: 1, attribute: 1, radius: 1, array: 1, distances: 2 }
+	: { segments: 128, points: 384, triangles: 512, deformed: 32, boxTree: 4, vertices: 64, deformedVertices: 48, attribute: 96, radius: 384, array: 192, distances: 32 };
 
 /** Escape-hatch coverage (3rs/gate/README.md): calls the kernel answered / calls it left to stock's loop (not those the hooks found too small). */
 export const coverage = { handled: 0, declined: 0 };
@@ -62,8 +61,7 @@ function crossed() {
 // every bundle. Until then the tests below say no.
 
 let _plain = null, _interleaved = null; // [ getX, getY, getZ, getW, _denormalize ] of BufferAttribute, InterleavedBufferAttribute
-let _mesh = null; // { proto, getVertexPosition, computeIntersections, updateWorldMatrix, computeBoundingBox, raycast, none }; none: Object3D's empty raycast
-let _lineCast = null, _pointsCast = null; // Line's and Points' raycast
+let _mesh = null; // { proto, getVertexPosition, updateWorldMatrix, computeBoundingBox }
 let _skin = null; // { getVertexPosition, applyBoneTransform } of SkinnedMesh
 
 export function pickBindAttribute( getters ) {
@@ -81,18 +79,6 @@ export function pickBindInterleaved( getters ) {
 export function pickBindMesh( methods ) {
 
 	_mesh = methods;
-
-}
-
-export function pickBindLine( raycast ) {
-
-	_lineCast = raycast;
-
-}
-
-export function pickBindPoints( raycast ) {
-
-	_pointsCast = raycast;
 
 }
 
@@ -715,263 +701,8 @@ function pickTriangles_( object, raycaster, intersects, ray, check ) {
 
 }
 
-// ---- rays: a tree of objects -------------------------------------------------------------------------------------------
-// Raycaster.intersectObject(s) calls object.raycast on every object, and most of those calls end at the bounding sphere.
-// Here the walk collects, per object with three's own Mesh / Line / Points.raycast, its sphere and the address of its
-// world matrix, and the kernel tests up to BATCH of them at once; the ones that pass get their raycast call, in order.
-// Anything else (another raycast method, a layers.test of its own, no bounding sphere yet) is called at its place in
-// the walk, after what was collected before it. If one of the objects that passed could run user code (plain*), the
-// batch is dropped before any of it has run, the walk goes back to where the batch began and continues as stock does.
-
-const BATCH = 256, WALK_BYTES = BATCH * ( 32 + 4 + 4 + 128 + 1 ) + 80;
-let walkPtr = 0, walking = false;
-const _objects = [], _frames = [], _at = [], _length = [], _saved = [];
-
-// are there at least n objects in the tree?
-function enough( object, n ) {
-
-	const children = object.children;
-	if ( ! children ) return n;
-	n -= children.length;
-	for ( let i = 0; i < children.length && n > 0; i ++ ) if ( children[ i ] && children[ i ].children && children[ i ].children.length > 0 ) n = enough( children[ i ], n );
-	return n;
-
-}
-
-// Looks like a tree of PICK_MIN.tree objects or more? Adds up the children of its first 16 parents, breadth first,
-// found among 64 objects at most: counting them all took a tenth of the time of a raycast through 400 objects. A large tree it misses is walked by stock.
-const PROBE = 16, _probe = [];
-
-function large( objects, single, recursive ) {
-
-	let missing = PICK_MIN.tree - ( single !== null ? 1 : objects.length ), n = 0, seen = 0;
-	if ( recursive === false || missing <= 0 ) return missing <= 0;
-	const look = list => {
-
-		for ( let i = 0; i < list.length && n < PROBE && seen < 64; i ++, seen ++ ) {
-
-			const c = list[ i ] ? list[ i ].children : undefined;
-			if ( c && c.length > 0 ) _probe[ n ++ ] = c;
-
-		}
-
-	};
-
-	if ( single !== null ) {
-
-		if ( single.children && single.children.length > 0 ) _probe[ n ++ ] = single.children;
-
-	} else look( objects );
-
-	for ( let i = 0; i < n && missing > 0; i ++ ) {
-
-		missing -= _probe[ i ].length;
-		if ( missing > 0 ) look( _probe[ i ] );
-
-	}
-
-	_probe.length = 0;
-	return missing <= 0;
-
-}
-
-/** Raycaster.intersectObject( single ) / intersectObjects( objects ). `layersTest`: three's own Layers.test. False: nothing done, stock's recursion does it. */
-function pickTree( raycaster, objects, single, recursive, intersects, layersTest ) {
-
-	if ( walking === true || _mesh === null || raysOff() || organOff( 'matrix' ) ) return false;
-
-	if ( large( objects, single, recursive === true ) === false ) return small();
-	const k = raycastKernel();
-	if ( k === null || plainCaster( raycaster, intersects ) === false ) return false;
-
-	if ( walkPtr === 0 ) {
-
-		walkPtr = slab.tryMalloc( WALK_BYTES );
-		if ( walkPtr === 0 ) return false;
-
-	}
-
-	walking = true;
-
-	try {
-
-		walk( k, raycaster, single !== null ? [ single ] : objects, recursive === true, intersects, layersTest );
-
-	} finally {
-
-		walking = false;
-		_objects.length = _frames.length = _saved.length = 0;
-
-	}
-
-	return tally( true );
-
-}
-
-function walk( k, raycaster, objects, recursive, intersects, layersTest ) {
-
-	const spheres = walkPtr / 8, worlds = ( walkPtr + BATCH * 32 ) / 4, out = worlds + BATCH, own = ( walkPtr + BATCH * 40 ) / 8, kinds = walkPtr + BATCH * 168, q = walkPtr + BATCH * 169;
-	let n = 0, depth = 0, savedDepth = 0, direct = false, lastGeometry = null, lastMaterial = null;
-	_frames[ 0 ] = objects; _at[ 0 ] = 0; _length[ 0 ] = objects.length;
-
-	// can three's raycast of this object run without entering user code?
-	const plain = ( object, kind ) => {
-
-		const geometry = object.geometry;
-		if ( geometry !== lastGeometry ) {
-
-			if ( plainGeometry( geometry ) === false ) return false; lastGeometry = geometry;
-
-		}
-
-		if ( kind !== 0 ) return true;
-		if ( deformKind( object ) !== 0 || object._computeIntersections !== _mesh.computeIntersections ) return false;
-		const material = object.material;
-		if ( material !== lastMaterial ) {
-
-			if ( plainMaterial( material ) === false ) return false; lastMaterial = material;
-
-		}
-
-		return true;
-
-	};
-
-	// decides the collected objects; false: the walk was set back
-	const flush = () => {
-
-		if ( n === 0 ) return true;
-		const F64 = slab.F64, f = q / 8, ray = raycaster.ray, o = ray.origin, d = ray.direction, params = raycaster.params;
-		F64[ f ] = o.x; F64[ f + 1 ] = o.y; F64[ f + 2 ] = o.z; F64[ f + 3 ] = d.x; F64[ f + 4 ] = d.y; F64[ f + 5 ] = d.z;
-		F64[ f + 6 ] = raycaster.near; F64[ f + 7 ] = ( raycaster.far - raycaster.near ) ** 2;
-		F64[ f + 8 ] = params.Line ? params.Line.threshold : Infinity; F64[ f + 9 ] = params.Points ? params.Points.threshold : Infinity; // Infinity: let its raycast throw
-		crossed();
-		const found = k.pick_gate( n, walkPtr, worlds * 4, kinds, q, out * 4 );
-		n = 0;
-		if ( found === 0 ) return true;
-
-		const U32 = slab.U32, U8 = slab.U8;
-		lastGeometry = lastMaterial = null; // user code may have run since the last batch
-
-		for ( let i = 0; i < found; i ++ ) {
-
-			const j = U32[ out + i ];
-
-			if ( plain( _objects[ j ], U8[ kinds + j ] ) === false ) {
-
-				depth = savedDepth;
-				for ( let l = 0; l <= depth; l ++ ) {
-
-					_frames[ l ] = _saved[ 3 * l ]; _at[ l ] = _saved[ 3 * l + 1 ]; _length[ l ] = _saved[ 3 * l + 2 ];
-
-				}
-
-				direct = true;
-				return false;
-
-			}
-
-		}
-
-		if ( found === 1 ) _objects[ U32[ out ] ].raycast( raycaster, intersects );
-		else for ( const j of U32.slice( out, out + found ) ) _objects[ j ].raycast( raycaster, intersects );
-		return true;
-
-	};
-
-	for ( ;; ) {
-
-		if ( _at[ depth ] >= _length[ depth ] ) {
-
-			if ( depth > 0 ) {
-
-				depth --; continue;
-
-			}
-
-			if ( flush() ) return;
-			continue;
-
-		}
-
-		const object = _frames[ depth ][ _at[ depth ] ];
-		let propagate = true;
-		const layers = object.layers;
-		if ( layers.test !== layersTest && flush() === false ) continue;
-
-		if ( layers.test( raycaster.layers ) ) {
-
-			const raycast = object.raycast;
-
-			if ( raycast !== _mesh.none ) {
-
-				const kind = direct ? - 1 : raycast === _mesh.raycast ? 0 : raycast === _lineCast ? 1 : raycast === _pointsCast ? 2 : - 1;
-				const geometry = kind >= 0 ? object.geometry : undefined;
-				const sphere = geometry !== undefined && geometry !== null && ( kind !== 0 || object.material !== undefined ) ? geometry.boundingSphere : null;
-
-				if ( sphere !== null && sphere !== undefined ) {
-
-					if ( n === BATCH && flush() === false ) continue;
-
-					if ( n === 0 ) {
-
-						savedDepth = depth;
-						for ( let l = 0; l <= depth; l ++ ) {
-
-							_saved[ 3 * l ] = _frames[ l ]; _saved[ 3 * l + 1 ] = _at[ l ]; _saved[ 3 * l + 2 ] = _length[ l ];
-
-						}
-
-					}
-
-					const c = sphere.center, x = c.x, y = c.y, z = c.z, r = sphere.radius, h = object[ kSlot ];
-					const F64 = slab.F64, U8 = slab.U8, s = spheres + 4 * n;
-					F64[ s ] = x; F64[ s + 1 ] = y; F64[ s + 2 ] = z; F64[ s + 3 ] = r;
-					let w;
-
-					if ( h !== undefined && h.mw !== null && ( U8[ h.f + 1 ] & HANDED_WORLD ) === 0 ) w = h.x + XF_WORLD; // the slab has it
-					else {
-
-						w = own + 16 * n;
-						const e = worldOf( object ).elements;
-						for ( let i = 0; i < 16; i ++ ) F64[ w + i ] = e[ i ];
-
-					}
-
-					slab.U32[ worlds + n ] = w * 8;
-					U8[ kinds + n ] = kind;
-					_objects[ n ++ ] = object;
-
-				} else {
-
-					if ( flush() === false ) continue;
-					if ( object.raycast( raycaster, intersects ) === false ) propagate = false;
-
-				}
-
-			}
-
-		}
-
-		_at[ depth ] ++;
-
-		if ( propagate === true && recursive === true ) {
-
-			const children = object.children, l = children.length;
-			if ( l > 0 ) {
-
-				depth ++; _frames[ depth ] = children; _at[ depth ] = 0; _length[ depth ] = l;
-
-			}
-
-		}
-
-	}
-
-}
-
 /** The ray half, handed to the classes' hooks by the first Raycaster: a bundle without one leaves it out. */
-export const pickRays = { lines: pickLines, points: pickPoints, triangles: pickTriangles, tree: pickTree };
+export const pickRays = { lines: pickLines, points: pickPoints, triangles: pickTriangles };
 let _rays = null;
 export function pickBindRays( rays ) {
 
@@ -1217,6 +948,17 @@ function collect( object ) {
 	}
 
 	return true;
+
+}
+
+// are there at least n objects in the tree?
+function enough( object, n ) {
+
+	const children = object.children;
+	if ( ! children ) return n;
+	n -= children.length;
+	for ( let i = 0; i < children.length && n > 0; i ++ ) if ( children[ i ] && children[ i ].children && children[ i ].children.length > 0 ) n = enough( children[ i ], n );
+	return n;
 
 }
 

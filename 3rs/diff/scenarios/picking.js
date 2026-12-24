@@ -23,6 +23,7 @@ export function run( ctx ) {
 		return ids.get( o );
 
 	};
+
 	const dump = h => Object.keys( h ).map( k => k + '=' + ( k === 'object' ? id( h[ k ] ) : k === 'face' ? ( h.face ? [ h.face.a, h.face.b, h.face.c, h.face.materialIndex, flat( h.face.normal ) ].join( '/' ) : 'n' ) : flat( h[ k ] ) ) ).join( ' ' );
 	const hits = ( label, list ) => record( label, list.length + '|' + list.map( dump ).join( '\n' ) );
 	const attempt = ( label, f ) => {
@@ -46,6 +47,7 @@ export function run( ctx ) {
 		record( label + ' said', said.join( ';' ) );
 
 	};
+
 	const box = ( label, b ) => record( label, [ b.min, b.max ] );
 	const ball = ( label, s ) => record( label, [ s.center, s.radius ] );
 
@@ -66,6 +68,7 @@ export function run( ctx ) {
 			return signed ? ( chance( 0.02 ) ? - top - 1 : v ) : Math.max( 0, v );
 
 		};
+
 		const n = values.length / 3, size = chance( 0.2 ) ? 4 : 3;
 		const at = ( i, c ) => {
 
@@ -110,6 +113,7 @@ export function run( ctx ) {
 			o.updateMatrix(); o.matrixAutoUpdate = false;
 
 		}
+
 		if ( chance( 0.1 ) ) o.matrixWorld; // handed out
 		if ( chance( 0.05 ) ) o.matrixWorld = new T.Matrix4();
 		return o;
@@ -131,6 +135,7 @@ export function run( ctx ) {
 		return c;
 
 	};
+
 	const aim = o => o.localToWorld( new T.Vector3( rv( 0.8 ), rv( 0.8 ), rv( 0.8 ) ) );
 
 	function ranged( g, n ) {
@@ -611,6 +616,7 @@ export function run( ctx ) {
 			return f.apply( this, a ) + 0.25;
 
 		};
+
 		patch( T.BufferAttribute.prototype, 'getX', off, 'patched getX', false );
 		patch( T.BufferAttribute.prototype, 'getZ', off, 'patched getZ', false );
 		patch( T.Mesh.prototype, 'getVertexPosition', f => function ( i, v ) {

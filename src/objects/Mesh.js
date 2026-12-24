@@ -542,11 +542,8 @@ let _stockMarked = false;
 const _stockPick = /*@__PURE__*/ ( () => ( {
 	proto: Mesh.prototype,
 	getVertexPosition: Mesh.prototype.getVertexPosition,
-	computeIntersections: Mesh.prototype._computeIntersections,
 	updateWorldMatrix: Object3D.prototype.updateWorldMatrix,
-	computeBoundingBox: BufferGeometry.prototype.computeBoundingBox,
-	raycast: Mesh.prototype.raycast,
-	none: Object3D.prototype.raycast
+	computeBoundingBox: BufferGeometry.prototype.computeBoundingBox
 } ) )();
 
 export { Mesh };

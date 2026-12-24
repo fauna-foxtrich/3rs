@@ -1,9 +1,8 @@
 //! 3rs organ `picking`: the picking and bounding-volume loops that `raycast` (BVH over plain triangle meshes),
 //! `geom` (bounds of Float32 attributes) and `batched` (instances) leave to stock.
 //!
-//! Compiled into two modules: `raycast` gets the ray half (lines, points, triangles of any mesh by brute force, the
-//! bounding-sphere gate over many objects), `geom` the bounds half (precise boxes, boxes of trees, points, arrays,
-//! line distances). Both contain the vertex fetch (attribute readers, morph targets, skinning).
+//! Compiled into two modules: `raycast` gets the ray half (lines, points, triangles of any mesh by brute force),
+//! `geom` the bounds half (precise boxes, boxes of trees, arrays, line distances). Both contain the vertex fetch (attribute readers, morph targets, skinning).
 //!
 //! The ray functions return *candidates*: src/wasm/pick.js then runs three's own per-hit code on each, on the live
 //! data, so every hit record is built by the same code as before. Decisions are three r187's arithmetic, operation
@@ -454,69 +453,7 @@ mod ray {
         skin_setup(s);
         tris(s, n, idx, ranges, n_ranges, &r, out, cache, seen)
     }
-
-    /// The bounding-sphere gates at the top of Mesh.raycast (kind 0) and Line / Points.raycast (kind 1, 2), for `n`
-    /// objects: writes the numbers of those that pass. `sphere` is geometry.boundingSphere (x, y, z, radius) per
-    /// object, `world` the address of its world matrix.
-    /// q: ray origin, direction, Raycaster near, ( far - near ) ** 2, line threshold, points threshold.
-    #[no_mangle]
-    pub unsafe extern "C" fn pick_gate(n: usize, sphere: *const [f64; 4], world: *const *const M4, kind: *const u8, q: *const f64, out: *mut u32) -> u32 {
-        let (o, d, near, reach) = (read3(q), read3(q.add(3)), *q.add(6), *q.add(7));
-        let start = [o[0] + d[0] * near, o[1] + d[1] * near, o[2] + d[2] * near]; // Ray.recast( near )
-        let mut found = 0usize;
-        for i in 0..n {
-            let [x, y, z, radius] = *sphere.add(i);
-            let e = &**world.add(i);
-            // Sphere.applyMatrix4
-            let c = apply(e, &[x, y, z]);
-            let sx = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
-            let sy = e[4] * e[4] + e[5] * e[5] + e[6] * e[6];
-            let sz = e[8] * e[8] + e[9] * e[9] + e[10] * e[10];
-            let r = radius * sqrt(jmax(jmax(sx, sy), sz));
-            let k = *kind.add(i) as usize;
-            let pass = if k == 0 {
-                mesh_gate(&start, &d, &c, r, reach)
-            } else {
-                let r = r + *q.add(7 + k);
-                !(r < 0.0) && point(&o, &d, &c) <= r * r
-            };
-            if pass {
-                *out.add(found) = i as u32;
-                found += 1;
-            }
-        }
-        found as u32
-    }
-
-    #[inline(always)]
-    fn mesh_gate(o: &[f64; 3], d: &[f64; 3], c: &[f64; 3], r: f64, reach: f64) -> bool {
-        let e = sub(o, c);
-        if dot(&e, &e) <= r * r {
-            return true; // Sphere.containsPoint
-        }
-        // Ray.intersectSphere
-        if r < 0.0 {
-            return false;
-        }
-        let v = sub(c, o);
-        let tca = dot(&v, d);
-        let d2 = dot(&v, &v) - tca * tca;
-        let r2 = r * r;
-        if d2 > r2 {
-            return false;
-        }
-        let thc = sqrt(r2 - d2);
-        let (t0, t1) = (tca - thc, tca + thc);
-        if t1 < 0.0 {
-            return false;
-        }
-        let t = if t0 < 0.0 { t1 } else { t0 };
-        let g = sub(o, &[o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]);
-        !(dot(&g, &g) > reach)
-    }
 }
-
-// ---- bounds ----------------------------------------------------------------------------------------
 
 #[cfg(feature = "geom")]
 mod bounds {
