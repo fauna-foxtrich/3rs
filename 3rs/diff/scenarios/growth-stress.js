@@ -384,7 +384,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 	if ( side === 'B' ) { const w = work(); for ( const k of Object.keys( w ) ) if ( ! ( w[ k ] > work0[ k ] ) ) fails.push( `organ ${k} did no wasm work` ); }
 	record( 'self-checks', fails.join( ' | ' ) );
-	if ( side === 'B' && typeof console !== 'undefined' ) console.log( '[growth-stress] grows ' + JSON.stringify( grows ) + ' memory ' + ( S ? ( S.buffer.byteLength / 1048576 ).toFixed( 1 ) : '-' ) + ' MB, junk ' + junk.length + ' cull ' + JSON.stringify( org.cull.cullStats ) + ' mv ' + JSON.stringify( org.mv.mvStats ) );
+	if ( side === 'B' && typeof console !== 'undefined' ) console.log( '[growth-stress] grows ' + JSON.stringify( grows ) + ' memory ' + ( S ? ( S.buffer.byteLength / 1048576 ).toFixed( 1 ) : '-' ) + ' MB, junk ' + junk.length + ' cull ' + JSON.stringify( org.cull.cullStats ) + ' submit ' + JSON.stringify( org.submit.coverage ) );
 
 	mixer.stopAllAction(); boneMixer.stopAllAction();
 	renderer.dispose(); renderer.forceContextLoss();
