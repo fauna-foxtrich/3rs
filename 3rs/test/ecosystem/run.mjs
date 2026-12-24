@@ -3,6 +3,7 @@
 //   ECO_LIBS=DIR node 3rs/test/ecosystem/run.mjs [case ...] [--variants stock,stock2,default,forced,off] [--show N] [--keep]
 // Variants: stock and stock2 are the same bundle (they must agree, or the comparison means nothing); default is 3rs as shipped;
 // forced is 3rs with every size threshold off; fetched is the form a built bundle has: the kernels are fetched, and arrive before frame 7; off is 3rs with __3RS.off = true.
+// --counters: no comparison and no recording; prints what each kernel handled and declined per frame (with --query 'n=3000&...', scale/).
 // Compared: every GL call with its arguments per frame, console and errors, world matrices, raycast hits, renderer.info per frame,
 // the last picture, GL objects alive after disposal, and scene objects, geometries and materials that outlive it.
 import { createRequire } from 'node:module';
@@ -18,14 +19,16 @@ const puppeteer = createRequire( path.join( process.env.PUPPETEER_TREE || STOCK,
 const esbuild = libs( 'esbuild' );
 const argv = process.argv.slice( 2 ), opt = ( k, d ) => { const i = argv.indexOf( '--' + k ); return i < 0 ? d : argv.splice( i, 2 )[ 1 ]; };
 const variants = opt( 'variants', 'stock,stock2,default,forced,fetched' ).split( ',' ), show = + opt( 'show', 6 ), PORT = + ( process.env.PORT || 8790 );
-const scenes = path.join( here, 'scenes' ), repro = path.join( here, 'repro' );
-const all = [ scenes, repro ].flatMap( d => fs.readdirSync( d ).filter( f => /\.jsx?$/.test( f ) && ! f.startsWith( '_' ) ).map( f => path.join( d, f ) ) );
+const query = opt( 'query', '' ), counters = argv.includes( '--counters' ) && argv.splice( argv.indexOf( '--counters' ), 1 ).length > 0;
+const scenes = path.join( here, 'scenes' ), repro = path.join( here, 'repro' ), scale = path.join( here, 'scale' );
+const all = [ scenes, repro, scale ].flatMap( d => fs.readdirSync( d ).filter( f => /\.jsx?$/.test( f ) && ! f.startsWith( '_' ) ).map( f => path.join( d, f ) ) );
 const picked = argv.length ? all.filter( f => argv.some( a => path.basename( f ).startsWith( a ) ) ) : all.filter( f => f.startsWith( scenes ) );
 
 const COUNTERS = `
 import * as slab from './src/wasm/slab.js'; import * as cull from './src/wasm/cull.js'; import * as submit from './src/wasm/submit.js'; import * as shadow from './src/wasm/shadow.js';
 import * as anim from './src/wasm/anim.js'; import * as raycast from './src/wasm/raycast.js'; import * as geom from './src/wasm/geom.js'; import * as shape from './src/wasm/shape.js'; import * as batched from './src/wasm/batched.js';
 export const arrive = async () => { if ( slab.slab._compiled ) { await slab.slab._compiled(); slab.slab.arrive(); } };
+export const held = scene => { let n = 0, h = 0; scene.traverse( o => { if ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) { n ++; if ( slab.isHandedOut( o ) & 2 ) h ++; } } ); return h + ' of ' + n; };
 export const read = () => Object.fromEntries( Object.entries( { matrix: slab, cull, submit, shadow, anim, raycast, geom, shape, batched } ).map( ( [ k, m ] ) => [ k, [ m.coverage.handled, m.coverage.declined ] ] ) );`;
 
 function plugin( root, file, is3rs, fetched ) {
@@ -39,7 +42,8 @@ function plugin( root, file, is3rs, fetched ) {
 		if ( fetched ) b.onResolve( { filter: /\.wasm\.js$/ }, a => { const p = path.resolve( a.resolveDir, a.path ).replace( /\.wasm\.js$/, '.wasm.url.js' ); return fs.existsSync( p ) ? { path: p } : undefined; } ); // as 3rs/build/wasm-async.mjs
 		b.onResolve( { filter: /^eco:case$/ }, () => ( { path: file } ) );
 		b.onResolve( { filter: /^eco:counters$/ }, () => ( { path: 'counters', namespace: 'eco' } ) );
-		b.onLoad( { filter: /.*/, namespace: 'eco' }, () => ( { contents: is3rs ? COUNTERS : 'export const read = () => null, arrive = async () => {};', resolveDir: root } ) );
+		b.onLoad( { filter: /.*/, namespace: 'eco' }, () => ( { contents: is3rs ? COUNTERS : 'export const read = () => null, held = () => null, arrive = async () => {};', resolveDir: root } ) );
+		b.onResolve( { filter: /^aframe\/src\// }, a => ( { path: path.join( LIBS, 'node_modules', a.path ) } ) ); // its exports map offers only the bundle with its own three inside
 		b.onResolve( { filter: /^[^./]/ }, a => { // libraries named by our own files live in ECO_LIBS
 
 			if ( a.pluginData === 'eco' || ! a.importer.startsWith( here ) || a.path.startsWith( 'eco:' ) ) return;
@@ -61,8 +65,8 @@ const bundleOf = v => v.startsWith( 'stock' ) ? 'stock' : v.startsWith( 'fetched
 async function bundle( file, which ) {
 
 	const root = which === 'stock' ? STOCK : tree, outfile = path.join( OUT, path.basename( file ) + '.' + which + '.js' );
-	const r = await esbuild.build( { entryPoints: [ path.join( here, 'main.js' ) ], bundle: true, format: 'esm', outfile, logLevel: 'error', jsx: 'automatic', jsxImportSource: 'react', loader: { '.js': 'js' }, metafile: true,
-		define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' }, conditions: [ 'svelte', 'browser', 'module', 'import' ], mainFields: [ 'module', 'main' ], plugins: [ plugin( root, file, which !== 'stock', which === 'fetched' ) ], external: [ 'node:*' ] } );
+	const r = await esbuild.build( { entryPoints: [ path.join( here, 'main.js' ) ], bundle: true, format: 'esm', outfile, logLevel: 'error', inject: file.endsWith( 'aframe.js' ) ? [ path.join( here, 'buffer-global.js' ) ] : [], jsx: 'automatic', jsxImportSource: 'react', loader: { '.js': 'js', '.css': 'empty' }, metafile: true,
+		define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' }, conditions: [ 'svelte', 'browser', 'module', 'import' ], mainFields: file.endsWith( 'aframe.js' ) ? [ 'browser', 'module', 'main' ] : [ 'module', 'main' ], plugins: [ plugin( root, file, which !== 'stock', which === 'fetched' ) ], external: [ 'node:*' ] } );
 	const threes = Object.keys( r.metafile.inputs ).filter( p => /node_modules\/(three|super-three)\/|(^|\/)three\.module/.test( p ) );
 	if ( threes.length ) throw new Error( 'a second three got in: ' + threes.join( ' ' ) );
 	return path.basename( outfile );
@@ -117,12 +121,16 @@ try {
 			await page.setViewport( { width: 640, height: 400 } );
 			page.on( 'pageerror', e => { if ( process.env.ECO_DEBUG ) console.log( '   PAGEERROR', v, e.message ); } );
 			if ( process.env.ECO_DEBUG ) page.on( 'console', m => console.log( '   ', v, m.type(), m.text().slice( 0, 300 ) ) );
-			await page.goto( `http://127.0.0.1:${ PORT }/page.html?variant=${ v }&b=${ built[ bundleOf( v ) ] }`, { waitUntil: 'load' } );
+			await page.goto( `http://127.0.0.1:${ PORT }/page.html?variant=${ v }${ query ? '&' + query : '' }${ counters ? '&norec=1' : '' }&b=${ built[ bundleOf( v ) ] }`, { waitUntil: 'load' } );
 			const ok = await page.waitForFunction( () => window.ready === true || ( ECO.out.length > 0 && window.run === undefined ), { timeout: 60000, polling: 100 } ).then( () => page.evaluate( () => window.ready === true ) );
 			res[ v ] = ok ? await Promise.race( [ page.evaluate( () => window.run() ), new Promise( r => setTimeout( () => r( { gl: [], out: [ 'HUNG after 240 s' ], stacks: [] } ), 240000 ) ) ] ) : await page.evaluate( () => ( { gl: [], out: ECO.out, stacks: ECO.stacks } ) );
 			await page.close();
 			fs.writeFileSync( path.join( OUT, name + '.' + v + '.json' ), JSON.stringify( res[ v ] ) );
 
+		}
+		if ( counters ) { // what each kernel did in each of the last frames, nothing compared
+			for ( const v of variants ) { const p = res[ v ].per || []; console.log( `${ name } ${ query } [${ v }] ${ res[ v ].out.filter( l => ! /deprecated|PCFSoft|Context Lost/.test( l ) ).slice( 0, 3 ).join( ' ; ' ).slice( 0, 500 ) }${ res[ v ].ms ? ` median ${ res[ v ].ms } ms a frame` : '' } world matrix held by user code: ${ res[ v ].held }\n   ` + p.slice( - 3 ).join( '\n   ' ) ); }
+			continue;
 		}
 		const a = res[ variants[ 0 ] ], records = a.gl.reduce( ( n, f ) => n + f.length, 0 );
 		const line = [];

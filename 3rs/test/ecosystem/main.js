@@ -47,11 +47,16 @@ async function play( R, refs ) {
 	try {
 
 		s = await CASE.default( ctx );
+		const flat = () => { const c = K.read(), o = {}; if ( c === null ) return o; for ( const k in c ) { o[ k ] = c[ k ][ 0 ]; o[ k + '-' ] = c[ k ][ 1 ]; } const S = globalThis.__3RS.submitStats || {}, H = globalThis.__3RS.shadowStats || {}; o.fast = S.fast | 0; o.heads = S.heads | 0; o.sfast = H.fast | 0; return o; };
+		if ( q.has( 'norec' ) ) s.pick = false;
 		for ( let f = 0; f < ( s.frames || 20 ); f ++ ) {
 
+			const c0 = flat();
+
 			if ( E.variant.startsWith( 'fetched' ) && f >= 7 ) await K.arrive();
-			if ( s.frame ) E.guard( () => s.frame( f ) );
+			const t0 = E.realNow(); if ( s.frame ) E.guard( () => s.frame( f ) ); if ( f > 20 ) ( R.times ||= [] ).push( E.realNow() - t0 );
 			await E.tick( 1 );
+			{ const c1 = flat(); R.per.push( `f${ f }: calls ${ renderer ? renderer.info.render.calls : '?' } ` + Object.keys( c1 ).filter( k => c1[ k ] !== c0[ k ] ).map( k => k + ' ' + ( c1[ k ] - c0[ k ] ) ).join( ', ' ) + ( globalThis.__why ? '  WHY ' + JSON.stringify( globalThis.__why ) : '' ) ); globalThis.__why = undefined; }
 			if ( s.after ) await s.after( f );
 			const scene = typeof s.scene === 'function' ? s.scene() : s.scene;
 			// how the tree is walked matters to 3rs, so by three's own traverse, reading only plain fields
@@ -61,6 +66,7 @@ async function play( R, refs ) {
 
 		}
 		const scene = typeof s.scene === 'function' ? s.scene() : s.scene, camera = typeof s.camera === 'function' ? s.camera() : s.camera;
+		R.held = scene ? K.held( scene ) : null; if ( R.times ) { R.times.sort( ( a, b ) => a - b ); R.ms = + R.times[ R.times.length >> 1 ].toFixed( 2 ); } // of s.frame() alone, main thread
 		R.world = scene ? world( scene ) : [];
 		if ( scene && camera && s.pick !== false ) ctx.pick( camera, s.pickRoot ? s.pickRoot() : scene );
 		if ( renderer ) { E.frames.push( [] ); const gl = renderer.getContext(), px = new Uint8Array( 320 * 180 * 4 ); renderer.setRenderTarget( null ); renderer.clear(); /* the browser may or may not have cleared the canvas */ E.guard( () => s.redraw ? s.redraw() : scene && camera && renderer.render( scene, camera ) ); gl.readPixels( 0, 0, 320, 180, gl.RGBA, gl.UNSIGNED_BYTE, px ); R.pixels = E.hash( px ); R.lit = px.reduce( ( a, v, i ) => a + ( i % 4 !== 3 && v > 8 ? 1 : 0 ), 0 ); }
@@ -76,7 +82,7 @@ async function play( R, refs ) {
 
 window.run = async () => {
 
-	const R = { hits: [], notes: [], info: [], picked: 0 }, refs = [];
+	const R = { hits: [], notes: [], info: [], per: [], picked: 0 }, refs = [];
 	await play( R, refs );
 	await E.tick( 5, false ); await alive();
 	const left = {}; let total = 0;

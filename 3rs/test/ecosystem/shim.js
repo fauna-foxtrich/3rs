@@ -14,7 +14,7 @@
 	crypto.randomUUID = () => 'u-' + ( Math.random() * 1e9 | 0 );
 	const T0 = 1700000000000; let now = 1000;
 	const RealDate = Date;
-	performance.now = () => now;
+	E.realNow = performance.now.bind( performance ); performance.now = () => now;
 	Object.defineProperty( document.timeline || {}, 'currentTime', { get: () => now } );
 	globalThis.Date = class extends RealDate { constructor( ...a ) { a.length ? super( ...a ) : super( T0 + now ); } static now() { return T0 + now; } };
 	const realTimeout = globalThis.setTimeout.bind( globalThis );
@@ -63,7 +63,8 @@
 	const proto = WebGL2RenderingContext.prototype;
 	const quiet = new Set( [ 'getError', 'isContextLost', 'getContextAttributes' ] );
 	const strs = {};
-	for ( const fn of Object.getOwnPropertyNames( proto ) ) {
+	if ( q.has( 'nodraw' ) ) for ( const fn of [ 'drawElements', 'drawArrays', 'uniformMatrix4fv', 'uniformMatrix3fv' ] ) proto[ fn ] = () => {}; // time the main thread, not the software rasteriser
+	if ( ! q.has( 'norec' ) ) for ( const fn of Object.getOwnPropertyNames( proto ) ) {
 
 		const d = Object.getOwnPropertyDescriptor( proto, fn );
 		if ( typeof d.value !== 'function' || fn === 'constructor' ) continue;
