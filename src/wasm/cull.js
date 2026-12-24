@@ -1617,16 +1617,6 @@ function ownBounds( o ) {
 
 }
 
-/** Would the frustum test of a Mesh, Line or Points do more than look: call code of the user's, or compute a sphere (at that time)? */
-export function testActs( o ) {
-
-	const f = o.intersectsFrustum;
-	if ( f !== undefined && f[ kStock ] !== true ) return true;
-	const s = o.boundingSphere !== undefined ? o : o.geometry;
-	return s !== undefined && s !== null && s.boundingSphere === null;
-
-}
-
 // rows [ from, to ) of the kernel's stop being items: user code ran, the rest of the traversal is stock's
 function noItems( t, from, to ) {
 

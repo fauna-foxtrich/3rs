@@ -12,6 +12,7 @@ register( new URL( './three-resolve.mjs', import.meta.url ), { data: { entry: pa
 for ( const k of [ 'warn', 'error', 'log', 'info' ] ) console[ k ] = () => {};
 
 const THREE = await import( 'three' );
+await ( await import( '../pages/organs.js' ) ).organsHere( pathToFileURL( tree ).href + '/' ); // fetched organs: there from the first case on
 const { ops } = await import( pathToFileURL( path.join( oracleDir, 'ops/index.mjs' ) ).href );
 const { parse, wire } = await import( pathToFileURL( path.join( oracleDir, 'lib/codec.mjs' ) ).href );
 const manifest = parse( fs.readFileSync( path.join( oracleDir, 'fixtures/manifest.json' ), 'utf8' ) );

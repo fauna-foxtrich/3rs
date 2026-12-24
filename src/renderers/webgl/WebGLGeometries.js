@@ -1,4 +1,5 @@
 import { Uint16BufferAttribute, Uint32BufferAttribute } from '../../core/BufferAttribute.js';
+import { dataWire } from '../../wasm/data.js';
 
 function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
@@ -103,13 +104,14 @@ function WebGLGeometries( gl, attributes, info, bindingStates ) {
 		const IndexBufferAttribute = geometryPosition.count >= 65535 ? Uint32BufferAttribute : Uint16BufferAttribute;
 		const attribute = new IndexBufferAttribute( Math.ceil( count / 3 ) * 6, 1 );
 		const indices = attribute.array;
+		const filled = dataWire( indices, geometryIndex !== null ? geometryIndex.array : null ); // 3RS-HOOK: data
 
 		if ( geometryIndex !== null ) {
 
 			const array = geometryIndex.array;
 			version = geometryIndex.version;
 
-			for ( let i = 0, j = 0; i < count; i += 3 ) {
+			if ( filled === false ) for ( let i = 0, j = 0; i < count; i += 3 ) {
 
 				const a = array[ i + 0 ];
 				const b = array[ i + 1 ];
@@ -125,7 +127,7 @@ function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
 			version = geometryPosition.version;
 
-			for ( let i = 0, j = 0; i < count; i += 3 ) {
+			if ( filled === false ) for ( let i = 0, j = 0; i < count; i += 3 ) {
 
 				const a = i + 0;
 				const b = i + 1;

@@ -20,6 +20,7 @@ if ( process.env.GEOM_ARENA_MB ) Object.assign( globalThis.__3RS, { geomArena: t
 
 const { ops } = await import( '../oracle/ops/index.mjs' );
 const { parse, wire, firstDiff } = await import( '../oracle/lib/codec.mjs' );
+await ( await import( '../gate/pages/organs.js' ) ).organsHere( new URL( '../../', import.meta.url ).href );
 const organ = ( await import( three ) ).BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
 
 for ( const k of [ 'warn', 'error' ] ) console[ k ] = () => {};

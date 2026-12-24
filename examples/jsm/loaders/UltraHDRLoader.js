@@ -11,6 +11,7 @@ import {
 	RGBAFormat,
 	UVMapping,
 } from 'three';
+import { imageGainMap } from '../wasm/image.js'; // 3rs
 
 /**
  * UltraHDR Image Format - https://developer.android.com/media/platform/hdr-image-format
@@ -707,7 +708,10 @@ class UltraHDRLoader extends Loader {
 					? new Uint16Array( dataLength ).fill( 15360 )
 					: new Float32Array( dataLength ).fill( 1.0 );
 
-				for ( let i = 0; i < dataLength; i += 4 ) {
+				const converted = srgbToLinear === _stockSrgbToLinear &&
+					imageGainMap( sdrData, gainmapData, hdrBuffer, gainMapMin, gainMapMax, invGamma, useGammaOne, weightFactor, offsetSDR, offsetHDR );
+
+				if ( converted === false ) for ( let i = 0; i < dataLength; i += 4 ) {
 
 					for ( let c = 0; c < 3; c ++ ) {
 
@@ -753,5 +757,7 @@ class UltraHDRLoader extends Loader {
 	}
 
 }
+
+const _stockSrgbToLinear = UltraHDRLoader.prototype._srgbToLinear;
 
 export { UltraHDRLoader };

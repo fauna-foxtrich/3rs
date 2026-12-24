@@ -24,14 +24,22 @@
 //   __3RS.geomArena = true               arena mode (needs growth 'fixed' or 'resizable')
 
 import { slab, organOff } from './slab.js';
-import { GEOM_WASM } from './geom.wasm.js';
+import { GEOM_WASM } from './geom.wasm.url.js'; // always fetched: see "loading" below
 import { own, stockBox, stockReads } from './getters.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
 
 // this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). null while a fetched
 // module is on its way: begin() then marks the operation failed (slab.organReady), and it declines to stock before any kernel call.
+//
+// Loading. The module is not in the bundle, only this glue is: GEOM_WASM is new URL( './geom.wasm', import.meta.url ),
+// which Vite, webpack 5 and Parcel copy as an asset. The first WebGLRenderer asks for it (geomWanted), and so does the first
+// operation on more than LARGE vertices. Until it has arrived, and for good where the file is not served, the bundler left
+// no import.meta.url, or a policy forbids it, begin() declines each operation before anything has changed and three's own
+// JS does it, with the same bits. In Node the file is read at once. Tests: 3rs/gate/pages/organs.js, 3rs/test/fetched/run.mjs.
 let _k = null;
+const LARGE = 1000; // stock needs 0.05 to 0.1 ms for so many
+export function geomWanted() { if ( organOff( 'geom' ) === false ) slab.organReady( 'geom', GEOM_WASM ); }
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'geom', GEOM_WASM ) ); }
 
 // The switches are read when this module loads, inside pure-annotated expressions so that a bundle that never
@@ -70,13 +78,13 @@ function tally( r ) { if ( r === false || r === null || r === undefined ) covera
 // may be user code that starts another. That one is told `no`: three's own JS does it.
 let busy = false;
 
-function once( fn, no ) {
+function once( fn, no, count = tally ) {
 
 	return function ( a, b, c, d, e, f, g, h, i ) {
 
-		if ( busy === true ) { coverage.declined ++; return no; }
+		if ( busy === true ) return count( no );
 		busy = true;
-		try { return tally( fn( a, b, c, d, e, f, g, h, i ) ); } finally { busy = false; }
+		try { return count( fn( a, b, c, d, e, f, g, h, i ) ); } finally { busy = false; }
 
 	};
 
@@ -144,12 +152,18 @@ function talloc( size ) {
 }
 
 // Starts an operation. Anything still held is from an operation that threw part-way: drop it.
-function begin() {
+function begin( n ) { // n: elements to go through
+
+	open();
+	if ( slab.organReady( 'geom', GEOM_WASM, ALWAYS || n > LARGE ) === false ) failed = true; // a fetched module still on its way: this operation goes to stock
+
+}
+
+function open() { // organ data's operations begin here
 
 	if ( tP.length > 0 || bump > 0 || failed ) end();
 	gOpen = false;
 	sync();
-	if ( slab.organReady( 'geom', GEOM_WASM ) === false ) failed = true; // a fetched module still on its way: this operation goes to stock
 
 }
 
@@ -367,6 +381,9 @@ function indexKind( a ) {
 
 }
 
+// organ data (data.js) works in this organ's scratch memory, one operation of either at a time
+export { once, open as begin, end, talloc, stage, stageOut, unstage, failed, fresh };
+
 // What three's own loops call besides the accessors, as it was when this module loaded: patched later, it is user code, and
 // the operation is stock's. Asked after the size tests. The prototypes stand in S because looking them up costs about 10 ns.
 const S = /*@__PURE__*/ ( () => {
@@ -442,7 +459,7 @@ function geomBox_( box, attribute ) {
 
 	if ( f32Attribute( attribute, 3 ) === false || attribute.count < MIN.bounds || pointsStock() === false || own.geometry === null || stockBox( box, S.min, S.max ) === false ) return false;
 
-	begin();
+	begin( attribute.count );
 	const p = stage( attribute.array ), out = talloc( 80 );
 
 	if ( failed ) { end(); return false; }
@@ -476,7 +493,7 @@ function geomSphere_( sphere, position, morphs, relative, boxStock ) {
 
 	}
 
-	begin();
+	begin( position.count );
 	const p = stage( position.array ), out = talloc( 80 );
 	let table = 0;
 
@@ -532,7 +549,7 @@ function geomNormals_( index, position, normal, normalize ) {
 
 	} else if ( nv % 3 !== 0 ) return false;
 
-	begin();
+	begin( nv );
 	const pp = stage( position.array );
 	const ip = kind !== 0 ? stage( index.array ) : 0;
 	const np = stageOut( normal.array );
@@ -555,7 +572,7 @@ function geomNormalize_( normal ) {
 
 	if ( f32Attribute( normal, 3 ) === false || normal.count < MIN.apply || normalsStock() === false ) return false;
 
-	begin();
+	begin( normal.count );
 	const p = stage( normal.array );
 	if ( failed ) { end(); return false; }
 
@@ -588,7 +605,7 @@ function geomApply_( attribute, op, m ) {
 
 	for ( let i = 0; i < n; i ++ ) _e[ i ] = e[ i ]; // before anything is staged: a getter may allocate, and so replace the views
 
-	begin();
+	begin( attribute.count );
 	const mp = talloc( 128 );
 	if ( failed ) { end(); return false; }
 	F64.set( _e, mp >>> 3 );
@@ -639,7 +656,7 @@ function geomTangents_( index, position, normal, uv, tangent, groups ) {
 
 	}
 
-	begin();
+	begin( nv );
 	const pp = stage( position.array ), np = stage( normal.array ), up = stage( uv.array ), ip = stage( index.array );
 	const tp = stage( tangent.array ); // vertices no triangle uses keep their old tangent
 	const gp = talloc( ng * 8 ), scratch = talloc( nv * 48 ), used = talloc( nv );
@@ -682,7 +699,7 @@ function geomGatherBegin_( indices ) {
 	gKind = c === Uint16Array ? 2 : ( c === Uint32Array ? 4 : 0 );
 	if ( gKind === 0 || indices.length < MIN.gather ) return false;
 
-	begin();
+	begin( indices.length );
 	gCount = indices.length;
 	gIndex = stage( indices );
 
@@ -771,7 +788,7 @@ function geomMergeIndex_( geometries, result ) {
 
 	if ( total < MIN.index || offset >= 4294967296 ) return null;
 
-	begin();
+	begin( total );
 	const p = talloc( total * 4 ), table = talloc( ng * 8 );
 	if ( failed ) { end(); return null; }
 
@@ -813,7 +830,7 @@ function geomTriMode_( index, count, fan, geometry, reader ) {
 	if ( count !== Math.floor( count ) || count < 3 || count < MIN.triMode ) return null;
 	if ( index !== null && ( indexKind( index ) === 0 || index.count !== count ) ) return null;
 
-	begin();
+	begin( count );
 
 	if ( index !== null ) {
 
@@ -899,7 +916,7 @@ function geomMergeVertices_( geometry, hashMultiplier, hashAdditive ) {
 	let cap = 16;
 	while ( cap < vertexCount * 2 ) cap *= 2;
 
-	begin();
+	begin( vertexCount );
 	const desc = talloc( names.length * 12 );
 	const ip = kind !== 0 ? stage( indices.array ) : 0;
 
@@ -961,7 +978,7 @@ let oPos = 0, oNor = 0, oUv = 0, oIdx = 0, oKind = 0, aPos = null, aNor = null, 
 
 function genBegin( nv, ni ) {
 
-	begin();
+	begin( nv );
 	oKind = nv - 1 >= 65535 ? 4 : 2; // what BufferGeometry.setIndex( Array ) decides: every vertex is referenced
 	oPos = outAlloc( Float32Array, nv * 3 ); aPos = _out;
 	oNor = outAlloc( Float32Array, nv * 3 ); aNor = _out;

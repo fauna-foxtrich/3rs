@@ -1,5 +1,6 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
+import { dataBox } from '../wasm/data.js';
 import { worldOf } from '../wasm/slab.js';
 import { kidsOf } from '../wasm/kids.js';
 
@@ -89,6 +90,7 @@ class Box3 {
 	setFromBufferAttribute( attribute ) {
 
 		if ( geomOn() && geomBox( this, attribute ) ) return this;
+		if ( dataBox( attribute, this ) ) return this; // 3RS-HOOK: data
 
 		this.makeEmpty();
 

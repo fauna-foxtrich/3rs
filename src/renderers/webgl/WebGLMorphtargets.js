@@ -2,6 +2,9 @@ import { FloatType } from '../../constants.js';
 import { DataArrayTexture } from '../../textures/DataArrayTexture.js';
 import { Vector4 } from '../../math/Vector4.js';
 import { Vector2 } from '../../math/Vector2.js';
+import { dataMorph } from '../../wasm/data.js';
+
+const _fromBufferAttribute = /*@__PURE__*/ ( () => Vector4.prototype.fromBufferAttribute )(); // 3rs data: before user code can patch it
 
 function WebGLMorphtargets( gl, capabilities, textures ) {
 
@@ -57,7 +60,11 @@ function WebGLMorphtargets( gl, capabilities, textures ) {
 
 			const vertexDataStride = vertexDataCount * 4;
 
-			for ( let i = 0; i < morphTargetsCount; i ++ ) {
+			// 3RS-HOOK: data
+			const filled = hasMorphPosition && morph.fromBufferAttribute === _fromBufferAttribute &&
+				dataMorph( buffer, width * height * 4, vertexDataStride, morphTargets, hasMorphNormals ? morphNormals : null, hasMorphColors ? morphColors : null );
+
+			if ( filled === false ) for ( let i = 0; i < morphTargetsCount; i ++ ) {
 
 				const morphTarget = morphTargets[ i ];
 				const morphNormal = morphNormals[ i ];

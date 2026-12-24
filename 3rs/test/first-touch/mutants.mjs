@@ -67,9 +67,6 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'submit', 'a camera\'s new layers in a list planned too often (B23)', 'src/wasm/submit.js', 'if ( o.layers.test( camera.layers ) ) { renderObject(', 'if ( o.layers.test( cl ) ) { renderObject(' ],
 	[ 'binding', 'the record of another geometry of the same id (B24)', 'src/wasm/bind.js', 'if ( state.b !== null ) clear( state.b );\n\tif ( quiet === false ) return;', 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }' ],
 	[ 'shadow', 'skeleton.update of the user\'s in the shadow walk (B26)', 'src/renderers/webgl/WebGLObjects.js', 'if ( skeleton.update[ kStock ] !== true ) userCode();', 'if ( false ) userCode();' ],
-	[ 'shadow', 'a frustum test that runs user code comes before the queued casters are drawn (B32)', 'src/renderers/webgl/WebGLShadowMap.js', 'if ( _queued > 0 && testActs( object ) === true ) {', 'if ( false ) {' ],
-	[ 'shadow', 'a sphere is computed ahead of the queued casters (B35)', C, 'return s !== undefined && s !== null && s.boundingSphere === null;\n\n}\n\n// rows', 'return ownBounds( o );\n\n}\n\n// rows' ],
-	[ 'shadow', 'an exception with casters still in the queue (B27)', 'src/renderers/webgl/WebGLShadowMap.js', 'if ( _resume === null ) throw e;', 'throw e;' ],
 	[ 'submit', 'wireframe switched on while the index is uploaded (B28)', 'src/wasm/submit.js', 'if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) drawLive(', 'if ( false ) drawLive(' ],
 	[ 'animation', 'the original value of a track without a node (B29)', 'src/wasm/anim.js', 'tmp[ o + k ] = before[ o + k ];', '' ],
 	[ 'batched', 'instances added by the geometry\'s own computeBoundingSphere (B30)', 'src/wasm/batched.js', 'const array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\tconst gs', 'count = mesh.count;\n\tconst array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\tconst gs' ]
