@@ -10,7 +10,6 @@ const isLevel = ( p, id ) => some( p.ops, o => o.op === 'lod' && o.child === id 
 export const KNOWN = [
 	// (a SkinnedMesh and its bones have been updated as a tree by the time bind() returns, and most lights call updateMatrix() when made)
 	{ name: 'own-transform-late', avoid: ( op, p, inside ) => op.op === 'own' && ( inside !== null || op.on.includes( 'b' ) || /^l\d/.test( op.on ) || some( p.ops, o => o.id === op.on && o.kind === 'skinned' ) || p.ops.indexOf( op ) > p.ops.findIndex( o => [ 'render', 'compose', 'applym', 'update', 'updatew', 'ask', 'ray' ].includes( o.op ) ) ) },
-	{ name: 'lod-update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) },
 	{ name: 'lod-level-elsewhere', avoid: ( op, p ) => ( op.op === 'add' || op.op === 'attach' ) && isLevel( p, op.child ) },
 	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) &&
 		( op.op === 'poke' || op.prop === 'matrixWorld' && op.on !== inside.on && hasChildren( p, op.on ) ) },

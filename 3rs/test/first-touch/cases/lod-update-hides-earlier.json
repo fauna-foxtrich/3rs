@@ -1,0 +1,210 @@
+{
+ "about": "A LOD's own update() hides an object three's walk has gone by: it is drawn once more.",
+ "cfg": {
+  "shadows": 0,
+  "sort": true,
+  "clip": false,
+  "decline": true
+ },
+ "ops": [
+  {
+   "op": "obj",
+   "id": "s0",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "c0",
+   "kind": "camera",
+   "p": [
+    0,
+    0,
+    9
+   ]
+  },
+  {
+   "op": "geo",
+   "id": "g0",
+   "shape": "box"
+  },
+  {
+   "op": "geo",
+   "id": "g1",
+   "shape": "plane"
+  },
+  {
+   "op": "geo",
+   "id": "g2",
+   "shape": "skin"
+  },
+  {
+   "op": "group",
+   "on": "g0",
+   "n": 0
+  },
+  {
+   "op": "group",
+   "on": "g0",
+   "a": 0,
+   "n": 12,
+   "m": 0
+  },
+  {
+   "op": "group",
+   "on": "g0",
+   "a": 12,
+   "n": 24,
+   "m": 1
+  },
+  {
+   "op": "group",
+   "on": "g1",
+   "n": 0
+  },
+  {
+   "op": "group",
+   "on": "g1",
+   "a": 0,
+   "n": 6,
+   "m": 0
+  },
+  {
+   "op": "mat",
+   "id": "m0",
+   "type": "basic",
+   "c": 0.1,
+   "transparent": false,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "mat",
+   "id": "m1",
+   "type": "basic",
+   "c": 0.30000000000000004,
+   "transparent": false,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "mat",
+   "id": "m2",
+   "type": "basic",
+   "c": 0.5,
+   "transparent": true,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "obj",
+   "id": "o1",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    -1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o2",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o3",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o4",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    2,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o5",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    -2,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o9",
+   "kind": "lod",
+   "parent": "s0"
+  },
+  {
+   "op": "hook",
+   "nth": 2,
+   "when": "post",
+   "on": "o9",
+   "point": "update",
+   "body": [
+    {
+     "op": "flag",
+     "on": "o2",
+     "prop": "visible",
+     "v": false
+    }
+   ]
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  }
+ ]
+}
