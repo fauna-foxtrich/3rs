@@ -31,7 +31,6 @@ What it does not yet check: pixels and speed on a real GPU (the `--full` mode ex
 
 Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Fixes are being written.
 
-- **A material or geometry copied with `Object.assign` or `Object.create`** after its source was rendered is drawn as the source. `clone()` works.
 - **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, works before the object's first render and is ignored after it.
 
 Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
