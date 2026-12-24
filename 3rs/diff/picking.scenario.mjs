@@ -5,7 +5,7 @@ export const name = 'picking';
 export async function run( page, env ) {
 
 	const a = await gateRun( page, env, { scenarios: [ 'picking.js' ], seeds: 8, cfg: { alwaysWasm: true } } );
-	const handled = await page.evaluate( async base => ( await import( base + 'src/wasm/pick.js' ) ).coverage.handled, env.rust );
+	const handled = await page.evaluate( async base => ( await import( base + 'src/wasm/pickrays.js' ) ).coverage.handled, env.rust );
 	if ( handled < 1000 ) throw new Error( `the picking organ handled ${ handled } calls` );
 	a.notes += `; ${ handled } calls handled`;
 	return a;

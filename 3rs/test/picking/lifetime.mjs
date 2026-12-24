@@ -3,7 +3,7 @@
 // stock half way. The same with every organ off is the control: what is still alive there is not this organ's doing.
 globalThis.__3RS = { alwaysWasm: true };
 const T = await import( '../../../src/Three.Core.js' );
-const { coverage } = await import( '../../../src/wasm/pick.js' );
+const { coverage } = await import( '../../../src/wasm/pickrays.js' );
 const turn = () => new Promise( r => setTimeout( r, 1 ) );
 const f32 = n => Float32Array.from( { length: n }, ( _, i ) => Math.sin( i * 7.3 ) );
 const caster = () => {
@@ -120,13 +120,15 @@ const alive = async make => {
 
 };
 
-let bad = 0; // ( the two that throw end before the organ counts them )
+// not counted: two throw before the organ gets there; box geometries are too small or the BVH's, volumes and distances are stock's or geom's
+const STOCK = [ 'missing bone', 'tree throws', 'tree', 'tree set back', 'bounds', 'distances' ];
+let bad = 0;
 for ( const [ name, make ] of Object.entries( cases ) ) {
 
 	globalThis.__3RS.off = true; const stock = await alive( make );
 	globalThis.__3RS.off = []; const before = coverage.handled, here = await alive( make ), handled = coverage.handled - before;
 	const more = here.filter( n => stock.includes( n ) === false );
-	if ( more.length > 0 || ( handled === 0 && name !== 'missing bone' && name !== 'tree throws' ) ) bad ++;
+	if ( more.length > 0 || ( handled === 0 && STOCK.includes( name ) === false ) ) bad ++;
 	console.log( `${ more.length ? 'FAIL' : 'ok  ' } ${ name }: ${ handled } handled; kept ${ more.join( ' ' ) || 'nothing' }${ stock.length ? ' (stock keeps ' + stock.join( ' ' ) + ')' : '' }` );
 
 }

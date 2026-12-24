@@ -210,7 +210,7 @@ export function run( ctx ) {
 
 			const deltas = int( 4 );
 			src.morphTargetsRelative = chance( 0.6 );
-			src.morphAttributes.position = Array.from( { length: deltas }, () => attribute( cloud( n ).map( ( x, i ) => src.morphTargetsRelative ? x * 0.2 : x * 0.2 + rv( 0.5 ) ) ) );
+			src.morphAttributes.position = Array.from( { length: deltas }, () => attribute( cloud( n ).map( x => src.morphTargetsRelative ? x * 0.2 : x * 0.2 + rv( 0.5 ) ) ) );
 
 		}
 
@@ -640,6 +640,47 @@ export function run( ctx ) {
 
 		}, 'patched getVertexPosition' );
 		patch( T.SkinnedMesh.prototype, 'applyBoneTransform', () => ( i, v ) => v.multiplyScalar( 1.1 ), 'patched applyBoneTransform' );
+		const cloudy = new T.BufferGeometry().setAttribute( 'position', new T.BufferAttribute( path( 60 ), 3 ) );
+		const others = [ T.Line, T.LineSegments, T.Points ].map( K => new K( cloudy ) );
+		others.forEach( o => o.updateMatrixWorld() );
+		const also = ( proto, key, make, label ) => {
+
+			const stock = proto[ key ];
+			proto[ key ] = make( stock );
+			try {
+
+				c.params.Line.threshold = c.params.Points.threshold = 0.4;
+				hits( label, c.intersectObject( root ) );
+				others.forEach( o => hits( label + ' ' + o.type, c.intersectObject( o ) ) );
+
+			} finally {
+
+				proto[ key ] = stock;
+
+			}
+
+		};
+
+		also( T.Ray.prototype, 'distanceSqToSegment', f => function ( ...a ) { // further away: other segments count
+
+			return f.apply( this, a ) * 0.2;
+
+		}, 'patched distanceSqToSegment' );
+		also( T.Ray.prototype, 'distanceSqToPoint', f => function ( p ) {
+
+			return f.call( this, p ) * 0.2;
+
+		}, 'patched distanceSqToPoint' );
+		also( T.Ray.prototype, 'intersectTriangle', f => function ( a, b, d, cull, t ) {
+
+			return f.call( this, a, b, d, false, t ); // back faces too
+
+		}, 'patched intersectTriangle' );
+		also( T.Vector3.prototype, 'fromBufferAttribute', f => function ( ...a ) {
+
+			f.apply( this, a ); this.x += 0.2; return this;
+
+		}, 'patched fromBufferAttribute' );
 		patch( T.Mesh.prototype, 'raycast', f => function ( ...a ) {
 
 			f.apply( this, a ); a[ 1 ].push( { distance: 3, object: this } );

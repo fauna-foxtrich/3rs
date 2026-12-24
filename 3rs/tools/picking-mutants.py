@@ -4,49 +4,57 @@
 # again), so only mutants that lose one can show. Rust mutants rebuild the modules. Files are restored after each run.
 import subprocess, sys, os, time
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
-RS, JS, BOX, MESH = '3rs/kernel/src/pick.rs', 'src/wasm/pick.js', 'src/math/Box3.js', 'src/objects/Mesh.js'
+RS, JS, BOX, GET, HOOK = '3rs/kernel/src/pick.rs', 'src/wasm/pickrays.js', 'src/math/Box3.js', 'src/wasm/getters.js', 'src/wasm/pick.js'
 M = {
- # kernel: attributes and vertices
- 'norm-clamp': (RS, '*x = if q > -1.0 { q } else { -1.0 };', '*x = q;'),
- 'norm-ignored': (RS, 'if self.norm != 0 {', 'if self.norm > 1 {'),
- 'i16-scale': (RS, '(run!(i16), 32767.0)', '(run!(i16), 32768.0)'),
- 'u32-as-i32': (RS, '(run!(u32), 4294967295.0)', '(run!(i32), 4294967295.0)'),
- 'zero-direction': (RS, 'None => return STOCK, // no direction', 'None => return 0, // no direction'),
+ # kernel: vertices
+ 'morph-absolute': (RS, 'if relative != 0 { x } else { x - *base.add(i) }', 'x'),
+ 'skin-weight-zero': (RS, 'if w != 0.0 {', 'if w > 0.5 {'),
+ 'skin-bone-check': (RS, 'if bone as f64 != f || bone >= n_bones {\n                    return 1;', 'if bone as f64 != f || bone >= n_bones {\n                    continue;'),
+ 'skin-bind': (RS, 'm[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12];', 'm[c] * x + m[c + 4] * y + m[c + 8] * z;'),
+ 'skin-inverse-w': (RS, '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z + inv[c + 12]) * w;', '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z) * w;'),
+ 'vertex-beyond': (RS, 'if v < n { Some(*p.add(v)) } else { None }', 'Some(*p.add(if v < n { v } else { 0 }))'),
  # kernel: rays
  'segment-ext': (RS, 'let ext = length * 0.5;', 'let ext = length * 0.4;'),
- 'line-nan-side': (RS, "            if !(segment(&o, &d, &v0, &v1) > limit) {\n                *out.add(found) = i as u32;", "            if segment(&o, &d, &v0, &v1) <= limit {\n                *out.add(found) = i as u32;"),
- 'line-strict': (RS, "            if !(segment(&o, &d, &v0, &v1) > limit) {\n                *out.add(found) = i as u32;", "            if !(segment(&o, &d, &v0, &v1) >= limit * 0.999) {\n                *out.add(found) = i as u32;"),
- 'loop-not-closed': (RS, 'if closed != 0 {', 'if closed > 1 {'),
- 'point-behind': (RS, 'if along < 0.0 {', 'if along < 1.0 {'),
- 'point-limit': (RS, 'if point(&o, &d, &p) < limit {', 'if point(&o, &d, &p) < limit * 0.99 {'),
- 'tri-back-swap': (RS, 'let (a, c) = if mode == 1 { (c, a) } else { (a, c) };', 'let (a, c) = (a, c);'),
- 'tri-double-culled': (RS, 'hit(r, &a, &b, &c, mode != 2)', 'hit(r, &a, &b, &c, true)'),
+ 'line-nan-side': (RS, 'if !(segment(&o, &d, &v0, &v1) > limit) {', 'if segment(&o, &d, &v0, &v1) <= limit {'),
+ 'line-strict': (RS, 'if !(segment(&o, &d, &v0, &v1) > limit) {', 'if !(segment(&o, &d, &v0, &v1) >= limit * 0.999) {'),
+ 'loop-not-closed': (RS, 'else if closed != 0 &&', 'else if closed > 1 &&'),
+ 'segments-step': (RS, '{ i + step };', '{ i + 2 };'),
+ 'point-behind': (RS, 'let v = if along < 0.0 {', 'let v = if along < 1.0 {'),
+ 'point-limit': (RS, 'if dot(&v, &v) < limit {', 'if dot(&v, &v) < limit * 0.99 {'),
+ 'tri-back-swap': (RS, 'if side == 1 { 2 } else { 0 }', '0'),
+ 'tri-double-culled': (RS, 'hit(&r, &a, &b, &c, side != 2)', 'hit(&r, &a, &b, &c, true)'),
  'tri-behind': (RS, '!(if det > 0.0 { t < 0.0 } else { t > 0.0 })', '(if det > 0.0 { t < 0.0 } else { t > 0.0 })'),
  'tri-swap-xy': (RS, 'if !(d[kz] >= 0.0) {', 'if false {'),
- # kernel: bounds
- 'fold-nan': (RS, 'if get(&self.nan, c).to_bits() != 0 {', 'if false {'),
- 'fold-neg-zero': (RS, 'lo = if get(&self.neg, c).to_bits() >> 63 != 0 { -0.0 } else { 0.0 };', 'lo = 0.0;'),
- 'fold-pos-zero': (RS, 'hi = if get(&self.pos, c).to_bits() >> 63 != 0 { 0.0 } else { -0.0 };', 'hi = -0.0;'),
- 'ints-max': (RS, 'hi[c] = if x > hi[c] { x } else { hi[c] };', 'hi[c] = if x > lo[c] { x } else { hi[c] };'),
- 'ints-first': (RS, 'let mut hi = lo;', 'let mut hi = [0 as $t; 3];'),
- 'tree-empty-box': (RS, 'if !(x[3] < x[0] || x[4] < x[1] || x[5] < x[2]) {', 'if true {'),
  # glue
- 'line-start': (JS, 'i = closing ? end - 1 : start + list[ c ]', 'i = closing ? end - 1 : list[ c ]'),
- 'point-index': (JS, 'const i = start + list[ c ], a = index', 'const i = list[ c ], a = index'),
- 'tri-material-index': (JS, 'if ( multi ) hit.face.materialIndex = group.materialIndex;', ''),
- 'tri-relative-morph': (JS, 's.relative = geometry.morphTargetsRelative ? 1 : 0;', 's.relative = 1;'),
- 'interleaved-offset': (JS, 'this.offset = a.offset;', 'this.offset = 0;'),
- 'caster-getters': (JS, "isData( raycaster, 'far' )", 'true'),
- 'patched-push': (JS, 'intersects.push === _push', 'true'),
- 'box-tree-auto': (JS, ' || ( slab.U8[ h.f ] & F_AUTO ) === 0', ''),
- 'box-tree-prototype': (JS, 'if ( proto.expandByPoint !== stock[ 0 ] || proto.applyMatrix4', 'if ( proto.applyMatrix4'),
- 'distances-odd': (JS, ' || ( pairs === 1 && _position.count % 2 !== 0 )', ''),
- 'box-subclass': (JS, "if ( boundsOff() || busy === true || box.expandByPoint !== expand || readSource( attribute", "if ( boundsOff() || busy === true || readSource( attribute"),
- 'skin-subclass': (JS, ' && mesh.applyBoneTransform === _skin.applyBoneTransform', ''),
- 'geom-box-subclass': (BOX, 'geomOn() && this.expandByPoint === _stock[ 0 ] &&', 'geomOn() &&'),
- 'mesh-patched-vertex': (MESH, 'this.getVertexPosition === _stockPick.getVertexPosition && raycastMesh', 'this.getVertexPosition === Mesh.prototype.getVertexPosition && raycastMesh'),
+ 'copy-normalized': (JS, ' && ! a.normalized && a.isInterleaved', ' && a.isInterleaved'),
+ 'copy-short': (JS, ' && a.array.length >= to )', ' )'),
+ 'copy-wide': (JS, 'if ( a.itemSize === wide && !', 'if ( !'),
+ 'copy-first': (JS, 'from = first * wide', 'from = 0'),
+ 'morph-sum-kept': (JS, 'slab.F64.fill( 0, sum / 8, target / 8 );', ''),
+ 'line-start': (JS, 'i = c === LOOP ? end - 1 : start + c', 'i = c === LOOP ? end - 1 : c'),
+ 'line-index-name': (JS, 'index !== null ? index.getX( j ) : j, i );', 'index !== null ? index.getX( j ) : j, c );'),
+ 'point-index': (JS, 'index.getX( start + c ) : start + c;', 'index.getX( c ) : c;'),
+ 'tri-material-index': (JS, 'if ( multi ) hit.face.materialIndex = r.group.materialIndex;', ''),
+ 'tri-range-start': (JS, 'const s = r.start - lo;', 'const s = 0;'),
+ 'tri-relative-morph': (JS, 'geometry.morphTargetsRelative ? 1 : 0 );', '1 );'),
+ 'tri-ragged-range': (JS, ' || start + n > drawn.count )', ' )'),
+ 'not-finite': (JS, 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return false;', ''),
+ 'caster-getters': (JS, "isData( raycaster, 'near', 'far', 'ray', 'params' )", "isData( raycaster, 'ray', 'params' )"),
+ 'ray-getters': (JS, "isData( raycaster.ray, 'origin', 'direction' )", 'true'),
+ 'patched-push': (JS, 'intersects.push === _stock.push', 'true'),
+ 'skin-subclass': (JS, ' && object.applyBoneTransform === own.skin.applyBoneTransform', ''),
+ 'skin-prototype': (JS, ' && own.mesh.proto.getVertexPosition === three', ''),
+ 'mesh-subclass': (JS, 'if ( f === three && raycastMesh', 'if ( raycastMesh'),
+ 'accessor-check': (JS, 'if ( stockReads( a ) === false ) throw new TypeError();', ''),
+ 'accessor-z': (GET, ' && a.getZ === p.getZ', ''),
+ 'segment-patched': (JS, ' && ray.distanceSqToSegment === _stock.segment', ''),
+ 'point-patched': (JS, ' && ray.distanceSqToPoint === _stock.point', ''),
+ 'triangle-patched': (JS, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( '),
+ 'read-patched': (JS, " || Vector3.prototype.fromBufferAttribute !== _stock.read ) return null;", ' ) return null;'),
+ 'geom-box-subclass': (BOX, 'geomOn() && this.expandByPoint === _stockExpand &&', 'geomOn() &&'),
+ 'hook-kind': (HOOK, 'a.count >= rays.min[ kind ] ? rays : null', 'a.count >= rays.min[ kind ] ? null : rays'),
 }
-BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('geom', 'raycast') for e in ('', '.js', '.url.js')]
+BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
 alive = bad = 0
 for name in sys.argv[1:] or list(M):
