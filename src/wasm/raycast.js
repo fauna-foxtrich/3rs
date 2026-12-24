@@ -38,6 +38,9 @@ let _k = null, _wasm = null;
 export function raycastWasm( source ) { _wasm = source; } // base64, or a function giving the .wasm URL (slab.loadOrgan)
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm ) ); }
 
+/** The module's exports for pickrays.js, whose kernel lives in it; null if it is not there (yet). */
+export function raycastKernel() { return _wasm !== null && slab.organReady( 'raycast', _wasm ) ? K() : null; }
+
 const caches = /*@__PURE__*/ stamps();
 
 // (read at load through pure expressions, so that a bundle without the organ drops them)

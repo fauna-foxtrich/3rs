@@ -28,6 +28,7 @@ const SCENARIOS = [
 	[ 'anim-skeleton.js', CORE, {}, 'anim' ],
 	[ 'clips-async.js', CORE, {}, 'clips' ], // made for this file: rigs, clips and weights made before the arrival, used after it
 	[ 'raycast-rays.js', CORE, { raycastMinTriangles: 0 }, 'raycast' ],
+	[ 'picking.js', CORE, { alwaysWasm: true }, 'raycast', 'heavy' ],
 	[ 'geom-ops.js', FULL, { alwaysWasm: true }, 'geom', 'heavy' ],
 	[ 'shape-ops.js', FULL, { alwaysWasm: true }, 'shape', 'heavy' ],
 	[ 'solids-ops.js', CORE, { alwaysWasm: true }, 'solids', 'heavy' ],

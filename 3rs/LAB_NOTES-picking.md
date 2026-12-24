@@ -1,0 +1,22 @@
+# LAB NOTES: port/picking (2026-12-23, hearth unless said)
+
+- 16:28 first bench with the organ on: most cases faster; setFromPoints, Sphere.setFromPoints, setFromArray( plain ) 2.6 to 4.2x slower at 3000.
+- 16:28 found: my `eslint --fix` had reformatted Object3D.js (not mine to edit), LOD, Skeleton, Sprite. Checked that each was exactly eslint's output over HEAD, restored them; undid the same noise in the hooked files.
+- 16:31 min / max fold without f64x2.min (NaN and signed zero settled at the end): points still 1.8x, plain arrays 1.9x. Copying objects / boxed numbers costs what the loop costs. Declined, code removed.
+- 16:31 integer attributes: fold on the raw integers, convert six results: 0.15 to 0.25x at 3000.
+- 16:33 scenarios/picking.js written. First differences and causes:
+  - box of a tree ignored a patched Box3.prototype.expandByPoint / setFromPoints / applyMatrix4: FIXED (pickBoxTree looks at them).
+  - ray without a direction on a mesh with a missing bone: kernel said "no hits" before reading vertices, stock throws: FIXED (back to stock).
+  - patched BufferAttribute.prototype.getX and a plain Mesh: also with picking off, so trunk's BVH raycast. Not mine; reported.
+  - box tree matrices: scenario bug (unbounded self-raycast to stack overflow; stock did not agree with itself). One level now.
+- 16:43 node-run, alwaysWasm: 40 seeds bit-exact; raycast-rays, batched 3 seeds bit-exact. geom-ops, growth-hazards need a browser (same on trunk).
+- 16:41 break-even run with no minimum sizes; thresholds set from it (points, trees, integer triangles were far too low).
+- 16:43 trunk 7edcaba (retain) merged in. Retention test passes; own lifetime test added.
+- 16:49 Mac 1: large sizes fine, but 40 to 190 ns lost per call below the thresholds. 16:58 Mac 2: size test first in the glue: Int16 box at 30 got worse (2.2x). V8 inlined the glue into three's functions. 17:06 Mac 3: sizes compared in the hooks: gone.
+- 17:06 interleaved float boxes slower at every size in a process of their own: declined.
+- 17:12 Mac 4: tree walk 0.86 to 0.93 at 1,200 to 3,000 objects, 1.08 at 20,000: declined, code removed.
+- 17:22, 17:27 Mac 6, 7: radius loop makes small interleaved geometries slower, also with stock's loop left as it is (1.68x at 110): declined, BufferGeometry.js back to trunk's.
+- 17:31 Mac 8: the version as shipped; worst row at 30 is 1.05 (points, +17 ns).
+- 17:35 Thor, 7f94dfb: deviations, unit, oracle pass; differentials exact; 6 of 35 mutants survive. Scenario extended, three mutants that could only add candidates replaced.
+- Thor: a cancelled run left a `flock` child holding the tree lock; stopped by hand (my own processes only). Cancel by killing the remote process group.
+- 18:15 trunk 378ab0e merged, modules rebuilt, checks repeated on Thor: pass.

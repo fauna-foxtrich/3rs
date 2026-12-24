@@ -693,3 +693,6 @@ mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; insta
 // organ/clips: keyframe arrays, Skeleton.pose, skin weights; part of the anim module, declared last for the same reason
 #[cfg(feature = "anim")]
 mod clips;
+
+#[cfg(feature = "raycast")]
+mod pick; // organ/picking: rays, in the raycast module

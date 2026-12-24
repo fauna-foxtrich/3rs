@@ -1,0 +1,87 @@
+# python3 3rs/tools/picking-mutants.py [name ...]
+# Each mutant breaks one decision of the picking organ; scenarios/picking.js (Node harness, no minimum sizes) must then
+# fail: records that differ, or a crash. The kernel's ray functions may offer too many candidates (stock's code checks each
+# again), so only mutants that lose one can show. Rust mutants rebuild the modules. Files are restored after each run.
+import subprocess, sys, os, time
+R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
+RS, JS, GET, HOOK = '3rs/kernel/src/pick.rs', 'src/wasm/pickrays.js', 'src/wasm/getters.js', 'src/wasm/pick.js'
+M = {
+ # kernel: vertices
+ 'morph-absolute': (RS, 'if relative != 0 { x } else { x - *base.add(i) }', 'x'),
+ 'skin-weight-zero': (RS, 'if w != 0.0 {', 'if w > 0.5 {'),
+ 'skin-bone-check': (RS, 'if bone as f64 != f || bone >= n_bones {\n                    return 1;', 'if bone as f64 != f || bone >= n_bones {\n                    continue;'),
+ 'skin-bind': (RS, 'm[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12];', 'm[c] * x + m[c + 4] * y + m[c + 8] * z;'),
+ 'skin-inverse-w': (RS, '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z + inv[c + 12]) * w;', '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z) * w;'),
+ 'vertex-beyond': (RS, 'if v < n { Some(*p.add(v)) } else { None }', 'Some(*p.add(if v < n { v } else { 0 }))'),
+ # kernel: rays
+ 'segment-ext': (RS, 'let ext = length * 0.5;', 'let ext = length * 0.4;'),
+ 'line-nan-side': (RS, 'if !(segment(&o, &d, &v0, &v1) > limit) {', 'if segment(&o, &d, &v0, &v1) <= limit {'),
+ 'line-strict': (RS, 'if !(segment(&o, &d, &v0, &v1) > limit) {', 'if !(segment(&o, &d, &v0, &v1) >= limit * 0.999) {'),
+ 'loop-not-closed': (RS, 'else if closed != 0 &&', 'else if closed > 1 &&'),
+ 'segments-step': (RS, '{ i + step };', '{ i + 2 };'),
+ 'point-behind': (RS, 'let v = if along < 0.0 {', 'let v = if along < 1.0 {'),
+ 'point-limit': (RS, 'if dot(&v, &v) < limit {', 'if dot(&v, &v) < limit * 0.99 {'),
+ 'tri-back-swap': (RS, 'if side == 1 { 2 } else { 0 }', '0'),
+ 'tri-double-culled': (RS, 'hit(&r, &a, &b, &c, side != 2)', 'hit(&r, &a, &b, &c, true)'),
+ 'tri-behind': (RS, '!(if det > 0.0 { t < 0.0 } else { t > 0.0 })', '(if det > 0.0 { t < 0.0 } else { t > 0.0 })'),
+ 'tri-swap-xy': (RS, 'if !(d[kz] >= 0.0) {', 'if false {'),
+ # glue
+ 'copy-normalized': (JS, ' && ! a.normalized && a.isInterleaved', ' && a.isInterleaved'),
+ 'copy-short': (JS, ' && a.array.length >= to )', ' )'),
+ 'copy-wide': (JS, 'if ( a.itemSize === wide && !', 'if ( !'),
+ 'copy-first': (JS, 'from = first * wide', 'from = 0'),
+ 'morph-sum-kept': (JS, 'slab.F64.fill( 0, sum / 8, target / 8 );', ''),
+ 'line-start': (JS, 'i = c === LOOP ? end - 1 : start + c', 'i = c === LOOP ? end - 1 : c'),
+ 'line-index-name': (JS, 'index !== null ? index.getX( j ) : j, i );', 'index !== null ? index.getX( j ) : j, c );'),
+ 'point-index': (JS, 'index.getX( start + c ) : start + c;', 'index.getX( c ) : c;'),
+ 'tri-material-index': (JS, 'if ( multi ) hit.face.materialIndex = r.group.materialIndex;', ''),
+ 'tri-range-start': (JS, 'const s = r.start - lo;', 'const s = 0;'),
+ 'tri-relative-morph': (JS, 'geometry.morphTargetsRelative ? 1 : 0 );', '1 );'),
+ 'tri-ragged-range': (JS, ' || start + n > drawn.count )', ' )'),
+ 'not-finite': (JS, 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return false;', ''),
+ 'caster-getters': (JS, "isData( raycaster, 'near', 'far', 'ray', 'params' )", "isData( raycaster, 'ray', 'params' )"),
+ 'ray-getters': (JS, "isData( raycaster.ray, 'origin', 'direction' )", 'true'),
+ 'patched-push': (JS, 'intersects.push === _stock.push', 'true'),
+ 'skin-subclass': (JS, ' && object.applyBoneTransform === own.skin.applyBoneTransform', ''),
+ 'skin-prototype': (JS, ' && own.mesh.proto.getVertexPosition === three', ''),
+ 'mesh-subclass': (JS, 'if ( f === three && raycastMesh', 'if ( raycastMesh'),
+ 'accessor-check': (JS, 'if ( stockReads( a ) === false ) throw new TypeError();', ''),
+ 'accessor-z': (GET, ' && a.getZ === p.getZ', ''),
+ 'segment-patched': (JS, ' && ray.distanceSqToSegment === _stock.segment', ''),
+ 'point-patched': (JS, ' && ray.distanceSqToPoint === _stock.point', ''),
+ 'triangle-patched': (JS, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( '),
+ 'read-patched': (JS, " || Vector3.prototype.fromBufferAttribute !== _stock.read ) return null;", ' ) return null;'),
+ 'geom-box-subclass': (GET, 'box.expandByPoint === b.expandByPoint && ', ''),
+ 'hook-kind': (HOOK, 'a.count >= rays.min[ kind ] ? rays : null', 'a.count >= rays.min[ kind ] ? null : rays'),
+}
+BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
+env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
+alive = bad = 0
+for name in sys.argv[1:] or list(M):
+    f, a, b = M[name]
+    orig = open(R + f).read()
+    if orig.count(a) != 1:
+        print(name, 'PATTERN FOUND', orig.count(a), 'TIMES', flush=True); bad += 1; continue
+    built = {p: open(R + p, 'rb').read() for p in BUILT}
+    t = time.time()
+    try:
+        open(R + f, 'w').write(orig.replace(a, b))
+        if f == RS:
+            r = subprocess.run(['sh', '3rs/build.sh'], cwd=R, capture_output=True, text=True, env=env)
+            if r.returncode != 0:
+                print(name, 'DOES NOT BUILD', r.stderr[-300:], flush=True); bad += 1; continue
+            if all(open(R + p, 'rb').read() == built[p] for p in BUILT):
+                print(name, 'SAME BINARY', flush=True); bad += 1; continue
+        try:
+            r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'picking.js', '8'], cwd=R, capture_output=True, text=True, env=env, timeout=600)
+            out = r.stdout; killed = r.returncode != 0
+            how = 'differs in %d of 8 seeds' % out.count('DIFFERS') if 'DIFFERS' in out else (r.stderr.strip().split('\n') or [''])[0][:80]
+        except subprocess.TimeoutExpired:
+            killed = True; how = 'does not end'
+    finally:
+        open(R + f, 'w').write(orig)
+        for p in BUILT: open(R + p, 'wb').write(built[p])
+    alive += not killed
+    print('%-22s %-8s %s (%.0f s)' % (name, 'killed' if killed else 'SURVIVED', how if killed else '', time.time() - t), flush=True)
+print('mutants: %d survived, %d unusable' % (alive, bad))
+sys.exit(1 if alive or bad else 0)
