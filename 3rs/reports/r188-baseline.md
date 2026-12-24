@@ -1,6 +1,6 @@
 # Pristine r187, pristine r188 and trunk on the 15 whole-frame scenes
 
-**Not measured yet.** The maintainer runs it once, on the combined trunk, with one command on hearth:
+**Measured on release 2: [`release2-mac.md`](release2-mac.md).** One command on hearth:
 
     bash 3rs/bench-fresh/baseline.sh            # or: baseline.sh <commit or branch>; default trunk
 

@@ -6,7 +6,7 @@ const rows = fs.readFileSync( process.argv[ 2 ], 'utf8' ).trim().split( '\n' ).m
 // submit declines lists in which every mesh has its own material (render-s5.md), so nothing is asked of it there
 const needs = s => [ 'matrix', 'cull', ...( /^unique/.test( s ) ? [] : [ 'submit' ] ), ...( /shadow|^multi/.test( s ) ? [ 'shadow' ] : [] ), ...( /^gltf/.test( s ) ? [ 'anim' ] : [] ) ];
 let bad = 0;
-if ( rows.some( r => r.tree !== tree && Object.keys( r.ran ).length > 0 ) ) { console.log( 'a stock tree has our kernels in it' ); bad ++; }
+if ( rows.some( r => /^r18/.test( r.tree ) && Object.keys( r.ran ).length > 0 ) ) { console.log( 'a stock tree has our kernels in it' ); bad ++; }
 console.log( 'kernels per frame: handled (least of the pages) / declined (most), fast: draws replayed from a plan' );
 for ( const s of new Set( rows.map( r => r.scene ) ) ) {
 
@@ -14,7 +14,7 @@ for ( const s of new Set( rows.map( r => r.scene ) ) ) {
 	if ( R.length === 0 ) { bad ++; console.log( s, 'no page' ); continue; }
 	const none = needs( s ).filter( k => ! ( min( k, 0 ) > 0 ) );
 	if ( none.length ) bad ++;
-	const calls = new Set( rows.filter( r => r.scene === s && ! /^mixed/.test( s ) ).map( r => r.calls ) );
+	const calls = new Set( rows.filter( r => r.scene === s ).map( r => r.calls ) );
 	console.log( s.padEnd( 28 ), Object.keys( R[ 0 ].ran ).map( k => `${k} ${+ min( k, 0 ).toFixed( 1 )}/${+ max( k, 1 ).toFixed( 1 )}` + ( min( k, 2 ) ? ` fast ${+ min( k, 2 ).toFixed( 0 )}` : '' ) ).join( ', ' ), none.length ? 'DID NOT RUN: ' + none : 'ok', calls.size > 1 ? 'DRAW CALLS DIFFER ' + [ ...calls ] : '' );
 
 }
