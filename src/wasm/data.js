@@ -23,8 +23,8 @@ import { Vector4 } from '../math/Vector4.js';
 
 // Element counts below which three's JS is at least as fast (measured, 3rs/reports/data.md).
 export const DATA_MIN = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true
-	? { apply: 0, bounds: 0, normals: 0, tangents: 0, morph: 0, wire: 0, line: 0, pick: 0, image: 0 }
-	: { apply: 64, bounds: 64, normals: 24, tangents: 24, morph: 64, wire: 256, line: 64, pick: 256, image: 256 } )();
+	? { apply: 0, normalize: 0, bounds: 0, normals: 0, tangents: 0, morph: 0, wire: 0, line: 0, clone: 0, convert: 0, image: 0, row: Infinity }
+	: { apply: 512, normalize: 4096, bounds: 256, normals: 64, tangents: 64, morph: 1024, wire: 256, line: 256, clone: 128, convert: 1024, image: 4096, row: 48 } )();
 
 /** Escape-hatch coverage (3rs/gate/README.md): whole operations done here / handed to stock. */
 export const coverage = { handled: 0, declined: 0 };
@@ -168,6 +168,10 @@ function apart( w, r ) {
 
 }
 
+// The array goes through scratch whole. A wide interleaved row, or an array much longer than `count`, costs more to copy
+// than the loop saves: at most `times` DATA_MIN.row bytes an element. (Float32, stride 12: a gain; stride 32: a loss.)
+function thin( d, times ) { return d.array.byteLength <= d.count * DATA_MIN.row * times; }
+
 // Writes the 24-byte Desc of data.rs. Call when every allocation is done (allocating can replace the views).
 function put( at, d, base ) {
 
@@ -259,16 +263,13 @@ function dataApply_( attribute, op, m ) {
 
 	if ( ! ( attribute.count >= DATA_MIN.apply ) ) return false;
 
-	const itemSize = attribute.itemSize;
-	const two = op === 1 && itemSize === 2; // applyMatrix3 treats itemSize 2 as Vector2, 3 as Vector3, and does nothing for others
-	if ( op === 1 && two === false && itemSize !== 3 ) return false;
+	if ( op === 1 && attribute.itemSize !== 3 ) return false; // two components: twice as fast in three's loop; others: applyMatrix3 does nothing
 
-	const nc = two ? 2 : 3;
-	const d = describe( attribute, nc, GETS[ nc ], PACK[ nc ] );
-	if ( d === null || own( two ? Vector2.prototype : Vector3.prototype, two ? V2 : V3, APPLY[ op ] ) === false ) return false;
+	const d = describe( attribute, 3, GETS[ 3 ], PACK[ 3 ] );
+	if ( d === null || thin( d, 1 ) === false || own( Vector3.prototype, V3, APPLY[ op ] ) === false ) return false;
 
 	const e = m.elements;
-	return e !== undefined && e !== null && inPlace( d, two ? 5 : op, e, op === 0 || op === 3 ? 16 : 9 );
+	return e !== undefined && e !== null && inPlace( d, op, e, op === 0 || op === 3 ? 16 : 9 );
 
 }
 
@@ -276,9 +277,9 @@ function dataApply_( attribute, op, m ) {
 export function dataNormalize( normal ) { return tally( dataNormalize_( normal ) ); }
 function dataNormalize_( normal ) {
 
-	if ( ! ( normal.count >= DATA_MIN.apply ) ) return false;
+	if ( ! ( normal.count >= DATA_MIN.normalize ) ) return false; // Float64 (d.type 1): no gain
 	const d = describe( normal, 3, GETS[ 3 ], PACK[ 3 ] );
-	return d !== null && own( Vector3.prototype, V3, NORMALIZE ) && inPlace( d, 4, null, 0 );
+	return d !== null && d.type !== 1 && thin( d, 1 ) && own( Vector3.prototype, V3, NORMALIZE ) && inPlace( d, 4, null, 0 );
 
 }
 
@@ -286,9 +287,9 @@ function dataNormalize_( normal ) {
 export function dataSkinWeights( weights ) { return tally( dataSkinWeights_( weights ) ); }
 function dataSkinWeights_( weights ) {
 
-	if ( ! ( weights.count >= DATA_MIN.apply ) ) return false;
+	if ( ! ( weights.count >= DATA_MIN.apply ) ) return false; // floats stay with three (d.type > 1): no gain at some sizes
 	const d = describe( weights, 4, GETS[ 4 ], PACK[ 4 ] );
-	return d !== null && own( Vector4.prototype, V4, [ 'fromBufferAttribute', 'manhattanLength', 'multiplyScalar', 'set' ] ) && inPlace( d, 6, null, 0 );
+	return d !== null && d.type > 1 && thin( d, 1 ) && own( Vector4.prototype, V4, [ 'fromBufferAttribute', 'manhattanLength', 'multiplyScalar', 'set' ] ) && inPlace( d, 6, null, 0 );
 
 }
 
@@ -338,7 +339,7 @@ function dataBox_( box, attribute ) {
 
 	if ( ! ( attribute.count >= DATA_MIN.bounds ) ) return false;
 	const d = describe( attribute, 3, GETS[ 3 ], null );
-	return d !== null && Vector3.prototype.fromBufferAttribute === V3.fromBufferAttribute && setBox( box, d );
+	return d !== null && thin( d, 1 ) && Vector3.prototype.fromBufferAttribute === V3.fromBufferAttribute && setBox( box, d );
 
 }
 
@@ -359,12 +360,12 @@ function dataSphere_( sphere, position, morphs, relative ) {
 
 	if ( ! ( position.count >= DATA_MIN.bounds ) ) return false;
 	const list = [ describe( position, 3, GETS[ 3 ], null ) ];
-	if ( list[ 0 ] === null || own( Vector3.prototype, V3, SPHERE ) === false ) return false;
+	if ( list[ 0 ] === null || thin( list[ 0 ], 1 ) === false || own( Vector3.prototype, V3, SPHERE ) === false ) return false;
 
 	for ( let i = 0, l = morphs ? morphs.length : 0; i < l; i ++ ) {
 
 		const d = describe( morphs[ i ], 3, GETS[ 3 ], null );
-		if ( d === null || ( relative && d.count > list[ 0 ].count ) ) return false; // three reads past the end of position
+		if ( d === null || thin( d, 1 ) === false || ( relative && d.count > list[ 0 ].count ) ) return false; // three reads past the end of position
 		list.push( d );
 
 	}
@@ -388,7 +389,7 @@ function dataNormals_( index, position, normal, normalize ) {
 
 	if ( ! ( position.count >= DATA_MIN.normals ) ) return false;
 	const p = describe( position, 3, GETS[ 3 ], null ), n = describe( normal, 3, GETS[ 3 ], PACK[ 3 ] );
-	if ( p === null || n === null || n.count !== p.count || apart( n, p ) === false ) return false;
+	if ( p === null || n === null || n.count !== p.count || apart( n, p ) === false || thin( p, 3 ) === false || thin( n, 3 ) === false ) return false;
 	if ( own( Vector3.prototype, V3, NORMALS ) === false || ( normalize && own( Vector3.prototype, V3, NORMALIZE ) === false ) ) return false;
 
 	let ix = null;
@@ -426,6 +427,7 @@ function dataTangents_( index, position, normal, uv, tangent, groups ) {
 	const p = describe( position, 3, GETS[ 3 ], null ), n = describe( normal, 3, GETS[ 3 ], null ), u = describe( uv, 2, GETS[ 2 ], null );
 	const t = describe( tangent, 4, null, PACK[ 4 ] ), ix = indexOk( index );
 	if ( p === null || n === null || u === null || t === null || ix === null || n.count < p.count || u.count < p.count || t.count !== p.count ) return false;
+	for ( const d of [ p, n, u, t ] ) if ( thin( d, 3 ) === false ) return false;
 	if ( apart( t, p ) === false || apart( t, n ) === false || apart( t, u ) === false || overlap( t.array, ix.array ) ) return false;
 	if ( own( Vector3.prototype, V3, TANGENTS ) === false || own( Vector2.prototype, V2, [ 'fromBufferAttribute', 'sub' ] ) === false ) return false;
 
@@ -470,7 +472,7 @@ function dataLine_( position, segments ) {
 
 	if ( position === undefined || ! ( position.count >= DATA_MIN.line ) ) return null;
 	const d = describe( position, 3, GETS[ 3 ], null );
-	if ( d === null || d.count === 0 || ( segments && d.count % 2 !== 0 ) || own( Vector3.prototype, V3, LINE ) === false ) return null;
+	if ( d === null || d.count === 0 || thin( d, 1 ) === false || ( segments && d.count % 2 !== 0 ) || own( Vector3.prototype, V3, LINE ) === false ) return null;
 
 	geomBegin();
 	const at = talloc( 24 ), p = stage( d.array ), out = talloc( d.count * 4 );
@@ -505,7 +507,7 @@ function dataGather_( attribute ) {
 	const s = lane( attribute );
 	if ( gOpen === false || s === null || gMax * s.stride + s.offset + s.itemSize > s.array.length ) return null;
 	const size = gCount * s.itemSize * s.bytes;
-	if ( size >= 2147483648 ) return null;
+	if ( size >= 2147483648 || s.array.byteLength > gCount * DATA_MIN.row ) return null;
 
 	const m = mark(), src = stage( s.array ), dst = src !== 0 ? talloc( size ) : 0;
 	let result = null;
@@ -528,7 +530,7 @@ export function dataDeinterleave( attribute ) { return tally( dataDeinterleave_(
 function dataDeinterleave_( attribute ) {
 
 	const s = lane( attribute ), n = attribute.count;
-	if ( s === null || ! ( n >= DATA_MIN.pick ) || ! Number.isInteger( n ) || ( n - 1 ) * s.stride + s.offset + s.itemSize > s.array.length ) return null;
+	if ( s === null || ! ( n >= DATA_MIN.clone ) || ! Number.isInteger( n ) || ( n - 1 ) * s.stride + s.offset + s.itemSize > s.array.length || s.array.byteLength > n * DATA_MIN.row * 2 ) return null;
 
 	geomBegin();
 	const size = n * s.itemSize * s.bytes, src = stage( s.array ), dst = talloc( size );
@@ -559,14 +561,14 @@ function dataMorph_( buffer, layer, rows, targets, normals, colors ) {
 	for ( let i = 0; i < nt; i ++ ) {
 
 		const list = [ describe( targets[ i ], 3, GET, null ), null, null ];
-		if ( list[ 0 ] === null || list[ 0 ].count * rows > layer ) return false;
+		if ( list[ 0 ] === null || thin( list[ 0 ], 1 ) === false || list[ 0 ].count * rows > layer ) return false;
 
 		for ( let k = 1; k < 3; k ++ ) {
 
 			const from = k === 1 ? normals : colors;
 			if ( from === null ) continue;
 			const a = from[ i ], d = describe( a, k === 2 && a !== undefined && a.itemSize === 4 ? 4 : 3, GET, null );
-			if ( d === null || d.count < list[ 0 ].count ) return false;
+			if ( d === null || thin( d, 1 ) === false || d.count < list[ 0 ].count ) return false;
 			list[ k ] = d;
 
 		}
@@ -641,7 +643,7 @@ function dataWireframe_( source, out ) {
 
 // ---- images ----------------------------------------------------------------------------------------------------------
 
-const VALUES = 16384; // per chunk: 8 bytes each at most, inside the kept block
+const BYTES = 131072; // per chunk, inside the kept block
 
 function bytesOf( array, at, n ) {
 
@@ -650,33 +652,26 @@ function bytesOf( array, at, n ) {
 
 }
 
-/** ImageUtils.sRGBToLinear, the loop, in place. `canvas`: the ImageData branch, whose store rounds. */
+/**
+ * ImageUtils.sRGBToLinear, the loop, in place, for bytes: a table of the 256 results. `canvas`: the ImageData branch,
+ * whose store rounds. Other kinds stay with three: one Math.pow a value, which the kernel would have to call out for.
+ */
 export function dataSRGB( data, canvas ) { return dataOn() && tally( dataSRGB_( data, canvas ) ); }
 function dataSRGB_( data, canvas ) {
 
-	const type = TYPE.get( data.constructor ), n = data.length;
-	if ( type === undefined || ! ( n >= DATA_MIN.image ) || ( canvas && type !== 4 ) ) return false;
+	const n = data.length;
+	if ( ( data.constructor !== Uint8ClampedArray && ( canvas || data.constructor !== Uint8Array ) ) || ! ( n >= DATA_MIN.image ) ) return false;
 
-	const eight = type === 3 || type === 4;
 	geomBegin();
-	const chunk = Math.min( n, VALUES ), table = talloc( 256 ), at = talloc( 24 ), p = talloc( chunk * data.BYTES_PER_ELEMENT );
+	const chunk = Math.min( n, BYTES ), table = talloc( 256 ), p = talloc( chunk );
 	if ( geomFailed ) { geomDone(); return false; }
-
-	if ( eight ) K().data_srgb_table( canvas ? 1 : 0, table );
+	K().data_srgb_table( canvas ? 1 : 0, table );
 
 	for ( let i = 0; i < n; i += chunk ) {
 
-		const part = bytesOf( data, i, Math.min( chunk, n - i ) ), count = part.length / data.BYTES_PER_ELEMENT;
+		const part = bytesOf( data, i, Math.min( chunk, n - i ) );
 		slab.U8.set( part, p );
-
-		if ( eight ) K().data_map8( table, p, count );
-		else {
-
-			put( at, { array: data, type, stride: 1, offset: 0, count, scale: 0 }, p );
-			K().data_srgb( at );
-
-		}
-
+		K().data_map8( table, p, part.length );
 		crossed();
 		part.set( slab.U8.subarray( p, p + part.length ) );
 
@@ -696,9 +691,9 @@ function dataSRGB_( data, canvas ) {
 export function dataConvert( src, dst, start, nc, component ) { return tally( dataConvert_( src, dst, start, nc, component ) ); }
 function dataConvert_( src, dst, start, nc, component ) {
 
-	if ( ! ( src.count >= DATA_MIN.pick ) || ! ( nc >= 1 && nc <= ( component ? 16 : 4 ) ) || ! Number.isInteger( nc ) || ! Number.isInteger( start ) ) return false;
+	if ( ! ( src.count >= DATA_MIN.convert ) || ! ( nc >= 1 && nc <= ( component ? 16 : 4 ) ) || ! Number.isInteger( nc ) || ! Number.isInteger( start ) ) return false;
 	const s = describe( src, nc, component ? COMPONENT : GETS[ nc ], null ), d = describe( dst, nc, null, component ? SETCOMPONENT : SETS[ nc ] );
-	if ( s === null || d === null || start + s.count > d.count || overlap( s.array, d.array ) ) return false;
+	if ( s === null || d === null || start + s.count > d.count || overlap( s.array, d.array ) || thin( s, 1 ) === false || d.stride * d.array.BYTES_PER_ELEMENT > DATA_MIN.row ) return false;
 	if ( component && ( s.type === T_HALF || d.type === T_HALF ) ) return false; // getComponent reads a half float's bits
 
 	// only the part of the destination that is written goes through scratch

@@ -239,31 +239,14 @@ fn skin_weights(v: [f64; 4]) -> [f64; 4] {
 pub unsafe extern "C" fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u32 {
     let d = &*d;
     let nc = match op {
-        5 => 2,
         6 => 4,
         _ => 3,
     };
     let mut e = [0f64; 16];
-    if op < 4 || op == 5 {
+    if op < 4 {
         for i in 0..(if op == 0 || op == 3 { 16 } else { 9 }) {
             e[i] = *m.add(i);
         }
-    }
-    if op == 6 && d.ty == 0 && d.scale == 0.0 {
-        // Float32 weights, the usual kind: no detour through the chunk
-        let mut p = d.ptr as *mut f32;
-        for _ in 0..d.count {
-            let mut v = [0f64; 4];
-            for c in 0..4 {
-                v[c] = *p.add(c) as f64;
-            }
-            v = skin_weights(v);
-            for c in 0..4 {
-                *p.add(c) = v[c] as f32;
-            }
-            p = p.wrapping_add(d.stride);
-        }
-        return OK;
     }
     let mut buf: Buf = [0.0; CAP];
     let b = buf.as_mut_ptr();
@@ -275,12 +258,6 @@ pub unsafe extern "C" fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u
         let mut p = b;
         for _ in 0..n {
             let (x, y) = (*p, *p.add(1));
-            if op == 5 {
-                *p = e[0] * x + e[3] * y + e[6];
-                *p.add(1) = e[1] * x + e[4] * y + e[7];
-                p = p.add(2);
-                continue;
-            }
             let z = *p.add(2);
             if op == 6 {
                 *(p as *mut [f64; 4]) = skin_weights([x, y, z, *p.add(3)]);
@@ -748,22 +725,5 @@ pub unsafe extern "C" fn data_srgb_table(canvas: u32, out: *mut u8) {
 pub unsafe extern "C" fn data_map8(table: *const u8, p: *mut u8, n: usize) {
     for i in 0..n {
         *p.add(i) = *table.add(*p.add(i) as usize);
-    }
-}
-/// The same for any other typed array: `data[ i ] = SRGBToLinear( data[ i ] )` in place. `d` has stride 1.
-#[no_mangle]
-pub unsafe extern "C" fn data_srgb(d: *const Desc) {
-    let d = &*d;
-    let mut buf: Buf = [0.0; CAP];
-    let b = buf.as_mut_ptr();
-    let mut i = 0;
-    while i < d.count {
-        let n = if d.count - i < CAP { d.count - i } else { CAP };
-        decode(d, i, n, 1, b);
-        for k in 0..n {
-            *b.add(k) = srgb_to_linear(*b.add(k));
-        }
-        let _ = encode(d, i, n, 1, b); // never a half float: Uint16Array means its integers here
-        i += n;
     }
 }

@@ -13,7 +13,7 @@ function tally( r ) { if ( r === false || r === null ) coverage.declined ++; els
 
 // Pixels below which stock runs. The first call pays for compiling the module, so these are where a cold process breaks
 // even (3rs/reports/data.md), not where a warm one does. __3RS.alwaysWasm = true (tests) switches them off.
-const MIN = { rgbe: 32768, gain: 32768, probe: 2048 };
+const MIN = { rgbe: 4096, gain: 4096, probe: 1024 };
 
 // organ switch, read on every call so one page can run A/B
 function off( kind, pixels ) {

@@ -135,7 +135,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			if ( layout !== 'inter' ) {
 
 				const a = make( 2 );
-				on( geomTakes ? 'any' : who, `applyMatrix3-2 ${tag( v )} ${special} ${n}`, () => a.applyMatrix3( m3 ) );
+				on( geomTakes ? 'any' : 'stock', `applyMatrix3-2 ${tag( v )} ${special} ${n}`, () => a.applyMatrix3( m3 ) );
 				put( 'applyMatrix3 of two', a );
 
 			}
@@ -163,7 +163,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			g.setAttribute( 'skinWeight', w );
 			if ( rng() < 0.5 && layout !== 'half' ) for ( let c = 0; c < 4; c ++ ) w.setComponent( 0, c, 0 );
 			const mesh = new THREE.SkinnedMesh( g );
-			on( who, `normalizeSkinWeights ${tag( v )} ${special} ${n}`, () => mesh.normalizeSkinWeights() );
+			on( v[ 0 ] === Float32Array || v[ 0 ] === Float64Array ? 'stock' : who, `normalizeSkinWeights ${tag( v )} ${special} ${n}`, () => mesh.normalizeSkinWeights() );
 			put( 'skinWeight', w );
 
 			const nl = n + n % 2;
@@ -310,10 +310,10 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		// ---- images ----
 		for ( const T of [ ...TYPES, Array ] ) {
 
-			let d = fill( T === Array ? Float32Array : T, 5000, true, 1.2 );
+			let d = fill( T === Array ? Float32Array : T, T === Uint8Array ? 140000 : 5000, true, 1.2 ); // the bytes cross a chunk
 			if ( T === Array ) d = Array.from( d );
-			const image = { data: d, width: 50, height: 25 };
-			const out = on( T === Array ? 'stock' : 'wasm', `sRGBToLinear ${T.name}`, () => THREE.ImageUtils.sRGBToLinear( image ) );
+			const image = { data: d, width: 50, height: d.length / 200 };
+			const out = on( T === Uint8Array || T === Uint8ClampedArray ? 'wasm' : 'stock', `sRGBToLinear ${T.name}`, () => THREE.ImageUtils.sRGBToLinear( image ) );
 			record( 'type', out.data.constructor.name + ' ' + out.width + ' ' + ( out.data !== d ) );
 			record( 'data', out.data ); record( 'source', d );
 
@@ -530,7 +530,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		record( 'user calls', calls );
 		record( 'console', messages.join( '\n' ) );
 
-		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'applyMatrix3-2', 'computeBoundingBox', 'computeBoundingSphere', 'normalizeSkinWeights', 'computeLineDistances',
+		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'computeBoundingBox', 'computeBoundingSphere', 'normalizeSkinWeights', 'computeLineDistances',
 			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'setFromArray', 'clone', 'wireframe', 'morphtargets', 'sRGBToLinear', 'fromCubeTexture',
 			'HDRLoader', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) && ! ( op === 'toNonIndexed-lanes' && THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ].on() === false ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
 
