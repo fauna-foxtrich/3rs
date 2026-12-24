@@ -34,7 +34,7 @@ Found today by a test that varies *when* things happen and by an outside review;
 - **Editing `.children` directly is ignored.** After `group.children.length = 0`, `children = []`, `splice` or `filter`, removed objects are still drawn. `add`, `remove` and `clear` work.
 - **A material or geometry copied with `Object.assign` or `Object.create`** after its source was rendered is drawn as the source. `clone()` works.
 - **After the WebGL context is lost and restored**, some draws use the old context's buffers.
-- **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, is ignored.
+- **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, works before the object's first render and is ignored after it.
 
 Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
