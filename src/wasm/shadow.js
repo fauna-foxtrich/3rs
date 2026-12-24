@@ -776,6 +776,8 @@ function cont( r, n ) {
 		if ( geometry !== geo0 ) {
 
 			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );
+			// an upload callback inside setup is user code and may allocate: the views are re-read before the row's range
+			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
 			geo0 = geometry; setup = true;
 			const index = geometry.index;
 			idx = index !== null;
