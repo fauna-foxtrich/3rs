@@ -267,7 +267,37 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
             let d = a.lane(0, 3)?;
             done(data_apply(&d, op, at_extra(&a)))
         }
-        5 | 6 => data_bounds(&a, op == 6, out),
+        5 | 14 => {
+            // extra: none, or what the block before left at `out`: centre, radius, box, square of the radius
+            let d = a.lane(0, 3)?;
+            if a.ne == 0 {
+                for c in 0..3 {
+                    *out.add(4 + c) = f64::INFINITY;
+                    *out.add(7 + c) = f64::NEG_INFINITY;
+                }
+                *out.add(10) = 0.0;
+            } else {
+                for c in 0..11 {
+                    *out.add(c) = a.extra(c);
+                }
+            }
+            let mut buf: Buf = [0.0; CAP];
+            let b = &mut *(out.add(4) as *mut B3);
+            if op == 5 {
+                let mb = box_of(&d, buf.as_mut_ptr());
+                for c in 0..3 {
+                    b.min[c] = jmin(b.min[c], mb.min[c]);
+                    b.max[c] = jmax(b.max[c], mb.max[c]);
+                }
+            } else {
+                let ctr = centre(b);
+                let r = far(&d, None, ctr, *out.add(10), buf.as_mut_ptr(), core::ptr::null_mut());
+                sphere_out(ctr, r, out);
+                *out.add(10) = r;
+            }
+            Ok(())
+        }
+        6 => data_bounds(&a, out),
         7 => {
             let (p, n) = (a.lane(0, 3)?, a.lane(1, 3)?);
             if n.count != p.count || !a.apart(1, 3, 0, 3) {
@@ -341,7 +371,7 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
                     return Err(());
                 }
             }
-            data_pick(d.ptr, d.stride * size, item * size, idx, kind, n, out as *mut u8);
+            data_pick(d.ptr, d.stride * size, item * size, idx, kind, n, out as *mut u8, item * size);
             Ok(())
         }
         11 => {
@@ -366,15 +396,15 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
         }
         12 => {
             let d = a.lane(0, 1)?;
-            let (tris, mut src) = (d.count / 6, (core::ptr::null(), 0));
+            let (tris, mut src) = (d.count, (core::ptr::null(), 0));
             if a.n > 1 {
-                let s = a.lane(1, 1)?;
-                if s.count != tris * 3 || (s.ty != 3 && s.ty != 6 && s.ty != 8) {
+                let s = a.lane(1, 3)?;
+                if s.count != tris || (s.ty != 3 && s.ty != 6 && s.ty != 8) {
                     return Err(()); // three stores undefined for a missing corner
                 }
                 src = (s.ptr as *const u8, SIZE[s.ty as usize]);
             }
-            data_wireframe(src.0, src.1, tris, d.ptr, SIZE[d.ty as usize]);
+            data_wireframe(src.0, src.1, int(a.extra(0))?, tris, d.ptr, SIZE[d.ty as usize]);
             Ok(())
         }
         _ => {
@@ -386,6 +416,11 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
             let (s, d) = (a.lane(0, nc)?, a.lane(1, nc)?);
             if d.count != s.count {
                 return Err(());
+            }
+            if s.ty == d.ty && s.ty != 9 && s.scale == 0.0 && d.scale == 0.0 {
+                let size = SIZE[s.ty as usize] as usize; // the same number comes out as went in
+                data_pick(s.ptr, s.stride * size, nc * size, core::ptr::null(), 0, s.count, d.ptr, d.stride * size);
+                return Ok(());
             }
             done(data_convert(&s, &d, nc))
         }
@@ -425,8 +460,33 @@ unsafe fn pairs(p: *mut f64, n: usize, f: impl Fn(v128) -> v128) {
     }
 }
 
+/// The first three floats at `p`, the fourth 0.
+#[inline(always)]
+unsafe fn load3(p: *const f32) -> v128 {
+    v128_load32_lane::<2>(v128_load64_zero(p as *const u64), p.add(2) as *const u32)
+}
+
 /// `nc` components of elements start .. start + n, as three's getters read them.
 unsafe fn decode(d: &Desc, start: usize, n: usize, nc: usize, out: *mut f64) {
+    if d.ty == 0 && nc == 3 {
+        let mut p = (d.ptr as *const f32).wrapping_add(start * d.stride);
+        for k in 0..n {
+            let (v, o) = (load3(p), out.add(k * 3));
+            v128_store(o as *mut v128, f64x2_promote_low_f32x4(v));
+            *o.add(2) = f32x4_extract_lane::<2>(v) as f64;
+            p = p.wrapping_add(d.stride);
+        }
+        return; // a Float32Array has no scale (Args::lane)
+    }
+    if d.ty == 1 && nc == 3 && d.scale == 0.0 {
+        let mut p = (d.ptr as *const f64).wrapping_add(start * d.stride);
+        for k in 0..n {
+            v128_store(out.add(k * 3) as *mut v128, v128_load(p as *const v128));
+            *out.add(k * 3 + 2) = *p.add(2);
+            p = p.wrapping_add(d.stride);
+        }
+        return;
+    }
     with_type!(d.ty, T => decode_t::<T>(d, start, n, nc, out));
     if d.scale != 0.0 {
         let (scale, low) = (f64x2_splat(d.scale), f64x2_splat(-1.0));
@@ -460,6 +520,16 @@ unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) -> 
             f64x2_add(f, v128_and(f64x2_ge(f64x2_sub(x, f), half), one))
         });
     }
+    if d.ty == 0 && nc == 3 {
+        let mut p = (d.ptr as *mut f32).wrapping_add(start * d.stride);
+        for k in 0..n {
+            let s = src.add(k * 3);
+            v128_store64_lane::<0>(f32x4_demote_f64x2_zero(v128_load(s as *const v128)), p as *mut u64);
+            *p.add(2) = *s.add(2) as f32;
+            p = p.wrapping_add(d.stride);
+        }
+        return Ok(());
+    }
     with_type!(d.ty, T => encode_t::<T>(d, start, n, nc, src))
 }
 
@@ -469,10 +539,14 @@ unsafe fn encode(d: &Desc, start: usize, n: usize, nc: usize, src: *mut f64) -> 
 unsafe fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u32 {
     let d = &*d;
     let nc = 3;
-    let mut e = [0f64; 16];
+    // the matrix by columns, the third row of each beside the fourth
+    let mut e = [f64x2_splat(0.0); 8];
     if op < 4 {
-        for i in 0..(if op == 0 || op == 3 { 16 } else { 9 }) {
-            e[i] = *m.add(i);
+        let rows = if op == 0 || op == 3 { 4 } else { 3 };
+        for c in 0..rows {
+            let q = m.add(c * rows);
+            e[c * 2] = f64x2(*q, *q.add(1));
+            e[c * 2 + 1] = f64x2(*q.add(2), if op == 0 { *q.add(3) } else { 0.0 });
         }
     }
     let mut buf: Buf = [0.0; CAP];
@@ -484,42 +558,22 @@ unsafe fn data_apply(d: *const Desc, op: u32, m: *const f64) -> u32 {
         decode(d, i, n, nc, b);
         let mut p = b;
         for _ in 0..n {
-            let (x, y) = (*p, *p.add(1));
-            let z = *p.add(2);
-            let (rx, ry, rz);
-            match op {
-                0 => {
-                    let w = 1.0 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
-                    rx = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
-                    ry = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
-                    rz = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
-                }
-                1 | 2 => {
-                    rx = e[0] * x + e[3] * y + e[6] * z;
-                    ry = e[1] * x + e[4] * y + e[7] * z;
-                    rz = e[2] * x + e[5] * y + e[8] * z;
-                }
-                3 => {
-                    rx = e[0] * x + e[4] * y + e[8] * z;
-                    ry = e[1] * x + e[5] * y + e[9] * z;
-                    rz = e[2] * x + e[6] * y + e[10] * z;
-                }
-                _ => {
-                    rx = x;
-                    ry = y;
-                    rz = z;
-                }
+            let (mut xy, mut zw) = (v128_load(p as *const v128), v128_load64_splat(p.add(2) as *const u64));
+            if op < 4 {
+                let (x, y, z) = (i64x2_shuffle::<0, 0>(xy, xy), i64x2_shuffle::<1, 1>(xy, xy), zw);
+                xy = f64x2_add(f64x2_add(f64x2_mul(e[0], x), f64x2_mul(e[2], y)), f64x2_mul(e[4], z));
+                zw = f64x2_add(f64x2_add(f64x2_mul(e[1], x), f64x2_mul(e[3], y)), f64x2_mul(e[5], z));
             }
-            let s = if op >= 2 { inv_len(rx, ry, rz) } else { 1.0 };
-            if op >= 2 {
-                *p = rx * s;
-                *p.add(1) = ry * s;
-                *p.add(2) = rz * s;
-            } else {
-                *p = rx;
-                *p.add(1) = ry;
-                *p.add(2) = rz;
+            if op == 0 {
+                (xy, zw) = (f64x2_add(xy, e[6]), f64x2_add(zw, e[7]));
+                let w = f64x2_div(f64x2_splat(1.0), i64x2_shuffle::<1, 1>(zw, zw));
+                (xy, zw) = (f64x2_mul(xy, w), f64x2_mul(zw, w));
+            } else if op >= 2 {
+                let s = f64x2_splat(inv_len(f64x2_extract_lane::<0>(xy), f64x2_extract_lane::<1>(xy), f64x2_extract_lane::<0>(zw)));
+                (xy, zw) = (f64x2_mul(xy, s), f64x2_mul(zw, s));
             }
+            v128_store(p as *mut v128, xy);
+            v128_store64_lane::<0>(zw, p.add(2) as *mut u64);
             p = p.add(3);
         }
         if encode(d, i, n, nc, b).is_err() {
@@ -550,31 +604,63 @@ unsafe fn data_convert(src: *const Desc, dst: *const Desc, nc: usize) -> u32 {
 
 // ---- bounds -----------------------------------------------------------------------------------
 
+#[repr(C)]
 struct B3 {
     min: [f64; 3],
     max: [f64; 3],
+}
+
+/// box_of for a Float32Array: compared as floats, four elements side by side, since each min waits for the one before.
+unsafe fn box_f32(d: &Desc) -> B3 {
+    let (mut lo, mut hi) = ([f32x4_splat(f32::INFINITY); 4], [f32x4_splat(f32::NEG_INFINITY); 4]);
+    let mut p = d.ptr as *const f32;
+    for k in 0..d.count {
+        let v = load3(p);
+        lo[k & 3] = f32x4_min(lo[k & 3], v);
+        hi[k & 3] = f32x4_max(hi[k & 3], v);
+        p = p.wrapping_add(d.stride);
+    }
+    let l = f32x4_min(f32x4_min(lo[0], lo[1]), f32x4_min(lo[2], lo[3]));
+    let h = f32x4_max(f32x4_max(hi[0], hi[1]), f32x4_max(hi[2], hi[3]));
+    B3 {
+        min: [f32x4_extract_lane::<0>(l) as f64, f32x4_extract_lane::<1>(l) as f64, f32x4_extract_lane::<2>(l) as f64],
+        max: [f32x4_extract_lane::<0>(h) as f64, f32x4_extract_lane::<1>(h) as f64, f32x4_extract_lane::<2>(h) as f64],
+    }
 }
 
 #[inline(never)]
 unsafe fn box_of(d: &Desc, b: *mut f64) -> B3 {
     // reading a normalized value (v / scale, not below -1) keeps the order, so the raw values are compared and only
     // the six results converted
+    if d.ty == 0 {
+        return box_f32(d);
+    }
     let raw = Desc { scale: 0.0, ..*d };
     let (inf, neg) = (f64x2_splat(f64::INFINITY), f64x2_splat(f64::NEG_INFINITY));
-    let (mut lo, mut loz, mut hi, mut hiz) = (inf, inf, neg, neg);
+    // four sets side by side, since each min waits for the one before; doubles are read where they lie
+    let (mut l, mut lz, mut h, mut hz) = ([inf; 4], [inf; 4], [neg; 4], [neg; 4]);
     let mut i = 0;
     while i < d.count {
         let n = if d.count - i < CAP / 3 { d.count - i } else { CAP / 3 };
-        decode(&raw, i, n, 3, b);
+        let (mut p, step) = if d.ty == 1 {
+            ((d.ptr as *const f64).add(i * d.stride), d.stride)
+        } else {
+            decode(&raw, i, n, 3, b);
+            (b as *const f64, 3)
+        };
         for k in 0..n {
-            let xy = v128_load(b.add(k * 3) as *const v128);
-            let z = v128_load64_splat(b.add(k * 3 + 2) as *const u64);
-            lo = f64x2_min(lo, xy);
-            hi = f64x2_max(hi, xy);
-            loz = f64x2_min(loz, z);
-            hiz = f64x2_max(hiz, z);
+            let (xy, z) = (v128_load(p as *const v128), v128_load64_splat(p.add(2) as *const u64));
+            p = p.wrapping_add(step);
+            l[k & 3] = f64x2_min(l[k & 3], xy);
+            h[k & 3] = f64x2_max(h[k & 3], xy);
+            lz[k & 3] = f64x2_min(lz[k & 3], z);
+            hz[k & 3] = f64x2_max(hz[k & 3], z);
         }
         i += n;
+    }
+    let (mut lo, mut loz, mut hi, mut hiz) = (inf, inf, neg, neg);
+    for k in 0..4 {
+        (lo, loz, hi, hiz) = (f64x2_min(lo, l[k]), f64x2_min(loz, lz[k]), f64x2_max(hi, h[k]), f64x2_max(hiz, hz[k]));
     }
     if d.scale != 0.0 && d.count > 0 {
         let (scale, low) = (f64x2_splat(d.scale), f64x2_splat(-1.0));
@@ -596,15 +682,62 @@ fn expand(b: &mut B3, p: [f64; 3]) {
     }
 }
 
-/// Box3.setFromBufferAttribute of lane 0: out = min, max. `sphere`: BufferGeometry.computeBoundingSphere, the other lanes
-/// being the morph targets, relative ones if extra 0 says so; out = centre, radius.
+fn centre(b: &B3) -> [f64; 3] {
+    let empty = b.max[0] < b.min[0] || b.max[1] < b.min[1] || b.max[2] < b.min[2];
+    let mut ctr = [0.0; 3];
+    if !empty {
+        for c in 0..3 {
+            ctr[c] = (b.min[c] + b.max[c]) * 0.5;
+        }
+    }
+    ctr
+}
+
+/// The larger of `r` and the squared distances from `ctr` to the elements of `d`, each plus that of `base`. `t`, `t2`: Bufs.
 #[inline(never)]
-unsafe fn data_bounds(a: &Args, sphere: bool, out: *mut f64) -> Result<(), ()> {
+unsafe fn far(d: &Desc, base: Option<&Desc>, ctr: [f64; 3], mut r: f64, t: *mut f64, t2: *mut f64) -> f64 {
+    let mut i = 0;
+    while i < d.count {
+        let n = if d.count - i < CAP / 3 { d.count - i } else { CAP / 3 };
+        decode(d, i, n, 3, t);
+        if let Some(base) = base {
+            decode(base, i, n, 3, t2);
+            for k in 0..n * 3 {
+                *t.add(k) += *t2.add(k);
+            }
+        }
+        let (mut m, cxy, cz) = (f64x2_splat(r), f64x2(ctr[0], ctr[1]), f64x2_splat(ctr[2]));
+        let mut k = 0;
+        while k < n {
+            // two elements at a time; of the last alone, itself twice
+            let (p, q) = (t.add(k * 3), t.add(if k + 1 < n { k * 3 + 3 } else { k * 3 }));
+            let (a, b) = (f64x2_sub(cxy, v128_load(p as *const v128)), f64x2_sub(cxy, v128_load(q as *const v128)));
+            let (dx, dy, dz) = (i64x2_shuffle::<0, 2>(a, b), i64x2_shuffle::<1, 3>(a, b), f64x2_sub(cz, f64x2(*p.add(2), *q.add(2))));
+            m = f64x2_max(m, f64x2_add(f64x2_add(f64x2_mul(dx, dx), f64x2_mul(dy, dy)), f64x2_mul(dz, dz)));
+            k += 2;
+        }
+        r = jmax(f64x2_extract_lane::<0>(m), f64x2_extract_lane::<1>(m));
+        i += n;
+    }
+    r
+}
+
+unsafe fn sphere_out(ctr: [f64; 3], r: f64, out: *mut f64) {
+    for c in 0..3 {
+        *out.add(c) = ctr[c];
+    }
+    *out.add(3) = sqrt(r);
+}
+
+/// BufferGeometry.computeBoundingSphere with morph targets: the lanes after the position, relative ones if extra 0 says so;
+/// out = centre, radius.
+#[inline(never)]
+unsafe fn data_bounds(a: &Args, out: *mut f64) -> Result<(), ()> {
     let mut buf: Buf = [0.0; CAP];
     let mut buf2: Buf = [0.0; CAP];
     let (t, t2) = (buf.as_mut_ptr(), buf2.as_mut_ptr());
     let pos = &a.lane(0, 3)?;
-    let relative = sphere && a.extra(0) != 0.0;
+    let relative = a.extra(0) != 0.0;
     let mut b = box_of(pos, t);
     for m in 1..a.n {
         let d = a.lane(m, 3)?;
@@ -622,45 +755,12 @@ unsafe fn data_bounds(a: &Args, sphere: bool, out: *mut f64) -> Result<(), ()> {
             expand(&mut b, mb.max);
         }
     }
-    if !sphere {
-        for c in 0..3 {
-            *out.add(c) = b.min[c];
-            *out.add(3 + c) = b.max[c];
-        }
-        return Ok(());
-    }
-    let empty = b.max[0] < b.min[0] || b.max[1] < b.min[1] || b.max[2] < b.min[2];
-    let mut ctr = [0.0; 3];
-    if !empty {
-        for c in 0..3 {
-            ctr[c] = (b.min[c] + b.max[c]) * 0.5;
-        }
-    }
+    let ctr = centre(&b);
     let mut r = 0.0;
     for m in 0..a.n {
-        let d = &a.lane(m, 3)?;
-        let add = m > 0 && relative;
-        let mut i = 0;
-        while i < d.count {
-            let n = if d.count - i < CAP / 3 { d.count - i } else { CAP / 3 };
-            decode(d, i, n, 3, t);
-            if add {
-                decode(pos, i, n, 3, t2);
-                for k in 0..n * 3 {
-                    *t.add(k) += *t2.add(k);
-                }
-            }
-            for k in 0..n {
-                let (dx, dy, dz) = (ctr[0] - *t.add(k * 3), ctr[1] - *t.add(k * 3 + 1), ctr[2] - *t.add(k * 3 + 2));
-                r = jmax(r, dx * dx + dy * dy + dz * dz);
-            }
-            i += n;
-        }
+        r = far(&a.lane(m, 3)?, if m > 0 && relative { Some(pos) } else { None }, ctr, r, t, t2);
     }
-    for c in 0..3 {
-        *out.add(c) = ctr[c];
-    }
-    *out.add(3) = sqrt(r);
+    sphere_out(ctr, r, out);
     Ok(())
 }
 
@@ -835,13 +935,13 @@ unsafe fn data_tangents(descs: *const Desc, idx: *const u32, ni: usize, groups: 
 
 // ---- byte copies ------------------------------------------------------------------------------
 
-/// `dst[ i ] = src[ idx[ i ] ]` for items of `item` bytes that lie `stride` bytes apart. idx null: every item in turn.
+/// `dst[ i ] = src[ idx[ i ] ]` for items of `item` bytes that lie `stride` bytes apart, `step` in dst. idx null: every item in turn.
 /// kind: 2 Uint16, 4 Uint32.
-unsafe fn data_pick(src: *const u8, stride: usize, item: usize, idx: *const u8, kind: u32, n: usize, dst: *mut u8) {
+unsafe fn data_pick(src: *const u8, stride: usize, item: usize, idx: *const u8, kind: u32, n: usize, dst: *mut u8, step: usize) {
     #[inline(always)]
-    unsafe fn run(src: *const u8, stride: usize, item: usize, n: usize, dst: *mut u8, at: impl Fn(usize) -> usize) {
+    unsafe fn run(src: *const u8, stride: usize, item: usize, n: usize, dst: *mut u8, step: usize, at: impl Fn(usize) -> usize) {
         for i in 0..n {
-            let (s, d) = (src.add(at(i) * stride), dst.add(i * item));
+            let (s, d) = (src.add(at(i) * stride), dst.add(i * step));
             let mut c = 0;
             while c + 4 <= item {
                 (d.add(c) as *mut u32).write_unaligned((s.add(c) as *const u32).read_unaligned());
@@ -854,11 +954,11 @@ unsafe fn data_pick(src: *const u8, stride: usize, item: usize, idx: *const u8, 
         }
     }
     if idx.is_null() {
-        run(src, stride, item, n, dst, |i| i)
+        run(src, stride, item, n, dst, step, |i| i)
     } else if kind == 2 {
-        run(src, stride, item, n, dst, |i| unsafe { *(idx as *const u16).add(i) as usize })
+        run(src, stride, item, n, dst, step, |i| unsafe { *(idx as *const u16).add(i) as usize })
     } else {
-        run(src, stride, item, n, dst, |i| unsafe { *(idx as *const u32).add(i) as usize })
+        run(src, stride, item, n, dst, step, |i| unsafe { *(idx as *const u32).add(i) as usize })
     }
 }
 
@@ -868,6 +968,14 @@ unsafe fn data_pick(src: *const u8, stride: usize, item: usize, idx: *const u8, 
 /// float `at` of the `rows` floats every vertex has.
 #[inline(never)]
 unsafe fn data_morph(d: &Desc, count: usize, at: usize, nc: usize, last: f32, rows: usize, out: *mut f32) {
+    if d.ty == 0 && nc == 3 {
+        let mut p = d.ptr as *const f32;
+        for i in 0..count {
+            v128_store(out.add(i * rows + at) as *mut v128, f32x4_replace_lane::<3>(load3(p), last));
+            p = p.wrapping_add(d.stride);
+        }
+        return;
+    }
     let mut buf: Buf = [0.0; CAP];
     let b = buf.as_mut_ptr();
     let step = CAP / nc;
@@ -886,12 +994,12 @@ unsafe fn data_morph(d: &Desc, count: usize, at: usize, nc: usize, last: f32, ro
     }
 }
 
-/// Wireframe line indices of `tris` triangles, from vertex indices of `size` bytes, or (src null) of 0, 1, 2, ..
-unsafe fn data_wireframe(src: *const u8, size: u8, tris: usize, out: *mut u8, out_size: u8) {
+/// Wireframe line indices of `tris` triangles, from vertex indices of `size` bytes, or (src null) of first, first + 1, ..
+unsafe fn data_wireframe(src: *const u8, size: u8, first: usize, tris: usize, out: *mut u8, out_size: u8) {
     for t in 0..tris {
         let s = t * 3;
         let at = |k: usize| match size {
-            0 => k as u32,
+            0 => (first + k) as u32,
             1 => *src.add(k) as u32,
             2 => *(src as *const u16).add(k) as u32,
             _ => *(src as *const u32).add(k),

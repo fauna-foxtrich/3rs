@@ -169,9 +169,11 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	// animation: an action with JS tracks (patched interpolants); the first grows, the later ones write after it
 	const animObjs = [];
 	for ( let i = 0; i < 6; i ++ ) { const o = new T.Object3D(); o.name = 'a' + i; scene.add( o ); animObjs.push( o ); }
+	const kernelObj = new T.Object3D(); kernelObj.name = 'k'; scene.add( kernelObj ); // and one the kernel plays, after them
 	const tracks = animObjs.map( ( o, i ) => new T.VectorKeyframeTrack( o.name + '.position', [ 0, 1, 2 ], [ 0, 0, 0, i, rng() * 3, 1, 0, 2, rng() ] ) );
 	const mixer = new T.AnimationMixer( scene );
 	const action = mixer.clipAction( new T.AnimationClip( 'js', 2, tracks ) ).play();
+	mixer.clipAction( new T.AnimationClip( 'k', 2, [ new T.VectorKeyframeTrack( 'k.position', [ 0, 1, 2 ], [ 0, 0, 0, 1, 2, 3, - 1, 0, 2 ] ) ] ) ).play();
 	let animSite = 'interp';
 	const ips = action._interpolants; // made by the action's constructor, patched before the first update
 	for ( const j of [ 1, 3, 4 ] ) {
@@ -217,7 +219,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 		const cfg = globalThis.__3RS;
 		if ( f === 3 && side === 'B' && cfg ) { animSite = 'interpOff'; const off = cfg.off; cfg.off = [ 'mixer' ]; mixer.update( 0.17 ); cfg.off = off; } else mixer.update( 0.17 );
 		animSite = 'interp';
-		for ( const o of animObjs ) record( 'anim ' + o.name, o.position.toArray() );
+		for ( const o of [ ...animObjs, kernelObj ] ) record( 'anim ' + o.name, o.position.toArray() );
 
 		renderer.render( scene, camera );
 

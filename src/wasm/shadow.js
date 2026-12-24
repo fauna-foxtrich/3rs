@@ -39,7 +39,7 @@
 
 import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen } from './slab.js';
 import { kidsOf } from './kids.js';
-import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum } from './cull.js';
+import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum, cullHeldRecheck } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
@@ -134,7 +134,7 @@ function flush() {
 // sync, an unusual frustum, memory full). Not counted while the organ is switched off.
 export const coverage = { handled: 0, declined: 0 };
 
-export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0, groups: 0, batched: 0, nested: 0 }; // S7c: groups, batched, nested
+export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0, groups: 0, batched: 0, nested: 0, restale: 0 }; // S7c: groups, batched, nested; F1: restale
 
 // ---- Object3D state --------------------------------------------------------------------------
 
@@ -482,6 +482,9 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 
 	const stamp = now; // renderCurrent: the stamp last issued is this sync's
 
+	// held world matrices written since cull compared them, by code the epoch does not count: CF_STALE, stock's here (F1)
+	shadowStats.restale += cullHeldRecheck( ord, stamp );
+
 	if ( bPARAMS === 0 ) {
 
 		bPARAMS = slab.tryMalloc( 368 );
@@ -580,7 +583,9 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 		// S7: rows that continue the open run are drawn by cont(); it stops before the first one that does not
 		if ( run === true ) {
 
-			r = cont( r, n );
+			// in pieces of RUN_PIECE rows, see there (cont keeps its state in this module between calls)
+			let end = 0;
+			do { end = r + RUN_PIECE < n ? r + RUN_PIECE : n; r = cont( r, end ); } while ( r === end && end < n );
 			if ( r < 0 ) return true; // user code ran inside a continuation draw: cont handed the rest to stock
 			if ( r >= n ) break;
 			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
@@ -711,6 +716,11 @@ function startRun( dm, material, geometry, lf, b, object, I, point ) {
 	shadowStats.runs ++;
 
 }
+
+// Rows per call of cont(). One call for a whole walk is one call a frame: V8 then has only an on-stack-replaced version
+// of its loop, which bails out at the loop's end in every frame, until the function's own optimized code comes: with S7c's
+// longer loop after frame 80 to 150 in 51 of 73 pages (release3-mac.md). Called often, it has that code in the first frames
+const RUN_PIECE = 256;
 
 // the walk under way, for cont() (one module object, its fields set per walk)
 const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OPOS: 0, LF: 0, mvAt: 0, epoch: 0, stride: MV_STRIDE, point: false };

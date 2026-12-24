@@ -21,7 +21,7 @@
 // Nothing that user code can hold is a view onto wasm memory, with one exception: PropertyMixer.buffer (used
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
-import { slab, onQuaternionRebind, settleTRS, ownsTransform, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
+import { slab, onQuaternionRebind, settleTRS, ownsTransform, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD, fast } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -65,12 +65,13 @@ export { K as animKernel, attributeSource, _src, lazyEulerOk }; // for clips.js,
  * track evaluation of a running action, one binding applied by AnimationMixer.update. `handled` were done by the
  * kernel, `declined` by three's JS (organ off for that phase, unsupported track or binding, override).
  */
-export const coverage = { handled: 0, declined: 0 };
+let nHandled = 0, nCrossings = 0; // (counted on every mixer.update: a store to an object costs more there)
+export const coverage = fast( { get handled() { return nHandled; }, declined: 0 } );
 /** Why the declined ones were declined (reason -> units), for diagnosis (3rs/tools/cov-node.mjs). */
 export const declineReasons = {};
 const decline = ( why, n ) => { coverage.declined += n; declineReasons[ why ] = ( declineReasons[ why ] || 0 ) + n; };
 
-export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, skinningWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapFailed: 0 };
+export const stats = fast( { get crossings() { return nCrossings; }, skeletonJS: 0, skeletonWasm: 0, skinningWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapFailed: 0 } );
 
 // ---- memory -----------------------------------------------------------------------------------
 // slab.malloc throws when the memory is exhausted; here that becomes 0, and the caller stays on the stock JS path.
@@ -277,8 +278,8 @@ export function skeletonUpdate( skeleton ) {
 
 	K().anim_skel_update( st.ptr, count, out );
 	slab.crossings ++;
-	stats.crossings ++;
-	stats.skeletonWasm ++; coverage.handled ++;
+	nCrossings ++;
+	stats.skeletonWasm ++; nHandled ++;
 
 	if ( st.outGen !== memGen || st.outLen !== count ) {
 
@@ -365,7 +366,7 @@ export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform
 
 	const done = skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform );
 	_src.array = null; // keeps nothing of the user's alive
-	if ( done === true ) { coverage.handled ++; return true; }
+	if ( done === true ) { nHandled ++; return true; }
 	decline( 'skinned-bounds', 1 );
 	return false;
 
@@ -424,7 +425,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
 	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
 	slab.crossings ++;
-	stats.crossings ++;
+	nCrossings ++;
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
 	stats.skinningWasm ++;
 
@@ -630,7 +631,8 @@ function lazyEulerOk( node ) {
 //   track (48)      [0] times* [4] values* [8] n [12] stride u8 [13] kind u8 [14] mix u8 [16] buffer*
 //                   [20] cachedIndex [24] offsetPrev [28] offsetNext [32] weightPrev f64 [40] weightNext f64
 //   command (32)    [0] tracks* [4] n [8] flags [16] clipTime f64 [24] weight f64
-//   apply (24)      [0] buffer* [4] dest* [8] flag byte* [12] anim_rot_stale byte* or 0 [16] slot [20] stride u8 [21] mix u8
+//   apply (24)      [0] buffer* [4] dest* [8] flag byte* [12] anim_rot_stale byte* or 0 [16] slot [20] stride u8 [21] mix u8 [22] changed u8
+//                   dest 0: JS stores the value where `changed` says so (arrayTarget); slot 0xffffffff: no flag to set
 
 const kPMA = Symbol( '3rs_pm_weights' ); // PropertyMixer: a private array holding its two cumulative weights, or null: they are in wasm memory
 const kPMW = Symbol( '3rs_pm_w' ); // PropertyMixer: index of cumulativeWeight in that array (or in the memory's Float64Array)
@@ -851,10 +853,10 @@ class MixerState {
 		this.apply = 0; // byte offset of the apply table
 		this.applyCap = 0; // entries
 		this.nApply = 0;
-		this.js = []; // active PropertyMixers the kernel does not apply
+		this.js = []; // active PropertyMixers PropertyMixer.apply applies
+		this.stores = []; // { changed, from, n, array, index }: the kernel blends and compares, JS stores the numbers
 		this.conflict = false; // a JS-applied binding writes an object the kernel also writes: keep stock order
 		this.prev = null;
-		this.ref = new WeakRef( this );
 		this.wbGen = 0; // wbGen the kernel bindings of its PropertyMixers were decided at
 		this.loose = false; // user code has had its PropertyMixers: verifyBindings on every update
 
@@ -873,7 +875,8 @@ export function mixerBindingsChanged( mixer ) {
 
 	const ms = mixer[ kMS ];
 	ms.applyDirty = true;
-	if ( ms.js.length > 0 ) ms.js = []; // rebuilt at the next update; an uncached binding is not held until then
+	if ( ms.js.length > 0 ) ms.js = [];
+	if ( ms.stores.length > 0 ) ms.stores = []; // rebuilt at the next update; an uncached binding is not held until then
 
 }
 
@@ -970,7 +973,79 @@ export function interpolantsHandedOut( action ) {
 	const at = action[ kAT ];
 	if ( at !== undefined && at.live ) writeBack( action, at ); // the table is built again at the next update
 	if ( action[ kAGen ] !== memGen && action[ kAGen ] !== undefined ) repointResults( action );
+	interpolantsReachable( action );
 	for ( const interpolant of action[ kInterpolants ] ) { retireKeyframes( interpolant.parameterPositions ); retireKeyframes( interpolant.sampleValues ); }
+
+}
+
+// ---- buffers that user code is given
+// Growing the memory replaces every view of it, and any user code may do that (a few thousand new Object3D). A buffer that
+// user code is handed, or that it runs in the middle of using, can therefore not be such a view: the rest of the numbers would be read
+// as undefined, and what it writes would be lost. So that PropertyMixer gets a buffer of its own, as in stock, and is stock's from
+// there on (evict): one whose interpolant is or may be the user's, whose methods are, or whose value goes through code of his
+// (buildApply). Its interpolants write there too. If it was for a prototype that is then restored, it comes back (forgetBindings).
+const away = new WeakMap(); // PropertyMixer -> why, if it may come back
+const AWAY = 1, AWAY_OFF = 2; // user code; the organ was off
+
+function repointTo( pm, ms, from, to ) {
+
+	for ( const action of ms.mixer._actions ) {
+
+		const interpolants = action[ kInterpolants ], pms = action[ kPropertyBindings ];
+
+		for ( let j = 0; j < pms.length; j ++ ) if ( pms[ j ] === pm && interpolants[ j ] ) {
+
+			const rb = interpolants[ j ].resultBuffer; // (one the user has put there stays)
+			if ( rb && ( rb === from || ( rb[ kPMTok ] !== undefined && rb[ kPMTok ] === pm[ kPMTok ] ) ) ) interpolants[ j ].resultBuffer = to;
+
+		}
+
+	}
+
+	bindingChanged( pm.binding );
+	ms.gen ++; // (it may not know its mixer yet)
+
+}
+
+function evict( pm, ms, why ) {
+
+	if ( pm[ kPMGen ] === PRIVATE || pm[ kPMGen ] === undefined ) return;
+	if ( nCmd > 0 ) flush(); // a pending command writes into it
+	const from = pm.buffer, to = Float64Array.from( from );
+	pm[ kPMV ] = to;
+	pm[ kPMGen ] = PRIVATE;
+	if ( why !== 0 ) away.set( pm, why );
+	repointTo( pm, ms, from, to );
+
+}
+
+function comeBack( pm, ms ) {
+
+	const from = pm[ kPMV ];
+	away.delete( pm );
+	if ( ms.loose || pm[ kPMGen ] !== PRIVATE ) return;
+	const to = mixerBufferView( pm );
+	to.set( from );
+	repointTo( pm, ms, from, to );
+
+}
+
+// an action whose interpolants user code has had: now, and each time the action is bound again
+export function interpolantsReachable( action ) {
+
+	const ms = action._mixer && action._mixer[ kMS ];
+	if ( action[ kALoose ] === true && ms ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) { away.delete( pm ); evict( pm, ms, 0 ); }
+
+}
+
+// Whether applying the binding hands the buffer to user code, or runs some before the last number has been read from it.
+function reachable( pm ) {
+
+	const b = pm.binding, table = PropertyBindingPrototype.SetterByBindingTypeAndVersioning;
+	if ( evaluable( pm ) === false || pm.apply !== stockPM.apply || Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) return true;
+	if ( b.setValue === stockUnbound || b.setValue === PropertyBindingPrototype._setValue_unavailable ) return false;
+	if ( table[ 0 ].includes( b.setValue ) || table[ 2 ].includes( b.setValue ) ) return false; // one number, read first
+	return table[ 3 ].includes( b.setValue ) === false || storesOnly( b ) === false; // (a whole array may be a Proxy, which cannot be told)
 
 }
 
@@ -1095,6 +1170,7 @@ export function makeInterpolant( track, result ) {
 // PropertyMixer `buffer` assigned by user code
 export function bufferReplaced( pm ) {
 
+	away.delete( pm );
 	bindingChanged( pm.binding );
 
 }
@@ -1115,8 +1191,9 @@ function forgetBindings( ms ) {
 	if ( ms.wbGen === wbGen ) return;
 	ms.wbGen = wbGen;
 	ms.applyDirty = true;
-	for ( const pm of ms.mixer[ kBindings ] ) pm[ kWB ] = undefined;
-	for ( const action of ms.mixer._actions ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) pm[ kWB ] = undefined; // (user code may have put others there)
+	const again = pm => { pm[ kWB ] = undefined; if ( away.has( pm ) ) comeBack( pm, ms ); };
+	for ( const pm of ms.mixer[ kBindings ] ) again( pm );
+	for ( const action of ms.mixer._actions ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) again( pm ); // (user code may have put others there)
 
 }
 
@@ -1315,7 +1392,7 @@ function refreshLoose( list, t ) {
 
 }
 
-// Which kernel interpolation a track gets (0..3), or -1 for stock JS.
+// Which kernel interpolation a track gets (0..3), -1 for stock JS because of user code, or -2 for stock JS all the same.
 function trackKind( action, interpolant, pm, j ) {
 
 	if ( action[ kALoose ] === true ) return - 1;
@@ -1342,7 +1419,7 @@ function trackKind( action, interpolant, pm, j ) {
 
 	if ( kind === K_CUBIC ) {
 
-		if ( loose.has( times ) || loose.has( values ) ) return - 1; // it reads up to four keyframes, some of them only now and then
+		if ( loose.has( times ) || loose.has( values ) ) return - 2; // it reads up to four keyframes, some of them only now and then
 		if ( times.length < 2 || interpolant.intervalChanged_ !== stockCubicIntervalChanged || interpolant.getSettings_ !== stockGetSettings ) return - 1;
 		if ( interpolant.settings !== action._interpolantSettings ) return - 1;
 		const oP = interpolant._offsetPrev, oN = interpolant._offsetNext;
@@ -1410,14 +1487,17 @@ function buildActionTable( action, ms ) {
 		// and mixes by lerp or slerp, whoever applies the binding afterwards: evaluation and accumulation touch
 		// only that buffer (and the interpolant's state, kept in the table). Applying is decided separately
 		// (kernelBinding, buildApply); a binding stock applies reads the buffer after the kernel has run.
-		if ( pm !== undefined && evaluable( pm ) ) {
+		if ( pm !== undefined && away.get( pm ) === AWAY_OFF ) comeBack( pm, ms );
+		if ( pm !== undefined && evaluable( pm ) === false ) evict( pm, ms, AWAY );
+		else if ( pm !== undefined ) {
 
 			kernelBinding( pm, ms ); // registers the mixer: a (re)bind of this binding rebuilds the table
 			kind = trackKind( action, interpolants[ j ], pm, j );
-			if ( kind !== - 1 && ( keyframePtr( interpolants[ j ].parameterPositions ) === 0 || keyframePtr( interpolants[ j ].sampleValues ) === 0 ) ) kind = - 1;
+			if ( kind >= 0 && ( keyframePtr( interpolants[ j ].parameterPositions ) === 0 || keyframePtr( interpolants[ j ].sampleValues ) === 0 ) ) kind = - 2;
+			if ( kind === - 1 ) evict( pm, ms, AWAY );
 
 			// a JS track into a buffer the kernel may also accumulate into (from this or another action): jsShared
-			if ( kind === - 1 ) {
+			if ( kind < 0 ) {
 
 				pm[ kStJS ] = stamp; jsShared = true; if ( pm[ kStK ] === stamp ) mixed = true;
 
@@ -1429,7 +1509,7 @@ function buildActionTable( action, ms ) {
 
 		}
 
-		_kinds[ j ] = kind;
+		_kinds[ j ] = kind < 0 ? - 1 : kind;
 
 	}
 
@@ -1506,13 +1586,13 @@ function buildActionTable( action, ms ) {
 const CMD_CAP = 1024;
 const CMD = slab.memory !== null ? slab.alloc( CMD_CAP * CMD_BYTES ) : 0;
 let nCmd = 0;
-let current = null; // the MixerState whose update() is running (its .ref: an update that threw leaves it here)
+let current = null; // the MixerState whose update() is running (an update that threw takes it out again: mixerThrew)
 
 function flush() {
 
 	K().anim_mix( CMD, nCmd, 0, 0, 0 );
 	slab.crossings ++;
-	stats.crossings ++;
+	nCrossings ++;
 	nCmd = 0;
 
 }
@@ -1521,7 +1601,7 @@ function flush() {
 export function mixerBegin( mixer ) {
 
 	if ( nCmd > 0 ) flush(); // left behind by an update that threw
-	if ( CMD === 0 || organOff( 'mixer' ) || ! slab.organReady( 'anim', ANIM_WASM ) ) {
+	if ( CMD === 0 || ( globalThis.__3RS !== undefined && organOff( 'mixer' ) ) || ( _k === null && ! slab.organReady( 'anim', ANIM_WASM ) ) ) {
 
 		current = null; return null;
 
@@ -1530,7 +1610,7 @@ export function mixerBegin( mixer ) {
 	const ms = mixer[ kMS ];
 	if ( ms.loose ) verifyBindings( ms );
 	ms.prev = current;
-	current = ms.ref;
+	current = ms;
 	return ms;
 
 }
@@ -1547,16 +1627,15 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 	if ( action[ kAGen ] !== memGen ) repointResults( action );
 
-	const ms = current === null ? undefined : current.deref();
+	const ms = current;
 	let at = action[ kAT ];
 
-	if ( ms === undefined || ms.mixer !== action._mixer ) {
+	if ( ms === null || ms.mixer !== action._mixer ) {
 
 		if ( at !== undefined && at.live ) writeBack( action, at ); // the JS interpolants take over
 		decline( 'mixer-off', action[ kInterpolants ].length );
-		if ( action[ kAWasm ] !== true ) return false; // nothing of it is in wasm memory: stock's loop
-		jsTracks( action, null, clipTime, weight, accuIndex, action.blendMode === AdditiveAnimationBlendMode );
-		return true;
+		if ( action[ kAWasm ] === true ) { for ( const pm of action[ kPropertyBindings ] ) if ( pm ) evict( pm, action._mixer[ kMS ], AWAY_OFF ); action[ kAWasm ] = false; }
+		return false; // nothing of it is in wasm memory: stock's loop
 
 	}
 
@@ -1586,7 +1665,7 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 	}
 
 	const js = at.js;
-	coverage.handled += at.n;
+	nHandled += at.n;
 
 	if ( js !== null ) {
 
@@ -1602,21 +1681,18 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 }
 
-// Stock's evaluate + accumulate loop over the tracks `js` (null: every track). An interpolant on the JS path may
-// be user code (a patched evaluate) that allocates and grows the memory: its own result then went to a detached
-// view (the writes are dropped) and so would the results of the tracks after it. The buffers are pointed at the
-// current views, and in that rare case the interpolant is evaluated again, into its current buffer.
+// Stock's evaluate + accumulate loop over the tracks `js`. An interpolant may be user code that makes the memory grow; it writes
+// into a buffer that is not in there (evict), and the tracks after it are pointed at the current views.
 function jsTracks( action, js, clipTime, weight, accuIndex, additive ) {
 
 	const interpolants = action[ kInterpolants ], propertyMixers = action[ kPropertyBindings ];
-	const l = js === null ? interpolants.length : js.length;
 
-	for ( let i = 0; i !== l; ++ i ) {
+	for ( let i = 0, l = js.length; i !== l; ++ i ) {
 
-		const j = js === null ? i : js[ i ], g = memGen; // (current at entry: actionEvaluate repoints first)
+		const j = js[ i ], g = memGen; // (current at entry: actionEvaluate repoints first)
 		interpolants[ j ].evaluate( clipTime );
-		if ( memGen !== g ) { repointResults( action ); interpolants[ j ].evaluate( clipTime ); }
 		if ( additive ) propertyMixers[ j ].accumulateAdditive( weight ); else propertyMixers[ j ].accumulate( accuIndex, weight );
+		if ( memGen !== g ) repointResults( action );
 
 	}
 
@@ -1636,8 +1712,8 @@ function buildApply( ms ) {
 
 	}
 
-	const js = ms.js;
-	js.length = 0;
+	const js = ms.js, stores = ms.stores;
+	js.length = stores.length = 0;
 	let k = 0, slots = null;
 
 	for ( let i = 0; i < n; i ++ ) {
@@ -1645,13 +1721,25 @@ function buildApply( ms ) {
 		const pm = bindings[ i ];
 		const wb = ms.applyCap >= n ? kernelBinding( pm, ms ) : null;
 
+		const e = ms.apply + k * APPLY_BYTES, e4 = e >>> 2;
+
 		if ( wb === null ) {
 
-			js.push( pm ); continue;
+			const array = ms.applyCap >= n ? arrayTarget( pm ) : null;
+			if ( array === null ) { if ( reachable( pm ) ) evict( pm, ms, AWAY ); js.push( pm ); continue; }
+
+			const b = pm.binding, element = PropertyBindingPrototype.SetterByBindingTypeAndVersioning[ 2 ].includes( b.setValue );
+			stores.push( { changed: e + 22, from: pm[ kPMB ] >>> 3, n: pm.valueSize, array, index: element ? b.propertyIndex : - 1 } );
+			U32[ e4 ] = pm[ kPMB ];
+			U32[ e4 + 1 ] = 0;
+			U32[ e4 + 4 ] = b.setValue === b._setValue_array || b.setValue === b._setValue_arrayElement ? NO_SLOT : b.targetObject[ kI ];
+			U8[ e + 20 ] = pm.valueSize;
+			U8[ e + 21 ] = pm[ kPMMix ];
+			k ++;
+			continue;
 
 		}
 
-		const e = ms.apply + k * APPLY_BYTES, e4 = e >>> 2;
 		U32[ e4 ] = wb.buf;
 		U32[ e4 + 1 ] = wb.dest;
 		U32[ e4 + 2 ] = wb.flags;
@@ -1686,11 +1774,11 @@ function buildApply( ms ) {
 		for ( let i = 0; i < js.length; i ++ ) {
 
 			const b = js[ i ].binding;
-			if ( Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) {
+			if ( Object.getPrototypeOf( b ) !== PropertyBindingPrototype || ( stores.length > 0 && ( Array.isArray( b.resolvedProperty ) || ArrayBuffer.isView( b.resolvedProperty ) ) ) ) {
 
 				conflict = true; break;
 
-			} // a Composite (AnimationObjectGroup)
+			} // a Composite (AnimationObjectGroup), or numbers for what may be an array of `stores` too
 
 			// a patched step may write anything
 			if ( js[ i ].apply !== stockPM.apply || ( b.setValue !== stockSetValue && b.setValue !== stockUnbound && ownSetter( b ) === false ) ) {
@@ -1718,11 +1806,35 @@ function buildApply( ms ) {
 
 	}
 
-	if ( conflict ) stats.mixerConflicts ++;
+	if ( conflict ) {
+
+		stats.mixerConflicts ++;
+		for ( let i = 0; i < n; i ++ ) if ( ! bindings[ i ][ kWB ] && reachable( bindings[ i ] ) ) evict( bindings[ i ], ms, AWAY ); // stock applies all of them
+
+	}
+
 	ms.conflict = conflict;
 	ms.nApply = k;
 	ms.applyDirty = false;
 	ms.applyGen = ms.gen;
+
+}
+
+// The array a binding stores numbers in when the kernel can blend, compare and mark for it (morph target influences, and
+// other arrays of an object three's slab holds), or null. Nothing of the user's runs on the way, so it does not matter that
+// the kernel has been over all bindings before the first number is stored.
+const NO_SLOT = 0xffffffff;
+function arrayTarget( pm ) {
+
+	const b = pm.binding, array = b.resolvedProperty, node = b.targetObject;
+	if ( evaluable( pm ) === false || pm.apply !== stockPM.apply || Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) return null;
+	if ( ! ( Array.isArray( array ) || ArrayBuffer.isView( array ) ) || ! node ) return null;
+
+	const table = PropertyBindingPrototype.SetterByBindingTypeAndVersioning, versioning = Math.max( table[ 1 ].indexOf( b.setValue ), table[ 2 ].indexOf( b.setValue ) );
+	if ( versioning === - 1 || versioning === 1 ) return null;
+	if ( table[ 1 ][ versioning ] === b.setValue ? array.length !== pm.valueSize : ! Number.isInteger( b.propertyIndex ) ) return null;
+	if ( versioning === 2 && ( node[ kI ] === undefined || findSetter( node, 'matrixWorldNeedsUpdate' ) !== needsUpdateSetter() ) ) return null;
+	return array;
 
 }
 
@@ -1889,13 +2001,26 @@ export function mixerEnd( ms, accuIndex ) {
 
 			K().anim_mix( CMD, nCmd, ms.apply, ms.nApply, accuIndex );
 			slab.crossings ++;
-			stats.crossings ++;
+			nCrossings ++;
 			nCmd = 0;
 
 		}
 
-		const js = ms.js;
-		coverage.handled += ms.nApply; if ( js.length > 0 ) decline( 'apply', js.length );
+		const js = ms.js, stores = ms.stores;
+		nHandled += ms.nApply;
+		if ( js.length > 0 ) decline( 'apply', js.length );
+
+		for ( let i = 0, l = stores.length; i !== l; ++ i ) {
+
+			const s = stores[ i ];
+			if ( U8[ s.changed ] === 0 ) continue;
+
+			const array = s.array, n = s.n, from = s.from + ( accuIndex + 1 ) * n; // F64 anew for each: the array may be a Proxy whose trap allocates
+			if ( s.index !== - 1 ) array[ s.index ] = F64[ from ];
+			else for ( let k = 0; k !== n; ++ k ) array[ k ] = F64[ from + k ];
+
+		}
+
 		for ( let i = 0, l = js.length; i !== l; ++ i ) js[ i ].apply( accuIndex );
 
 	}
@@ -1930,8 +2055,8 @@ export function mixerBeforeEvent( mixer, event ) {
 // AnimationMixer.dispatchEvent, after the listeners: what they patched counts for the rest of this update
 export function mixerAfterEvent( mixer ) {
 
-	const ms = current === null ? undefined : current.deref();
-	if ( ms === undefined || ms.mixer !== mixer ) return;
+	const ms = current;
+	if ( ms === null || ms.mixer !== mixer ) return;
 	protosMoved();
 	if ( ms.loose ) verifyBindings( ms );
 

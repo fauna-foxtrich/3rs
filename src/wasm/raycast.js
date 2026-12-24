@@ -16,7 +16,7 @@
 //                    prims     u32 per triangle (BVH leaf order, then the always-tested slivers)
 //        c.nodesPtr  nodes     32 bytes per BVH node
 //   plus module-wide blocks: ray (48 bytes), per-range side modes, hit ordinals, and one scratch block
-//   (BVH build workspace; the live buffers on their way to being compared with the copies).
+//   (the live buffers on their way to being compared with the copies). A build's workspace, 92 bytes a triangle, is given back when it ends.
 //
 // Staleness. three lets attribute arrays be written without `needsUpdate`, and stock raycasting sees such
 // writes at once. By default every raycast therefore compares the live index and position data with the
@@ -24,6 +24,14 @@
 //   raycaster.params.Mesh.trustVersion = 'task'  compare once per geometry per task turn (until the next microtask checkpoint)
 //   raycaster.params.Mesh.trustVersion = true    never compare: trust attribute `version` (needsUpdate), array identity and counts
 // ( globalThis.__3RS.raycastTrust sets the default for raycasters that do not say. )
+//
+// When to build. A build costs as much as some tens of rays answered without one, and nobody can know how many rays will
+// come before the next edit. So, as in the ski rental problem: rays are first answered by testing every triangle
+// (pickrays.js), what that costs is added up, and the BVH is built once the sum has reached what a build costs. However many
+// rays come, that is at most about twice the better choice. An edit starts the sum again. The sum counts triangles, not
+// time: the same program always builds at the same ray. A geometry whose last builds were not used enough to pay for
+// themselves waits for up to MAX_WAIT times as much. A raycaster with trustVersion (above) asks for the BVH: it is built at its first ray.
+// ( globalThis.__3RS.raycastBuildAfter: BUILD_COST for tests, 0 builds at the first ray, as raycastMinTriangles does. )
 
 import { slab, organOff } from './slab.js';
 import { stamps } from './stamp.js';
@@ -50,12 +58,18 @@ const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
 let minTriangles = /*@__PURE__*/ ( () => CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 12 )();
 const defaultTrust = /*@__PURE__*/ ( () => CFG.raycastTrust )();
 
+// What building costs per triangle, and what a ray costs besides its triangles, in triangles tested by pick_tris (measured: 3rs/reports/pick-cost.md).
+let buildCost = /*@__PURE__*/ ( () => CFG.raycastBuildAfter !== undefined ? CFG.raycastBuildAfter : ( CFG.raycastMinTriangles !== undefined || CFG.alwaysWasm === true ? 0 : 64 ) )();
+const RAY_COST = 1000;
+const MAX_WAIT = 8;
+const STOCK_COST = 5; // three's own loop, per triangle
+
 const RAY_MAX = 1e50, DIR_MIN = 1e-50; // no intermediate of intersectTriangle can overflow inside these
 const W_SAFE = 2 ** - 45; // BVH triangles must be wider than this times ( |origin| + |mesh| )
 const SAMPLES = 16;
 const VERIFY_JS_MAX = 96; // elements: below this a JS loop beats copy + crossing
 
-const READY = 1, UNSUPPORTED = 2, COOLING = 3;
+const READY = 1, UNSUPPORTED = 2, WAITING = 3;
 
 // ---- memory ----------------------------------------------------------------------------------
 // Everything lives in the slab's one memory. Addresses never change; the typed arrays over the memory are
@@ -80,21 +94,16 @@ function boot() {
 
 }
 
-// One workspace for builds and comparisons. Grows by doubling, so what it leaves on the arena's free lists
-// stays below its final size.
+// The workspace for comparisons. More than KEEP is given back when the ray is done (raycastMesh).
+const KEEP = 1 << 20;
+
 function scratch( bytes ) {
 
 	if ( bytes > scratchSize ) {
 
-		const size = Math.max( bytes, Math.min( scratchSize * 2, 0x40000000 ), 4096 );
-		const old = scratchPtr;
-		if ( old !== 0 ) {
-
-			slab.free( old ); scratchPtr = 0; scratchSize = 0;
-
-		}
-
-		scratchPtr = slab.malloc( size ); // throws when the memory is exhausted: callers fall back to stock
+		dropScratch();
+		const size = Math.max( bytes, 4096 );
+		scratchPtr = slab.mallocRaw( size ); // throws when the memory is exhausted: callers fall back to stock
 		scratchSize = stats.scratchBytes = size;
 
 	}
@@ -103,11 +112,18 @@ function scratch( bytes ) {
 
 }
 
+function dropScratch() {
+
+	if ( scratchPtr !== 0 ) slab.free( scratchPtr );
+	scratchPtr = 0; scratchSize = stats.scratchBytes = 0;
+
+}
+
 function freeBlock( c ) {
 
 	if ( c.ptr !== 0 ) {
 
-		slab.free( c.ptr ); slab.free( c.nodesPtr );
+		slab.free( c.nodesPtr ); slab.free( c.ptr ); // in this order: at the top of the heap both come off it
 		stats.liveBytes -= c.size;
 		stats.geometries --;
 		c.ptr = 0; c.nodesPtr = 0;
@@ -405,7 +421,7 @@ function build( c, geometry ) {
 
 		if ( rayPtr === 0 ) boot();
 		ptr = slab.malloc( size );
-		work = scratch( nodesMax + itemsSize );
+		work = slab.mallocRaw( nodesMax + itemsSize ); // the nodes stay at its head, the rest is given back below
 
 	} catch ( e ) {
 
@@ -460,30 +476,14 @@ function build( c, geometry ) {
 
 	if ( nNodes < 0 ) {
 
-		slab.free( ptr );
+		slab.free( work ); slab.free( ptr );
 		return false;
 
 	}
 
-	// the nodes move from the workspace to a block of their own size
-	const nodesBytes = nNodes * 32;
-	let nodesPtr = 0;
-
-	try {
-
-		nodesPtr = slab.malloc( Math.max( nodesBytes, 8 ) ); // may grow the memory
-
-	} catch ( e ) {
-
-		slab.free( ptr );
-		stats.noMemory ++;
-		return false;
-
-	}
-
-	slab.U8.copyWithin( nodesPtr, work, work + nodesBytes );
+	const nodesPtr = work, nodesBytes = nNodes * 32;
+	slab.shrink( work, nodesBytes );
 	U32 = slab.U32;
-	U32[ h + 8 ] = nodesPtr;
 
 	c.ptr = ptr; c.nodesPtr = nodesPtr; c.size = size + nodesBytes;
 	const F64 = slab.F64;
@@ -524,6 +524,24 @@ function build( c, geometry ) {
 
 }
 
+// The BVH of a geometry that has changed, or was disposed: did it pay for itself?
+function retire( c ) {
+
+	c.wait = c.queries * ( c.tris + RAY_COST ) >= buildCost * c.tris ? 1 : Math.min( MAX_WAIT, 2 * c.wait );
+	c.strikes = c.asked && c.queries < 4 ? c.strikes + 1 : 0;
+	c.state = 0;
+	freeBlock( c );
+
+}
+
+/** A ray that this organ declined went to three's own loop, which is slower than the kernel's. */
+export function raycastSlow( geometry ) {
+
+	const c = caches.of( geometry );
+	if ( c !== undefined && c.state === WAITING ) c.spent += ( STOCK_COST - 1 ) * c.tris;
+
+}
+
 // ---- the organ -------------------------------------------------------------------------------
 
 /**
@@ -554,10 +572,12 @@ export function raycastMesh( object, raycaster, intersects, ray, check ) {
 	} finally {
 
 		busy = false;
+		if ( scratchSize > KEEP ) dropScratch();
 
 	}
 
 	if ( done === true ) { coverage.handled ++; return true; }
+	if ( why === 'waiting' ) return false; // the picking organ's, and counted there
 	coverage.declined ++;
 	declineReasons[ why ] = ( declineReasons[ why ] || 0 ) + 1;
 	return false;
@@ -586,7 +606,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	if ( c === undefined ) {
 
 		c = {
-			state: 0, ptr: 0, nodesPtr: 0, size: 0, epoch: 0, queries: 0, strikes: 0, cool: 0, coolSpan: 8,
+			state: 0, ptr: 0, nodesPtr: 0, size: 0, epoch: 0, queries: 0, asked: false, strikes: 0, spent: 0, wait: 1,
 			index: null, position: null, multi: false, drStart: 0, drCount: 0,
 			posVersion: 0, posArray: null, posCount: 0, indexVersion: 0, indexArray: null, indexCount: 0, groupSig: null,
 			rangeGroup: null, rangeStart: null, rangeTris: null, rangeBase: null, tris: 0,
@@ -602,6 +622,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	const pm = raycaster.params.Mesh;
 	let trust = pm !== undefined ? pm.trustVersion : undefined;
 	if ( trust === undefined ) trust = defaultTrust;
+	const asked = trust === true || trust === 'task';
 
 	let fresh = c.state !== 0 && current( c, geometry, multi );
 
@@ -629,41 +650,31 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 	if ( fresh === false ) {
 
-		// (re)plan. A key that keeps changing (BatchedMesh re-ranges one geometry per instance)
-		// would rebuild on every ray: after two rebuilds that served fewer than four rays each,
-		// stay on the stock path until the key has held still for a while.
-		if ( c.state === READY ) {
-
-			freeBlock( c );
-			c.strikes = c.queries < 4 ? c.strikes + 1 : 0;
-
-		} else if ( c.state === COOLING ) {
-
-			c.coolSpan = Math.min( 1024, c.coolSpan * 2 );
-
-		}
-
-		c.queries = 0;
+		if ( c.state === READY ) retire( c );
+		c.spent = 0;
 		snapshot( c, geometry, multi );
+		c.state = plan( c, geometry, multi ) === false || c.tris < minTriangles ? UNSUPPORTED : WAITING; // (small: testing them all is quicker)
 
-		if ( plan( c, geometry, multi ) === false ) c.state = UNSUPPORTED;
-		else if ( c.strikes >= 2 ) {
+	}
 
-			c.state = COOLING; c.cool = c.coolSpan;
+	if ( c.state === WAITING ) {
 
-		} else if ( c.tris < minTriangles ) c.state = UNSUPPORTED; // small: stock is quicker
-		else c.state = build( c, geometry ) ? READY : UNSUPPORTED;
+		// Asked for, and yet the geometry changes with every ray (BatchedMesh re-ranges one per instance): after two builds
+		// that served fewer than four rays each, not before it has held still for eight.
+		if ( c.spent >= ( asked ? ( c.strikes < 2 ? 0 : 8 * c.tris ) : buildCost * c.wait * c.tris ) ) {
 
-	} else if ( c.state === COOLING && -- c.cool <= 0 ) {
+			if ( c.strikes >= 2 ) c.strikes = 0;
+			c.queries = 0; c.asked = asked;
+			if ( build( c, geometry ) ) c.state = READY;
+			else { c.state = UNSUPPORTED; c.wait = Math.min( MAX_WAIT, 2 * c.wait ); }
 
-		c.strikes = 0;
-		c.state = c.tris < minTriangles ? UNSUPPORTED : ( build( c, geometry ) ? READY : UNSUPPORTED );
+		} else c.spent += c.tris + RAY_COST;
 
 	}
 
 	if ( c.state !== READY ) {
 
-		why = c.state === COOLING ? 'cooling' : ( c.tris < minTriangles ? 'small' : 'unsupported' );
+		why = c.state === WAITING ? 'waiting' : ( c.tris < minTriangles ? 'small' : 'unsupported' );
 		stats.stock ++; return false;
 
 	}
@@ -848,7 +859,10 @@ export function raycastInfo( geometry ) {
 
 export function raycastConfig( o ) {
 
+	const was = { minTriangles, buildAfter: buildCost };
 	if ( o.minTriangles !== undefined ) minTriangles = o.minTriangles;
+	if ( o.buildAfter !== undefined ) buildCost = o.buildAfter;
+	return was;
 
 }
 
@@ -856,10 +870,6 @@ export function raycastConfig( o ) {
 export function raycastRelease( geometry ) {
 
 	const c = caches.of( geometry );
-	if ( c !== undefined ) {
-
-		freeBlock( c ); c.state = 0; c.strikes = 0;
-
-	}
+	if ( c !== undefined && c.state === READY ) retire( c );
 
 }

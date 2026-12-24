@@ -368,6 +368,49 @@ for ( const edit of [ 'nothing', 'takes itself out', 'takes the next one out', '
 test( 'organs: raycast', T => { const ray = ( g, x ) => { const m = new T.Mesh( g ); m.updateMatrixWorld(); return new T.Raycaster( new T.Vector3( x, .1, 9 ), new T.Vector3( 0, 0, - 1 ) ).intersectObject( m ).map( h => [ h.faceIndex, h.distance ] ); }, g = new T.SphereGeometry( 1, 40, 40 ), out = []; for ( let i = 0; i < 20; i ++ ) out.push( ray( g, i / 40 ) ); g.toNonIndexed(); for ( let i = 0; i < 9; i ++ ) out.push( ray( g.toNonIndexed(), .1 ) ); return out; } );
 test( 'organs: geometry', T => { const g = new T.SphereGeometry( 1, 40, 40 ); g.computeVertexNormals(); g.computeTangents(); g.computeBoundingSphere(); g.computeBoundingBox(); const h = g.toNonIndexed(); h.applyMatrix4( new T.Matrix4().makeRotationX( 1 ) ); return [ sum( g.attributes.normal.array ), sum( g.attributes.tangent.array ), g.boundingSphere.radius, sum( h.attributes.position.array ) ]; } );
 test( 'organs: shapes', T => { const s = new T.Shape(); for ( let i = 0; i < 200; i ++ ) s.lineTo( Math.cos( i / 32 ) * ( 5 + i % 3 ), Math.sin( i / 32 ) * 5 ); const g = new T.ShapeGeometry( s ), e = new T.ExtrudeGeometry( s, {} ), c = new T.CatmullRomCurve3( [ ...Array( 9 ) ].map( ( _, i ) => new T.Vector3( i, i % 2, 0 ) ) ); return [ g.index.count, sum( g.index.array ), sum( e.attributes.position.array ), c.getLength(), sum( new T.TubeGeometry( c, 60 ).attributes.position.array ) ]; } );
+// hunt4: glass draws the opaque list twice in a frame. A hook in the first pass edits a mesh drawn before it: the second pass has to see that
+for ( const edit of [ 'range', 'wireframe', 'index', 'matrix' ] ) test( `glass: a draw hook edits a mesh drawn earlier (${edit})`, T => {
+
+	const { r, log } = renderer( T, false ), s = new T.Scene(), c = new T.PerspectiveCamera( 50, 1.6, .1, 100 ), out = [], os = []; c.position.z = 20;
+	const g = new T.BoxGeometry(), m = new T.MeshBasicMaterial(), row = ( g, m, y ) => { for ( let i = 0; i < 30; i ++ ) { const o = new T.Mesh( g, m ); o.position.set( i % 10 - 5, ( i / 10 | 0 ) + y, 0 ); s.add( o ); os.push( o ); } };
+	row( g, m, - 3 ); const hooked = new T.Mesh( new T.SphereGeometry(), new T.MeshBasicMaterial() ); s.add( hooked ); row( new T.BoxGeometry(), new T.MeshBasicMaterial(), 0 );
+	s.add( new T.Mesh( new T.SphereGeometry(), new T.MeshPhysicalMaterial( { transmission: 1 } ) ) );
+	let f = 0, done = false;
+	hooked.onBeforeRender = () => {
+
+		if ( f !== 70 || done ) return; done = true;
+		if ( edit === 'range' ) g.setDrawRange( 0, 6 ); else if ( edit === 'wireframe' ) m.wireframe = true; else if ( edit === 'index' ) g.setIndex( [ 0, 1, 2 ] ); else os[ 7 ].matrixWorld.makeTranslation( 3, 0, 0 );
+
+	};
+	for ( ; f < 72; f ++ ) { const k = log.length; r.render( s, c ); if ( f > 68 ) for ( const e of log.slice( k ) ) if ( /^(draw|uniformMatrix4)/.test( e[ 0 ] ) ) for ( const x of e.slice( 1 ) ) if ( typeof x === 'number' ) out.push( x ); else if ( ArrayBuffer.isView( x ) ) out.push( ...x ); }
+	return out;
+
+} );
+
+for ( const way of [ 'sort', 'array camera' ] ) test( `batched: a geometry changed while three's own update runs (${way})`, T => { // hunt4: the kernel's table kept the old one
+
+	const out = [], small = new T.SphereGeometry( 1, 8, 6 ), big = new T.SphereGeometry( 5, 16, 12 ), m = new T.BatchedMesh( 10, 5000, 10000, new T.MeshBasicMaterial() );
+	const cam = new T.PerspectiveCamera(); cam.position.z = 50; cam.updateMatrixWorld();
+	const xr = new T.ArrayCamera( [ cam.clone(), cam.clone() ] ); xr.position.z = 50; xr.updateMatrixWorld(); xr.cameras.forEach( c => { c.updateMatrixWorld(); c.viewport = new T.Vector4( 0, 0, 1, 1 ); } );
+	const g = m.addGeometry( small, 500, 2000 ), id = m.addInstance( g ); m.updateMatrixWorld();
+	const ray = new T.Raycaster( new T.Vector3( 3, 0, 50 ), new T.Vector3( 0, 0, - 1 ) );
+	const see = c => {
+
+		m.onBeforeRender( {}, null, c, m.geometry, m.material );
+		const n = m._multiDrawCount; out.push( ...m._multiDrawStarts.slice( 0, n ), ...m._multiDrawCounts.slice( 0, n ) );
+		m.boundingSphere = m.boundingBox = null; m.computeBoundingSphere(); m.computeBoundingBox();
+		out.push( m.boundingSphere.radius, m.boundingBox.max.x, ...ray.intersectObject( m ).map( h => h.distance ) );
+
+	};
+	see( cam );
+	if ( way === 'sort' ) m.setCustomSort( l => { l.sort( ( a, b ) => a.z - b.z ); if ( out.late ) { ray.intersectObject( m ); m.setGeometryAt( g, small ); } } );
+	const c = way === 'sort' ? cam : xr;
+	see( c ); m.setGeometryAt( g, big ); see( c ); out.late = true; see( c ); see( c );
+	m.setCustomSort( null ); see( cam ); see( cam ); m.setVisibleAt( id, false ); see( cam );
+	return [ ...out ];
+
+} );
+
 test( 'organs: mixer', T => { const o = new T.Object3D(), k = [ ...Array( 40 ).keys() ], out = []; const c = new T.AnimationClip( 'a', - 1, [ new T.VectorKeyframeTrack( '.position', k, k.flatMap( i => [ i, i * i, 1 ] ) ), new T.QuaternionKeyframeTrack( '.quaternion', k, k.flatMap( i => new T.Quaternion().setFromEuler( new T.Euler( i, i / 2, 0 ) ).toArray() ) ) ] ); const mx = new T.AnimationMixer( o ); const a = mx.clipAction( c ).play(); for ( let i = 0; i < 9; i ++ ) { mx.update( .37 ); if ( i === 5 ) a.setEffectiveWeight( .5 ); out.push( ...o.position.toArray(), ...o.quaternion.toArray() ); } return out; } );
 test( 'organs: skinning', T => { const bones = [], out = []; for ( let i = 0; i < 30; i ++ ) { const b = new T.Bone(); b.position.y = 1; if ( i > 0 ) bones[ i - 1 ].add( b ); bones.push( b ); } bones[ 0 ].updateMatrixWorld(); const g = new T.CylinderGeometry( 1, 1, 10, 9, 30 ), n = g.attributes.position.count; g.setAttribute( 'skinIndex', new T.Uint16BufferAttribute( Array.from( { length: n * 4 }, ( _, i ) => ( i * 7 ) % 30 ), 4 ) ); g.setAttribute( 'skinWeight', new T.Float32BufferAttribute( Array.from( { length: n * 4 }, ( _, i ) => ( i % 4 === 0 ? .7 : .1 ) ), 4 ) ); const m = new T.SkinnedMesh( g ), s = new T.Skeleton( bones ); m.add( bones[ 0 ] ); m.bind( s ); for ( let f = 0; f < 3; f ++ ) { bones[ 3 ].rotation.x += .3; m.updateMatrixWorld(); if ( f === 1 ) bones[ 5 ].matrixWorld.elements[ 12 ] = 9; s.update(); m.computeBoundingSphere(); out.push( sum( s.boneMatrices ), fx( m.boundingSphere.radius ) ); } return out; } );
 test( 'organs: 5000 objects', T => { const s = new T.Scene(), os = []; for ( let i = 0; i < 5000; i ++ ) { const o = new T.Object3D(); o.position.set( i, 1, 2 ); o.rotation.x = i; ( i % 7 ? os[ i - 1 ] : s ).add( o ); os.push( o ); } s.updateMatrixWorld(); return sum( os.flatMap( o => o.matrixWorld.elements ) ); } );

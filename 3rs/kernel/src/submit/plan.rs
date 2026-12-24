@@ -6,7 +6,7 @@
 //! draws are pending, and the next call's first FAST compares against the carried values (the caches' truth).
 //!
 //! What the plan reads, all from linear memory: the table's PERM, LF, OSLOT, GEO, MAT; the cull record of the
-//! object (kind, layers mask, the "plain Mesh" bit); the seam's meta (world matrix handed to user code) and world
+//! object (kind, layers mask, the "plain Mesh" bit, CF_STALE); the seam's world
 //! matrix; the material space's M_STAMP / M_FLAGS; the geometry space's G_STAMP / G_FLAGS / G_DRAW.
 //! What it cannot read (SCAFFOLD until S6's hook bits): an object's own onBeforeRender / onAfterRender; and
 //! receiveShadow's value (the glue reads the accessor's field; objects whose accessor is shadowed are STOCK). The replay reads those per drawn item (it holds the RenderItem anyway) and turns a hooked FAST
@@ -21,7 +21,7 @@
 
 use super::gl::Enc;
 use super::*;
-use crate::cull::{rec, K_FAST, CF2_MESH};
+use crate::cull::{rec, K_FAST, CF2_MESH, CF_STALE};
 use crate::render::{
     space_cols, DrawItems, FL_ESC, FL_TWO_PASS, GF_COLOR4, GF_FACTS, GF_INDEX, GF_INST, GF_MORPH, GF_POS, GF_TANGENT, LF_LIST, MF_BACK,
     MF_CLASS_SHIFT, MF_FACTS, MF_HOOK, MF_TANUSE, MF_TRANSMISSIVE, MF_TWO_PASS, MF_UBO, MF_VCOLORS, MF_WIRE,
@@ -180,8 +180,10 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
             mat = *t.mat.add(row);
             geo = *t.geo.add(row);
             // sf & 4 (SF_BLIND): castShadow / receiveShadow shadowed by a class or an own property; else the glue reads
-            // receiveShadow from the accessor's backing field
-            ok = r.kind == K_FAST && r.cf2 & CF2_MESH != 0 && r.sf & 4 == 0 && (*crate::meta(slot)).exposed & 2 == 0 && mat != 0 && geo != 0;
+            // receiveShadow from the accessor's backing field. A world matrix held by user code (meta.exposed & 2) is
+            // drawn from the slab where it was found equal to the Matrix4 (CF_STALE clear: cull's compare and the
+            // shadow pass's recheck); the replay compares each such draw again at stock's moment (submit.js, F1).
+            ok = r.kind == K_FAST && r.cf2 & CF2_MESH != 0 && r.sf & 4 == 0 && r.cf & CF_STALE == 0 && mat != 0 && geo != 0;
             if ok {
                 let mf = *(sc.m_flags.at(mat as usize) as *const u32);
                 let gf = *(sc.g_flags.at(geo as usize) as *const u32);
@@ -216,7 +218,7 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
             continue;
         }
 
-        // the item's matrices (an eligible item reads its world matrix from the slab: not handed out)
+        // the item's matrices (an eligible item reads its world matrix from the slab: not handed out, or held and equal)
         let w = core::ptr::read(crate::world(slot) as *const [f64; 16]);
         let mv = crate::mul_to(view.as_ptr(), w.as_ptr());
         cur[..16].copy_from_slice(&mv);

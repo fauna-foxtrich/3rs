@@ -49,7 +49,7 @@ Yes: about 1.5 times as fast over our scenes, most where materials are shared, l
 - **Every mesh with its own material: 0.82–0.90.**
 - **Mixed scenes: 0.73–0.78. Many geometries with shared materials: 0.87.**
 
-**What these scenes do not show:** code that reads `mesh.matrixWorld`, even once, takes that mesh off the fastest drawing path for good, and most of the gain on shared materials is lost (still no slower than stock in a first measurement). `three-mesh-bvh`, Rapier's React wrapper and `camera-controls` do this, as does much ordinary code. A fix is being built. The same libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
+**Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: 10,000 meshes, each read once, take 3.5 ms of CPU per frame, against 5.7 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
 
 **Each organ at its own work**, against pristine stock r187 run in its own page and process, on hearth (i3-10100F) unless marked. These numbers were audited on 2026-12-20, because some reports had measured against the tree's own stock switch, which runs slower than real stock ([`speed-audit-2026-12-20.md`](3rs/reports/speed-audit-2026-12-20.md)):
 
@@ -58,9 +58,9 @@ Yes: about 1.5 times as fast over our scenes, most where materials are shared, l
 | World-matrix update, with dirty tracking | about 2.4x when everything moved; a frame where nothing moved costs nothing | 1.2–1.5x when app code reads every `matrixWorld` each frame |
 | Frustum culling and sorting | 4.9–5.2x (50k meshes, shared geometry) | 1.0–1.65x when every mesh has its own geometry and material; 0.6–1.0x when most objects take the stock path (material arrays, sprites) |
 | BatchedMesh / InstancedMesh per-frame work | 2–16x (Mac: 4.5–21x) | building and some setters are slower than stock |
-| Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x. **The first pick on a big mesh is slower than stock**, because it builds the index: 1.2–2.1 s against about 0.16 s at 2M triangles. A mesh that is edited and then picked four or more times builds it again after every edit: about 320 ms at 500k triangles, where stock's worst pick takes about 50 ms. A fix is being built |
+| Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x. The index is built only once rays have cost about as much as a build, so one pick is slow: about 195 ms on the Mac at 500k triangles, near the 65th pick, where stock takes about 24 ms for every pick |
 | Geometry processing (normals, tangents, merging, bounds, built-in shapes) | 2.3–10x | |
-| Skeleton and animation mixing | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x; the Horse example, animated by morph targets, takes 1.34 times as long as stock |
+| Skeletal animation (mixing and bones) | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x; morph animation (Horse) 1.1x; a mixer with a single simple track is slower than stock, by 12–58 ns per update |
 | Mesh file parsing (STL, PLY, OBJ) | 2.3–8.7x at 100k elements | binary STL of 1M triangles: parity |
 | Shapes, extrusion, tubes, text, curves | 1.2–9x (extrude 5.4x, tube 8–9x, text 4.6x, earcut 1.2–1.5x) | |
 | Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x) |
