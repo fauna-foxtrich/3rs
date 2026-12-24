@@ -1,0 +1,17 @@
+{
+"about": "An uncached action is played again after another action has bound the same tracks anew (random seed 2300010126).",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"o13","kind":"object","parent":"s0"},
+{"op":"obj","id":"o26","kind":"object","parent":"s0"},
+{"op":"mixer","on":"s0","id":"nx0","tracks":[{"node":"o26","path":"position","smooth":false},{"node":"o26","path":"quaternion","smooth":true}],"second":[{"node":"o13","path":"position","smooth":true}],"v":[0.117,1.745,-0.405],"once":false,"play":true},
+{"op":"mix","on":"nx0","dt":0.1},
+{"op":"clips","on":"nx0","id":"na2","how":"uncacheclip","to":"o26","of":"nx0a"},
+{"op":"clips","on":"nx0","id":"na4","how":"again","to":"o26","of":"nx0a"},
+{"op":"actx","on":"nx0a","how":"startat","to":"nx0a","v":[0.43,-0.594,0.651],"k":2},
+{"op":"mix","on":"nx0","dt":0.1},
+{"op":"uwm","on":"o26","up":true,"down":false,"force":false},
+{"op":"dump"}
+]
+}

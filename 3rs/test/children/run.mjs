@@ -250,6 +250,23 @@ for ( const how of [ 'uncacheRoot', 'uncacheClip' ] ) for ( let k = 0; k < 6; k 
 
 } );
 
+// ---- an action that was uncached is played again: it is bound to what another action on the same tracks has brought since (nothing of it may be read here)
+for ( const how of [ 'uncacheAction', 'uncacheClip', 'uncacheRoot' ] ) for ( let k = 0; k < 8; k ++ ) test( `mixer.${ how }, another action, the first one again, ${ k }`, T => {
+
+	const g = new T.Group(), o = new T.Object3D(), out = []; o.name = 'a'; g.add( o );
+	const m = new T.AnimationMixer( g ), clip = i => new T.AnimationClip( 'c' + i, 1, [ new T.VectorKeyframeTrack( 'a.position', [ 0, 1 ], [ i, 1, 0, 5, i, 2 ] ), new T.VectorKeyframeTrack( 'a.scale', [ 0, .5, 1 ], [ 1, 1, 1, i + 2, 2, 3, 1, 2, i ], T.InterpolateSmooth ) ].slice( 0, 1 + ( k & 1 ) ) );
+	const c = clip( 0 ), first = m.clipAction( c ).play(); if ( how === 'uncacheClip' ) m.clipAction( c, undefined, T.AdditiveAnimationBlendMode ); // (of a sole action uncacheClip leaves `_cacheIndex`, three does not bind it again)
+	const frame = () => { m.update( .1 ); out.push( ...o.position.toArray().map( fx ), ...o.scale.toArray().map( fx ) ); };
+	frame(); frame();
+	m[ how ]( how === 'uncacheRoot' ? g : c );
+	const other = k & 2 ? m.clipAction( clip( 1 ) ) : m.clipAction( c, undefined, T.AdditiveAnimationBlendMode ); other.play();
+	if ( k & 4 ) frame();
+	first.stop().play(); frame(); frame();
+	other.stop(); frame();
+	return out;
+
+} );
+
 // ---- a deep reactive Proxy, as Vue 3 makes them ( data(), ref(), reactive() ): get wraps what it returns, set stores the raw value
 const map = new WeakMap(), RAW = Symbol( 'raw' ), builtin = new Set( Object.getOwnPropertyNames( Symbol ).map( k => Symbol[ k ] ).filter( s => typeof s === 'symbol' ) );
 const toRaw = o => { const r = o && o[ RAW ]; return r ? toRaw( r ) : o; };

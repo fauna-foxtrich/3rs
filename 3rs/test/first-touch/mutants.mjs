@@ -107,6 +107,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'shadow', 'the index read again after an upload callback replaced it', H, 'if ( idx === true ) { const a = I.attributes.get( index ); ty', 'if ( idx === true ) { const a = I.attributes.get( geometry.index ); ty' ],
 	[ 'shadow', 'skeleton.update of the user\'s in the shadow walk (B26)', 'src/renderers/webgl/WebGLObjects.js', 'if ( skeleton.update[ kStock ] !== true ) userCode();', 'if ( false ) userCode();' ],
 	[ 'submit', 'wireframe switched on while the index is uploaded (B28)', 'src/wasm/submit.js', 'if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) drawLive(', 'if ( false ) drawLive(' ],
+	[ 'animation', 'an uncached action played again writes where its old bindings were', A, '\t\tif ( at.live ) writeBack( action, at );\n\t\taction[ kAGen ] = undefined;', '\t\taction[ kAGen ] = undefined;' ],
 	[ 'animation', 'the original value of a track without a node (B29)', 'src/wasm/anim.js', 'tmp[ o + k ] = before[ o + k ];', '' ],
 	[ 'batched', 'instances added by the geometry\'s own computeBoundingSphere (B30)', 'src/wasm/batched.js', 'const array = geo ? instanceMatrices( mesh, count ) : null;', 'count = mesh.count;\n\tconst array = geo ? instanceMatrices( mesh, count ) : null;' ]
 ];
