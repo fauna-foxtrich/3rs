@@ -104,10 +104,11 @@ let _k = null;
 export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => // numbers that need no conversion: a gain from 4096 on
 	( a.normalized || a.isFloat16BufferAttribute || big( a.count, 4096 ) ) && ( op !== 1 || a.itemSize === 3 ) && run( op, [ read( a, 32 ) ], 0, m ? m.elements : [] ) );
 
-/** Box3.setFromBufferAttribute */
+/** Box3.setFromBufferAttribute. Floats that need no conversion are three's (on Intel the kernel takes 1.1 to 1.4 times as long); integers gain from 5000 on. */
 export const dataBox = /*@__PURE__*/ odd( 1200, ( a, box ) => {
 
 	const { min, max } = box;
+	if ( ! ( ALWAYS || a.normalized || a.isFloat16BufferAttribute || ( a.count >= 5000 && ! /^Float/.test( a.array.constructor.name ) ) ) ) return false;
 	const r = own.geometry !== null && stockBox( box, V3.min, V3.max ) && run( BOX, [ read( a ) ], - 1, [], 48, Float64Array );
 	if ( r === false ) return false;
 	min.x = r[ 0 ]; min.y = r[ 1 ]; min.z = r[ 2 ]; max.x = r[ 3 ]; max.y = r[ 4 ]; max.z = r[ 5 ];

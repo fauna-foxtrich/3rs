@@ -96,6 +96,8 @@ The 7- file was taken before the last floors: its wireframe losses (2.5x at 1200
 - One known loss: normalizeNormals on un-normalised Int32, 1.24x at 5000. The result of that call is zeros and ones; no floor was spent on it.
 - Spotlight stood at 18.6 and 27.2 % in these runs, the second above the limit of about 20.
 - After these runs only the way glue and kernel name an array's type changed. The Mac was booked, so that build was checked on hearth, under load, at 100 to 1200 elements: nothing slower but the bounding box (1.46 at 300, 1.13 at 520, where the Mac had 0.95 and 0.86). Its floor went from 256 to 1200, from where the Mac gains 20 to 35 %. On hearth, at load 10, bounding boxes above the floor still scatter between 0.74 and 1.55: not proved a gain on Intel. The release's speed run should look at it.
+- **Timed on Intel for release 3** (hearth, i3-10100F, load about 3, two to three rounds, against three's loop). Bounding boxes: normalised Int16 0.70 to 0.93, half floats 0.77 to 0.90, plain integers level up to 5000 and 0.85 to 0.99 at 100000, interleaved Float32 1.34 to 1.44 and Float64 1.08 to 1.12 at 100000. So plain floats now stay with three's loop, and plain integers start at 5000. Still slower at 100000, not changed: applyMatrix4 on interleaved Float32 1.29 to 1.30, its bounding sphere 1.13 to 1.22 (both 0.72 to 0.84 at 5000 and below).
+
 These are load-time and edit-time operations. Nothing here runs in an ordinary frame.
 
 ## Two faults in the first version, found by the new tests
