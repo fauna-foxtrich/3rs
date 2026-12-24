@@ -36,6 +36,9 @@ let _k = null, _wasm = null;
 export function raycastWasm( source ) { _wasm = source; } // base64, or a function giving the .wasm URL (slab.loadOrgan)
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm ) ); }
 
+/** The raycast module's exports for src/wasm/pick.js, whose ray half lives in the same module; null if it is not there (yet). */
+export function raycastKernel() { return _wasm !== null && slab.organReady( 'raycast', _wasm ) ? K() : null; }
+
 const kCache = Symbol( '3rs_raycast' );
 
 // (read at load through pure expressions, so that a bundle without the organ drops them)

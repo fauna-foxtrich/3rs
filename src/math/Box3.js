@@ -1,6 +1,7 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
 import { worldOf } from '../wasm/slab.js';
+import { pickArray, pickAttribute, pickBoxTree, pickVertices } from '../wasm/pick.js';
 
 /**
  * Represents an axis-aligned bounding box (AABB) in 3D space.
@@ -66,6 +67,8 @@ class Box3 {
 	 */
 	setFromArray( array ) {
 
+		if ( pickArray( this, array, _stock[ 0 ] ) ) return this; // 3rs picking
+
 		this.makeEmpty();
 
 		for ( let i = 0, il = array.length; i < il; i += 3 ) {
@@ -87,7 +90,8 @@ class Box3 {
 	 */
 	setFromBufferAttribute( attribute ) {
 
-		if ( geomOn() && geomBox( this, attribute ) ) return this;
+		if ( geomOn() && this.expandByPoint === _stock[ 0 ] && geomBox( this, attribute ) ) return this;
+		if ( pickAttribute( this, attribute, _stock[ 0 ] ) ) return this; // 3rs picking
 
 		this.makeEmpty();
 
@@ -306,6 +310,8 @@ class Box3 {
 	 */
 	expandByObject( object, precise = false ) {
 
+		if ( pickBoxTree( this, object, precise, _stock ) ) return this; // 3rs picking: a whole tree
+
 		// Computes the world-axis-aligned bounding box of an object (including its children),
 		// accounting for both the object's, and children's, world transforms
 
@@ -322,7 +328,10 @@ class Box3 {
 
 			if ( precise === true && positionAttribute !== undefined && object.isInstancedMesh !== true && object.isBatchedMesh !== true ) {
 
-				for ( let i = 0, l = positionAttribute.count; i < l; i ++ ) {
+				// 3rs picking: the loop in one wasm call
+				const done = pickVertices( this, object, positionAttribute, _stock[ 0 ] );
+
+				for ( let i = 0, l = done ? 0 : positionAttribute.count; i < l; i ++ ) {
 
 					if ( object.isMesh === true ) {
 
@@ -810,5 +819,8 @@ function satForAxes( axes, v0, v1, v2, extents ) {
 	return true;
 
 }
+
+// 3rs picking: three's own methods, as they are when this module loads
+const _stock = /*@__PURE__*/ ( ( p = Box3.prototype ) => [ p.expandByPoint, p.expandByObject, p.union, p.applyMatrix4, p.setFromPoints, p.copy, p ] )();
 
 export { Box3 };

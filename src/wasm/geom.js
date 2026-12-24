@@ -31,6 +31,9 @@ import { GEOM_WASM } from './geom.wasm.js';
 let _k = null;
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'geom', GEOM_WASM ) ); }
 
+/** The geom module's exports for src/wasm/pick.js, whose bounds half lives in the same module; null while it is being fetched. */
+export function geomKernel() { return slab.organReady( 'geom', GEOM_WASM ) ? K() : null; }
+
 // The switches are read when this module loads, inside pure-annotated expressions so that a bundle that never
 // reaches the organ drops them (a bare read of globalThis.__3RS is a side effect to a bundler). The one warning
 // goes with GEOM_ARENA: it is printed at load whenever this organ is part of the program.

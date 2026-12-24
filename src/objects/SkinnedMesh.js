@@ -9,6 +9,7 @@ import { AttachedBindMode, DetachedBindMode } from '../constants.js';
 import { warn } from '../utils.js';
 import { skinnedBounds } from '../wasm/anim.js';
 import { worldOf } from '../wasm/slab.js';
+import { pickBindSkin } from '../wasm/pick.js';
 
 const _baseVector = /*@__PURE__*/ new Vector4();
 
@@ -48,6 +49,8 @@ class SkinnedMesh extends Mesh {
 	constructor( geometry, material ) {
 
 		super( geometry, material );
+
+		if ( _pickBound === false ) { _pickBound = true; pickBindSkin( _stockPick ); } // 3rs picking
 
 		/**
 		 * This flag can be used for type testing.
@@ -374,5 +377,9 @@ class SkinnedMesh extends Mesh {
 	}
 
 }
+
+// 3rs picking: three's own methods, as they are when this module loads
+const _stockPick = /*@__PURE__*/ ( () => ( { getVertexPosition: SkinnedMesh.prototype.getVertexPosition, applyBoneTransform: SkinnedMesh.prototype.applyBoneTransform } ) )();
+let _pickBound = false;
 
 export { SkinnedMesh };

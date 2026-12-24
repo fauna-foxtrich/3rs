@@ -7,6 +7,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { PointsMaterial } from '../materials/PointsMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { worldOf } from '../wasm/slab.js';
+import { pickBindPoints, rays } from '../wasm/pick.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -30,7 +31,7 @@ class Points extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); pickBindPoints( _stockRaycast ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -164,6 +165,8 @@ class Points extends Object3D {
 		const localThreshold = threshold / ( ( this.scale.x + this.scale.y + this.scale.z ) / 3 );
 		const localThresholdSq = localThreshold * localThreshold;
 
+		if ( rays() !== null && rays().points( this, raycaster, intersects, _ray, localThresholdSq, matrixWorld, testPoint, _position ) ) return; // 3rs picking: the loops below in one wasm call
+
 		const index = geometry.index;
 		const attributes = geometry.attributes;
 		const positionAttribute = attributes.position;
@@ -273,5 +276,6 @@ function testPoint( point, index, localThresholdSq, matrixWorld, raycaster, inte
 // so that a bundle without Points does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Points.prototype.intersectsFrustum )();
 let _stockMarked = false;
+const _stockRaycast = /*@__PURE__*/ ( () => Points.prototype.raycast )(); // 3rs picking
 
 export { Points };

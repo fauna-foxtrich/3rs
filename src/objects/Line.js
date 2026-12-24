@@ -9,6 +9,7 @@ import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
+import { pickLineDistances, pickBindLine, rays } from '../wasm/pick.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
 const _vEnd = /*@__PURE__*/ new Vector3();
@@ -52,7 +53,7 @@ class Line extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); pickBindLine( _stockRaycast ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -151,6 +152,14 @@ class Line extends Object3D {
 		if ( geometry.index === null ) {
 
 			const positionAttribute = geometry.attributes.position;
+
+			const distances = pickLineDistances( positionAttribute, 0 ); // 3rs picking: the loop below in one wasm call
+			if ( distances !== null ) {
+
+				geometry.setAttribute( 'lineDistance', new Float32BufferAttribute( distances, 1 ) ); return this;
+
+			}
+
 			const lineDistances = [ 0 ];
 
 			for ( let i = 1, l = positionAttribute.count; i < l; i ++ ) {
@@ -225,6 +234,8 @@ class Line extends Object3D {
 
 		const localThreshold = threshold / ( ( this.scale.x + this.scale.y + this.scale.z ) / 3 );
 		const localThresholdSq = localThreshold * localThreshold;
+
+		if ( rays() !== null && rays().lines( this, raycaster, intersects, _ray, localThresholdSq, checkIntersection ) ) return; // 3rs picking: the loops below in one wasm call
 
 		const step = this.isLineSegments ? 2 : 1;
 
@@ -374,5 +385,6 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 // so that a bundle without Line does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Line.prototype.intersectsFrustum )();
 let _stockMarked = false;
+const _stockRaycast = /*@__PURE__*/ ( () => Line.prototype.raycast )(); // 3rs picking
 
 export { Line };

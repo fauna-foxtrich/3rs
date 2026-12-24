@@ -11,6 +11,7 @@ import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { raycastMesh } from '../wasm/raycast.js';
 import { worldOf } from '../wasm/slab.js';
+import { pickBindMesh, rays } from '../wasm/pick.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -51,7 +52,7 @@ class Mesh extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); pickBindMesh( _stockPick ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -305,7 +306,10 @@ class Mesh extends Object3D {
 	_computeIntersections( raycaster, intersects, rayLocalSpace ) {
 
 		// 3rs organ "raycast": Rust picks the triangles, checkGeometryIntersection still builds each hit
-		if ( this.getVertexPosition === Mesh.prototype.getVertexPosition && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
+		if ( this.getVertexPosition === _stockPick.getVertexPosition && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
+
+		// 3rs organ "picking": what it declined (morphed, skinned, integer positions ...), every triangle in one call
+		if ( rays() !== null && rays().triangles( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		let intersection;
 
@@ -533,5 +537,16 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 // so that a bundle without Mesh does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Mesh.prototype.intersectsFrustum )();
 let _stockMarked = false;
+
+// 3rs picking: three's own methods, as they are when this module loads
+const _stockPick = /*@__PURE__*/ ( () => ( {
+	proto: Mesh.prototype,
+	getVertexPosition: Mesh.prototype.getVertexPosition,
+	computeIntersections: Mesh.prototype._computeIntersections,
+	updateWorldMatrix: Object3D.prototype.updateWorldMatrix,
+	computeBoundingBox: BufferGeometry.prototype.computeBoundingBox,
+	raycast: Mesh.prototype.raycast,
+	none: Object3D.prototype.raycast
+} ) )();
 
 export { Mesh };

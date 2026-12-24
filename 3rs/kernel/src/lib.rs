@@ -685,3 +685,5 @@ pub unsafe extern "C" fn seam_update_one(i: usize, force: u32) -> u32 {
 // organ/parse, declared last so the core modules' panic locations (line numbers) stay as on trunk
 #[cfg(feature = "parse")]
 mod parse; // load-time mesh-file parsing for the STL / PLY / OBJ loaders; instantiated on its own memory (see the module)
+#[cfg(any(feature = "raycast", feature = "geom"))]
+mod pick; // organ/picking: rays in the raycast module, bounds in the geom module

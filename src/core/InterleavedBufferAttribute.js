@@ -2,6 +2,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { BufferAttribute } from './BufferAttribute.js';
 import { denormalize, normalize, getNormalizationScale } from '../math/MathUtils.js';
 import { log } from '../utils.js';
+import { pickBindInterleaved } from '../wasm/pick.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 
@@ -21,6 +22,8 @@ class InterleavedBufferAttribute {
 	 * @param {boolean} [normalized=false] - Whether the data are normalized or not.
 	 */
 	constructor( interleavedBuffer, itemSize, offset, normalized = false ) {
+
+		if ( _pickBound === false ) { _pickBound = true; pickBindInterleaved( _stockGetters ); } // 3rs picking
 
 		/**
 		 * This flag can be used for type testing.
@@ -579,5 +582,13 @@ class InterleavedBufferAttribute {
 
 }
 
+
+// 3rs picking: three's own accessors, as they are when this module loads
+const _stockGetters = /*@__PURE__*/ ( () => {
+
+	const p = InterleavedBufferAttribute.prototype; return [ p.getX, p.getY, p.getZ, p.getW, p._denormalize ];
+
+} )();
+let _pickBound = false;
 
 export { InterleavedBufferAttribute };

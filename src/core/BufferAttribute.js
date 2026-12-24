@@ -5,6 +5,7 @@ import { StaticDrawUsage, FloatType } from '../constants.js';
 import { fromHalfFloat, toHalfFloat } from '../extras/DataUtils.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { geomOn, geomApply, geomBind, geomTyped, geomAdopt, geomHooks, kGeom, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
+import { pickBindAttribute } from '../wasm/pick.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _vector2 = /*@__PURE__*/ new Vector2();
@@ -32,7 +33,7 @@ class BufferAttribute extends EventDispatcher {
 
 		super();
 
-		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); } // 3rs geom
+		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); pickBindAttribute( _stockGetters ); } // 3rs geom
 
 		if ( Array.isArray( array ) ) {
 
@@ -1095,6 +1096,11 @@ class Float32BufferAttribute extends BufferAttribute {
 // prototype itself on the first construction.
 Object.defineProperty( BufferAttribute.prototype, kGeom, { value: geomHooks, enumerable: false, writable: false, configurable: true } );
 let _geomBound = false;
+const _stockGetters = /*@__PURE__*/ ( () => {
+
+	const p = BufferAttribute.prototype; return [ p.getX, p.getY, p.getZ, p.getW, p._denormalize ];
+
+} )(); // 3rs picking: as they are when this module loads
 
 export {
 	Float32BufferAttribute,

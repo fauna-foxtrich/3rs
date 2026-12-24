@@ -5,6 +5,7 @@ import { error } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
 import { raycastWasm } from '../wasm/raycast.js';
 import { RAYCAST_WASM } from '../wasm/raycast.wasm.js';
+import { pickRays, pickBindRays } from '../wasm/pick.js';
 
 const _matrix = /*@__PURE__*/ new Matrix4();
 
@@ -26,6 +27,7 @@ class Raycaster {
 	constructor( origin, direction, near = 0, far = Infinity ) {
 
 		raycastWasm( RAYCAST_WASM ); // 3rs: the raycast organ's module comes with this class, so a bundle without Raycaster leaves it out
+		pickBindRays( pickRays ); // 3rs picking: the same for its glue
 
 		/**
 		 * The ray used for raycasting.
@@ -204,7 +206,7 @@ class Raycaster {
 	 */
 	intersectObject( object, recursive = true, intersects = [] ) {
 
-		intersect( object, this, intersects, recursive );
+		if ( pickRays.tree( this, null, object, recursive, intersects, _stockLayersTest ) === false ) intersect( object, this, intersects, recursive ); // 3rs picking: a large tree's sphere tests in few calls
 
 		intersects.sort( ascSort );
 
@@ -224,7 +226,9 @@ class Raycaster {
 	 */
 	intersectObjects( objects, recursive = true, intersects = [] ) {
 
-		for ( let i = 0, l = objects.length; i < l; i ++ ) {
+		const done = pickRays.tree( this, objects, null, recursive, intersects, _stockLayersTest ); // 3rs picking
+
+		for ( let i = 0, l = done ? 0 : objects.length; i < l; i ++ ) {
 
 			intersect( objects[ i ], this, intersects, recursive );
 
@@ -269,5 +273,7 @@ function intersect( object, raycaster, intersects, recursive ) {
 	}
 
 }
+
+const _stockLayersTest = /*@__PURE__*/ ( () => Layers.prototype.test )(); // 3rs picking: as it is when this module loads
 
 export { Raycaster };

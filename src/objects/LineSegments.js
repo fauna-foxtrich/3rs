@@ -2,6 +2,7 @@ import { Line } from './Line.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
+import { pickLineDistances } from '../wasm/pick.js';
 
 const _start = /*@__PURE__*/ new Vector3();
 const _end = /*@__PURE__*/ new Vector3();
@@ -45,6 +46,14 @@ class LineSegments extends Line {
 		if ( geometry.index === null ) {
 
 			const positionAttribute = geometry.attributes.position;
+
+			const distances = pickLineDistances( positionAttribute, 1 ); // 3rs picking: the loop below in one wasm call
+			if ( distances !== null ) {
+
+				geometry.setAttribute( 'lineDistance', new Float32BufferAttribute( distances, 1 ) ); return this;
+
+			}
+
 			const lineDistances = [];
 
 			for ( let i = 0, l = positionAttribute.count; i < l; i += 2 ) {
