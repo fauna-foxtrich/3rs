@@ -237,7 +237,7 @@ export function setLayers( o, v ) {
 	if ( p === undefined || lent( o ) ) { own( o, 'layers', v ); return; }
 	const old = o[ kLayers ];
 	if ( old === v ) return;
-	if ( old[ kP ] === ( p + R_LAY ) >>> 2 ) { if ( bLOST === 0 ) bLOST = slab.malloc( 8 ); old[ kP ] = bLOST >>> 2; }
+	if ( old !== null && old !== undefined && old[ kP ] === ( p + R_LAY ) >>> 2 ) { if ( bLOST === 0 ) bLOST = slab.malloc( 8 ); old[ kP ] = bLOST >>> 2; }
 	o[ kLayers ] = v;
 	writes ++;
 	MEM_I32[ ( p + R_LAY ) >>> 2 ] = - 1;
@@ -777,6 +777,22 @@ function projectStock( object, camera, groupOrder, sortObjects, list, state, obj
 let _lodDone = null; // those of this pass (a WeakSet, once there is one): a resumed walk does not call them again
 const LOD_LEVELS = 8; // levels kept per LOD; one with more uses its own update()
 
+function userLod( lods ) {
+
+	for ( let j = 0, n = lods.length; j < n; j ++ ) if ( lods[ j ].autoUpdate === true && lods[ j ].update[ kStock ] !== true ) return true;
+	return false;
+
+}
+
+// the skeleton's update is the user's own. three asks for the skeleton only where the mesh is drawn: one never bound has none
+function ownSkeleton( o ) {
+
+	if ( o.isSkinnedMesh !== true ) return false;
+	const s = o.skeleton;
+	return s !== undefined && s !== null && s.update !== undefined && s.update[ kStock ] !== true;
+
+}
+
 function updateLods( c, ord, camera ) {
 
 	const lods = c.lods, lodPos = c.lodPos, lodFlags = c.lodFlags, lodWorld = c.lodWorld, rec = c.rec, order = ord.ptr >>> 2, cam = camera.layers.mask;
@@ -977,6 +993,10 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( c.bindVersion !== bindVersion && collect( c, ord, scene ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
 	if ( _prof ) cullStats.msPre += performance.now() - tp; // derive and collect (before msSync's span)
 
+	// a LOD with an update() of the user's: three calls it when its walk gets there, with what stands before it in the lists
+	// already and what comes after not read yet. It may change either: the walk is three's
+	if ( c.lods !== null && userLod( c.lods ) ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
 	if ( c.mostlyStock === true ) { cullStats.declined ++; cullStats.stock ++; coverage.declined ++; return 0; }
 
 	if ( ! ( depth >= 0 && depth < RENDER_MAX_DEPTH ) ) { cullStats.stock ++; coverage.declined ++; return 0; } // no frame context at this depth
@@ -1005,9 +1025,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		ord.busy ++; // a user's LOD.update() may change the tree and have it updated: this record stays as it is
 		try { updateLods( c, ord, camera ); } finally { ord.busy --; }
 
-		if ( _lodDone !== null && ( orderOf( scene ) !== ord || c.ordStamp !== ord.stamp ) ) {
+		if ( _lodDone !== null && ( orderOf( scene ) !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) ) {
 
-			// a user's LOD.update changed the tree: three's walk makes this list, without calling those again
+			// code of the user's in there (a level's own `visible`) changed the tree, or gave an object another geometry or material: three's walk makes this list, without calling those again
 			t.drop(); userCode();
 			cullStats.stock ++; coverage.declined ++;
 			projectRec( scene, camera, 0, sortObjects, list, state, objects, frustum, projScreenMatrix );
@@ -1071,7 +1091,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	} catch ( e ) { good = false; } finally { ord.busy --; }
 
-	if ( good === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) { renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
+	if ( good === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) { renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
 
 	const byRust = sortObjects === true && customSort === false;
 
@@ -1353,7 +1373,7 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 		} else {
 
-			if ( ownTest( object ) || ownBounds( object ) || ( object.isSkinnedMesh === true && object.skeleton?.update?.[ kStock ] !== true ) ) userCode(); // as in fill: the shadow pass cannot go by what was read before
+			if ( ownTest( object ) || ownBounds( object ) || ownSkeleton( object ) ) userCode(); // as in fill: the shadow pass cannot go by what was read before
 			projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
 
 		}
@@ -1604,7 +1624,6 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 	const objs = ord.objs;
 	const opaque = list.opaque, transmissive = list.transmissive, transparent = list.transparent;
 	const nvis = t.n; // the kernel's rows
-	if ( c.bindVersion !== bindVersion ) syncBound( c, ord ); // user code since collect (a LOD's update, a getter) bound others
 	const GEOS = c.geos, MATS = c.bmats;
 
 	// three's own code runs inside this loop (objects.update, the stock path of an escape) and may allocate
@@ -1647,7 +1666,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			const bounds = ownTest( o ) || ownBounds( o ); // before the call: it computes them
 			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
 			if ( ok ) ok = account( t, list, k, b0, b1, b2, runs0 );
-			const user = bounds || ( o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true ); // see below
+			const user = bounds || ownSkeleton( o ); // see below
 
 			if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
 
@@ -1672,7 +1691,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 				// a skeleton's update is a kernel call too, not user code (unless it is the user's own)
 				// and the user's own may change anything, the spheres already read included, without a trace
 				let user = false;
-				if ( ( lf & FL_KIND ) !== 0 && o.isSkinnedMesh === true ) { if ( o.skeleton.update[ kStock ] !== true ) user = true; else if ( userEpoch === ep0 ) x0 = slab.crossings; }
+				if ( ( lf & FL_KIND ) !== 0 && o.isSkinnedMesh === true ) { if ( ownSkeleton( o ) ) user = true; else if ( userEpoch === ep0 ) x0 = slab.crossings; }
 
 				if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
 
