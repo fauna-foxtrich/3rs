@@ -88,7 +88,7 @@ export function geomOn() {
 
 // ---- memory -------------------------------------------------------------------------------------
 // One kernel instance, one memory, both the seam's. Addresses are plain non-negative numbers and
-// can exceed 2^31: index typed arrays with `>>>`, never `>>`, and read u32 results from the kernel
+// can exceed 2^31: index typed arrays with `>>>`, never with the signed shift, and read u32 results from the kernel
 // with `>>> 0`.
 
 let buf = null, U8, U32, F64;

@@ -29,7 +29,7 @@ for k in 'XYZ': m('f03: get' + k, G, f'a.get{k} === p.get{k}', 'true')
 m('f03: interleaved', G, 'a.isInterleavedBufferAttribute === true ? own.interleaved : own.plain', 'a.isInterleavedBufferAttribute === true ? { getX: a.getX, getY: a.getY, getZ: a.getZ } : own.plain')
 m('f04: stride', C, 'c.stride !== attrStride( position ) || ', '')
 m('f04: offset', C, ' || c.offset !== attrOffset( position )', '')
-m('f07: extensible', C, 'if ( Object.isExtensible( geometry ) === false ) return false;', '')
+# (f07 has none: a frozen geometry is refused by stamp.js, and where the engine would take the note the raycast is right too)
 # f06
 LIVE = 'BAp = own.plain = accessors;'
 m('f06: live prototype (geom)', 'src/wasm/geom.js', LIVE, 'own.plain = accessors; BAp = globalThis.__proto;')
