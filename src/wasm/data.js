@@ -122,12 +122,12 @@ const as = C => ( b, p, n ) => new C( b.slice( p, p + n ) );
 
 /**
  * applyMatrix4 / applyMatrix3 / applyNormalMatrix / transformDirection, `op` as geom.js's APPLY_*; normalizeNormals, `op` 4.
- * Numbers that need no conversion: floats gain from 5000 elements on, but not from normalizing alone; integers hardly ever.
+ * Numbers that need no conversion: floats gain from 20000 elements on, but not from normalizing alone; integers hardly ever.
  */
 export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => {
 
 	const half = a.isFloat16BufferAttribute, l = [ read( a, 32 ) ], e = m ? m.elements : [], go = l => run( op, l, 0, e );
-	if ( ! ( a.normalized || half || big( a.count, op !== 4 && /^F/.test( a.array[ Symbol.toStringTag ] ) ? 5000 : Infinity ) ) || ( op === 1 && a.itemSize !== 3 ) ) return false;
+	if ( ! ( a.normalized || half || big( a.count, op !== 4 && /^F/.test( a.array[ Symbol.toStringTag ] ) ? 20000 : Infinity ) ) || ( op === 1 && a.itemSize !== 3 ) ) return false;
 	return half ? go( l ) : blocks( l, go ); // a half float can turn out to be three's half-way
 
 } );
@@ -141,7 +141,7 @@ function bounds( a, ops ) {
 }
 
 /** Box3.setFromBufferAttribute */
-export const dataBox = /*@__PURE__*/ odd( 5000, ( a, box ) => {
+export const dataBox = /*@__PURE__*/ odd( 10000, ( a, box ) => {
 
 	const { min, max } = box;
 	const r = own.geometry !== null && stockBox( box, V3.min, V3.max ) && bounds( a, [ BOX ] );
