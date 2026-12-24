@@ -1,0 +1,96 @@
+{
+	"gate": 1,
+	"mode": "full",
+	"date": "2026-12-24T11:27:59.832Z",
+	"seconds": 99.618,
+	"verdict": {
+		"status": "pass",
+		"mayMerge": false,
+		"authoritative": false,
+		"failing": [],
+		"note": "passes, but this run is not authoritative (no real GPU, or --only): it cannot approve a merge"
+	},
+	"headline": {
+		"tests": "not run",
+		"speed": "not measured",
+		"render": "GL call trace equality: not run"
+	},
+	"renderGate": {
+		"by": "GL call trace equality",
+		"why": "no declared draw-stream change: the call stream must be identical to base",
+		"result": "not run"
+	},
+	"declared": {
+		"changesDrawStream": false,
+		"by": null,
+		"entries": []
+	},
+	"head": {
+		"sha": "1204cdfdc3f7fc19383e43551f325e9b6a86d535",
+		"branch": "rel8",
+		"dirty": 0
+	},
+	"base": {
+		"ref": "7e89746",
+		"sha": "7e89746a687bb88271253698fa108b1dd59825d0"
+	},
+	"organBase": {
+		"ref": "7e89746",
+		"sha": "7e89746a687bb88271253698fa108b1dd59825d0",
+		"label": "base"
+	},
+	"env": {
+		"node": "v22.24.0",
+		"chrome": "Google Chrome 159.0.8154.113",
+		"platform": "darwin 25.4.0",
+		"cpu": "Apple M1 Max",
+		"cores": 10,
+		"host": "faunas-mbp.lan",
+		"renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+		"webgpuAdapter": "apple | metal-3",
+		"softwareRenderer": false
+	},
+	"timings": {
+		"pixels": 98.002
+	},
+	"components": {
+		"pixels": {
+			"status": "pass",
+			"renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+			"webgpuAdapter": "apple | metal-3",
+			"software": false,
+			"authoritative": true,
+			"declared": false,
+			"pixelThreshold": 0.02,
+			"maxDifferent": 0,
+			"examples": [
+				"webaudio_orientation",
+				"webgl_loader_gltf",
+				"webgl_loader_gltf_instancing",
+				"webgl_loader_gltf_transmission",
+				"misc_controls_fly",
+				"webgl_clipculldistance",
+				"webgl_lightprobes_complex"
+			],
+			"baseCached": false,
+			"msBase": 65521,
+			"msHead": 29438,
+			"rendered": 7,
+			"compared": 7,
+			"identical": 7,
+			"unstable": [],
+			"regressions": [],
+			"headOnlyFailures": [],
+			"failedOnBoth": [],
+			"shipped": {
+				"total": 7,
+				"head": 4,
+				"base": 4
+			},
+			"rows": [],
+			"diffImages": null,
+			"kernelIdle": [],
+			"summary": "7/7 examples drawn the same as base on ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version) (threshold 0.02, 0 pixels allowed); the kernel ran in 7 of 7 WebGL examples; advisory, three's shipped references: head 4/7, base 4/7"
+		}
+	}
+}
