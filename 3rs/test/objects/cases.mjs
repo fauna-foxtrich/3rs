@@ -560,6 +560,23 @@ test( 'late: a frustum test of the user\'s that changes a material, a draw range
 	}
 
 } );
+test( 'late: the user\'s code in the part of the walk that three\'s own code takes over', () => { // a sphere the kernel computes (the BatchedMesh's) ends ours
+
+	for ( const by of [ 'frustum test', 'computeBoundingSphere', 'LOD.update' ] ) {
+
+		const h = hall( { shadows: true } ), g = new T.BoxGeometry(), o = by === 'LOD.update' ? new T.LOD() : new T.Mesh( g, h.m );
+		const bm = new T.BatchedMesh( 4, 100, 100, h.m ), id = bm.addGeometry( new T.BoxGeometry() ); bm.castShadow = true; bm.addInstance( id );
+		h.s.add( bm, o ); h.s.children.splice( 1, 0, ...h.s.children.splice( - 2 ) ); // before the crowd
+		let on = false; const what = () => { say( 'asked', by === 'LOD.update' ? '' : h.st.log.length ); if ( on ) { on = false; h.g.boundingSphere = far(); } };
+		if ( by === 'frustum test' ) o.intersectsFrustum = () => { what(); return true; };
+		else if ( by === 'LOD.update' ) o.update = what;
+		else { const was = g.computeBoundingSphere; g.computeBoundingSphere = function () { what(); was.call( this ); }; }
+		h.frame(); h.frame( 1 );
+		for ( let i = 2; i < 5; i ++ ) { on = i === 3; bm.boundingSphere = null; g.boundingSphere = null; h.frame( i ); }
+
+	}
+
+} );
 test( 'late: for-in over a mesh', () => { for ( const o of [ new T.Mesh(), new T.Line(), new T.Points(), new T.Group() ] ) { const a = []; for ( const k in o ) if ( T.EventDispatcher.prototype[ k ] === undefined && typeof o[ k ] !== 'function' ) a.push( k ); say( a.sort().filter( k => k !== 'isQuaternion' ) ); } } );
 
 test( 'memory: a sort function that puts more items into the list', () => {

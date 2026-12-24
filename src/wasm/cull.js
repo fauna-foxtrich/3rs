@@ -1240,9 +1240,14 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 		} else if ( object.isLOD ) {
 
-			if ( object.autoUpdate === true && ( _lodDone === null || _lodDone.has( object ) === false ) ) object.update( camera );
+			if ( object.autoUpdate === true && ( _lodDone === null || _lodDone.has( object ) === false ) ) { if ( object.update[ kStock ] !== true ) userCode(); object.update( camera ); }
 
-		} else projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
+		} else {
+
+			if ( ownTest( object ) || ownBounds( object ) || ( object.isSkinnedMesh === true && object.skeleton?.update?.[ kStock ] !== true ) ) userCode(); // as in fill: the shadow pass cannot go by what was read before
+			projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+		}
 
 	}
 
