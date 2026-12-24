@@ -1,4 +1,4 @@
-// Organ modules that are fetched, never embedded (geom, solids: src/wasm/geom.js, "loading"): who starts the download, who does
+// Organ modules that are fetched, never embedded (geom, solids, data: src/wasm/geom.js, "loading"): who starts the download, who does
 // not, and that a program sees the same numbers, and WebGL the same calls and buffers, whether the module never comes, was
 // there from the start, or arrives between any two operations, also in the middle of a frame (from inside an onBeforeRender
 // or onBeforeShadow).
@@ -11,13 +11,23 @@ import { fileURLToPath } from 'node:url';
 
 const src = new URL( '../../../src/', import.meta.url ).href;
 
+// organ data's layouts: positions and normals as normalized integers, the uv interleaved with something else
+function odd( T, g ) {
+
+	const { position, normal, uv } = g.attributes, n = position.count, small = a => new T.BufferAttribute( new Int16Array( a.array.map( x => x * 8000 ) ), 3, true );
+	const lanes = new T.InterleavedBuffer( new Float32Array( n * 4 ), 4 );
+	for ( let i = 0; i < n; i ++ ) lanes.array.set( [ uv.getX( i ), uv.getY( i ), i, - i ], i * 4 );
+	return g.setAttribute( 'position', small( position ) ).setAttribute( 'normal', small( normal ) ).setAttribute( 'uv', new T.InterleavedBufferAttribute( lanes, 2, 0 ) );
+
+}
+
 // one program, in steps; the organ may arrive between any two of them
 function* program( T ) {
 
 	const out = [];
 	const note = g => { for ( const k of Object.keys( g.attributes ) ) out.push( Buffer.from( g.attributes[ k ].array.buffer.slice( g.attributes[ k ].array.byteOffset, g.attributes[ k ].array.byteOffset + g.attributes[ k ].array.byteLength ) ).toString( 'base64' ) ); if ( g.index ) out.push( g.index.array.join() ); out.push( JSON.stringify( [ g.boundingBox, g.boundingSphere ] ) ); };
 	const m = new T.Matrix4().makeRotationX( 0.3 ).setPosition( 1, 2, 3 );
-	for ( const make of [ () => new T.SphereGeometry( 2, 60, 40 ), () => new T.BoxGeometry( 1, 2, 3, 20, 20, 20 ), () => new T.PlaneGeometry( 3, 4, 50, 40 ), () => new T.TorusKnotGeometry( 1, 0.3, 40, 8 ), () => new T.CylinderGeometry( 1, 2, 3, 20, 4 ) ] ) {
+	for ( const make of [ () => new T.SphereGeometry( 2, 60, 40 ), () => new T.BoxGeometry( 1, 2, 3, 20, 20, 20 ), () => new T.PlaneGeometry( 3, 4, 50, 40 ), () => new T.TorusKnotGeometry( 1, 0.3, 40, 8 ), () => new T.CylinderGeometry( 1, 2, 3, 20, 4 ), () => odd( T, new T.SphereGeometry( 2, 40, 30 ) ) ] ) {
 
 		const g = make(); yield out;
 		g.computeBoundingBox(); g.computeBoundingSphere(); note( g ); yield out;
@@ -83,7 +93,7 @@ const CASES = {
 
 		for ( let i = 0; i < 8; i ++ ) {
 
-			const mesh = new T.Mesh( i % 2 ? new T.SphereGeometry( 1, 16, 12 ) : new T.PlaneGeometry( 2, 2, 12, 12 ), new T.MeshLambertMaterial( { color: i * 1000 } ) );
+			const mesh = new T.Mesh( i % 2 ? new T.SphereGeometry( 1, 16, 12 ) : ( i % 4 ? odd( T, new T.PlaneGeometry( 2, 2, 12, 12 ) ) : new T.PlaneGeometry( 2, 2, 12, 12 ) ), new T.MeshLambertMaterial( { color: i * 1000 } ) );
 			mesh.position.set( i - 4, i % 3, 0 ); mesh.castShadow = mesh.receiveShadow = true;
 			mesh.onBeforeRender = mesh.onBeforeShadow = () => work( i );
 			meshes.push( mesh ); scene.add( mesh );
@@ -106,12 +116,12 @@ if ( process.argv[ 2 ] === '--case' ) {
 	globalThis.__3RS = { off: sweep && k < 0 ? true : [], holdOrgans: sweep, alwaysWasm: sweep };
 	const T = await import( src + 'Three.js' ), S = await import( src + 'wasm/slab.js' );
 	if ( sweep === false ) await answer( { why: await CASES[ name ]( T, S ) } );
-	const { geomStats } = await import( src + 'wasm/geom.js' ), solids = await import( src + 'wasm/solids.js' );
+	const { geomStats } = await import( src + 'wasm/geom.js' ), solids = await import( src + 'wasm/solids.js' ), data = await import( src + 'wasm/data.js' );
 	await organsHere( new URL( '../', src ).href );
 	let before = 0;
-	const work = () => geomStats.crossings + solids.coverage.handled;
+	const work = () => geomStats.crossings + solids.coverage.handled + data.coverage.handled;
 	const r = await CASES[ name ]( T, S, () => { before = work(); S.slab.arrive(); }, k );
-	await answer( { hash: createHash( 'md5' ).update( JSON.stringify( r.value ) ).digest( 'hex' ), items: r.value.length, moments: r.moments, before, after: work() - before } );
+	await answer( { hash: createHash( 'md5' ).update( JSON.stringify( r.value ) ).digest( 'hex' ), items: r.value.length, moments: r.moments, before, after: work() - before, data: data.coverage.handled } );
 
 }
 
@@ -128,7 +138,7 @@ for ( const name of [ 'arrival', 'frame' ] ) {
 	for ( let i = 0; i < ks.length; i += 6 ) await Promise.all( ks.slice( i, i + 6 ).map( async k => {
 
 		const r = await one( name, k );
-		check( `${name}, arrival at ${k} of ${stock.moments}`, r.why || ( r.hash !== stock.hash ? 'differs from stock' : ( r.before > 0 ? 'the organ worked before it arrived' : ( r.after === 0 && k < stock.moments - 1 ? 'the kernel never ran' : null ) ) ) );
+		check( `${name}, arrival at ${k} of ${stock.moments}`, r.why || ( r.hash !== stock.hash ? 'differs from stock' : ( r.before > 0 ? 'the organ worked before it arrived' : ( r.after === 0 && k < stock.moments - 1 ? 'the kernel never ran' : ( k === 0 && r.data === 0 ? 'organ data never ran' : null ) ) ) ) );
 
 	} ) );
 	console.log( `${name}: ${stock.moments} moments, ${stock.items} records each` );

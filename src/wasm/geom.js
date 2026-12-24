@@ -78,13 +78,13 @@ function tally( r ) { if ( r === false || r === null || r === undefined ) covera
 // may be user code that starts another. That one is told `no`: three's own JS does it.
 let busy = false;
 
-function once( fn, no ) {
+function once( fn, no, count = tally ) {
 
 	return function ( a, b, c, d, e, f, g, h, i ) {
 
-		if ( busy === true ) { coverage.declined ++; return no; }
+		if ( busy === true ) return count( no );
 		busy = true;
-		try { return tally( fn( a, b, c, d, e, f, g, h, i ) ); } finally { busy = false; }
+		try { return count( fn( a, b, c, d, e, f, g, h, i ) ); } finally { busy = false; }
 
 	};
 
@@ -154,11 +154,16 @@ function talloc( size ) {
 // Starts an operation. Anything still held is from an operation that threw part-way: drop it.
 function begin( n ) { // n: elements to go through
 
+	open();
+	if ( slab.organReady( 'geom', GEOM_WASM, ALWAYS || n > LARGE ) === false ) failed = true; // a fetched module still on its way: this operation goes to stock
+
+}
+
+function open() { // organ data's operations begin here
 
 	if ( tP.length > 0 || bump > 0 || failed ) end();
 	gOpen = false;
 	sync();
-	if ( slab.organReady( 'geom', GEOM_WASM, ALWAYS || n > LARGE ) === false ) failed = true; // a fetched module still on its way: this operation goes to stock
 
 }
 
@@ -375,6 +380,9 @@ function indexKind( a ) {
 	return kind;
 
 }
+
+// organ data (data.js) works in this organ's scratch memory, one operation of either at a time
+export { once, open as begin, end, talloc, stage, stageOut, unstage, failed, fresh };
 
 // What three's own loops call besides the accessors, as it was when this module loaded: patched later, it is user code, and
 // the operation is stock's. Asked after the size tests. The prototypes stand in S because looking them up costs about 10 ns.

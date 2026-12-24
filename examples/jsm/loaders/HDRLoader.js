@@ -6,6 +6,7 @@ import {
 	LinearFilter,
 	LinearSRGBColorSpace
 } from 'three';
+import { imageRGBE } from '../wasm/image.js'; // 3rs
 
 /**
  * A loader for the RGBE HDR texture format.
@@ -396,7 +397,7 @@ class HDRLoader extends DataTextureLoader {
 				numElements = image_rgba_data.length / 4;
 				const floatArray = new Float32Array( numElements * 4 );
 
-				for ( let j = 0; j < numElements; j ++ ) {
+				if ( ! imageRGBE( image_rgba_data, floatArray ) ) for ( let j = 0; j < numElements; j ++ ) {
 
 					RGBEByteToRGBFloat( image_rgba_data, j * 4, floatArray, j * 4 );
 
@@ -411,7 +412,7 @@ class HDRLoader extends DataTextureLoader {
 				numElements = image_rgba_data.length / 4;
 				const halfArray = new Uint16Array( numElements * 4 );
 
-				for ( let j = 0; j < numElements; j ++ ) {
+				if ( ! imageRGBE( image_rgba_data, halfArray ) ) for ( let j = 0; j < numElements; j ++ ) {
 
 					RGBEByteToRGBHalf( image_rgba_data, j * 4, halfArray, j * 4 );
 

@@ -6,7 +6,7 @@ export async function organsHere( base ) {
 
 	const { slab } = await import( base + 'src/wasm/slab.js' ).catch( () => ( {} ) );
 	if ( ! slab ) return;
-	for ( const name of [ 'geom', 'solids' ] ) {
+	for ( const name of [ 'geom', 'solids', 'data' ] ) {
 
 		if ( await import( base + 'src/wasm/' + name + '.wasm.js' ).catch( () => null ) !== null ) continue; // embedded: an older tree
 		const m = await import( base + 'src/wasm/' + name + '.wasm.url.js' ).catch( () => null );
