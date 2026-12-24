@@ -61,7 +61,7 @@ class ExtrudeGeometry extends BufferGeometry {
 		// 3rs: every shape (sampling, bevels, triangulation, faces, world UVs) in one wasm call;
 		// null = a custom curve or option the kernel does not mirror, the JS below runs instead
 
-		if ( options !== null && options !== undefined && options.UVGenerator === undefined && shapeOn() ) {
+		if ( options !== null && options !== undefined && options.UVGenerator === undefined && ShapeUtils.triangulateShape === _stockTriangulate && ShapeUtils.isClockWise === _stockIsClockWise && shapeOn() ) {
 
 			const fast = extrudeBuffers( shapes, options );
 
@@ -934,5 +934,9 @@ function toJSON( shapes, options, data ) {
  * @property {?Curve} [extrudePath=null] - A 3D spline path along which the shape should be extruded. Bevels not supported for path extrusion.
  * @property {Object} [UVGenerator] - An object that provides UV generator functions for custom UV generation.
  **/
+
+// 3rs: the steps the kernel stands in for, before user code can patch them
+const _stockTriangulate = /*@__PURE__*/ ( () => ShapeUtils.triangulateShape )();
+const _stockIsClockWise = /*@__PURE__*/ ( () => ShapeUtils.isClockWise )();
 
 export { ExtrudeGeometry };

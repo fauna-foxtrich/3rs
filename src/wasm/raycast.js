@@ -338,7 +338,7 @@ function plan( c, geometry, multi ) {
 
 	// what the copies can represent exactly
 	const pa = attrArray( position );
-	if ( ! ( pa instanceof Float32Array ) ) return false;
+	if ( ! ( pa instanceof Float32Array ) || pa.length === 0 ) return false; // (0: transferred to a worker, perhaps)
 	const interleaved = position.isInterleavedBufferAttribute === true;
 	if ( interleaved === false && position.isBufferAttribute !== true ) return false;
 	if ( ! Number.isInteger( c.stride ) || ! Number.isInteger( c.offset ) || c.stride < 1 || c.offset < 0 ) return false;

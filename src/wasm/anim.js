@@ -132,6 +132,14 @@ class SkeletonState {
 
 }
 
+/** Skeleton.dispose: the bones of the table are not kept past it. */
+export function skeletonDispose( skeleton ) {
+
+	const st = skeleton[ kSkel ];
+	if ( st !== undefined ) { st.n = - 1; st.bones = []; }
+
+}
+
 function buildSkeleton( skeleton, st ) {
 
 	const bones = skeleton.bones;
@@ -1771,6 +1779,15 @@ export function mixerEnd( ms, accuIndex ) {
 
 	}
 
+	current = ms.prev;
+	ms.prev = null;
+
+}
+
+// User code threw out of an update: stock has evaluated and accumulated the tracks before that point, and applied nothing.
+export function mixerThrew( ms ) {
+
+	if ( nCmd > 0 ) flush();
 	current = ms.prev;
 	ms.prev = null;
 

@@ -4,7 +4,9 @@
 // and what the user's code saw, in order. Side B also checks that the ordinary form of each thing still takes the kernel.
 import { stats as animStats } from '../../../src/wasm/anim.js';
 import { coverage as rays } from '../../../src/wasm/raycast.js';
-import { geomStats } from '../../../src/wasm/geom.js';
+import { geomStats, coverage as geoms } from '../../../src/wasm/geom.js';
+import { coverage as shapes3rs } from '../../../src/wasm/shape.js';
+import { slab } from '../../../src/wasm/slab.js';
 
 export const name = 'area4';
 
@@ -293,9 +295,174 @@ function nested( { record, side } ) {
 
 }
 
+// ---- second reading: user code that builds, throws or adds in the middle of an operation
+
+const grow = () => { if ( slab.memory !== null ) slab.free( slab.malloc( slab.memory.buffer.byteLength >> 1 ) ); };
+const took = ( cov, side, label, fn ) => { const n = cov.handled; fn(); if ( side === 'B' && cov.handled === n ) throw new Error( `area4: ${label} left the kernel path` ); };
+
+function sorting( { THREE, record } ) {
+
+	for ( const [ what, at, act ] of [
+		[ 'adds', 0, ( b, add ) => add( 0.5 ) ], [ 'adds later', 2, ( b, add ) => add( 0.5 ) ], [ 'adds twice', 0, ( b, add ) => { add( 0.5 ); add( 1.5 ); } ],
+		[ 'more room', 0, ( b, add ) => { b.setInstanceCount( 20 ); add( 0.5 ); } ], [ 'deletes', 0, b => b.deleteInstance( 0 ) ], [ 'nothing', 0, () => {} ]
+	] ) {
+
+		const b = new THREE.BatchedMesh( 10, 1000, 1000, new THREE.MeshBasicMaterial() ), g = b.addGeometry( new THREE.BoxGeometry() );
+		const add = x => b.setMatrixAt( b.addInstance( g ), new THREE.Matrix4().makeTranslation( x, 0, x ) );
+		add( - 2 ); add( 2 );
+		let frame = 0;
+		b.setCustomSort( list => { if ( frame === at ) act( b, add ); list.sort( ( p, q ) => p.z - q.z ); } );
+		const cam = new THREE.PerspectiveCamera( 60, 1.6, 0.1, 100 ); cam.position.z = 10; cam.updateMatrixWorld(); b.updateMatrixWorld();
+
+		for ( ; frame < 5; frame ++ ) {
+
+			b.onBeforeRender( {}, null, cam, b.geometry, b.material );
+			const n = b._multiDrawCount;
+			record( `sort ${what}`, [ n, ...b._multiDrawStarts.slice( 0, n ), ...b._multiDrawCounts.slice( 0, n ), ...b._indirectTexture.image.data.slice( 0, n ) ] );
+
+		}
+
+	}
+
+}
+
+function throwing( { THREE, record } ) {
+
+	for ( const where of [ 'evaluate', 'setter', 'loop' ] ) {
+
+		const one = new THREE.Object3D(), two = new THREE.Object3D(), T = [ 0, 1 ];
+		one.name = 'one'; let v = 0, armed = false; const boom = () => { if ( armed ) { armed = false; throw new Error( 'boom' ); } };
+		Object.defineProperty( one, 'heat', { get: () => v, set: x => { if ( where === 'setter' ) boom(); v = x; } } );
+		const user = where === 'evaluate' ? new THREE.BooleanKeyframeTrack( '.visible', T, [ true, false ] ) : new THREE.NumberKeyframeTrack( '.heat', T, [ 0, 5 ] ); // (a number would make the kernel catch up before it)
+		if ( where === 'evaluate' ) { const make = user.createInterpolant; user.createInterpolant = function ( r ) { const ip = make.call( this, r ), e = ip.evaluate; ip.evaluate = function ( t ) { boom(); return e.call( this, t ); }; return ip; }; }
+		const move = to => new THREE.VectorKeyframeTrack( '.position', T, [ 0, 0, 0, to, 1, 2 ] );
+		const a = new THREE.AnimationMixer( one ), b = new THREE.AnimationMixer( two );
+		if ( where === 'loop' ) a.addEventListener( 'loop', boom );
+		const first = a.clipAction( new THREE.AnimationClip( 'a', 1, [ move( 10 ) ] ) ).play(), second = a.clipAction( new THREE.AnimationClip( 'b', 1, [ user ] ) ).play();
+		b.clipAction( new THREE.AnimationClip( 'c', 1, [ move( 20 ) ] ) ).play();
+		a.update( 0.25 ); b.update( 0.25 );
+		const weights = () => a._bindings.flatMap( m => [ m.cumulativeWeight, m.cumulativeWeightAdditive ] );
+		armed = true;
+		let error = 'none'; try { a.update( where === 'loop' ? 0.9 : 0.25 ); } catch ( e ) { error = e.message; }
+		record( `${where} throws`, error ); record( `${where} weights`, weights() ); record( `${where} place`, [ ...one.position, v, one.visible ? 1 : 0 ] );
+		for ( const m of a._bindings ) m.cumulativeWeight = 0;
+		b.update( 0.1 ); record( `${where} weights after another mixer`, [ ...weights(), ...two.position ] );
+		first.stop(); first.play(); second.setEffectiveWeight( 0.5 );
+		for ( let f = 0; f < 3; f ++ ) { a.update( 0.1 ); b.update( 0.1 ); record( `${where} afterwards`, [ ...weights(), ...one.position, v, ...two.position ] ); }
+
+	}
+
+}
+
+function reentry( { THREE, record, side } ) {
+
+	const poly = ( n, r ) => Array.from( { length: n }, ( _, i ) => new THREE.Vector2( r * Math.cos( i / n * 6.283 ), r * Math.sin( i / n * 6.283 ) ) );
+	const show = ( label, g ) => { for ( const k in g.attributes ) record( `${label} ${k}`, g.attributes[ k ].array ); if ( g.index ) record( `${label} index`, g.index.array ); };
+	const curve = () => new THREE.CatmullRomCurve3( [ new THREE.Vector3(), new THREE.Vector3( 1, 2, 0 ), new THREE.Vector3( 2, 0, 1 ), new THREE.Vector3( 3, 1, 1 ) ] );
+	const inner = {
+		shape: () => show( 'inner shape', new THREE.ShapeGeometry( new THREE.Shape( poly( 16, 5 ) ) ) ),
+		two: () => show( 'inner two shapes', new THREE.ShapeGeometry( [ new THREE.Shape( poly( 40, 5 ) ), new THREE.Shape( poly( 30, 2 ) ) ] ) ),
+		faces: () => record( 'inner faces', THREE.ShapeUtils.triangulateShape( poly( 400, 5 ), [] ).flat() ),
+		extrude: () => show( 'inner extrude', new THREE.ExtrudeGeometry( new THREE.Shape( poly( 18, 5 ) ), { steps: 2 } ) ),
+		tube: () => show( 'inner tube', new THREE.TubeGeometry( curve(), 20, 1, 6 ) ),
+		grow
+	};
+	const hook = ( o, key, fn ) => { let v = o[ key ], on = true; Object.defineProperty( o, key, { get: () => { if ( on ) { on = false; fn(); } return v; }, set: x => { v = x; }, configurable: true } ); };
+	const outer = {
+		shape: fn => { const s = new THREE.Shape( poly( 20, 10 ) ); hook( s.curves[ 5 ], 'v1', fn ); return () => show( 'shape', new THREE.ShapeGeometry( s ) ); },
+		'shape, point': fn => { const s = new THREE.Shape( poly( 20, 10 ) ); hook( s.curves[ 3 ].v2, 'x', fn ); return () => show( 'shape, point', new THREE.ShapeGeometry( s ) ); },
+		faces: fn => { const p = poly( 16, 10 ); hook( p[ 3 ], 'x', fn ); return () => record( 'faces', THREE.ShapeUtils.triangulateShape( p, [] ).flat() ); },
+		extrude: fn => { const s = new THREE.Shape( poly( 20, 10 ) ); hook( s.curves[ 7 ].v1, 'y', fn ); return () => show( 'extrude', new THREE.ExtrudeGeometry( s, { extrudePath: curve(), steps: 9 } ) ); },
+		tube: fn => { const c = curve(); hook( c.points[ 1 ], 'y', fn ); return () => show( 'tube', new THREE.TubeGeometry( c, 30, 1, 5 ) ); },
+		'tube, lengths': fn => { const c = curve(); hook( c, 'cacheArcLengths', fn ); return () => show( 'tube, lengths', new THREE.TubeGeometry( c, 30, 1, 5 ) ); }
+	};
+	for ( const o in outer ) for ( const i in inner ) outer[ o ]( inner[ i ] )();
+
+	for ( const o in outer ) { const go = outer[ o ]( () => {} ); took( shapes3rs, side, o, go ); }
+	const thrower = outer.shape( () => { throw new Error( 'no' ); } ); let error = 'none'; try { thrower(); } catch ( e ) { error = e.message; }
+	record( 'shape, a getter throws', error ); took( shapes3rs, side, 'shape after a throw', outer.shape( () => {} ) );
+
+	// an arc-length table of the user's that does not start at 0
+	for ( const table of [ [ 1, 2, 3 ], [ 0, 2, 3 ] ] ) { const c = curve(); c.arcLengthDivisions = 2; c.cacheArcLengths = table; let r; try { r = c.getSpacedPoints( 16 ).flatMap( p => [ ...p ] ); } catch ( e ) { r = e.name; } record( 'arc lengths', r ); }
+
+	// ShapeUtils patched
+	for ( const k of [ 'triangulateShape', 'isClockWise' ] ) { let n = 0; patched( THREE.ShapeUtils, k, f => function ( ...a ) { n ++; return f.apply( this, a ); }, () => { new THREE.ShapeGeometry( new THREE.Shape( poly( 20, 1 ) ) ); new THREE.ExtrudeGeometry( new THREE.Shape( poly( 20, 1 ) ), { depth: 1 } ); } ); record( `ShapeUtils.${k} calls`, n ); }
+
+	// the same for the geometry kernels
+	const sphere = () => new THREE.SphereGeometry( 1, 20, 14 );
+	const busy = { bounds: () => { const g = new THREE.SphereGeometry( 3, 22, 14 ); g.computeBoundingBox(); /* (nothing that applies a matrix: stock's own shared vector would not survive it) */ return [ ...g.boundingBox.min ]; }, normals: () => { const g = sphere(); g.computeVertexNormals(); return g.attributes.normal.array; }, grow: () => { grow(); return 0; } };
+
+	for ( const i in busy ) {
+
+		let on = true; const fire = () => { if ( on ) { on = false; record( 'inner ' + i, busy[ i ]() ); } };
+		const m = new THREE.Matrix4().makeTranslation( 10, 20, 30 ), e = m.elements.slice();
+		m.elements = new Proxy( e, { get: ( t, k ) => { if ( k === '5' ) fire(); return t[ k ]; } } );
+		let g = sphere(); took( geoms, side, 'applyMatrix4', () => g.attributes.position.applyMatrix4( m ) ); record( `matrix elements, ${i}`, g.attributes.position.array );
+
+		g = sphere(); { const a = g.index.array; let left = i === 'grow' ? 1 : 1e9, inside = false; Object.defineProperty( g.index, 'array', { get: () => { if ( ! inside && left -- > 0 ) { inside = true; busy[ i ](); inside = false; } return a; } } ); }
+		took( geoms, side, 'computeVertexNormals', () => g.computeVertexNormals() ); record( `index.array getter, ${i}`, g.attributes.normal.array );
+
+		on = true; g = sphere(); g.boundingBox = new THREE.Box3(); hook( g.boundingBox.min, 'x', () => {} );
+		{ let x = 0; Object.defineProperty( g.boundingBox.max, 'x', { get: () => x, set: v => { if ( v > 0 ) fire(); x = v; }, configurable: true } ); }
+		g.computeBoundingBox(); record( `box setter, ${i}`, [ ...g.boundingBox.min, ...g.boundingBox.max ] );
+
+		on = true; g = sphere(); g.boundingSphere = new THREE.Sphere(); g.translate( 1, 2, 3 );
+		{ let x = 0; Object.defineProperty( g.boundingSphere.center, 'x', { get: () => x, set: v => { if ( v > 0.9 ) fire(); x = v; }, configurable: true } ); }
+		g.computeBoundingSphere(); record( `sphere setter, ${i}`, [ ...g.boundingSphere.center, g.boundingSphere.radius ] );
+
+		on = true; g = sphere(); g.clearGroups(); const n = g.index.count; g.addGroup( 0, n / 2 - n / 2 % 3 ); g.addGroup( n / 2 - n / 2 % 3, 30 );
+		{ let reads = 0; const c = g.groups[ 1 ].count; Object.defineProperty( g.groups[ 1 ], 'count', { get: () => { reads ++; fire(); return c; } } ); }
+		took( geoms, side, 'computeTangents', () => g.computeTangents() ); record( `group getter, ${i}`, g.attributes.tangent.array );
+
+	}
+
+}
+
+function small( { THREE, record, side } ) {
+
+	// patched math under picking
+	const ray = () => new THREE.Raycaster( new THREE.Vector3( 0.1, 0.05, 5 ), new THREE.Vector3( 0, 0, - 1 ) );
+	const im = new THREE.InstancedMesh( sphereOf( THREE ), new THREE.MeshBasicMaterial(), 30 );
+	for ( let i = 0; i < 30; i ++ ) im.setMatrixAt( i, new THREE.Matrix4().makeTranslation( i * 3, 0, 0 ) );
+	const bm = new THREE.BatchedMesh( 30, 1000, 3000, new THREE.MeshBasicMaterial() ), id = bm.addGeometry( sphereOf( THREE ) );
+	for ( let i = 0; i < 30; i ++ ) bm.setMatrixAt( bm.addInstance( id ), new THREE.Matrix4().makeTranslation( i * 3, 0, 0 ) );
+	const mesh = new THREE.Mesh( sphereOf( THREE ), new THREE.MeshBasicMaterial() );
+	for ( const o of [ im, bm, mesh ] ) o.updateMatrixWorld();
+	const hits = ( label, o ) => record( label, ray().intersectObject( o ).flatMap( h => [ h.distance, h.faceIndex, h.instanceId, h.batchId ] ) );
+
+	for ( const [ proto, k ] of [ [ THREE.Ray.prototype, 'intersectTriangle' ], [ THREE.Ray.prototype, 'intersectSphere' ], [ THREE.Vector3.prototype, 'fromBufferAttribute' ] ] ) for ( const o of [ im, bm, mesh ] ) {
+
+		let n = 0;
+		patched( proto, k, f => function ( ...a ) { n ++; return f.apply( this, a ); }, () => hits( `${k} patched, ${o.type}`, o ) );
+		record( `${k} calls, ${o.type}`, n );
+
+	}
+
+	// positions transferred to a worker, before the first ray and after it
+	for ( const later of [ false, true ] ) for ( const what of [ 'position', 'index' ] ) {
+
+		const m = new THREE.Mesh( sphereOf( THREE ), new THREE.MeshBasicMaterial( { side: THREE.DoubleSide } ) ), a = what === 'index' ? m.geometry.index : m.geometry.attributes.position;
+		m.geometry.computeBoundingSphere(); if ( later ) hits( 'before the transfer', m );
+		structuredClone( a.array.buffer, { transfer: [ a.array.buffer ] } );
+		let r; try { r = ray().intersectObject( m ).length; } catch ( e ) { r = e.name; }
+		record( `${what} transferred`, r );
+
+	}
+
+	// a disposed skeleton keeps no bone, and works again
+	const bones = [ new THREE.Bone(), new THREE.Bone() ], skeleton = new THREE.Skeleton( bones ); bones[ 0 ].position.x = 2; bones[ 0 ].updateMatrixWorld();
+	skeleton.update(); record( 'skeleton', skeleton.boneMatrices ); skeleton.dispose();
+	if ( side === 'B' ) { const key = Object.getOwnPropertySymbols( skeleton ).find( k => k.description === '3rs_skel' ); if ( skeleton[ key ].bones.length !== 0 ) throw new Error( 'area4: a disposed skeleton keeps its bones' ); }
+	bones[ 1 ].position.y = 3; bones[ 1 ].updateMatrixWorld(); skeleton.update(); record( 'skeleton after dispose', skeleton.boneMatrices );
+
+}
+
+const sphereOf = THREE => new THREE.SphereGeometry( 1, 20, 14 );
+
 export async function run( env ) {
 
 	await loaders();
 	animation( env ); raycasts( env ); prototypes( env ); paths( env ); nested( env );
+	sorting( env ); throwing( env ); reentry( env ); small( env );
 
 }

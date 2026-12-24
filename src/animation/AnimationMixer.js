@@ -5,7 +5,7 @@ import { PropertyBinding } from './PropertyBinding.js';
 import { PropertyMixer } from './PropertyMixer.js';
 import { AnimationClip } from './AnimationClip.js';
 import { NormalAnimationBlendMode } from '../constants.js';
-import { protos, protosMoved, mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerBeforeEvent, mixerAfterEvent, mixerHandedOut, kInterpolants, kPropertyBindings, kBindings, kBindingsByRoot } from '../wasm/anim.js';
+import { protos, protosMoved, mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerThrew, mixerBeforeEvent, mixerAfterEvent, mixerHandedOut, kInterpolants, kPropertyBindings, kBindings, kBindingsByRoot } from '../wasm/anim.js';
 
 const P = /*@__PURE__*/ ( () => protos )(); // 3rs: a constant of this module (an import is read again on every use)
 
@@ -741,22 +741,31 @@ class AnimationMixer extends EventDispatcher {
 		// 3rs: the actions record what to evaluate; the kernel evaluates, accumulates and applies in one call
 		const kernelUpdate = mixerBegin( this );
 
-		// run active actions
+		try {
 
-		for ( let i = 0; i !== nActions; ++ i ) {
+			// run active actions
 
-			const action = actions[ i ];
+			for ( let i = 0; i !== nActions; ++ i ) {
 
-			action._update( time, deltaTime, timeDirection, accuIndex );
+				const action = actions[ i ];
 
-		}
+				action._update( time, deltaTime, timeDirection, accuIndex );
 
-		// update scene graph
+			}
 
-		if ( kernelUpdate !== null ) {
+			// update scene graph
 
-			mixerEnd( kernelUpdate, accuIndex );
-			return this;
+			if ( kernelUpdate !== null ) {
+
+				mixerEnd( kernelUpdate, accuIndex );
+				return this;
+
+			}
+
+		} catch ( e ) {
+
+			if ( kernelUpdate !== null ) mixerThrew( kernelUpdate ); // 3rs: what was recorded before user code threw happens now
+			throw e;
 
 		}
 

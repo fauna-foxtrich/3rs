@@ -152,13 +152,20 @@ function free( p ) {
 // call gives back what it took and answers null, and three's own JS runs instead.
 let _hooked = false; // see hookCurves()
 
+// A door is open. Between staging and the kernel call this module holds one call's numbers in shared places (S, _offs,
+// _tris ..), and a getter of the user's may build another shape there: that one is three's own JS. The few calls this
+// module makes back into three's curves (`busy = false` around them) hold nothing and may use the kernel.
+let busy = false;
+
 function door( fn ) {
 
 	return function ( a, b, c, d, e ) {
 
 		if ( _hooked === false ) hookCurves();
 		if ( slab.organReady( 'shape', SHAPE_WASM ) === false ) { coverage.declined ++; return null; } // a fetched module on its way
+		if ( busy === true ) { coverage.declined ++; return null; }
 		const mark = _n < 0 ? - 1 : top;
+		busy = true;
 
 		try {
 
@@ -169,10 +176,14 @@ function door( fn ) {
 		} catch ( err ) {
 
 			if ( err !== NO_MEMORY ) throw err;
-			if ( mark >= 0 ) free( mark );
+			if ( _n >= 0 ) free( mark >= 0 ? mark : _cs[ 0 ] );
 			shapeStats.stock ++;
 			coverage.declined ++;
 			return null;
+
+		} finally {
+
+			busy = false;
 
 		}
 
@@ -787,7 +798,7 @@ function commitLengths( lengths ) {
 	}
 
 	const total = F64[ o + il - 1 ];
-	if ( total - total !== 0 ) return - 1;
+	if ( total - total !== 0 || F64[ o ] !== 0 ) return - 1; // (stock's own table starts at 0)
 	_il = il;
 	return ptr;
 
@@ -889,7 +900,9 @@ function curveSpaced_( curve, divisions ) {
 	const mode = spacedMode( curve, kind );
 	if ( mode === 0 ) return null;
 
+	busy = false;
 	const lengths = mode === 2 ? curve.getLengths() : null; // as getUtoTmapping does; fills the cache
+	busy = true;
 
 	sn = 0;
 	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
@@ -935,7 +948,9 @@ function framesInScratch( curve, kind, segments, closed ) {
 
 	if ( mode === 0 ) return false;
 
+	busy = false;
 	const lengths = mode === 2 ? curve.getLengths() : null;
+	busy = true;
 
 	sn = 0;
 	if ( stageCurve( curve, kind, - 1 ) === false ) return false;
@@ -1302,9 +1317,11 @@ function extrudeBuffers_( shapes, options ) {
 		// only if the kernel will take that shape (staged again below: the sampling may use the same buffers).
 		if ( stockPath( extrudePath ) === false && ( ns > 1 || stageShapes( shapes, curveSegments ) === false ) ) return null;
 
+		busy = false;
 		extrudePts = extrudePath.getSpacedPoints( steps );
 		const isClosed = extrudePath.isCatmullRomCurve3 ? extrudePath.closed : false;
 		splineTube = extrudePath.computeFrenetFrames( steps, isClosed );
+		busy = true;
 		if ( Array.isArray( extrudePts ) === false || splineTube === null || splineTube === undefined ) return null;
 		if ( Array.isArray( splineTube.normals ) === false || Array.isArray( splineTube.binormals ) === false ) return null;
 
@@ -1450,7 +1467,16 @@ function tubeBuffers_( path, tubularSegments, radius, radialSegments, closed ) {
 		// P = path.getPointAt( i / tubularSegments ): the arc-length table is the one the frames just used
 		const desc = commitStage(); // staged by framesInScratch
 		let lp = 0;
-		if ( mode === 2 && ( lp = commitLengths( path.getLengths() ) ) < 0 ) return null;
+
+		if ( mode === 2 ) {
+
+			busy = false;
+			const lengths = path.getLengths();
+			busy = true;
+			if ( ( lp = commitLengths( lengths ) ) < 0 ) return null;
+
+		}
+
 		const pts = alloc( rows * 24 );
 		const sin = alloc( cols * 8 ), cos = alloc( cols * 8 );
 		const pos = alloc( nv * 12 ), onrm = alloc( nv * 12 ), uv = alloc( nv * 8 );
