@@ -2,7 +2,7 @@
 // holds an address or a typed array.
 //   node 3rs/tools/guarded-build.mjs DIR [--move] [--asserts] [--all]
 // DIR (made; must not exist) gets the tracked files as they are in the working copy (without reports, documentation and the
-// examples' pages and models, unless --all: 600 MB instead of 100), and src/wasm/slab.js with:
+// examples' pages and models, unless --all: 600 MB instead of 30), and src/wasm/slab.js with:
 //   guard bytes   each block has 16 bytes or more behind what was asked for, checked when it is freed or shrunk and at the end.
 //                 Raw blocks start as 0xCD and freed ones are filled with 0xDB, so that a read of either gives nonsense.
 //                 In Node a broken guard is printed with the stack that found it and the exit code is 1; globalThis.__guards()
