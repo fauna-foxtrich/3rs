@@ -46,7 +46,20 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost, and every object some bookkeeping. In a plain test scene the break-even is between 5 and 20 meshes in a call; in two real apps, scenes of 50 to 60 varied objects were still slower than in three.
 
-**Real apps.** We put 3rs in place of r188 in six open-source games and viewers (20 to 120 draws a frame). All six behave the same, over 4.7 million WebGL calls. None is clearly faster: the page's JavaScript per frame, against r188, is about 1.2 in cuberun (many small post-processing passes), 1.1 in three-gltf-viewer, 1.04 in minecraft-threejs, 1.0 in three-fps; the other two are too small to judge. These are first timings, one to three runs each, on an M1 Max. Whole frames, GPU included, are within about 3% in the five where that can be judged. Making small scenes at least as fast as three is what we work on now.
+**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **None gets clearly faster, and several get slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, two or three runs of each (read 3% as no difference):
+
+| app | draws a frame | |
+|---|---|---|
+| cuberun (game, many small post-processing passes) | 37 | 1.19 |
+| minecraft-threejs (game) | 23 | 1.11 |
+| Server Survival (game) | 30 | 1.05 |
+| chili3d (CAD, a whole 3D printer) | 1,357 | 1.05: 1.19 while the camera turns, 0.76 while the mouse hovers |
+| three-gltf-viewer | 20 | 1.04 |
+| three-fps (game) | 118 | 1.00 |
+| Online3DViewer, a building | 4,397 | 0.98 |
+| Online3DViewer, small models | 8 | 0.97 |
+
+All of them keep 60 frames a second on this machine either way. The reasons are known: a fixed cost for each `render()`, raycasts at instances that were never set, and meshes with arrays of materials or hooks of their own, which our fast path does not take yet though it pays for the preparation. So **today 3rs is faster for large scenes of plain meshes that share materials, and not for the real apps we tried.** Closing that gap is what we work on now.
 
 **Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, 3rs on r188 of 2026-12-24 against pristine three.js r188 in its own process; time as a fraction of stock's, so lower is faster ([`r188-mac.md`](3rs/reports/r188-mac.md)). The runs are of the commit before release 9's last fixes; releases 9 and 10 were then compared with it in turn, and no scene got slower.
 
