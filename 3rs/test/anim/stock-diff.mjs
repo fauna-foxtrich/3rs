@@ -1,20 +1,45 @@
-// The animation organs against the stock release itself (3rs/stock.mjs), in Node, both trees in one process and driven alike:
+// The animation organs against the stock release itself, in Node, both trees in one process and driven alike:
 // mixers, endings that change, setTime, uncaching, unsafe and missing properties, skinned bounds, additive clips. (The page modules
 // beside this file compare the kernel with this tree's own JS, which a bad merge would change too.) Every part also counts what
-// the kernel did, and fails when that is not what it should be.
-//   node 3rs/test/anim/stock-diff.mjs [seeds] [first seed]
+// the kernel did, and fails when that is not what it should be: a kernel that hands work to JS stays right, and only gets slow (be11ccc
+// did, and release 7 went out with it). The gate runs this (lib/anim-stock.mjs).
+//   node 3rs/test/anim/stock-diff.mjs [seeds] [first seed] [--tree DIR] [--stock REF]
+// --tree: the 3rs checkout to test (this one). --stock: the release's commit; else the tree's 3rs/stock.mjs says it, else r187. An unpacked
+// stock tree can be given in STOCK_TREE. Exit 1 on any difference and on a share below its floor.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { pristine, STOCK_REF } from '../../stock.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mixerWorld, SUITES } from './mixer-world.js';
 import { rigFor } from './rig-core.js';
 import { mulberry32 } from './util.js';
 
-const seeds = Number( process.argv[ 2 ] || 40 ), seed0 = Number( process.argv[ 3 ] || 1 );
+const given = {}, numbers = [], argv = process.argv.slice( 2 );
+while ( argv.length > 0 ) { const a = argv.shift(); if ( a === '--tree' || a === '--stock' ) given[ a.slice( 2 ) ] = argv.shift(); else if ( /^\d+$/.test( a ) ) numbers.push( Number( a ) ); else throw new Error( 'not understood: ' + a ); }
+const [ seeds = 40, seed0 = 1 ] = numbers;
+const tree = path.resolve( given.tree || path.join( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ) ), from = f => import( pathToFileURL( path.join( tree, f ) ) );
+const STOCK_REF = given.stock || ( fs.existsSync( path.join( tree, '3rs/stock.mjs' ) ) ? ( await from( '3rs/stock.mjs' ) ).STOCK_REF : '7e89746a687b' );
+
+// Of the tracks and bindings of a suite, the percentage the kernel does. The seeds are fixed, so the counts are too: measured with 40 seeds
+// SHARES; more than 3 points less is a failure (as in the gate's coverage; other seeds differ by up to 1.5).
+const SHARES = [ 98, 96, 98, 61 ], SLACK = 3;
+
+function pristine() {
+
+	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
+	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
+	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
+	const tmp = fs.mkdtempSync( dir + '-' );
+	execFileSync( 'tar', [ 'x', '-C', tmp ], { input: execFileSync( 'git', [ '-C', tree, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) } );
+	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; } // another run was first
+	return dir;
+
+}
+
 const S = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ) );
 globalThis.__3RS = { alwaysWasm: true };
-const O = await import( '../../../src/Three.js' );
-const anim = await import( '../../../src/wasm/anim.js' ), clips = await import( '../../../src/wasm/clips.js' );
+const O = await from( 'src/Three.js' ), anim = await from( 'src/wasm/anim.js' ), clips = await from( 'src/wasm/clips.js' );
 
 if ( S.REVISION !== O.REVISION ) throw new Error( `stock ${ STOCK_REF } is r${ S.REVISION }, this tree r${ O.REVISION }` );
 const logged = []; // both sides' errors, compared
@@ -87,8 +112,10 @@ SUITES.forEach( ( suite, si ) => {
 	}
 
 	const handled = anim.coverage.handled - h0, declined = anim.coverage.declined - d0;
-	r.ok = si < 3 ? handled > 0.9 * ( handled + declined ) : handled > 0; // plain clips are the kernel's, but for a few a world unbinds
-	r.kernel = `${ updates } updates, ${ events } events, ${ ended } worlds ended by three's own exception; tracks and bindings done by the kernel ${ handled }, by JS ${ declined } (${ Object.entries( anim.declineReasons ).map( ( [ k, n ] ) => k + ' ' + ( n - ( why0[ k ] || 0 ) ) ).join( ', ' ) })`;
+	const share = 100 * handled / ( handled + declined );
+	r.ok = share >= SHARES[ si ] - SLACK;
+	if ( r.ok === false ) r.first ??= `the kernel's share is ${ share.toFixed( 1 ) } %, and was ${ SHARES[ si ] } %`;
+	r.kernel = `${ updates } updates, ${ events } events, ${ ended } worlds ended by three's own exception; kernel's share ${ share.toFixed( 1 ) } %: tracks and bindings done by it ${ handled }, by JS ${ declined } (${ Object.entries( anim.declineReasons ).map( ( [ k, n ] ) => k + ' ' + ( n - ( why0[ k ] || 0 ) ) ).join( ', ' ) })`;
 	report( 'mixer, ' + suite.name, r );
 
 } );
@@ -229,6 +256,8 @@ SUITES.forEach( ( suite, si ) => {
 	const kDone = anim.stats.skinningWasm - k0;
 	for ( const [ o, m ] of [ [ mesh, 'getVertexAttribute' ], [ mesh, 'getVertexPosition' ], [ mesh, 'applyBoneTransform' ], [ O.SkinnedMesh.prototype, 'getVertexAttribute' ], [ O.SkinnedMesh.prototype, 'applyBoneTransform' ], [ O.Mesh.prototype, 'getVertexAttribute' ], [ O.Mesh.prototype, 'getVertexPosition' ] ] ) {
 
+		if ( S.Mesh.prototype[ m ] === undefined && S.SkinnedMesh.prototype[ m ] === undefined ) continue; // r187 has no getVertexAttribute
+
 		const own = Object.hasOwn( o, m ), f = o[ m ];
 		let n = 0;
 		o[ m ] = function ( ...a ) { n ++; return f.apply( this, a ); };
@@ -249,6 +278,7 @@ SUITES.forEach( ( suite, si ) => {
 {
 
 	const r = { numbers: 0 }, c0 = clips.coverage && clips.coverage.handled;
+	const d0 = clips.coverage.declined;
 	let spline = 0;
 
 	for ( let s = seed0; s < seed0 + seeds * 3; s ++ ) {
@@ -277,11 +307,11 @@ SUITES.forEach( ( suite, si ) => {
 
 	}
 
-	r.kernel = `${ spline } clips with cubic splines; tracks done by the kernel ${ clips.coverage.handled - c0 }`;
-	r.ok = clips.coverage.handled > c0;
+	r.kernel = `${ spline } clips with cubic splines; tracks done by the kernel ${ clips.coverage.handled - c0 }, by JS ${ clips.coverage.declined - d0 }`;
+	r.ok = clips.coverage.handled > c0 && clips.coverage.declined - d0 === 0;
 	report( 'additive clips', r );
 
 }
 
-console.log( failed ? 'FAILED' : `all as r${ S.REVISION } (${ STOCK_REF })` );
+console.log( failed ? `FAILED against r${ S.REVISION } (${ STOCK_REF })` : `all as r${ S.REVISION } (${ STOCK_REF })` );
 process.exit( failed ? 1 : 0 );

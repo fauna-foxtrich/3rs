@@ -17,7 +17,7 @@ export function markdown( b ) {
 	L.push( `Renderer: **${b.env.renderer}**${b.env.softwareRenderer ? ' — SOFTWARE RENDERER, this is not a GPU run' : ''}. ${b.env.chrome}, node ${b.env.node}, ${b.env.cpu}.`, '' );
 
 	L.push( '| component | result | summary | s |', '|---|---|---|---:|' );
-	const order = [ [ 'unit', 'unit tests' ], [ 'oracle', 'oracle' ], [ 'diff', 'differential' ], [ 'trace', 'GL call trace' ], [ 'pixels', 'pixel A/B' ], [ 'deviations', 'deviations' ], [ 'speed', 'speed' ], [ 'size', 'size' ], [ 'bundle', 'bundle' ], [ 'coverage', 'escape-hatch coverage' ], [ 'churn', 'burst churn' ] ];
+	const order = [ [ 'unit', 'unit tests' ], [ 'oracle', 'oracle' ], [ 'diff', 'differential' ], [ 'anim-stock', 'animation against stock' ], [ 'trace', 'GL call trace' ], [ 'pixels', 'pixel A/B' ], [ 'deviations', 'deviations' ], [ 'speed', 'speed' ], [ 'size', 'size' ], [ 'bundle', 'bundle' ], [ 'coverage', 'escape-hatch coverage' ], [ 'churn', 'burst churn' ] ];
 	for ( const [ key, label ] of order ) {
 
 		if ( c[ key ] ) L.push( `| ${label} | ${ICON[ c[ key ].status ] || c[ key ].status} | ${cell( c[ key ].summary || '' )} | ${( b.timings[ key ] || 0 ).toFixed( 1 )} |` );
