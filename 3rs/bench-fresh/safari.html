@@ -12,7 +12,7 @@ if ( location.search === '' ) { // the tab: one iframe after another
 
 	}
 
-	await fetch( '/end', { method: 'POST' } ); window.close();
+	await fetch( '/end', { method: 'POST' } ); window.close(); setTimeout( () => fetch( '/open' ), 400 ); // still here
 
 } else try {
 

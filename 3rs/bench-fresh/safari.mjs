@@ -25,6 +25,7 @@ const server = http.createServer( ( q, s ) => {
 	if ( url.pathname === '/cells' ) { agent = q.headers[ 'user-agent' ]; return send( 200, JSON.stringify( cells ), 'application/json' ); }
 	if ( url.pathname === '/started' ) { busy = { spot: spotlight(), load: os.loadavg()[ 0 ] }; return send( 200, '' ); }
 	if ( url.pathname === '/row' || url.pathname === '/end' ) { let b = ''; q.on( 'data', d => { b += d; } ); q.on( 'end', () => { send( 200, '' ); if ( url.pathname === '/end' ) finish(); else rows.push( { ...JSON.parse( b ), ...busy } ); } ); return; }
+	if ( url.pathname === '/open' ) { console.log( 'THE TAB DID NOT CLOSE' ); return send( 200, '' ); }
 	const m = url.pathname.match( /^\/@(bench|survey|t\/\w+)\/(.*)$/ );
 	const f = m && ! m[ 2 ].includes( '..' ) && path.join( mounts[ m[ 1 ] ] || '/none', m[ 2 ] );
 	if ( ! f || ! fs.existsSync( f ) ) return send( 404, '' );
