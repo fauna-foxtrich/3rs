@@ -1,0 +1,27 @@
+{
+"about": "User code in a shadow draw takes an object out of the array being walked, so the walk ends in an exception; before it, a second draw runs user code.",
+"cfg": {"shadows":1,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","parent":"s0"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.871,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m4","type":"basic","c":0.13,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o9","kind":"mesh","cast":true,"geo":"g2","mat":["m4"]},
+{"op":"obj","id":"o20","kind":"mesh","geo":"g1","mat":["m4"],"parent":"s0","cast":true},
+{"op":"obj","id":"o21","kind":"mesh","geo":"g0","mat":["m4"],"parent":"s0"},
+{"op":"obj","id":"o23","kind":"mesh","geo":"g1","mat":["m4"],"parent":"s0","cast":true},
+{"op":"obj","id":"o24","kind":"mesh","geo":"g0","mat":["m4"],"parent":"s0"},
+{"op":"add","on":"s0","child":"o9"},
+{"op":"obj","id":"lx","kind":"dir","cast":true,"parent":"s0"},
+{"op":"obj","id":"ox","kind":"mesh","geo":"g2","mat":["m3"],"cast":true},
+{"op":"kids","on":"o21","how":"push","child":"ox","other":"ox","k":0,"n":1},
+{"op":"depthmat","on":"o23","how":"depth","id":"d2","k":3},
+{"op":"hook","on":"d2","point":"customProgramCacheKey","nth":1,"when":"pre","body":[]},
+{"op":"depthmat","on":"o20","how":"depth","id":"d3","k":4},
+{"op":"hook","on":"d3","point":"customProgramCacheKey","nth":1,"when":"pre","body":[{"op":"add","on":"o9","child":"o24"}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}
