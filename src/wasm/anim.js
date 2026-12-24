@@ -1047,8 +1047,26 @@ function comeBack( pm, ms ) {
 
 }
 
+// AnimationMixer._bindAction: new, or uncached before and now played again. Then it may have got other PropertyMixers (an action on the same
+// targets has brought its own since), and its table still says where the old ones were: it is made again.
+export function actionBound( action ) {
+
+	const at = action[ kAT ];
+
+	if ( at !== undefined ) {
+
+		if ( nCmd > 0 ) flush(); // a pending command reads the table
+		if ( at.live ) writeBack( action, at );
+		action[ kAGen ] = undefined; // where its results go is looked at again too (repointResults)
+
+	}
+
+	interpolantsReachable( action );
+
+}
+
 // an action whose interpolants user code has had: now, and each time the action is bound again
-export function interpolantsReachable( action ) {
+function interpolantsReachable( action ) {
 
 	const ms = action._mixer && action._mixer[ kMS ];
 	if ( action[ kALoose ] === true && ms ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) { pm[ kAway ] = undefined; evict( pm, ms, 0 ); }
