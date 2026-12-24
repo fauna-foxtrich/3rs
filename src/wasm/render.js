@@ -197,9 +197,14 @@ export let userEpoch = 0;
 
 export function userCode() {
 
+	if ( _before !== null ) _before();
 	userEpoch = ( userEpoch + 1 ) | 0;
 
 }
+
+/** `fn` runs before user code does (the submit organ: the uniform caches of an open run are brought up to date). */
+let _before = null;
+export function beforeUserCode( fn ) { _before = fn; }
 
 /**
  * The shadow pass's user code (onBeforeShadow / onAfterShadow, an overridden intersectsFrustum) is not seen by the
