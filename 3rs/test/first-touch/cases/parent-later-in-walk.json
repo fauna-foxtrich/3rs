@@ -1,0 +1,21 @@
+{
+"about": "By hand: an object's parent is not the one whose children hold it, and comes later in the walk.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0.109,1.513,6],"parent":"s0"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.32,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m4","type":"basic","c":0.361,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o5","kind":"mesh","s":[0.806,0.788,1.263],"geo":"g2","mat":["m3"],"v":[1.287,-2.312,-2.84,1.116,-0.372,1.472]},
+{"op":"obj","id":"o7","kind":"mesh","parent":"o5","geo":"g1","mat":["m4"]},
+{"op":"obj","id":"o11","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0","p":[-1.787,1.899,0.527]},
+{"op":"obj","id":"o13","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0"},
+{"op":"kids","on":"o5","how":"putadopt","child":"o11","other":"o11","k":4,"n":3},
+{"op":"kids","on":"o5","how":"put","child":"o13","other":"o12","k":1,"n":1},
+{"op":"kids","on":"o11","how":"push","child":"o5","other":"o15","k":3,"n":2},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

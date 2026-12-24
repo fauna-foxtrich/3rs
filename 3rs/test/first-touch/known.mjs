@@ -19,6 +19,9 @@ export const KNOWN = [
 	{ name: 'sort-mutates', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'sort' ) && op.op !== 'read' && op.op !== 'ask' && op.op !== 'peek' },
 	{ name: 'patched-in-hook', avoid: ( op, p, inside ) => inside !== null && op.op === 'hook' && op.point === 'renderBufferDirect' },
 	{ name: 'uncache-in-apply', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'mixerApply', 'binding' ) && op.how === 'uncache' },
+	{ name: 'stop-in-apply', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'mixerApply', 'binding' ) && op.op === 'act' && ( op.how === 'stop' || op.how === 'stopall' ) },
+	// ( made by kids.mjs, after the filter: rare, so it may turn up in a --kids run )
+	{ name: 'parent-later-in-walk', avoid: () => false },
 	// (shows only with the shipped thresholds, --default, so it has no file in cases/)
 	{ name: 'texture-unit', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'onBeforeCompile', 'customProgramCacheKey', 'texture' ) && op.op === 'render' }
 ];
