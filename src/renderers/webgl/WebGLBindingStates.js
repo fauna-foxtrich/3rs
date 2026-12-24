@@ -551,6 +551,19 @@ function WebGLBindingStates( gl, attributes ) {
 
 	}
 
+	// 3rs: the context is lost: bindFind finds none of its states any more. ( A draw under way goes on with the program it had,
+	// whose id the records go by. )
+	function lost() {
+
+		for ( const geometryId in bindingStates ) for ( const objectId in bindingStates[ geometryId ] ) for ( const programId in bindingStates[ geometryId ][ objectId ] ) {
+
+			const stateMap = bindingStates[ geometryId ][ objectId ][ programId ];
+			for ( const wireframe in stateMap ) bindDrop( stateMap[ wireframe ] );
+
+		}
+
+	}
+
 	function releaseStatesOfGeometry( geometry ) {
 
 		if ( bindingStates[ geometry.id ] === undefined ) return;
@@ -682,6 +695,7 @@ function WebGLBindingStates( gl, attributes ) {
 		reset: reset,
 		resetDefaultState: resetDefaultState,
 		dispose: dispose,
+		lost: lost, // 3rs
 		releaseStatesOfGeometry: releaseStatesOfGeometry,
 		releaseStatesOfObject: releaseStatesOfObject,
 		releaseStatesOfProgram: releaseStatesOfProgram,

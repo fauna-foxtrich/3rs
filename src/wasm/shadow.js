@@ -72,7 +72,7 @@ const MV_STRIDE = 18, MV_STRIDE_POINT = 34; // shadow.rs: modelViewMatrix (16), 
 // Off with globalThis.__3RS = { off: [ 'shadowdraw' ] } (read per walk).
 export const FL_SFAST = 64, FL_CW = 128; // shadow.rs
 const kCtx = Symbol( '3rs_shadowProgram' ); // on a WebGLProgram (three's internal object): its uniform lookups
-const internals = new WeakMap(); // WebGLRenderer -> () => { gl, state, bindingStates, attributes, properties, info }
+const internals = new WeakMap(); // WebGLRenderer -> () => { gl, state, bindingStates, attributes, properties, info }, one object, renewed in place when the context is restored
 const T16 = new Float32Array( 16 ); // the upload's value, as setValueM4's mat4array
 // the open run (module state: one walk at a time; a nested render inside user code finds every run flushed)
 let run = false, pending = false, rDm = null, rSrc = null, rSide = 0, rVer = 0, rMp = null, rProg = null, rCtx = null, rCP = null, rCS = false, rCI = false;
@@ -216,7 +216,8 @@ export function shadowBegin() {
 }
 
 // WebGLShadowMap.renderObject for one object that is visible and whose ancestors are, without the
-// descent into its children (r187, verbatim apart from the names of the shadow map's internals and worldOf( object ) for object.matrixWorld)
+// descent into its children (r187, verbatim apart from the names of the shadow map's internals and worldOf( object ) for object.matrixWorld).
+// The hooks are three's own when it starts (the caller checked); the user code in here may give the object others.
 function stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ) {
 
 	const visible = object.layers.test( layers );
@@ -243,43 +244,17 @@ function stockOne( object, camera, shadowCamera, light, layers, type, frustum, r
 
 						const depthMaterial = getDepthMaterial( object, groupMaterial, light, type );
 
-						// onBeforeShadow / onAfterShadow are Object3D's empty ones here (the caller checked)
+						object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
 
 						renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, group );
+
+						object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
 
 					}
 
 				}
 
 			} else if ( material.visible ) {
-
-				const depthMaterial = getDepthMaterial( object, material, light, type );
-
-				renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
-
-			}
-
-		}
-
-	}
-
-}
-
-// stockOne with stock's hook calls, for an object whose hooks are three's own (batchedOwn: a single material)
-function stockOneHooked( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ) {
-
-	const visible = object.layers.test( layers );
-
-	if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
-
-		if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) ) {
-
-			mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: modelViewMatrix without handing it out
-
-			const geometry = objects.update( object );
-			const material = object.material;
-
-			if ( material.visible ) {
 
 				const depthMaterial = getDepthMaterial( object, material, light, type );
 
@@ -628,7 +603,8 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 			}
 
 			shadowStats.escapes ++;
-			if ( hooked === true ) { shadowStats.batched ++; stockOneHooked( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ); } else stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial );
+			if ( hooked === true ) shadowStats.batched ++;
+			stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial );
 			if ( epoch !== mvEpoch ) { resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
 			continue;
 
@@ -670,7 +646,10 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 
 					}
 
+					// ( user code in the draw of an earlier group, or in the update, may have given the object hooks: from here on all of it is stock's )
+					if ( epoch !== mvEpoch ) object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
 					renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, group );
+					if ( epoch !== mvEpoch ) object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
 					// (only after a draw that bound this geometry: stock returns before setup for an empty range)
 					if ( bare === true && epoch === mvEpoch && depthMaterial.wireframe === false && ( c = groupRange( geometry, group ) ) >= 0 && c !== Infinity ) { gd = depthMaterial; gSide = depthMaterial.side; gVer = depthMaterial.version; gCP = depthMaterial.clippingPlanes; gCS = depthMaterial.clipShadows; gCI = depthMaterial.clipIntersection; } else gd = null;
 
@@ -682,7 +661,9 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 
 			const depthMaterial = getDepthMaterial( object, material, light, type );
 
+			if ( epoch !== mvEpoch ) object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
 			renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
+			if ( epoch !== mvEpoch ) object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
 
 			// S7: three drew it; a run can start here
 			if ( runs === true && ( lf & FL_SFAST ) !== 0 && epoch === mvEpoch && ( point ? object.customDistanceMaterial : object.customDepthMaterial ) === undefined ) startRun( depthMaterial, material, geometry, lf, b, object, I, point );
@@ -736,12 +717,13 @@ const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, l
 function cont( r, n ) {
 
 	if ( setupPrimed === false ) { setupPrimed = true; setupCallPrime(); } // see setupCall
-	const w = WK, I = w.I, gl = I.gl, info = I.info.render, objs = w.objs, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
+	const w = WK, I = w.I, gl = I.gl, objs = w.objs, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
 	const light = w.light, type = w.type, getDepthMaterial = w.ctx.getDepthMaterial, epoch = w.epoch;
 	const ord = w.ord, camera = w.camera, shadowCamera = w.shadowCamera, layers = w.layers, ctx = w.ctx; // for a hand-over after user code (which may have rendered)
 	const dm = rDm, side = rSide, ver = rVer, loc = rCtx.loc, mmLoc = rCtx.mmLoc, stride = w.stride, point = w.point;
 	const cp = rCP, cs = rCS, ci = rCI;
 	let src = rSrc, prev = prevB, cw0 = rCw, geo0 = rGeo, idx = rIdx, ty = rType, bpe = rBpe, last = lastObj, pend = pending, fast = 0;
+	let info = I.info.render;
 	let U32 = slab.U32, U8 = MEM_U8, F = slab.F64, gen = slab.generation;
 
 	for ( ; r < n; r ++ ) {
@@ -768,7 +750,9 @@ function cont( r, n ) {
 				shadowStats.fast += fast;
 				flush(); run = false;
 				mvPublishShadowAt( object, b );
+				object.onBeforeShadow( ctx.renderer, object, camera, shadowCamera, g, d, null );
 				ctx.renderer.renderBufferDirect( shadowCamera, null, g, d, object, null );
+				object.onAfterShadow( ctx.renderer, object, camera, shadowCamera, g, d, null );
 				resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx );
 				return - 1;
 
@@ -807,11 +791,11 @@ function cont( r, n ) {
 		let setup = false;
 		if ( geometry !== geo0 ) {
 
-			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );
+			const index = geometry.index; // three reads it once, before setup (an upload callback in there may set another)
+			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, index );
 			// an upload callback inside setup is user code and may allocate: the views are re-read before the row's range
 			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
-			geo0 = geometry; setup = true;
-			const index = geometry.index;
+			geo0 = geometry; setup = true; info = I.info.render; // ( I is live: the callback may have had the context restored )
 			idx = index !== null;
 			if ( idx === true ) { const a = I.attributes.get( index ); ty = a.type; bpe = a.bytesPerElement; }
 
@@ -828,6 +812,7 @@ function cont( r, n ) {
 			rSrc = src; prevB = prev; rCw = cw0; rGeo = geo0; rIdx = idx; rType = ty; rBpe = bpe; lastObj = last; pending = pend;
 			shadowStats.fast += fast;
 			flush(); run = false;
+			object.onAfterShadow( ctx.renderer, object, camera, shadowCamera, geometry, dm, null ); // it may have been given one in there
 			resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx );
 			return - 1;
 
