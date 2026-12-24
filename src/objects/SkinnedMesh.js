@@ -9,6 +9,7 @@ import { AttachedBindMode, DetachedBindMode } from '../constants.js';
 import { warn } from '../utils.js';
 import { skinnedBounds } from '../wasm/anim.js';
 import { worldOf } from '../wasm/slab.js';
+import { dataOn, dataSkinWeights } from '../wasm/data.js';
 
 const _baseVector = /*@__PURE__*/ new Vector4();
 
@@ -272,6 +273,8 @@ class SkinnedMesh extends Mesh {
 		const vector = new Vector4();
 
 		const skinWeight = this.geometry.attributes.skinWeight;
+
+		if ( dataOn() && dataSkinWeights( skinWeight ) ) return; // 3RS-HOOK: data
 
 		for ( let i = 0, l = skinWeight.count; i < l; i ++ ) {
 

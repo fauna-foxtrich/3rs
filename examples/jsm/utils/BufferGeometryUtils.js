@@ -17,6 +17,7 @@ import {
 // 3rs: the geom organ (src/wasm/geom.js), reached through a symbol on this copy of three's BufferAttribute.prototype because addons
 // import only the public 'three' entry point. Undefined on stock three.
 const _geom = BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
+const _data = BufferAttribute.prototype[ Symbol.for( '3rs.data' ) ]; // and the data organ (src/wasm/data.js)
 
 let _gatherOpen = false; // a geom gather over mergeVertices' source indices is open
 
@@ -455,7 +456,8 @@ function mergeAttributes( attributes ) {
 		if ( attribute.isInterleavedBufferAttribute ) {
 
 			const tupleOffset = offset / itemSize;
-			for ( let j = 0, l = attribute.count; j < l; j ++ ) {
+			const converted = _data !== undefined && _data.on() && _data.convert( attribute, result, tupleOffset, itemSize, true );
+			if ( converted === false ) for ( let j = 0, l = attribute.count; j < l; j ++ ) {
 
 				for ( let c = 0; c < itemSize; c ++ ) {
 
@@ -562,7 +564,9 @@ function interleaveAttributes( attributes ) {
 
 		// Move the data for each attribute into the new interleavedBuffer
 		// at the appropriate offset
-		for ( let c = 0; c < count; c ++ ) {
+		const converted = _data !== undefined && _data.on() && _data.convert( attribute, iba, 0, itemSize, false );
+
+		if ( converted === false ) for ( let c = 0; c < count; c ++ ) {
 
 			for ( let k = 0; k < itemSize; k ++ ) {
 
@@ -603,7 +607,9 @@ function deinterleaveAttribute( attribute ) {
 
 	}
 
-	for ( let i = 0; i < count; i ++ ) {
+	const converted = _data !== undefined && _data.on() && _data.convert( attribute, newAttribute, 0, Math.min( itemSize, 4 ), false );
+
+	if ( converted === false ) for ( let i = 0; i < count; i ++ ) {
 
 		newAttribute.setX( i, attribute.getX( i ) );
 

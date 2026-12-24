@@ -2,6 +2,8 @@ import { Vector3 } from '../math/Vector3.js';
 import { BufferAttribute } from './BufferAttribute.js';
 import { denormalize, normalize, getNormalizationScale } from '../math/MathUtils.js';
 import { log } from '../utils.js';
+import { APPLY_M4, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
+import { dataOn, dataApply, dataBind, dataKit, dataDeinterleave } from '../wasm/data.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 
@@ -21,6 +23,8 @@ class InterleavedBufferAttribute {
 	 * @param {boolean} [normalized=false] - Whether the data are normalized or not.
 	 */
 	constructor( interleavedBuffer, itemSize, offset, normalized = false ) {
+
+		if ( _dataBound === false ) { _dataBound = true; dataBind( 2, _dataKit ); } // 3rs data
 
 		/**
 		 * This flag can be used for type testing.
@@ -122,6 +126,8 @@ class InterleavedBufferAttribute {
 	 */
 	applyMatrix4( m ) {
 
+		if ( dataOn() && dataApply( this, APPLY_M4, m ) ) return this; // 3RS-HOOK: data
+
 		for ( let i = 0, l = this.data.count; i < l; i ++ ) {
 
 			_vector.fromBufferAttribute( this, i );
@@ -145,6 +151,8 @@ class InterleavedBufferAttribute {
 	 */
 	applyNormalMatrix( m ) {
 
+		if ( dataOn() && dataApply( this, APPLY_NORMAL, m ) ) return this; // 3RS-HOOK: data
+
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
 			_vector.fromBufferAttribute( this, i );
@@ -167,6 +175,8 @@ class InterleavedBufferAttribute {
 	 * @return {InterleavedBufferAttribute} A reference to this instance.
 	 */
 	transformDirection( m ) {
+
+		if ( dataOn() && dataApply( this, APPLY_DIR, m ) ) return this; // 3RS-HOOK: data
 
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
@@ -450,6 +460,9 @@ class InterleavedBufferAttribute {
 
 			log( 'InterleavedBufferAttribute.clone(): Cloning an interleaved buffer attribute will de-interleave buffer data.' );
 
+			const copy = dataOn() ? dataDeinterleave( this ) : null; // 3RS-HOOK: data
+			if ( copy !== null ) return new BufferAttribute( copy, this.itemSize, this.normalized );
+
 			const array = [];
 
 			for ( let i = 0; i < this.count; i ++ ) {
@@ -579,5 +592,9 @@ class InterleavedBufferAttribute {
 
 }
 
+
+// 3rs data: three's own accessors as they are at load
+const _dataKit = /*@__PURE__*/ ( () => dataKit( InterleavedBufferAttribute.prototype ) )();
+let _dataBound = false;
 
 export { InterleavedBufferAttribute };

@@ -1,4 +1,5 @@
 import {
+	BufferAttribute,
 	Color,
 	LightProbe,
 	LinearSRGBColorSpace,
@@ -11,6 +12,18 @@ import {
 	WebGLCoordinateSystem,
 	FloatType
 } from 'three';
+
+// 3rs: the data organ (src/wasm/data.js), found on this copy of three. Undefined on stock three.
+const _data = BufferAttribute.prototype[ Symbol.for( '3rs.data' ) ];
+
+function _projectFace( data, kind, width, face, flip, colorSpace, coefficients, totalWeight ) {
+
+	// the two cases convertColorToLinear() knows; for the rest three warns per pixel
+	const srgb = colorSpace === SRGBColorSpace;
+	if ( _data === undefined || ! _data.on() || ! ( srgb || colorSpace === LinearSRGBColorSpace || colorSpace === NoColorSpace ) ) return null;
+	return _data.probe( data, kind, width, face, flip, srgb, coefficients, totalWeight );
+
+}
 
 /**
  * Utility class for creating instances of {@link LightProbe}.
@@ -67,6 +80,15 @@ class LightProbeGenerator {
 			const imageWidth = imageData.width; // assumed to be square
 
 			const pixelSize = 2 / imageWidth;
+
+			const projected = _projectFace( data, 'byte', imageWidth, faceIndex, 0, cubeTexture.colorSpace, shCoefficients, totalWeight );
+
+			if ( projected !== null ) {
+
+				totalWeight = projected;
+				continue;
+
+			}
 
 			for ( let i = 0, il = data.length; i < il; i += 4 ) { // RGBA assumed
 
@@ -210,6 +232,15 @@ class LightProbeGenerator {
 			}
 
 			const pixelSize = 2 / imageWidth;
+
+			const projected = _projectFace( data, dataType === FloatType ? 'float' : ( dataType === HalfFloatType ? 'half' : 'byte' ), imageWidth, faceIndex, flip, cubeRenderTarget.texture.colorSpace, shCoefficients, totalWeight );
+
+			if ( projected !== null ) {
+
+				totalWeight = projected;
+				continue;
+
+			}
 
 			for ( let i = 0, il = data.length; i < il; i += 4 ) { // RGBA assumed
 

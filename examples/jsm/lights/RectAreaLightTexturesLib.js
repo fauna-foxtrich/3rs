@@ -1,4 +1,5 @@
 import {
+	BufferAttribute,
 	ClampToEdgeWrapping,
 	DataTexture,
 	DataUtils,
@@ -9,6 +10,9 @@ import {
 	RGBAFormat,
 	UVMapping
 } from 'three';
+
+// 3rs: the data organ (src/wasm/data.js), found on this copy of three. Undefined on stock three.
+const _data = BufferAttribute.prototype[ Symbol.for( '3rs.data' ) ];
 
 /**
  * Texture library for {@link RectAreaLight}. This class holds the LTC BRDF data
@@ -54,17 +58,19 @@ class RectAreaLightTexturesLib {
 		LTC_FLOAT_1.needsUpdate = true;
 		LTC_FLOAT_2.needsUpdate = true;
 
-		const ltc_half_1 = new Uint16Array( LTC_MAT_1.length );
+		const fast_1 = _data !== undefined && _data.on() ? _data.toHalf( LTC_MAT_1 ) : null;
+		const ltc_half_1 = fast_1 !== null ? fast_1 : new Uint16Array( LTC_MAT_1.length );
 
-		LTC_MAT_1.forEach( function ( x, index ) {
+		if ( fast_1 === null ) LTC_MAT_1.forEach( function ( x, index ) {
 
 			ltc_half_1[ index ] = DataUtils.toHalfFloat( x );
 
 		} );
 
-		const ltc_half_2 = new Uint16Array( LTC_MAT_2.length );
+		const fast_2 = _data !== undefined && _data.on() ? _data.toHalf( LTC_MAT_2 ) : null;
+		const ltc_half_2 = fast_2 !== null ? fast_2 : new Uint16Array( LTC_MAT_2.length );
 
-		LTC_MAT_2.forEach( function ( x, index ) {
+		if ( fast_2 === null ) LTC_MAT_2.forEach( function ( x, index ) {
 
 			ltc_half_2[ index ] = DataUtils.toHalfFloat( x );
 

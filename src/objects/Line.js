@@ -8,6 +8,7 @@ import { LineBasicMaterial } from '../materials/LineBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
+import { dataOn, dataLine } from '../wasm/data.js';
 import { worldOf } from '../wasm/slab.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
@@ -151,6 +152,16 @@ class Line extends Object3D {
 		if ( geometry.index === null ) {
 
 			const positionAttribute = geometry.attributes.position;
+
+			const fast = dataOn() ? dataLine( positionAttribute, false ) : null; // 3RS-HOOK: data
+
+			if ( fast !== null ) {
+
+				geometry.setAttribute( 'lineDistance', new Float32BufferAttribute( fast, 1 ) );
+				return this;
+
+			}
+
 			const lineDistances = [ 0 ];
 
 			for ( let i = 1, l = positionAttribute.count; i < l; i ++ ) {

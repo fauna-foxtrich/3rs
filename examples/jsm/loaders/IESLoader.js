@@ -1,4 +1,5 @@
 import {
+	BufferAttribute,
 	DataTexture,
 	FileLoader,
 	FloatType,
@@ -11,6 +12,9 @@ import {
 	HalfFloatType,
 	DataUtils
 } from 'three';
+
+// 3rs: the data organ (src/wasm/data.js), found on this copy of three. Undefined on stock three.
+const _data = BufferAttribute.prototype[ Symbol.for( '3rs.data' ) ];
 
 /**
  * A loader for the IES format.
@@ -141,7 +145,7 @@ class IESLoader extends Loader {
 		let result = null;
 
 		if ( type === UnsignedByteType ) result = Uint8Array.from( data.map( v => Math.min( v * 0xFF, 0xFF ) ) );
-		else if ( type === HalfFloatType ) result = Uint16Array.from( data.map( v => DataUtils.toHalfFloat( v ) ) );
+		else if ( type === HalfFloatType ) result = ( _data !== undefined && _data.on() ? _data.toHalf( data ) : null ) || Uint16Array.from( data.map( v => DataUtils.toHalfFloat( v ) ) );
 		else if ( type === FloatType ) result = Float32Array.from( data );
 		else console.error( 'IESLoader: Unsupported type:', type );
 

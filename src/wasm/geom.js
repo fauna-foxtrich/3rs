@@ -347,6 +347,9 @@ function indexKind( a ) {
 
 }
 
+// organ data (data.js) runs in this organ's module and uses its scratch memory
+export { K as geomKernel, begin as geomBegin, end as geomDone, talloc, stage, stageOut, unstage, mark, rewind, overlap, failed as geomFailed, gOpen, gIndex, gKind, gCount, gMax, fresh };
+
 // ---- bounds -------------------------------------------------------------------------------------
 
 /** Box3.setFromBufferAttribute */

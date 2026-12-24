@@ -2,6 +2,7 @@ import { Line } from './Line.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
+import { dataOn, dataLine } from '../wasm/data.js';
 
 const _start = /*@__PURE__*/ new Vector3();
 const _end = /*@__PURE__*/ new Vector3();
@@ -45,6 +46,16 @@ class LineSegments extends Line {
 		if ( geometry.index === null ) {
 
 			const positionAttribute = geometry.attributes.position;
+
+			const fast = dataOn() ? dataLine( positionAttribute, true ) : null; // 3RS-HOOK: data
+
+			if ( fast !== null ) {
+
+				geometry.setAttribute( 'lineDistance', new Float32BufferAttribute( fast, 1 ) );
+				return this;
+
+			}
+
 			const lineDistances = [];
 
 			for ( let i = 0, l = positionAttribute.count; i < l; i += 2 ) {

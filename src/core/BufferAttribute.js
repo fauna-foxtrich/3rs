@@ -5,6 +5,7 @@ import { StaticDrawUsage, FloatType } from '../constants.js';
 import { fromHalfFloat, toHalfFloat } from '../extras/DataUtils.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { geomOn, geomApply, geomBind, geomTyped, geomAdopt, geomHooks, kGeom, GEOM_ARENA, APPLY_M4, APPLY_M3, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
+import { dataOn, dataApply, dataBind, dataKit, dataHooks, kData } from '../wasm/data.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 const _vector2 = /*@__PURE__*/ new Vector2();
@@ -32,7 +33,7 @@ class BufferAttribute extends EventDispatcher {
 
 		super();
 
-		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); } // 3rs geom
+		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); dataBind( 0, _dataKit ); } // 3rs geom, data
 
 		if ( Array.isArray( array ) ) {
 
@@ -276,6 +277,7 @@ class BufferAttribute extends EventDispatcher {
 	applyMatrix3( m ) {
 
 		if ( geomOn() && geomApply( this, APPLY_M3, m ) ) return this;
+		if ( dataOn() && dataApply( this, APPLY_M3, m ) ) return this; // 3RS-HOOK: data
 
 		if ( this.itemSize === 2 ) {
 
@@ -315,6 +317,7 @@ class BufferAttribute extends EventDispatcher {
 	applyMatrix4( m ) {
 
 		if ( geomOn() && geomApply( this, APPLY_M4, m ) ) return this;
+		if ( dataOn() && dataApply( this, APPLY_M4, m ) ) return this; // 3RS-HOOK: data
 
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
@@ -340,6 +343,7 @@ class BufferAttribute extends EventDispatcher {
 	applyNormalMatrix( m ) {
 
 		if ( geomOn() && geomApply( this, APPLY_NORMAL, m ) ) return this;
+		if ( dataOn() && dataApply( this, APPLY_NORMAL, m ) ) return this; // 3RS-HOOK: data
 
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
@@ -365,6 +369,7 @@ class BufferAttribute extends EventDispatcher {
 	transformDirection( m ) {
 
 		if ( geomOn() && geomApply( this, APPLY_DIR, m ) ) return this;
+		if ( dataOn() && dataApply( this, APPLY_DIR, m ) ) return this; // 3RS-HOOK: data
 
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
@@ -919,6 +924,8 @@ class Float16BufferAttribute extends BufferAttribute {
 
 		super( new Uint16Array( array ), itemSize, normalized );
 
+		if ( _halfBound === false ) { _halfBound = true; dataBind( 1, _dataKitHalf ); } // 3rs data
+
 		this.isFloat16BufferAttribute = true;
 
 	}
@@ -1095,6 +1102,12 @@ class Float32BufferAttribute extends BufferAttribute {
 // prototype itself on the first construction.
 Object.defineProperty( BufferAttribute.prototype, kGeom, { value: geomHooks, enumerable: false, writable: false, configurable: true } );
 let _geomBound = false;
+
+// 3rs data: the same for its hooks, and three's own accessors as they are at load (pure expressions, handed over by the first construction)
+Object.defineProperty( BufferAttribute.prototype, kData, { value: dataHooks, enumerable: false, writable: false, configurable: true } );
+const _dataKit = /*@__PURE__*/ ( () => dataKit( BufferAttribute.prototype ) )();
+const _dataKitHalf = /*@__PURE__*/ ( () => ( { ...dataKit( BufferAttribute.prototype ), ...dataKit( Float16BufferAttribute.prototype ) } ) )();
+let _halfBound = false;
 
 export {
 	Float32BufferAttribute,

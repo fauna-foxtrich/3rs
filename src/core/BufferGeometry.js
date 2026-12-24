@@ -11,6 +11,7 @@ import { generateUUID } from '../math/MathUtils.js';
 import { arrayNeedsUint32, warn, error } from '../utils.js';
 import { raycastRelease } from '../wasm/raycast.js';
 import { spaceDispose } from '../wasm/dispose.js';
+import { dataOn, dataSphere, dataNormals, dataNormalize, dataTangents, dataGather } from '../wasm/data.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
 
 let _id = 0;
@@ -741,7 +742,8 @@ class BufferGeometry extends EventDispatcher {
 
 		if ( position ) {
 
-			if ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) {
+			if ( ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ||
+				( dataOn() && dataSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ) { // 3RS-HOOK: data
 
 				if ( isNaN( this.boundingSphere.radius ) ) {
 
@@ -880,7 +882,8 @@ class BufferGeometry extends EventDispatcher {
 
 		}
 
-		if ( geomOn() && geomTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) {
+		if ( ( geomOn() && geomTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) ||
+			( dataOn() && dataTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) ) { // 3RS-HOOK: data
 
 			this._transformed = true;
 			return;
@@ -1036,7 +1039,8 @@ class BufferGeometry extends EventDispatcher {
 			// the kernel also runs normalizeNormals(), unless that method has been overridden
 			const fused = this.normalizeNormals === BufferGeometry.prototype.normalizeNormals;
 
-			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) {
+			if ( ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) ||
+				( dataOn() && dataNormals( index, positionAttribute, normalAttribute, fused ) ) ) { // 3RS-HOOK: data
 
 				if ( fused === false ) this.normalizeNormals();
 
@@ -1132,6 +1136,7 @@ class BufferGeometry extends EventDispatcher {
 		const normals = this.attributes.normal;
 
 		if ( geomOn() && geomNormalize( normals ) ) return;
+		if ( dataOn() && dataNormalize( normals ) ) return; // 3RS-HOOK: data
 
 		for ( let i = 0, il = normals.count; i < il; i ++ ) {
 
@@ -1162,6 +1167,13 @@ class BufferGeometry extends EventDispatcher {
 			if ( gather && attribute.isInterleavedBufferAttribute !== true ) {
 
 				const gathered = geomGather( array, itemSize );
+				if ( gathered !== null ) return new BufferAttribute( gathered, itemSize, normalized );
+
+			}
+
+			if ( gather && dataOn() && attribute.isInterleavedBufferAttribute === true ) { // 3RS-HOOK: data
+
+				const gathered = dataGather( attribute );
 				if ( gathered !== null ) return new BufferAttribute( gathered, itemSize, normalized );
 
 			}

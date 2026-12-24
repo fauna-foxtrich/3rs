@@ -1,5 +1,6 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
+import { dataOn, dataBox, dataBoxArray } from '../wasm/data.js';
 import { worldOf } from '../wasm/slab.js';
 
 /**
@@ -66,6 +67,8 @@ class Box3 {
 	 */
 	setFromArray( array ) {
 
+		if ( dataOn() && this.expandByPoint === _stockExpand && dataBoxArray( this, array ) ) return this; // 3RS-HOOK: data
+
 		this.makeEmpty();
 
 		for ( let i = 0, il = array.length; i < il; i += 3 ) {
@@ -88,6 +91,7 @@ class Box3 {
 	setFromBufferAttribute( attribute ) {
 
 		if ( geomOn() && geomBox( this, attribute ) ) return this;
+		if ( dataOn() && this.expandByPoint === _stockExpand && dataBox( this, attribute ) ) return this; // 3RS-HOOK: data
 
 		this.makeEmpty();
 
@@ -810,5 +814,7 @@ function satForAxes( axes, v0, v1, v2, extents ) {
 	return true;
 
 }
+
+const _stockExpand = /*@__PURE__*/ ( () => Box3.prototype.expandByPoint )(); // 3rs data
 
 export { Box3 };
