@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { coverage } from '../../../src/wasm/anim.js';
+
 export default async function ( q ) {
 
 	const name = q.get( 'model' ) || 'Soldier';
@@ -58,7 +60,8 @@ export default async function ( q ) {
 
 	}
 
-	out.fail = out.differingFrames > 0 || out.glErrors > 0 || out.litPixels === 0;
+	out.fail = out.differingFrames > 0 || out.glErrors > 0 || out.litPixels === 0 || coverage.handled === 0; // no kernel work: stock was compared with stock
+	out.kernelTracks = coverage.handled;
 	console.log( JSON.stringify( out ) );
 	return out;
 

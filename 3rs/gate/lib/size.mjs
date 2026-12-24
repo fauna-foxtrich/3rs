@@ -9,9 +9,9 @@ const KERNEL = 'src/wasm/kernel.wasm.js';
 
 function kernelBytes( text ) {
 
-	const m = text && /KERNEL_WASM_BASE64\s*=\s*"([A-Za-z0-9+/=]*)"/.exec( text );
+	const m = text && /KERNEL_WASM_(BASE64|HEX)\s*=\s*"([A-Za-z0-9+/=]*)"/.exec( text );
 	if ( ! m ) return null;
-	const buf = Buffer.from( m[ 1 ], 'base64' );
+	const buf = Buffer.from( m[ 2 ], m[ 1 ].toLowerCase() );
 	return { bytes: buf.length, gzip: zlib.gzipSync( buf, { level: 9 } ).length };
 
 }

@@ -38,7 +38,9 @@
 			const { runRender } = await import( './render.mjs' );
 			const W3 = await import( tree + '/src/Three.js' ), P3 = pristine ? await import( pristine + '/src/Three.js' ) : null;
 			for ( const impl of impls ) impl.T3 = impl.name === 'pristine' ? P3 : W3;
-			window.__result = { ua: navigator.userAgent, ...( await runRender( impls, log ) ) };
+			const c0 = batchedStats.crossings, r = await runRender( impls, log );
+			if ( batchedStats.crossings === c0 ) { r.fails ++; log( 'the kernel did not run: stock was compared with stock' ); }
+			window.__result = { ua: navigator.userAgent, ...r };
 
 		} else if ( q.get( 'run' ) === 'many' ) {
 

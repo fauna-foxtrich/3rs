@@ -22,12 +22,17 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { sh, gpuEnv, baseTree, cacheGet, cacheSet, slug, onCleanup, portAt } from './common.mjs';
+import { GATE_DIR, sh, gpuEnv, baseTree, cacheGet, cacheSet, slug, onCleanup, portAt } from './common.mjs';
 import { ensureBuild } from './size.mjs';
 
 const strip = s => s.replace( /\x1b\[[0-9;]*m/g, '' );
 
-function patchedScript( ctx, tree, port, outDir ) {
+// Head's pages say when the kernel's part of a frame first runs (pages/kernel-calls.js): stock behind a dead kernel draws
+// the same pictures. The line comes back through the script's own echo of the browser's console.
+const RAN = '3rs kernel ran: ';
+const kernelScript = () => fs.readFileSync( path.join( GATE_DIR, 'pages/kernel-calls.js' ), 'utf8' ) + `\nif ( self.__kernelCalls ) __kernelCalls.onFamily = f => { if ( f === 'cull' ) console.log( '${RAN}' + f ); };\n`;
+
+function patchedScript( ctx, tree, port, outDir, count ) {
 
 	const src = path.join( tree, 'test/e2e/puppeteer.js' );
 	let text = fs.readFileSync( src, 'utf8' );
@@ -39,8 +44,10 @@ function patchedScript( ctx, tree, port, outDir ) {
 
 	} );
 	const subs = { port: /const port = \d+;/, out: /examples\/screenshots\//g };
-	const applied = { port: subs.port.test( text ), out: /examples\/screenshots\//.test( text ) };
+	const inject = /(const injection = )(await fs\.readFile\( 'test\/e2e\/deterministic-injection\.js', 'utf8' \));/;
+	const applied = { inject: inject.test( text ), port: subs.port.test( text ), out: /examples\/screenshots\//.test( text ) };
 	text = text.replace( subs.port, `const port = ${port};` ).replace( subs.out, outDir.split( path.sep ).join( '/' ) + '/' );
+	if ( count ) text = text.replace( inject, ( all, a, b ) => `${a}${b} + ${JSON.stringify( '\n' + kernelScript() )};` );
 	const file = path.join( ctx.cacheDir, `e2e-${process.pid}-${Date.now()}.mjs` );
 	fs.mkdirSync( ctx.cacheDir, { recursive: true } );
 	fs.writeFileSync( file, text );
@@ -55,7 +62,8 @@ async function render( ctx, which, outDir, examples ) {
 	const build = await ensureBuild( ctx, which );
 	if ( build.error ) return { error: 'build failed: ' + build.error };
 	fs.rmSync( outDir, { recursive: true, force: true } ); fs.mkdirSync( outDir, { recursive: true } );
-	const script = patchedScript( ctx, tree, portAt( ctx, 6 ), outDir );
+	const script = patchedScript( ctx, tree, portAt( ctx, 6 ), outDir, which === 'head' );
+	if ( ! script.applied.inject ) { fs.rmSync( script.file, { force: true } ); return { error: 'three\'s e2e script no longer reads its injection as expected: the gate cannot count kernel calls' }; }
 	if ( ! script.applied.out ) { fs.rmSync( script.file, { force: true } ); return { error: 'three\'s e2e script no longer writes to examples/screenshots/: the gate\'s substitution needs updating' }; }
 
 	// put the fresh build where three's script and three's server look for it; restore the committed files afterwards
@@ -71,7 +79,7 @@ async function render( ctx, which, outDir, examples ) {
 		const out = strip( r.stdout );
 		if ( ! /screenshots (successfully generated|have not generated successfully)/.test( out ) ) return { error: 'three\'s e2e script did not finish: ' + ( strip( r.stderr ).trim().split( '\n' ).slice( - 3 ).join( ' / ' ) || out.trim().split( '\n' ).slice( - 3 ).join( ' / ' ) ), ms: r.ms };
 		const failedLine = /List of failed screenshots: (.*)$/m.exec( out );
-		return { made: fs.readdirSync( outDir ).filter( f => f.endsWith( '.jpg' ) ).map( f => f.slice( 0, - 4 ) ).sort(), failed: failedLine ? failedLine[ 1 ].trim().split( /\s+/ ).filter( Boolean ) : [], ms: r.ms, portPatched: script.applied.port };
+		return { made: fs.readdirSync( outDir ).filter( f => f.endsWith( '.jpg' ) ).map( f => f.slice( 0, - 4 ) ).sort(), failed: failedLine ? failedLine[ 1 ].trim().split( /\s+/ ).filter( Boolean ) : [], ran: new Set( [ ...out.matchAll( new RegExp( `(\\S+): (?:JSHandle:)?${RAN}`, 'g' ) ) ].map( m => m[ 1 ] ) ), ms: r.ms, portPatched: script.applied.port };
 
 	} finally {
 
@@ -136,9 +144,14 @@ export async function pixels( ctx ) {
 
 	Object.assign( res, { rendered: base.a.made.length, compared, identical, unstable, regressions, headOnlyFailures: head.failed.filter( e => ! base.a.failed.includes( e ) ), failedOnBoth: head.failed.filter( e => base.a.failed.includes( e ) ),
 		shipped: { total: shippedTotal, head: shippedHead, base: shippedBase }, rows: rows.filter( r => r.verdict !== 'same' ).slice( 0, 200 ), diffImages: regressions.length ? path.relative( ctx.tree, dirDiff ) : null } );
-	if ( regressions.length || compared === 0 ) res.status = 'fail';
+	// some examples draw nothing the kernel handles; none at all means that it is dead
+	const hasKernel = fs.existsSync( path.join( ctx.tree, 'src/wasm/kernel.wasm.js' ) ), made = head.made.filter( e => ! e.startsWith( 'webgpu_' ) );
+	res.kernelIdle = hasKernel ? made.filter( e => ! head.ran.has( e ) ) : [];
+	const dead = hasKernel && made.length > 0 && res.kernelIdle.length === made.length;
+	if ( regressions.length || compared === 0 || dead ) res.status = 'fail';
 	res.summary = `${compared - regressions.length}/${compared} examples drawn the same as base on ${gpu.webgl} (threshold ${PIXEL_THRESHOLD}, ${declared ? MAX_DIFFERENT_DECLARED * 100 + '% of pixels' : MAX_DIFFERENT + ' pixels'} allowed)`
 		+ ( unstable.length ? `; ${unstable.length} not deterministic on base, not judged` : '' )
+		+ ( dead ? '; THE KERNEL DID NOT RUN in any example: stock was compared with stock' : hasKernel ? `; the kernel ran in ${made.length - res.kernelIdle.length} of ${made.length} WebGL examples` : '' )
 		+ `; advisory, three's shipped references: head ${shippedHead}/${shippedTotal}, base ${shippedBase}/${shippedTotal}`
 		+ ( gpu.software ? ' [SOFTWARE RENDERER: advisory only]' : '' );
 	return res;

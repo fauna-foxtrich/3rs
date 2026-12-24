@@ -24,6 +24,28 @@ export const FRAMES = 6;
 export const EXAMPLES = [ 'webgl_animation_skinning_blending', 'webgl_buffergeometry_lines', 'webgl_camera', 'webgl_clipping', 'webgl_geometry_shapes', 'webgl_instancing_dynamic',
 	'webgl_interactive_cubes', 'webgl_lights_hemisphere', 'webgl_lod', 'webgl_morphtargets', 'webgl_multiple_views', 'webgl_shadow_contact', 'webgl_sprites' ];
 
+// Stock JS stands behind every organ, so a kernel that never loads, or an organ switched off by accident, still gives
+// identical streams. So the kernel must also have run (pages/kernel-calls.js counts from outside src/). Per scene, the
+// export families of the render path and in how many of the frames each must be called: half of what they are; per example,
+// the calls of its one frame. The set-up calls of seam, render and mv happen with everything switched off too, so render
+// and mv are not in here, and the stock variant may call none of the others. A scene or example with no entry needs `cull`.
+const DRAWN = { seam: 3, cull: 3, submit: 3 };
+const KERNEL_SCENES = { static: DRAWN, moving: DRAWN, hierarchy: DRAWN, multi: { ...DRAWN, shadow: 3 }, culled: DRAWN, transparent: DRAWN, churn: DRAWN, mixed: { seam: 3, cull: 3, submit: 1, batched: 1 },
+	unique: { seam: 3, cull: 3 }, lensflare: DRAWN, reflector: DRAWN, hooks: DRAWN };
+const KERNEL_EXAMPLES = { webgl_animation_skinning_blending: { cull: 1, shadow: 1 }, webgl_clipping: { cull: 1, shadow: 1 }, webgl_instancing_dynamic: { cull: 1, batched: 1 }, webgl_lights_hemisphere: { cull: 1, shadow: 1, submit: 1 },
+	webgl_camera: { cull: 1, submit: 1 }, webgl_interactive_cubes: { cull: 1, submit: 1 }, webgl_lod: { cull: 1, submit: 1 }, webgl_multiple_views: { cull: 1, submit: 1 }, webgl_sprites: { cull: 1, submit: 1 } };
+const ORGANS = [ 'cull', 'submit', 'shadow', 'batched', 'geom', 'raycast', 'anim', 'shape' ];
+
+function kernelProblems( e ) {
+
+	const need = ( e.scene ? KERNEL_SCENES[ e.scene ] : KERNEL_EXAMPLES[ e.example ] ) || { cull: 1 }, out = [];
+	const ran = ( e.variants.rust || {} ).kernel || {}, stock = ( e.variants.stock || {} ).kernel || {};
+	for ( const [ k, n ] of Object.entries( need ) ) if ( ! ( ran[ k ] >= n ) ) out.push( `${k} ran ${ran[ k ] || 0} times, expected at least ${n}` );
+	for ( const k of ORGANS ) if ( stock[ k ] > 0 ) out.push( `${k} ran ${stock[ k ]} times with the stock switch on` );
+	return out;
+
+}
+
 // The recorder must record what the GL reads. WebGL2's ( data, srcOffset, srcLength ) overloads read a slice: an
 // upload straight from a view of the whole wasm memory must record exactly as the same values in their own array.
 // Checked on every run, so a recorder that regresses fails the trace instead of passing or failing it wrongly.
@@ -117,8 +139,8 @@ async function loadExample( browser, url, inject, cleanPage ) {
 			await new Promise( r => setTimeout( r, 200 ) );
 
 		} );
-		const contexts = await page.evaluate( () => window.__glTrace.document() );
-		return { page, contexts, error };
+		const [ contexts, kernel ] = await page.evaluate( () => [ window.__glTrace.document(), window.__kernelCalls.take() ] );
+		return { page, contexts, kernel, error };
 
 	} catch ( e ) {
 
@@ -152,7 +174,7 @@ async function firstDifference( a, b ) {
 
 async function traceExamples( ctx, browser, srv, names ) {
 
-	const recorder = fs.readFileSync( path.join( GATE_DIR, 'pages/gl-recorder.js' ), 'utf8' );
+	const recorder = [ 'gl-recorder.js', 'kernel-calls.js' ].map( f => fs.readFileSync( path.join( GATE_DIR, 'pages', f ), 'utf8' ) ).join( '\n' );
 	const injection = fs.readFileSync( path.join( ctx.tree, 'test/e2e/deterministic-injection.js' ), 'utf8' );
 	const cleanPage = fs.readFileSync( path.join( ctx.tree, 'test/e2e/clean-page.js' ), 'utf8' );
 	const variants = { base: [ '/@a/', '' ], base2: [ '/@a/', '' ], stock: [ '/@b/', 'window.__3RS = { off: true };' ], rust: [ '/@b/', '' ] };
@@ -162,7 +184,7 @@ async function traceExamples( ctx, browser, srv, names ) {
 		const entry = { example: name, variants: {}, differences: {}, stable: true };
 		if ( ! fs.existsSync( path.join( ctx.tree, 'examples', name + '.html' ) ) ) { entry.missing = true; out.push( entry ); continue; }
 		const loaded = Object.fromEntries( await Promise.all( Object.entries( variants ).map( async ( [ v, [ prefix, pre ] ] ) => [ v, await loadExample( browser, `${srv.url}${prefix}examples/${name}.html`, recorder + '\n' + pre + '\n' + injection, cleanPage ) ] ) ) );
-		for ( const v of Object.keys( variants ) ) entry.variants[ v ] = { calls: loaded[ v ].contexts ? loaded[ v ].contexts.reduce( ( s, c ) => s + c.calls, 0 ) : 0, error: loaded[ v ].error };
+		for ( const v of Object.keys( variants ) ) entry.variants[ v ] = { calls: loaded[ v ].contexts ? loaded[ v ].contexts.reduce( ( s, c ) => s + c.calls, 0 ) : 0, kernel: loaded[ v ].kernel || {}, error: loaded[ v ].error };
 		for ( const v of [ 'base2', 'stock', 'rust' ] ) entry.differences[ v ] = await firstDifference( loaded.base, loaded[ v ] );
 		// an example whose two base runs differ (asset arrival order, usually) cannot judge anything: reported, not gated
 		entry.stable = entry.differences.base2 === null && entry.variants.base.calls > 0;
@@ -177,7 +199,7 @@ async function traceExamples( ctx, browser, srv, names ) {
 
 export async function trace( ctx ) {
 
-	const res = { status: 'pass', declared: ctx.declared.changesDrawStream, scenes: [], examples: [], equal: 0, total: 0, unstable: [], differing: [], stockDiffering: [], errors: [] };
+	const res = { status: 'pass', declared: ctx.declared.changesDrawStream, scenes: [], examples: [], equal: 0, total: 0, unstable: [], differing: [], stockDiffering: [], idle: [], errors: [] };
 	const names = ctx.traceExamples === null ? EXAMPLES : ctx.traceExamples;
 	const withExamples = names.length > 0 && fs.existsSync( path.join( ctx.tree, 'test/e2e/deterministic-injection.js' ) );
 	const routes = [ [ '/@gate/', path.join( GATE_DIR, 'pages' ) ], [ '/@base/', 'git:' + ctx.base.sha ], [ '/@base2/', 'git:' + ctx.base.sha ], [ '/@stock/', ctx.tree ], [ '/@rust/', ctx.tree ] ];
@@ -207,11 +229,13 @@ export async function trace( ctx ) {
 
 	}
 
+	const hasKernel = fs.existsSync( path.join( ctx.tree, 'src/wasm/kernel.wasm.js' ) );
 	const judge = ( label, e ) => {
 
 		if ( e.missing ) { res.errors.push( `${label}: no such example in this tree` ); return; }
 		if ( e.stable === false ) { res.unstable.push( label ); return; }
 		if ( e.differences.base2 !== null ) { res.errors.push( `${label}: base differs from itself at call ${e.differences.base2.index} (${e.differences.base2.a} / ${e.differences.base2.b}): the harness is not deterministic here` ); return; }
+		if ( hasKernel ) for ( const p of kernelProblems( e ) ) res.idle.push( { where: label, problem: p } );
 		res.total ++;
 		if ( e.differences.stock !== null ) res.stockDiffering.push( { where: label, ...e.differences.stock } );
 		if ( e.differences.rust !== null ) res.differing.push( { where: label, ...e.differences.rust } ); else res.equal ++;
@@ -222,11 +246,12 @@ export async function trace( ctx ) {
 	for ( const e of res.examples ) judge( `example ${e.example}`, e );
 	res.calls = res.scenes.reduce( ( s, e ) => s + ( ( e.variants.rust || {} ).calls || 0 ), 0 ) + res.examples.reduce( ( s, e ) => s + ( e.variants.rust ? e.variants.rust.calls : 0 ), 0 );
 
-	if ( res.errors.length || res.stockDiffering.length || res.total === 0 ) res.status = 'fail';
+	if ( res.errors.length || res.stockDiffering.length || res.idle.length || res.total === 0 ) res.status = 'fail';
 	else if ( res.differing.length ) res.status = res.declared ? 'declared' : 'fail';
 	res.summary = `${res.equal}/${res.total} call streams identical to base (${res.scenes.length} scenes × ${FRAMES} frames, ${res.examples.length} examples, ${res.calls.toLocaleString( 'en-US' )} GL calls)`
 		+ ( res.unstable.length ? `; ${res.unstable.length} examples not deterministic on base, not judged` : '' )
 		+ ( res.stockDiffering.length ? `; stock switch differs from base in ${res.stockDiffering.length}` : '' )
+		+ ( res.idle.length ? `; THE KERNEL DID NOT RUN as expected: ${res.idle.slice( 0, 4 ).map( i => i.where + ': ' + i.problem ).join( '; ' )}${res.idle.length > 4 ? ` and ${res.idle.length - 4} more` : ''}` : hasKernel ? '; kernel calls as expected in each' : '' )
 		+ ( res.errors.length ? `; ${res.errors.length} errors` : '' )
 		+ ( res.status === 'declared' ? '; change is declared changes-draw-stream, so pixel A/B on a real GPU decides' : '' );
 	return res;

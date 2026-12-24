@@ -76,6 +76,7 @@ export function markdown( b ) {
 		const show = ( title, list ) => { if ( ! list.length ) return; L.push( title, '' ); for ( const d of list.slice( 0, 20 ) ) L.push( `- ${d.where}, call ${d.index}${d.frame !== undefined ? ', frame ' + d.frame : ''} (${n( d.callsA )} calls on base, ${n( d.callsB )} here)`, `  - base: \`${cell( d.a )}\``, `  - here: \`${cell( d.b )}\``, ...( d.before && d.before.length ? [ `  - after: \`${cell( d.before[ d.before.length - 1 ] )}\`` ] : [] ) ); L.push( '' ); };
 		show( t.declared ? '**The Rust path issues a different call stream (declared `changes-draw-stream`, so pixels decide):**' : '**The Rust path issues a different call stream than base:**', t.differing );
 		show( '**The stock switch issues a different call stream than base (the stock path must stay stock):**', t.stockDiffering );
+		if ( t.idle && t.idle.length ) L.push( '**The kernel did not run as expected, so an identical stream proves nothing about it:**', '', ...t.idle.map( i => `- ${i.where}: ${cell( i.problem )}` ), '' );
 		if ( t.errors.length ) L.push( 'Errors:', '', ...t.errors.map( e => '- ' + cell( e ) ), '' );
 
 	}
@@ -87,6 +88,7 @@ export function markdown( b ) {
 			`- same as base: ${p.compared - p.regressions.length} of ${p.compared} (${p.identical} with zero differing pixels)`, `- different from base: ${p.regressions.length}${p.regressions.length ? ' — ' + p.regressions.join( ', ' ) : ''}`,
 			`- not deterministic on base (two base renders differ), not judged: ${p.unstable.length}${p.unstable.length && p.unstable.length <= 40 ? ' — ' + p.unstable.join( ', ' ) : ''}`,
 			`- advisory, against three's shipped reference screenshots (made on another renderer): head ${p.shipped.head}/${p.shipped.total}, base ${p.shipped.base}/${p.shipped.total}`, '' );
+		if ( p.kernelIdle && p.kernelIdle.length ) L.push( `Drawn without a kernel call: ${p.kernelIdle.join( ', ' )}`, '' );
 		if ( p.diffImages ) L.push( `Diff images: \`${p.diffImages}/\``, '' );
 
 	}
