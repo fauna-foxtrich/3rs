@@ -333,7 +333,7 @@ class PropertyMixer {
 	restoreOriginalState() {
 
 		const originalValueOffset = this.valueSize * 3;
-		this.binding.setValue( this.buffer, originalValueOffset );
+		this.binding.setValue( this[ kPMGen ] === PRIVATE ? this.buffer : this.buffer.slice(), originalValueOffset ); // 3rs: a copy, setters may be user code that makes the memory grow
 
 	}
 

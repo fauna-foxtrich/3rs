@@ -72,17 +72,18 @@ export const cases = {
 
 	// ---- an interpolant of a running action
 	'evaluate on an interpolant': { change: w => { const ip = w.a._interpolants[ 0 ]; ip.evaluate = shifted( ip.evaluate ); } },
-	'evaluate, reference taken before the first update': { init: w => { w.ip = w.a._interpolants[ 0 ]; }, change: w => { w.ip.evaluate = shifted( w.ip.evaluate ); } },
+	// (handedOut: from then on its results go to buffers outside wasm memory, for every action on the same bindings)
+	'evaluate, reference taken before the first update': { handedOut: true, init: w => { w.ip = w.a._interpolants[ 0 ]; }, change: w => { w.ip.evaluate = shifted( w.ip.evaluate ); } },
 	'interpolate_ on an interpolant': { change: w => { const ip = w.a._interpolants[ 1 ]; ip.interpolate_ = shifted( ip.interpolate_, 0.1 ); } },
 	'copySampleValue_ on an interpolant': { change: w => { const ip = w.a._interpolants[ 3 ]; ip.copySampleValue_ = shifted( ip.copySampleValue_ ); } },
 	'an interpolant replaced': { change: w => { const ips = w.a._interpolants, old = ips[ 0 ]; ips[ 0 ] = new w.THREE.LinearInterpolant( old.parameterPositions, new Float32Array( w.v( 15 ) ), 3, old.resultBuffer ); } },
 	'the interpolant list replaced': { change: w => { const ips = w.a._interpolants.slice(), old = ips[ 0 ]; ips[ 0 ] = new w.THREE.DiscreteInterpolant( old.parameterPositions, old.sampleValues, 3, old.resultBuffer ); w.a._interpolants = ips; } },
 	'sampleValues swapped': { change: w => { w.a._interpolants[ 0 ].sampleValues = new Float32Array( w.v( 15 ) ); } },
 	'parameterPositions swapped': { change: w => { w.a._interpolants[ 2 ].parameterPositions = new Float32Array( [ 0, 0.2, 0.4, 0.6, 2 ] ); } },
-	'sampleValues edited in place every frame': { init: w => { w.ip = w.a._interpolants[ 0 ]; }, each: w => { w.ip.sampleValues[ 4 ] += 0.5; w.ip.sampleValues[ 7 ] -= 0.5; } },
+	'sampleValues edited in place every frame': { handedOut: true, init: w => { w.ip = w.a._interpolants[ 0 ]; }, each: w => { w.ip.sampleValues[ 4 ] += 0.5; w.ip.sampleValues[ 7 ] -= 0.5; } },
 	'resultBuffer replaced': { change: w => { w.a._interpolants[ 0 ].resultBuffer = new Float64Array( 3 ); } },
 	'settings of a cubic interpolant replaced': { change: w => { w.a._interpolants[ 2 ].settings = { endingStart: w.THREE.ZeroSlopeEnding, endingEnd: w.THREE.ZeroSlopeEnding }; } },
-	'interpolants evaluated by hand between updates': { each: w => { w.log.push( w.a._interpolants[ 1 ].evaluate( 0.3 )[ 0 ], w.a._interpolants[ 1 ]._cachedIndex ); } },
+	'interpolants evaluated by hand between updates': { handedOut: true, each: w => { w.log.push( w.a._interpolants[ 1 ].evaluate( 0.3 )[ 0 ], w.a._interpolants[ 1 ]._cachedIndex ); } },
 	'an interpolant evaluated by hand after the memory grew': { change: w => {
 
 		if ( slab.memory !== null ) slab.free( slab.malloc( slab.memory.buffer.byteLength >> 1 ) );
@@ -299,7 +300,7 @@ export function run( { THREE, rng, record, side } ) {
 		runCase( THREE, rng, record, name, cases, false, true );
 		if ( side === 'B' && w.kernelAgain === false ) throw new Error( 'anim-patch: "' + name + '" did not come back to the kernel' );
 		// every case starts on the kernel path, or it proves nothing about leaving it
-		if ( side === 'B' && ! ( stats.mixerWasmTracks > t ) ) throw new Error( 'anim-patch: "' + name + '" never used the kernel' );
+		if ( side === 'B' && ( stats.mixerWasmTracks > t ) === ( cases[ name ].handedOut === true ) ) throw new Error( 'anim-patch: "' + name + ( cases[ name ].handedOut ? '" used the kernel' : '" never used the kernel' ) );
 
 	}
 

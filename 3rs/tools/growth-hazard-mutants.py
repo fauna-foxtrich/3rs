@@ -1,5 +1,5 @@
 # python3 3rs/tools/growth-hazard-mutants.py [name ...]   (PORT env, default GATE_PORT + 2)
-# Each mutant undoes one fix of 3rs/reports/growth-hazards.md; the growth-hazards differential must then fail
+# Each mutant undoes one fix of 3rs/reports/growth-hazards.md; the growth-hazards differential (mixer-growth for those of anim) must then fail
 # (a crash, a self-check, or records that differ). The file is restored after each run.
 import subprocess, sys, os
 R=os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
@@ -17,8 +17,10 @@ M = {
  'shape-onGrow': ('src/wasm/shape.js', [("	if ( viewsFollow === false ) { viewsFollow = true; slab.onGrow( takeViews ); }\n", "")]),
  'shape-extrude-locals': ('src/wasm/shape.js', [("						const x = v.x, y = v.y, z = v.z;\n						F64[ o ] = x; F64[ o + 1 ] = y; F64[ o + 2 ] = z;", "						F64[ o ] = v.x; F64[ o + 1 ] = v.y; F64[ o + 2 ] = v.z;")]),
  'shape-area-locals': ('src/wasm/shape.js', [("		const p = contour[ i ], x = p.x, y = p.y;\n		F64[ o ] = x; F64[ o + 1 ] = y;", "		F64[ o ] = contour[ i ].x; F64[ o + 1 ] = contour[ i ].y;")]),
- 'anim-reevaluate': ('src/wasm/anim.js', [("		if ( memGen !== g ) { repointResults( action ); interpolants[ j ].evaluate( clipTime ); }\n", "")]),
- 'anim-off-path': ('src/wasm/anim.js', [("		if ( action[ kAWasm ] !== true ) return false;", "		if ( true ) return false;")]),
+ 'anim-interpolant-stays': ('src/wasm/anim.js', [("			if ( kind === - 1 ) evict( pm, ms, AWAY );\n", ""), ("	interpolantsReachable( action );\n	for", "	for")]),
+ 'anim-binding-stays': ('src/wasm/anim.js', [("if ( reachable( pm ) ) evict( pm, ms, AWAY ); js.push", "js.push")]),
+ 'anim-store-stale-view': ('src/wasm/anim.js', [("from = s.from + ( accuIndex + 1 ) * n;", "from = s.from + ( accuIndex + 1 ) * n, f64 = F64;"), ("array[ k ] = F64[ from + k ];", "array[ k ] = f64[ from + k ];")]),
+ 'anim-off-path': ('src/wasm/anim.js', [("		if ( action[ kAWasm ] === true ) { for", "		if ( false ) { for")]),
 }
 only = sys.argv[1:] or list(M)
 for name in only:
@@ -32,12 +34,13 @@ for name in only:
         s = s.replace(a, b)
     if not ok: continue
     open(p, 'w').write(s)
+    scenario = 'mixer-growth.js' if name.startswith('anim-') else 'growth-hazards.js'
     try:
-        r = subprocess.run(['node', '3rs/diff/run.mjs', '--seeds=1', '--entry=/src/Three.js', '--cfg={"alwaysWasm":true,"raycastMinTriangles":0}', 'growth-hazards.js'],
+        r = subprocess.run(['node', '3rs/diff/run.mjs', '--seeds=1', '--entry=/src/Three.js', '--cfg={"alwaysWasm":true,"raycastMinTriangles":0}', scenario],
                            cwd=R, capture_output=True, text=True, env={**os.environ, 'PORT': os.environ.get('PORT') or str(int(os.environ.get('GATE_PORT', '8730')) + 2)})
         out = r.stdout + r.stderr
     finally:
         open(p, 'w').write(orig)
-    line = [l for l in out.split('\n') if l.startswith('growth-hazards |')]
+    line = [l for l in out.split('\n') if l.startswith(scenario[:-3] + ' |')]
     first = [l for l in out.split('\n') if 'first:' in l or 'Error' in l]
     print(name, '::', (line[0].split('|')[4:7] if line else 'NO RESULT'), (line[0].split('|')[-1] if line else ''), '::', (first[0].strip()[:220] if first else ''))
