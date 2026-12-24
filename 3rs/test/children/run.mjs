@@ -267,6 +267,37 @@ for ( const at of [ 0, 2 ] ) for ( const held of [ 'mixer', 'mixer and object' ]
 	return out;
 
 } );
+// what an action holds is read by the user (its interpolants, its bindings), through the state or not, before the first update or after
+// two, with the memory grown before that, after it, or not (each growth stays: few of them); `own`: and then an interpolant is his
+for ( const at of [ 0, 2 ] ) for ( const [ field, own ] of [ [ '_interpolants', false ], [ '_interpolants', true ], [ '_propertyBindings', false ] ] ) for ( const when of [ 'grown before', 'grown after', 'not grown' ] ) for ( const by of [ 'state', 'raw', 'both' ] ) for ( const held of [ 'mixer', 'mixer and object' ] )
+	if ( when === 'not grown' || held === 'mixer' && ( ( at === 0 || by === 'state' ) && by !== 'both' && ( when === 'grown before' || own ) || args.includes( '--all' ) ) )
+	proxy( `mixer in the state, ${ field } read before update ${ at }, ${ when }, ${ held }, by ${ by }${ own ? ', and patched' : '' }`, T => {
+
+		const g = new T.Group(), kid = new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ), d = reactive( { g, mx: null } ), out = []; kid.name = 'kid'; g.add( kid );
+		d.mx = new T.AnimationMixer( held === 'mixer' ? g : d.g );
+		const clip = n => new T.AnimationClip( 'a' + n, 1, [ new T.VectorKeyframeTrack( '.position', [ 0, 1 ], [ 1, 0, 0, 5, n, 0 ] ), new T.QuaternionKeyframeTrack( 'kid.quaternion', [ 0, 1 ], [ 0, 0, 0, 1, 0, 1, 0, 0 ] ), new T.VectorKeyframeTrack( 'kid.scale', [ 0, .5, 1 ], [ 1, 1, 1, 2, n, 2, 3, 1, 3 ], T.InterpolateSmooth ), new T.NumberKeyframeTrack( 'kid.material.opacity', [ 0, 1 ], [ 0, 1 ] ) ] );
+		const a = d.mx.clipAction( clip( 1 ) ).play(), b = d.mx.clipAction( clip( 2 ) ).play(); b.weight = .5; // two on the same bindings
+
+		for ( let i = 0; i < 6; i ++ ) {
+
+			if ( i === at ) {
+
+				if ( when === 'grown before' ) grow( T );
+				const from = by === 'raw' ? toRaw( a ) : a, had = from[ field ]; if ( by === 'both' ) out.push( toRaw( a )[ field ].length );
+				if ( own ) { const f = had[ 0 ].evaluate; had[ 0 ].evaluate = function ( t ) { const r = f.call( this, t ); r[ 1 ] += 1; return r; }; }
+				if ( when === 'grown after' ) grow( T );
+
+			}
+
+			if ( i === 4 ) { a.stop(); a.play(); }
+			( by === 'both' && i & 1 ? toRaw( d.mx ) : d.mx ).update( .15 );
+			out.push( fx( g.position.x ), fx( g.position.y ), fx( kid.quaternion.y ), ...kid.scale.toArray().map( fx ), fx( kid.material.opacity ) );
+
+		}
+
+		return out;
+
+	} );
 proxy( 'mixer, a callback given to the quaternion it animates', T => {
 
 	const out = [];
