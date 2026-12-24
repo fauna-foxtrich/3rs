@@ -105,6 +105,7 @@ export async function runDifferential( { scenarios, seeds = 2, offA = true, offB
 	globalThis.__3RS = { ...baseCfg, off: offA };
 	const THREE = await import( base + entry.replace( /^\//, '' ) );
 	const slabModule = await import( base + 'src/wasm/slab.js' );
+	await ( await import( base + '3rs/gate/pages/organs.js' ) ).organsHere( new URL( base, location.href ).href ); // the scenarios count on the fetched organs from the start
 	const results = [];
 
 	for ( const path of scenarios ) {

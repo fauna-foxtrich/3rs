@@ -61,6 +61,7 @@ import { getDFGLUT } from './shaders/DFGLUTData.js';
 import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvSync, kNM } from '../wasm/mv.js';
 import { renderBegin, hookProgram, userCode } from '../wasm/render.js';
 import { submitList } from '../wasm/submit.js';
+import { geomWanted } from '../wasm/geom.js';
 import { shadowRegisterRenderer } from '../wasm/shadow.js';
 
 /**
@@ -1368,6 +1369,7 @@ class WebGLRenderer {
 		};
 
 		mvRegisterRenderer( this ); // 3rs organ/mv
+		geomWanted(); // 3rs: fetch the geometry organ in the background
 		shadowRegisterRenderer( this, () => ( { gl: _gl, state, bindingStates, attributes, properties, info } ) ); // 3rs render seam S7 (src/wasm/shadow.js)
 
 		// Compile

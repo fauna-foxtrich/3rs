@@ -1,6 +1,6 @@
 // Rollup / Vite plugin: build three with its wasm modules fetched rather than embedded.
 //
-// src/ imports each module's embedded form, src/wasm/<stem>.wasm.js (base64: instantiated synchronously, what
+// src/ imports each module's embedded form, src/wasm/<stem>.wasm.js (hex: instantiated synchronously, what
 // the gate, the oracle, the unit tests and Node use). This plugin resolves those imports to src/wasm/<stem>.wasm.url.js
 // instead, whose export is a function returning `new URL( './<stem>.wasm', import.meta.url )`, and emits
 // <stem>.wasm next to the output chunks under that same name, so the URL stays right in the built files and the
@@ -11,6 +11,7 @@
 //
 //   import wasmAsync from './3rs/build/wasm-async.mjs';   plugins: [ wasmAsync() ]
 //
+// geom and solids have only the fetched form, in src/ too; for them this plugin just emits the file.
 // Addon organs (examples/jsm/wasm/*.wasm.js, parse) have no fetched form and stay embedded.
 import fs from 'node:fs';
 import path from 'node:path';
