@@ -1,5 +1,5 @@
 // Can these scenes see a fault? Each mutant goes into a copy of src/ and the scenes named beside it must then differ from r187.
-//   ECO_LIBS=DIR node 3rs/test/ecosystem/mutants.mjs
+//   ECO_LIBS=DIR node 3rs/test/ecosystem/mutants.mjs [part of a name]
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const here = fileURLToPath( new URL( '.', import.meta.url ) ), tree = path.resolve( here, '../../..' ), W = 'src/wasm/';
@@ -15,16 +15,34 @@ const MUTANTS = [ // what is broken, file, from, to, scenes
 	[ 'a modelViewMatrix three wrote is hidden by an older one', W + 'mv.js', 'if ( ( s & S_CMV ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ S_CMV;\n\treturn o[ kMV ] || newMV( o );', 'return o[ kMV ] || newMV( o );', 'drei-instances,quarks,stdlib-controls,troika' ]
 ];
 let missed = 0;
-for ( const [ what, file, from, to, scenes ] of MUTANTS ) {
+const play = ( copy, scenes ) => { // the scenes that ran to their end, and those of them that differ from stock
+
+	const r = spawnSync( 'node', [ path.join( here, 'run.mjs' ), ...scenes, '--variants', 'stock,default,forced' ], { env: { ...process.env, ECO_TREE: copy, ECO_OUT: '' }, encoding: 'utf8', maxBuffer: 1 << 28 } );
+	const seen = []; let name = '', ran = 0; for ( const l of r.stdout.split( '\n' ) ) { const m = /^([\w-]+): \d+ GL/.exec( l ); if ( m ) { name = m[ 1 ]; ran ++; } if ( / DIFFERS /.test( l ) && ! seen.includes( name ) ) seen.push( name ); }
+	return { seen, ran, status: r.status, end: ( r.stdout + r.stderr ).slice( - 400 ) };
+
+};
+
+const chosen = MUTANTS.filter( m => m[ 0 ].includes( process.argv[ 2 ] || '' ) );
+for ( const [ what, file, from, to, scenes ] of [ [ '', '', '', '', [ ...new Set( chosen.flatMap( m => m[ 4 ].split( ',' ) ) ) ].join() ], ...chosen ] ) { // the unchanged copy first, in every scene used
 
 	const copy = fs.mkdtempSync( path.join( os.tmpdir(), 'ecom-' ) );
 	try {
 
 		fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.json' ) ); fs.symlinkSync( path.join( tree, 'examples' ), path.join( copy, 'examples' ) );
+
+		if ( file === '' ) {
+
+			const r = play( copy, scenes.split( ',' ) ), ok = r.status === 0 && r.ran >= scenes.split( ',' ).length;
+			console.log( ok ? `unchanged: ${ r.ran } scenes, all same` : `unchanged: FAILS, no mutant was tried: ${ r.seen.join( ', ' ) } ${ r.end }` );
+			if ( ! ok ) { missed ++; break; }
+			continue;
+
+		}
+
 		const f = path.join( copy, file ), src = fs.readFileSync( f, 'utf8' ); if ( ! src.includes( from ) ) { console.log( `NOT APPLIED  ${ what }` ); missed ++; continue; } fs.writeFileSync( f, src.replace( from, () => to ) );
-		const r = spawnSync( 'node', [ path.join( here, 'run.mjs' ), ...scenes.split( ',' ), '--variants', 'stock,default,forced' ], { env: { ...process.env, ECO_TREE: copy, ECO_OUT: '' }, encoding: 'utf8', maxBuffer: 1 << 28 } );
-		const seen = []; let name = '', ran = 0; for ( const l of r.stdout.split( '\n' ) ) { const m = /^([\w-]+): \d+ GL/.exec( l ); if ( m ) { name = m[ 1 ]; ran ++; } if ( / DIFFERS /.test( l ) && ! seen.includes( name ) ) seen.push( name ); }
-		if ( ran === 0 ) throw new Error( r.stderr );
+		const { seen, ran, end } = play( copy, scenes.split( ',' ) );
+		if ( ran === 0 ) { console.log( `NO RESULT  ${ what }: ${ end }` ); missed ++; continue; }
 		console.log( `${ seen.length ? 'CAUGHT' : 'MISSED' }  ${ what }: ${ seen.join( ', ' ) || scenes }` ); if ( ! seen.length ) missed ++;
 
 	} finally { fs.rmSync( copy, { recursive: true, force: true } ); }

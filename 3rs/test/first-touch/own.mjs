@@ -70,7 +70,7 @@ export function fields( T, o, f ) {
 export function copyof( W, op, t ) {
 
 	let c;
-	if ( op.how === 'create' ) c = Object.create( t ); else c = Object.assign( new t.constructor(), op.how === 'spread' ? { ...t } : t );
+	if ( op.how === 'create' ) { c = Object.create( t ); if ( op.own ) fields( W.T, c, op.own ); } else c = Object.assign( new t.constructor(), op.how === 'spread' ? { ...t } : t );
 	// r187's child writes and uploads its source's modelViewMatrix ( case child-shares-modelview ); given its own, everything else can be compared
 	if ( op.mv ) for ( const k of [ 'modelViewMatrix', 'normalMatrix' ] ) Object.defineProperty( c, k, { value: new t[ k ].constructor(), configurable: true } );
 	W.name( op.id, c );

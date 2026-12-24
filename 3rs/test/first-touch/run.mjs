@@ -74,7 +74,7 @@ const generate = ( seed, avoid, pose ) => {
 
 	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid, pose ) );
 	// a pass may have put a first use of the object in front of what the filter had let through, or moved a level of a LOD
-	const again = KNOWN.filter( k => [ 'own-transform-late', 'lod-level-elsewhere', 'ray-in-vertex' ].includes( k.name ) ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
+	const again = KNOWN.filter( k => [ 'own-transform-late', 'lod-level-elsewhere', 'ray-in-vertex', 'skinned-bounds-in-vertex' ].includes( k.name ) ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
 	if ( l.length > 0 ) ( function clean( ops, inside ) {
 
 		for ( let i = ops.length - 1; i >= 0; i -- ) if ( again.some( f => f( ops[ i ], p, inside ) ) ) ops.splice( i, 1 ); else if ( ops[ i ].body ) clean( ops[ i ].body, ops[ i ] );

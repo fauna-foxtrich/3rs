@@ -10,7 +10,7 @@ M = {
  'morph-absolute': (RS, 'if relative != 0 { x } else { x - *base.add(i) }', 'x'),
  'skin-weight-zero': (RS, 'if w != 0.0 {', 'if w > 0.5 {'),
  'skin-bone-check': (RS, 'if bone as f64 != f || bone >= n_bones {\n                    return 1;', 'if bone as f64 != f || bone >= n_bones {\n                    continue;'),
- 'skin-bind': (RS, 'e[c + 8] * v[2] + e[c + 12] * v[3]', 'e[c + 8] * v[2]'),
+ 'skin-bind': (RS, 'let b = apply(m, &[x, y, z, 1.0]);', 'let b = apply(m, &[x, y, z, 0.0]);'),
  'skin-inverse-w': (RS, '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z + inv[c + 12]) * w;', '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z) * w;'),
  'vertex-beyond': (RS, 'if v < n { Some(*p.add(v)) } else { None }', 'Some(*p.add(if v < n { v } else { 0 }))'),
  # kernel: rays
@@ -50,7 +50,7 @@ M = {
  'segment-patched': (JS, ' && ray.distanceSqToSegment === _stock.segment', ''),
  'point-patched': (JS, ' && ray.distanceSqToPoint === _stock.point', ''),
  'triangle-patched': (JS, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( '),
- 'read-patched': (JS, ' || Vector3.prototype.fromBufferAttribute !== _stock.read || Vector4', ' || Vector4'),
+ 'read-patched': (JS, " || Vector3.prototype.fromBufferAttribute !== _stock.read || Vector4", ' || Vector4'),
  'geom-box-subclass': (GET, 'box.expandByPoint === b.expandByPoint && ', ''),
  'skin-bounds-prototype': ('src/objects/SkinnedMesh.js', 'own.mesh.proto.getVertexAttribute === own.mesh.getVertexAttribute && ', ''),
  'skin-bounds-read': ('src/objects/SkinnedMesh.js', 'Vector3.prototype.fromBufferAttribute === _stock.read &&', ''),
@@ -96,8 +96,16 @@ BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js'
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
 def tests(name): return ['3rs/test/picking/zeros.mjs'] if name.startswith('zeros-') else ['3rs/diff/node-run.mjs', 'picking.js', '8']
 alive = bad = 0
-for test in {tuple(tests(n)) for n in sys.argv[1:] or M}:
-    if subprocess.run(['node', *test], cwd=R, capture_output=True, env=env).returncode != 0: sys.exit(' '.join(test) + ' fails without a mutant')
+# the unchanged tree must pass here: else every mutant below would look killed
+def verdict(test, r):  # True: it passed; False: it found a difference; None: neither, the run says nothing
+    if test[0].endswith('zeros.mjs'): return True if r.returncode == 0 and r.stdout.endswith('\nPASS\n') else False if r.stdout.endswith('\nFAIL\n') else None
+    if r.returncode == 0: return True if r.stdout.count('BIT-EXACT') == 8 else None
+    return False if 'DIFFERS' in r.stdout or 'scenarios/picking.js' in r.stderr else None # (the scenario throws at what it finds itself)
+def play(test): return subprocess.run(['node', *test], cwd=R, capture_output=True, text=True, env=env, timeout=600)
+for test in sorted({tuple(tests(n)) for n in sys.argv[1:] or M}):
+    r = play(test)
+    if verdict(test, r) is not True: sys.exit('the unchanged tree does not pass, no mutant was tried: ' + ' '.join(test) + ' ' + r.stdout[-300:] + r.stderr[-300:])
+    print('unchanged:', ' '.join(test), 'passes', flush=True)
 for name in sys.argv[1:] or list(M):
     f, a, b = M[name]
     orig = open(R + f).read()
@@ -114,9 +122,10 @@ for name in sys.argv[1:] or list(M):
             if all(open(R + p, 'rb').read() == built[p] for p in BUILT):
                 print(name, 'SAME BINARY', flush=True); bad += 1; continue
         try:
-            r = subprocess.run(['node'] + tests(name), cwd=R, capture_output=True, text=True, env=env, timeout=600)
-            out = r.stdout; killed = r.returncode != 0
-            how = 'differs in %d of 8 seeds' % out.count('DIFFERS') if 'DIFFERS' in out else 'fails' if 'FAIL' in out else (r.stderr.strip().split('\n') or [''])[0][:80]
+            r = play(tests(name)); v = verdict(tests(name), r)
+            if v is None: print(name, 'NO RESULT', (r.stdout[-200:] + r.stderr[:200]).strip(), flush=True); bad += 1; continue
+            out = r.stdout; killed = v is False
+            how = 'differs in %d of 8 seeds' % out.count('DIFFERS') if 'DIFFERS' in out else ', '.join(l[5:].split(':')[0] for l in out.split('\n') if l.startswith('FAIL ')) or (r.stderr.strip().split('\n') or [''])[0][:80]
         except subprocess.TimeoutExpired:
             killed = True; how = 'does not end'
     finally:

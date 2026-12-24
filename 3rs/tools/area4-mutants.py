@@ -35,8 +35,8 @@ LIVE = 'BAp = own.plain = accessors;'
 m('f06: live prototype (geom)', 'src/wasm/geom.js', LIVE, 'own.plain = accessors; BAp = globalThis.__proto;')
 m('f06: live prototype (plain getters)', 'src/core/BufferAttribute.js', 'geomBind( _stock );', 'geomBind( BufferAttribute.prototype );')
 m('f06: live prototype (interleaved getters)', 'src/core/InterleavedBufferAttribute.js', 'own.interleaved = _stock;', 'own.interleaved = InterleavedBufferAttribute.prototype;')
-m('f06: normalizeNormals', 'src/core/BufferGeometry.js', '=== _stockNormalizeNormals;', '=== BufferGeometry.prototype.normalizeNormals;')
-m('f06: Mesh.getVertexPosition', 'src/objects/Mesh.js', '=== _stockGetVertexPosition &&', '=== Mesh.prototype.getVertexPosition &&')
+m('f06: normalizeNormals', 'src/core/BufferGeometry.js', '=== _own.normalizeNormals;', '=== BufferGeometry.prototype.normalizeNormals;')
+m('f06: Mesh.getVertexAttribute', 'src/wasm/pickrays.js', 'const three = own.mesh.getVertexAttribute,', 'const three = own.mesh.proto.getVertexAttribute,')
 for k in ('getVertexPosition', 'applyBoneTransform'): m('f06: SkinnedMesh.' + k, 'src/objects/SkinnedMesh.js', '_stock.' + k, 'SkinnedMesh.prototype.' + k)
 # f05
 m('f05: stockPath', H, 'if ( stockPath( extrudePath ) === false && ( ns > 1 || ', 'if ( ( false || ')
@@ -49,24 +49,23 @@ m('f05: kind', H, 'if ( kind < 10 || path.getSpacedPoints', 'if ( path.getSpaced
 m('f08: held from the start', J, '	held = true;\n\n	try {', '	try {')
 m('f08: released after an error', J, '		if ( ! done ) parseRelease();', '')
 # second reading
-B, Q, N, X = 'src/wasm/batched.js', 'src/wasm/geom.js', 'src/objects/Mesh.js', 'src/animation/AnimationMixer.js'
-P = 'src/wasm/pickrays.js'
+B, Q, P, X = 'src/wasm/batched.js', 'src/wasm/geom.js', 'src/wasm/pickrays.js', 'src/animation/AnimationMixer.js'
 m('g4/f08: fresh views', B, ' || ( held[ k ] === views[ k ] && held[ k ].length === js[ k ].length )', '')
 m('g4/f08: another size', B, ' && held[ k ].length === js[ k ].length )', ' )')
-m('g4/f08: another texture', B, 'mesh._mergedDrawInstanceCounts, mesh._indirectTexture.image.data ]', 'mesh._mergedDrawInstanceCounts, image.data ]')
+m('g4/f08: another texture', B, 'mesh._mergedDrawInstanceCounts, mesh._indirectTexture !== null ? mesh._indirectTexture.image.data : null ]', 'mesh._mergedDrawInstanceCounts, image.data ]')
 m('g4/f15: catch', X, 'if ( kernelUpdate !== null ) mixerThrew( kernelUpdate );', '')
 m('g4/f15: flush', A, 'export function mixerThrew( ms ) {\n\n	if ( nCmd > 0 ) flush();', 'export function mixerThrew( ms ) {\n')
 m('g5/f09: busy', H, '		if ( busy === true ) { coverage.declined ++; return null; }\n', '')
 m('g5/f09: open again after a throw', H, '		} finally {\n\n			busy = false;\n\n		}\n\n	};', '		} finally { if ( _n > 99 ) busy = false; }\n\n	};')
 m('g5/f12: table from 0', H, ' || F64[ o ] !== 0 )', ' )')
-m('g4/f17: busy', Q, '		if ( busy === true ) { coverage.declined ++; return no; }\n', '')
+m('g4/f17: busy', Q, '		if ( busy === true ) return count( no );\n', '')
 for f in ('ShapeGeometry', 'ExtrudeGeometry'):
     for k, c in (('triangulateShape', '_stockTriangulate'), ('isClockWise', '_stockIsClockWise')): m(f'g4/f10: {f} {k}', f'src/geometries/{f}.js', f'ShapeUtils.{k} === {c} && ', '')
-m('g4/f13: intersectTriangle', P, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( ')
-# (fromBufferAttribute replaced: zeros-vertex-read-bvh in picking-mutants.py)
+m('g4/f13: intersectTriangle', P, 'ray.intersectTriangle !== _stock.triangle || Vector3', 'Vector3')
+m('g4/f13: fromBufferAttribute', P, 'ray.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read', 'ray.intersectTriangle !== _stock.triangle')
 m('g4/f13: intersectSphere, batched', B, 'st === null || probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ||', 'st === null || probe.raycast !== meshRaycast ||')
 m('g4/f13: intersectSphere, instanced', B, '	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;', '	if ( probe.raycast !== meshRaycast ) return null;')
-m('5/m05: transferred array', C, ' || pa.length === 0 ) return false;', ' ) return false;')
+# ('5/m05: transferred array', C, `pa.length === 0`: a shortcut only, raycast_build itself declines an index past the vertices)
 m('g5/f08: dispose', 'src/objects/Skeleton.js', 'skeletonDispose( this );', '')
 
 def run(name):
@@ -82,11 +81,12 @@ def run(name):
             open(f'{d}/{f}', 'w').write(s.replace(a, b))
         r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'area4.js', '1'], cwd=d, capture_output=True, text=True)
         out = [l for l in (r.stdout + r.stderr).split('\n') if 'DIFFERS' in l or 'BIT-EXACT' in l or 'Error' in l]
-        return name, r.returncode != 0, (out[-1] if out else '')[:200]
+        return name, None if r.returncode and not any('DIFFERS' in l for l in out) and 'scenarios/area4.js' not in r.stderr else r.returncode != 0, (out[-1] if out else '')[:200] # neither passed nor differed: no result
     finally: shutil.rmtree(d)
 
 names = [n for n in M if not sys.argv[1:] or any(a in n for a in sys.argv[1:])]
 bad = 0
+if run('none')[1] is not False: sys.exit('the unchanged copy does not pass, no mutant was tried: ' + run('none')[2])
 with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('JOBS', '2'))) as ex:
     for name, caught, line in ex.map(run, ['none'] + names):
         ok = caught is False if name == 'none' else caught is True

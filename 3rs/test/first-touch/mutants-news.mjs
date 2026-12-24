@@ -1,5 +1,5 @@
 // Mutants of what 3rs does about r188's changes, for mutants.mjs: the programs of --news (news.mjs) have to catch them.
-const W = 'src/wasm/', C = W + 'cull.js', A = W + 'anim.js', P = W + 'pickrays.js', O = 'src/core/Object3D.js', K = 'src/objects/SkinnedMesh.js';
+const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', A = W + 'anim.js', P = W + 'pickrays.js', O = 'src/core/Object3D.js', K = 'src/objects/SkinnedMesh.js';
 export const NEWS_MUTANTS = [
 	[ 'cull', 'a LOD in transition taken as one that is not', C, '=== 0 && lod.transition === false;', '=== 0;' ],
 	[ 'cull', 'the progress of a transition that has been switched off', C, 'lod._transitionProgress = 0; }', '}' ],
@@ -14,5 +14,9 @@ export const NEWS_MUTANTS = [
 	[ 'animation', 'getVertexAttribute overridden, bounds of a skinned mesh', K, ' && mesh.getVertexAttribute === _stock.getVertexAttribute &&', ' &&' ],
 	[ 'submit', 'the texture unit counter after draws without setProgram', W + 'submit.js', 'R.textures.setTextureUnits( ctx.units );', '' ],
 	[ 'submit', 'the texture units of the shadow maps, taken at every draw', W + 'submit.js', 'units += x.size !== undefined ? x.size : 1;', 'units += 0;' ],
-	[ 'shadow', 'the texture unit counter after shadow draws without setProgram', W + 'shadow.js', 'if ( pend === false ) I.textures.resetTextureUnits();', '', 'to be seen the frame before must have drawn shadows and nothing else, with a texture in them' ]
+	[ 'shadow', 'the texture unit counter after shadow draws without setProgram', W + 'shadow.js', 'if ( pend === false ) I.textures.resetTextureUnits();', '', 'to be seen the frame before must have drawn shadows and nothing else, with a texture in them' ],
+	[ 'matrix', 'Object.create( mesh ): the matrix kept for the mesh answers for the child', S, '[ kMatrix ]: hidden( undefined ), [ kMatrixWorld ]: hidden( undefined )', '' ],
+	[ 'matrix', 'Object.create( mesh ): a class field of the mesh nothing has looked at yet', S, 'o = Object.getPrototypeOf( o );\n\n\t}', 'return;\n\n\t}' ],
+	[ 'matrix', 'Object.create( mesh, { matrix } ): taken for the mesh\'s', S, 'if ( hasOwn.call( o, kI ) === false && lent( o ) ) return false;', '' ],
+	[ 'matrix', 'Object.create( mesh, { matrixAutoUpdate } ): overwritten when it is added', S, 'Object.getOwnPropertyDescriptor( o, name ) || {', 'null || {' ]
 ];
