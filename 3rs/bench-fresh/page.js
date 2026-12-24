@@ -5,10 +5,10 @@ import { build } from '/@survey/scenes.js';
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const median = a => { const s = Float64Array.from( a ).sort(); return s.length ? ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2 : NaN; };
 
-window.bench = async function ( { prefix, tag, organs, kind, n, shadow, WARM, CPU, IV, CAP } ) {
+window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, WARM, CPU, IV, CAP } ) {
 
 	const THREE = await import( prefix + 'src/Three.js' );
-	const opts = { shadow, prefix, tag };
+	const opts = { shadow, read, prefix, tag };
 	if ( kind === 'gltf' ) {
 
 		const [ a, b, c ] = await Promise.all( [ 'loaders/GLTFLoader.js', 'loaders/DRACOLoader.js', 'objects/Sky.js' ].map( p => import( prefix + 'examples/jsm/' + p ) ) );

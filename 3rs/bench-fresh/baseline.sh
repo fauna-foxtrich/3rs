@@ -1,6 +1,7 @@
 #!/bin/bash
-# The 15 whole-frame scenes on the Mac: pristine r187, pristine r188 and this repository, each in its own page.
+# The 15 whole-frame scenes on the Mac, and two :read scenes beside their mean: pristine r187, pristine r188 and this repository, each in its own page.
 #   bash 3rs/bench-fresh/baseline.sh [REF]            REF: commit or branch to measure, default trunk
+#   BASES=r187 bash 3rs/bench-fresh/baseline.sh [REF]  without r188
 #   SMOKE=1 bash 3rs/bench-fresh/baseline.sh [REF]  one very short page per cell: does everything load? No timings.
 # Run it on hearth. It archives the three trees from git, syncs them to ~/3rs/r188-baseline on the Mac, then takes the
 # Mac lock for one batch of under five minutes at a time, releasing it between batches. Interrupted? The same command
@@ -13,6 +14,8 @@ UP=${UPSTREAM:-/home/giblfiz/hearth/upstream-lottery/three}  # a three.js clone 
 R187=7e89746                                                  # our import of pristine r187
 LOCK=${LOCK:-/home/giblfiz/hearth/.3rs-mac.lock}; HOST=${MAC:-mac}; D=3rs/r188-baseline
 SCENES=static:10000,static:50000,moving:10000,moving:50000,unique:10000,unique-moving:10000,unique-moving:50000,static:10000:shadow,moving:10000:shadow,moving:50000:shadow,unique-moving:10000:shadow,multi:10000,mixed:10000,mixed:50000,gltf:1
+SCENES=$SCENES,static:10000:read,moving:10000:read            # every matrixWorld read once after frame 1: beside the mean
+BASES=${BASES:-r187 r188}; TREES=; for b in $BASES; do TREES=$TREES$b=../../$SHA/$b,; done   # BASES=r187 leaves r188 out
 PARTS="src examples/jsm examples/models/gltf/LittlestTokyo.glb package.json"
 OPTS="--pages ${PAGES:-6} --cap 3000 --budget 230"; OUT=$SHA
 [ -n "${SMOKE:-}" ] && { OPTS="--pages 1 --warm 12 --cpu 12 --frames 12 --cap 100 --budget 230"; OUT=smoke-$SHA; }
@@ -27,12 +30,12 @@ ssh "$HOST" "mkdir -p $D/harness $D/$SHA $D/out"
 rsync -a --delete "$T/r187" "$T/r188" "$T/trunk" "$HOST:$D/$SHA/"
 rsync -a --delete 3rs/bench-fresh 3rs/bench-survey "$HOST:$D/harness/"
 
-echo "measuring $SHA against r187 and r188"
+echo "measuring $SHA against $BASES"
 last=-1
 while :; do
 
 	rc=0
-	flock $LOCK ssh "$HOST" "source ~/3rs/tools/env.sh; export PUPPETEER_FROM=\$HOME/3rs/three-r187; cd ~/$D/harness/bench-fresh; node run.mjs ~/$D/out/$OUT.jsonl --trees r187=../../$SHA/r187,r188=../../$SHA/r188,trunk=../../$SHA/trunk --scenes $SCENES $OPTS" || rc=$?
+	flock $LOCK ssh "$HOST" "source ~/3rs/tools/env.sh; export PUPPETEER_FROM=\$HOME/3rs/three-r187; cd ~/$D/harness/bench-fresh; node run.mjs ~/$D/out/$OUT.jsonl --trees ${TREES}trunk=../../$SHA/trunk --scenes $SCENES $OPTS" || rc=$?
 	[ $rc = 0 ] && break
 	n=$(ssh "$HOST" "cat $D/out/$OUT.jsonl 2>/dev/null | wc -l")
 	[ $rc = 3 ] && [ "$n" -gt "$last" ] || { echo "no progress (exit $rc, $n pages): stopped"; exit 1; }
@@ -45,5 +48,5 @@ rsync -a "$HOST:$D/out/$OUT.jsonl" 3rs/reports/r188-data/
 [ -n "${SMOKE:-}" ] && { node 3rs/bench-fresh/ran.mjs "3rs/reports/r188-data/$OUT.jsonl"; echo "smoke: every cell loaded and drew"; exit 0; }
 node 3rs/bench-fresh/ran.mjs "3rs/reports/r188-data/$OUT.jsonl"
 cd 3rs/reports/r188-data
-for base in r187 r188; do node ../../bench-fresh/table.mjs "$OUT.jsonl" $base --metric frame,cpu; done
+for base in $BASES; do node ../../bench-fresh/table.mjs "$OUT.jsonl" $base --metric frame,cpu; done
 echo; node -e 'const R=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);const m=k=>Math.max(...R.map(r=>r[k]));console.log(R.length+" pages, "+[...new Set(R.map(r=>r.chrome))]+", "+R[0].host+", Spotlight at most "+m("spot")+"% CPU, load at most "+m("load").toFixed(1))' "$OUT.jsonl"

@@ -3,8 +3,9 @@
 import fs from 'node:fs';
 const tree = process.argv[ 3 ] || 'trunk';
 const rows = fs.readFileSync( process.argv[ 2 ], 'utf8' ).trim().split( '\n' ).map( l => JSON.parse( l ) );
+// `:read`: a matrixWorld that was handed out may keep its mesh off submit's plan ( ecosystem.md, F1 ): printed, not required
 // submit declines lists in which every mesh has its own material (render-s5.md), so nothing is asked of it there
-const needs = s => [ 'matrix', 'cull', ...( /^unique/.test( s ) ? [] : [ 'submit' ] ), ...( /shadow|^multi/.test( s ) ? [ 'shadow' ] : [] ), ...( /^gltf/.test( s ) ? [ 'anim' ] : [] ) ];
+const needs = s => [ 'matrix', 'cull', ...( /^unique|:read$/.test( s ) ? [] : [ 'submit' ] ), ...( /shadow|^multi/.test( s ) ? [ 'shadow' ] : [] ), ...( /^gltf/.test( s ) ? [ 'anim' ] : [] ) ];
 let bad = 0;
 if ( rows.some( r => /^r18/.test( r.tree ) && Object.keys( r.ran ).length > 0 ) ) { console.log( 'a stock tree has our kernels in it' ); bad ++; }
 console.log( 'kernels per frame: handled (least of the pages) / declined (most), fast: draws replayed from a plan' );
