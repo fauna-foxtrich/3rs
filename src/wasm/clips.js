@@ -286,13 +286,19 @@ function copyIn( e, b ) {
 
 }
 
+// a matrix user code holds: still with three's own steps, and f64 numbers?
+const plain = m => Array.isArray( m.elements ) && m.copy === stockMath[ 0 ] && m.invert === stockMath[ 1 ] && m.multiply === stockMath[ 2 ] &&
+	m.multiplyMatrices === stockMath[ 3 ] && m.decompose === stockMath[ 4 ] && m.determinantAffine === stockMath[ 5 ];
+
 // Can the kernel write this bone's transform and matrices, and have stock's effect?
 function posable( b ) {
 
 	if ( b[ kForeign ] !== false ) return false;
 	const h = b[ kSlot ];
 	if ( h.t !== null ) settleTRS( h );
-	return b.position[ kO ] === h.x && b.scale[ kO ] === h.x + XF_SCALE && b.quaternion[ kO ] === h.x + XF_QUAT && lazyEulerOk( b );
+	const held = isHandedOut( b );
+	return b.position[ kO ] === h.x && b.scale[ kO ] === h.x + XF_SCALE && lazyEulerOk( b ) && // (which looks at the quaternion too)
+		( ( held & HANDED_WORLD ) === 0 || plain( b[ kMatrixWorld ] ) ) && ( ( held & HANDED_LOCAL ) === 0 || plain( b[ kMatrix ] ) );
 
 }
 
@@ -322,7 +328,7 @@ export function poseBones( skeleton ) {
 				if ( parent && parent.isBone ) {
 
 					// a parent outside the skeleton is only read; if user code holds its matrix, that may differ from the slab's
-					ok = parent[ kForeign ] === false && ( ( isHandedOut( parent ) & HANDED_WORLD ) === 0 || bones.includes( parent ) );
+					ok = ( isHandedOut( parent ) & HANDED_WORLD ) === 0 || bones.includes( parent ); // (all are held of a foreign one)
 					above = parent[ kI ];
 
 				}

@@ -23,7 +23,6 @@ m('subclip: start is a number', C, "		typeof start !== 'number' || ", '		')
 m('subclip: empty tracks dropped', U, '			if ( kept.times === null ) continue;\n', '			if ( kept.times === null ) { tracks.push( track ); continue; }\n')
 m('additive: patched product', C, ' || ( quaternion && Quaternion.multiplyQuaternionsFlat !== stockMultiplyFlat )', '')
 m('additive: offset', C, 'v + offset * 4', 'v')
-m('additive: size', C, 'stride - offset * 2;', 'stride;')
 m('additive: quaternion', C, 'quaternion ? 0 : size )', 'size )')
 m('order: numbers only (first pass)', C, "if ( typeof t !== 'number' || t !== t ) return declined();", '')
 m('order: NaN (second pass)', C, "if ( typeof t !== 'number' || t !== t ) return false;", '')
@@ -35,15 +34,14 @@ m('weights: normalized kinds', C, 'array.constructor === Uint16Array ? 65535 : -
 m('weights: offset', C, 'array.subarray( offset, offset + length )', 'array.subarray( 0, length )')
 m('weights: stride', C, 'clips_weights( p, n, stride, max )', 'clips_weights( p, n, 4, max )')
 m('pose: patched Matrix4', C, 'inverses.length < n || ! mathIsStock()', 'inverses.length < n')
-m('pose: foreign bone', C, '	if ( b[ kForeign ] !== false ) return false;\n', '')
-m('pose: settled first', C, '	if ( h.t !== null ) settleTRS( h );\n', '')
 m('pose: own position', C, 'b.position[ kO ] === h.x && ', '')
 m('pose: own scale', C, 'b.scale[ kO ] === h.x + XF_SCALE && ', '')
-m('pose: own quaternion', C, 'b.quaternion[ kO ] === h.x + XF_QUAT && ', '')
-m('pose: callbacks and own rotation', C, ' && lazyEulerOk( b );', ';')
+m('pose: callbacks and own rotation', C, ' && lazyEulerOk( b ) && //', ' && //')
 m('pose: angles marked stale', C, '			eulerStale( b.rotation );\n', '')
-m('pose: held parent outside', C, 'ok = parent[ kForeign ] === false && ( ( isHandedOut( parent ) & HANDED_WORLD ) === 0 || bones.includes( parent ) );', 'ok = parent[ kForeign ] === false;')
-m('pose: foreign parent', C, 'ok = parent[ kForeign ] === false && (', 'ok = (')
+m('pose: held parent outside', C, 'ok = ( isHandedOut( parent ) & HANDED_WORLD ) === 0 || bones.includes( parent );', 'ok = true;')
+m('pose: held world, its own steps', C, '( ( held & HANDED_WORLD ) === 0 || plain( b[ kMatrixWorld ] ) ) && ', '')
+m('pose: held local, its own steps', C, ' && ( ( held & HANDED_LOCAL ) === 0 || plain( b[ kMatrix ] ) )', '')
+m('pose: held, single precision', C, 'Array.isArray( m.elements ) && ', '')
 m('pose: held world', C, 'if ( ( held & HANDED_WORLD ) !== 0 )', 'if ( false )')
 m('pose: held local', C, 'if ( ( held & HANDED_LOCAL ) !== 0 )', 'if ( false )')
 
@@ -66,10 +64,14 @@ m('rust: decompose, mirrored', RS, '        sx = -sx;', '        sx = sx * 1.0;'
 m('rust: decompose, second branch', RS, 'm11 > m22 && m11 > m33', 'false')
 m('rust: decompose, third branch', RS, 'else if m22 > m33', 'else if false')
 m('rust: pose, world version', RS, '            (*meta(i)).wv = (*meta(i)).wv.wrapping_add(1); // its children have to look\n', '')
-m('rust: pose, local version', RS, '        (*m).lv = (*m).lv.wrapping_add(1);\n', '')
 m('rust: pose, D_TRS', RS, 'D_TRS | D_W;', 'D_W;')
 m('rust: pose, D_W', RS, 'D_TRS | D_W;', 'D_TRS;')
 m('rust: pose, any', RS, '    (*G).any = 1;\n', '')
+
+# Tried, and survive because they cannot change a result: without settleTRS in posable() the address checks after it decline
+# (stock's loop, slower); the local version clips_pose counts up has no reader yet (the seam asks every writer to count it);
+# posable()'s kForeign test matters only for an object born before the kernel arrived (async bundles), which this never makes;
+# subtractReference's `- offset * 2` only lets cubic-spline tracks through: with the whole stride its bounds check declines them.
 
 def run(name):
     d = tempfile.mkdtemp(prefix='clips-')
@@ -90,6 +92,15 @@ def run(name):
         bad = [l for l in (r.stdout + r.stderr).split('\n') if 'DIFFERS' in l or 'Error' in l]
         return name, r.returncode != 0, bad[0][:170] if bad else ''
     finally: shutil.rmtree(d, ignore_errors=True)
+
+# the copy itself, with a change that means nothing, must pass: else every mutant below looks caught
+m('control: js', C, 'function ready( organ, size, min ) {', 'function ready( organ, size, min ) { // control')
+m('control: rust', RS, 'D_TRS | D_W;', 'D_TRS | D_W; // control')
+for c in ('control: js', 'control: rust'):
+    n, caught, why = run(c)
+    if caught is not False: sys.exit(f'{n} does not pass, nothing below would mean anything: {why}')
+    del M[c]
+print('controls pass', flush=True)
 
 names = [n for n in M if len(sys.argv) < 2 or any(p in n for p in sys.argv[1:])]
 survived = 0

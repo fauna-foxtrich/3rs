@@ -1,0 +1,61 @@
+controls pass
+caught   none: ready ignores the switch | 		if ( side === 'A' ? h !== 0 : h === 0 ) throw new Error( `clips: ${what} was done by the kernel ${h} times on side ${side}` );
+caught   floats: constructor | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2063; first: #857 duration: [0] 66.39931827179771 vs 66.3993148803711
+caught   memory: views of the wasm memory handed out (times) | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 27824; first: #1243 part: [0] 166.1031494140625 vs 179.7954559326172
+caught   memory: views of the wasm memory handed out (values) | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 26717; first: #1251 values kind: "Float32Array 543 0 2172 ArrayBuffer" vs "Float32Array 543 2591472 3145728 Arra
+caught   memory: block freed before use | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 5000; first: #1778 order: [0] 2 vs 18
+caught   retime: amount is a number | clips seed -1640530602: 4287 records, 677561 numbers, DIFFERS in 111; first: #474 duration: [0] 2.9626636505126953 vs 4.962663650512695
+caught   retime: step | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 77000; first: #129 out: [1] 0.9965740442276001 vs -1.0034259557724
+caught   valid: plain lists are not looked into | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2; first: #1662 valid: [0] 0 vs 1
+caught   valid: values | clips seed -1640530602: 4287 records, 677561 numbers, DIFFERS in 6; first: #923 valid: [0] 0 vs 1
+caught   optimize: smooth | clips seed 933: 3373 records, 1595661 numbers, DIFFERS in 8; first: #122 times kind: "Float32Array 4187 0 16748 ArrayBuffer" vs "Float32Array 1303 0 5212 ArrayBuffer"
+caught   optimize: values copied back | clips seed 933: 3373 records, 1583734 numbers, DIFFERS in 67205; first: #40 values: [3] -0.10545800626277924 vs 9.99994610111476e-41
+caught   optimize: loops run once | clips seed 933: 3373 records, 1468333 numbers, DIFFERS in 84; first: #117 times kind: "Float32Array 385 0 1540 ArrayBuffer" vs "Float32Array 386 0 1544 ArrayBuffer"
+caught   subclip: start is a number | clips seed 933: 3373 records, 1137278 numbers, DIFFERS in 16456; first: record count 3373 vs 3369
+caught   subclip: empty tracks dropped | clips seed 933: 3373 records, 759587 numbers, DIFFERS in 34516; first: record count 3373 vs 3378
+caught   additive: patched product | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 1; first: #1656 calls: [0] 300 vs 0
+caught   additive: offset | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 15302; first: #222 values: [0] 3.0000000054977558e+38 vs 0
+caught   additive: quaternion | clips seed 933: 3373 records, 1596500 numbers, DIFFERS in 24050; first: #898 values: [3] -1.8076789379119873 vs -2.8076789379119873
+caught   order: numbers only (first pass) | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 38; first: #1684 text order: [2] 12 vs 2
+caught   order: NaN (second pass) | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2052; first: #1893 order: [19] 37 vs 98
+caught   order: read before the view is named | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2052; first: #1893 order: [19] 37 vs 98
+caught   order: sorted shortcut | clips seed -1640530602: 4287 records, 677561 numbers, DIFFERS in 4000; first: #2799 order: [0] 999 vs 0
+caught   weights: patched setter | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 4180; first: #2077 weights 9: [0] 0.03007492795586586 vs 0.7286423444747925
+caught   weights: kinds | RangeError: offset is out of bounds
+caught   weights: normalized kinds | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 740; first: #1686 swapped array: [0] -16485 vs 16368
+caught   weights: offset | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 35692; first: #1990 weights 7: [0] 0.7738839983940125 vs 0.6228768229484558
+caught   weights: stride | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 26490; first: #1990 weights 7: [9] 0.32291749119758606 vs 1
+caught   pose: patched Matrix4 | clips seed -1640530602: 4287 records, 677561 numbers, DIFFERS in 1; first: #3337 calls: [0] 86 vs 0
+caught   pose: own position | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 3; first: #3339 own: [215] 0.38239255836233466 vs 1.3577085565775633
+caught   pose: own scale | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 3; first: #3341 own: [222] 0.6149738529929893 vs 1.2366710039786994
+caught   pose: callbacks and own rotation | clips seed 933: 3373 records, 1351748 numbers, DIFFERS in 17628; first: record count 3373 vs 3358
+caught   pose: angles marked stale | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 1603; first: #2120 transforms: [50] 0.048985676736314994 vs 0.04898567673631466
+caught   pose: held parent outside | clips seed -1640530602: 4287 records, 677561 numbers, DIFFERS in 111; first: #3745 bone matrices: [285] -128.7855987548828 vs -130.5513916015625
+caught   pose: held world, its own steps | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 19; first: #3358 held calls: [0] 1 vs 0
+caught   pose: held local, its own steps | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 24; first: #3343 held calls: [0] 1 vs 0
+caught   pose: held, single precision | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 37; first: #3356 held numbers: [0] 0.2644919157028198 vs 0.26449209451675415
+caught   pose: held world | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 12710; first: #2119 kept: [32] 2.5703365357835244 vs 2.5703365357835235
+caught   pose: held local | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2799; first: #2119 kept: [0] -0.2530474109479818 vs -0.25304741094798183
+caught   rust: retime order | clips seed 933: 3373 records, 1599619 numbers, DIFFERS in 36674; first: #114 messages: "error THREE.KeyframeTrack: Invalid value size in track. o3.position" vs "error THR
+caught   rust: valid, NaN at the end | clips seed -626626376: 4354 records, 663828 numbers, DIFFERS in 2; first: #1344 valid: [0] 0 vs 1
+caught   rust: valid, order at the end | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2; first: #1636 valid: [0] 0 vs 1
+caught   rust: valid, NaN first | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2; first: #1666 valid: [0] 0 vs 1
+caught   rust: optimize, neighbour before | clips seed 933: 3373 records, 1471863 numbers, DIFFERS in 97; first: #36 duration: [0] 8.213253021240234 vs 7.077260971069336
+caught   rust: optimize, neighbour after | clips seed 933: 3373 records, 1471863 numbers, DIFFERS in 96; first: #37 times kind: "Float32Array 10 0 40 ArrayBuffer" vs "Float32Array 6 0 24 ArrayBuffer"
+caught   rust: optimize, first pair | clips seed 933: 3373 records, 1594453 numbers, DIFFERS in 20; first: #623 times kind: "Float32Array 75 0 300 ArrayBuffer" vs "Float32Array 76 0 304 ArrayBuffer"
+caught   rust: optimize, same time | clips seed 933: 3373 records, 1550909 numbers, DIFFERS in 80; first: #37 times kind: "Float32Array 10 0 40 ArrayBuffer" vs "Float32Array 11 0 44 ArrayBuffer"
+caught   rust: subclip, end excluded | clips seed 933: 3373 records, 1605439 numbers, DIFFERS in 4; first: #1668 times kind: "Float32Array 498 0 1992 ArrayBuffer" vs "Float32Array 499 0 1996 ArrayBuffer"
+caught   rust: order, stable in runs | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2176; first: #1763 order: [3] 24 vs 35
+caught   rust: order, stable in merges | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 3248; first: #1763 order: [1] 9 vs 39
+caught   rust: weights, zero vector | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2449; first: #1984 weights 1: [28] 1 vs NaN
+caught   rust: weights, rounding | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 76; first: #1993 weights 8: [1832] 111 vs 110
+caught   rust: invert, singular | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 330; first: #2309 matrices: [1536] 0 vs NaN
+caught   rust: decompose, singular | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 180; first: #2311 bone matrices: [768] 0 vs NaN
+caught   rust: decompose, mirrored | clips seed -1640530602: 4287 records, 677561 numbers, DIFFERS in 477; first: #3073 bone matrices: [272] 4.135220527648926 vs -2.177569627761841
+caught   rust: decompose, second branch | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 26572; first: #2120 transforms: [134] -0.31492353390457645 vs -0.31492353390457656
+caught   rust: decompose, third branch | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 24288; first: #2120 transforms: [3] -0.012411868659533434 vs -0.28766020704944717
+caught   rust: pose, world version | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 2283; first: #2135 end: [110] -2.003976603804753 vs -2.0039766038047526
+caught   rust: pose, D_TRS | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 56777; first: #2121 bone matrices: [49] -2.220446049250313e-16 vs -1.1102230246251565e-16
+caught   rust: pose, D_W | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 4923; first: #2146 bone matrices: [48] 0.5332184433937073 vs 1
+caught   rust: pose, any | clips seed 933: 3373 records, 1606435 numbers, DIFFERS in 8923; first: #2146 bone matrices: [0] 0.3592006266117096 vs 1
+59 of 59 caught

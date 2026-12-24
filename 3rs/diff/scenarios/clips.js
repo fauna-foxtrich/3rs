@@ -172,6 +172,36 @@ export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 
 	}
 
+	// what the random cases above never reach (each found by a mutant that survived them)
+	{
+
+		const n = 600, ramp = Float32Array.from( { length: n }, ( _, i ) => i ), up = Array.from( ramp );
+		const say = t => { record( 'valid', t.validate() ); record( 'messages', messages.join( '\n' ) ); messages.length = 0; };
+
+		const doubles = new THREE.NumberKeyframeTrack( 'a.weight', ramp, up );
+		doubles.values = Float64Array.from( up ); doubles.values[ 7 ] = NaN;
+		say( doubles );
+		say( new THREE.NumberKeyframeTrack( 'a.weight', [ NaN ], [ 1 ] ) );
+		say( Object.assign( new THREE.NumberKeyframeTrack( 'a.weight', [ NaN ], [ 1 ] ), { values: new Float32Array( n ) } ) );
+
+		const clip = new THREE.AnimationClip( 'edges', - 1, [ new THREE.NumberKeyframeTrack( 'a.weight', ramp, up ) ] );
+		for ( const [ from, to ] of [ [ 60, 15000 ], [ BigInt( 60 ), 15000 ], [ 60, BigInt( 15000 ) ] ] ) { // both ends on a keyframe
+
+			const part = attempt( () => count( 'subclip', () => U.subclip( clip, 'part', from, to, 30 ) ) );
+			if ( part ) part.tracks.forEach( seeTrack );
+
+		}
+
+		see( 'text order', U.getKeyframeOrder( Array.from( { length: 40 }, ( _, i ) => String( i ) ).sort() ) ); // in order as text, not as numbers
+
+		const g = new THREE.BufferGeometry(), a = new THREE.BufferAttribute( new Uint16Array( n * 4 ), 4, true );
+		a.array = Int16Array.from( { length: n * 4 }, ( _, i ) => i * 37 % 30000 - 9000 ); // the scale stays that of the first array
+		g.setAttribute( 'skinWeight', a );
+		new THREE.SkinnedMesh( g ).normalizeSkinWeights();
+		see( 'swapped array', a.array );
+
+	}
+
 	// ---- keyframe order
 
 	for ( let round = 0; round < 60; round ++ ) {
@@ -309,6 +339,20 @@ export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 		bones.forEach( b => randTRS( r, b ) );
 		skeleton.pose();
 		record( 'own', bones.map( b => [ b.position, b.quaternion, b.scale, b.rotation.x, b.matrix, b.matrixWorld ] ) );
+
+	}
+
+	// a matrix user code holds and has given a step of its own, or single precision
+	for ( const which of [ 'matrix', 'matrixWorld' ] ) for ( const how of [ 'copy', 'invert', 'multiply', 'decompose', 'f32' ] ) {
+
+		const { bones, skeleton } = makeRig( r, 12 );
+		const m = bones[ 5 ][ which ], stock = m[ how ];
+		let calls = 0;
+		if ( how === 'f32' ) m.elements = Float32Array.from( m.elements ); else m[ how ] = function ( ...a ) { calls ++; return stock.apply( this, a ); };
+		skeleton.pose();
+		record( 'held calls', calls );
+		record( 'held numbers', Array.from( m.elements ) );
+		record( 'held poses', bones.map( b => [ b.position, b.quaternion, b.scale ] ) );
 
 	}
 
