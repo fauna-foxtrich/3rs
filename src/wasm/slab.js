@@ -2018,6 +2018,21 @@ export function pendingFields( o ) {
 
 }
 
+/** For code that reads or writes the matrices of `o` outside an update: are they class fields of the user's, not looked at yet? */
+export function matrixFields( o ) {
+
+	if ( o[ kSlot ] !== undefined && o[ kForeign ] !== true && ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) ) ownFields( o );
+
+}
+
+/** The same for the parent of an object that is updated alone: once ( h.wv = - 2: looked at, its world never read; a version is >= 0 ). */
+export function parentFields( o ) {
+
+	const h = o[ kSlot ];
+	if ( h !== undefined && h.wv === - 1 && o[ kForeign ] === false ) { h.wv = - 2; matrixFields( o ); }
+
+}
+
 // `child.matrixWorld = parent.matrixWorld`: the update of one object writes over the other's world, and what three updates after
 // that is placed by it. So the object the matrix was born with goes to three's own code too. Which one that is comes out where
 // an order is made: it has handed its matrix out. (Undone later, it stays there: as in stock, only slower.)
