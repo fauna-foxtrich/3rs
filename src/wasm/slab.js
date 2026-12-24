@@ -1539,7 +1539,7 @@ export function setFlag( o, bit, v ) {
 
 	if ( n !== b ) {
 
-		if ( lent( o ) ) { o[ bit === F_AUTO ? 'matrixAutoUpdate' : ( bit === F_WAUTO ? 'matrixWorldAutoUpdate' : 'matrixWorldNeedsUpdate' ) ] = v; return; }
+		if ( bit !== F_NEEDS && lent( o ) ) { o[ bit === F_AUTO ? 'matrixAutoUpdate' : 'matrixWorldAutoUpdate' ] = v; return; } // (F_NEEDS is written per object and frame)
 		if ( bit === F_AUTO && v ) n |= D_TRS; // local may have been written by hand meanwhile: stock composes it again
 		U8[ f ] = n; U8[ ANY ] = 1;
 
@@ -1548,10 +1548,10 @@ export function setFlag( o, bit, v ) {
 }
 
 // Object.create( mesh ): the new object inherits the slot, and with it what the mesh is: a write to it would change the
-// mesh. Asked where such an object could do harm (a write that changes something, a tree being listed), it becomes an
-// object without a slot, as one born with the matrix organ off: three's own code in every respect. It keeps what it
+// mesh. Asked where such an object could do harm (added to a tree, the root of a pass, a write that changes something), it
+// becomes an object without a slot, as one born with the matrix organ off: three's own code in every respect. It keeps what it
 // inherits (the views, the two matrices, visible ...), like in stock. True if `o` was one; its accessors are plain
-// properties then.
+// properties then. 13 ns on the M1, so not asked where it would be once per object and frame.
 const _hasOwn = Object.prototype.hasOwnProperty;
 export function lent( o ) {
 
@@ -1862,7 +1862,7 @@ function walk( o, parentPos ) {
 
 		const child = children[ c ];
 
-		if ( isBarrier( child, o ) || lent( child ) ) {
+		if ( isBarrier( child, o ) ) {
 
 			// escape hatch ("barrier"): this subtree is driven from JS (stock object, replaced matrix, pivot,
 			// overridden method, or a parent pointer that disagrees with the children list). It is called at
@@ -1870,7 +1870,7 @@ function walk( o, parentPos ) {
 			// positions are in the order for the other readers; the matrix pass steps over them.
 			_barriers.push( child );
 			_bat.push( _n );
-			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o && lent( child ) === false ) walkListed( child, k ); else _partial = true;
+			if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
 			_bend.push( _n );
 
 		} else {
@@ -1896,7 +1896,7 @@ function walkListed( o, parentPos ) {
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
-		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o && lent( child ) === false ) walkListed( child, k ); else _partial = true;
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) walkListed( child, k ); else _partial = true;
 
 	}
 

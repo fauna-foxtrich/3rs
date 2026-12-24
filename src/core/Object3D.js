@@ -921,6 +921,7 @@ class Object3D extends EventDispatcher {
 		if ( object && object.isObject3D ) {
 
 			object.removeFromParent();
+			lent( object ); // 3rs: Object.create( mesh ) goes to three's own code (src/wasm/slab.js)
 			object.parent = this;
 			this.children.push( object );
 			treeChanged( this );
