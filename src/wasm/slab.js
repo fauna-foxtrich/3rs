@@ -23,14 +23,18 @@
 // KERNEL_MAP: the fetched form's memory map (seam addresses, read from that very module by 3rs/build.sh); null when embedded.
 import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
 import { disposeRegister } from './dispose.js';
+import { stamps } from './stamp.js';
 import { kChildren, kParent, kidsOf } from './kids.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
 import { Matrix4 } from '../math/Matrix4.js';
+import { Matrix3 } from '../math/Matrix3.js';
 
 // internal fields are symbol-keyed: invisible to for-in / Object.keys / JSON / QUnit.deepEqual
 export const kI = Symbol( '3rs_i' ); // slot index
 export const kF = Symbol( '3rs_f' ); // byte address of the slot's flags
+export const kC = Symbol( '3rs_cullRecord' ); // byte address of the object's record in the "cull" column (cull.js)
+export const kMV = Symbol( '3rs_modelViewMatrix' ), kNM = Symbol( '3rs_normalMatrix' ); // (mv.js)
 export const kSlot = Symbol( '3rs_slot' ); // slot handle { i, x, f, wv, mw, mv, nm }: x = Float64 index of the slot's XF record (see allocSlot)
 export const kOrder = Symbol( '3rs_order' );
 export const kForeign = Symbol( '3rs_foreign' );
@@ -743,7 +747,7 @@ class Space {
 	constructor( name, init ) {
 
 		this.name = name;
-		this.key = Symbol( '3rs_' + name + 'Slot' );
+		this.handles = stamps(); // owner -> { slot }, not copied with the owner (stamp.js)
 		this.blocks = 0;
 		this.next = 1; // slot 0 is never handed out
 		this.freeSlots = [];
@@ -763,7 +767,7 @@ class Space {
 	/** The owner's slot, handed out on first call; 0 if it cannot have one (frozen, memory full). */
 	slotOf( owner ) {
 
-		const h = owner[ this.key ];
+		const h = this.handles.of( owner );
 		if ( h !== undefined ) return h.slot;
 		return this.claim( owner );
 
@@ -773,8 +777,7 @@ class Space {
 
 		const h = { slot: 0 };
 
-		try { owner[ this.key ] = h; } catch ( e ) { return 0; } // frozen (strict mode throws)
-		if ( owner[ this.key ] === undefined ) return 0; // (not by identity: an owner held in a Proxy gives a proxy of h)
+		if ( this.handles.put( owner, h ) === false ) return 0; // frozen
 
 		let slot;
 
@@ -847,7 +850,7 @@ let _objectSpace = null;
 /**
  * slab.space( name ): the resource space `name`, created on first call ( init( owner, slot ) runs for every newly
  * handed-out slot ). Space 'object' is the Object3D slab itself: { name, addColumn, slotOf( o ) = o[ kI ] }.
- * A resource space: { name, key, GEN, addColumn( name, type, width ), slotOf( owner ), gen( slot ), live }.
+ * A resource space: { name, handles, GEN, addColumn( name, type, width ), slotOf( owner ), gen( slot ), live }.
  */
 function space( name, init ) {
 
@@ -1558,10 +1561,36 @@ export function setFlag( o, bit, v ) {
 
 	if ( n !== b ) {
 
+		if ( bit !== F_NEEDS && lent( o ) ) { o[ bit === F_AUTO ? 'matrixAutoUpdate' : 'matrixWorldAutoUpdate' ] = v; return; } // (F_NEEDS is written per object and frame)
 		if ( bit === F_AUTO && v ) n |= D_TRS; // local may have been written by hand meanwhile: stock composes it again
 		U8[ f ] = n; U8[ ANY ] = 1;
 
 	}
+
+}
+
+// Object.create( mesh ): the new object inherits the slot, and with it what the mesh is: a write to it would change the
+// mesh. Asked where such an object could do harm (added to a tree, the root of a pass, a write that changes something), it
+// becomes an object without a slot, as one born with the matrix organ off: three's own code in every respect. It keeps what it
+// inherits (the views, the two matrices, visible ...), like in stock. True if `o` was one; its accessors are plain
+// properties then. 13 ns on the M1, so not asked where it would be once per object and frame.
+const _hasOwn = Object.prototype.hasOwnProperty;
+export function lent( o ) {
+
+	if ( _hasOwn.call( o, kI ) || o[ kI ] === undefined || Object.isExtensible( o ) === false ) return false;
+	let source = o;
+	do source = Object.getPrototypeOf( source ); while ( _hasOwn.call( source, kI ) === false );
+
+	const mv = new Matrix4(), nm = new Matrix3(), hidden = value => ( { value } );
+	const plain = name => ( { value: source[ name ], writable: true, enumerable: true, configurable: true } );
+	Object.defineProperties( o, {
+		matrix: plain( 'matrix' ), matrixWorld: plain( 'matrixWorld' ), pivot: plain( 'pivot' ),
+		matrixAutoUpdate: plain( 'matrixAutoUpdate' ), matrixWorldAutoUpdate: plain( 'matrixWorldAutoUpdate' ), matrixWorldNeedsUpdate: plain( 'matrixWorldNeedsUpdate' ),
+		modelViewMatrix: hidden( mv ), normalMatrix: hidden( nm ), [ kMV ]: hidden( mv ), [ kNM ]: hidden( nm ),
+		[ kI ]: hidden( undefined ), [ kF ]: hidden( undefined ), [ kC ]: hidden( undefined ), [ kSlot ]: hidden( undefined ),
+		[ kOrder ]: hidden( undefined ), [ kForeign ]: hidden( undefined ), [ kPivot ]: hidden( undefined )
+	} );
+	return true;
 
 }
 
@@ -2154,7 +2183,7 @@ function unlisted( bat, bend, bup ) {
  */
 export function orderOf( root ) {
 
-	if ( root[ kI ] === undefined ) return null;
+	if ( root[ kI ] === undefined || lent( root ) ) return null;
 	const c = root[ kOrder ];
 	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) ) ? buildOrder( root, c ) : c;
 

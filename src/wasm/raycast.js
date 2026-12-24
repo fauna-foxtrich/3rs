@@ -7,7 +7,7 @@
 // face, uv, uv1, normal and barycoord are produced by the same code as before.
 //
 // Columns (per BufferGeometry, not per Object3D; none are added to the slab):
-//   geometry[ kCache ]  JS object   written here on first raycast   read here
+//   caches.of( geometry )  JS object   written here on first raycast   read here (a note of its own: stamp.js)
 //     -> two blocks in the shared slab arena ( slab.malloc ), read by 3rs/kernel/src/raycast.rs:
 //        c.ptr       header    64 bytes     kernel `Geom`
 //                    ranges    u32 x 3 per material range (start, triangle count, ordinal base)
@@ -26,7 +26,9 @@
 // ( globalThis.__3RS.raycastTrust sets the default for raycasters that do not say. )
 
 import { slab, organOff } from './slab.js';
+import { stamps } from './stamp.js';
 import { BackSide, FrontSide } from '../constants.js';
+import { stockReads } from './getters.js';
 
 // This organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). The module's
 // bytes are handed in by the classes the feature belongs to (their constructors call raycastWasm), not imported
@@ -36,7 +38,7 @@ let _k = null, _wasm = null;
 export function raycastWasm( source ) { _wasm = source; } // base64, or a function giving the .wasm URL (slab.loadOrgan)
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm ) ); }
 
-const kCache = Symbol( '3rs_raycast' );
+const caches = /*@__PURE__*/ stamps();
 
 // (read at load through pure expressions, so that a bundle without the organ drops them)
 const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
@@ -150,6 +152,19 @@ function attrArray( a ) {
 
 }
 
+// where the vertices are in that array
+function attrStride( a ) {
+
+	return a.isInterleavedBufferAttribute === true ? a.data.stride : a.itemSize;
+
+}
+
+function attrOffset( a ) {
+
+	return a.isInterleavedBufferAttribute === true ? a.offset : 0;
+
+}
+
 // true when the block built for c still describes what stock would iterate
 function current( c, geometry, multi ) {
 
@@ -159,6 +174,7 @@ function current( c, geometry, multi ) {
 	if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;
 	if ( position === undefined ) return false;
 	if ( c.posVersion !== attrVersion( position ) || ! same( c.posArray, attrArray( position ) ) || c.posCount !== position.count ) return false;
+	if ( c.stride !== attrStride( position ) || c.offset !== attrOffset( position ) ) return false;
 	if ( index !== null && ( c.indexVersion !== index.version || ! same( c.indexArray, index.array ) || c.indexCount !== index.count ) ) return false;
 
 	if ( multi === true ) {
@@ -273,6 +289,8 @@ function snapshot( c, geometry, multi ) {
 	c.posVersion = position !== undefined ? attrVersion( position ) : - 1;
 	c.posArray = weak( c.posArray, position !== undefined ? attrArray( position ) : null );
 	c.posCount = position !== undefined ? position.count : - 1;
+	c.stride = position !== undefined ? attrStride( position ) : 0;
+	c.offset = position !== undefined ? attrOffset( position ) : 0;
 	c.indexVersion = index !== null ? index.version : - 1;
 	c.indexArray = weak( c.indexArray, index !== null ? index.array : null );
 	c.indexCount = index !== null ? index.count : - 1;
@@ -321,11 +339,9 @@ function plan( c, geometry, multi ) {
 
 	// what the copies can represent exactly
 	const pa = attrArray( position );
-	if ( ! ( pa instanceof Float32Array ) ) return false;
+	if ( ! ( pa instanceof Float32Array ) || pa.length === 0 ) return false; // (0: transferred to a worker, perhaps)
 	const interleaved = position.isInterleavedBufferAttribute === true;
 	if ( interleaved === false && position.isBufferAttribute !== true ) return false;
-	c.stride = interleaved ? position.data.stride : position.itemSize;
-	c.offset = interleaved ? position.offset : 0;
 	if ( ! Number.isInteger( c.stride ) || ! Number.isInteger( c.offset ) || c.stride < 1 || c.offset < 0 ) return false;
 	if ( interleaved === false && position.itemSize < 3 ) return false;
 	c.verts = pa.length >= c.offset + 3 ? Math.floor( ( pa.length - c.offset - 3 ) / c.stride ) + 1 : 0;
@@ -556,12 +572,17 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	why = 'morph';
 	if ( geometry.morphAttributes.position && object.morphTargetInfluences ) return false;
 
+	// stock reads the vertices through these, whatever they are; asked on every ray, they can change at any time
+	const position = geometry.attributes.position, index = geometry.index;
+	why = 'accessor';
+	if ( ( position !== undefined && stockReads( position ) === false ) || ( index !== null && stockReads( index ) === false ) ) return false;
+
 	const multi = Array.isArray( material );
-	let c = geometry[ kCache ];
+	let c = caches.of( geometry );
 
 	if ( c === undefined ) {
 
-		c = geometry[ kCache ] = {
+		c = {
 			state: 0, ptr: 0, nodesPtr: 0, size: 0, epoch: 0, queries: 0, strikes: 0, cool: 0, coolSpan: 8,
 			index: null, position: null, multi: false, drStart: 0, drCount: 0,
 			posVersion: 0, posArray: null, posCount: 0, indexVersion: 0, indexArray: null, indexCount: 0, groupSig: null,
@@ -569,6 +590,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 			stride: 3, offset: 0, verts: 0, maxAbs: 0, wMin: 0, nodes: 0, thin: 0,
 			posSamples: null, indexSamples: null, sr: NaN, sx: 0, sy: 0, sz: 0
 		};
+		if ( caches.put( geometry, c ) === false ) { why = 'frozen'; return false; }
 		if ( registry !== null ) registry.register( geometry, c );
 
 	}
@@ -747,7 +769,6 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	}
 
 	// stock's per-hit code, on the live attributes
-	const index = geometry.index;
 	const attributes = geometry.attributes;
 	const uv = attributes.uv, uv1 = attributes.uv1, normal = attributes.normal;
 	const out = outPtr >>> 2;
@@ -816,7 +837,7 @@ export function raycastStats() {
 
 export function raycastInfo( geometry ) {
 
-	const c = geometry[ kCache ];
+	const c = caches.of( geometry );
 	if ( c === undefined ) return null;
 	return { state: c.state, triangles: c.tris, bytes: c.size, nodes: c.nodes, thin: c.thin, ranges: c.rangeTris ? c.rangeTris.length : 0, wMin: c.wMin, maxAbs: c.maxAbs };
 
@@ -831,7 +852,7 @@ export function raycastConfig( o ) {
 // Frees a geometry's block now (it is otherwise freed when the geometry is collected).
 export function raycastRelease( geometry ) {
 
-	const c = geometry[ kCache ];
+	const c = caches.of( geometry );
 	if ( c !== undefined ) {
 
 		freeBlock( c ); c.state = 0; c.strikes = 0;

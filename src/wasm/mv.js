@@ -1,4 +1,4 @@
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff, MEM_U8, MEM_F64 } from './slab.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff, MEM_U8, MEM_F64, kMV, kNM } from './slab.js';
 import { Material } from '../materials/Material.js';
 import { Matrix4 } from '../math/Matrix4.js';
 import { Matrix3 } from '../math/Matrix3.js';
@@ -116,8 +116,7 @@ function init() {
 
 // ---- the accessors (RENDER-SEAM S4) ----------------------------------------------------------
 
-export const kMV = Symbol( '3rs_modelViewMatrix' );
-export const kNM = Symbol( '3rs_normalMatrix' );
+export { kMV, kNM };
 const S_HMV = 1, S_HNM = 2, S_CMV = 4, S_CNM = 8;
 const ALT = 0x80000000;
 

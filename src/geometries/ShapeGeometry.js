@@ -51,7 +51,7 @@ class ShapeGeometry extends BufferGeometry {
 		// 3rs: sampling, winding, triangulation and buffers of every shape in one wasm call;
 		// null = some shape is not plain stock data, the JS below runs instead
 
-		if ( shapeOn() ) {
+		if ( ShapeUtils.triangulateShape === _stockTriangulate && ShapeUtils.isClockWise === _stockIsClockWise && shapeOn() ) {
 
 			const isArray = Array.isArray( shapes );
 			const fast = shapeGeometryBuffers( isArray ? shapes : [ shapes ], curveSegments );
@@ -261,5 +261,9 @@ function toJSON( shapes, data ) {
 	return data;
 
 }
+
+// 3rs: the steps the kernel stands in for, before user code can patch them
+const _stockTriangulate = /*@__PURE__*/ ( () => ShapeUtils.triangulateShape )();
+const _stockIsClockWise = /*@__PURE__*/ ( () => ShapeUtils.isClockWise )();
 
 export { ShapeGeometry };

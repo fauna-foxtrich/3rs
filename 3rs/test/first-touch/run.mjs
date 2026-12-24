@@ -8,6 +8,7 @@
 //   --cases N     cases from --seed on (the gate runs a fixed block); --random starts at a seed from the clock
 //   --minutes N   go on for that long instead; --jobs N: that many processes, each its own seeds
 //   --kids        with direct edits of children arrays and parents (kids.mjs)
+//   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
 //   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
 //   --tree DIR    another checkout of 3rs in place of this one
@@ -23,6 +24,7 @@ import { generate as generate0, shrink, print } from './program.mjs';
 import { play, differ } from './world.mjs';
 import { KNOWN } from './known.mjs';
 import { addKids } from './kids.mjs';
+import { addCopies, addFields, addProxies } from './own.mjs';
 
 os.setPriority( Math.max( os.getPriority(), 15 ) ); // long and hungry: whatever else the machine does goes first (its child processes inherit it)
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), subject = path.resolve( opt0( 'tree', tree ) );
@@ -47,7 +49,7 @@ function pristine() {
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
-const generate = ( seed, avoid ) => has( 'kids' ) ? addKids( generate0( seed, avoid ) ) : generate0( seed, avoid );
+const generate = ( seed, avoid ) => [ [ 'kids', addKids ], [ 'copies', addCopies ], [ 'fields', addFields ], [ 'proxies', addProxies ] ].reduce( ( p, [ k, f ] ) => has( k ) ? f( p ) : p, generate0( seed, avoid ) );
 let first = has( 'random' ) ? Date.now() % 0x3fffffff : Number( opt( 'seed', 1 ) );
 
 // a long run goes in blocks, each in a process of its own (3rs keeps some of the scenes made here alive: L1 in the report)
@@ -91,11 +93,16 @@ const beat = new Int32Array( new SharedArrayBuffer( 8 ) );
 new Worker( `const { workerData: b } = require( 'worker_threads' ); let last = - 1, same = 0; setInterval( () => { const now = Atomics.load( b, 0 ); same = now === last ? same + 1 : 0; last = now; if ( same >= 30 ) { require( 'fs' ).writeSync( 1, ( Atomics.load( b, 1 ) < 0 ? 'first-touch: cases/ file ' + - Atomics.load( b, 1 ) : 'first-touch: seed ' + Atomics.load( b, 1 ) ) + ' does not end\\n' ); process.kill( process.pid, 'SIGKILL' ); } }, 1000 );`, { eval: true, workerData: beat } ).unref();
 const tick = seed => { if ( seed !== undefined ) beat[ 1 ] = seed; Atomics.add( beat, 0, 1 ); };
 
+let short = 0;
 function compare( p, trace ) {
 
 	globalThis.__3RS.submitDecline = p.cfg.decline ? undefined : false;
 	tick();
 	const a = play( A, p, trace && trace( 'stock' ) ), b = play( B, p, trace && trace( '3rs' ) );
+	// r187 cannot draw an object held in Vue's reactive(): its modelViewMatrix is read-only, which no such proxy may answer for. 3rs can.
+	// What comes after the first such frame is not compared.
+	const no = a.findIndex( e => e[ 0 ] === 'threw' && String( e[ 3 ] ).startsWith( "'get' on proxy" ) );
+	if ( no >= 0 ) { let k = no; while ( k > 0 && a[ k ][ 0 ] !== 'render' ) k --; a.length = k; b.length = Math.min( b.length, k ); short ++; }
 	const i = differ( a, b );
 	return { a, b, i };
 
@@ -171,6 +178,7 @@ for ( ; n < cases; n ++ ) {
 
 const cov = {};
 for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
+{ const { bindStats: b } = await import( pathToFileURL( path.join( subject, 'src/wasm/bind.js' ) ).href ).catch( () => ( {} ) ), { submitStats: h } = await import( pathToFileURL( path.join( subject, 'src/wasm/submit.js' ) ).href ); if ( b ) cov.bindings = b.found + '/' + ( b.found + b.kept ); if ( h.heads !== undefined ) cov.heads = h.heads; if ( h.mats !== undefined ) cov.switches = h.mats; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
-console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
+console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
 process.exit( bad + failed > 0 ? 1 : 0 );

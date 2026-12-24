@@ -1,0 +1,17 @@
+{
+"about": "The binding of a running action is patched; its setValue stops all actions.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"obj","id":"c1","kind":"camera","p":[1.856,1.784,10]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.605,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o11","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0"},
+{"op":"mixer","on":"s0","id":"x18","tracks":[{"node":"o7","path":"visible","smooth":false},{"node":"o11","path":"material.opacity","smooth":true}],"v":[1.168,0.393,1.325],"once":false,"play":true,"halt":false},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"post","on":"x18a","point":"binding","k":0,"body":[{"op":"act","on":"x18a","how":"stopall","v":[1.622,-1.649,-0.391]}]},
+{"op":"mix","on":"x18","dt":0.2},
+{"op":"render","on":"s0","cam":"c1"}
+]
+}

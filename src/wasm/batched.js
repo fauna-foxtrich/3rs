@@ -93,6 +93,7 @@ const noKernel = () => isOff() || slab.organReady( 'batched', _wasm ) === false;
 
 // taken at load through a pure expression, so a bundle without BatchedMesh / InstancedMesh drops it (and Mesh with it)
 const meshRaycast = /*@__PURE__*/ ( () => Mesh.prototype.raycast )();
+const rayIntersectSphere = /*@__PURE__*/ ( () => Ray.prototype.intersectSphere )(); // what the sphere gate of Mesh.raycast calls
 
 // header slots, params slots, flags: keep in step with 3rs/kernel/src/batched.rs
 const H_N = 0, H_OPTS = 1, H_SMUL = 2, H_CMUL = 3, H_MERGED = 4, H_MISSING = 6, H_GCOUNT = 7;
@@ -687,8 +688,10 @@ function stockOnCopies( mesh, st, camera, geometry, material, drawFormat ) {
 		st.inStock = false;
 		// the views as they are now (a growth inside has replaced them on the state, not on the mesh, which held the copies)
 		const views = [ st.mstarts, st.mcounts, st.gstarts, st.gcounts, st.ginst, st.indirect ];
-		const held = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, image.data ];
-		for ( let k = 0; k < 6; k ++ ) if ( held[ k ] === js[ k ] ) views[ k ].set( js[ k ] ); // user code may have put arrays of its own there: leave those
+		const held = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, mesh._indirectTexture.image.data ]; // (setInstanceCount makes a new texture)
+		// A user's array is left alone. An instance added by the callback may have moved the state to a fresh block: the
+		// mesh then holds its new views, copied from ours before stock had finished with them.
+		for ( let k = 0; k < 6; k ++ ) if ( held[ k ] === js[ k ] || ( held[ k ] === views[ k ] && held[ k ].length === js[ k ].length ) ) views[ k ].set( js[ k ] );
 		if ( held[ 0 ] === js[ 0 ] ) mesh._multiDrawStarts = st.mstarts;
 		if ( held[ 1 ] === js[ 1 ] ) mesh._multiDrawCounts = st.mcounts;
 		if ( held[ 2 ] === js[ 2 ] ) mesh._mergedDrawStarts = st.gstarts;
@@ -885,7 +888,7 @@ function batchedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	const st = mesh[ kBatched ];
 
-	if ( st === null || probe.raycast !== meshRaycast || probe.material === undefined || ready( mesh, st ) === false ) {
+	if ( st === null || probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere || probe.material === undefined || ready( mesh, st ) === false ) {
 
 		if ( st !== null ) batchedStats.fallbacks ++;
 		return null;
@@ -1028,7 +1031,7 @@ function instancedComputeBoundingSphere_( mesh ) {
 export function instancedRaycastCandidates( mesh, raycaster, probe ) { return tally( instancedRaycastCandidates_( mesh, raycaster, probe ) ); }
 function instancedRaycastCandidates_( mesh, raycaster, probe ) {
 
-	if ( probe.raycast !== meshRaycast ) return null;
+	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;
 	const array = instanceMatrices( mesh );
 	if ( array === null ) return null;
 

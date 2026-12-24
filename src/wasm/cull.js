@@ -57,7 +57,7 @@
 // same render, reads the same verdict (render seam S3: no handover object).
 
 import { kidsOf } from './kids.js';
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
@@ -69,7 +69,6 @@ export const kRenderOrder = Symbol( '3rs_renderOrder' );
 export const kLayers = Symbol( '3rs_layers' );
 export const kGeometry = Symbol( '3rs_geometry' );
 export const kMaterial = Symbol( '3rs_material' );
-const kC = Symbol( '3rs_cullRecord' ); // byte address of the object's record in the "cull" column
 const kMask = Symbol( '3rs_mask' );
 const kP = Symbol( '3rs_maskIndex' );
 const kHandle = Symbol( '3rs_slotHandle' );
@@ -150,10 +149,14 @@ export function cullInit( o, slot ) {
 
 }
 
+// a write that changes something, on an object that only inherits its slot ( Object.create( mesh ): slab.js, lent )
+export function borrows( o, was, v ) { return v !== was && was !== undefined && lent( o ); }
+
 export function setVisible( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'visible', v ); return; }
+	if ( borrows( o, o[ kVisible ], v ) ) { own( o, 'visible', v ); return; }
 	o[ kVisible ] = v;
 	writes ++;
 	if ( v === false ) U8[ p + R_CF ] &= ~ CF_VISIBLE;
@@ -170,6 +173,7 @@ export function setFrustumCulled( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'frustumCulled', v ); return; }
+	if ( borrows( o, o[ kFrustumCulled ], v ) ) { own( o, 'frustumCulled', v ); return; }
 	o[ kFrustumCulled ] = v;
 	writes ++;
 	if ( v ) U8[ p + R_CF ] |= CF_FRUSTUM; else U8[ p + R_CF ] &= ~ CF_FRUSTUM;
@@ -180,6 +184,7 @@ export function setRenderOrder( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'renderOrder', v ); return; }
+	if ( borrows( o, o[ kRenderOrder ], v ) ) { own( o, 'renderOrder', v ); return; }
 	o[ kRenderOrder ] = v;
 	writes ++;
 
@@ -226,7 +231,7 @@ let bLOST = 0;
 export function setLayers( o, v ) {
 
 	const p = o[ kC ];
-	if ( p === undefined ) { own( o, 'layers', v ); return; }
+	if ( p === undefined || lent( o ) ) { own( o, 'layers', v ); return; }
 	const old = o[ kLayers ];
 	if ( old === v ) return;
 	if ( old[ kP ] === ( p + R_LAY ) >>> 2 ) { if ( bLOST === 0 ) bLOST = slab.malloc( 8 ); old[ kP ] = bLOST >>> 2; }
@@ -289,7 +294,7 @@ function note() { noted = true; queueMicrotask( forget ); }
 export function bindGeometry( o, g ) {
 
 	const p = o[ kC ];
-	if ( p === undefined ) { own( o, 'geometry', g ); return; }
+	if ( p === undefined || borrows( o, o[ kGeometry ], g ) ) { own( o, 'geometry', g ); return; }
 	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
 	writes ++;
@@ -312,7 +317,7 @@ export function bindGeometry( o, g ) {
 export function bindMaterial( o, m ) {
 
 	const p = o[ kC ];
-	if ( p === undefined ) { own( o, 'material', m ); return; }
+	if ( p === undefined || borrows( o, o[ kMaterial ], m ) ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
 	writes ++;
 	if ( noted === false ) note();
