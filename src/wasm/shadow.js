@@ -39,7 +39,7 @@
 
 import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen } from './slab.js';
 import { kidsOf } from './kids.js';
-import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum } from './cull.js';
+import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum, cullHeldRecheck } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
@@ -134,7 +134,7 @@ function flush() {
 // sync, an unusual frustum, memory full). Not counted while the organ is switched off.
 export const coverage = { handled: 0, declined: 0 };
 
-export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0, groups: 0, batched: 0, nested: 0 }; // S7c: groups, batched, nested
+export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0, groups: 0, batched: 0, nested: 0, restale: 0 }; // S7c: groups, batched, nested; F1: restale
 
 // ---- Object3D state --------------------------------------------------------------------------
 
@@ -481,6 +481,9 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 	}
 
 	const stamp = now; // renderCurrent: the stamp last issued is this sync's
+
+	// held world matrices written since cull compared them, by code the epoch does not count: CF_STALE, stock's here (F1)
+	shadowStats.restale += cullHeldRecheck( ord, stamp );
 
 	if ( bPARAMS === 0 ) {
 
