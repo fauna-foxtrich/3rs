@@ -14,6 +14,7 @@ import { FrustumArray } from '../math/FrustumArray.js';
 import { kBatched, batchedInit, batchedNewInfo, plainInstanceInfo, batchedUpdate, batchedComputeBoundingBox, batchedComputeBoundingSphere, batchedRaycastCandidates, worldOf } from '../wasm/batched.js';
 import { batchedWasm } from '../wasm/batched.js';
 import { BATCHED_WASM } from '../wasm/batched.wasm.js';
+import { shadowRegisterBatched } from '../wasm/shadow.js';
 
 function ascIdSort( a, b ) {
 
@@ -202,6 +203,7 @@ class BatchedMesh extends Mesh {
 		super( new BufferGeometry(), material );
 
 		batchedWasm( BATCHED_WASM, _stock ); // 3rs: the batched organ's module comes with this class, so a bundle without it leaves the module out
+		shadowRegisterBatched( BatchedMesh.prototype, _stock ); // 3rs S7c: the shadow walk runs this class's own onBeforeShadow in place
 
 		/**
 		 * This flag can be used for type testing.
@@ -1859,7 +1861,7 @@ class BatchedMesh extends Mesh {
 const _stock = /*@__PURE__*/ ( () => {
 
 	const p = BatchedMesh.prototype;
-	return { getMatrixAt: p.getMatrixAt, getBoundingSphereAt: p.getBoundingSphereAt, getBoundingBoxAt: p.getBoundingBoxAt, validateInstanceId: p.validateInstanceId, updateDrawParameters: p._updateDrawParameters };
+	return { getMatrixAt: p.getMatrixAt, getBoundingSphereAt: p.getBoundingSphereAt, getBoundingBoxAt: p.getBoundingBoxAt, validateInstanceId: p.validateInstanceId, updateDrawParameters: p._updateDrawParameters, onBeforeShadow: p.onBeforeShadow };
 
 } )();
 
