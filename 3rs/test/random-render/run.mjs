@@ -1,5 +1,7 @@
 // Random renders and the "doors" by which user code gets into one, on pristine r187 and on this tree, compared call for call. No browser.
-//   node 3rs/test/random-render/run.mjs [--seeds 1-60] [--tree DIR] [--doors | --scenes] [--one SEED --mode N]
+//   node 3rs/test/random-render/run.mjs [--seeds 1-60] [--tree DIR] [--doors | --scenes] [--one SEED --mode N] [--jobs 1]
+// Scenes go in blocks of 10 seeds. One that takes longer than LIMIT on both trees (an object below itself, walked for ever) is left out and named;
+// on one tree only it is a difference.
 // scenes.mjs  whole random scenes: found that a hook's change to a mesh drawn earlier was missed when glass has the opaque list drawn twice
 // doors.mjs   each place where three runs user code during a render, times each thing it may change for the draws after it
 // Pristine r187 is STOCK_TREE, or taken from git into the temp directory. Exit 1 on a difference that KNOWN does not name.
@@ -34,10 +36,14 @@ function pristine() {
 const play = ( file, dir, env ) => new Promise( done => {
 
 	const p = spawn( process.execPath, [ path.join( here, file ), dir ], { env: { ...process.env, ...env }, stdio: [ 'ignore', 'pipe', 'inherit' ] } );
-	let s = ''; p.stdout.on( 'data', d => { s += d; } ); p.on( 'close', code => done( { code, lines: s.trimEnd().split( '\n' ) } ) );
+	let s = '', late = false, timer;
+	const wait = () => { clearTimeout( timer ); if ( file === 'scenes.mjs' ) timer = setTimeout( () => { late = true; p.kill( 'SIGKILL' ); }, LIMIT ); }; // since the last line
+	wait(); p.stdout.on( 'data', d => { s += d; wait(); } );
+	p.on( 'close', code => { clearTimeout( timer ); done( { code, late, lines: s === '' ? [] : s.trimEnd().split( '\n' ) } ); } );
 
 } );
 
+const LIMIT = 60000, BLOCK = 10;
 const stock = pristine();
 let bad = 0;
 async function compare( name, file, env ) {
@@ -56,8 +62,39 @@ async function compare( name, file, env ) {
 if ( has( 'one' ) ) await compare( 'seed ' + opt( 'one' ), 'scenes.mjs', { ...MODES[ opt( 'mode', 0 ) ], A: opt( 'one' ), B: opt( 'one' ), V: 1 } );
 else {
 
-	const [ A, B ] = opt( 'seeds', '1-60' ).split( '-' );
-	if ( ! has( 'doors' ) ) for ( const [ i, m ] of MODES.entries() ) await compare( `scenes ${A}-${B} mode ${i} ${JSON.stringify( m )}`, 'scenes.mjs', { ...m, A, B } );
+	// the scenes of one mode, block by block; what is printed is one line a mode and one for each scene that differs or is left out
+	const scenes = async ( A, B, i, m ) => {
+
+		const todo = [], out = []; let n = 0, failed = 0;
+		for ( let a = A; a <= B; a += BLOCK ) todo.push( [ a, Math.min( B, a + BLOCK - 1 ) ] );
+		await Promise.all( Array.from( { length: Number( opt( 'jobs', 1 ) ) }, async () => {
+
+			while ( todo.length > 0 ) {
+
+				const [ a, b ] = todo.shift(), env = { ...m, A: a, B: b };
+				const [ x, y ] = await Promise.all( [ play( 'scenes.mjs', stock, env ), play( 'scenes.mjs', tree, env ) ] );
+				const of = r => new Map( r.lines.map( l => l.split( ' ' ) ) ), p = of( x ), q = of( y );
+				if ( ! x.late && ! y.late && ( x.code !== 0 || y.code !== 0 ) ) { failed ++; out.push( `  seeds ${a}-${b}: exit codes ${x.code} ${y.code}` ); }
+				for ( let s = a; s <= b; s ++ ) {
+
+					const u = p.get( String( s ) ), v = q.get( String( s ) );
+					if ( u !== undefined && u === v ) { n ++; continue; }
+					if ( u === undefined && v === undefined && x.late && y.late ) out.push( `  seed ${s} left out: over ${LIMIT / 1000} s on both` );
+					else { failed ++; out.push( `  seed ${s} DIFFERS: r187 ${u} (late ${x.late}, exit ${x.code}), here ${v} (late ${y.late}, exit ${y.code})` ); }
+					if ( u === undefined || v === undefined ) { if ( s < b ) todo.push( [ s + 1, b ] ); break; } // the rest in new processes
+
+				}
+
+			}
+
+		} ) );
+		if ( failed > 0 || n === 0 ) bad ++;
+		console.log( `${failed > 0 || n === 0 ? 'FAIL' : 'PASS'} scenes ${A}-${B} mode ${i} ${JSON.stringify( m )}: ${n} as r187, ${failed} differ` + ( out.length ? '\n' + out.join( '\n' ) : '' ) );
+
+	};
+
+	const [ A, B ] = opt( 'seeds', '1-60' ).split( '-' ).map( Number );
+	if ( ! has( 'doors' ) ) for ( const [ i, m ] of MODES.entries() ) await scenes( A, B, i, m );
 	if ( ! has( 'scenes' ) ) await compare( 'doors', 'doors.mjs', {} );
 
 }
