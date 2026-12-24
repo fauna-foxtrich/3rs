@@ -1,11 +1,12 @@
 // Mutation check for the render seam S7 / S7b (shadow continuation draws, src/wasm/shadow.js; S7b's geometry facts for
 // the shadow walk, src/wasm/cull.js): each mutant removes one thing the continuation must check or do, and the
 // differential run of the S7, S7b and S7c scenes (run.mjs --only shadowruns, shadowvsm, shadowpoint, shadowclip,
-// shadowunique, shadowgroups, shadowbatched, shadownested; GL stream against pristine r187) must come out DIFFERENT. The file is patched in place and restored in
+// shadowunique, shadowgroups, shadowgroupedge, shadowbatched, shadownested; GL stream against pristine r187) must come out DIFFERENT. The file is patched in place and restored in
 // `finally`. Exit 0 when the scenes are IDENTICAL unmutated and every mutant is killed.
 // A mutant is [ name, ...text pairs ] on shadow.js, or [ name, { file, scenes }, ...pairs ]: on another file of src/wasm,
 // and / or run on those scenes only (S7c's mutants run on the S7c scenes; the unmutated run covers all eight).
-//   node 3rs/test/render/submit/mutants-s7.mjs        env: PORT (default 8566), STOCK_TREE (as run.mjs)
+//   node 3rs/test/render/submit/mutants-s7.mjs        env: PORT (default 8566), STOCK_TREE (as run.mjs), ONLY (a regular
+//   expression on the mutants' names: those, and no unmutated run)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
 const file = path.join( tree, 'src/wasm/shadow.js' );
-const S7C = 'shadowgroups:800,shadowbatched:600,shadownested:400';
+const S7C = 'shadowgroups:800,shadowgroupedge:300,shadowbatched:600,shadownested:400';
 const MUTANTS = [
 	[ 'no version check (alphaTest bump)', 'd.side !== side || d.version !== ver || d.wireframe', 'd.side !== side || d.wireframe' ],
 	[ 'no side check', 'd !== dm || d.side !== side ||', 'd !== dm ||' ],
@@ -48,7 +49,8 @@ const MUTANTS = [
 	[ 'groups: clipping fields not compared', { scenes: S7C }, 'depthMaterial.clippingPlanes === gCP && depthMaterial.clipShadows === gCS && depthMaterial.clipIntersection === gCI && epoch === mvEpoch ) {', 'epoch === mvEpoch ) {' ],
 	[ 'groups: user code in a group draw not seen', { scenes: S7C }, 'depthMaterial.clipIntersection === gCI && epoch === mvEpoch ) {', 'depthMaterial.clipIntersection === gCI ) {' ],
 	[ 'groups: kept after an empty range (no setup)', { scenes: S7C }, '( c = groupRange( geometry, group ) ) >= 0 && c !== Infinity', 'true' ],
-	[ 'groups: morph meshes taken', { scenes: S7C }, ' &&\n\t\t\t\tobject.isBatchedMesh !== true && object.morphTargetInfluences === undefined;', ' &&\n\t\t\t\tobject.isBatchedMesh !== true;' ],
+	// (not a mutant: 'morph meshes taken' is equivalent in the GL stream. Between groups of one mesh morphtargets.update
+	// sends the same influences to the same program, every call cached; the walk keeps morph meshes on stock's path anyway)
 	[ 'groups: draw range ignored', { scenes: S7C }, 'let drawStart = Math.max( drawRange.start, group.start );\n\tlet drawEnd = Math.min( drawRange.start + drawRange.count, group.start + group.count );', 'let drawStart = group.start;\n\tlet drawEnd = group.start + group.count;' ],
 	[ 'groups: no renderer.info', { scenes: S7C }, '\tinfo.calls ++;\n\tinfo.triangles += drawCount / 3;', '\tinfo.triangles += drawCount / 3;' ],
 	[ 'groups: non-indexed groups not drawn', { scenes: S7C }, ' else I.gl.drawArrays( 4, drawStart, drawCount );', '' ],
@@ -74,11 +76,14 @@ const restore = () => files.forEach( ( f, i ) => fs.writeFileSync( f, origs[ i ]
 let ok = true;
 try {
 
-	const r0 = scenes();
+	const only = process.env.ONLY ? new RegExp( process.env.ONLY ) : null;
+	const r0 = only !== null ? { stdout: 'ALL IDENTICAL', status: 0 } : scenes();
 	const pass0 = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
-	console.log( `unmutated: ${ pass0 ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
+	if ( only === null ) console.log( `unmutated: ${ pass0 ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
 	ok = pass0;
 	for ( const [ name, ...rest ] of MUTANTS ) {
+
+		if ( only !== null && only.test( name ) === false ) continue;
 
 		const meta = typeof rest[ 0 ] === 'object' ? rest.shift() : {};
 		const target = meta.file !== undefined ? path.join( tree, 'src/wasm', meta.file ) : file;

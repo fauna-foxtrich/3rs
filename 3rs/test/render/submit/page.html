@@ -88,6 +88,22 @@ for ( const fn of [ 'drawElements', 'drawArrays', 'drawElementsInstanced', 'draw
 
 }
 
+// render seam S7c: BatchedMesh draws through WEBGL_multi_draw (the same extension object the renderer took at its start):
+// the counts and starts its _updateDrawParameters chose for this camera, so a hook that was not called shows
+const md = gl.getExtension( 'WEBGL_multi_draw' );
+if ( md !== null ) for ( const fn of [ 'multiDrawElementsWEBGL', 'multiDrawArraysWEBGL', 'multiDrawElementsInstancedWEBGL', 'multiDrawArraysInstancedWEBGL' ] ) {
+
+	const orig = md[ fn ];
+	md[ fn ] = function ( ...a ) { // each array is read from its offset (the argument after it) for drawCount (the last) entries
+
+		const n = a[ a.length - 1 ], out = [];
+		for ( let i = 0; i < a.length; i ++ ) { const x = a[ i ]; if ( typeof x === 'number' ) { if ( i === 0 || typeof a[ i - 1 ] === 'number' ) out.push( x ); } else { out.push( ...Array.from( x.subarray ? x.subarray( a[ i + 1 ], a[ i + 1 ] + n ) : x.slice( a[ i + 1 ], a[ i + 1 ] + n ) ) ); } }
+		R.add( 27, out ); R.draws ++; return orig.apply( md, a );
+
+	};
+
+}
+
 const errors = [];
 window.addEventListener( 'error', e => errors.push( String( e.message ) ) );
 
@@ -99,6 +115,7 @@ window.runDiff = () => {
 	const sm = renderer.shadowMap, smRender = sm.render, bstats = () => { const b = globalThis.__3RS.bindStats; return b ? b.found : 0; };
 	let bshadow = 0;
 	sm.render = function ( ...a ) { const b0 = bstats(); smRender.apply( this, a ); bshadow += bstats() - b0; };
+	sm.render.__3rsObserver = true; // S7c: it only counts (unmarked, WebGLRenderer takes it for user code and every shadow walk is stock's)
 	const lastOnly = q.get( 'dump' ) === 'last';
 	const st = globalThis.__3RS.submitStats;
 	let heads = 0, fast = 0, planned = 0, sfast = 0, sgroups = 0, sbatched = 0, snested = 0, bfound = 0, bkept = 0;

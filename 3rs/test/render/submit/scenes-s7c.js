@@ -14,6 +14,15 @@
 //   frame 4  local clipping: an Array of planes with clipShadows on one source (a variant), array-like planes on another
 //   frame 5  plain
 //
+// shadowgroupedge (PCF): the group cases shadowgroups leaves to other checks, one per kind of mesh (i % 5): a plain
+// array; a displacement-map source between plain ones (a variant with the shared depth material's side and version: only
+// its identity tells them apart); a source with array-like clipping planes and clipShadows between plain ones (the
+// shared depth material: only its clipping fields differ); a customDepthMaterial over sources with and without planes;
+// a geometry whose first group lies past its index (stock binds nothing for it). One array has a source whose shadowSide
+// getter renders a second scene on frame 2, between two group draws.
+//   frame 1  local clipping on   frame 2  the getter renders   frame 3  the displacement scale 0 (no variant)
+//   frame 4  local clipping off  frame 5  plain
+//
 // shadowbatched (PCF): a BatchedMesh first in the scene (its own hook: the walk goes on), plain casters after it, a
 // BatchedMesh with a customSort (user code: stock), a subclass of BatchedMesh (stock), a sun and a point light.
 //   frame 1  instances moved and hidden; the first BatchedMesh's perObjectFrustumCulled off
@@ -29,7 +38,7 @@
 //               frame 4 the same-scene render; frame 5 a getter on a source material's shadowSide renders scene2
 //               from inside a run's material switch
 
-export const SCENES = { shadowgroups: [ 800 ], shadowbatched: [ 600 ], shadownested: [ 400 ] };
+export const SCENES = { shadowgroups: [ 800 ], shadowgroupedge: [ 300 ], shadowbatched: [ 600 ], shadownested: [ 400 ] };
 
 export function build( THREE, name, n, renderer, R ) {
 
@@ -113,6 +122,62 @@ export function build( THREE, name, n, renderer, R ) {
 			camera.position.x += 0.37;
 			renderer.render( scene, camera );
 			R.add( 40, [ updates ] );
+			if ( R.dumpNow !== false ) { scene.traverse( o => read( 30, o ) ); read( 30, camera ); }
+
+		};
+
+	} else if ( name === 'shadowgroupedge' ) {
+
+		const scene2 = new THREE.Scene();
+		const sun2 = new THREE.DirectionalLight( 0xffffff, 2 ); sun2.position.set( 3, 4, 10 ); sun2.castShadow = true; sun2.shadow.mapSize.set( 64, 64 ); scene2.add( sun2 );
+		for ( let i = 0; i < 20; i ++ ) { const m = new THREE.Mesh( ball, B ); m.position.set( ( i % 5 ) * 2 - 4, Math.floor( i / 5 ) * 2 - 4, 0 ); m.castShadow = true; scene2.add( m ); }
+		const camera2 = new THREE.PerspectiveCamera( 50, 1, 0.5, 100 ); camera2.position.set( 0, 0, 20 );
+		const target = new THREE.WebGLRenderTarget( 64, 64 );
+		let curFrame = 0, inside = 0, depth = 0;
+		const G = new THREE.MeshStandardMaterial( { color: 0x77aa77 } );
+		Object.defineProperty( G, 'shadowSide', { get() {
+
+			if ( curFrame === 2 && depth === 0 ) {
+
+				depth ++; inside ++;
+				const rt = renderer.getRenderTarget(), ac = renderer.getActiveCubeFace(), am = renderer.getActiveMipmapLevel();
+				renderer.setRenderTarget( target ); renderer.render( scene2, camera2 ); renderer.setRenderTarget( rt, ac, am );
+				depth --;
+
+			}
+
+			return null;
+
+		}, set() {}, configurable: true } );
+		const DISP = new THREE.MeshStandardMaterial( { color: 0xddccbb, displacementMap: tex, displacementScale: 0.3 } );
+		const like = { length: 1, 0: new THREE.Plane( new THREE.Vector3( 0, 1, 0 ), 3 ) };
+		const LIKE = new THREE.MeshLambertMaterial( { color: 0x99bb99, clippingPlanes: like, clipShadows: true } );
+		const CPL = new THREE.MeshStandardMaterial( { color: 0xbb9999, clippingPlanes: [ new THREE.Plane( new THREE.Vector3( 1, 0, 0 ), 2 ) ], clipShadows: true } );
+		const CD = new THREE.MeshDepthMaterial( { depthPacking: THREE.RGBADepthPacking } );
+		const CDD = new THREE.MeshDistanceMaterial();
+		const late = new THREE.BoxGeometry( 1, 1, 1 ); late.clearGroups(); late.addGroup( 40, 6, 0 ); late.addGroup( 0, 36, 0 );
+		const lateNI = late.toNonIndexed(); lateNI.clearGroups(); lateNI.addGroup( 40, 6, 0 ); lateNI.addGroup( 0, 36, 0 );
+		const kinds = [ [ A, B, A, B, A, B ], [ A, DISP, A, DISP, A, B ], [ A, LIKE, A, LIKE, B, A ], [ CPL, A, CPL, A, A, B ], [ A ] ];
+		for ( let i = 0; i < n; i ++ ) {
+
+			const k = i % 5;
+			const m = new THREE.Mesh( k === 4 ? ( i % 2 ? late : lateNI ) : box, i === 7 ? [ A, G, A, A, A, A ] : kinds[ k ].slice() );
+			if ( k === 3 ) { m.customDepthMaterial = CD; m.customDistanceMaterial = CDD; }
+			place( m, i ); m.castShadow = true; m.receiveShadow = i % 2 === 0;
+			scene.add( m ); meshes.push( m );
+
+		}
+
+		frame = f => {
+
+			curFrame = f;
+			if ( f === 1 ) renderer.localClippingEnabled = true;
+			if ( f === 3 ) DISP.displacementScale = 0;
+			if ( f === 4 ) renderer.localClippingEnabled = false;
+			for ( let i = f; i < n; i += 7 ) meshes[ i ].position.z += 0.3;
+			camera.position.x += 0.37;
+			renderer.render( scene, camera );
+			R.add( 40, [ inside ] );
 			if ( R.dumpNow !== false ) { scene.traverse( o => read( 30, o ) ); read( 30, camera ); }
 
 		};
