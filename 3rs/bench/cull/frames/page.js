@@ -21,6 +21,7 @@ async function setup( kind, n, shadow ) {
 	S.scene.onBeforeRender = () => { tA = performance.now(); };
 	info.reset = function () { vis += performance.now() - tA; return reset.call( info ); };
 	sm.render = function ( a, b, c ) { const t = performance.now(); render.call( sm, a, b, c ); sh += performance.now() - t; };
+	sm.render.__3rsObserver = true; // it only times (unmarked, WebGLRenderer takes it for user code since 3d55503)
 
 }
 

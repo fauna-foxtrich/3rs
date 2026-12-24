@@ -21,8 +21,8 @@ export function addCopies( p ) {
 		const at = Math.max( p.ops.findIndex( o => o.id === on ) + 1, coin( 0.25 ) ? 0 : first + 1 + int( Math.max( 1, p.ops.length - first - 2 ) ) );
 		// what is done later to the source is done to the copy, or to both
 		const share = pick( [ 0, 0.5, 1 ] );
-		for ( const o of p.ops.slice( at ) ) if ( o.on === on && o.op !== 'hook' && coin( share ) ) o.on = id;
-		const l = [ { op: 'copyof', on, id, how: kind === 'mesh' ? 'create' : pick( [ 'create', 'assign', 'assign', 'spread' ] ), parent: coin( 0.8 ) ? 's0' : 's1' } ];
+		for ( const o of p.ops.slice( at ) ) if ( o.on === on && o.op !== 'hook' && o.op !== 'copyof' && coin( share ) ) o.on = id;
+		const l = [ { op: 'copyof', on, id, mv: kind === 'mesh' || undefined, how: kind === 'mesh' ? 'create' : pick( [ 'create', 'assign', 'assign', 'spread' ] ), parent: coin( 0.8 ) ? 's0' : 's1' } ];
 		if ( kind === 'geo' ) for ( let k = 1 + int( 3 ); k > 0; k -- ) l.push( { op: 'setgeo', on: pick( meshes ), geo: id } );
 		if ( kind === 'mat' ) for ( let k = 1 + int( 3 ); k > 0; k -- ) l.push( { op: 'setmat', on: pick( meshes ), mat: [ id ] } );
 		if ( kind === 'mesh' && coin( 0.6 ) ) l.push( pick( [ { op: 'move', on: id, v: [ int( 5 ) - 2, 1, 0 ] }, { op: 'flag', on: id, prop: 'visible', v: coin( 0.5 ) }, { op: 'flag', on: id, prop: 'castShadow', v: false }, { op: 'setmat', on: id, mat: [ pick( made.mat ) ] }, { op: 'setgeo', on: id, geo: pick( made.geo ) }, { op: 'newmatrix', on: id, prop: 'matrixWorld', v: [ 1, 0, 0 ] } ] ) );
@@ -67,15 +67,14 @@ export function fields( T, o, f ) {
 
 }
 
-// r187's Object.create( mesh ) has the mesh's own modelViewMatrix and normalMatrix, so they hold what was drawn last; not compared at the end
-export const shared = new WeakSet();
-
 export function copyof( W, op, t ) {
 
 	let c;
 	if ( op.how === 'create' ) c = Object.create( t ); else c = Object.assign( new t.constructor(), op.how === 'spread' ? { ...t } : t );
+	// r187's child writes and uploads its source's modelViewMatrix ( case child-shares-modelview ); given its own, everything else can be compared
+	if ( op.mv ) for ( const k of [ 'modelViewMatrix', 'normalMatrix' ] ) Object.defineProperty( c, k, { value: new t[ k ].constructor(), configurable: true } );
 	W.name( op.id, c );
-	if ( t.isObject3D ) { shared.add( c ).add( toRaw( t ) ); c.children = []; const p = W.get( op.parent ); if ( p ) p.add( c ); } // ( children: not the source's, or one could become the other's child )
+	if ( t.isObject3D ) { c.children = []; const p = W.get( op.parent ); if ( p ) p.add( c ); } // ( children: not the source's, or one could become the other's child )
 
 }
 

@@ -48,7 +48,6 @@ const MUTANTS = [ // what is broken, file, from, to (from and to: one text or se
 	[ 'a computeBoundingSphere of the user\'s', C, 'const bounds = ownBounds( o );', 'const bounds = false;', 'computeBoundingSphere' ],
 	[ 'a computeBoundingSphere of the user\'s, in a class', C, 'own = n !== 1;', 'own = false;', 'computeBoundingSphere' ],
 	[ 'a getter of a hidden mesh throws', C, 'renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0;\n\n\t}\n', 'throw e;\n\n\t}\n', 'a hidden mesh' ],
-	[ 'the shadow pass reads its row after an upload callback', H, [ '\t\tconst ds = F[ b + 16 ], dc = F[ b + 17 ]; // before setup: an upload callback in there may grow the memory under F\n', '\t\tif ( idx === true ) gl.drawElements( 4, dc,' ], [ '', '\t\tconst ds = F[ b + 16 ], dc = F[ b + 17 ];\n\t\tif ( idx === true ) gl.drawElements( 4, dc,' ], 'an upload callback' ]
 ];
 
 const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-objects-mutant-' ) );

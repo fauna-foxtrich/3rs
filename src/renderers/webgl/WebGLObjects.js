@@ -1,5 +1,5 @@
 import { kStockFrustum as kStock } from '../../wasm/cull.js';
-import { shadowCode } from '../../wasm/render.js';
+import { userCode } from '../../wasm/render.js';
 
 function WebGLObjects( gl, geometries, attributes, bindingStates, info ) {
 
@@ -52,7 +52,7 @@ function WebGLObjects( gl, geometries, attributes, bindingStates, info ) {
 
 			if ( updateMap.get( skeleton ) !== frame ) {
 
-				if ( skeleton.update[ kStock ] !== true ) shadowCode(); // 3RS-HOOK: render seam (the user's own, first called in the shadow pass: the lists read their facts again)
+				if ( skeleton.update[ kStock ] !== true ) userCode(); // 3RS-HOOK: render seam (the user's own: first called in the shadow pass if its mesh is out of view)
 				skeleton.update();
 
 				updateMap.set( skeleton, frame );
