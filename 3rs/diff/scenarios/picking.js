@@ -784,6 +784,19 @@ export function run( ctx ) {
 
 	}
 
+	// a count beyond the end of the array: stock reads undefined there, and a line with such an end is a hit at distance NaN.
+	// The line before it is long, whole and far from the ray, so its vertices are what a kernel left with old memory would see
+
+	for ( const K of [ T.Line, T.LineSegments, T.LineLoop, T.Points ] ) {
+
+		const away = Array.from( { length: 600 }, ( _, i ) => i % 3 === 1 ? 500 : i );
+		shoot( 'whole ' + K.name, new K( odd( Float32Array, away, null ) ), down( 0 ) );
+		const o = new K( odd( Float32Array, away.slice( 0, 300 ), null ) );
+		o.geometry.attributes.position.count = 200;
+		shoot( 'short array ' + K.name, o, down( 0 ) );
+
+	}
+
 	{
 
 		const skinned = ( index ) => {
