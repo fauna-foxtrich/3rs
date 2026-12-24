@@ -256,6 +256,48 @@ proxy( 'add, getWorldPosition, remove', T => { const d = reactive( { g: new T.Gr
 proxy( 'Box3', T => { const d = reactive( { m: new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ) } ); d.m.position.y = 2; const b = new T.Box3().setFromObject( d.m ); return [ b.min.toArray(), b.max.toArray() ]; } );
 proxy( 'raycast list', T => { const d = reactive( { list: [] } ); for ( let i = 0; i < 3; i ++ ) d.list.push( new T.Mesh( new T.SphereGeometry( 1, 20, 20 ), new T.MeshBasicMaterial() ) ); d.list.push( new T.InstancedMesh( new T.SphereGeometry( 1, 20, 20 ), new T.MeshBasicMaterial(), 3 ) ); for ( let i = 0; i < 3; i ++ ) d.list[ 3 ].setMatrixAt( i, new T.Matrix4().makeTranslation( 0, 0, - i ) ); d.list[ 1 ].position.z = 3; d.list.forEach( o => o.updateMatrixWorld() ); const ray = new T.Raycaster( new T.Vector3( .1, .1, 9 ), new T.Vector3( 0, 0, - 1 ) ); return [ 0, 1 ].map( () => ray.intersectObjects( d.list ).map( h => [ fx( h.distance ), h.faceIndex, h.instanceId ] ) ); } );
 proxy( 'mixer', T => { const d = reactive( { g: new T.Group(), mx: null, act: null } ), out = []; d.g.add( new T.Group() ); d.g.children[ 0 ].name = 'kid'; d.mx = new T.AnimationMixer( d.g ); d.act = d.mx.clipAction( new T.AnimationClip( 'a', 1, [ new T.VectorKeyframeTrack( '.position', [ 0, 1 ], [ 0, 0, 0, 4, 0, 0 ] ), new T.QuaternionKeyframeTrack( 'kid.quaternion', [ 0, 1 ], [ 0, 0, 0, 1, 0, 1, 0, 0 ] ) ] ) ); d.act.play(); for ( let i = 0; i < 6; i ++ ) { d.mx.update( .15 ); out.push( fx( toRaw( d.g ).position.x ), fx( d.g.children[ 0 ].quaternion.y ) ); if ( i === 2 ) d.act.setEffectiveWeight( .5 ); if ( i === 4 ) d.mx.stopAllAction(); } return out; } );
+// the memory grows between two frames (blocks are taken until it does): every typed array over it is another one afterwards
+function grow( T ) { if ( T === A ) return; const g = slab.generation, blocks = []; while ( slab.generation === g ) blocks.push( slab.malloc( 1 << 20 ) ); for ( const b of blocks ) slab.free( b ); }
+for ( const at of [ 0, 2 ] ) for ( const held of [ 'mixer', 'mixer and object' ] ) proxy( `mixer, the memory grows before update ${at}, ${held} in the state`, T => {
+
+	const g = new T.Group(), kid = new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ), d = reactive( { g, mx: null } ), out = []; kid.name = 'kid'; g.add( kid );
+	d.mx = new T.AnimationMixer( held === 'mixer' ? g : d.g );
+	const a = d.mx.clipAction( new T.AnimationClip( 'a', 1, [ new T.VectorKeyframeTrack( '.position', [ 0, 1 ], [ 1, 0, 0, 5, 0, 0 ] ), new T.QuaternionKeyframeTrack( 'kid.quaternion', [ 0, 1 ], [ 0, 0, 0, 1, 0, 1, 0, 0 ] ), new T.NumberKeyframeTrack( 'kid.material.opacity', [ 0, 1 ], [ 0, 1 ] ) ] ) ); a.play();
+	for ( let i = 0; i < 6; i ++ ) { if ( i === at ) grow( T ); if ( i === 4 ) { a.stop(); a.play(); } d.mx.update( .15 ); out.push( fx( g.position.x ), fx( kid.quaternion.y ), fx( kid.material.opacity ) ); }
+	return out;
+
+} );
+proxy( 'mixer, a callback given to the quaternion it animates', T => {
+
+	const out = [];
+	for ( const [ mixer, object ] of [ [ true, false ], [ false, true ], [ true, true ] ] ) {
+
+		const g = new T.Group(), root = object ? reactive( { g } ).g : g, m = new T.AnimationMixer( root ), mx = mixer ? reactive( { m } ).m : m; let n = 0;
+		mx.clipAction( new T.AnimationClip( 'q', 1, [ new T.QuaternionKeyframeTrack( '.quaternion', [ 0, 1 ], [ 0, 0, 0, 1, 0, 1, 0, 0 ] ) ] ) ).play(); mx.update( .1 );
+		g.quaternion._onChange( () => { n ++; } ); mx.update( .1 ); mx.update( .1 ); out.push( n, fx( g.quaternion.y ) );
+
+	}
+
+	return out;
+
+} );
+// a table that outgrows its block: a finalizer not withdrawn would free the block again later, when somebody else has it
+proxy( 'mixer and skeleton, the old block of a grown table is withdrawn', T => {
+
+	const F = FinalizationRegistry.prototype, was = F.unregister, d = reactive( { mx: null, sk: null } ), bones = n => Array.from( { length: n }, () => new T.Bone() ), g = new T.Group(); let missed = 0;
+	for ( let i = 0; i < 40; i ++ ) { const o = new T.Group(); o.name = 'o' + i; g.add( o ); }
+	const clip = ( a, b ) => new T.AnimationClip( 'c' + a, 1, Array.from( { length: b - a }, ( _, i ) => new T.VectorKeyframeTrack( 'o' + ( a + i ) + '.position', [ 0, 1 ], [ 0, 0, 0, 1, 1, 1 ] ) ) );
+	F.unregister = function ( t ) { const r = was.call( this, t ); if ( r === false ) missed ++; return r; };
+	try {
+
+		d.mx = new T.AnimationMixer( g ); d.mx.clipAction( clip( 0, 5 ) ).play(); d.mx.update( .1 ); d.mx.clipAction( clip( 5, 40 ) ).play(); d.mx.update( .1 );
+		d.sk = new T.Skeleton( bones( 3 ) ); d.sk.update(); d.sk.bones = bones( 30 ); d.sk.boneInverses = []; d.sk.calculateInverses(); d.sk.boneMatrices = new Float32Array( 480 ); d.sk.update();
+
+	} finally { F.unregister = was; }
+
+	return [ missed, fx( g.children[ 39 ].position.x ) ];
+
+} );
 proxy( 'mixer, raw action and mixer', T => { const g = new T.Group(), d = reactive( { g } ), mx = new T.AnimationMixer( d.g ), out = []; mx.clipAction( new T.AnimationClip( 'a', 1, [ new T.VectorKeyframeTrack( '.position', [ 0, 1 ], [ 0, 0, 0, 4, 0, 0 ] ) ] ) ).play(); for ( let i = 0; i < 4; i ++ ) { mx.update( .15 ); g.updateMatrixWorld(); out.push( fx( g.matrixWorld.elements[ 12 ] ) ); } return out; } );
 proxy( 'skeleton', T => { const d = reactive( { b: null, sk: null } ), root = new T.Bone(), tip = new T.Bone(); root.add( tip ); tip.position.y = 1; root.updateMatrixWorld(); d.b = root; d.sk = new T.Skeleton( [ root, tip ] ); d.b.rotation.z = 1; d.b.children[ 0 ].position.x = 2; d.b.updateMatrixWorld(); d.sk.update(); return Array.from( toRaw( d.sk ).boneMatrices ).map( fx ); } );
 proxy( 'LOD (r187 throws too: its levels are read-only)', T => { const l = new T.LOD(), c = new T.PerspectiveCamera(); for ( let i = 0; i < 3; i ++ ) l.addLevel( new T.Mesh(), i * 5 ); const d = reactive( { l } ), out = []; for ( const z of [ 1, 7, 20 ] ) { c.position.z = z; c.updateMatrixWorld(); try { d.l.update( c ); } catch ( e ) { out.push( e.constructor.name ); } l.update( c ); out.push( l.levels.map( x => x.object.visible ) ); } return out; } );
