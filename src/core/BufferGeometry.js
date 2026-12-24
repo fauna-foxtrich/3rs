@@ -1523,25 +1523,25 @@ class BufferGeometry extends EventDispatcher {
 
 }
 
-// what the loops of computeVertexNormals() and normalizeNormals() call, taken before user code can patch any of it
+// 3rs: what the loops of computeVertexNormals() and normalizeNormals() call, taken before user code can patch any of it
+// (the attributes' accessors: getters.js, by way of the organ)
 const STOCK = /*@__PURE__*/ ( () => {
 
 	const { fromBufferAttribute, subVectors, cross, crossVectors, add, normalize, divideScalar, multiplyScalar, length } = Vector3.prototype;
-	const { getX, getY, getZ, setXYZ } = BufferAttribute.prototype;
 	return {
-		v: Vector3.prototype, a: BufferAttribute.prototype, // here and not looked up in normalsStock(): measured, about 10 ns a call
+		v: Vector3.prototype, // here and not looked up in normalsStock(): measured, about 10 ns a call
 		fromBufferAttribute, subVectors, cross, crossVectors, add, normalize, divideScalar, multiplyScalar, length,
-		getX, getY, getZ, setXYZ, sqrt: Math.sqrt, normalizeNormals: BufferGeometry.prototype.normalizeNormals
+		sqrt: Math.sqrt, normalizeNormals: BufferGeometry.prototype.normalizeNormals
 	};
 
 } )();
 
 function normalsStock() {
 
-	const s = STOCK, v = s.v, a = s.a;
+	const s = STOCK, v = s.v;
 	return v.fromBufferAttribute === s.fromBufferAttribute && v.subVectors === s.subVectors && v.cross === s.cross && v.crossVectors === s.crossVectors &&
 		v.add === s.add && v.normalize === s.normalize && v.divideScalar === s.divideScalar && v.multiplyScalar === s.multiplyScalar && v.length === s.length &&
-		a.getX === s.getX && a.getY === s.getY && a.getZ === s.getZ && a.setXYZ === s.setXYZ && Math.sqrt === s.sqrt;
+		Math.sqrt === s.sqrt;
 
 }
 

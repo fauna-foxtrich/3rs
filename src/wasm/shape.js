@@ -153,19 +153,20 @@ function free( p ) {
 // call gives back what it took and answers null, and three's own JS runs instead.
 let _hooked = false; // see hookCurves()
 
-// True from the moment a door starts reading the user's points until it is done. A getter among them may sample or
-// triangulate something of its own: that nested call goes to stock, because the staging buffer and the module variables
-// around it hold the outer call's half-read input. (The calls a door makes itself, getLengths and the like, come first.)
-let _reading = false;
+// A door is open. Between staging and the kernel call this module holds one call's numbers in shared places (S, _offs,
+// _tris ..), and a getter of the user's may build another shape there: that one is three's own JS. The few calls this
+// module makes back into three's curves (`busy = false` around them) hold nothing and may use the kernel.
+let busy = false;
 
 function door( fn ) {
 
 	return function ( a, b, c, d, e ) {
 
 		if ( _hooked === false ) hookCurves();
-		if ( _reading === true ) return declined();
 		if ( slab.organReady( 'shape', SHAPE_WASM ) === false ) { coverage.declined ++; return null; } // a fetched module on its way
+		if ( busy === true ) { coverage.declined ++; return null; }
 		const mark = _n < 0 ? - 1 : top;
+		busy = true;
 
 		try {
 
@@ -176,14 +177,14 @@ function door( fn ) {
 		} catch ( err ) {
 
 			if ( err !== NO_MEMORY ) throw err;
-			if ( mark >= 0 ) free( mark );
+			if ( _n >= 0 ) free( mark >= 0 ? mark : _cs[ 0 ] );
 			shapeStats.stock ++;
 			coverage.declined ++;
 			return null;
 
 		} finally {
 
-			_reading = false;
+			busy = false;
 
 		}
 
@@ -248,7 +249,6 @@ function runEarcut( n, nh, fill ) {
 			let ok;
 			try {
 
-				_reading = true;
 				ok = fill( dataPtr, holesPtr );
 
 			} catch ( e ) {
@@ -461,6 +461,7 @@ const C_getPointAt = /*@__PURE__*/ ( () => Curve.prototype.getPointAt )();
 const C_getUtoTmapping = /*@__PURE__*/ ( () => Curve.prototype.getUtoTmapping )();
 const C_getTangent = /*@__PURE__*/ ( () => Curve.prototype.getTangent )();
 const C_getTangentAt = /*@__PURE__*/ ( () => Curve.prototype.getTangentAt )();
+const C_getSpacedPoints = /*@__PURE__*/ ( () => Curve.prototype.getSpacedPoints )();
 const C_computeFrenetFrames = /*@__PURE__*/ ( () => Curve.prototype.computeFrenetFrames )();
 const GP_LINE2 = /*@__PURE__*/ ( () => LineCurve.prototype.getPoint )();
 const GP_LINE3 = /*@__PURE__*/ ( () => LineCurve3.prototype.getPoint )();
@@ -540,8 +541,6 @@ function isNum3( v ) {
 let S = null, sn = 0;
 
 function sneed( n ) {
-
-	_reading = true; // everything staged begins here
 
 	const len = S === null ? 0 : S.length;
 
@@ -800,7 +799,7 @@ function commitLengths( lengths ) {
 	}
 
 	const total = F64[ o + il - 1 ];
-	if ( total - total !== 0 ) return - 1;
+	if ( total - total !== 0 || F64[ o ] !== 0 ) return - 1; // (stock's own table starts at 0)
 	_il = il;
 	return ptr;
 
@@ -902,7 +901,9 @@ function curveSpaced_( curve, divisions ) {
 	const mode = spacedMode( curve, kind );
 	if ( mode === 0 ) return null;
 
+	busy = false;
 	const lengths = mode === 2 ? curve.getLengths() : null; // as getUtoTmapping does; fills the cache
+	busy = true;
 
 	sn = 0;
 	if ( stageCurve( curve, kind, - 1 ) === false ) return null;
@@ -948,7 +949,9 @@ function framesInScratch( curve, kind, segments, closed ) {
 
 	if ( mode === 0 ) return false;
 
+	busy = false;
 	const lengths = mode === 2 ? curve.getLengths() : null;
+	busy = true;
 
 	sn = 0;
 	if ( stageCurve( curve, kind, - 1 ) === false ) return false;
@@ -1104,7 +1107,9 @@ function pathSpaced_( path, divisions ) {
 
 	}
 
+	busy = false;
 	const ends = path.getCurveLengths(); // as getPoint does; fills the caches
+	busy = true;
 	if ( Array.isArray( ends ) === false || ends.length !== nc ) return null;
 	for ( let i = 0; i < nc; i ++ ) if ( Number.isFinite( ends[ i ] ) === false ) return null;
 	if ( ends[ nc - 1 ] < 0 ) return null;
@@ -1337,6 +1342,15 @@ const MIN_EXTRUDE = ALWAYS ? 0 : 0; // faster even for a triangle
 
 // ---- ExtrudeGeometry -------------------------------------------------------------------------------
 
+// a 3D curve whose sampling and frames are three's own code from end to end
+function stockPath( path ) {
+
+	const kind = kindOf( path );
+	if ( kind < 10 || path.getSpacedPoints !== C_getSpacedPoints || path.computeFrenetFrames !== C_computeFrenetFrames || spacedMode( path, kind ) === 0 ) return false;
+	return kind === K_LINE3 ? path.getTangentAt === L3_getTangentAt && path.getTangent === L3_getTangent : path.getTangentAt === C_getTangentAt && path.getTangent === C_getTangent;
+
+}
+
 /**
  * The buffers of ExtrudeGeometry for an Array of shapes and stock's default UV generator.
  * Returns { position, uv (Float32Array), groups: [ lid count, side count ] per shape } or null
@@ -1378,10 +1392,16 @@ function extrudeBuffers_( shapes, options ) {
 
 	if ( extrudePath ) {
 
-		// stock makes these two calls per shape, before it touches the shape; once gives the same result
+		// Stock makes these two calls per shape, before it touches the shape; once gives the same result while they are
+		// three's own code. A path of the user's is sampled as often as stock samples it: only for a single shape, and
+		// only if the kernel will take that shape (staged again below: the sampling may use the same buffers).
+		if ( stockPath( extrudePath ) === false && ( ns > 1 || stageShapes( shapes, curveSegments ) === false ) ) return null;
+
+		busy = false;
 		extrudePts = extrudePath.getSpacedPoints( steps );
 		const isClosed = extrudePath.isCatmullRomCurve3 ? extrudePath.closed : false;
 		splineTube = extrudePath.computeFrenetFrames( steps, isClosed );
+		busy = true;
 		if ( Array.isArray( extrudePts ) === false || splineTube === null || splineTube === undefined ) return null;
 		if ( Array.isArray( splineTube.normals ) === false || Array.isArray( splineTube.binormals ) === false ) return null;
 
@@ -1527,7 +1547,16 @@ function tubeBuffers_( path, tubularSegments, radius, radialSegments, closed ) {
 		// P = path.getPointAt( i / tubularSegments ): the arc-length table is the one the frames just used
 		const desc = commitStage(); // staged by framesInScratch
 		let lp = 0;
-		if ( mode === 2 && ( lp = commitLengths( path.getLengths() ) ) < 0 ) return null;
+
+		if ( mode === 2 ) {
+
+			busy = false;
+			const lengths = path.getLengths();
+			busy = true;
+			if ( ( lp = commitLengths( lengths ) ) < 0 ) return null;
+
+		}
+
 		const pts = alloc( rows * 24 );
 		const sin = alloc( cols * 8 ), cos = alloc( cols * 8 );
 		const pos = alloc( nv * 12 ), onrm = alloc( nv * 12 ), uv = alloc( nv * 8 );

@@ -93,6 +93,7 @@ const noKernel = () => isOff() || slab.organReady( 'batched', _wasm ) === false;
 
 // taken at load through a pure expression, so a bundle without BatchedMesh / InstancedMesh drops it (and Mesh with it)
 const meshRaycast = /*@__PURE__*/ ( () => Mesh.prototype.raycast )();
+const rayIntersectSphere = /*@__PURE__*/ ( () => Ray.prototype.intersectSphere )(); // what the sphere gate of Mesh.raycast calls
 
 // header slots, params slots, flags: keep in step with 3rs/kernel/src/batched.rs
 const H_N = 0, H_OPTS = 1, H_SMUL = 2, H_CMUL = 3, H_MERGED = 4, H_MISSING = 6, H_GCOUNT = 7;
@@ -244,7 +245,7 @@ export function batchedInit( mesh ) {
 
 }
 
-const align8 = v => ( v + 7 ) & ~ 7;
+const align8 = v => ( ( v + 7 ) & ~ 7 ) >>> 0;
 
 // ---- blocks ---------------------------------------------------------------------------------------
 
@@ -424,7 +425,7 @@ function adopt( mesh, st, minGcap ) {
 
 		const keep = Math.min( st.n, cap );
 		U8.copyWithin( pFlags, st.pFlags, st.pFlags + keep );
-		I32.copyWithin( pGeom >> 2, st.pGeom, st.pGeom + keep );
+		I32.copyWithin( pGeom >>> 2, st.pGeom, st.pGeom + keep );
 
 	}
 
@@ -439,13 +440,13 @@ function adopt( mesh, st, minGcap ) {
 
 	}
 
-	const hdr = H >> 2;
+	const hdr = H >>> 2;
 	const ptrs = [ Q, pViews[ 0 ], pFlags, pGeom, pViews[ 1 ], pViews[ 2 ], pViews[ 3 ], pViews[ 4 ], pViews[ 5 ], pViews[ 6 ], pKeysA, pKeysB, pIdxA, pIdxB, pGtI, pGtF, pMissing ];
 	for ( let k = 0; k < ptrs.length; k ++ ) U32[ hdr + P_PARAMS + k ] = ptrs[ k ];
 
 	st.block = token;
-	st.h = H; st.H = hdr; st.Q = Q >> 3; st.pFlags = pFlags; st.pGeom = pGeom >> 2;
-	st.pGtI = pGtI >> 2; st.pGtF = pGtF >> 3; st.pMissing = pMissing >> 2; st.pIdxA = pIdxA >> 2;
+	st.h = H; st.H = hdr; st.Q = Q >>> 3; st.pFlags = pFlags; st.pGeom = pGeom >>> 2;
+	st.pGtI = pGtI >>> 2; st.pGtF = pGtF >>> 3; st.pMissing = pMissing >>> 2; st.pIdxA = pIdxA >>> 2;
 	st.pViews = pViews; st.viewLens = lens;
 	st.cap = cap; st.gcap = gcap;
 	st.geoSynced = false; st.geos = geos;
@@ -687,8 +688,10 @@ function stockOnCopies( mesh, st, camera, geometry, material, drawFormat ) {
 		st.inStock = false;
 		// the views as they are now (a growth inside has replaced them on the state, not on the mesh, which held the copies)
 		const views = [ st.mstarts, st.mcounts, st.gstarts, st.gcounts, st.ginst, st.indirect ];
-		const held = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, image.data ];
-		for ( let k = 0; k < 6; k ++ ) if ( held[ k ] === js[ k ] ) views[ k ].set( js[ k ] ); // user code may have put arrays of its own there: leave those
+		const held = [ mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._mergedDrawStarts, mesh._mergedDrawCounts, mesh._mergedDrawInstanceCounts, mesh._indirectTexture.image.data ]; // (setInstanceCount makes a new texture)
+		// A user's array is left alone. An instance added by the callback may have moved the state to a fresh block: the
+		// mesh then holds its new views, copied from ours before stock had finished with them.
+		for ( let k = 0; k < 6; k ++ ) if ( held[ k ] === js[ k ] || ( held[ k ] === views[ k ] && held[ k ].length === js[ k ].length ) ) views[ k ].set( js[ k ] );
 		if ( held[ 0 ] === js[ 0 ] ) mesh._multiDrawStarts = st.mstarts;
 		if ( held[ 1 ] === js[ 1 ] ) mesh._multiDrawCounts = st.mcounts;
 		if ( held[ 2 ] === js[ 2 ] ) mesh._mergedDrawStarts = st.gstarts;
@@ -885,7 +888,7 @@ function batchedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	const st = mesh[ kBatched ];
 
-	if ( st === null || probe.raycast !== meshRaycast || probe.material === undefined || ready( mesh, st ) === false ) {
+	if ( st === null || probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere || probe.material === undefined || ready( mesh, st ) === false ) {
 
 		if ( st !== null ) batchedStats.fallbacks ++;
 		return null;
@@ -973,7 +976,7 @@ function instancedBounds( mesh, kind, geo ) {
 	const count = mesh.count;
 	const base = scratchReserve( count );
 	if ( base === 0 ) return null;
-	const q = base >> 3, F64 = slab.F64;
+	const q = base >>> 3, F64 = slab.F64;
 
 	if ( kind === 0 ) {
 
@@ -987,7 +990,7 @@ function instancedBounds( mesh, kind, geo ) {
 	}
 
 	const pm = base + 256;
-	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
+	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >>> 2 );
 	batchedStats.crossings ++; slab.crossings ++;
 	K().batched_im_bounds( kind, pm, count, base, base + 64 );
 	return q + 8;
@@ -1028,7 +1031,7 @@ function instancedComputeBoundingSphere_( mesh ) {
 export function instancedRaycastCandidates( mesh, raycaster, probe ) { return tally( instancedRaycastCandidates_( mesh, raycaster, probe ) ); }
 function instancedRaycastCandidates_( mesh, raycaster, probe ) {
 
-	if ( probe.raycast !== meshRaycast ) return null;
+	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;
 	const array = instanceMatrices( mesh );
 	if ( array === null ) return null;
 
@@ -1042,15 +1045,15 @@ function instancedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	const base = scratchReserve( count );
 	if ( base === 0 ) return null;
-	const q = base >> 3, F64 = slab.F64;
+	const q = base >>> 3, F64 = slab.F64;
 	writeRay( F64, q, raycaster );
 	F64.set( worldOf( mesh ).elements, q + 8 );
 	F64[ q + 24 ] = gs.center.x; F64[ q + 25 ] = gs.center.y; F64[ q + 26 ] = gs.center.z; F64[ q + 27 ] = gs.radius;
 
 	const pm = base + 256, pc = pm + count * 64;
-	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >> 2 );
+	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >>> 2 );
 	batchedStats.crossings ++; slab.crossings ++;
 	const r = K().batched_im_raycast( pm, count, base, pc );
-	return slab.U32.slice( pc >> 2, ( pc >> 2 ) + r );
+	return slab.U32.slice( pc >>> 2, ( pc >>> 2 ) + r );
 
 }

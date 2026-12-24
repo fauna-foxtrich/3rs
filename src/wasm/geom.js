@@ -25,6 +25,7 @@
 
 import { slab, organOff } from './slab.js';
 import { GEOM_WASM } from './geom.wasm.js';
+import { own } from './getters.js';
 
 // this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). null while a fetched
 // module is on its way: begin() then marks the operation failed (slab.organReady), and it declines to stock before any kernel call.
@@ -63,6 +64,22 @@ export const geomStats = { crossings: 0, copiedIn: 0, copiedOut: 0 };
 export const coverage = { handled: 0, declined: 0 };
 function tally( r ) { if ( r === false || r === null || r === undefined ) coverage.declined ++; else coverage.handled ++; return r; }
 
+// One operation at a time: its numbers lie in scratch memory, and what it reads (matrix elements, groups, a box to fill)
+// may be user code that starts another. That one is told `no`: three's own JS does it.
+let busy = false;
+
+function once( fn, no ) {
+
+	return function ( a, b, c, d, e, f, g ) {
+
+		if ( busy === true ) { coverage.declined ++; return no; }
+		busy = true;
+		try { return tally( fn( a, b, c, d, e, f, g ) ); } finally { busy = false; }
+
+	};
+
+}
+
 export function geomOn() {
 
 	return organOff( 'geom' ) === false;
@@ -71,7 +88,7 @@ export function geomOn() {
 
 // ---- memory -------------------------------------------------------------------------------------
 // One kernel instance, one memory, both the seam's. Addresses are plain non-negative numbers and
-// can exceed 2^31: index typed arrays with `>>>`, never `>>`, and read u32 results from the kernel
+// can exceed 2^31: index typed arrays with `>>>`, never with the signed shift, and read u32 results from the kernel
 // with `>>> 0`.
 
 let buf = null, U8, U32, F64;
@@ -299,14 +316,15 @@ function outTake( Ctor, p, length, arenaArray ) {
 // so two copies of three on one page each keep their own.
 export const kGeom = Symbol.for( '3rs.geom' );
 
-// BufferAttribute.prototype, handed over by the first BufferAttribute constructed (avoids an import cycle, and a
-// module-level call that would keep BufferAttribute and this file in every bundle). Until then there is no
-// attribute to test, and every test below says no.
+// BufferAttribute's accessors as they were when it loaded (a later patch of the prototype is user code, and goes to
+// stock), handed over by the first BufferAttribute constructed (avoids an import cycle, and a module-level call that
+// would keep BufferAttribute and this file in every bundle). Until then there is no attribute to test, and every test
+// below says no.
 let BAp = null;
 
-export function geomBind( bufferAttributePrototype ) {
+export function geomBind( accessors ) {
 
-	BAp = bufferAttributePrototype;
+	BAp = own.plain = accessors;
 
 }
 
@@ -350,7 +368,7 @@ function indexKind( a ) {
 // ---- bounds -------------------------------------------------------------------------------------
 
 /** Box3.setFromBufferAttribute */
-export function geomBox( box, attribute ) { return tally( geomBox_( box, attribute ) ); }
+export const geomBox = /*@__PURE__*/ once( geomBox_, false );
 function geomBox_( box, attribute ) {
 
 	if ( f32Attribute( attribute, 3 ) === false || attribute.count < MIN.bounds ) return false;
@@ -364,16 +382,17 @@ function geomBox_( box, attribute ) {
 	geomStats.crossings ++; slab.crossings ++;
 
 	const o = out >>> 3, min = box.min, max = box.max;
-	min.x = F64[ o ]; min.y = F64[ o + 1 ]; min.z = F64[ o + 2 ];
-	max.x = F64[ o + 3 ]; max.y = F64[ o + 4 ]; max.z = F64[ o + 5 ];
-
+	const x0 = F64[ o ], y0 = F64[ o + 1 ], z0 = F64[ o + 2 ], x1 = F64[ o + 3 ], y1 = F64[ o + 4 ], z1 = F64[ o + 5 ];
 	end();
+
+	min.x = x0; min.y = y0; min.z = z0; // setters of the user's, perhaps: nothing is read from the memory after them
+	max.x = x1; max.y = y1; max.z = z1;
 	return true;
 
 }
 
 /** BufferGeometry.computeBoundingSphere: centre and radius, morph targets included. */
-export function geomSphere( sphere, position, morphs, relative ) { return tally( geomSphere_( sphere, position, morphs, relative ) ); }
+export const geomSphere = /*@__PURE__*/ once( geomSphere_, false );
 function geomSphere_( sphere, position, morphs, relative ) {
 
 	if ( f32Attribute( position, 3 ) === false || position.count < MIN.bounds ) return false;
@@ -411,10 +430,11 @@ function geomSphere_( sphere, position, morphs, relative ) {
 	geomStats.crossings ++; slab.crossings ++;
 
 	const o = out >>> 3, center = sphere.center;
-	center.x = F64[ o + 6 ]; center.y = F64[ o + 7 ]; center.z = F64[ o + 8 ];
-	sphere.radius = F64[ o + 9 ];
-
+	const x = F64[ o + 6 ], y = F64[ o + 7 ], z = F64[ o + 8 ], radius = F64[ o + 9 ];
 	end();
+
+	center.x = x; center.y = y; center.z = z;
+	sphere.radius = radius;
 	return true;
 
 }
@@ -426,7 +446,7 @@ function geomSphere_( sphere, position, morphs, relative ) {
  * normalizeNormals() pass, in one call. `normal` has the same count as `position`. stock() says whether everything
  * three's own loops would call is unpatched; it is asked only for sizes the kernel would take.
  */
-export function geomNormals( index, position, normal, normalize, stock ) { return tally( geomNormals_( index, position, normal, normalize, stock ) ); }
+export const geomNormals = /*@__PURE__*/ once( geomNormals_, false );
 function geomNormals_( index, position, normal, normalize, stock ) {
 
 	if ( f32Attribute( position, 3 ) === false || f32Attribute( normal, 3 ) === false || normal.itemSize !== 3 ) return false;
@@ -462,7 +482,7 @@ function geomNormals_( index, position, normal, normalize, stock ) {
 }
 
 /** BufferGeometry.normalizeNormals */
-export function geomNormalize( normal, stock ) { return tally( geomNormalize_( normal, stock ) ); }
+export const geomNormalize = /*@__PURE__*/ once( geomNormalize_, false );
 function geomNormalize_( normal, stock ) {
 
 	if ( f32Attribute( normal, 3 ) === false || normal.count < MIN.apply || stock() === false ) return false;
@@ -482,10 +502,11 @@ function geomNormalize_( normal, stock ) {
 
 // ---- attribute transforms -----------------------------------------------------------------------
 
+const _e = /*@__PURE__*/ new Float64Array( 16 );
 export const APPLY_M4 = 0, APPLY_M3 = 1, APPLY_NORMAL = 2, APPLY_DIR = 3;
 
 /** BufferAttribute.applyMatrix4 / applyMatrix3 / applyNormalMatrix / transformDirection */
-export function geomApply( attribute, op, m ) { return tally( geomApply_( attribute, op, m ) ); }
+export const geomApply = /*@__PURE__*/ once( geomApply_, false );
 function geomApply_( attribute, op, m ) {
 
 	const itemSize = attribute.itemSize;
@@ -497,10 +518,12 @@ function geomApply_( attribute, op, m ) {
 	const e = m.elements, n = ( op === APPLY_M4 || op === APPLY_DIR ) ? 16 : 9;
 	if ( e === undefined || e === null ) return false;
 
+	for ( let i = 0; i < n; i ++ ) _e[ i ] = e[ i ]; // before anything is staged: a getter may allocate, and so replace the views
+
 	begin();
 	const mp = talloc( 128 );
 	if ( failed ) { end(); return false; }
-	for ( let i = 0, o = mp >>> 3; i < n; i ++ ) F64[ o + i ] = e[ i ];
+	F64.set( _e, mp >>> 3 );
 
 	const p = stage( attribute.array );
 	if ( failed ) { end(); return false; }
@@ -523,7 +546,7 @@ function geomApply_( attribute, op, m ) {
 // ---- tangents -----------------------------------------------------------------------------------
 
 /** BufferGeometry.computeTangents: both loops. `tangent` has the same count as `position`. */
-export function geomTangents( index, position, normal, uv, tangent, groups ) { return tally( geomTangents_( index, position, normal, uv, tangent, groups ) ); }
+export const geomTangents = /*@__PURE__*/ once( geomTangents_, false );
 function geomTangents_( index, position, normal, uv, tangent, groups ) {
 
 	const kind = indexKind( index );
@@ -536,11 +559,12 @@ function geomTangents_( index, position, normal, uv, tangent, groups ) {
 	if ( nv < MIN.tangents || tangent.count !== nv || normal.count < nv || uv.count < nv ) return false;
 	if ( overlap( tangent.array, position.array ) || overlap( tangent.array, normal.array ) || overlap( tangent.array, uv.array ) || overlap( tangent.array, index.array ) ) return false;
 
-	const ng = groups.length;
+	const ng = groups.length, ranges = [];
 
 	for ( let i = 0; i < ng; i ++ ) {
 
 		const start = groups[ i ].start, count = groups[ i ].count;
+		ranges.push( start, count );
 
 		if ( ! ( start >= 0 && count >= 0 ) || start !== Math.floor( start ) || count !== Math.floor( count ) ) return false;
 		if ( start + Math.ceil( count / 3 ) * 3 > ni ) return false; // stock would read past the index
@@ -554,12 +578,7 @@ function geomTangents_( index, position, normal, uv, tangent, groups ) {
 
 	if ( failed ) { end(); return false; }
 
-	for ( let i = 0, o = gp >>> 2; i < ng; i ++ ) {
-
-		U32[ o + i * 2 ] = groups[ i ].start;
-		U32[ o + i * 2 + 1 ] = groups[ i ].count;
-
-	}
+	U32.set( ranges, gp >>> 2 );
 
 	const status = K().geom_tangents( pp, position.itemSize, np, normal.itemSize, up, uv.itemSize, nv, ip, ni, kind, gp, ng, scratch, used, tp );
 	geomStats.crossings ++; slab.crossings ++;
@@ -588,7 +607,7 @@ let gIndex = 0, gKind = 0, gCount = 0, gMax = - 1, gOpen = false;
  * Opens a gather over `indices` (Uint16Array / Uint32Array). Returns false if not handled.
  * Follow with geomGather() per array and geomGatherEnd().
  */
-export function geomGatherBegin( indices ) { return tally( geomGatherBegin_( indices ) ); }
+export const geomGatherBegin = /*@__PURE__*/ once( geomGatherBegin_, false );
 function geomGatherBegin_( indices ) {
 
 	const c = indices.constructor;
@@ -663,7 +682,7 @@ function indexResult( p, n, max ) {
  * BufferGeometryUtils.mergeGeometries, the index merge. Returns { array, needsUint32 } where
  * `array` is a transient Uint32Array view (copy it before the next organ call), or null.
  */
-export function geomMergeIndex( geometries ) { return tally( geomMergeIndex_( geometries ) ); }
+export const geomMergeIndex = /*@__PURE__*/ once( geomMergeIndex_, null );
 function geomMergeIndex_( geometries ) {
 
 	const ng = geometries.length;
@@ -713,7 +732,7 @@ function geomMergeIndex_( geometries ) {
  * BufferGeometryUtils.toTrianglesDrawMode, the index expansion. `index` may be null (0..count-1).
  * `fan` selects TriangleFanDrawMode, otherwise strip. Returns { array, needsUint32 } or null.
  */
-export function geomTriMode( index, count, fan ) { return tally( geomTriMode_( index, count, fan ) ); }
+export const geomTriMode = /*@__PURE__*/ once( geomTriMode_, null );
 function geomTriMode_( index, count, fan ) {
 
 	let kind = 4, ip = 0;
@@ -766,7 +785,7 @@ const NUM_TYPE = new Map( [
  * { newIndices: Uint32Array, sourceIndices: Uint32Array, needsUint32 } (transient views: consume
  * them, then call geomEnd()), or null.
  */
-export function geomMergeVertices( geometry, hashMultiplier, hashAdditive ) { return tally( geomMergeVertices_( geometry, hashMultiplier, hashAdditive ) ); }
+export const geomMergeVertices = /*@__PURE__*/ once( geomMergeVertices_, null );
 function geomMergeVertices_( geometry, hashMultiplier, hashAdditive ) {
 
 	const indices = geometry.index;
@@ -899,7 +918,7 @@ function genEnd( nv, ni ) {
 }
 
 /** PlaneGeometry buffers: { index, position, normal, uv } or null. */
-export function geomPlane( width, height, gridX, gridY ) { return tally( geomPlane_( width, height, gridX, gridY ) ); }
+export const geomPlane = /*@__PURE__*/ once( geomPlane_, null );
 function geomPlane_( width, height, gridX, gridY ) {
 
 	if ( typeof width !== 'number' || typeof height !== 'number' || ! segments( gridX ) || ! segments( gridY ) ) return null;
@@ -913,7 +932,7 @@ function geomPlane_( width, height, gridX, gridY ) {
 }
 
 /** BoxGeometry buffers; segment counts already floored. */
-export function geomBoxBuffers( width, height, depth, ws, hs, ds ) { return tally( geomBoxBuffers_( width, height, depth, ws, hs, ds ) ); }
+export const geomBoxBuffers = /*@__PURE__*/ once( geomBoxBuffers_, null );
 function geomBoxBuffers_( width, height, depth, ws, hs, ds ) {
 
 	if ( typeof width !== 'number' || typeof height !== 'number' || typeof depth !== 'number' || ! segments( ws ) || ! segments( hs ) || ! segments( ds ) ) return null;
@@ -928,7 +947,7 @@ function geomBoxBuffers_( width, height, depth, ws, hs, ds ) {
 }
 
 /** SphereGeometry buffers; segment counts already clamped and floored. */
-export function geomSphereBuffers( radius, ws, hs, phiStart, phiLength, thetaStart, thetaLength ) { return tally( geomSphereBuffers_( radius, ws, hs, phiStart, phiLength, thetaStart, thetaLength ) ); }
+export const geomSphereBuffers = /*@__PURE__*/ once( geomSphereBuffers_, null );
 function geomSphereBuffers_( radius, ws, hs, phiStart, phiLength, thetaStart, thetaLength ) {
 
 	if ( typeof radius !== 'number' || typeof phiStart !== 'number' || typeof phiLength !== 'number' || typeof thetaStart !== 'number' || typeof thetaLength !== 'number' ||

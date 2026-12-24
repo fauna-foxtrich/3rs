@@ -7,7 +7,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { DataTexture } from '../textures/DataTexture.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { warn } from '../utils.js';
-import { skeletonUpdate } from '../wasm/anim.js';
+import { skeletonUpdate, skeletonDispose } from '../wasm/anim.js';
 import { worldOf } from '../wasm/slab.js';
 import { markStockSkeletonUpdate } from '../wasm/cull.js';
 
@@ -326,6 +326,8 @@ class Skeleton {
 	 * method whenever this instance is no longer used in your app.
 	 */
 	dispose( ) {
+
+		skeletonDispose( this ); // 3rs
 
 		if ( this.boneTexture !== null ) {
 

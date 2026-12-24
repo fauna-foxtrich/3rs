@@ -1,5 +1,6 @@
 import { warn, error } from '../utils.js';
 import { bindingChanged, registerPropertyBinding } from '../wasm/anim.js';
+import { kidsOf } from '../wasm/kids.js';
 // Characters [].:/ are reserved for track binding syntax.
 const _RESERVED_CHARS_RE = '\\[\\]\\.:\\/';
 const _reservedRe = new RegExp( '[' + _RESERVED_CHARS_RE + ']', 'g' );
@@ -288,7 +289,9 @@ class PropertyBinding {
 		}
 
 		// search into node subtree.
-		if ( root.children ) {
+		const rootChildren = kidsOf( root );
+
+		if ( rootChildren ) {
 
 			const searchNodeSubtree = function ( children ) {
 
@@ -302,7 +305,7 @@ class PropertyBinding {
 
 					}
 
-					const result = searchNodeSubtree( childNode.children );
+					const result = searchNodeSubtree( kidsOf( childNode ) );
 
 					if ( result ) return result;
 
@@ -312,7 +315,7 @@ class PropertyBinding {
 
 			};
 
-			const subTreeNode = searchNodeSubtree( root.children );
+			const subTreeNode = searchNodeSubtree( rootChildren );
 
 			if ( subTreeNode ) {
 

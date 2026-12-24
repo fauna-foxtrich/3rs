@@ -2,6 +2,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { BufferAttribute } from './BufferAttribute.js';
 import { denormalize, normalize, getNormalizationScale } from '../math/MathUtils.js';
 import { log } from '../utils.js';
+import { own } from '../wasm/getters.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 
@@ -21,6 +22,8 @@ class InterleavedBufferAttribute {
 	 * @param {boolean} [normalized=false] - Whether the data are normalized or not.
 	 */
 	constructor( interleavedBuffer, itemSize, offset, normalized = false ) {
+
+		own.interleaved = _stock; // 3rs
 
 		/**
 		 * This flag can be used for type testing.
@@ -579,5 +582,13 @@ class InterleavedBufferAttribute {
 
 }
 
+
+// 3rs: the accessors before user code can patch them (src/wasm/getters.js)
+const _stock = /*@__PURE__*/ ( () => {
+
+	const { getX, getY, getZ } = InterleavedBufferAttribute.prototype;
+	return { getX, getY, getZ };
+
+} )();
 
 export { InterleavedBufferAttribute };
