@@ -52,9 +52,12 @@ Trunk's curve sampling already works this way.
 1. **Fixed here.** A user getter on a control point that itself samples a curve or builds a shape corrupted the outer call
    (shape.js keeps its half-read input in module variables): wrong points from getPoints, getSpacedPoints, getLengths, frames, ShapeGeometry and
    ExtrudeGeometry, silently. Such a nested call now goes to stock. `solids-paths.js` tests it.
-2. **Not fixed, geom's.** `computeVertexNormals` and `normalizeNormals` ignore a patched `Vector3`, `Math.sqrt` or
-   `BufferAttribute.prototype.getX`, where stock honours them (with geom off the scenario is exact). The scenario leaves
-   out polyhedron normals in those cases only.
+2. **Fixed, in a commit of its own.** `computeVertexNormals` and `normalizeNormals` ignored a patched `Vector3` method, `Math.sqrt`,
+   `BufferAttribute.prototype` getX / getY / getZ / setXYZ and `BufferGeometry.prototype.normalizeNormals`, where stock honours them.
+   They now compare with the functions taken at load, as solids does (`normalsStock` in BufferGeometry.js). `geom-patched.js` fails without
+   it and is bit-exact with it; `solids-ops.js` no longer leaves polyhedron normals out. Cost, 12 to 300 vertices, both load orders,
+   3 runs each (M1 Max, Node 22): -0.6% to +0.7%, noise. The other bulk operations of geom (applyMatrix4, bounds, tangents, ...)
+   look at no patched prototype either and are not changed: `f32Attribute` compares with the live prototype.
 3. **Documentation.** build.sh and lib.rs say each module's stack is in its own window. All modules' stack pointers really
    start at 0x10000 (the global section of every .wasm says so): they share the core's stack area. Harmless while no module calls
    another, since the host functions they import are only Math. build.sh's window check now allows a module with no static data.
@@ -81,8 +84,12 @@ the same code here (their columns agreed within noise).
 Below 10 vertices stock runs (a circle of 3 segments was x0.97). Edges and Wireframe need no minimum (x1.5 for one triangle). A path goes to
 the kernel from 12 + 6 x curves points.
 
-**The first shape on a page is slower, once**: 1.26 to 2.4 ms against 0.53 to 0.55 ms (five fresh processes each), because the module is
-compiled then. Every off-frame organ has this cost; a page that makes one small cylinder and nothing else does not earn it back.
+**The first shape on a page is slower, once**: 1.82 against 1.34 ms in Chrome (7 fresh browsers each, M1 Max, `first-call-chrome.mjs`), so
+0.5 ms: compiling the module 0.35, instantiating it 0.15, decoding 0.07. The second small cylinder is 0.10 against 0.23 ms, so by
+these medians it is paid back at the fifth shape. (An earlier version of this report said 1.3 to 2.4 against 0.55 ms. That was Node 22, which has
+no `Uint8Array.fromBase64` and spends 1.3 ms decoding.) Left as it is. Keeping the first few shapes in stock is two lines, but only moves the
+0.5 ms from pages with one to four small shapes to pages with more, which would pay for both. Compiling in the background needs a loader of
+its own beside slab.js's (its embedded form is synchronous) and a rule for pages that build many shapes in one task, to win the same 0.5 ms.
 
 ## Size
 
