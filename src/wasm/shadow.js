@@ -294,6 +294,7 @@ function groupDraw( I, geometry, group ) {
 
 	const drawCount = groupRange( geometry, group ), drawStart = gStart, index = geometry.index;
 	if ( drawCount < 0 || drawCount === Infinity ) return;
+	I.textures.resetTextureUnits(); // as setProgram (see cont)
 	if ( index !== null ) { const a = I.attributes.get( index ); I.gl.drawElements( 4, drawCount, a.type, drawStart * a.bytesPerElement ); } else I.gl.drawArrays( 4, drawStart, drawCount );
 	const info = I.info.render;
 	info.calls ++;
@@ -782,6 +783,7 @@ function cont( r, n ) {
 			if ( q < 16 ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + 18 + i ]; gl.uniformMatrix4fv( mmLoc, false, T16 ); }
 
 		}
+		if ( pend === false ) I.textures.resetTextureUnits(); // as setProgram, for the first draw of the run without it (see submit.js)
 		prevB = b; pending = true; // for shadowWalk, should something below throw
 		// setMaterial: only the front face can change within a run
 		const cw = ( lf & FL_CW ) !== 0;

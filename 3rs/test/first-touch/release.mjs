@@ -12,10 +12,11 @@ import { fileURLToPath } from 'node:url';
 const opt = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; };
 const run = path.join( path.dirname( fileURLToPath( import.meta.url ) ), 'run.mjs' );
 const minutes = Number( opt( 'minutes', 14 ) ), jobs = Number( opt( 'jobs', 4 ) ), base = Number( opt( 'seed', Math.floor( Date.now() / 1000 ) % 1000000000 ) ), BLOCK = 500;
+const FLAG = typeof Float16Array === 'undefined' && /^v2[23]\./.test( process.version ) ? [ '--js-float16array' ] : []; // (run.mjs would start itself again for it)
 const tree = process.argv.includes( '--tree' ) ? [ '--tree', opt( 'tree' ) ] : [];
 
 const S = '--default'; // the shipped thresholds
-const DEAL = [ '--mix', '', '--depth', '--ports', `--mix ${S}`, `${S}`, '--fields', '--mix', '--copies', `--ports ${S}`, '', '--kids', `--depth ${S}`, '--mix', '--proxies', '--ports', '', `--mix ${S}`, `--fields ${S}`, `${S}` ];
+const DEAL = [ '--mix', '', '--depth', '--ports', `--mix ${S}`, `${S}`, '--fields', '--mix', '--copies', `--ports ${S}`, '', '--kids', `--depth ${S}`, '--mix', '--proxies', '--ports', '', `--mix ${S}`, `--fields ${S}`, `${S}`, '--news', `--news ${S}` ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );
 const t0 = Date.now(), end = t0 + minutes * 60000, table = new Map(), found = [];
@@ -24,7 +25,7 @@ let failed = 0, next = 0, sum = 0;
 const play = ( flags, more ) => new Promise( done => {
 
 	let out = '';
-	const c = spawn( process.execPath, [ run, ...tree, ...flags.split( ' ' ).filter( Boolean ), ...more ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+	const c = spawn( process.execPath, [ ...FLAG, run, ...tree, ...flags.split( ' ' ).filter( Boolean ), ...more ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } );
 	c.stdout.on( 'data', d => out += d ); c.stderr.on( 'data', d => out += d );
 	c.on( 'close', ( code, signal ) => done( { code: code === null ? signal : code, out } ) );
 

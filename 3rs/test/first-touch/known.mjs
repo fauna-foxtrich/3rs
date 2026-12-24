@@ -24,6 +24,7 @@ export const KNOWN = [
 	{ name: 'lod-seen-by-getter', avoid: () => false },
 	{ name: 'child-keeps-its-matrices', avoid: () => false }, // own.mjs does not make them
 	{ name: 'child-shares-modelview', avoid: () => false },
-	// (shows only with the shipped thresholds, --default, so it has no file in cases/)
-	{ name: 'texture-unit', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'onBeforeCompile', 'customProgramCacheKey', 'texture' ) && op.op === 'render' }
+	// Mesh.raycast keeps its ray in one variable of the module: a raycast from inside getVertexAttribute leaves there, for the triangles the
+	// outer one has yet to test, the ray of the last mesh or instance it tested itself. 3rs tests fewer of those, so another ray is left.
+	{ name: 'ray-in-vertex', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'getVertexAttribute', 'getVertexPosition', 'applyBoneTransform' ) && op.op === 'ray' }
 ];

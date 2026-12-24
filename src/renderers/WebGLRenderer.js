@@ -2190,7 +2190,7 @@ class WebGLRenderer {
 		// ( one record, for the shadow walk too: made at its first use, renewed in place when the context is restored )
 		let _parts = null;
 
-		function parts() { return { renderer: _this, gl: _gl, state, bindingStates, properties, attributes, info, renderObject, setProgram, geometries, getTargetPixelRatio }; }
+		function parts() { return { renderer: _this, gl: _gl, state, bindingStates, properties, attributes, info, renderObject, setProgram, geometries, textures, getTargetPixelRatio }; }
 
 		function renderObjects( renderList, scene, camera ) {
 
