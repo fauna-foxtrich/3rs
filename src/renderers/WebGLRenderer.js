@@ -1145,10 +1145,13 @@ class WebGLRenderer {
 			const shadowMapNeedsUpdate = shadowMap.needsUpdate;
 			const shadowMapType = shadowMap.type;
 
-			const lost = objects; // 3rs
+			// 3rs: a render may be under way ( user code in it dispatched the event ). Whatever an organ holds of the lost context ends here:
+			// the visibility pass goes on with the new objects, submit and shadow with the new managers, and no VAO of it is found again
+			const lost = objects;
+			bindingStates.lost();
 			initGLContext();
 			lost.next = objects;
-			if ( _submit !== null ) Object.assign( _submit, submitParts() ); // 3rs: the state, properties and bindings of the lost context (a draw may be under way)
+			if ( _parts !== null ) Object.assign( _parts, parts() );
 
 			info.autoReset = infoAutoReset;
 			shadowMap.enabled = shadowMapEnabled;
@@ -1371,7 +1374,7 @@ class WebGLRenderer {
 
 		mvRegisterRenderer( this ); // 3rs organ/mv
 		geomWanted(); // 3rs: fetch the geometry organ in the background
-		shadowRegisterRenderer( this, () => ( { gl: _gl, state, bindingStates, attributes, properties, info } ) ); // 3rs render seam S7 (src/wasm/shadow.js)
+		shadowRegisterRenderer( this, () => _parts || ( _parts = parts() ) ); // 3rs render seam S7 (src/wasm/shadow.js)
 
 		// Compile
 
@@ -2173,15 +2176,16 @@ class WebGLRenderer {
 		// 3RS-HOOK: submit (RENDER-SEAM §8 wrapper; src/wasm/submit.js). The list is planned in the kernel and replayed
 		// (three's renderObject for every draw that starts a run or cannot be proved, continuation draws inline);
 		// false = not taken, three's loop below draws it.
-		let _submit = null;
+		// ( one record, for the shadow walk too: made at its first use, renewed in place when the context is restored )
+		let _parts = null;
 
-		function submitParts() { return { gl: _gl, state, bindingStates, properties, attributes, info, renderObject, setProgram, geometries, getTargetPixelRatio }; }
+		function parts() { return { gl: _gl, state, bindingStates, properties, attributes, info, renderObject, setProgram, geometries, getTargetPixelRatio }; }
 
 		function renderObjects( renderList, scene, camera ) {
 
-			if ( _submit === null ) _submit = submitParts();
+			if ( _parts === null ) _parts = parts();
 			const gated = _clippingEnabled === true || _nodesHandler !== null || _this.renderBufferDirect !== _renderBufferDirect || ( scene.isScene === true && scene.overrideMaterial !== null );
-			if ( submitList( _submit, renderList, currentRenderList, scene, camera, gated ) === false ) renderObjectsStock( renderList, scene, camera );
+			if ( submitList( _parts, renderList, currentRenderList, scene, camera, gated ) === false ) renderObjectsStock( renderList, scene, camera );
 
 		}
 

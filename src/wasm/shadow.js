@@ -72,7 +72,7 @@ const MV_STRIDE = 18, MV_STRIDE_POINT = 34; // shadow.rs: modelViewMatrix (16), 
 // Off with globalThis.__3RS = { off: [ 'shadowdraw' ] } (read per walk).
 export const FL_SFAST = 64, FL_CW = 128; // shadow.rs
 const kCtx = Symbol( '3rs_shadowProgram' ); // on a WebGLProgram (three's internal object): its uniform lookups
-const internals = new WeakMap(); // WebGLRenderer -> () => { gl, state, bindingStates, attributes, properties, info }
+const internals = new WeakMap(); // WebGLRenderer -> () => { gl, state, bindingStates, attributes, properties, info }, one object, renewed in place when the context is restored
 const T16 = new Float32Array( 16 ); // the upload's value, as setValueM4's mat4array
 // the open run (module state: one walk at a time; a nested render inside user code finds every run flushed)
 let run = false, pending = false, rDm = null, rSrc = null, rSide = 0, rVer = 0, rMp = null, rProg = null, rCtx = null, rCP = null, rCS = false, rCI = false;
@@ -736,12 +736,13 @@ const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, l
 function cont( r, n ) {
 
 	if ( setupPrimed === false ) { setupPrimed = true; setupCallPrime(); } // see setupCall
-	const w = WK, I = w.I, gl = I.gl, info = I.info.render, objs = w.objs, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
+	const w = WK, I = w.I, gl = I.gl, objs = w.objs, OPOS = w.OPOS, LF = w.LF, mvAt = w.mvAt;
 	const light = w.light, type = w.type, getDepthMaterial = w.ctx.getDepthMaterial, epoch = w.epoch;
 	const ord = w.ord, camera = w.camera, shadowCamera = w.shadowCamera, layers = w.layers, ctx = w.ctx; // for a hand-over after user code (which may have rendered)
 	const dm = rDm, side = rSide, ver = rVer, loc = rCtx.loc, mmLoc = rCtx.mmLoc, stride = w.stride, point = w.point;
 	const cp = rCP, cs = rCS, ci = rCI;
 	let src = rSrc, prev = prevB, cw0 = rCw, geo0 = rGeo, idx = rIdx, ty = rType, bpe = rBpe, last = lastObj, pend = pending, fast = 0;
+	let info = I.info.render;
 	let U32 = slab.U32, U8 = MEM_U8, F = slab.F64, gen = slab.generation;
 
 	for ( ; r < n; r ++ ) {
@@ -810,7 +811,7 @@ function cont( r, n ) {
 			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );
 			// an upload callback inside setup is user code and may allocate: the views are re-read before the row's range
 			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
-			geo0 = geometry; setup = true;
+			geo0 = geometry; setup = true; info = I.info.render; // ( I is live: the callback may have had the context restored )
 			const index = geometry.index;
 			idx = index !== null;
 			if ( idx === true ) { const a = I.attributes.get( index ); ty = a.type; bpe = a.bytesPerElement; }

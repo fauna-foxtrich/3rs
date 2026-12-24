@@ -29,7 +29,7 @@ const MUTANTS = [ // what is broken, file, from, to
 	[ 'an update method edits an array the pass is in', S, ' || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false )', '' ],
 	[ 'an update method reads an array for the first time and edits it', S, ' || kids.i.length !== nk', '' ],
 	[ 'an update method replaces an array: the rest goes by the new one', S, 'return j === - 1 ? kidsOf( node ) : c.kids.arr[ j ];', 'return kidsOf( node );' ],
-	[ 'the submit organ keeps the managers of a lost context', 'src/renderers/WebGLRenderer.js', 'if ( _submit !== null ) Object.assign( _submit, submitParts() );', '' ],
+	[ 'the submit organ keeps the managers of a lost context', 'src/renderers/WebGLRenderer.js', 'if ( _parts !== null ) Object.assign( _parts, parts() );', '' ],
 	[ 'a signed shift of an address', W + 'raycast.js', 'for ( let i = 0, o = idx >>> 2;', 'for ( let i = 0, o = idx >> 2;' ]
 ];
 
