@@ -88,11 +88,11 @@ const stockOf = sha => { const m = /STOCK_REF\s*=\s*'([0-9a-f]+)'/.exec( gitOk( 
 const baseStock = stockOf( baseSha ), stockSha = ( gitOk( tree, 'rev-parse', '--verify', STOCK_REF + '^{commit}' ) || '' ).trim();
 if ( stockSha && stockSha !== baseSha && stockSha !== ( gitOk( tree, 'rev-parse', '--verify', baseStock + '^{commit}' ) || '' ).trim() ) {
 
-	ctx.release = { from: baseStock, to: STOCK_REF, revision: STOCK_REVISION };
-	ctx.stockBase = { ...ctx, base: { ref: STOCK_REF, sha: stockSha, tree: null }, graderBase: ctx.base };
+	ctx.release = { from: baseStock, to: STOCK_REF, revision: STOCK_REVISION, base: { ref: STOCK_REF, sha: stockSha, tree: null } };
 
 }
-const againstStock = c => c.stockBase || c;
+// a view of ctx made when the component starts (so that it sees what was put in ctx after this point), sharing the base object
+const againstStock = c => c.release ? { ...c, base: c.release.base, graderBase: c.base } : c;
 fs.mkdirSync( out, { recursive: true } );
 fs.mkdirSync( ctx.cacheDir, { recursive: true } );
 
@@ -143,7 +143,7 @@ try {
 } finally {
 
 	dropBaseTree( ctx );
-	if ( ctx.stockBase ) dropBaseTree( ctx.stockBase );
+	if ( ctx.release ) dropBaseTree( againstStock( ctx ) );
 	for ( const d of ctx.tmp ) fs.rmSync( d, { recursive: true, force: true } );
 	cleanupSync();
 
