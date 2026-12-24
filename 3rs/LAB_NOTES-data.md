@@ -20,5 +20,5 @@ All times 2026-12-23, Pacific. Commits in order: 500c7f0, 9dd2e7e, d3cf232, 7380
 - The canary found a real overrun at once: tangents and normals of an odd vertex count, 8 bytes past the block.
 - 3rs/test/data/run.mjs forked itself without end (process.send returns at once, the parent loop ran in the child). Fixed, and the child branch refuses to fork.
 - Wireframe outputs of 28 to 72 kB were 1.5 to 2.5x slower: the empty output array was copied in. stageOut fixes it.
-- 19:26 Type codes come from the length of the array's name and its element size, decoded in Rust: 38 B less than a table in the glue. Renderer app +1,505.
+- 19:26 Type codes come from the length of the array's name and its element size, decoded in Rust: 38 B less than a table in the glue. Renderer app +1,508 at the end.
 - A build without WASM_OPT stops with the old wasm in place and a message on stderr: the scenario then fails on "expected wasm, was stock".

@@ -11,9 +11,9 @@ min+gzip. First version against its trunk cce2c49, this version against 954551f.
 | app | first version | now |
 |---|---|---|
 | Object3D only, +AnimationMixer | 0 | 0 |
-| Scene + Mesh + Box | +13,029 | **+1,253** |
-| + Raycaster | +13,337 | +1,268 |
-| WebGLRenderer app | +13,590 | **+1,505** |
+| Scene + Mesh + Box | +13,029 | **+1,257** |
+| + Raycaster | +13,337 | +1,272 |
+| WebGLRenderer app | +13,590 | **+1,508** |
 
 `data.wasm`: 20.7 KB, 7.8 KB gzip, fetched only when an operation above its floor meets an unusual layout with 1,000 or more elements. A page with plain Float32 geometry fetches it only for line distances, wireframes or morph textures of that size. Until it has arrived, three's loops run.
 
@@ -95,7 +95,7 @@ The 7- file was taken before the last floors: its wireframe losses (2.5x at 1200
 - Small plain Float32 geometry (24 vertices), the common case: level with 954551f in three rounds (applyMatrix4 0.197 / 0.197, box 0.134 / 0.133, sphere 0.228 / 0.228).
 - One known loss: normalizeNormals on un-normalised Int32, 1.24x at 5000. The result of that call is zeros and ones; no floor was spent on it.
 - Spotlight stood at 18.6 and 27.2 % in these runs, the second above the limit of about 20.
-- After these runs only the way glue and kernel name an array's type changed. The Mac was booked, so that build was checked on hearth, under load, at 100 to 1200 elements: nothing slower but the bounding box (1.46 at 300, 1.13 at 520, where the Mac had 0.95 and 0.86). Its floor went from 256 to 1200, where hearth is level.
+- After these runs only the way glue and kernel name an array's type changed. The Mac was booked, so that build was checked on hearth, under load, at 100 to 1200 elements: nothing slower but the bounding box (1.46 at 300, 1.13 at 520, where the Mac had 0.95 and 0.86). Its floor went from 256 to 1200, from where the Mac gains 20 to 35 %. On hearth, at load 10, bounding boxes above the floor still scatter between 0.74 and 1.55: not proved a gain on Intel. The release's speed run should look at it.
 These are load-time and edit-time operations. Nothing here runs in an ordinary frame.
 
 ## Two faults in the first version, found by the new tests
