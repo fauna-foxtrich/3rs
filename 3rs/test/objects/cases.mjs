@@ -498,6 +498,21 @@ for ( const field of [ 'matrixWorld', 'matrix', 'position', 'pivot', 'accessor' 
 
 } );
 
+// Skeleton.update reads its bones' worlds in the kernel (src/wasm/anim.js skeletonState). A bone of a class with its own matrixWorld
+// or matrix field, put into a skeleton without the constructor and before anything has updated it (retargeting, a rig driven by
+// writing matrixWorld): the kernel read the slab's identity instead of the field (first-touch --fields 798124774, fix/bone-own-world)
+for ( const field of [ 'matrixWorld', 'matrix' ] ) for ( const how of [ 'swapped in', 'pushed', 'swapped in, in a scene updated after' ] ) test( `skeleton.update, a bone ${how} whose ${field} is its class's own, never updated`, () => {
+
+	const K = field === 'matrixWorld' ? class extends T.Bone { matrixWorld = new T.Matrix4(); } : class extends T.Bone { matrix = new T.Matrix4(); };
+	const s = new T.Skeleton( [ new T.Bone(), new T.Bone() ] ); s.update(); say( Array.from( s.boneMatrices ) );
+	const b = new K();
+	if ( how === 'pushed' ) { s.bones.push( b ); s.boneInverses.push( new T.Matrix4().makeTranslation( - 1, 0, 0 ) ); s.boneMatrices = new Float32Array( 48 ); } else s.bones[ 1 ] = b;
+	attempt( () => b.matrixWorld.makeRotationY( .5 ).setPosition( 1, 2, 3 ) ); attempt( () => s.update() ); say( Array.from( s.boneMatrices ) );
+	if ( how.endsWith( 'after' ) ) { const sc = new T.Scene(); sc.add( b ); b.position.set( 4, 5, 6 ); sc.updateMatrixWorld(); }
+	attempt( () => b.matrixWorld.elements[ 13 ] = 7 ); attempt( () => s.update() ); say( Array.from( s.boneMatrices ), mat( b.matrixWorld ) );
+
+} );
+
 // ---- the second hunt (3rs/reports/hunt2.md) -------------------------------------------------------
 
 function hall( { n = 40, shadows = false } = {} ) { // a lit crowd, some with a second material of the same kind
