@@ -31,10 +31,10 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	// every organ must do wasm work on side B (its counters move)
 	const W = '../../../src/wasm/';
 	const org = {};
-	for ( const n of [ 'batched', 'anim', 'raycast', 'shape', 'geom', 'solids', 'shadow', 'cull', 'mv' ] ) org[ n ] = await import( W + n + '.js' );
+	for ( const n of [ 'batched', 'anim', 'raycast', 'shape', 'geom', 'solids', 'shadow', 'cull', 'submit' ] ) org[ n ] = await import( W + n + '.js' );
 	const work = () => ( {
 		batched: org.batched.coverage.handled, anim: org.anim.coverage.handled, raycast: org.raycast.coverage.handled, shape: org.shape.coverage.handled,
-		geom: org.geom.coverage.handled, solids: org.solids.coverage.handled, shadow: org.shadow.coverage.handled, cull: org.cull.cullStats.crossings, mv: org.mv.mvStats.crossings
+		geom: org.geom.coverage.handled, solids: org.solids.coverage.handled, shadow: org.shadow.coverage.handled, cull: org.cull.cullStats.crossings, submit: org.submit.coverage.handled // (size step 5: the mv organ's batches are gone; the column's writer is submit)
 	} );
 	const work0 = work();
 
@@ -384,7 +384,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 	if ( side === 'B' ) { const w = work(); for ( const k of Object.keys( w ) ) if ( ! ( w[ k ] > work0[ k ] ) ) fails.push( `organ ${k} did no wasm work` ); }
 	record( 'self-checks', fails.join( ' | ' ) );
-	if ( side === 'B' && typeof console !== 'undefined' ) console.log( '[growth-stress] grows ' + JSON.stringify( grows ) + ' memory ' + ( S ? ( S.buffer.byteLength / 1048576 ).toFixed( 1 ) : '-' ) + ' MB, junk ' + junk.length + ' cull ' + JSON.stringify( org.cull.cullStats ) + ' mv ' + JSON.stringify( org.mv.mvStats ) );
+	if ( side === 'B' && typeof console !== 'undefined' ) console.log( '[growth-stress] grows ' + JSON.stringify( grows ) + ' memory ' + ( S ? ( S.buffer.byteLength / 1048576 ).toFixed( 1 ) : '-' ) + ' MB, junk ' + junk.length + ' cull ' + JSON.stringify( org.cull.cullStats ) + ' submit ' + JSON.stringify( org.submit.coverage ) );
 
 	mixer.stopAllAction(); boneMixer.stopAllAction();
 	renderer.dispose(); renderer.forceContextLoss();

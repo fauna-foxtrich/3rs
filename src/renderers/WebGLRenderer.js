@@ -58,7 +58,7 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvSync, nmOf } from '../wasm/mv.js';
+import { mvRegisterRenderer, mvBoth, mvSync, nmOf } from '../wasm/mv.js';
 import { renderBegin, hookProgram, userCode } from '../wasm/render.js';
 import { submitList } from '../wasm/submit.js';
 import { shadowRegisterRenderer } from '../wasm/shadow.js';
@@ -1086,7 +1086,6 @@ class WebGLRenderer {
 
 			nodesHandler.setRenderer( this );
 			_nodesHandler = nodesHandler;
-			mvDisable(); // 3rs organ/mv: node materials run their own code per object
 
 		};
 
@@ -2177,15 +2176,7 @@ class WebGLRenderer {
 
 			const overrideMaterial = scene.isScene === true ? scene.overrideMaterial : null;
 
-			// 3rs organ/mv: modelViewMatrix and normalMatrix of a whole run of items in one kernel call.
-			// `runEnd` is one past the run the current item belongs to; `computed` says the kernel did it.
-			// User code fired from inside a draw makes what was computed ahead stale (mvEpoch, see mv.js):
-			// a new run starts at the next item; after a few of those the rest of the list goes stock.
-			const l = renderList.length;
-			const fast = _this.renderBufferDirect === _renderBufferDirect && mvOff( 'mv-main' ) === false;
-			let runEnd = fast ? 0 : l, computed = false, epoch = 0, reruns = 0;
-
-			for ( let i = 0; i < l; i ++ ) {
+			for ( let i = 0, l = renderList.length; i < l; i ++ ) {
 
 				const renderItem = renderList[ i ];
 
@@ -2200,22 +2191,7 @@ class WebGLRenderer {
 
 				if ( object.layers.test( camera.layers ) ) {
 
-					if ( i >= runEnd || ( computed === true && epoch !== mvEpoch ) ) {
-
-						if ( i < runEnd && ++ reruns > 4 ) {
-
-							runEnd = l; computed = false;
-
-						} else {
-
-							runEnd = mvRun( renderList, i, l, camera, overrideMaterial );
-							computed = mvComputed; epoch = mvEpoch;
-
-						}
-
-					}
-
-					renderObject( object, scene, camera, geometry, material, group, computed );
+					renderObject( object, scene, camera, geometry, material, group );
 
 				}
 
@@ -2223,22 +2199,14 @@ class WebGLRenderer {
 
 		}
 
-		function renderObject( object, scene, camera, geometry, material, group, computed ) {
+		function renderObject( object, scene, camera, geometry, material, group ) {
 
 			if ( _nodesHandler !== null && material.isNodeMaterial ) _nodesHandler.setObject( object, material );
 			object.onBeforeRender( _this, scene, camera, geometry, material, group );
 
-			if ( computed === true ) {
-
-				mvPublish( object ); // 3rs organ/mv: computed ahead by the kernel, published at the stock moment
-
-			} else {
-
-				const modelViewMatrix = mvBoth( object ); // 3rs S4: the two matrices without handing them out (mv.js)
-				modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOfDraw( object ) );
-				nmOf( object ).getNormalMatrix( modelViewMatrix );
-
-			}
+			const modelViewMatrix = mvBoth( object ); // 3rs S4: the two matrices without handing them out (mv.js)
+			modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOfDraw( object ) );
+			nmOf( object ).getNormalMatrix( modelViewMatrix );
 
 			material.onBeforeRender( _this, scene, camera, geometry, object, group );
 
