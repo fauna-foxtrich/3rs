@@ -2522,6 +2522,7 @@ export function updateTree( root, force, viaUWM ) {
 	const bat = c.bat, bend = c.bend, bu = c.bu, bq = c.bq, on = bq !== null ? ( bq.on = bq.on.slice() ) : null, epos = exl.pos, nb = barriers.length;
 	const e1 = epoch;
 	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch, iq = 0;
+	let above = null, aboveOf = - 1, aboveLate = 0; // the objects above a JS-driven child whose world matrix user code holds
 	const kids = c.kids, nk = kids.i.length, run = ++ kids.run, stamp = c.stamp;
 	if ( nk > 0 ) { kids.next = 0; kids.open.length = 0; kidsHold( c, 0, bat[ 0 ], 0 ); } // puts the cursors where the first child is reached
 
@@ -2586,7 +2587,16 @@ export function updateTree( root, force, viaUWM ) {
 		c.busy ++; // (left up if the child throws: the next build then takes a new record, no harm)
 		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
 		c.busy --;
-		if ( nex > 0 || late.m.length > 0 ) absorbAbove( c, c.bup[ 2 * j ] );
+
+		if ( nex > 0 || late.m.length > 0 ) {
+
+			// (one handed out since is on the late list, or the order is out of date)
+			const q = c.bup[ 2 * j ];
+			if ( q !== aboveOf || late.m.length !== aboveLate || c.version !== allOrders ) { above = heldAbove( c, q ); aboveOf = q; aboveLate = late.m.length; }
+			for ( let i = 0; i < above.length; i ++ ) absorbWorld( above[ i ], above[ i ][ kSlot ] );
+
+		}
+
 		bu[ j ] = uj; // (a pass over this same order inside that call writes its own)
 		if ( on !== null ) bq.on = on;
 
@@ -2621,13 +2631,16 @@ export function updateTree( root, force, viaUWM ) {
 
 // A JS-driven child may have written the world matrix of an object above it ( q: its parent's position ), by whatever name it
 // has the Matrix4. Those have had their turn, and three multiplies the children that still follow by what stands there now.
-function absorbAbove( c, q ) {
+// Children of one parent come one after the other: heldAbove finds those handed out, once for them all.
+function heldAbove( c, q ) {
+
+	const held = [];
 
 	for ( ; ; ) {
 
-		const o = c.objs[ q ], h = o[ kSlot ];
-		if ( o[ kForeign ] === false && ( U8[ h.f + 1 ] & X_W ) !== 0 ) absorbWorld( o, h );
-		if ( q === 0 ) return;
+		const o = c.objs[ q ];
+		if ( o[ kForeign ] === false && ( U8[ o[ kF ] + 1 ] & X_W ) !== 0 ) held.push( o );
+		if ( q === 0 ) return held;
 		q = U32[ ( c.ptr >>> 2 ) + 3 * q + 2 ];
 
 	}
