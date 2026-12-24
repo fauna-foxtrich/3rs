@@ -97,7 +97,37 @@ Branch fix/keyframes against integ/ports 3640758 and r187, Mac, Node, medians of
 - Clips from our GLTFLoader or from plain lists pay nothing that shows; the ranges of the two glTF rows are wider than 3 %.
 - Anyone who hands over a Float32Array pays 1.7 to 1.8x of our own time, and stays faster than stock in these scenes. That
   includes an app with its own copy of GLTFLoader, and clips whose `values` were read. The way back is the mark above.
-- Horse (many mixers, one track each) is slower than r187 with or without this branch.
+- Horse (many mixers, one track each) is slower than r187 with or without this branch; see the next section for what fix/horse did.
+
+## Small mixers
+
+Branch fix/horse. Horse is 3,000 mixers with one track each: 16 keyframes of 15 morph target influences. It took 1.34 to 1.42 of r187's
+time (pristine: the tag's tree, a process of its own), and now takes 0.88 [0.86-0.95]. Two causes, both needed for that:
+
+- **A fixed cost per mixer.update**: the running mixer was held by a `WeakRef`, and `deref()` has the engine keep the target until the
+  end of the job, a hash insert per mixer and frame (a fifth of the update of a one-track mixer). It is a plain reference now, which
+  `mixerThrew` clears; mixers whose listener throws, nested ones too, are still collected. The checks for the organ and the counters were trimmed.
+- **Morph tracks gained nothing from the kernel**: it evaluated, then `PropertyMixer.apply` blended and compared in JS and went through the seam's
+  `matrixWorldNeedsUpdate` setter. The kernel now does all of that, and JS only copies the numbers if they changed (`arrayTarget`).
+
+Mac, Node, ratio to r187, before -> after (`3rs/bench/small-mixers.mjs`, `3rs/reports/small-mixers-mac.log`; 3,000 mixers with one track,
+fewer with more; medians of 5):
+
+| tracks per mixer | morph x 1 | morph x 15 | morph x 50 | position | quaternion |
+|---|---:|---:|---:|---:|---:|
+| 1 | 2.11 -> **1.35** | 1.43 -> **1.16** | 1.19 -> 0.99 | 1.31 -> **1.09** | 0.83 -> 0.70 |
+| 2 | | 1.29 -> 0.95 | | 0.94 -> 0.70 | 0.57 -> 0.46 |
+| 4 | | 1.23 -> 0.80 | | 0.67 -> 0.52 | 0.44 -> 0.38 |
+| 8 | | | | 0.49 -> 0.39 | 0.37 -> 0.33 |
+| 16 / 32 | | 1.23 -> 0.70 | | 0.37 -> 0.35 | |
+
+**Still slower: a mixer with exactly one cheap track**, by 12 to 58 ns per update; with 100 mixers (everything in the caches) 1.21 for 15 influences,
+1.35 for a position, 1.44 for one influence, and 1.18 for two positions. What was tried and is not in the branch:
+
+- the same arithmetic in JS over the kernel's memory, without a call: slower (1.39 where the kernel had 1.23). The call is not the cost.
+- r187's own animation files on this core, the best that leaving small mixers to stock's loop could give: 1.12 for 15 influences, 1.48 for a
+  position (writes to a slab-backed object cost more from JS). So no size rule: it would lose more than it gains, and nothing can flip.
+- `slab.crossings ++` costs 7 ns here: `slab` has 46 properties and is in dictionary mode. A plain counter in slab.js would give that back to every organ.
 
 ## Speed
 

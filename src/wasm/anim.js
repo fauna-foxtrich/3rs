@@ -65,12 +65,13 @@ export { K as animKernel, attributeSource, _src, lazyEulerOk }; // for clips.js,
  * track evaluation of a running action, one binding applied by AnimationMixer.update. `handled` were done by the
  * kernel, `declined` by three's JS (organ off for that phase, unsupported track or binding, override).
  */
-export const coverage = { handled: 0, declined: 0 };
+let nHandled = 0, nCrossings = 0; // (counted on every mixer.update: a store to an object costs more there)
+export const coverage = { get handled() { return nHandled; }, declined: 0 };
 /** Why the declined ones were declined (reason -> units), for diagnosis (3rs/tools/cov-node.mjs). */
 export const declineReasons = {};
 const decline = ( why, n ) => { coverage.declined += n; declineReasons[ why ] = ( declineReasons[ why ] || 0 ) + n; };
 
-export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, skinningWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapFailed: 0 };
+export const stats = { get crossings() { return nCrossings; }, skeletonJS: 0, skeletonWasm: 0, skinningWasm: 0, mixerWasmTracks: 0, mixerJSTracks: 0, mixerConflicts: 0, heapFailed: 0 };
 
 // ---- memory -----------------------------------------------------------------------------------
 // slab.malloc throws when the memory is exhausted; here that becomes 0, and the caller stays on the stock JS path.
@@ -277,8 +278,8 @@ export function skeletonUpdate( skeleton ) {
 
 	K().anim_skel_update( st.ptr, count, out );
 	slab.crossings ++;
-	stats.crossings ++;
-	stats.skeletonWasm ++; coverage.handled ++;
+	nCrossings ++;
+	stats.skeletonWasm ++; nHandled ++;
 
 	if ( st.outGen !== memGen || st.outLen !== count ) {
 
@@ -365,7 +366,7 @@ export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform
 
 	const done = skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform );
 	_src.array = null; // keeps nothing of the user's alive
-	if ( done === true ) { coverage.handled ++; return true; }
+	if ( done === true ) { nHandled ++; return true; }
 	decline( 'skinned-bounds', 1 );
 	return false;
 
@@ -424,7 +425,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
 	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
 	slab.crossings ++;
-	stats.crossings ++;
+	nCrossings ++;
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
 	stats.skinningWasm ++;
 
@@ -630,7 +631,8 @@ function lazyEulerOk( node ) {
 //   track (48)      [0] times* [4] values* [8] n [12] stride u8 [13] kind u8 [14] mix u8 [16] buffer*
 //                   [20] cachedIndex [24] offsetPrev [28] offsetNext [32] weightPrev f64 [40] weightNext f64
 //   command (32)    [0] tracks* [4] n [8] flags [16] clipTime f64 [24] weight f64
-//   apply (24)      [0] buffer* [4] dest* [8] flag byte* [12] anim_rot_stale byte* or 0 [16] slot [20] stride u8 [21] mix u8
+//   apply (24)      [0] buffer* [4] dest* [8] flag byte* [12] anim_rot_stale byte* or 0 [16] slot [20] stride u8 [21] mix u8 [22] changed u8
+//                   dest 0: JS stores the value where `changed` says so (arrayTarget); slot 0xffffffff: no flag to set
 
 const kPMA = Symbol( '3rs_pm_weights' ); // PropertyMixer: a private array holding its two cumulative weights, or null: they are in wasm memory
 const kPMW = Symbol( '3rs_pm_w' ); // PropertyMixer: index of cumulativeWeight in that array (or in the memory's Float64Array)
@@ -851,10 +853,10 @@ class MixerState {
 		this.apply = 0; // byte offset of the apply table
 		this.applyCap = 0; // entries
 		this.nApply = 0;
-		this.js = []; // active PropertyMixers the kernel does not apply
+		this.js = []; // active PropertyMixers PropertyMixer.apply applies
+		this.stores = []; // { changed, from, n, array, index }: the kernel blends and compares, JS stores the numbers
 		this.conflict = false; // a JS-applied binding writes an object the kernel also writes: keep stock order
 		this.prev = null;
-		this.ref = new WeakRef( this );
 		this.wbGen = 0; // wbGen the kernel bindings of its PropertyMixers were decided at
 		this.loose = false; // user code has had its PropertyMixers: verifyBindings on every update
 
@@ -873,7 +875,8 @@ export function mixerBindingsChanged( mixer ) {
 
 	const ms = mixer[ kMS ];
 	ms.applyDirty = true;
-	if ( ms.js.length > 0 ) ms.js = []; // rebuilt at the next update; an uncached binding is not held until then
+	if ( ms.js.length > 0 ) ms.js = [];
+	if ( ms.stores.length > 0 ) ms.stores = []; // rebuilt at the next update; an uncached binding is not held until then
 
 }
 
@@ -1506,13 +1509,13 @@ function buildActionTable( action, ms ) {
 const CMD_CAP = 1024;
 const CMD = slab.memory !== null ? slab.alloc( CMD_CAP * CMD_BYTES ) : 0;
 let nCmd = 0;
-let current = null; // the MixerState whose update() is running (its .ref: an update that threw leaves it here)
+let current = null; // the MixerState whose update() is running (an update that threw takes it out again: mixerThrew)
 
 function flush() {
 
 	K().anim_mix( CMD, nCmd, 0, 0, 0 );
 	slab.crossings ++;
-	stats.crossings ++;
+	nCrossings ++;
 	nCmd = 0;
 
 }
@@ -1521,7 +1524,7 @@ function flush() {
 export function mixerBegin( mixer ) {
 
 	if ( nCmd > 0 ) flush(); // left behind by an update that threw
-	if ( CMD === 0 || organOff( 'mixer' ) || ! slab.organReady( 'anim', ANIM_WASM ) ) {
+	if ( CMD === 0 || ( globalThis.__3RS !== undefined && organOff( 'mixer' ) ) || ( _k === null && ! slab.organReady( 'anim', ANIM_WASM ) ) ) {
 
 		current = null; return null;
 
@@ -1530,7 +1533,7 @@ export function mixerBegin( mixer ) {
 	const ms = mixer[ kMS ];
 	if ( ms.loose ) verifyBindings( ms );
 	ms.prev = current;
-	current = ms.ref;
+	current = ms;
 	return ms;
 
 }
@@ -1547,10 +1550,10 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 	if ( action[ kAGen ] !== memGen ) repointResults( action );
 
-	const ms = current === null ? undefined : current.deref();
+	const ms = current;
 	let at = action[ kAT ];
 
-	if ( ms === undefined || ms.mixer !== action._mixer ) {
+	if ( ms === null || ms.mixer !== action._mixer ) {
 
 		if ( at !== undefined && at.live ) writeBack( action, at ); // the JS interpolants take over
 		decline( 'mixer-off', action[ kInterpolants ].length );
@@ -1586,7 +1589,7 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 	}
 
 	const js = at.js;
-	coverage.handled += at.n;
+	nHandled += at.n;
 
 	if ( js !== null ) {
 
@@ -1636,8 +1639,8 @@ function buildApply( ms ) {
 
 	}
 
-	const js = ms.js;
-	js.length = 0;
+	const js = ms.js, stores = ms.stores;
+	js.length = stores.length = 0;
 	let k = 0, slots = null;
 
 	for ( let i = 0; i < n; i ++ ) {
@@ -1645,13 +1648,25 @@ function buildApply( ms ) {
 		const pm = bindings[ i ];
 		const wb = ms.applyCap >= n ? kernelBinding( pm, ms ) : null;
 
+		const e = ms.apply + k * APPLY_BYTES, e4 = e >>> 2;
+
 		if ( wb === null ) {
 
-			js.push( pm ); continue;
+			const array = ms.applyCap >= n ? arrayTarget( pm ) : null;
+			if ( array === null ) { js.push( pm ); continue; }
+
+			const b = pm.binding, element = PropertyBindingPrototype.SetterByBindingTypeAndVersioning[ 2 ].includes( b.setValue );
+			stores.push( { changed: e + 22, from: pm[ kPMB ] >>> 3, n: pm.valueSize, array, index: element ? b.propertyIndex : - 1 } );
+			U32[ e4 ] = pm[ kPMB ];
+			U32[ e4 + 1 ] = 0;
+			U32[ e4 + 4 ] = b.setValue === b._setValue_array || b.setValue === b._setValue_arrayElement ? NO_SLOT : b.targetObject[ kI ];
+			U8[ e + 20 ] = pm.valueSize;
+			U8[ e + 21 ] = pm[ kPMMix ];
+			k ++;
+			continue;
 
 		}
 
-		const e = ms.apply + k * APPLY_BYTES, e4 = e >>> 2;
 		U32[ e4 ] = wb.buf;
 		U32[ e4 + 1 ] = wb.dest;
 		U32[ e4 + 2 ] = wb.flags;
@@ -1686,11 +1701,11 @@ function buildApply( ms ) {
 		for ( let i = 0; i < js.length; i ++ ) {
 
 			const b = js[ i ].binding;
-			if ( Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) {
+			if ( Object.getPrototypeOf( b ) !== PropertyBindingPrototype || ( stores.length > 0 && ( Array.isArray( b.resolvedProperty ) || ArrayBuffer.isView( b.resolvedProperty ) ) ) ) {
 
 				conflict = true; break;
 
-			} // a Composite (AnimationObjectGroup)
+			} // a Composite (AnimationObjectGroup), or numbers for what may be an array of `stores` too
 
 			// a patched step may write anything
 			if ( js[ i ].apply !== stockPM.apply || ( b.setValue !== stockSetValue && b.setValue !== stockUnbound && ownSetter( b ) === false ) ) {
@@ -1723,6 +1738,24 @@ function buildApply( ms ) {
 	ms.nApply = k;
 	ms.applyDirty = false;
 	ms.applyGen = ms.gen;
+
+}
+
+// The array a binding stores numbers in when the kernel can blend, compare and mark for it (morph target influences, and
+// other arrays of an object three's slab holds), or null. Nothing of the user's runs on the way, so it does not matter that
+// the kernel has been over all bindings before the first number is stored.
+const NO_SLOT = 0xffffffff;
+function arrayTarget( pm ) {
+
+	const b = pm.binding, array = b.resolvedProperty, node = b.targetObject;
+	if ( evaluable( pm ) === false || pm.apply !== stockPM.apply || Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) return null;
+	if ( ! ( Array.isArray( array ) || ArrayBuffer.isView( array ) ) || ! node ) return null;
+
+	const table = PropertyBindingPrototype.SetterByBindingTypeAndVersioning, versioning = Math.max( table[ 1 ].indexOf( b.setValue ), table[ 2 ].indexOf( b.setValue ) );
+	if ( versioning === - 1 || versioning === 1 ) return null;
+	if ( table[ 1 ][ versioning ] === b.setValue ? array.length !== pm.valueSize : ! Number.isInteger( b.propertyIndex ) ) return null;
+	if ( versioning === 2 && ( node[ kI ] === undefined || findSetter( node, 'matrixWorldNeedsUpdate' ) !== needsUpdateSetter() ) ) return null;
+	return array;
 
 }
 
@@ -1889,13 +1922,26 @@ export function mixerEnd( ms, accuIndex ) {
 
 			K().anim_mix( CMD, nCmd, ms.apply, ms.nApply, accuIndex );
 			slab.crossings ++;
-			stats.crossings ++;
+			nCrossings ++;
 			nCmd = 0;
 
 		}
 
-		const js = ms.js;
-		coverage.handled += ms.nApply; if ( js.length > 0 ) decline( 'apply', js.length );
+		const js = ms.js, stores = ms.stores;
+		nHandled += ms.nApply;
+		if ( js.length > 0 ) decline( 'apply', js.length );
+
+		for ( let i = 0, l = stores.length; i !== l; ++ i ) {
+
+			const s = stores[ i ];
+			if ( U8[ s.changed ] === 0 ) continue;
+
+			const array = s.array, n = s.n, from = s.from + ( accuIndex + 1 ) * n, f64 = F64;
+			if ( s.index !== - 1 ) array[ s.index ] = f64[ from ];
+			else for ( let k = 0; k !== n; ++ k ) array[ k ] = f64[ from + k ];
+
+		}
+
 		for ( let i = 0, l = js.length; i !== l; ++ i ) js[ i ].apply( accuIndex );
 
 	}
@@ -1930,8 +1976,8 @@ export function mixerBeforeEvent( mixer, event ) {
 // AnimationMixer.dispatchEvent, after the listeners: what they patched counts for the rest of this update
 export function mixerAfterEvent( mixer ) {
 
-	const ms = current === null ? undefined : current.deref();
-	if ( ms === undefined || ms.mixer !== mixer ) return;
+	const ms = current;
+	if ( ms === null || ms.mixer !== mixer ) return;
 	protosMoved();
 	if ( ms.loose ) verifyBindings( ms );
 
