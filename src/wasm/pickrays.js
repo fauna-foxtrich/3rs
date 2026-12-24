@@ -26,7 +26,7 @@ import { Ray } from '../math/Ray.js';
 import { Vector3 } from '../math/Vector3.js';
 
 // Below these sizes stock's loop is at least as quick (measured: 3rs/reports/picking.md).
-const MIN = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )() ? { segments: 1, points: 1, triangles: 1, deformed: 1, bones: 0 } : { segments: 128, points: 384, triangles: 512, deformed: 32, bones: 0.25 };
+const MIN = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )() ? { segments: 1, points: 1, triangles: 1, deformed: 1, bones: 0 } : { segments: 32, points: 48, triangles: 24, deformed: 16, bones: 0.125 };
 
 /** Escape-hatch coverage (3rs/gate/README.md): calls the kernel answered / calls it left to stock's loop (not those the hooks found too small). */
 export const coverage = { handled: 0, declined: 0 };
@@ -259,17 +259,19 @@ function mesh( object, raycaster, intersects, ray, check ) {
 	if ( f === three && raycastMesh( object, raycaster, intersects, ray, check ) ) return true;
 
 	// what the BVH declined (morphed, skinned, integer positions ...): every triangle in one call
+	const drawn = object.geometry.index || object.geometry.attributes.position;
+	if ( drawn === undefined || ! ( drawn.count >= 3 * MIN.deformed ) ) return tally( false ); // the least of the minimums, first
 	const skin = own.skin !== null && f === own.skin.getVertexPosition && object.applyBoneTransform === own.skin.applyBoneTransform && own.mesh.proto.getVertexPosition === three;
-	return tally( ( f === three || skin ) && triangles( object, raycaster, intersects, ray, check, skin ) );
+	return tally( ( f === three || skin ) && triangles( object, raycaster, intersects, ray, check, skin, drawn ) );
 
 }
 
-function triangles( object, raycaster, intersects, ray, check, skin ) {
+function triangles( object, raycaster, intersects, ray, check, skin, drawn ) {
 
 	const geometry = object.geometry, material = object.material, index = geometry.index, groups = geometry.groups, dr = geometry.drawRange, o = ray.origin, d = ray.direction;
-	const drawn = index || geometry.attributes.position, multi = Array.isArray( material ), ranges = [];
+	const multi = Array.isArray( material ), ranges = [];
 	const min = skin || geometry.morphAttributes.position !== undefined ? MIN.deformed + ( skin && object.skeleton ? MIN.bones * object.skeleton.bones.length : 0 ) : MIN.triangles;
-	if ( drawn === undefined || ! material || ! ( drawn.count >= 3 * min ) ) return false;
+	if ( ! material || ! ( drawn.count >= 3 * min ) ) return false;
 	if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return false;
 
 	// one range per stock loop: [ start, end ) in steps of 3

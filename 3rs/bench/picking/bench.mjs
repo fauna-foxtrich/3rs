@@ -63,6 +63,8 @@ const cases = {
 	skinnedRay: n => { const o = skinned( n ), c = rc(); return () => c.intersectObject( o, false ).length; },
 	morphRay: n => { const o = morphed( n ), c = rc(); return () => c.intersectObject( o ).length; },
 	quantRay: n => { const o = quantized( n ), c = rc(); return () => c.intersectObject( o ).length; },
+	floatRay: n => { const o = new T.Mesh( new T.PlaneGeometry( 20, 20, Math.max( 1, Math.round( n / 4 ) ), 2 ), new T.MeshBasicMaterial( { side: T.DoubleSide } ) ); o.updateMatrixWorld( true ); const c = rc(); return () => c.intersectObject( o ).length; },
+	floatRayMoving: n => { const o = new T.Mesh( new T.PlaneGeometry( 20, 20, Math.max( 1, Math.round( n / 4 ) ), 2 ), new T.MeshBasicMaterial( { side: T.DoubleSide } ) ), p = o.geometry.attributes.position; o.updateMatrixWorld( true ); const c = rc(); return () => { p.array[ 2 ] += 1e-3; p.needsUpdate = true; return c.intersectObject( o ).length; }; },
 	boxPrecise: n => { const o = new T.Mesh( geo( cloud( n ) ) ), b = new T.Box3(); o.rotation.set( 1, 2, 3 ); o.updateMatrixWorld(); return () => b.setFromObject( o, true ).min.x; },
 	boxPreciseSkinned: n => { const o = skinned( n * 2 ), b = new T.Box3(); return () => b.setFromObject( o, true ).min.x; },
 	boxObjectTree: n => { const s = new T.Group(), g = new T.BoxGeometry(), b = new T.Box3(); for ( let i = 0; i < n; i ++ ) { const m = new T.Mesh( g ); m.position.set( r(), r(), r() ); s.add( m ); } s.updateMatrixWorld(); return () => b.setFromObject( s ).min.x; },
