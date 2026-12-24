@@ -45,6 +45,7 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 
 **Followed by the merge alone:**
 - the Line and Points threshold (computed in three's file and passed to the kernel);
+- PLYLoader rounds face colours back to their integer type, as it did vertex colours: the parse organ's colour table now rounds both (examples/jsm/wasm/parse.js; the gate's parse scenario);
 - BatchedMesh's sphere-first raycast and its min-heap ids (this and the thresholds: test/picking/stock.mjs, "thresholds, batches");
 - Sphere.containsPoint false for an empty sphere: the kernel's copy of Mesh.raycast's sphere gate (batched.rs `ray_gate`) follows it;
 - no kernel copies Vector4.setAxisAngleFromQuaternion, Color.lerpHSL or MathUtils' power-of-two rounding, so their r188 fixes need nothing;

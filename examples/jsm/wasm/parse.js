@@ -565,7 +565,7 @@ function plyKernel( data, header, customPropertyMapping, describe, color, build 
 				colorProps = descriptor.color.names.map( scalar );
 				if ( type < 0 || type > 3 ) return null;
 				for ( const i of colorProps ) if ( plyType( properties[ i ].type ) !== type ) return null;
-				colorTable = plyColorTable( color, descriptor.color.type, type, kind === 1 );
+				colorTable = plyColorTable( color, descriptor.color.type, type );
 				if ( colorTable === null ) return null;
 
 			}
@@ -700,7 +700,7 @@ function plyKernel( data, header, customPropertyMapping, describe, color, build 
 const PLY_STOCK = { stock: true };
 
 // table[ c * size + ( v & ( size - 1 ) ) ] = what stock stores for raw channel value v, c = 0 r, 1 g, 2 b
-function plyColorTable( color, typeName, type, vertex ) {
+function plyColorTable( color, typeName, type ) {
 
 	let c = color.linearize( 1, 0, 0 );
 	let separable = c.g === 0 && c.b === 0;
@@ -721,19 +721,10 @@ function plyColorTable( color, typeName, type, vertex ) {
 		c = color.linearize( v * scale, v * scale, v * scale );
 		const i = v & ( size - 1 );
 
-		if ( vertex ) {
-
-			table[ i ] = Math.round( c.r * invScale );
-			table[ size + i ] = Math.round( c.g * invScale );
-			table[ 2 * size + i ] = Math.round( c.b * invScale );
-
-		} else {
-
-			table[ i ] = c.r * invScale;
-			table[ size + i ] = c.g * invScale;
-			table[ 2 * size + i ] = c.b * invScale;
-
-		}
+		// r188: face colours are rounded back to the integer type as vertex colours are (the table's types are all integers)
+		table[ i ] = Math.round( c.r * invScale );
+		table[ size + i ] = Math.round( c.g * invScale );
+		table[ 2 * size + i ] = Math.round( c.b * invScale );
 
 	}
 
