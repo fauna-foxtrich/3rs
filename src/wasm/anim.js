@@ -743,7 +743,7 @@ function repointResults( action ) {
 		const pm = pms[ j ];
 		if ( pm === undefined || pm[ kPMGen ] === PRIVATE || pm[ kPMGen ] === undefined ) continue;
 		wasm = true;
-		const rb = interpolants[ j ].resultBuffer;
+		const rb = interpolants[ j ] && interpolants[ j ].resultBuffer;
 		const view = pm.buffer;
 		if ( rb !== view && rb !== null && rb !== undefined && rb[ kPMAt ] === pm[ kPMB ] ) interpolants[ j ].resultBuffer = view;
 
@@ -1005,7 +1005,7 @@ const AWAY = 1, AWAY_OFF = 2; // user code; the organ was off
 
 function repointTo( pm, ms, to ) {
 
-	for ( const action of ms.mixer._actions ) {
+	for ( const action of ms.mixer._actions ) if ( action ) { // (the lists can have holes: buildApply)
 
 		const interpolants = action[ kInterpolants ], pms = action[ kPropertyBindings ];
 
@@ -1047,8 +1047,26 @@ function comeBack( pm, ms ) {
 
 }
 
+// AnimationMixer._bindAction: new, or uncached before and now played again. Then it may have got other PropertyMixers (an action on the same
+// targets has brought its own since), and its table still says where the old ones were: it is made again.
+export function actionBound( action ) {
+
+	const at = action[ kAT ];
+
+	if ( at !== undefined ) {
+
+		if ( nCmd > 0 ) flush(); // a pending command reads the table
+		if ( at.live ) writeBack( action, at );
+		action[ kAGen ] = undefined; // where its results go is looked at again too (repointResults)
+
+	}
+
+	interpolantsReachable( action );
+
+}
+
 // an action whose interpolants user code has had: now, and each time the action is bound again
-export function interpolantsReachable( action ) {
+function interpolantsReachable( action ) {
 
 	const ms = action._mixer && action._mixer[ kMS ];
 	if ( action[ kALoose ] === true && ms ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) { pm[ kAway ] = undefined; evict( pm, ms, 0 ); }
@@ -1082,7 +1100,9 @@ function verifyBindings( ms ) {
 
 	for ( let i = 0; i < n; i ++ ) {
 
-		const pm = bindings[ i ], b = pm.binding, s = pm[ kSnap ];
+		const pm = bindings[ i ];
+		if ( pm === undefined ) continue; // buildApply
+		const b = pm.binding, s = pm[ kSnap ];
 
 		if ( s !== undefined && s.setValue === b.setValue && s.target === b.targetObject && s.rp === b.resolvedProperty && s.index === b.propertyIndex &&
 			s.apply === pm.apply && s.accumulate === pm.accumulate && s.accumulateAdditive === pm.accumulateAdditive &&
@@ -1101,6 +1121,7 @@ function verifyBindings( ms ) {
 
 	for ( let i = 0; i < nActions && moved === false; i ++ ) {
 
+		if ( actions[ i ] === undefined ) continue;
 		const pms = actions[ i ][ kPropertyBindings ], at = actions[ i ][ kAT ], seen = pmsSeen.get( at );
 		if ( at === undefined || at.live === false || seen === undefined ) continue; // it will be built, or was built before the hand-out: then `moved`
 		if ( pms.length !== seen.length ) moved = true;
@@ -1209,8 +1230,8 @@ function forgetBindings( ms ) {
 	ms.wbGen = wbGen;
 	ms.applyDirty = true;
 	const again = pm => { pm[ kWB ] = undefined; if ( pm[ kAway ] !== undefined ) comeBack( pm, ms ); };
-	for ( const pm of ms.mixer[ kBindings ] ) again( pm );
-	for ( const action of ms.mixer._actions ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) again( pm ); // (user code may have put others there)
+	for ( const pm of ms.mixer[ kBindings ] ) if ( pm ) again( pm );
+	for ( const action of ms.mixer._actions ) if ( action ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) again( pm ); // (user code may have put others there)
 
 }
 
@@ -1524,6 +1545,10 @@ function buildActionTable( action, ms ) {
 
 		}
 
+		// its PropertyMixer was evicted, or came back, while this action was not in the mixer's list (repointTo): uncached, or see buildApply
+		const rb = interpolants[ j ] && interpolants[ j ].resultBuffer;
+		if ( pm !== undefined && rb && rb[ kPMAt ] !== undefined && rb !== pm.buffer && rb[ kPMAt ] === pm.buffer[ kPMAt ] ) interpolants[ j ].resultBuffer = pm.buffer;
+
 		_kinds[ j ] = kind < 0 ? - 1 : kind;
 
 	}
@@ -1717,6 +1742,20 @@ function buildApply( ms ) {
 
 	forgetBindings( ms );
 	const mixer = ms.mixer, bindings = mixer[ kBindings ], n = mixer._nActiveBindings;
+
+	// uncacheRoot beside a second action of the same clip, and playing an uncached action, leave three's list with holes, on which its update
+	// throws on every frame, after applying what comes before; or with a binding in it twice, applied twice, or one that nobody has bound, which its first apply does.
+	// Then all goes in stock's order.
+	for ( let i = 0; i < n; i ++ ) if ( bindings[ i ] === undefined || bindings[ i ]._cacheIndex !== i || bindings[ i ].binding.setValue === stockUnbound ) {
+
+		for ( const pm of bindings ) if ( pm && kernelBinding( pm, ms ) === null && reachable( pm ) ) evict( pm, ms, AWAY );
+		ms.js.length = ms.stores.length = ms.nApply = 0;
+		ms.conflict = true;
+		ms.applyDirty = false;
+		ms.applyGen = ms.gen;
+		return;
+
+	}
 
 	if ( n > ms.applyCap ) {
 

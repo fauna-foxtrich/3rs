@@ -53,12 +53,15 @@ async function prepare( THREE ) {
 
 }
 
+// Firefox gives a NaN read from a file the bits of its own NaN; the kernel copies the file's, as Chrome does. No program can tell but through the bytes.
+const KEEPS_NAN = ( () => { const v = new DataView( new ArrayBuffer( 4 ) ), f = new Float32Array( 1 ); v.setUint32( 0, 0x7fc12345 ); f[ 0 ] = v.getFloat32( 0 ); return new Uint32Array( f.buffer )[ 0 ] === 0x7fc12345; } )();
+
 function put( record, label, v ) {
 
 	if ( ArrayBuffer.isView( v ) ) {
 
 		record( label, v.constructor.name + ' ' + v.length );
-		record( label, new Uint8Array( v.buffer, v.byteOffset, v.byteLength ) );
+		record( label, new Uint8Array( KEEPS_NAN || ! /^Float/.test( v.constructor.name ) ? v.buffer : v.map( x => x ).buffer, KEEPS_NAN || ! /^Float/.test( v.constructor.name ) ? v.byteOffset : 0, v.byteLength ) );
 
 	} else if ( typeof v === 'number' ) {
 

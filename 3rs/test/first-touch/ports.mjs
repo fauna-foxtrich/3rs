@@ -131,10 +131,10 @@ export const PORT_OPS = {
 
 		const T = W.T, a = g.attributes && g.attributes[ op.attr ];
 		if ( ! a || a.isInterleavedBufferAttribute ) return;
-		const F = op.as === 'Float16', A = F ? Uint16Array : globalThis[ op.as + 'Array' ], n = a.count * a.itemSize, src = a.array, whole = /nt/.test( op.as ), top = { 1: 127, 2: 32767, 4: 2147483647 }[ A.BYTES_PER_ELEMENT ];
+		const F = op.as === 'Float16', A = F ? globalThis.Float16Array || Float32Array : globalThis[ op.as + 'Array' ], n = a.count * a.itemSize, src = a.array, whole = /nt/.test( op.as ), top = { 1: 127, 2: 32767, 4: 2147483647 }[ A.BYTES_PER_ELEMENT ];
 		const w = op.inter ? a.itemSize + 1 : a.itemSize, out = new A( a.count * w );
-		for ( let i = 0; i < n; i ++ ) { const x = Number.isFinite( src[ i ] ) ? src[ i ] : 0, y = F ? T.DataUtils.toHalfFloat( x ) : whole ? op.norm ? Math.max( - 1, Math.min( 1, x ) ) * top : x * 3 : x; out[ Math.floor( i / a.itemSize ) * w + i % a.itemSize ] = y; }
-		if ( op.nan && ! whole && ! F ) out[ 1 ] = NaN;
+		for ( let i = 0; i < n; i ++ ) { const x = Number.isFinite( src[ i ] ) ? src[ i ] : 0, y = whole ? op.norm ? Math.max( - 1, Math.min( 1, x ) ) * top : x * 3 : x; out[ Math.floor( i / a.itemSize ) * w + i % a.itemSize ] = y; }
+		if ( op.nan && ! whole ) out[ 1 ] = NaN;
 		const at = g.attributes[ op.attr ] = op.inter ? new T.InterleavedBufferAttribute( new T.InterleavedBuffer( out, w ), a.itemSize, 0, whole && op.norm ) : F ? new T.Float16BufferAttribute( out, a.itemSize ) : new T.BufferAttribute( out, a.itemSize, whole && op.norm );
 		W.rec( 'recast', at.count, at.getX( 0 ), at.getY( at.count - 1 ) );
 

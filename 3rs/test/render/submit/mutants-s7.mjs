@@ -7,7 +7,7 @@
 // (page: true, on this folder's page.html),
 // and / or run on those scenes only (S7c's mutants run on the S7c scenes; the unmutated run covers all eight).
 //   node 3rs/test/render/submit/mutants-s7.mjs        env: PORT (default 8566), STOCK_TREE (as run.mjs), ONLY (a regular
-//   expression on the mutants' names: those, and no unmutated run)
+//   expression on the mutants' names: those, and no unmutated run), TEXTS=1 (no browser: only looks whether each text to mutate is there once)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +33,7 @@ const MUTANTS = [
 	[ 'first users of a geometry continued (no objects.update)', '( lf & ( FL_SFAST | FL_STOCKPOS | FL_UPDATE ) ) !== FL_SFAST', '( lf & ( FL_SFAST | FL_STOCKPOS ) ) !== FL_SFAST' ],
 	[ 'whole draw range', 'const ds = F[ b + 16 ], dc = F[ b + 17 ];', 'const ds = 0, dc = geometry.index !== null ? geometry.index.count : geometry.attributes.position.count;' ],
 	[ 'no renderer.info', 'info.calls ++;\n\t\tinfo.triangles += dc / 3;', 'info.triangles += dc / 3;' ],
-	[ 'invisible material drawn', 'if ( material.visible !== true ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it', '' ],
+	[ 'invisible material drawn', 'if ( ! material.visible ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it', '' ],
 	[ 'run survives an upload callback in setup', 'if ( setup === true && epoch !== mvEpoch ) {', 'if ( false ) {' ],
 	// S7b
 	[ 'point: no modelMatrix upload', 'if ( mmLoc !== null ) {', 'if ( false ) {' ],
@@ -80,9 +80,9 @@ let ok = true;
 try {
 
 	const only = process.env.ONLY ? new RegExp( process.env.ONLY ) : null;
-	const r0 = only !== null ? { stdout: 'ALL IDENTICAL', status: 0 } : scenes();
+	const r0 = only !== null || process.env.TEXTS ? { stdout: 'ALL IDENTICAL', status: 0 } : scenes();
 	const pass0 = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
-	if ( only === null ) console.log( `unmutated: ${ pass0 ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
+	if ( only === null && ! process.env.TEXTS ) console.log( `unmutated: ${ pass0 ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
 	ok = pass0;
 	for ( const [ name, ...rest ] of MUTANTS ) {
 
@@ -94,6 +94,7 @@ try {
 		let m = orig, there = true;
 		for ( let j = 0; j < pairs.length; j += 2 ) { if ( m.split( pairs[ j ] ).length !== 2 ) there = false; else m = m.replace( pairs[ j ], pairs[ j + 1 ] ); }
 		if ( there === false ) { console.log( `${ name }: the text to mutate is not there once` ); ok = false; continue; }
+		if ( process.env.TEXTS ) continue;
 		fs.writeFileSync( target, m );
 		const r = scenes( meta.scenes );
 		restore();

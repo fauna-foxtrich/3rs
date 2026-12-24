@@ -334,6 +334,26 @@ export async function build( THREE, kind, N, opts = {} ) {
 
 		};
 
+	} else if ( kind === 'morph' ) {
+
+		// N of the horses of three's webgl_morphtargets_horse ( 15 morph targets, one track that sets all influences ), a mixer each, at different times
+		const { GLTFLoader } = await addon( 'loaders/GLTFLoader.js' );
+		const gltf = await new GLTFLoader().loadAsync( opts.prefix + 'examples/models/gltf/Horse.glb' ), horse = gltf.scene.children[ 0 ];
+		const side = Math.ceil( Math.sqrt( N ) ), mixers = [];
+		baseLights( side );
+		for ( let i = 0; i < N; i ++ ) {
+
+			const m = horse.clone();
+			gridPos( i, side, 2, m.position ); m.scale.setScalar( 0.008 ); m.rotation.y = 1;
+			scene.add( m ); meshes.push( m );
+			const mx = new THREE.AnimationMixer( m ), a = mx.clipAction( gltf.animations[ 0 ] );
+			a.setDuration( 1 ).play(); a.time = ( i * 0.37 ) % 1; mixers.push( mx );
+
+		}
+
+		fitCamera( side, 2 );
+		mutate = () => { for ( let i = 0; i < mixers.length; i ++ ) mixers[ i ].update( 1 / 60 ); };
+
 	} else if ( kind === 'inst' || kind === 'instpose' ) {
 
 		// three's webgl_instancing_dynamic: 100x100 InstancedMesh, RoomEnvironment PMREM, every instance's matrix

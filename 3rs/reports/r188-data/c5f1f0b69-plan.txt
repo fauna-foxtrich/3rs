@@ -1,0 +1,7 @@
+Plan, written before any timed page (2026-12-24): integ/r10 c5f1f0b6 ("after") against trunk 97e4f30 ("before", release 9). Mac, Chrome, muted, quiet pages only
+(Spotlight < 20 % CPU, load < 8; others are repeated), one browser process a page, builds interleaved, 24 pages a side.
+Scenes: mixers:5000, mixers:5000:uncache, skin:50, bloom:1, gltf:1, morph:2000 (new: 2,000 horses, a mixer each; 200 gave frames of 0.35 ms in the smoke run), static:10000 as control, static:10000:shadow
+  (release 10 also touches the replayed draws and the shadow walk, so static alone is not untouched code).
+  Suspect: the 95 % bootstrap interval of the frame ratio after / before lies wholly above 1. Slower: 24 new pairs of that scene alone give signed-rank |z| > 2 the same way.
+Binding, 1,000 actions, stock r188 / before / after, 24 pages: shapes mixers, roots, clips (bind.mjs). The number is create + play + first update + stop ("total"); the parts beside it.
+  Ratio: geometric mean within a round, 95 % bootstrap. Dearer: interval of total wholly above 1, confirmed by 24 new rounds as above; parts are reported, not judged.

@@ -2,6 +2,7 @@
 // The mutant goes into a copy of src/; the fixed cases, or else the random programs, must then differ from r187. Exit 0
 // when the unchanged copy passes and every mutant is caught, but for those marked `missed` with the reason.
 //   node 3rs/test/first-touch/mutants.mjs [--jobs 1] [--cases 1500] [--seed 1] [--only text]
+//        --nocases: the random programs alone, to see that they catch a mutant without the fixed cases; --news: the mutants of mutants-news.mjs only
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PORT_MUTANTS } from './mutants-ports.mjs';
+import { NEWS_MUTANTS } from './mutants-news.mjs';
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' );
 const opt = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; };
 const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js', D = W + 'bind.js';
@@ -29,7 +31,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'the same: its scale stays behind', S, 'F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;', '' ],
 	[ 'matrix', 'the same: a matrix handed out earlier is forgotten', S, 'if ( ( U8[ h.f + 1 ] & X_L ) !== 0 ) t.lm = o[ kMatrix ];', '' ],
 	[ 'matrix', 'an override called again by the update that found its matrix shared (B31)', S, 'else _baseUMW.call( root, force );', 'else root.updateMatrixWorld( force );' ],
-	[ 'matrix', 'class fields matrix / matrixWorld are not looked at by copy() (B33)', 'src/core/Object3D.js', 'matrixFields( this );', '' ],
+	[ 'matrix', 'class fields matrix / matrixWorld are not looked at by copy() (B33)', 'src/core/Object3D.js', 'matrixFields( this ); // 3rs: class fields, before', '// before' ],
 	[ 'matrix', 'an override writes the world matrix of an object above it (B10)', S, 'absorbWorld( above[ i ], above[ i ][ kSlot ] );', ';' ],
 	[ 'matrix', 'the same, its parent only', S, 'if ( q === 0 ) return held;', 'return held;' ],
 	[ 'matrix', 'the same, one handed out during the pass', S, 'q !== aboveOf || late.m.length !== aboveLate || c.version !== allOrders', 'q !== aboveOf' ],
@@ -68,11 +70,12 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'submit', 'the context restored in a draw hook: the rest of the list is planned with the lost one\'s state', M, ' || R.state !== state', '' ],
 	[ 'shadow', 'a geometry disposed by a sort function is not registered again in the shadow pass', N, 'MEM_U32[ G.SEEN.at( h.slot ) ] = 0;', ';' ],
 	[ 'shadow', 'user code in a shadow hook does not end the facts of the render', H, '\tuserCode();\n\n\tconst renderObject = ctx.renderObject;', '\tconst renderObject = ctx.renderObject;' ],
-	[ 'shadow', 'a render inside a shadow hook: the outer one goes on with what that one read', 'src/renderers/WebGLRenderer.js', 'userCode(); // 3rs: the user\'s code that made this render goes on', '// goes on' ],
+	[ 'shadow', 'a render inside a shadow hook: the outer one goes on with what that one read', 'src/renderers/WebGLRenderer.js', 'userCode(); // 3rs: the user\'s code that made this render goes on', '// goes on', 'after a sort function that rendered, cullSorted has all of it read again; in a shadow hook the walk declines for the render begun inside it' ],
 	[ 'shadow', 'the same where the inner render threw', H, ' || ok !== now ||', ' ||' ],
 	[ 'shadow', 'geometry changed in three\'s own walk of an earlier light', H, 'cullGeometryRecheck( ord, stamp ) === false || ', '' ],
 	[ 'submit', 'matrixWorld replaced by a draw hook in the middle of a planned list', C, 'if ( o[ kForeign ] !== false ) { U8[ r + R_CF ] |= CF_STALE; _stale.push( r ); m ++; continue; } // another', 'if ( o[ kForeign ] !== false ) continue; // another' ],
-	[ 'cull', 'a sort function changes what culling read', C, 'if ( custom === true && _pending === true ) shadowCode();', '' ],
+	[ 'cull', 'a sort function changes what culling read', C, 'if ( custom === true ) shadowCode();', '' ],
+	[ 'cull', 'a sort function whose render throws, then changes what culling read', C, 'if ( custom === true ) shadowCode();', 'if ( custom === true && _pending === true ) shadowCode();' ],
 	[ 'shadow', 'renderBufferDirect patched after the first render', H, 'ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 :', 'ord.partial === true ? - 1 :' ],
 	[ 'shadow', 'castShadow turned off after it was on', H, 'else MEM_U8[ p + R_SF ] &= ~ SF_CAST;', '' ],
 	[ 'animation', 'an action started or stopped between two updates', A, 'const ms = mixer[ kMS ];\n\tms.applyDirty = true;', 'const ms = mixer[ kMS ];' ],
@@ -104,6 +107,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'shadow', 'the index read again after an upload callback replaced it', H, 'if ( idx === true ) { const a = I.attributes.get( index ); ty', 'if ( idx === true ) { const a = I.attributes.get( geometry.index ); ty' ],
 	[ 'shadow', 'skeleton.update of the user\'s in the shadow walk (B26)', 'src/renderers/webgl/WebGLObjects.js', 'if ( skeleton.update[ kStock ] !== true ) userCode();', 'if ( false ) userCode();' ],
 	[ 'submit', 'wireframe switched on while the index is uploaded (B28)', 'src/wasm/submit.js', 'if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) drawLive(', 'if ( false ) drawLive(' ],
+	[ 'animation', 'an uncached action played again writes where its old bindings were', A, '\t\tif ( at.live ) writeBack( action, at );\n\t\taction[ kAGen ] = undefined;', '\t\taction[ kAGen ] = undefined;' ],
 	[ 'animation', 'the original value of a track without a node (B29)', 'src/wasm/anim.js', 'tmp[ o + k ] = before[ o + k ];', '' ],
 	[ 'batched', 'instances added by the geometry\'s own computeBoundingSphere (B30)', 'src/wasm/batched.js', 'const array = geo ? instanceMatrices( mesh, count ) : null;', 'count = mesh.count;\n\tconst array = geo ? instanceMatrices( mesh, count ) : null;' ]
 ];
@@ -139,10 +143,10 @@ const play = ( copy, ...flags ) => new Promise( done => {
 } );
 
 // the fixed cases first: a mutant they catch needs no programs
-const programs = ( copy, ports ) => play( copy, '--nocases', '--cases', cases, ...( ports ? [ '--ports' ] : [] ) );
-const attack = async ( copy, ports ) => { const r = await play( copy, '--cases', '0' ); return r.ok ? programs( copy, ports ) : r; };
+const programs = ( copy, kind ) => play( copy, '--nocases', '--cases', cases, ...( kind ? [ kind ] : [] ) );
+const attack = async ( copy, kind ) => { const r = process.argv.includes( '--nocases' ) ? { ok: true } : await play( copy, '--cases', '0' ); return r.ok ? programs( copy, kind ) : r; };
 
-const list = [ ...MUTANTS.map( m => [ false, ...m ] ), ...PORT_MUTANTS.filter( m => fs.existsSync( path.join( tree, m[ 2 ] ) ) ).map( m => [ true, ...m ] ) ].filter( m => ( m[ 1 ] + ' ' + m[ 2 ] ).includes( only ) );
+const list = [ ...MUTANTS.map( m => [ '', ...m ] ), ...PORT_MUTANTS.filter( m => fs.existsSync( path.join( tree, m[ 2 ] ) ) ).map( m => [ '--ports', ...m ] ), ...NEWS_MUTANTS.map( m => [ '--news', ...m ] ) ].filter( m => ( m[ 1 ] + ' ' + m[ 2 ] ).includes( only ) && ( ! process.argv.includes( '--news' ) || m[ 0 ] === '--news' ) );
 let bad = 0, caught = 0, n = 0;
 
 async function worker() {
@@ -151,11 +155,11 @@ async function worker() {
 
 	for ( let m; ( m = list.shift() ) !== undefined; ) {
 
-		const [ ports, organ, what, file, from, to, missed ] = m;
+		const [ kind, organ, what, file, from, to, missed ] = m;
 		const f = path.join( copy, file ), src = fs.readFileSync( path.join( tree, file ), 'utf8' ), froms = [ from ].flat(), tos = [ to ].flat();
 		if ( froms.some( t => src.split( t ).length !== 2 ) ) { console.log( `${organ}: ${what}: the text to change is not there exactly once` ); bad ++; continue; }
 		fs.writeFileSync( f, froms.reduce( ( t, x, i ) => t.replace( x, () => tos[ i ] ), src ) );
-		const r = await attack( copy, ports );
+		const r = await attack( copy, kind );
 		fs.writeFileSync( f, src );
 		n ++;
 		if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
@@ -167,7 +171,7 @@ async function worker() {
 
 try {
 
-	const copy = newCopy(), l = await Promise.all( [ attack( copy, false ), programs( copy, true ) ] );
+	const copy = newCopy(), l = await Promise.all( [ attack( copy, '' ), programs( copy, '--ports' ), programs( copy, '--news' ) ] );
 	for ( const r of l ) if ( ! r.ok ) { bad ++; console.log( 'unchanged: FAILS ' + r.what ); }
 	if ( bad === 0 ) console.log( 'unchanged: passes' );
 	await Promise.all( Array.from( { length: jobs }, worker ) );

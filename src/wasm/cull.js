@@ -880,7 +880,7 @@ function updateLods( c, ord, camera ) {
 		if ( lod.autoUpdate !== true ) continue;
 
 		const levels = lod.levels, l = levels.length, f = lodFlags[ j ], at = j * LOD_LEVELS;
-		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0 && lod.transition !== true; // r188's transition: update()'s (3rs/UPSTREAM.md)
+		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0 && lod.transition === false; // r188's transition: update()'s (3rs/UPSTREAM.md)
 
 		for ( let i = 0; i < l && own; i ++ ) {
 
@@ -1670,7 +1670,7 @@ export function cullSorted( opaque, transmissive, transparent, custom ) {
 	// shadow pass and the submit plan read the slab
 	const ho = _heldOrd === null ? undefined : _heldOrd.deref(); _heldOrd = null;
 	if ( custom === true && _pending === true && ho !== undefined && ho.cache.held > 0 ) { const n = _stale.length; ho.cache.held = heldCompare( ho.cache, ho ); cullStats.restale += _stale.length - n; }
-	if ( custom === true && _pending === true ) shadowCode(); // and the geometries' and materials' facts, by those who read them (the shadow walk, the submit plan)
+	if ( custom === true ) shadowCode(); // and the geometries' and materials' facts, by those who read them (the shadow walk, the submit plan); also after a render inside the function, which took _pending
 	if ( _pending === true && _shiftedOpaque.deref() === opaque ) { _shifted.deref().permFrom( opaque, transmissive, transparent ); cullStats.permSort ++; } // the list holds its table
 	_pending = false;
 

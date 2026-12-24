@@ -262,3 +262,23 @@ cpu (ms, median of page medians [min-max]); ratio to our188 [95% bootstrap]
 | static:10000:own | 8.263 [8.135-8.428] | 8.285 [8.065-8.575] | 1.003 [0.992-1.022] | 12/12 |
 
 geometric mean rel9/our188, 8 scenes: 0.9989 [0.9905-1.0062]
+
+## Release 10 (integ/r10 c5f1f0b6) against release 9 (97e4f30), Chrome
+
+2026-12-24, 24 quiet pages a side, muted; rules before the run in `r188-data/c5f1f0b69-plan.txt`, rows in `c5f1f0b69{,-gltf,-bind,-bind-again}.jsonl`. **No scene is slower.** Frame, release 10 / release 9:
+mixers:5000 0.988 [0.972-0.998], mixers:5000:uncache 0.999 [0.985-1.015], skin:50 0.999 [0.967-1.018], bloom:1 1.000 [0.966-1.036], morph:2000 (new, 2,000 horses) 0.998 [0.986-1.020],
+static:10000 0.993 [0.968-1.014], static:10000:shadow 0.993 [0.987-1.001]; mean of these 0.996 [0.988-1.005]. gltf:1 is noise as ever: 1.05 [0.93-1.17] over 48 pages a side, its CPU time 1.000 [0.997-1.021].
+
+Binding 1,000 actions of three tracks (`bind.mjs`): create, play, first update and stop, ms, code hot:
+
+| | stock r188 | release 9 | release 10 | 10 / 9 | 10 / 9, 24 new rounds | 10 / stock |
+|---|---:|---:|---:|---|---|---|
+| 1,000 mixers | 2.44 | 6.00 | 6.06 | 1.007 [1.000-1.014] | 1.012 [1.002-1.022] | 2.43 |
+| one mixer, 1,000 roots | 2.01 | 5.22 | 5.21 | 1.000 [0.992-1.007] | 1.011 [1.003-1.019] | 2.49 |
+| one mixer, 1,000 clips on one object | 0.64 | 3.90 | 3.93 | 1.008 [1.001-1.015] | 1.000 [0.995-1.007] | 6.11 |
+
+- The new code costs at most 1 % here, 0.05 ms in 1,000 actions. The suspect by the rule (clips) was not confirmed; the other two lean the same way in the second round (z 2.0 and 2.1).
+- Where it shows is making the apply table again in a big mixer: stopping or starting one action and updating, with 1,000 roots (3,000 bindings), 0.150 against 0.141 ms, +6 % (both rounds, z 4.3): the look
+  for holes, 3 ns a binding. Stock takes 0.184.
+- **Not new, but not written down before: setting actions up is dearer in ours than in stock**, 3 to 4 microseconds an action. Most of it is the first update, which builds the tables (1.6 to 3.4 ms against 0.2), and in the
+  first two shapes stop (0.97 against 0.10). Afterwards one action swapped and an update take 0.71 to 0.88 of stock's time.

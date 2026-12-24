@@ -1,0 +1,10 @@
+Plan, written before any timed page (2026-12-24): fix/browsers 4fe407cb ("after": a private field reserved in Material's constructor)
+against trunk 97e4f30 ("before", release 9) and stock r188 (ec2c9f81, "stock"). Mac. Only quiet pages: Spotlight < 20 % CPU, load < 8; others are repeated.
+
+Chrome, scenes: unique, unique-moving, static, mixed, 10,000 each; 24 pages a side, before / after interleaved, one browser process a page.
+  Slower: the 95 % bootstrap interval of the frame ratio after / before lies wholly above 1, and 24 new pairs of that scene alone give signed-rank |z| > 2 the same way.
+Chrome, construction: 100,000 MeshStandardMaterial, 100,000 MeshBasicMaterial, one page per class and build, 12 pages: time of the first 100,000 and
+  of later ones (median of five), heap per material after garbage collection. Dearer: interval of the time ratio wholly above 1; given in ms and ns, whatever its size.
+Safari: static:10000 and unique:10000, stock / before / after, one tab a session, all six in it, order rotated. The number is the geometric mean over sessions of
+  the ratio to stock within a session, 95 % bootstrap over sessions. Two windows: frames 61 to 120, as 3rs/test/browsers/speed.html, and the settled engine
+  (after 5 s or 1,000 frames more). 16 sessions, then more, up to 48, until every interval is within 5 % of its number. Slower than stock: interval wholly above 1.

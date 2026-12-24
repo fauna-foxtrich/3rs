@@ -1517,7 +1517,7 @@ class Object3D extends EventDispatcher {
 		if ( this[ kI ] !== undefined && _kernelDriven( this, updateChildren ) ) {
 
 			// r188: whether this world matrix was computed, for the children's force (updateMatrix sets matrixWorldNeedsUpdate)
-			const computed = force || this.matrixAutoUpdate || this.matrixWorldNeedsUpdate;
+			const computed = force || this.matrixAutoUpdate || this.matrixWorldNeedsUpdate ? true : force;
 			if ( updateChildren === true ) updateTree( this, force, true ); else updateOne( this, force );
 			return computed;
 
@@ -1634,6 +1634,7 @@ class Object3D extends EventDispatcher {
 		if ( Object.keys( this.userData ).length > 0 ) object.userData = this.userData;
 
 		object.layers = this.layers.mask;
+		matrixFields( this ); // 3rs: a class field nothing has looked at yet
 		object.matrix = localOf( this ).toArray();
 		object.up = this.up.toArray();
 
