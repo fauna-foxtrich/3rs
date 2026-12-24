@@ -59,7 +59,7 @@
 // pass (cullHeldRecheck) and before each replan of the submit replay (cullHeldRows); F1, 3rs/reports/held-matrix.md.
 
 import { kidsOf } from './kids.js';
-import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, beforeUserCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
@@ -1035,7 +1035,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false,
-			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, escKinds: 0, mostlyStock: false,
+			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, handed: 0, escKinds: 0, mostlyStock: false,
 			bindVersion: 0, geos: [], bmats: [], geoSlot: [], matSlot: [], geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
 
@@ -1212,11 +1212,13 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 // or with scene.matrixWorldAutoUpdate off). One that differs from the slab is left to stock for this render: CF_STALE
 // on its record, which the cull kernel, the shadow walk and the submit plan read. ( !== : a NaN counts as different,
 // -0 as equal to +0, as in the seam. ) Returns how many of the order's fast objects are held: none, and the
-// shadow pass's recheck (cullHeldRecheck) costs nothing.
+// shadow pass's recheck (cullHeldRecheck) costs nothing, unless a matrix was handed out since (c.handed): the code that
+// runs in between (a sort function, a shadow hook) may be the first to read one, and write it.
 function heldCompare( c, ord ) {
 
 	const F64 = slab.F64, fastFlags = c.fastFlags, stale = _stale;
 	let fastE = c.fastE, fastB = c.fastB, held = 0;
+	c.handed = worldsHanded;
 
 	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
 
@@ -1282,7 +1284,7 @@ let _reAt = 0, _reSh = 0, _heldOrd = null; // _heldOrd: a WeakRef to this render
 export function cullHeldRecheck( ord, stamp ) {
 
 	const c = ord.cache;
-	if ( c === undefined || c === null || c.held === 0 || c.ordStamp !== ord.stamp || ( _reAt === stamp && _reSh === shadowEpoch ) ) return 0;
+	if ( c === undefined || c === null || ( c.held === 0 && c.handed === worldsHanded ) || c.ordStamp !== ord.stamp || ( _reAt === stamp && _reSh === shadowEpoch ) ) return 0;
 	_reAt = stamp; _reSh = shadowEpoch;
 	const n = _stale.length;
 	c.held = heldCompare( c, ord );

@@ -1529,6 +1529,9 @@ function listExposed( o, h, world ) {
 
 }
 
+/** How many world matrices were handed out so far: unmoved, no other object's is held than at the last look (cull.js). */
+export let worldsHanded = 0;
+
 /** `obj.matrixWorld` was read: user code holds the Matrix4 from now on. */
 export function exposeWorld( o ) {
 
@@ -1537,6 +1540,7 @@ export function exposeWorld( o ) {
 	const v = U32[ ( f - 8 ) >>> 2 ];
 	if ( v !== h.wv ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); h.wv = v; }
 	U8[ f + 1 ] = xb | X_W;
+	worldsHanded ++;
 	listExposed( o, h, true );
 
 }

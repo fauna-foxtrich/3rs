@@ -57,7 +57,7 @@ const MUTANTS = [
 	[ 'groups: draw range ignored', { scenes: S7C }, 'let drawStart = Math.max( drawRange.start, group.start );\n\tlet drawEnd = Math.min( drawRange.start + drawRange.count, group.start + group.count );', 'let drawStart = group.start;\n\tlet drawEnd = group.start + group.count;' ],
 	[ 'groups: no renderer.info', { scenes: S7C }, '\tinfo.calls ++;\n\tinfo.triangles += drawCount / 3;', '\tinfo.triangles += drawCount / 3;' ],
 	[ 'groups: non-indexed groups not drawn', { scenes: S7C }, ' else I.gl.drawArrays( 4, drawStart, drawCount );', '' ],
-	[ 'batched: own hook not called', { scenes: S7C }, 'stockOneHooked( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ); } else', 'stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ); } else' ],
+	[ 'batched: own hook not called', { scenes: S7C }, 'object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );\n\n', '' ],
 	[ 'batched: customSort taken', { scenes: S7C }, ' && ( ! object.sortObjects || object.customSort === null ) &&', ' &&' ],
 	[ 'batched: a patched prototype hook taken', { scenes: S7C }, 'bmProto.onBeforeShadow === bmBefore && ', '' ],
 	[ 'batched: an own hook taken', { scenes: S7C }, 'hasOwn.call( object, \'onBeforeShadow\' ) === false && ', '' ],

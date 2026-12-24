@@ -545,6 +545,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 					if ( planSeq !== seq ) factsStale( t );
 					headLive( R, ctx, o, it.geometry, material, program, ( bits & B_FLIP ) !== 0 );
+					o.onAfterRender( R.renderer, scene, camera, it.geometry, material, it.group ); // that code may have given the object one
 					nHead ++; from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 					plan = true; continue;
 
@@ -601,6 +602,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 			if ( ( bits & B_GEO ) !== 0 && ( userEpoch !== epoch0 || planSeq !== seq ) ) {
 
+				o.onAfterRender( R.renderer, scene, camera, it.geometry, material, it.group ); // (as above)
 				if ( planSeq !== seq ) factsStale( t );
 				// an attribute's onUploadCallback ran inside setup ( flushOpen wrote the caches before it ): the rest is replanned
 				from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
