@@ -454,6 +454,8 @@ class AnimationMixer extends EventDispatcher {
 
 	_addInactiveBinding( binding, rootUuid, trackName ) {
 
+		mixerBindingsChanged( this ); // 3rs
+
 		const bindingsByRoot = this[ kBindingsByRoot ],
 			bindings = this[ kBindings ];
 
@@ -474,6 +476,8 @@ class AnimationMixer extends EventDispatcher {
 	}
 
 	_removeInactiveBinding( binding ) {
+
+		mixerBindingsChanged( this ); // 3rs: uncacheRoot removes active ones too, and the ends of the list then move
 
 		const bindings = this[ kBindings ],
 			propBinding = binding.binding,

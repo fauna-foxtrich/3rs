@@ -280,3 +280,46 @@ geometric mean trunk/prev2, 15 scenes: 0.9994 [0.9925-1.0054]
 geometric mean trunk/prev2, 14 scenes, without gltf: 1.0002 [0.9924-1.0062]
 
 576 pages, Chrome/159.0.8154.113, faunas-mbp.lan, Spotlight at most 162.3% CPU, load at most 16.1
+
+# Release 8 against release 7
+
+2026-12-24, 02:01 to 02:15, same Mac, Chrome and method. Release 8 is integ/r8 d089e11, "rel8"; release 7 is 1463a45, "rel7"; 12 fresh pages a side, interleaved, all 168 quiet.
+r187 was not run. The rule, fixed beforehand, is the one above: slower means the interval of the frame ratio lies wholly above 1.
+
+**Nothing was found slower: no scene meets the rule, and the geometric mean of the six ordinary scenes is 0.998 [0.992-1.005].** So nothing had to be run again.
+
+- **The check per object on three's own path** (`current()` in cull.js) does not run in `mixed`: sprites, lines and material arrays stay in the kernel, and three's code gets 2 objects a frame there, the
+  lights, in both sizes (counted). So a scene was added in which 7 of 10 meshes have their own `renderOrder` accessor: static:10000:own, 7,002 objects a frame through that code. It is close to the most this
+  check can cost at 10,000 objects: from 3 in 4 on, cull leaves the whole list to three. Result 0.996 [0.985-1.025]; a cost of up to about 2.5% is not excluded there.
+- **The comparison per plan** is in every scene here except the lists submit declines. Nothing shows.
+- **The write per geometry dispose** was not timed: no scene here disposes of a geometry.
+
+frame (ms, median of page medians [min-max]); ratio to rel7 [95% bootstrap]
+
+| scene | rel7 | rel8 | rel8/rel7 | pages |
+|---|---:|---:|---|---|
+| static:10000 | 3.580 [3.435-3.700] | 3.553 [3.430-3.730] | 0.992 [0.969-1.022] | 12/12 |
+| moving:10000 | 3.505 [3.400-3.885] | 3.535 [3.370-3.740] | 1.009 [0.979-1.031] | 12/12 |
+| unique:10000 | 24.157 [23.655-25.060] | 24.015 [23.705-24.170] | 0.994 [0.982-1.009] | 12/12 |
+| mixed:10000 | 5.915 [5.810-5.995] | 5.895 [5.835-6.030] | 0.997 [0.989-1.010] | 12/12 |
+| static:10000:shadow | 7.260 [7.140-7.365] | 7.225 [7.155-7.295] | 0.995 [0.988-1.001] | 12/12 |
+| mixed:50000 | 71.188 [69.030-71.840] | 71.217 [69.555-72.900] | 1.000 [0.995-1.009] | 12/12 |
+| static:10000:own | 8.475 [8.235-8.870] | 8.438 [8.320-8.705] | 0.996 [0.985-1.025] | 12/12 |
+
+geometric mean rel8/rel7, 6 scenes: 0.9979 [0.9917-1.0048]
+
+cpu (ms, median of page medians [min-max]); ratio to rel7 [95% bootstrap]
+
+| scene | rel7 | rel8 | rel8/rel7 | pages |
+|---|---:|---:|---|---|
+| static:10000 | 3.474 [3.330-3.602] | 3.442 [3.330-3.625] | 0.991 [0.969-1.021] | 12/12 |
+| moving:10000 | 3.406 [3.267-3.770] | 3.425 [3.240-3.635] | 1.006 [0.977-1.033] | 12/12 |
+| unique:10000 | 23.914 [23.460-24.858] | 23.769 [23.405-23.942] | 0.994 [0.981-1.006] | 12/12 |
+| mixed:10000 | 10.998 [10.855-11.145] | 10.999 [10.810-11.275] | 1.000 [0.992-1.004] | 12/12 |
+| static:10000:shadow | 7.156 [7.102-7.313] | 7.135 [7.050-7.188] | 0.997 [0.986-1.004] | 12/12 |
+| mixed:50000 | 71.066 [68.677-71.832] | 71.074 [69.308-72.555] | 1.000 [0.994-1.009] | 12/12 |
+| static:10000:own | 8.322 [8.110-8.688] | 8.276 [8.153-8.577] | 0.994 [0.980-1.027] | 12/12 |
+
+geometric mean rel8/rel7, 6 scenes: 0.9979 [0.9914-1.0047]
+
+Rows: `r188-data/d089e11.jsonl`; the rule, written beforehand: `plan-d089e11.txt`. static:10000:own stays outside the mean.

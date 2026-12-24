@@ -1,0 +1,18 @@
+{
+"about": "A sort function of the user's disposes a geometry (random seed 1600035890, --kids): the shadow pass registers it again (renderer.info.memory.geometries).",
+"cfg": {"shadows":2,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","parent":"s0"},
+{"op":"obj","id":"c1","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m4","type":"basic","c":0.752,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m5","type":"basic","c":0.778,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l1","kind":"dir","cast":true,"parent":"s0"},
+{"op":"obj","id":"o40","kind":"mesh","geo":"g0","mat":["m5"],"parent":"s0"},
+{"op":"obj","id":"o41","kind":"mesh","geo":"g0","mat":["m4"],"parent":"s0","cast":true},
+{"op":"render","on":"s0","cam":"c1"},
+{"op":"hook","nth":1,"when":"post","on":"renderer","point":"sort","body":[{"op":"dispose","on":"g0"}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

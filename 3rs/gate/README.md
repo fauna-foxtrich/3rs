@@ -174,6 +174,13 @@ taken or refused, including the cheap checks in front of it. Count nothing when 
 `__3RS.off`, if that is easy; it is never measured that way. Say in the module's header what the unit is. The gate
 finds the module by its path; the first change that adds a counter is reported, the ones after it are judged.
 
+**anim-stock** — the animation organs against the stock release itself (`lib/anim-stock.mjs`, which runs
+`3rs/test/anim/stock-diff.mjs` in Node; about 10 s): random mixers, endings, uncaching, refused bindings, skinned bounds,
+additive clips. The release is the graded tree's (`3rs/stock.mjs`, else r187) or `--stock`. Fails on any difference, and when
+the kernel's share of the work in the random mixers falls more than 3 points below what is written in that file (`SHARES`):
+work handed to JS by mistake gives the right numbers, only slowly. *If a change hands work to JS on purpose, change
+`SHARES` with it and say why.* By hand: `node 3rs/test/anim/stock-diff.mjs [seeds] [first seed] [--tree DIR] [--stock REF]`.
+
 **churn** — burst churn (`lib/churn.mjs`, `pages/churn.js`), on the working tree alone. Wasm memory never shrinks,
 and slots and arena blocks come back only through FinalizationRegistry callbacks. 56 bursts of 12,000 meshes,
 2,000 groups, 2,000 geometries and 1,000 materials (8 with forced collections, the rest left to V8), rendering and

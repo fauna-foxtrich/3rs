@@ -439,9 +439,9 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 			if ( from >= n ) break;
 
-			if ( replans > MAX_REPLANS || list.length !== n ) {
+			if ( replans > MAX_REPLANS || list.length !== n || R.state !== state ) {
 
-				// mv's cap: the rest is three's loop (also if user code changed the list's length)
+				// mv's cap: the rest is three's loop (also if user code changed the list's length, or had the context restored: R is new)
 				submitStats.capped ++;
 				for ( let i = from, il = list.length; i < il; i ++ ) {
 
