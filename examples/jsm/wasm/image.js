@@ -117,12 +117,12 @@ export function imageGainMap( sdr, gain, out, min, max, invGamma, gammaOne, weig
 /**
  * LightProbeGenerator: adds one cube face of RGBA pixels to `coefficients` (nine Vector3). `kind`: 'float', 'half' or
  * 'byte', what three's loop takes the data for. flip: 0 for fromCubeTexture, else fromCubeRenderTarget's 1 or -1.
- * Returns the new total weight, or null.
+ * Returns the new total weight, or null (also for sRGB floats: one Math.pow a value, no gain).
  */
 export function imageProbe( data, kind, width, face, flip, srgb, coefficients, totalWeight ) {
 
 	const n = data.length / 4, C = data.constructor;
-	if ( off( 'probe', n ) || ! Number.isInteger( n ) || ! Number.isInteger( width ) || width < 1 ||
+	if ( off( 'probe', n ) || ( srgb && kind !== 'byte' ) || ! Number.isInteger( n ) || ! Number.isInteger( width ) || width < 1 ||
 		( kind === 'float' ? C !== Float32Array : ( kind === 'half' ? C !== Uint16Array : eight( data, n ) === false ) ) || ! boot() ) return tally( null );
 
 	const type = kind === 'float' ? 0 : ( kind === 'half' ? 9 : 3 ), acc = OUT >>> 3;
@@ -134,7 +134,7 @@ export function imageProbe( data, kind, width, face, flip, srgb, coefficients, t
 
 		const count = Math.min( PIXELS, n - i );
 		U8.set( bytes( data, i * 4, count * 4 ), IN );
-		ex.image_probe( IN, type, i, count, width, face, flip, srgb ? 1 : 0, TABLE, OUT );
+		ex.image_probe( IN, type, i, count, width, face, flip, TABLE, OUT );
 
 	}
 

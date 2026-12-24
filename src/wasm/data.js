@@ -172,6 +172,10 @@ function apart( w, r ) {
 // than the loop saves: at most `times` DATA_MIN.row bytes an element. (Float32, stride 12: a gain; stride 32: a loss.)
 function thin( d, times ) { return d.array.byteLength <= d.count * DATA_MIN.row * times; }
 
+// For loops that write in place, and so copy both ways. Kinds that three converts with a plain load and store leave less to
+// gain, and between 60 and 90 kB of data the two copies are dear: rows of 32 bytes for Float32, 24 for Float64, 16 for integers.
+function narrow( d ) { return thin( d, d.scale > 0 || d.type === T_HALF ? 1 : ( d.type === 0 ? 2 / 3 : ( d.type === 1 ? 1 / 2 : 1 / 3 ) ) ); }
+
 // Writes the 24-byte Desc of data.rs. Call when every allocation is done (allocating can replace the views).
 function put( at, d, base ) {
 
@@ -266,7 +270,7 @@ function dataApply_( attribute, op, m ) {
 	if ( op === 1 && attribute.itemSize !== 3 ) return false; // two components: twice as fast in three's loop; others: applyMatrix3 does nothing
 
 	const d = describe( attribute, 3, GETS[ 3 ], PACK[ 3 ] );
-	if ( d === null || thin( d, 1 ) === false || own( Vector3.prototype, V3, APPLY[ op ] ) === false ) return false;
+	if ( d === null || narrow( d ) === false || ( op === 1 && d.type === 1 && DATA_MIN.row !== Infinity ) || own( Vector3.prototype, V3, APPLY[ op ] ) === false ) return false;
 
 	const e = m.elements;
 	return e !== undefined && e !== null && inPlace( d, op, e, op === 0 || op === 3 ? 16 : 9 );
@@ -277,9 +281,9 @@ function dataApply_( attribute, op, m ) {
 export function dataNormalize( normal ) { return tally( dataNormalize_( normal ) ); }
 function dataNormalize_( normal ) {
 
-	if ( ! ( normal.count >= DATA_MIN.normalize ) ) return false; // Float64 (d.type 1): no gain
+	if ( ! ( normal.count >= DATA_MIN.normalize ) ) return false; // and only Float32, half floats and normalised integers: the rest have no gain
 	const d = describe( normal, 3, GETS[ 3 ], PACK[ 3 ] );
-	return d !== null && d.type !== 1 && thin( d, 1 ) && own( Vector3.prototype, V3, NORMALIZE ) && inPlace( d, 4, null, 0 );
+	return d !== null && ( d.scale > 0 || d.type === T_HALF || d.type === 0 || DATA_MIN.row === Infinity ) && narrow( d ) && own( Vector3.prototype, V3, NORMALIZE ) && inPlace( d, 4, null, 0 );
 
 }
 
@@ -289,7 +293,7 @@ function dataSkinWeights_( weights ) {
 
 	if ( ! ( weights.count >= DATA_MIN.apply ) ) return false; // floats stay with three (d.type > 1): no gain at some sizes
 	const d = describe( weights, 4, GETS[ 4 ], PACK[ 4 ] );
-	return d !== null && d.type > 1 && thin( d, 1 ) && own( Vector4.prototype, V4, [ 'fromBufferAttribute', 'manhattanLength', 'multiplyScalar', 'set' ] ) && inPlace( d, 6, null, 0 );
+	return d !== null && d.type > 1 && narrow( d ) && own( Vector4.prototype, V4, [ 'fromBufferAttribute', 'manhattanLength', 'multiplyScalar', 'set' ] ) && inPlace( d, 6, null, 0 );
 
 }
 

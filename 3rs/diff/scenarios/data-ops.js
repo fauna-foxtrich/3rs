@@ -363,7 +363,8 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 					const renderer = { isWebGLRenderer: true, coordinateSystem, readRenderTargetPixelsAsync: async ( t, x, y, w, h, out ) => { out.set( fill( out.constructor, out.length, special, 1.5 ) ); if ( type === THREE.HalfFloatType && ! special ) for ( let i = 0; i < out.length; i ++ ) out[ i ] = DU.toHalfFloat( rng() * 2 ); } };
 					const p = await LightProbeGenerator.fromCubeRenderTarget( renderer, { width: size, texture: { type, colorSpace } } );
 					record( `probe ${type} ${coordinateSystem} ${special}`, p.sh.coefficients );
-					if ( side === 'B' && colorSpace !== 'display-p3' && total().handled !== before + 6 ) throw new Error( 'data-ops: fromCubeRenderTarget stayed with stock' );
+					const ours = colorSpace !== 'display-p3' && ( colorSpace !== THREE.SRGBColorSpace || type === THREE.UnsignedByteType );
+					if ( side === 'B' && total().handled !== before + ( ours ? 6 : 0 ) ) throw new Error( 'data-ops: fromCubeRenderTarget: wrong side did the work' );
 
 				}
 

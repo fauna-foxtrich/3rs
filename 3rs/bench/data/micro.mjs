@@ -10,7 +10,7 @@ const OPS = [ 'apply4-i16n', 'apply4-f32i', 'apply4-i16', 'apply4-f64', 'apply4-
 	'normals-i16n', 'normals-f32i', 'normals-i16', 'normals-f64', 'normals-half', 'normals-into-i8n', 'normalize-i8n', 'normalize-i16n', 'normalize-f32i', 'normalize-f64', 'normalize-half', 'tangents-i16n', 'tangents-f32', 'tangents-f64',
 	'skinw-u8n', 'skinw-u16n', 'line-f32', 'line-i16', 'line-f64', 'segments-f32', 'segments-i16', 'nonindexed-f32i', 'clone-i16i', 'wire-u16', 'wire-u32', 'wire-none', 'morph-f32', 'morph-i16n', 'morph-i16', 'morph-half', 'srgb-u8',
 	'rgbe-half', 'rgbe-float', 'gain-half', 'gain-float', 'probe-u8', 'probe-half', 'probe-f32', 'interleave-f32', 'interleave-i16n', 'deinterleave-i16n', 'deinterleave-f32', 'merge-i16n', 'merge-f32',
-	'apply4-f32m', 'applyN-f32m', 'box-f32m', 'sphere-f32m', 'normals-f32m', 'normalize-f32m', 'tangents-f32m', 'line-f32m', 'nonindexed-f32m', 'deinterleave-f32m', 'morph-f32m', 'box-f32w', 'normals-f32w', 'tangents-f32w', 'clone-i16w' ];
+	'apply4-i16i', 'apply4-i32', 'apply4-i32i', 'apply4-i32nm', 'applyN-i32', 'normalize-i32', 'normalize-i32nm', 'apply4-f32m', 'applyN-f32m', 'box-f32m', 'sphere-f32m', 'normals-f32m', 'normalize-f32m', 'tangents-f32m', 'line-f32m', 'nonindexed-f32m', 'deinterleave-f32m', 'morph-f32m', 'box-f32w', 'normals-f32w', 'tangents-f32w', 'clone-i16w' ];
 const DEFAULT = [ 32, 1000, 100000 ];
 
 if ( process.argv[ 2 ] !== '--child' ) {

@@ -94,7 +94,7 @@ pub unsafe extern "C" fn image_probe_table(srgb: u32, out: *mut f64) {
 /// wide, onto the nine spherical harmonics. ty: 3 bytes (through `table`), 0 floats, 9 half floats. flip 0: fromCubeTexture;
 /// 1 or -1: fromCubeRenderTarget's sign. acc: total weight, then 9 x RGB.
 #[no_mangle]
-pub unsafe extern "C" fn image_probe(p: *const u8, ty: u32, first: usize, n: usize, width: usize, face: u32, flip: f64, srgb: u32, table: *const f64, acc: *mut f64) {
+pub unsafe extern "C" fn image_probe(p: *const u8, ty: u32, first: usize, n: usize, width: usize, face: u32, flip: f64, table: *const f64, acc: *mut f64) {
     let pixel = 2.0 / width as f64;
     let mut total = *acc;
     let mut sh = [0f64; 27];
@@ -108,11 +108,11 @@ pub unsafe extern "C" fn image_probe(p: *const u8, ty: u32, first: usize, n: usi
             rgb[c] = if ty == 3 {
                 *table.add(*p.add(k) as usize)
             } else {
-                let v = if ty == 0 { *(p as *const f32).add(k) as f64 } else { from_half(*(p as *const u16).add(k)) };
-                if srgb != 0 {
-                    srgb_to_linear(v)
+                // linear only: a Math.pow per value, called out of the kernel, is slower than three's loop
+                if ty == 0 {
+                    *(p as *const f32).add(k) as f64
                 } else {
-                    v
+                    from_half(*(p as *const u16).add(k))
                 }
             };
         }
