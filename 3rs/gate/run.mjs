@@ -15,7 +15,7 @@ import { unit } from './lib/unit.mjs';
 import { oracle } from './lib/oracle.mjs';
 import { differential } from './lib/diff.mjs';
 import { trace } from './lib/trace.mjs';
-import { STOCK_REVISION } from '../stock.mjs';
+import { STOCK_REF, STOCK_REVISION } from '../stock.mjs';
 import { size } from './lib/size.mjs';
 import { pixels } from './lib/pixels.mjs';
 import { speed } from './lib/speed.mjs';
@@ -80,6 +80,19 @@ const ctx = {
 	examples: list( 'examples' ) || [], traceExamples: opt( 'trace-examples' ) === 'none' ? [] : list( 'trace-examples' ),
 	speedScenes: list( 'speed-scenes' ) ? list( 'speed-scenes' ).map( s => { const [ k, n ] = s.split( ':' ); return [ k, Number( n ) ]; } ) : null, speedRounds: opt( 'speed-rounds' ) ? Number( opt( 'speed-rounds' ) ) : null, stockRef: opt( 'stock' ),
 };
+// A release step (3rs/UPSTREAM.md): the stock release the base follows is not the one the head follows. Upstream's tests, its own
+// GL calls and its new or removed unit tests are then not this change's: the grader's test files, the unit tests and the call
+// streams are compared with the head's stock release itself (deviations' maintainer-only check still looks at the base).
+// A base without 3rs/stock.mjs follows r187, the stock release before there was one.
+const stockOf = sha => { const m = /STOCK_REF\s*=\s*'([0-9a-f]+)'/.exec( gitOk( tree, 'show', `${sha}:3rs/stock.mjs` ) || '' ); return m ? m[ 1 ] : '7e89746'; };
+const baseStock = stockOf( baseSha ), stockSha = ( gitOk( tree, 'rev-parse', '--verify', STOCK_REF + '^{commit}' ) || '' ).trim();
+if ( stockSha && stockSha !== baseSha && stockSha !== ( gitOk( tree, 'rev-parse', '--verify', baseStock + '^{commit}' ) || '' ).trim() ) {
+
+	ctx.release = { from: baseStock, to: STOCK_REF, revision: STOCK_REVISION };
+	ctx.stockBase = { ...ctx, base: { ref: STOCK_REF, sha: stockSha, tree: null }, graderBase: ctx.base };
+
+}
+const againstStock = c => c.stockBase || c;
 fs.mkdirSync( out, { recursive: true } );
 fs.mkdirSync( ctx.cacheDir, { recursive: true } );
 
@@ -109,12 +122,13 @@ try {
 
 	log( `${mode} gate on ${head.branch || head.sha.slice( 0, 9 )}${head.dirty ? ' (+' + head.dirty + ' uncommitted)' : ''} against ${baseRef} (${baseSha.slice( 0, 9 )}); ${chrome.version}` );
 	if ( organSha !== baseSha ) log( `bundle and coverage against ${ctx.organBase.label} (the organ reference)` );
-	await run( 'deviations', async c => deviations( c ) );
+	if ( ctx.release ) log( `release step: base follows stock ${ctx.release.from}, head r${ctx.release.revision} (${ctx.release.to}); deviations, unit and trace compare with ${ctx.release.to}` );
+	await run( 'deviations', async c => deviations( againstStock( c ) ) );
 	// CPU-only components that do not disturb each other run together
-	await Promise.all( [ run( 'unit', unit ), run( 'oracle', oracle ), run( 'size', size ), run( 'bundle', bundle ) ] );
+	await Promise.all( [ run( 'unit', c => unit( againstStock( c ) ) ), run( 'oracle', oracle ), run( 'size', size ), run( 'bundle', bundle ) ] );
 	await run( 'diff', differential );
 	await run( 'anim-stock', animStock );
-	await run( 'trace', trace );
+	await run( 'trace', c => trace( againstStock( c ) ) );
 	await run( 'coverage', coverage );
 	await run( 'churn', churn ); // alone: it measures memory
 	if ( mode === 'full' && ( wanted.includes( 'pixels' ) || wanted.includes( 'speed' ) ) ) {
@@ -129,6 +143,7 @@ try {
 } finally {
 
 	dropBaseTree( ctx );
+	if ( ctx.stockBase ) dropBaseTree( ctx.stockBase );
 	for ( const d of ctx.tmp ) fs.rmSync( d, { recursive: true, force: true } );
 	cleanupSync();
 
