@@ -11,12 +11,12 @@ const PORT = Number( process.env.PORT || 8301 );
 const files = process.argv.length > 2 ? process.argv.slice( 2 ).map( f => path.resolve( f ) ) : fs.readdirSync( here ).filter( f => f.endsWith( '.scenario.mjs' ) ).sort().map( f => path.join( here, f ) );
 const server = http.createServer( ( req, res ) => {
 
-	const p = decodeURIComponent( new URL( req.url, 'http://x' ).pathname ).replace( /^\/@(rust|stock)\//, '/' );
+	const p = decodeURIComponent( new URL( req.url, 'http://x' ).pathname ).replace( /^\/@(rust|stock|gate)\//, '/' );
 	if ( p === '/blank.html' ) { res.setHeader( 'Content-Type', 'text/html' ); res.end( '<!DOCTYPE html>' ); return; }
 	fs.readFile( path.join( top, p ), ( err, data ) => {
 
 		if ( err ) { res.statusCode = 404; res.end( 'nope' ); return; }
-		res.setHeader( 'Content-Type', 'text/javascript' );
+		res.setHeader( 'Content-Type', p.endsWith( '.wasm' ) ? 'application/wasm' : 'text/javascript' );
 		res.end( data );
 
 	} );

@@ -17,3 +17,8 @@ WebGLRenderer app: +3 KB four fix branches merged as one set, integ/fixes: slot 
 Scene+Mesh+BoxGeometry+camera: +3 KB as above (measured +2,383 B)
 +Raycaster: +3 KB as above (measured +2,654 B)
 +AnimationMixer: +3 KB as above (measured +2,369 B)
++AnimationMixer: +6 KB the clips organ: keyframe tracks, AnimationUtils, Skeleton.pose and skin weights in the anim module (anim.wasm 13.3 -> 20.9 KB raw, about 3.6 KB gzip) and their glue, src/wasm/clips.js (measured +5,460 B min+gzip at port/clips against cce2c49)
+WebGLRenderer app: +4 KB the ports merged as one set on integ/fixes, integ/ports; this and the next three lines are the sums of the lines above and what each port adds inside its own allowance: port/shapes (geom's checks for patched methods, src/wasm/geom.js and getters.js) and port/clips (measured together +3,682 B min+gzip against 378ab0e, of which integ/fixes +2,625 B)
+Scene+Mesh+BoxGeometry+camera: +4 KB as above (measured together +3,302 B, of which integ/fixes +2,383 B)
++Raycaster: +4 KB as above (measured together +3,586 B, of which integ/fixes +2,654 B)
++AnimationMixer: +8 KB as above (measured together +7,854 B, of which integ/fixes +2,369 B and the clips organ +5,460 B)

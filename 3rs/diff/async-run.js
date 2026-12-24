@@ -103,9 +103,9 @@ export async function runOne( { base, scenario, entry, seed, fetched = false, ar
 
 	// work the organs did in wasm (their own crossing counters; a count is only made once a module is there)
 	const G = {};
-	for ( const f of [ 'cull', 'mv', 'anim', 'shape', 'geom', 'raycast', 'batched', 'shadow', 'solids' ] ) G[ f ] = await import( base + 'src/wasm/' + f + '.js' );
+	for ( const f of [ 'cull', 'mv', 'anim', 'shape', 'geom', 'raycast', 'batched', 'shadow', 'solids', 'clips' ] ) G[ f ] = await import( base + 'src/wasm/' + f + '.js' );
 	const byOrgan = () => ( { cull: G.cull.cullStats.crossings, mv: G.mv.mvStats.crossings, anim: G.anim.stats.crossings, shape: G.shape.shapeStats.crossings,
-		geom: G.geom.geomStats.crossings, raycast: G.raycast.raycastStats().queries, batched: G.batched.batchedStats.crossings, shadow: G.shadow.shadowStats.crossings, solids: G.solids.coverage.handled } );
+		geom: G.geom.geomStats.crossings, raycast: G.raycast.raycastStats().queries, batched: G.batched.batchedStats.crossings, shadow: G.shadow.shadowStats.crossings, solids: G.solids.coverage.handled, clips: G.clips.coverage.handled } );
 	const organWork = () => Object.values( byOrgan() ).reduce( ( a, b ) => a + b, 0 );
 	let byAt = null;
 

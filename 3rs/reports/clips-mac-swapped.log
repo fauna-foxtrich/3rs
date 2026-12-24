@@ -1,0 +1,110 @@
+Wed Dec 23 04:33:47 PM PST 2026
+swapped
+node v22.24.0, validate
+validate                         16      0.108      0.106   0.98
+validate                         32      0.187      0.180   0.99
+validate                         64      0.364      0.362   0.99
+validate                        128      0.698      0.720   1.03
+validate                       1000      1.548      5.306   3.44
+validate                      30000     32.042    158.250   4.94
+same
+node v22.24.0, validate
+validate                         16      0.106      0.108   1.02
+validate                         32      0.179      0.189   1.01
+validate                         64      0.362      0.364   1.01
+validate                        128      0.721      0.701   0.97
+validate                       1000      5.454      1.548   0.29
+validate                      30000    164.334     31.792   0.19
+swapped
+node v22.24.0, makeClip
+makeClipAdditive                  8      0.145      0.143   0.97
+makeClipAdditive                 16      0.217      0.222   1.02
+makeClipAdditive                 32      0.341      0.363   1.07
+makeClipAdditive                 64      0.590      0.649   1.10
+makeClipAdditive                128      1.087      1.219   1.12
+makeClipAdditive               1000      5.040      9.156   1.82
+makeClipAdditive              30000     99.750    273.959   2.75
+makeClipAdditive quaternion       8      0.259      0.218   0.84
+makeClipAdditive quaternion      16      0.388      0.349   0.90
+makeClipAdditive quaternion      32      0.632      0.593   0.94
+makeClipAdditive quaternion      64      1.120      1.082   0.97
+makeClipAdditive quaternion     128      2.099      2.060   0.98
+makeClipAdditive quaternion    1000      5.848     15.404   2.64
+makeClipAdditive quaternion   30000    124.875    458.542   3.68
+same
+node v22.24.0, makeClip
+makeClipAdditive                  8      0.139      0.144   1.03
+makeClipAdditive                 16      0.221      0.216   0.98
+makeClipAdditive                 32      0.363      0.340   0.94
+makeClipAdditive                 64      0.648      0.589   0.91
+makeClipAdditive                128      1.218      1.087   0.89
+makeClipAdditive               1000      9.165      4.994   0.54
+makeClipAdditive              30000    273.750     99.709   0.36
+makeClipAdditive quaternion       8      0.218      0.256   1.17
+makeClipAdditive quaternion      16      0.348      0.383   1.10
+makeClipAdditive quaternion      32      0.591      0.621   1.05
+makeClipAdditive quaternion      64      1.079      1.101   1.02
+makeClipAdditive quaternion     128      2.053      2.057   1.00
+makeClipAdditive quaternion    1000     15.337      5.954   0.39
+makeClipAdditive quaternion   30000    456.791    124.917   0.27
+swapped
+node v22.24.0, normalize
+normalizeSkinWeights f32         16      0.087      0.069   0.80
+normalizeSkinWeights f32         32      0.166      0.134   0.82
+normalizeSkinWeights f32         64      0.295      0.267   0.91
+normalizeSkinWeights f32        128      0.549      0.523   0.95
+normalizeSkinWeights f32       1000      4.025      4.004   0.99
+normalizeSkinWeights f32      50000    159.416    199.917   1.27
+normalizeSkinWeights u8          16      0.343      0.319   0.94
+normalizeSkinWeights u8          32      0.653      0.637   0.98
+normalizeSkinWeights u8          64      1.342      1.326   0.98
+normalizeSkinWeights u8         128      1.652      2.629   1.59
+normalizeSkinWeights u8        1000      8.985     21.248   2.36
+normalizeSkinWeights u8       50000    432.208   1081.750   2.50
+same
+node v22.24.0, normalize
+normalizeSkinWeights f32         16      0.069      0.096   1.38
+normalizeSkinWeights f32         32      0.135      0.165   1.22
+normalizeSkinWeights f32         64      0.268      0.295   1.10
+normalizeSkinWeights f32        128      0.523      0.553   1.05
+normalizeSkinWeights f32       1000      4.004      4.025   1.01
+normalizeSkinWeights f32      50000    200.000    160.000   0.78
+normalizeSkinWeights u8          16      0.318      0.341   1.07
+normalizeSkinWeights u8          32      0.640      0.657   1.03
+normalizeSkinWeights u8          64      1.315      1.336   1.01
+normalizeSkinWeights u8         128      2.648      1.655   0.62
+normalizeSkinWeights u8        1000     21.531      8.988   0.42
+normalizeSkinWeights u8       50000   1084.583    429.959   0.40
+swapped
+node v22.24.0, shift
+shift                            32      0.043      0.042   0.97
+shift                            64      0.074      0.072   0.98
+shift                           128      0.134      0.132   0.98
+shift                           256      0.254      0.250   0.99
+shift                          1000      0.946      0.944   1.00
+shift                         30000     20.292     29.834   1.48
+same
+node v22.24.0, shift
+shift                            32      0.042      0.044   1.05
+shift                            64      0.072      0.074   1.03
+shift                           128      0.132      0.134   1.02
+shift                           256      0.251      0.253   1.01
+shift                          1000      0.944      0.946   1.00
+shift                         30000     31.792     19.625   0.61
+swapped
+node v22.24.0, scale
+scale                            32      0.043      0.042   0.97
+scale                            64      0.074      0.072   0.98
+scale                           128      0.134      0.132   0.98
+scale                           256      0.253      0.251   0.99
+scale                          1000      0.946      0.944   1.00
+scale                         30000     20.542     29.666   1.44
+same
+node v22.24.0, scale
+scale                            32      0.042      0.044   1.05
+scale                            64      0.072      0.074   1.03
+scale                           128      0.132      0.133   1.01
+scale                           256      0.251      0.253   1.01
+scale                          1000      0.944      0.946   1.00
+scale                         30000     32.834     19.667   0.60
+Wed Dec 23 04:33:53 PM PST 2026

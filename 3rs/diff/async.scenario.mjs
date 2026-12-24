@@ -26,6 +26,7 @@ const SCENARIOS = [
 	[ 'mv-draw.js', FULL, { mvMain: true }, 'mv', 'heavy' ],
 	[ 'anim-mixer.js', CORE, {}, 'anim' ],
 	[ 'anim-skeleton.js', CORE, {}, 'anim' ],
+	[ 'clips-async.js', CORE, {}, 'clips' ], // made for this file: rigs, clips and weights made before the arrival, used after it
 	[ 'raycast-rays.js', CORE, { raycastMinTriangles: 0 }, 'raycast' ],
 	[ 'geom-ops.js', FULL, { alwaysWasm: true }, 'geom', 'heavy' ],
 	[ 'shape-ops.js', FULL, { alwaysWasm: true }, 'shape', 'heavy' ],
@@ -33,7 +34,7 @@ const SCENARIOS = [
 	[ 'batched.js', CORE, {}, 'batched', 'heavy' ]
 ];
 const ORGANS = [ 'anim', 'batched', 'geom', 'raycast', 'shape', 'solids' ];
-const SEED = 0x3A5;
+const SEED = Number( process.env.ASYNC_SEED || 0x3A5 );
 
 let runs = 0;
 
