@@ -136,8 +136,66 @@ function freeBlock( b ) {
 
 // Not slab.mallocFor: its finalizer frees the address it was given, and a block freed here on rebuild may by
 // then belong to another geometry. This registry frees whatever the record's `block` holds when its geometry
-// dies. It holds only that: the record itself names the attributes, one of which may lead back to the geometry.
+// dies. It holds only that: the record itself names the arrays, one of which may lead back to the geometry.
 const registry = typeof FinalizationRegistry !== 'undefined' ? /*@__PURE__*/ new FinalizationRegistry( freeBlock ) : null;
+
+// The copies of a geometry whose index or positions were replaced serve nothing, but the geometry may live on and never see another ray:
+// they are given back when the array they were made from is gone.
+const watch = typeof FinalizationRegistry !== 'undefined' ? /*@__PURE__*/ new FinalizationRegistry( freeBlock ) : null;
+
+function watchArrays( c ) {
+
+	const b = c.block;
+	c.watched = true;
+	if ( watch === null ) return;
+	watch.unregister( b ); // earlier arrays do not count any more
+	watch.register( c.posArray, b, b );
+	if ( c.indexArray !== null ) watch.register( c.indexArray, b, b );
+
+}
+
+// While rays are being cast a record names the arrays it goes by, which makes telling whether they still are the geometry's cheap
+// enough for thousands of instances a ray. But three keeps nothing that was replaced; so when the running task is done the names are
+// dropped ( letGo ), and the first ray after it takes the arrays the geometry has then ( recognise ), if they look the same: whether they
+// hold the same is compared anyway, on every ray. Only trustVersion = true, which does not compare, needs weak names in between.
+const held = [], resolved = /*@__PURE__*/ Promise.resolve();
+const kind = a => a instanceof Float32Array ? 1 : a instanceof Uint16Array ? 2 : a instanceof Uint32Array ? 3 : a instanceof Uint8Array ? 4 : 0;
+
+function hold( c ) {
+
+	c.held = true;
+	if ( held.push( c ) === 1 ) resolved.then( letGo ); // (as queueMicrotask, for less)
+
+}
+
+function letGo() {
+
+	for ( const c of held ) {
+
+		if ( c.trusted === true && c.names === null && c.posArray && typeof WeakRef !== 'undefined' ) c.names = { pos: new WeakRef( c.posArray ), index: c.indexArray ? new WeakRef( c.indexArray ) : null };
+		c.held = c.known = c.trusted = false;
+		c.posArray = c.indexArray = null;
+
+	}
+
+	held.length = 0;
+
+}
+
+// The first look of a task. False: other arrays than the copies were made from, or nobody can say.
+function recognise( c, geometry, trusted ) {
+
+	const index = geometry.index, position = geometry.attributes.position;
+	const pa = position !== undefined ? attrArray( position ) : null, ia = index !== null ? index.array : null;
+	if ( ! pa || kind( pa ) !== c.posKind || pa.length !== c.posLength || ( ia ? kind( ia ) !== c.indexKind || ia.length !== c.indexLength : c.indexLength !== - 1 ) ) return false;
+
+	const w = c.names;
+	if ( trusted === true && ( w === null || w.pos.deref() !== pa || ( ia ? w.index === null || w.index.deref() !== ia : w.index !== null ) ) ) return false;
+
+	c.posArray = pa; c.indexArray = ia;
+	return c.known = true;
+
+}
 
 // The microtask checkpoint is the earliest moment code outside the current synchronous run can execute.
 let epoch = 1, epochQueued = false;
@@ -192,12 +250,12 @@ function current( c, geometry, multi ) {
 
 	const index = geometry.index, position = geometry.attributes.position, dr = geometry.drawRange;
 
-	if ( c.index !== index || c.position !== position || c.multi !== multi ) return false;
+	if ( c.multi !== multi || c.indexArray !== ( index !== null ? index.array : null ) ) return false;
 	if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;
 	if ( position === undefined ) return false;
 	if ( c.posVersion !== attrVersion( position ) || c.posArray !== attrArray( position ) || c.posCount !== position.count ) return false;
 	if ( c.stride !== attrStride( position ) || c.offset !== attrOffset( position ) ) return false;
-	if ( index !== null && ( c.indexVersion !== index.version || c.indexArray !== index.array || c.indexCount !== index.count ) ) return false;
+	if ( index !== null && ( c.indexVersion !== index.version || c.indexCount !== index.count || c.indexSize !== index.itemSize || c.indexNormalized !== index.normalized ) ) return false;
 
 	if ( multi === true ) {
 
@@ -300,17 +358,22 @@ function identical( c ) {
 function snapshot( c, geometry, multi ) {
 
 	const index = geometry.index, position = geometry.attributes.position, dr = geometry.drawRange;
+	const pa = position !== undefined ? attrArray( position ) : null, ia = index !== null ? index.array : null;
 
-	c.index = index; c.position = position; c.multi = multi;
+	if ( c.posArray !== pa || c.indexArray !== ia ) { c.names = null; c.watched = false; }
+	c.known = true;
+	c.posKind = kind( pa ); c.posLength = pa ? pa.length : - 1; c.indexKind = kind( ia ); c.indexLength = ia ? ia.length : - 1;
+	c.multi = multi;
 	c.drStart = dr.start; c.drCount = dr.count;
 	c.posVersion = position !== undefined ? attrVersion( position ) : - 1;
-	c.posArray = position !== undefined ? attrArray( position ) : null;
+	c.posArray = pa;
 	c.posCount = position !== undefined ? position.count : - 1;
 	c.stride = position !== undefined ? attrStride( position ) : 0;
 	c.offset = position !== undefined ? attrOffset( position ) : 0;
 	c.indexVersion = index !== null ? index.version : - 1;
-	c.indexArray = index !== null ? index.array : null;
+	c.indexArray = ia;
 	c.indexCount = index !== null ? index.count : - 1;
+	c.indexSize = index !== null ? index.itemSize : 1; c.indexNormalized = index !== null && index.normalized;
 	c.groupSig = null;
 
 	if ( multi === true ) {
@@ -516,6 +579,7 @@ function build( c, geometry ) {
 
 	} else c.sr = NaN;
 
+	if ( c.watched === false ) watchArrays( c );
 	stamp( c );
 	stats.builds ++; stats.buildMs += performance.now() - t0;
 	stats.liveBytes += b.size; stats.geometries ++;
@@ -621,16 +685,19 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 		c = {
 			state: 0, block: { ptr: 0, nodesPtr: 0, size: 0 }, epoch: 0, queries: 0, asked: false, strikes: 0, spent: 0, wait: 1, skip: 0,
-			index: null, position: null, multi: false, drStart: 0, drCount: 0,
-			posVersion: 0, posArray: null, posCount: 0, indexVersion: 0, indexArray: null, indexCount: 0, groupSig: null,
+			multi: false, drStart: 0, drCount: 0,
+			posVersion: 0, posArray: null, posCount: 0, indexVersion: 0, indexArray: null, indexCount: 0, indexSize: 1, indexNormalized: false, groupSig: null,
 			rangeGroup: null, rangeStart: null, rangeTris: null, rangeBase: null, tris: 0,
 			stride: 3, offset: 0, verts: 0, maxAbs: 0, wMin: 0, nodes: 0, thin: 0,
-			posSamples: null, indexSamples: null, sr: NaN, sx: 0, sy: 0, sz: 0
+			posSamples: null, indexSamples: null, sr: NaN, sx: 0, sy: 0, sz: 0,
+			held: false, known: false, trusted: false, names: null, watched: false, posKind: 0, posLength: - 1, indexKind: 0, indexLength: - 1
 		};
 		if ( caches.put( geometry, c ) === false ) { why = 'frozen'; return false; }
 		if ( registry !== null ) registry.register( geometry, c.block );
 
 	}
+
+	if ( c.held === false ) hold( c );
 
 	// how far the copies are trusted (see the head of this file)
 	const pm = raycaster.params.Mesh;
@@ -638,7 +705,9 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	if ( trust === undefined ) trust = defaultTrust;
 	const asked = trust === true || trust === 'task';
 
-	let fresh = c.state !== 0 && current( c, geometry, multi );
+	if ( trust === true ) c.trusted = true;
+	if ( c.state === READY && c.block.ptr === 0 ) c.state = 0; // the array they were made from is gone, and with it the copies
+	let fresh = c.state !== 0 && ( c.known === true || recognise( c, geometry, trust === true ) ) && current( c, geometry, multi );
 
 	if ( fresh === true && c.state === READY ) {
 
