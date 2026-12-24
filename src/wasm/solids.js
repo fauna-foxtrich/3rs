@@ -331,7 +331,7 @@ export function buildPolyhedron( geometry, vertices, indices, radius, detail ) {
 function indexKind( a ) {
 
 	if ( a === null ) return 0;
-	if ( a === undefined || a.isBufferAttribute !== true || a.normalized !== false || a.itemSize !== 1 || a.getX !== S.getX ) return - 1;
+	if ( a === undefined || a.isBufferAttribute !== true || ! a.array || a.normalized !== false || a.itemSize !== 1 || a.getX !== S.getX ) return - 1;
 	const c = a.array.constructor;
 	return c === Uint16Array ? 2 : ( c === Uint32Array ? 4 : - 1 );
 
@@ -339,7 +339,7 @@ function indexKind( a ) {
 
 function positionOk( a ) {
 
-	return a !== null && a !== undefined && a.isBufferAttribute === true && a.normalized === false && a.array.constructor === Float32Array &&
+	return a !== null && a !== undefined && a.isBufferAttribute === true && a.normalized === false && !! a.array && a.array.constructor === Float32Array &&
 		Number.isInteger( a.itemSize ) && a.itemSize >= 3 && a.getX === S.getX && a.getY === S.getY && a.getZ === S.getZ;
 
 }

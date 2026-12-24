@@ -92,4 +92,34 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 	list( 'throwing point', () => new T.QuadraticBezierCurve3( a, b, { get x() { throw new RangeError( 'no' ); }, y: 0, z: 0 } ).getPoints( 60 ) );
 	list( 'after a throwing point', () => new T.QuadraticBezierCurve3( a, b, c ).getPoints( 60 ), true );
 
+	// path lengths from before the last curve shrank: some points fall before its start
+	for ( const kind of [ 'spline', 'cubic', 'line' ] ) {
+
+		const v = ( x, y = 0 ) => new T.Vector2( x, y ), p = new T.CurvePath();
+		const last = kind === 'spline' ? new T.SplineCurve( [ v( 0 ), v( 5 ), v( 10 ) ] ) : kind === 'cubic' ? new T.CubicBezierCurve( v( 0 ), v( 3 ), v( 6 ), v( 10 ) ) : new T.LineCurve( v( 0 ), v( 10 ) );
+		p.add( new T.LineCurve( v( 0 ), v( 10 ) ) ); p.add( last );
+		p.getCurveLengths();
+		( kind === 'spline' ? last.points[ 2 ] : kind === 'cubic' ? last.v3 : last.v2 ).x = 1;
+		last.updateArcLengths();
+		list( 'out of date lengths, ' + kind, () => p.getSpacedPoints( 40 ) );
+
+	}
+
+	// a curve through plain { x, y, z }, which have no distanceToSquared, and through points with one of their own
+	for ( const type of [ 'centripetal', 'chordal', 'catmullrom' ] ) for ( const own of [ false, true ] ) {
+
+		const points = [ [ 0, 0, 0 ], [ 1, 1, 0 ], [ 2, 0, 1 ], [ 3, 1, 0 ] ].map( ( [ x, y, z ] ) => own ? Object.assign( new T.Vector3( x, y, z ), { distanceToSquared: () => 4 } ) : { x, y, z } );
+		list( `${type} ${own ? 'own distance' : 'plain points'}`, () => new T.CatmullRomCurve3( points, false, type ).getPoints( 40 ) );
+
+	}
+
+	// a subclass sees setIndex as stock calls it
+	for ( const Class of [ T.TubeGeometry, T.ShapeGeometry ] ) {
+
+		let calls = 0;
+		const g = new ( class extends Class { setIndex( i ) { calls ++; return super.setIndex( i ); } } )();
+		record( Class.name + ' setIndex', [ calls, g.index.array, g.attributes.position.array ] );
+
+	}
+
 }

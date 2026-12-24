@@ -971,7 +971,7 @@ function instanceMatrices( mesh, count ) {
 // count, geometry: as three read them before geometry.computeBoundingSphere() / computeBoundingBox(), which may be the user's
 function instancedBounds( mesh, count, kind, geo ) {
 
-	const array = instanceMatrices( mesh, count );
+	const array = geo ? instanceMatrices( mesh, count ) : null; // (a geometry's own method may make none)
 	if ( array === null ) return null;
 
 	const base = scratchReserve( count );
@@ -1032,7 +1032,7 @@ export function instancedRaycastCandidates( mesh, raycaster, probe, count ) { re
 function instancedRaycastCandidates_( mesh, raycaster, probe, count ) {
 
 	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;
-	if ( count === 0 ) return new Uint32Array( 0 );
+	if ( ! ( count > 0 ) ) return new Uint32Array( 0 );
 
 	// Mesh.raycast computes this on the first instance ( it may be the user's: before anything else is read )
 	const geometry = probe.geometry;
