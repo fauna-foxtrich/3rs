@@ -26,6 +26,7 @@ export class World {
 		this.hooks = new Map(); // target -> Map( method -> [ { nth, n, when, body } ] )
 		this.undo = [];
 		this.depth = 0;
+		this.culling = 0; // inside how many intersectsFrustum hooks
 		const p = program.cfg;
 		this.cfg = p;
 		for ( let k = 0; k < ( p.renderers || 1 ); k ++ ) this.newRenderer( k );
@@ -65,7 +66,7 @@ export class World {
 			let t = op.on === undefined ? undefined : this.get( op.on );
 			if ( op.op === 'hook' ) t = toRaw( t );
 			if ( op.on !== undefined && ( t === undefined || t === null ) ) continue; // its target was shrunk away
-			try { f( this, op, t ); } catch ( e ) { if ( String( e.message ).startsWith( 'first-touch' ) ) throw e; this.rec( 'threw', op.op, e.constructor.name, e.message.replace( /\(reading .*/, '' ) ); if ( this.trace ) this.trace( op, e ); }
+			try { f( this, op, t ); } catch ( e ) { if ( String( e.message ).startsWith( 'first-touch' ) ) throw e; this.rec( 'threw', op.op, e.constructor.name, e.message.replace( /\(reading .*/, '' ) ); if ( op.op === 'render' && this.culling > 0 ) this.log.broken ??= this.log.length; if ( this.trace ) this.trace( op, e ); }
 
 		}
 
@@ -80,8 +81,9 @@ export class World {
 		for ( const h of list ) {
 
 			if ( h.when !== when || ++ h.n !== h.nth || this.depth > 2 ) continue;
-			this.depth ++;
-			try { this.run( h.body ); } finally { this.depth --; }
+			const c = method === 'intersectsFrustum' ? 1 : 0;
+			this.depth ++; this.culling += c;
+			try { this.run( h.body ); } finally { this.depth --; this.culling -= c; }
 
 		}
 
