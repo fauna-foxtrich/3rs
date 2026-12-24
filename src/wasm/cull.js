@@ -121,7 +121,7 @@ const SHADOW_FACTS_SPAN = 8;
  */
 export const coverage = { handled: 0, declined: 0 };
 
-export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, stale: 0, restale: 0, regrows: 0, jsSorts: 0, kernelSorts: 0, fullSorts: 0, kinds: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
+export const cullStats = { calls: 0, crossings: 0, grows: 0, permKernel: 0, permPush: 0, permSort: 0, builds: 0, collects: 0, stock: 0, declined: 0, resumes: 0, escapes: 0, ownEscapes: 0, stale: 0, restale: 0, regrows: 0, jsSorts: 0, kernelSorts: 0, fullSorts: 0, kinds: 0, msDerive: 0, msPre: 0, msSync: 0, msKernel: 0, msJS: 0, msArrange: 0 };
 let _prof = false;
 
 // ---- Object3D state --------------------------------------------------------------------------
@@ -458,7 +458,14 @@ function classify( o, p ) {
 
 	}
 
-	if ( ( ok & 1 ) === 0 || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'frustumCulled' ) || hasOwn.call( o, 'renderOrder' ) || hasOwn.call( o, 'layers' ) ) cf |= CF_SHADOW;
+	// An own property the record cannot follow (an accessor: class fields were adopted above). visible gates the subtree, layers
+	// and a Group's renderOrder (its children's groupOrder) the kernel's walk: the scene is stock's. renderOrder and
+	// frustumCulled of an object that is not a Group matter to its own render item only (InstancedMesh2's LOD levels
+	// define renderOrder): that object alone is left to stock code (K_ESC, no record), which reads them where three
+	// does; its item's sort key is the one three's push read (F2).
+	const ownR = hasOwn.call( o, 'renderOrder' ), ownF = hasOwn.call( o, 'frustumCulled' );
+	if ( ( ok & 1 ) === 0 || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'layers' ) || ( ownR && kind === K_GROUP ) ) cf |= CF_SHADOW;
+	else if ( ( ownR || ownF ) && ( kind === K_FAST || ( kind === K_ESC && rec !== CF2_LIGHT ) ) ) { kind = K_ESC; rec = 0; cullStats.ownEscapes ++; }
 	if ( o[ kLayers ] && o[ kLayers ].test !== stockLayersTest ) cf |= CF_LAYERS; // `mesh.layers.test = ...`: the scene is stock's
 	// castShadow / receiveShadow shadowed: the SF bits are blind for this object; the shadow pass asks stock code
 	if ( ( ok & 2 ) === 0 || hasOwn.call( o, 'castShadow' ) || hasOwn.call( o, 'receiveShadow' ) ) U8[ p + R_SF ] |= SF_BLIND;

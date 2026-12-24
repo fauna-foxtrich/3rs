@@ -65,7 +65,8 @@ const EXPECT = {
 	'nested:600': { fast: 3563, heads: 1428 },
 	// release 4, minimums at half of fix/held-matrix's counts (hlive: the one HEAD draw the scene is there for)
 	'held:2000': { fast: 10167, heads: 981, held: 11149, hlive: 1, restale: 1773, sfast: 445 },
-	'heldmoving:3000': { fast: 7492, held: 7500, sfast: 10415 }
+	'heldmoving:3000': { fast: 7492, held: 7500, sfast: 10415 },
+	'ownaccessor:1500': { fast: 2985, heads: 14, sfast: 2248 }
 };
 const COUNTERS = [ 'fast', 'heads', 'held', 'hlive', 'restale', 'sfast', 'sgroups', 'sbatched', 'snested' ];
 const STOCK = process.env.STOCK_TREE || '/home/giblfiz/hearth/3rs-three-r187';
