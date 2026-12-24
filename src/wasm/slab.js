@@ -1908,10 +1908,25 @@ export function adoptField( o, name, key ) {
 
 }
 
+// A class of the user's may also answer one of the names itself (`get matrixAutoUpdate() { return ! this.asleep; }`).
+const FIELDS = [ 'matrixAutoUpdate', 'matrixWorldAutoUpdate', 'matrixWorldNeedsUpdate', 'pivot', 'matrix', 'matrixWorld' ];
+const plainClass = new WeakMap();
+
+function checkClass( proto ) {
+
+	let ok = true;
+	for ( let p = proto; p !== null && p !== _base3D; p = Object.getPrototypeOf( p ) ) for ( const name of FIELDS ) if ( hasOwn.call( p, name ) ) ok = false;
+	plainClass.set( proto, ok );
+	return ok;
+
+}
+
 // The fields the matrix kernel goes by. False: `o` is three's own code's from now on, which reads the public properties.
 function ownFields( o ) {
 
-	if ( ( hasOwn.call( o, 'matrixAutoUpdate' ) && ( typeof o.matrixAutoUpdate !== 'boolean' || adoptField( o, 'matrixAutoUpdate' ) === false ) ) ||
+	const proto = Object.getPrototypeOf( o ), ok = plainClass.get( proto );
+	if ( ( ok === undefined ? checkClass( proto ) : ok ) === false ||
+		( hasOwn.call( o, 'matrixAutoUpdate' ) && ( typeof o.matrixAutoUpdate !== 'boolean' || adoptField( o, 'matrixAutoUpdate' ) === false ) ) ||
 		( hasOwn.call( o, 'matrixWorldAutoUpdate' ) && ( typeof o.matrixWorldAutoUpdate !== 'boolean' || adoptField( o, 'matrixWorldAutoUpdate' ) === false ) ) ||
 		( hasOwn.call( o, 'matrixWorldNeedsUpdate' ) && ( typeof o.matrixWorldNeedsUpdate !== 'boolean' || adoptField( o, 'matrixWorldNeedsUpdate' ) === false ) ) ||
 		( hasOwn.call( o, 'pivot' ) && adoptField( o, 'pivot' ) === false ) ||
