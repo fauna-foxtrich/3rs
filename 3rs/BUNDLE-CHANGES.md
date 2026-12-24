@@ -18,3 +18,4 @@ Scene+Mesh+BoxGeometry+camera: +3 KB as above (measured +2,383 B)
 +Raycaster: +3 KB as above (measured +2,654 B)
 +AnimationMixer: +3 KB as above (measured +2,369 B)
 # Release 2 (integ/ports: clips, picking, shapes, fixes, and wasm-opt with hex): nothing to declare, every entry is smaller than trunk 37ae54b: Object3D only -3,604 B min+gzip, Scene+Mesh -11,242, +Raycaster -8,702, +AnimationMixer -962, WebGLRenderer app -10,082. On their own the clips organ adds 5,460 B to +AnimationMixer and the picking organ 5,265 B to +Raycaster.
+WebGLRenderer app: +3 KB three.js r188 itself: pristine r188 is +2,942 B min+gzip over pristine r187 on this entry (135,206 -> 138,148, gate's bundle-worker), more than the +2,712 B this release step adds over trunk d738761, so 3rs's own share is below zero (measured at release/r188 eb5145e1)

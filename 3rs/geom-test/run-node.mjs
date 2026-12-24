@@ -2,6 +2,8 @@
 // GEOM_ARENA_MB=n: arena mode (seam memory fixed, n MB for organs). GEOM_PREFILL_MB=n: hold n MB of the shared
 // memory first, so every later address is above it (addresses past 2^31), in either mode.
 globalThis.__3RS = Object.assign( { alwaysWasm: true }, process.env.GEOM_ARENA_MB ? { geomArena: true, growth: 'fixed', organHeapMB: Number( process.env.GEOM_ARENA_MB ) } : {} );
+import { register } from 'node:module';
+register( 'data:text/javascript,' + encodeURIComponent( `export async function resolve( s, c, n ) { return s === 'three' ? { url: '${new URL( '../../src/Three.js', import.meta.url ).href}', shortCircuit: true } : n( s, c ); }` ) ); // the addons' 'three' is this tree's, not build/
 const THREE = await import( '../../src/Three.js' );
 await ( await import( '../gate/pages/organs.js' ) ).organsHere( new URL( '../../', import.meta.url ).href );
 const BGU = await import( '../../examples/jsm/utils/BufferGeometryUtils.js' );

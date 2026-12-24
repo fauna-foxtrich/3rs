@@ -17,7 +17,7 @@
 //   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
 //   --tree DIR    another checkout of 3rs in place of this one
 //   --keep N      stop after N different signatures (default 40); every signature is shrunk and printed once
-// Pristine r187 is taken from git (7e89746) into the temp directory, or from STOCK_TREE. Exit 1 on any difference.
+// Pristine stock three (3rs/stock.mjs) is taken from git (STOCK_REF) into the temp directory, or from STOCK_TREE. Exit 1 on any difference.
 import { Worker } from 'node:worker_threads';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,21 +30,21 @@ import { KNOWN } from './known.mjs';
 import { addKids } from './kids.mjs';
 import { addCopies, addFields, addProxies } from './own.mjs';
 import { addDepth, addPorts } from './ports.mjs';
+import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 os.setPriority( Math.max( os.getPriority(), 15 ) ); // long and hungry: whatever else the machine does goes first (its child processes inherit it)
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), subject = path.resolve( opt0( 'tree', tree ) );
 function opt0( k, d ) { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; }
-const R187 = '7e89746a687b';
 const args = process.argv.slice( 2 );
 const has = k => args.includes( '--' + k ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
 
 function pristine() {
 
 	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + R187 + '-' + os.userInfo().uid );
+	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
 	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
 	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', tree, 'archive', R187, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
+	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', tree, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
 	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
 	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; } // another run was first
 	return dir;
@@ -108,7 +108,7 @@ await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the 
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
 await ( await import( '../../gate/pages/organs.js' ) ).organsHere( pathToFileURL( path.resolve( subject ) ).href + '/' ); // fetched organs: bulk geometry goes to the kernel from the first case on
-if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
+if ( A === B || A.REVISION !== STOCK_REVISION ) throw new Error( 'pristine stock three did not load' );
 
 // a case that never ends (an endless loop in one of the copies) is a finding too: a second thread names it and stops the run
 const beat = new Int32Array( new SharedArrayBuffer( 8 ) );

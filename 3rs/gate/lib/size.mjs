@@ -29,7 +29,8 @@ export async function buildSizes( ctx, tree, writeDir = null ) {
 const builds = {};
 export function ensureBuild( ctx, which ) {
 
-	return builds[ which ] = builds[ which ] || ( async () => {
+	const key = which === 'head' ? which : ctx.base.sha; // in a release step the parts have two bases (run.mjs)
+	return builds[ key ] = builds[ key ] || ( async () => {
 
 		if ( which === 'head' ) { const dir = path.join( ctx.cacheDir, 'head-build-' + process.pid ); ctx.tmp.push( dir ); return { dir, ...( wrap( await buildSizes( ctx, ctx.tree, dir ) ) ) }; }
 		const dir = path.join( ctx.cacheDir, ctx.base.sha, 'build' );

@@ -21,9 +21,9 @@ import { raycastKernel, raycastMesh, raycastRelease, raycastSlow, raycastWasm } 
 import { RAYCAST_WASM } from './raycast.wasm.js';
 import { pick } from './pick.js';
 import { BackSide, FrontSide } from '../constants.js';
-import { Matrix4 } from '../math/Matrix4.js';
 import { Ray } from '../math/Ray.js';
 import { Vector3 } from '../math/Vector3.js';
+import { Vector4 } from '../math/Vector4.js';
 
 // Below these sizes stock's loop is at least as quick (measured: 3rs/reports/picking.md).
 const MIN = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )() ? { segments: 1, points: 1, triangles: 1, deformed: 1, bones: 0 } : { segments: 32, points: 48, triangles: 24, deformed: 16, bones: 0.125 };
@@ -41,12 +41,11 @@ function tally( done ) {
 // three's own methods, as they are when this module loads. (Those of the classes that can be hit, and of the attributes,
 // come from the classes themselves: getters.js.)
 const _stock = /*@__PURE__*/ ( ( r = Ray.prototype ) => ( {
-	triangle: r.intersectTriangle, segment: r.distanceSqToSegment, point: r.distanceSqToPoint, read: Vector3.prototype.fromBufferAttribute, push: Array.prototype.push
+	triangle: r.intersectTriangle, segment: r.distanceSqToSegment, point: r.distanceSqToPoint, read: Vector3.prototype.fromBufferAttribute, read4: Vector4.prototype.fromBufferAttribute, push: Array.prototype.push
 } ) )();
 
 // ---- copies in the scratch block ------------------------------------------------------------------------------------
 
-const _offset = /*@__PURE__*/ new Matrix4();
 let busy = false; // one user at a time: user code that runs inside (an accessor property) and casts again gets stock
 let block = 0, size = 0;
 let P = 0, N = 0, IDX = 0, M = 0, OUT = 0; // vertices, how many; indices (0: none), how many; candidates
@@ -96,12 +95,13 @@ function copy( a, wide, first, at ) {
 
 }
 
-// Copies the drawn range [ start, end ) of a geometry and, for a mesh, puts every vertex where getVertexPosition does.
+// Copies the drawn range [ start, end ) of a geometry and, for a mesh, puts every vertex where getVertexAttribute( 'position' ) does
+// (`skin`: SkinnedMesh's, else Mesh's).
 // Returns the kernel; null: stock.
-function load( geometry, start, end, mesh ) {
+function load( geometry, start, end, mesh, skin ) {
 
 	const index = geometry.index, position = geometry.attributes.position, m = end - start;
-	if ( busy || organOff( 'picking' ) || organOff( 'raycast' ) || Vector3.prototype.fromBufferAttribute !== _stock.read ) return null;
+	if ( busy || organOff( 'picking' ) || organOff( 'raycast' ) || Vector3.prototype.fromBufferAttribute !== _stock.read || Vector4.prototype.fromBufferAttribute !== _stock.read4 ) return null;
 	const n = index !== null ? position.count : m;
 	if ( ! Number.isInteger( start ) || ! Number.isInteger( n ) || ! Number.isInteger( m ) || end > ( index || position ).count ) return null;
 	if ( index !== null && ( n < 0 || n > 4 * m + 1024 || index.isInterleavedBufferAttribute === true || index.normalized || index.itemSize !== 1 || stockReads( index ) === false || end > index.array.length ) ) return null; // (few indices into many vertices: the copy would cost more than the loop)
@@ -112,9 +112,9 @@ function load( geometry, start, end, mesh ) {
 	try {
 
 		const g = geometry.morphAttributes.position, influences = mesh !== null && g ? mesh.morphTargetInfluences : undefined;
-		const skeleton = mesh !== null && mesh.getVertexPosition !== own.mesh.getVertexPosition ? mesh.skeleton : null;
+		const skeleton = skin ? mesh.skeleton : null;
 		const nb = skeleton !== null ? skeleton.bones.length : 0;
-		P = room( n * ( 24 + ( influences ? 48 : 0 ) + ( skeleton !== null ? 64 : 0 ) ) + nb * 128 + 256 + m * 8 );
+		P = room( n * ( 24 + ( influences ? 48 : 0 ) + ( skeleton !== null ? 64 : 0 ) ) + nb * 256 + 256 + m * 8 );
 		N = n; M = m;
 		let at = P + n * 24;
 		copy( position, 3, index !== null ? 0 : start, P );
@@ -144,7 +144,14 @@ function load( geometry, start, end, mesh ) {
 			copy( geometry.attributes.skinWeight, 4, index !== null ? 0 : start, at + n * 32 );
 			let b = bones / 8;
 
-			for ( let i = 0; i < nb; i ++, b += 16 ) slab.F64.set( _offset.multiplyMatrices( worldOf( skeleton.bones[ i ] ), skeleton.boneInverses[ i ] ).elements, b );
+			for ( let i = 0; i < nb; i ++, b += 32 ) {
+
+				const world = worldOf( skeleton.bones[ i ] ).elements; // may grow the memory: before slab.F64 is read
+				slab.F64.set( skeleton.boneInverses[ i ].elements, b );
+				slab.F64.set( world, b + 16 );
+
+			}
+
 			slab.F64.set( mesh.bindMatrix.elements, b );
 			slab.F64.set( mesh.bindMatrixInverse.elements, b + 16 );
 			if ( k.pick_skin( P, n, at, at + n * 32, bones, nb, b * 8 ) !== 0 ) return null;
@@ -202,9 +209,9 @@ function isData( o, ...names ) {
 
 function plain( raycaster, intersects, geometry ) {
 
-	const a = geometry.attributes;
+	const a = geometry.attributes, m = geometry.morphAttributes; // (skinIndex and skinWeight, which a normal goes through: copy)
 	return Array.isArray( intersects ) && intersects.push === _stock.push && isData( raycaster, 'near', 'far', 'ray', 'params' ) && isData( raycaster.ray, 'origin', 'direction' ) &&
-		isData( geometry, 'index', 'drawRange', 'boundingBox', 'attributes' ) && [ a.uv, a.uv1, a.normal ].every( x => ! x || stockReads( x ) );
+		isData( geometry, 'index', 'drawRange', 'boundingBox', 'attributes', 'morphAttributes' ) && [ a.uv, a.uv1, a.normal ].concat( m.uv, m.uv1, m.normal ).every( x => ! x || stockReads( x ) );
 
 }
 
@@ -215,7 +222,7 @@ function lines( object, raycaster, intersects, ray, limit, check ) {
 
 	const geometry = object.geometry, index = geometry.index, dr = geometry.drawRange, o = ray.origin, d = ray.direction;
 	const start = Math.max( 0, dr.start ), end = Math.min( ( index || geometry.attributes.position ).count, dr.start + dr.count );
-	const k = end - start >= MIN.segments && ray.distanceSqToSegment === _stock.segment ? load( geometry, start, end, null ) : null;
+	const k = end - start >= MIN.segments && ray.distanceSqToSegment === _stock.segment ? load( geometry, start, end, null, false ) : null;
 	const list = k !== null ? result( k.pick_lines( P, N, IDX, M, o.x, o.y, o.z, d.x, d.y, d.z, limit, OUT, object.isLineSegments ? 2 : 1, object.isLineLoop ? 1 : 0 ) ) : null;
 	if ( list === null || ( list.length > 0 && plain( raycaster, intersects, geometry ) === false ) ) return tally( false );
 
@@ -236,7 +243,7 @@ function points( object, raycaster, intersects, ray, limit, matrixWorld, test, p
 
 	const geometry = object.geometry, index = geometry.index, position = geometry.attributes.position, dr = geometry.drawRange, o = ray.origin, d = ray.direction;
 	const start = Math.max( 0, dr.start ), end = Math.min( ( index || position ).count, dr.start + dr.count );
-	const k = end - start >= MIN.points && ray.distanceSqToPoint === _stock.point ? load( geometry, start, end, null ) : null;
+	const k = end - start >= MIN.points && ray.distanceSqToPoint === _stock.point ? load( geometry, start, end, null, false ) : null;
 	const list = k !== null ? result( k.pick_points( P, N, IDX, M, o.x, o.y, o.z, d.x, d.y, d.z, limit, OUT ) ) : null;
 	if ( list === null || ( list.length > 0 && plain( raycaster, intersects, geometry ) === false ) ) return tally( false );
 
@@ -254,14 +261,15 @@ function points( object, raycaster, intersects, ray, limit, matrixWorld, test, p
 /** Mesh._computeIntersections. `check`: Mesh.js's checkGeometryIntersection. */
 function mesh( object, raycaster, intersects, ray, check ) {
 
-	const three = own.mesh.getVertexPosition, f = object.getVertexPosition;
+	const three = own.mesh.getVertexAttribute, f = object.getVertexAttribute; // (three's loop does not ask getVertexPosition since r188)
 	if ( ray.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read ) return false;
+	if ( own.mesh.proto.getVertexAttribute !== three ) return tally( false ); // SkinnedMesh's calls it
 	if ( f === three && raycastMesh( object, raycaster, intersects, ray, check ) ) return true;
 
 	// what the BVH declined (morphed, skinned, integer positions ...): every triangle in one call
 	const drawn = object.geometry.index || object.geometry.attributes.position;
 	if ( drawn === undefined || ! ( drawn.count >= 3 * MIN.deformed ) ) return tally( false ); // the least of the minimums, first
-	const skin = own.skin !== null && f === own.skin.getVertexPosition && object.applyBoneTransform === own.skin.applyBoneTransform && own.mesh.proto.getVertexPosition === three;
+	const skin = own.skin !== null && f === own.skin.getVertexAttribute && object.applyBoneTransform === own.skin.applyBoneTransform;
 	const done = tally( ( f === three || skin ) && triangles( object, raycaster, intersects, ray, check, skin, drawn ) );
 	if ( done === false ) raycastSlow( object.geometry );
 	return done;
@@ -291,7 +299,7 @@ function triangles( object, raycaster, intersects, ray, check, skin, drawn ) {
 
 	}
 
-	const k = tris >= min ? load( geometry, lo, hi, object ) : null;
+	const k = tris >= min ? load( geometry, lo, hi, object, skin ) : null;
 	if ( k === null ) return false;
 	let found = 0;
 

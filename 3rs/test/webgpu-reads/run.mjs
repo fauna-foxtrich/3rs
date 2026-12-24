@@ -1,7 +1,7 @@
 // WebGPURenderer: what user code may do to an object while it is drawn, on r187 and on this tree, call for call.
 //   node 3rs/test/webgpu-reads/run.mjs [--only name,name] [--random 200 [--seed 1]] [--webgl2] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
-// Pristine r187: STOCK_TREE, else taken from git ( 7e89746 ) into the temp directory.
+// Pristine stock three (3rs/stock.mjs): STOCK_TREE, else taken from git ( STOCK_REF ) into the temp directory.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,15 +10,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases, quiet } from './cases.mjs';
 import { program } from './random.mjs';
 import { load, play, differ } from './world.mjs';
+import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
-const here = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ), R187 = '7e89746a687b';
+const here = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' );
 
 export function stockTree() {
 
 	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), `3rs-webgpu-r187-${os.userInfo().username}` );
-	if ( ! fs.existsSync( dir + '/ok' ) ) { fs.mkdirSync( dir, { recursive: true } ); const tar = execFileSync( 'git', [ '-C', here, 'archive', R187, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ); execFileSync( 'tar', [ '-x', '-C', dir ], { input: tar } ); fs.writeFileSync( dir + '/ok', '' ); }
+	const dir = path.join( os.tmpdir(), `3rs-webgpu-${STOCK_REF}-${os.userInfo().username}` );
+	if ( ! fs.existsSync( dir + '/ok' ) ) { fs.mkdirSync( dir, { recursive: true } ); const tar = execFileSync( 'git', [ '-C', here, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ); execFileSync( 'tar', [ '-x', '-C', dir ], { input: tar } ); fs.writeFileSync( dir + '/ok', '' ); }
 	return dir;
 
 }

@@ -5,10 +5,10 @@ import { build } from '/@survey/scenes.js';
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const median = a => { const s = Float64Array.from( a ).sort(); return s.length ? ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2 : NaN; };
 
-window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, readall, sort, own, WARM, CPU, IV, CAP } ) {
+window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, readall, sort, own, mix, WARM, CPU, IV, CAP } ) {
 
 	const THREE = await import( prefix + 'src/Three.js' );
-	const opts = { shadow, read, readall, sort, own, prefix, tag };
+	const opts = { shadow, read, readall, sort, own, mix, prefix, tag };
 	if ( kind === 'gltf' ) {
 
 		const [ a, b, c ] = await Promise.all( [ 'loaders/GLTFLoader.js', 'loaders/DRACOLoader.js', 'objects/Sky.js' ].map( p => import( prefix + 'examples/jsm/' + p ) ) );
@@ -45,6 +45,8 @@ window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, re
 	let prev = null;
 	await phase( IV, CAP, i => { const now = performance.now(); if ( prev !== null && i > 4 ) ivs.push( now - prev ); prev = now; step( false ); } );
 	const c1 = count(), ran = {}; for ( const k in c1 ) ran[ k ] = c1[ k ].map( ( v, i ) => ( v - c0[ k ][ i ] ) / ( f - f0 ) ); // per frame
-	return { ran, cpu: median( cpus ), app: median( apps ), frame: median( ivs ), n: [ cpus.length, ivs.length ], buildMs, calls: S.renderer.info.render.calls };
+	// after the timing: where everything stands. Equal between builds when the pages ran equally many frames ( SMOKE=1 )
+	let where = 0; S.scene.traverse( o => { for ( const v of o.matrixWorld.elements ) where += Math.abs( v ); } );
+	return { frames: f, where, ran, cpu: median( cpus ), app: median( apps ), frame: median( ivs ), n: [ cpus.length, ivs.length ], buildMs, calls: S.renderer.info.render.calls };
 
 };

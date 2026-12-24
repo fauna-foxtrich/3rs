@@ -15,6 +15,7 @@ import { unit } from './lib/unit.mjs';
 import { oracle } from './lib/oracle.mjs';
 import { differential } from './lib/diff.mjs';
 import { trace } from './lib/trace.mjs';
+import { STOCK_REF, STOCK_REVISION } from '../stock.mjs';
 import { size } from './lib/size.mjs';
 import { pixels } from './lib/pixels.mjs';
 import { speed } from './lib/speed.mjs';
@@ -43,7 +44,7 @@ if ( flag( 'help' ) || flag( 'h' ) ) {
   --changes-draw-stream   the change declares that it alters the GL call stream (or add a line to 3rs/DRAW-STREAM-CHANGES.md)
   --examples a,b          pixel A/B on these examples only        --trace-examples a,b|none   examples to trace
   --speed-scenes k:n,...  speed on these scenes only              --speed-rounds N
-  --stock <ref>           the pristine stock build speed is measured against (default 7e89746, three r187)
+  --stock <ref>           the pristine stock build speed is measured against (default STOCK_REF in 3rs/stock.mjs)
   --allow-software        run pixels/speed without a GPU (advisory, never authoritative)
   --no-cache  --keep-base  --verbose
   env: GATE_PORT (first of 10 ports, default 8310) or GATE_PORTS (ten, comma-separated), GATE_CHROME, GATE_VK_ICD
@@ -79,6 +80,19 @@ const ctx = {
 	examples: list( 'examples' ) || [], traceExamples: opt( 'trace-examples' ) === 'none' ? [] : list( 'trace-examples' ),
 	speedScenes: list( 'speed-scenes' ) ? list( 'speed-scenes' ).map( s => { const [ k, n ] = s.split( ':' ); return [ k, Number( n ) ]; } ) : null, speedRounds: opt( 'speed-rounds' ) ? Number( opt( 'speed-rounds' ) ) : null, stockRef: opt( 'stock' ),
 };
+// A release step (3rs/UPSTREAM.md): the stock release the base follows is not the one the head follows. Upstream's tests, its own
+// GL calls and its new or removed unit tests are then not this change's: the grader's test files, the unit tests and the call
+// streams are compared with the head's stock release itself (deviations' maintainer-only check still looks at the base).
+// A base without 3rs/stock.mjs follows r187, the stock release before there was one.
+const stockOf = sha => { const m = /STOCK_REF\s*=\s*'([0-9a-f]+)'/.exec( gitOk( tree, 'show', `${sha}:3rs/stock.mjs` ) || '' ); return m ? m[ 1 ] : '7e89746'; };
+const baseStock = stockOf( baseSha ), stockSha = ( gitOk( tree, 'rev-parse', '--verify', STOCK_REF + '^{commit}' ) || '' ).trim();
+if ( stockSha && stockSha !== baseSha && stockSha !== ( gitOk( tree, 'rev-parse', '--verify', baseStock + '^{commit}' ) || '' ).trim() ) {
+
+	ctx.release = { from: baseStock, to: STOCK_REF, revision: STOCK_REVISION, base: { ref: STOCK_REF, sha: stockSha, tree: null } };
+
+}
+// a view of ctx made when the component starts (so that it sees what was put in ctx after this point), sharing the base object
+const againstStock = c => c.release ? { ...c, base: c.release.base, graderBase: c.base } : c;
 fs.mkdirSync( out, { recursive: true } );
 fs.mkdirSync( ctx.cacheDir, { recursive: true } );
 
@@ -108,12 +122,13 @@ try {
 
 	log( `${mode} gate on ${head.branch || head.sha.slice( 0, 9 )}${head.dirty ? ' (+' + head.dirty + ' uncommitted)' : ''} against ${baseRef} (${baseSha.slice( 0, 9 )}); ${chrome.version}` );
 	if ( organSha !== baseSha ) log( `bundle and coverage against ${ctx.organBase.label} (the organ reference)` );
-	await run( 'deviations', async c => deviations( c ) );
+	if ( ctx.release ) log( `release step: base follows stock ${ctx.release.from}, head r${ctx.release.revision} (${ctx.release.to}); deviations, unit and trace compare with ${ctx.release.to}` );
+	await run( 'deviations', async c => deviations( againstStock( c ) ) );
 	// CPU-only components that do not disturb each other run together
-	await Promise.all( [ run( 'unit', unit ), run( 'oracle', oracle ), run( 'size', size ), run( 'bundle', bundle ) ] );
+	await Promise.all( [ run( 'unit', c => unit( againstStock( c ) ) ), run( 'oracle', oracle ), run( 'size', size ), run( 'bundle', bundle ) ] );
 	await run( 'diff', differential );
 	await run( 'anim-stock', animStock );
-	await run( 'trace', trace );
+	await run( 'trace', c => trace( againstStock( c ) ) );
 	await run( 'coverage', coverage );
 	await run( 'churn', churn ); // alone: it measures memory
 	if ( mode === 'full' && ( wanted.includes( 'pixels' ) || wanted.includes( 'speed' ) ) ) {
@@ -128,6 +143,7 @@ try {
 } finally {
 
 	dropBaseTree( ctx );
+	if ( ctx.release ) dropBaseTree( againstStock( ctx ) );
 	for ( const d of ctx.tmp ) fs.rmSync( d, { recursive: true, force: true } );
 	cleanupSync();
 
@@ -152,7 +168,7 @@ const board = {
 			: authoritative ? 'may merge' : mode === 'full' ? 'passes, but this run is not authoritative (no real GPU, or --only): it cannot approve a merge' : 'passes the quick gate; the maintainer\'s --full run on a real GPU decides pixels and speed' },
 	headline: {
 		tests: u ? `+${u.plus} −${u.minus}` : 'not run',
-		speed: sp && sp.geomean ? `geometric mean ×${sp.geomean.toFixed( 2 )} over ${sp.scenes.length} scenes vs pristine stock r187${sp.geomeanVsBase ? `, ×${sp.geomeanVsBase.toFixed( 2 )} vs base` : ''}${sp.status === 'inconclusive' ? ' (INCONCLUSIVE: noisy control)' : ''}` : mode === 'full' ? 'not measured' : 'not measured (--quick)',
+		speed: sp && sp.geomean ? `geometric mean ×${sp.geomean.toFixed( 2 )} over ${sp.scenes.length} scenes vs pristine stock r${ STOCK_REVISION }${sp.geomeanVsBase ? `, ×${sp.geomeanVsBase.toFixed( 2 )} vs base` : ''}${sp.status === 'inconclusive' ? ' (INCONCLUSIVE: noisy control)' : ''}` : mode === 'full' ? 'not measured' : 'not measured (--quick)',
 		render: `${renderGate.by}: ${renderGate.result}`
 	},
 	renderGate, declared: ctx.declared,

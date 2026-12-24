@@ -1,5 +1,5 @@
 // 3rs organ `data`: the loops over whole arrays that organ `geom` leaves to JavaScript: attributes that are interleaved,
-// normalized, half floats or of another kind than Float32, line distances, wireframe indices, morph target textures.
+// normalized or of another kind than Float32, line distances, wireframe indices, morph target textures.
 // Rust: 3rs/kernel/src/data.rs, a module of its own (data.wasm) that nothing asks for before the first such operation on
 // ASK elements. Scratch memory is geom.js's.
 //
@@ -37,7 +37,7 @@ const vectors = () => same( Vector2.prototype, V2 ) && same( Vector3.prototype, 
 // data_run's operations; 0 .. 3 are geom.js's APPLY_*, 4 normalizeNormals
 const BOX = 5, SPHERE = 6, NORMALS = 7, TANGENTS = 8, LINE = 9, PICK = 10, MORPH = 11, WIRE = 12, RADIUS = 14;
 
-// What the kernel knows a typed array's kind by (data.rs, kind): the length of its name and its element size. NaN: no typed array.
+// What the kernel knows a typed array's kind by (data.rs, kind; r188's Float16BufferAttribute holds a Float16Array): the length of its name and its element size. NaN: no typed array.
 function kind( array ) { return ( array[ Symbol.toStringTag ] || '' ).length * 10 + array.BYTES_PER_ELEMENT; }
 
 /** An array and how to read it: kind, stride, offset, count, scale (of a normalized attribute), as the kernel wants them. */
@@ -69,20 +69,20 @@ function blocks( list, fn ) {
 function read( a, row = 48 ) {
 
 	if ( ! a ) return null;
-	const half = a.isFloat16BufferAttribute === true, data = a.isInterleavedBufferAttribute === true ? a.data : null, array = data !== null ? data.array : a.array;
-	if ( ! array || ! ( array.byteLength <= a.count * ( ALWAYS ? Infinity : row ) ) || same( a, data !== null ? own.interleaved : ( half ? own.half : own.plain ) ) === false ) return null;
-	return lane( array, kind( array ) * ( half ? 2 : 1 ), data !== null ? data.stride : a.itemSize, data !== null ? a.offset : 0, a.count, a.normalized ? ( half ? 65535 : a._normalizationScale || - 1 ) : 0 );
+	const data = a.isInterleavedBufferAttribute === true ? a.data : null, array = data !== null ? data.array : a.array;
+	if ( ! array || ! ( array.byteLength <= a.count * ( ALWAYS ? Infinity : row ) ) || same( a, data !== null ? own.interleaved : own.plain ) === false ) return null;
+	return lane( array, kind( array ), data !== null ? data.stride : a.itemSize, data !== null ? a.offset : 0, a.count, a.normalized ? a._normalizationScale || - 1 : 0 );
 
 }
 
 function big( n, min ) { return n >= ( ALWAYS ? 0 : min ); }
 
 // An operation on attribute `a` and whatever else, from `min` elements on. A plain Float32 one is geom's, or three's, and is
-// turned away here, before anything that costs: most calls are of that kind and small.
-function odd( min, fn ) {
+// turned away here, before anything that costs: most calls are of that kind and small. `half`: does a Float16Array gain?
+function odd( min, fn, half = true ) {
 
 	const op = once( fn, false, tally );
-	return ( a, b, c, d, e, f ) => big( a.count, min ) && ( a.isInterleavedBufferAttribute === true || a.normalized || ! ( a.array instanceof Float32Array ) ) && vectors() && op( a, b, c, d, e, f );
+	return ( a, b, c, d, e, f ) => big( a.count, min ) && ( a.isInterleavedBufferAttribute === true || a.normalized || ! ( a.array instanceof Float32Array ) ) && ( half || ALWAYS || kind( a.array ) !== 122 ) && vectors() && op( a, b, c, d, e, f );
 
 }
 
@@ -122,15 +122,14 @@ const as = C => ( b, p, n ) => new C( b.slice( p, p + n ) );
 
 /**
  * applyMatrix4 / applyMatrix3 / applyNormalMatrix / transformDirection, `op` as geom.js's APPLY_*; normalizeNormals, `op` 4.
- * Numbers that need no conversion: floats gain from 20000 elements on, but not from normalizing alone; integers hardly ever.
+ * Numbers that need no conversion: floats gain from 20000 elements on, but not from normalizing alone; integers hardly ever, and half floats in none of the three of `half` false.
  */
 export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => {
 
-	const half = a.isFloat16BufferAttribute, l = [ read( a, 32 ) ], e = m ? m.elements : [], go = l => run( op, l, 0, e );
-	if ( ! ( a.normalized || half || big( a.count, op !== 4 && /^F/.test( a.array[ Symbol.toStringTag ] ) ? 20000 : Infinity ) ) || ( op === 1 && a.itemSize !== 3 ) ) return false;
-	return half ? go( l ) : blocks( l, go ); // a half float can turn out to be three's half-way
+	const e = m ? m.elements : [];
+	return ( a.normalized || big( a.count, op !== 4 && /^F/.test( a.array[ Symbol.toStringTag ] ) ? 20000 : Infinity ) ) && ( op !== 1 || a.itemSize === 3 ) && blocks( [ read( a, 32 ) ], l => run( op, l, 0, e ) );
 
-} );
+}, false );
 
 // Bounds of attribute `a`, in blocks. What the kernel leaves is what it goes on from: centre, radius, box, square of the radius.
 function bounds( a, ops ) {
@@ -149,7 +148,7 @@ export const dataBox = /*@__PURE__*/ odd( 10000, ( a, box ) => {
 	min.x = r[ 4 ]; min.y = r[ 5 ]; min.z = r[ 6 ]; max.x = r[ 7 ]; max.y = r[ 8 ]; max.z = r[ 9 ];
 	return true;
 
-} );
+}, false );
 
 /** BufferGeometry.computeBoundingSphere: centre and radius, morph targets included. boxStock(): are Box3's methods three's own? */
 export const dataSphere = /*@__PURE__*/ odd( 2500, ( a, sphere, morphs, relative, boxStock ) => {
@@ -161,7 +160,7 @@ export const dataSphere = /*@__PURE__*/ odd( 2500, ( a, sphere, morphs, relative
 	sphere.radius = r[ 3 ];
 	return true;
 
-} );
+}, false );
 
 /** BufferGeometry.computeVertexNormals; with `normalize`, normalizeNormals() too. */
 export const dataNormals = /*@__PURE__*/ odd( 64, ( a, index, normal, normalize ) => {
@@ -172,9 +171,9 @@ export const dataNormals = /*@__PURE__*/ odd( 64, ( a, index, normal, normalize 
 
 } );
 
-/** BufferGeometry.computeTangents: both loops. No groups: the whole index. */
+/** BufferGeometry.computeTangents: both loops. No groups: the whole index. A group ends with the index at the latest. */
 export const dataTangents = /*@__PURE__*/ odd( 64, ( a, index, normal, uv, tangent, groups ) =>
-	run( TANGENTS, [ ...[ a, normal, uv, tangent ].map( b => read( b, 144 ) ), read( index ) ], 3, groups.flatMap( g => [ g.start, g.count ] ), a.count * 113 + 8 + index.count * 4 ) );
+	run( TANGENTS, [ ...[ a, normal, uv, tangent ].map( b => read( b, 144 ) ), read( index ) ], 3, groups.flatMap( g => [ g.start, Math.min( index.count, g.start + g.count ) ] ), a.count * 113 + 8 + index.count * 4 ) );
 
 /** computeLineDistances of Line, or of LineSegments: the distances as a new Float32Array. */
 export const dataLine = /*@__PURE__*/ once( ( a, segments ) => {

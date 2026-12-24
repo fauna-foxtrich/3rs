@@ -52,7 +52,7 @@ class Points extends Object3D {
 		this.geometry = geometry;
 
 		/**
-		 * The line material.
+		 * The points material.
 		 *
 		 * @type {Material|Array<Material>}
 		 * @default PointsMaterial
@@ -167,7 +167,7 @@ class Points extends Object3D {
 		_inverseMatrix.copy( matrixWorld ).invert();
 		_ray.copy( raycaster.ray ).applyMatrix4( _inverseMatrix );
 
-		const localThreshold = threshold / ( ( this.scale.x + this.scale.y + this.scale.z ) / 3 );
+		const localThreshold = threshold / matrixWorld.getMaxScaleOnAxis();
 		const localThresholdSq = localThreshold * localThreshold;
 
 		const organ = raysFor( geometry, 'points' );

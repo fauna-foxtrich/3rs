@@ -59,8 +59,8 @@
 // pass (cullHeldRecheck) and before each replan of the submit replay (cullHeldRows); F1, 3rs/reports/held-matrix.md.
 
 import { kidsOf } from './kids.js';
-import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
-import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
+import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, beforeUserCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
@@ -88,6 +88,7 @@ function init() {
 	// way (a fetched kernel: slab.js, "loading the kernel"). Until it is, cullProject returns 0 (stock).
 	COL = slab.addColumn( 'cull', Uint8Array, 32 );
 	META = slab.column( 'meta' );
+	beforeUserCode( () => undoLods( _fillAt ) );
 	bPARAMS = slab.alloc( 416 );
 	P_F64 = bPARAMS >>> 3; P_U32 = ( bPARAMS + 328 ) >>> 2;
 	slab.onKernel( k => {
@@ -802,9 +803,11 @@ function ownSkeleton( o ) {
 
 }
 
-// What updateLods() wrote before three's walk would have got to the LOD: ( position, object, old value ), a level's `visible`
-// or a LOD's _currentLevel; only what changed. Taken back for those the walk has not reached when a render throws, or when
-// the rest of it becomes three's own, which then updates them at its own moment.
+// What updateLods() wrote before three's walk would have got to the LOD: ( position, object, old value, true for a LOD's
+// _currentLevel, null for its _transitionProgress, false for a level's `visible` ); only what changed. Taken back for the LODs the walk has not reached, when a
+// render throws and before user code runs in there: it sees them as they were, what it writes stays, and the rest of the
+// walk becomes three's own, which updates them at its own moment. All of it goes by userCode() (render.js) but a frustum
+// test or bounds of the user's (fill). Not so for a getter that three's code reads: case lod-seen-by-getter.
 const _lodLog = [];
 let _fillAt = - 1; // the position whose object three's code has in hand (fill)
 
@@ -812,11 +815,11 @@ function undoLods( k ) {
 
 	const L = _lodLog;
 
-	for ( let j = L.length - 3; j >= 0; j -= 3 ) {
+	for ( let j = L.length - 4; j >= 0; j -= 4 ) {
 
 		if ( L[ j ] <= k ) break; // in the order of the walk
 		const o = L[ j + 1 ], v = L[ j + 2 ];
-		if ( typeof v === 'number' ) { o._currentLevel = v; if ( _lodDone !== null ) _lodDone.delete( o ); } else if ( o.visible !== v ) o.visible = v;
+		if ( L[ j + 3 ] === true ) { o._currentLevel = v; if ( _lodDone !== null ) _lodDone.delete( o ); } else if ( L[ j + 3 ] === null ) o._transitionProgress = v; else if ( o.visible !== v ) o.visible = v;
 
 	}
 
@@ -824,22 +827,31 @@ function undoLods( k ) {
 
 }
 
-// three's own update() of a LOD updateLods() does not do itself. A level whose `visible` is not three's own is not looked at.
+// a `visible` that runs none of the user's code when it is read or written: three's accessor, or a plain property
+function plainVisible( o ) {
+
+	let p = o, d;
+	while ( p !== null && ( d = Object.getOwnPropertyDescriptor( p, 'visible' ) ) === undefined ) p = Object.getPrototypeOf( p );
+	return d !== undefined && ( d.get === undefined ? d.set === undefined : d.get === accessors[ 0 ] );
+
+}
+
+// three's own update() of a LOD updateLods() does not do itself. A level whose `visible` is an accessor of the user's is not looked at.
 function updateLogged( k, lod, camera ) {
 
-	const levels = lod.levels, was = [], cur = lod._currentLevel;
+	const levels = lod.levels, was = [], cur = lod._currentLevel, progress = lod._transitionProgress;
 
 	for ( let i = 0, l = levels.length; i < l; i ++ ) {
 
 		const o = levels[ i ].object, p = o[ kC ];
-		if ( p === undefined || ( U8[ p + R_CF ] & ( CF_KINDED | CF_SHADOW ) ) !== CF_KINDED || ( U8[ p + R_CF2 ] & CF2_ODDVIS ) !== 0 ) { lod.update( camera ); return; }
+		if ( ( p === undefined || ( U8[ p + R_CF ] & ( CF_KINDED | CF_SHADOW ) ) !== CF_KINDED ) && plainVisible( o ) === false ) { lod.update( camera ); return; } // (classified and not shadowed: three's accessor)
 		was.push( o, o.visible );
 
 	}
 
 	lod.update( camera );
-	_lodLog.push( k, lod, cur );
-	for ( let i = 0; i < was.length; i += 2 ) if ( was[ i ].visible !== was[ i + 1 ] ) _lodLog.push( k, was[ i ], was[ i + 1 ] );
+	_lodLog.push( k, lod, cur, true, k, lod, progress, null );
+	for ( let i = 0; i < was.length; i += 2 ) if ( was[ i ].visible !== was[ i + 1 ] ) _lodLog.push( k, was[ i ], was[ i + 1 ], false );
 
 }
 
@@ -868,7 +880,7 @@ function updateLods( c, ord, camera ) {
 		if ( lod.autoUpdate !== true ) continue;
 
 		const levels = lod.levels, l = levels.length, f = lodFlags[ j ], at = j * LOD_LEVELS;
-		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0;
+		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0 && lod.transition !== true; // r188's transition: update()'s (3rs/UPSTREAM.md)
 
 		for ( let i = 0; i < l && own; i ++ ) {
 
@@ -905,12 +917,13 @@ function updateLods( c, ord, camera ) {
 
 		}
 
-		if ( lod._currentLevel !== i - 1 ) { _lodLog.push( lodPos[ j ], lod, lod._currentLevel ); lod._currentLevel = i - 1; }
+		if ( lod._currentLevel !== i - 1 ) { _lodLog.push( lodPos[ j ], lod, lod._currentLevel, true ); lod._currentLevel = i - 1; }
+		if ( lod._transitionProgress !== 0 ) { _lodLog.push( lodPos[ j ], lod, lod._transitionProgress, null ); lod._transitionProgress = 0; } // r188: update() sets it so, out of transition
 
 		for ( let q = 0; q < l; q ++ ) {
 
 			const v = q === i - 1;
-			if ( ( ( U8[ recs[ at + q ] + R_CF ] & CF_VISIBLE ) !== 0 ) !== v ) { _lodLog.push( lodPos[ j ], seen[ at + q ], ! v ); seen[ at + q ].visible = v; }
+			if ( ( ( U8[ recs[ at + q ] + R_CF ] & CF_VISIBLE ) !== 0 ) !== v ) { _lodLog.push( lodPos[ j ], seen[ at + q ], ! v, false ); seen[ at + q ].visible = v; }
 
 		}
 
@@ -1006,7 +1019,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// the list's DrawItem table is not valid for this render unless the kernel path below finishes it
 	const tbl = list[ kDrawItems ];
 	if ( tbl !== undefined ) tbl.drop();
-	_pending = false; _lodDone = null; _heldOrd = null; _lodLog.length = 0;
+	_pending = false; _lodDone = null; _heldOrd = null; _lodLog.length = 0; _fillAt = - 1;
 
 	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
@@ -1023,7 +1036,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false,
-			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, escKinds: 0, mostlyStock: false,
+			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, handed: 0, escKinds: 0, mostlyStock: false,
 			bindVersion: 0, geos: [], bmats: [], geoSlot: [], matSlot: [], geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
 
@@ -1070,6 +1083,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// LOD.update() only writes the visible flag of the LOD's levels; stock runs it when the walk
 	// reaches the LOD, before it descends. Run them up front, parents before children.
 
+	const ep = userEpoch; // it moves before the walk if a getter renders: what is written here has then been taken back
+
 	if ( c.lods !== null ) {
 
 		ord.busy ++; // a user's LOD.update() may change the tree and have it updated: this record stays as it is
@@ -1094,7 +1109,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		let ok = false;
 		ord.busy ++;
 		try { ok = kindsSync( kinds, scene, geometryRecord, materialRecord ); } catch ( e ) { /* see syncInputs below */ } finally { ord.busy --; }
-		if ( ok === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) { undoLods( - 1 ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
+		if ( ok === false || userEpoch !== ep || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) { undoLods( - 1 ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
 
 	}
 
@@ -1141,7 +1156,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	} catch ( e ) { good = false; } finally { ord.busy --; }
 
-	if ( good === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) { undoLods( - 1 ); renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
+	if ( good === false || userEpoch !== ep || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) { undoLods( - 1 ); renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
 
 	const byRust = sortObjects === true && customSort === false;
 
@@ -1185,7 +1200,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
 	let r;
 	_fillAt = - 1;
-	try { r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth ); } catch ( e ) { undoLods( _fillAt ); throw e; } finally { ord.busy --; }
+	try { r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth ); } catch ( e ) { undoLods( _fillAt ); throw e; } finally { ord.busy --; _lodDone = null; } // (the walk around it, if this was a render inside one, has LODs of its own to do)
 	_lodLog.length = 0; // hold no objects
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
@@ -1198,11 +1213,13 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 // or with scene.matrixWorldAutoUpdate off). One that differs from the slab is left to stock for this render: CF_STALE
 // on its record, which the cull kernel, the shadow walk and the submit plan read. ( !== : a NaN counts as different,
 // -0 as equal to +0, as in the seam. ) Returns how many of the order's fast objects are held: none, and the
-// shadow pass's recheck (cullHeldRecheck) costs nothing.
+// shadow pass's recheck (cullHeldRecheck) costs nothing, unless a matrix was handed out since (c.handed): the code that
+// runs in between (a sort function, a shadow hook) may be the first to read one, and write it.
 function heldCompare( c, ord ) {
 
 	const F64 = slab.F64, fastFlags = c.fastFlags, stale = _stale;
 	let fastE = c.fastE, fastB = c.fastB, held = 0;
+	c.handed = worldsHanded;
 
 	for ( let j = 0, l = fastFlags.length; j < l; j ++ ) {
 
@@ -1268,7 +1285,7 @@ let _reAt = 0, _reSh = 0, _heldOrd = null; // _heldOrd: a WeakRef to this render
 export function cullHeldRecheck( ord, stamp ) {
 
 	const c = ord.cache;
-	if ( c === undefined || c === null || c.held === 0 || c.ordStamp !== ord.stamp || ( _reAt === stamp && _reSh === shadowEpoch ) ) return 0;
+	if ( c === undefined || c === null || ( c.held === 0 && c.handed === worldsHanded ) || c.ordStamp !== ord.stamp || ( _reAt === stamp && _reSh === shadowEpoch ) ) return 0;
 	_reAt = stamp; _reSh = shadowEpoch;
 	const n = _stale.length;
 	c.held = heldCompare( c, ord );
@@ -1718,6 +1735,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			const o = objs[ k ];
 			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
 			const bounds = ownTest( o ) || ownBounds( o ); // before the call: it computes them
+			if ( bounds ) undoLods( k );
 			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
 			if ( ok ) ok = account( t, list, k, b0, b1, b2, runs0 );
 			const user = bounds || ownSkeleton( o ); // see below

@@ -21,7 +21,7 @@
 // Nothing that user code can hold is a view onto wasm memory, with one exception: PropertyMixer.buffer (used
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
-import { slab, onQuaternionRebind, settleTRS, ownsTransform, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD, fast } from './slab.js';
+import { slab, onQuaternionRebind, settleTRS, ownsTransform, matrixFields, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD, fast } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -168,6 +168,7 @@ function buildSkeleton( skeleton, st ) {
 
 		if ( b ) {
 
+			matrixFields( b ); // a class field matrixWorld or matrix nothing has looked at yet (a bone outside any updated tree): goes foreign here
 			if ( b[ kForeign ] !== false ) return; // not slab-backed, or matrixWorld was replaced (or not an Object3D at all)
 			U32[ t + i * 2 ] = b[ kI ];
 			st.flags[ i ] = b[ kF ];
@@ -406,11 +407,11 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
 	const n = st.n;
 	const posBytes = ( ( pLen * 4 + 7 ) & ~ 7 ) >>> 0, idxBytes = ( ( iLen * ia.BYTES_PER_ELEMENT + 7 ) & ~ 7 ) >>> 0, wBytes = wLen * 4;
-	const base = scratchFor( 320 + n * 128 + posBytes + idxBytes + wBytes );
+	const base = scratchFor( 320 + posBytes + idxBytes + wBytes );
 	if ( base === 0 ) return false;
 
-	const bind = base, bindInverse = base + 128, out = base + 256, offsets = base + 320;
-	const pos = offsets + n * 128, idx = pos + posBytes, weights = idx + idxBytes;
+	const bind = base, bindInverse = base + 128, out = base + 256;
+	const pos = base + 320, idx = pos + posBytes, weights = idx + idxBytes;
 
 	const bm = mesh.bindMatrix.elements, bi = mesh.bindMatrixInverse.elements;
 	for ( let i = 0; i < 16; i ++ ) {
@@ -423,7 +424,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	copyIn( ia, iOff, iLen, idx );
 	copyIn( wa, wOff, wLen, weights );
 
-	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, offsets, out );
+	const rc = K().anim_skin_bounds( st.ptr, n, bind, bindInverse, pos, pStride, idx, iStride, indexKind, weights, wStride, count, mode, out );
 	slab.crossings ++;
 	nCrossings ++;
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
@@ -975,6 +976,20 @@ export function interpolantsHandedOut( action ) {
 	if ( action[ kAGen ] !== memGen && action[ kAGen ] !== undefined ) repointResults( action );
 	interpolantsReachable( action );
 	for ( const interpolant of action[ kInterpolants ] ) { retireKeyframes( interpolant.parameterPositions ); retireKeyframes( interpolant.sampleValues ); }
+
+}
+
+// r188: AnimationAction._setEndings sets every interpolant's _cachedIndex to 0 when the endings change. Reading
+// `action._interpolants` for that would hand them out (above), so it comes here: the interpolants and, while the kernel
+// holds them, their rows in the action's table (cachedIndex at [20]) are both set to 0.
+export function interpolantsResetCache( action ) {
+
+	const interpolants = action[ kInterpolants ];
+	if ( interpolants === undefined ) return;
+	if ( nCmd > 0 ) flush(); // a pending command reads the row
+	for ( let i = 0, n = interpolants.length; i !== n; ++ i ) interpolants[ i ]._cachedIndex = 0;
+	const at = action[ kAT ];
+	if ( at !== undefined && at.live ) for ( let k = 0; k < at.n; k ++ ) U32[ ( at.ptr + k * TRACK_BYTES + 20 ) >>> 2 ] = 0;
 
 }
 

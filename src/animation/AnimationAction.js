@@ -1,4 +1,4 @@
-import { actionEvaluate, makeInterpolant, interpolantsHandedOut, mixerHandedOut, kInterpolants, kPropertyBindings } from '../wasm/anim.js';
+import { actionEvaluate, makeInterpolant, interpolantsHandedOut, interpolantsResetCache, mixerHandedOut, kInterpolants, kPropertyBindings } from '../wasm/anim.js';
 import { WrapAroundEnding, ZeroCurvatureEnding, ZeroSlopeEnding, LoopPingPong, LoopOnce, LoopRepeat, NormalAnimationBlendMode, AdditiveAnimationBlendMode } from '../constants.js';
 
 /**
@@ -237,7 +237,9 @@ class AnimationAction {
 	}
 
 	/**
-	 * Defines the time when the animation should start.
+	 * Defines the time when the animation should start. The time is compared against
+	 * the global mixer time (see {@link AnimationMixer#time}), so to start after a delay,
+	 * pass `mixer.time + delay`.
 	 *
 	 * @param {number} time - The start time in seconds.
 	 * @return {AnimationAction} A reference to this animation action.
@@ -312,7 +314,8 @@ class AnimationAction {
 
 	/**
 	 * Fades the animation out by decreasing its weight gradually from `1` to `0`,
-	 * within the passed time interval.
+	 * within the passed time interval. When the fade completes, {@link AnimationAction#enabled}
+	 * is set to `false`, so call {@link AnimationAction#reset} before fading the action in again.
 	 *
 	 * @param {number} duration - The duration of the fade.
 	 * @return {AnimationAction} A reference to this animation action.
@@ -913,6 +916,8 @@ class AnimationAction {
 	_setEndings( atStart, atEnd, pingPong ) {
 
 		const settings = this._interpolantSettings;
+		const endingStart = settings.endingStart;
+		const endingEnd = settings.endingEnd;
 
 		if ( pingPong ) {
 
@@ -942,6 +947,14 @@ class AnimationAction {
 				settings.endingEnd = WrapAroundEnding;
 
 			}
+
+		}
+
+		// invalidate cache when endings change
+
+		if ( settings.endingStart !== endingStart || settings.endingEnd !== endingEnd ) {
+
+			interpolantsResetCache( this ); // 3rs: r188's loop over this._interpolants, without handing them out (src/wasm/anim.js)
 
 		}
 

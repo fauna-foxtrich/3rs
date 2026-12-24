@@ -11,7 +11,7 @@ import wasmAsync from './wasm-async.mjs';
 import release from './release.mjs';
 
 const { OUT = 'build-release', EMBED = '', MANGLE = '0' } = process.env;
-const wasm = wasmAsync( { embed: EMBED === 'all' ? true : EMBED.split( '+' ) } );
+const wasm = wasmAsync( { embed: EMBED === 'all' ? true : EMBED.split( '+' ), home: 'three/build' } );
 
 export default builds.map( ( { plugins, output, ...rest } ) => ( {
 	...rest,

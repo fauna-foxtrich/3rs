@@ -303,7 +303,7 @@ class Box3 {
 	 * necessary (unless the precise parameter is set to true).
 	 *
 	 * @param {Object3D} object - The 3D object that should expand the bounding box.
-	 * @param {boolean} precise - If set to `true`, the method expands the bounding box
+	 * @param {boolean} [precise=false] - If set to `true`, the method expands the bounding box
 	 * as little as necessary at the expense of more computation.
 	 * @return {Box3} A reference to this bounding box.
 	 */
@@ -463,6 +463,8 @@ class Box3 {
 	 */
 	intersectsSphere( sphere ) {
 
+		if ( sphere.isEmpty() ) return false;
+
 		// Find the point on the AABB closest to the sphere center.
 		this.clampPoint( sphere.center, _vector );
 
@@ -547,6 +549,13 @@ class Box3 {
 		_v1.subVectors( triangle.b, _center );
 		_v2.subVectors( triangle.c, _center );
 
+		// test 3 face normals from the aabb
+		if ( ! satForAxes( _aabbAxes, _v0, _v1, _v2, _extents ) ) {
+
+			return false;
+
+		}
+
 		// compute edge vectors for triangle
 		_f0.subVectors( _v1, _v0 );
 		_f1.subVectors( _v2, _v1 );
@@ -560,14 +569,6 @@ class Box3 {
 			_f0.z, 0, - _f0.x, _f1.z, 0, - _f1.x, _f2.z, 0, - _f2.x,
 			- _f0.y, _f0.x, 0, - _f1.y, _f1.x, 0, - _f2.y, _f2.x, 0
 		];
-		if ( ! satForAxes( axes, _v0, _v1, _v2, _extents ) ) {
-
-			return false;
-
-		}
-
-		// test 3 face normals from the aabb
-		axes = [ 1, 0, 0, 0, 1, 0, 0, 0, 1 ];
 		if ( ! satForAxes( axes, _v0, _v1, _v2, _extents ) ) {
 
 			return false;
@@ -741,7 +742,7 @@ class Box3 {
 	}
 
 	/**
-	 * Returns a serialized structure of the bounding box.
+	 * Sets this bounding box from the given serialized structure.
 	 *
 	 * @param {Object} json - The serialized json to set the box from.
 	 * @return {Box3} A reference to this bounding box.
@@ -787,6 +788,7 @@ const _center = /*@__PURE__*/ new Vector3();
 const _extents = /*@__PURE__*/ new Vector3();
 const _triangleNormal = /*@__PURE__*/ new Vector3();
 const _testAxis = /*@__PURE__*/ new Vector3();
+const _aabbAxes = [ 1, 0, 0, 0, 1, 0, 0, 0, 1 ];
 
 function satForAxes( axes, v0, v1, v2, extents ) {
 

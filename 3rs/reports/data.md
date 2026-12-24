@@ -152,6 +152,24 @@ Skipped, for the release: the differential in Chrome, oracle, GL trace, pixels, 
 
 getters.js now covers the patched `getX` and Vector3 case for geom that this report listed before.
 
+## r188 (branch r188/data, 2026-12-24)
+
+The kernels of `data`, `geom`, `solids` and `shape` follow three.js r188; what changed and what stays three's is in `3rs/UPSTREAM.md`. Rust sources changed: `data.rs`, `geom.rs`, `solids.rs`, `shape.rs` (four modules: data.wasm, geom.wasm, solids.wasm, shape.wasm).
+
+Half floats are a Float16Array in r188. Mac, Chrome 159, plain attributes, kernel time over three's at the sizes where the kernel starts and above:
+
+| operation | ratio |
+|---|---|
+| computeVertexNormals | 0.50 at 64, 0.16 at 20,000 |
+| computeVertexNormals into half floats | 0.89 at 64, 0.67 at 20,000 |
+| computeTangents | 0.50 at 64, 0.17 at 20,000 |
+| computeLineDistances | 0.87 at 256, 0.35 at 20,000 |
+| morph texture | 0.48 at 1,024, 0.39 at 20,000 |
+| interleaveAttributes | 0.06 at 4,096 |
+| applyMatrix4 and kin, normalizeNormals, bounding box and sphere | three's: the kernel was level at best, 1.5 to 1.75 slower interleaved |
+
+New check: `node --js-float16array 3rs/test/data/stock.mjs`, 167 cases against pristine r188, each of which must have run in the named kernel. With the kernels from before this branch it fails on tangents, bounds of relative morphs, capsules and extrusions.
+
 ## State
 
-- Branch `fix/data-blocks` from trunk bd666a7, ready to merge. Not pushed.
+- Branch `r188/data` from release/r188 344c559a, ready to merge. Not pushed.

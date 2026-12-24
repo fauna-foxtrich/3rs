@@ -1,5 +1,5 @@
 // Organ `data` under the gate: every loop it takes over, on seeded inputs of every typed-array kind, normalized or not,
-// half float, plain and interleaved, with NaN, infinities, signed zeros and out-of-range values; then the inputs that must
+// Float16 where the host has it, plain and interleaved, with NaN, infinities, signed zeros and out-of-range values; then the inputs that must
 // stay with three's own JS (overridden accessors, patched prototypes, shared arrays, reads past the end), and the order in
 // which user code sees things happen. Side A is stock, side B the kernel; ../lib.js compares every record bit for bit.
 // On side B each case also states whether the kernel must have taken it ('wasm') or must not have ('stock').
@@ -26,7 +26,9 @@ async function addon( path ) {
 
 }
 
-const TYPES = [ Float32Array, Float64Array, Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array ];
+const F16 = globalThis.Float16Array; // Node: --js-float16array
+const FLOATS = [ Float32Array, Float64Array, F16 ];
+const TYPES = [ Float32Array, Float64Array, Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array ].concat( F16 || [] );
 const SPECIAL = [ 0, - 0, NaN, Infinity, - Infinity, 1e-45, 3.4e38, 1, - 1, 0.5, 5e9, - 5e9, 1e25, 70000, - 70000 ];
 
 export async function run( { THREE, rng, record, int, pick, side } ) {
@@ -69,7 +71,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		const a = new T( n );
 		for ( let i = 0; i < n; i ++ ) {
 
-			if ( T === Float32Array || T === Float64Array ) a[ i ] = ( rng() * 2 - 1 ) * range;
+			if ( FLOATS.includes( T ) ) a[ i ] = ( rng() * 2 - 1 ) * range;
 			else a[ i ] = Math.floor( rng() * ( T === Uint8ClampedArray ? 256 : 4294967296 ) ); // a clamped array would hold nothing but 255
 			if ( special && rng() < 0.02 ) a[ i ] = pick( SPECIAL );
 
@@ -79,14 +81,12 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 	}
 
-	// layout: 'plain', 'inter' (stride + 1 .. 3 wider, offset), 'half', 'halfinter' does not exist in three
+	// layout: 'plain', 'inter' (stride + 1 .. 3 wider, offset), 'half' (three's own class)
 	function attribute( T, layout, normalized, itemSize, count, special = false, range = 3 ) {
 
 		if ( layout === 'half' ) {
 
-			const a = new THREE.Float16BufferAttribute( new Uint16Array( count * itemSize ), itemSize, normalized );
-			for ( let i = 0; i < a.array.length; i ++ ) a.array[ i ] = special ? int( 65536 ) : DU.toHalfFloat( ( rng() * 2 - 1 ) * range );
-			return a;
+			return new THREE.Float16BufferAttribute( fill( Float32Array, count * itemSize, special, range ), itemSize, normalized );
 
 		}
 
@@ -100,16 +100,16 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		if ( a === undefined || a === null ) { record( label, String( a ) ); return; }
 		record( label, `${a.constructor.name} ${a.array.constructor.name} ${a.itemSize} ${a.count} ${a.normalized} v${a.version ?? a.data?.version} ${a.array.buffer.byteLength}` );
-		// which NaN three stores in a half float (sign, payload) depends on the host's compiler tier: any NaN is one NaN here
-		record( label, a.isFloat16BufferAttribute === true ? nans( a.array ) : a.array );
+		record( label, a.array );
 
 	}
 
+	// which NaN is stored as a half float's bits depends on the host's compiler tier: any NaN is one NaN here
 	function nans( halves ) { return Uint16Array.from( halves, h => ( h & 0x7fff ) > 0x7c00 ? 0x7e00 : h ); }
 
 	const variants = [];
 	for ( const T of TYPES ) for ( const layout of [ 'plain', 'inter' ] ) for ( const normalized of [ false, true ] ) if ( ! ( T === Float64Array && normalized ) ) variants.push( [ T, layout, normalized ] );
-	variants.push( [ Uint16Array, 'half', false ] );
+	if ( F16 ) variants.push( [ F16, 'half', false ] ); // without Float16Array three makes it a Float32Array
 	const tag = ( [ T, layout, n ] ) => `${T.name} ${layout}${n ? ' norm' : ''}`;
 
 	const m4 = new THREE.Matrix4().compose( new V3( 1.5, - 2, 0.25 ), new THREE.Quaternion( rng(), rng(), rng(), rng() ).normalize(), new V3( 1.1, 0.7, - 2 ) );
@@ -122,15 +122,14 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		// ---- applyMatrix*, over a count that crosses the kernel's chunks ----
 		for ( const v of variants ) for ( const special of [ false, true ] ) for ( const n of [ 1, 255, 700 ] ) {
 
-			const [ T, layout, norm ] = v, small = layout === 'half' || norm ? 0.4 : 3;
-			const who = layout === 'half' && special ? 'any' : 'wasm';
+			const [ T, layout, norm ] = v, small = norm ? 0.4 : 3;
 			const make = ( k = 3 ) => attribute( T, layout, norm, k, n, special, small );
 			const geomTakes = T === Float32Array && layout === 'plain' && norm === false;
 			for ( const [ op, m ] of [ [ 'applyMatrix4', m4 ], [ 'applyMatrix4', persp ], [ 'applyMatrix4', full ], [ 'applyNormalMatrix', m3 ], [ 'transformDirection', m4 ], [ 'applyMatrix3', m3 ] ] ) {
 
 				const a = make();
 				if ( a[ op ] === undefined ) continue;
-				const r = on( geomTakes ? 'any' : ( m === persp && layout === 'half' ? 'any' : who ), `${op} ${tag( v )} ${special} ${n}`, () => a[ op ]( m ) );
+				const r = on( geomTakes ? 'any' : 'wasm', `${op} ${tag( v )} ${special} ${n}`, () => a[ op ]( m ) );
 				record( 'returns itself', r === a );
 				put( op, a );
 
@@ -161,6 +160,21 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 			}
 
+			if ( norm === false ) { // relative, all displaced one way by more than the size of the mesh: both corners move from the box as it was
+
+				g.morphTargetsRelative = true;
+				for ( const by of [ 9, - 9 ] ) {
+
+					const d = attribute( T, layout, norm, 3, n, false, 1 ), values = d.isInterleavedBufferAttribute ? d.data.array : d.array;
+					if ( FLOATS.includes( T ) ) for ( let i = 0; i < values.length; i ++ ) values[ i ] += by;
+					g.morphAttributes.position = [ d ];
+					on( geomTakes ? 'any' : 'wasm', `morphs-aside ${tag( v )} ${special} ${n}`, () => { g.computeBoundingBox(); g.computeBoundingSphere(); } );
+					record( 'displaced bounds', [ g.boundingBox.min, g.boundingBox.max, g.boundingSphere.center, g.boundingSphere.radius ] );
+
+				}
+
+			}
+
 			g.morphAttributes = {};
 
 			const nl = n + n % 2;
@@ -183,8 +197,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			const a = attribute( ...v, 3, 40001, false, 0.4 );
 			on( 'any', `applyMatrix4-long ${tag( v )}`, () => a.applyMatrix4( m4 ) );
 			put( 'long', a );
-			if ( v[ 1 ] === 'half' ) { a.array[ 3 * 40000 ] = 0x7bff; on( 'stock', 'applyMatrix4-refused', () => a.applyMatrix4( new THREE.Matrix4().makeScale( 2, 2, 2 ) ) ); put( 'refused at the end', a ); }
-
 		}
 
 		// a lane that begins beyond the first stride
@@ -205,7 +217,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			}
 
 			const label = `${tag( v )} ${special} ${indexType && indexType.name}`;
-			on( special || layout === 'half' || indexType === Uint8Array || ( T === Float32Array && layout === 'plain' ) ? 'any' : 'wasm', 'computeVertexNormals ' + label, () => g.computeVertexNormals() );
+			on( special || indexType === Uint8Array || ( T === Float32Array && layout === 'plain' ) ? 'any' : 'wasm', 'computeVertexNormals ' + label, () => g.computeVertexNormals() );
 			put( 'normal', g.attributes.normal );
 
 			const v2 = pick( variants );
@@ -220,11 +232,29 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 				const v3 = pick( variants ), v4 = pick( variants );
 				g.setAttribute( 'uv', attribute( v3[ 0 ], v3[ 1 ], v3[ 2 ], 2, n, special, 1 ) );
 				if ( rng() < 0.5 ) g.setAttribute( 'tangent', attribute( v4[ 0 ], v4[ 1 ], v4[ 2 ], 4, n, special, 1 ) );
-				if ( rng() < 0.5 ) { g.addGroup( 0, 300, 0 ); g.addGroup( 303, 301, 1 ); }
+				const groups = int( 6 );
+				if ( groups > 0 ) g.addGroup( 0, 300, 0 );
+				if ( groups > 0 ) g.addGroup( 303, [ 0, 301, 9000, Infinity, 597, 598 ][ groups ], 1 ); // to the index's end, and past it
+				if ( groups > 3 ) g.addGroup( 903, 30, 2 );
+				if ( groups > 4 ) g.addGroup( 30, - 6, 2 );
 				on( 'any', `computeTangents ${label}`, () => g.computeTangents() );
 				put( `tangent ${tag( v3 )} ${tag( v4 )}`, g.attributes.tangent );
 
 			}
+
+		}
+
+		// tangents that come out as nothing: the same uv everywhere, for normals along every axis, zero and NaN
+		for ( const v of variants ) {
+
+			const [ T, layout, norm ] = v, n = 84, g = new THREE.BufferGeometry();
+			const normals = attribute( T, layout, norm, 3, n ), one = norm && normals._normalizationScale || 1;
+			for ( let i = 0; i < n; i ++ ) { const d = [ [ 1, 0, 0 ], [ 0, 1, 0 ], [ 0, 0, 1 ], [ - 1, 0, 0 ], [ 0.89, 0.4, 0.1 ], [ 0.91, 0.3, 0.2 ], [ 0, 0, 0 ] ][ i % 7 ]; normals.setXYZ( i, ...d ); }
+			g.setAttribute( 'position', attribute( T, layout, norm, 3, n, false, 0.5 ) ); g.setAttribute( 'normal', normals );
+			g.setAttribute( 'uv', attribute( T, layout, norm, 2, n ) ); for ( let i = 0; i < n; i ++ ) g.attributes.uv.setXY( i, 0, i < 42 ? 0 : i % 3 / one );
+			g.setIndex( Array.from( { length: n }, ( _, i ) => i ) );
+			on( T === Float32Array && layout === 'plain' ? 'any' : 'wasm', `computeTangents-degenerate ${tag( v )}`, () => g.computeTangents() );
+			put( 'degenerate tangent ' + tag( v ), g.attributes.tangent );
 
 		}
 
@@ -315,29 +345,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		try {
 
-			// ---- LightProbeGenerator ----
-			const { LightProbeGenerator } = await addon( 'lights/LightProbeGenerator.js' );
-
-			for ( const colorSpace of [ THREE.SRGBColorSpace, THREE.LinearSRGBColorSpace, THREE.NoColorSpace, 'display-p3' ] ) {
-
-				const cube = { colorSpace, image: Array.from( { length: 6 }, () => ( { width: 23, height: 23 } ) ) };
-				nextPixels = [];
-				const probe = on( colorSpace === 'display-p3' ? 'any' : 'wasm', `fromCubeTexture ${colorSpace}`, () => LightProbeGenerator.fromCubeTexture( cube ) );
-				record( 'probe', probe.sh.coefficients );
-
-				for ( const type of [ THREE.UnsignedByteType, THREE.HalfFloatType, THREE.FloatType ] ) for ( const coordinateSystem of [ THREE.WebGLCoordinateSystem, THREE.WebGPUCoordinateSystem ] ) for ( const special of [ false, true ] ) {
-
-					const size = pick( [ 8, 95 ] ), before = total().handled;
-					const renderer = { isWebGLRenderer: true, coordinateSystem, readRenderTargetPixelsAsync: async ( t, x, y, w, h, out ) => { out.set( fill( out.constructor, out.length, special, 1.5 ) ); if ( type === THREE.HalfFloatType && ! special ) for ( let i = 0; i < out.length; i ++ ) out[ i ] = DU.toHalfFloat( rng() * 2 ); } };
-					const p = await LightProbeGenerator.fromCubeRenderTarget( renderer, { width: size, texture: { type, colorSpace } } );
-					record( `probe ${type} ${coordinateSystem} ${special}`, p.sh.coefficients );
-					const ours = colorSpace !== 'display-p3' && ( colorSpace !== THREE.SRGBColorSpace || type === THREE.UnsignedByteType );
-					if ( side === 'B' && total().handled !== before + ( ours ? 6 : 0 ) ) throw new Error( 'data-ops: fromCubeRenderTarget: wrong side did the work' );
-
-				}
-
-			}
-
 			// ---- UltraHDRLoader ----
 			const { UltraHDRLoader } = await addon( 'loaders/UltraHDRLoader.js' );
 
@@ -379,13 +386,24 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
-		const all = new THREE.Float16BufferAttribute( new Uint16Array( 65538 ).map( ( _, i ) => i ), 3 ); // every half float, read by the kernel through the morph target path
-		{
+		if ( F16 ) { // every half float: read by the kernel through the morph target path, then stored: exact, ties, just above and below them, subnormal, too large
+
+			const all = new THREE.BufferAttribute( new F16( new Uint16Array( 65538 ).map( ( _, i ) => i ).buffer ), 3 );
 
 			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', all ); g.morphAttributes.position = [ all ];
 			let texture;
-			on( 'wasm', 'morphtargets every half', () => new WebGLMorphtargets( {}, { maxTextureSize: 65536 }, {} ).update( { morphTargetInfluences: [ 1 ] }, g, { getUniforms: () => ( { setValue: ( gl, k, value ) => { if ( k === 'morphTargetsTexture' ) texture = value; } } ) } ) );
+			on( 'any', 'morphtargets every half', () => new WebGLMorphtargets( {}, { maxTextureSize: 65536 }, {} ).update( { morphTargetInfluences: [ 1 ] }, g, { getUniforms: () => ( { setValue: ( gl, k, value ) => { if ( k === 'morphTargetsTexture' ) texture = value; } } ) } ) );
 			record( 'every half', texture.image.data );
+			for ( const [ s, d ] of [ [ 1, 0 ], [ 0.5, 0 ], [ 1.5, 0 ], [ - 1.25, 0 ], [ 0.5, 1e-13 ], [ 1.5, - 1e-13 ], [ 1 / 4096, 0 ], [ 1.0001, 0.3 ], [ 2, 0 ], [ 1.5, 1e5 ] ] ) {
+
+				const a = all.clone(); on( 'wasm', `applyMatrix4-halves ${s} ${d}`, () => a.applyMatrix4( new THREE.Matrix4().makeScale( s, s, s ).setPosition( d, d, d ) ) ); put( 'every half stored', a );
+
+			}
+
+			const edge = new THREE.BufferAttribute( new Float64Array( [ 65519.99999999999, 65520, - 65520, 65504, 65536, 2 ** - 25, 2 ** - 25 + 2 ** - 60, - ( 2 ** - 25 ), 3 * 2 ** - 25, 2 ** - 14 - 2 ** - 25, 2 ** - 14 - 2 ** - 26, 1 + 2 ** - 11, 1 + 2 ** - 11 + 2 ** - 50, 1 + 3 * 2 ** - 11, 2 - 2 ** - 11, - 0, NaN, Infinity ] ), 3 );
+			const halves = new THREE.BufferAttribute( new F16( 18 ).fill( 1 ), 3 );
+			for ( let i = 0; i < 18; i ++ ) { const a = halves.clone(), m = new THREE.Matrix4().makeScale( 0, 0, 0 ); m.elements[ 12 ] = edge.array[ i ]; on( 'wasm', 'applyMatrix4-edge', () => a.applyMatrix4( m ) ); put( 'edge ' + i, a ); }
+
 
 		}
 
@@ -403,14 +421,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			const k = pick( [ 1, 2, 3, 4, 16 ] );
 			const mix = [ attribute( T, 'inter', norm, k, 300, special ), attribute( T, 'inter', norm, k, 7, special ), attribute( T, 'inter', norm, k, 280, special ) ];
 			put( 'merged', on( 'wasm', `mergeAttributes ${label}`, () => BGU.mergeAttributes( mix ) ) );
-
-		}
-
-		{
-
-			const h = attribute( null, 'half', false, 3, 300 ), h2 = attribute( null, 'half', false, 1, 300 );
-			const res = on( 'wasm', 'interleaveAttributes half', () => BGU.interleaveAttributes( [ h, h2 ] ) ); // reads half floats, stores numbers into Uint16Array
-			record( 'half interleaved', res[ 0 ].data.array );
 
 		}
 
@@ -632,12 +642,13 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		record( 'console', messages.join( '\n' ) );
 
 		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'computeBoundingBox', 'computeBoundingSphere', 'computeLineDistances',
-			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'clone', 'wireframe', 'morphtargets', 'fromCubeTexture',
+			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-degenerate', 'morphs-aside', 'computeTangents-lanes', 'toNonIndexed-lanes', 'clone', 'wireframe', 'morphtargets',
 			'HDRLoader', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) && ! ( op === 'toNonIndexed-lanes' && THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ].on() === false ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
 
 	} finally {
 
 		console.warn = warn; console.error = error; console.log = log;
+		if ( side === 'B' && typeof process !== 'undefined' && process.env.COUNTS ) console.log( 'taken by the kernel: ' + [ ...seen ].map( x => x.join( ' ' ) ).join( ', ' ) );
 
 	}
 

@@ -262,6 +262,78 @@ export async function build( THREE, kind, N, opts = {} ) {
 		camera.position.set( 1, 2 + side * 0.4, - 5 - side * 1.1 ); camera.lookAt( 0, 1, 0 );
 		mutate = () => { for ( let i = 0; i < mixers.length; i ++ ) mixers[ i ].update( 1 / 60 ); };
 
+	} else if ( kind === 'lod' ) {
+
+		// N LODs of three levels, the camera moving in and out over them, so that levels change in every frame
+		const side = Math.ceil( Math.sqrt( N ) );
+		baseLights( side );
+		const geos = [ new THREE.SphereGeometry( 0.5, 16, 12 ), new THREE.SphereGeometry( 0.5, 8, 6 ), new THREE.SphereGeometry( 0.5, 4, 3 ) ];
+		for ( let i = 0; i < N; i ++ ) {
+
+			const o = new THREE.LOD(); geos.forEach( ( g, l ) => o.addLevel( new THREE.Mesh( g, sharedMat ), l * side * 0.6 ) );
+			gridPos( i, side, 2, o.position ); scene.add( o ); meshes.push( o );
+
+		}
+
+		fitCamera( side, 2 );
+		const z0 = camera.position.z;
+		mutate = f => { camera.position.z = z0 * ( 0.75 + 0.35 * Math.sin( f * 0.02 ) ); camera.position.x = Math.sin( f * 0.013 ) * side * 0.2; camera.lookAt( 0, 0, 0 ); };
+
+	} else if ( kind === 'mixers' ) {
+
+		// many small mixers: N boxes, each with an AnimationMixer of its own playing one clip shared by all ( position,
+		// quaternion and scale, 9 keys of 2 s ), each at another time. Variants ( opts.mix ), one per mixer fix of release 8:
+		// `onekey`: the scale is a smooth track with one key, which three's own JS evaluates; `uncache`: 10 mixers a frame
+		// drop their root and start again; `proxy`: the app holds the mixers in a reactive store as Vue's and updates them through it
+		const side = Math.ceil( Math.sqrt( N ) ), mix = opts.mix || '';
+		baseLights( side );
+		const times = [], ps = [], qs = [], ss = [], q = new THREE.Quaternion(), e = new THREE.Euler();
+		for ( let k = 0; k <= 8; k ++ ) {
+
+			const a = k / 8 * Math.PI * 2;
+			times.push( k / 4 ); ps.push( 0, 0, Math.sin( a ) * 2 ); q.setFromEuler( e.set( a, a / 2, 0 ) ); qs.push( q.x, q.y, q.z, q.w );
+			ss.push( 1 + 0.3 * Math.sin( a ), 1, 1 );
+
+		}
+
+		const one = mix === 'onekey';
+		const clip = new THREE.AnimationClip( 'c', 2, [ new THREE.VectorKeyframeTrack( '.position', times, ps ), new THREE.QuaternionKeyframeTrack( '.quaternion', times, qs ),
+			new THREE.VectorKeyframeTrack( '.scale', one ? [ 0 ] : times, one ? [ 1, 1.2, 1 ] : ss, one ? THREE.InterpolateSmooth : THREE.InterpolateLinear ) ] );
+		const mixers = [], start = ( mx, t ) => { const a = mx.clipAction( clip ); a.time = t; a.play(); };
+		for ( let i = 0; i < N; i ++ ) {
+
+			const o = new THREE.Group(), m = new THREE.Mesh( sharedGeo, sharedMat );
+			gridPos( i, side, 2, o.position ); o.add( m ); scene.add( o ); meshes.push( m );
+			const mx = new THREE.AnimationMixer( m );
+			start( mx, ( i * 0.37 ) % 2 ); mixers.push( mx );
+
+		}
+
+		fitCamera( side, 2 );
+		let list = mixers;
+		if ( mix === 'proxy' ) {
+
+			const known = new WeakMap(), raw = new WeakMap(), un = v => raw.get( v ) || v;
+			const wrap = v => {
+
+				if ( v === null || typeof v !== 'object' || raw.has( v ) || ! [ '[object Object]', '[object Array]' ].includes( Object.prototype.toString.call( v ) ) ) return v;
+				let p = known.get( v );
+				if ( p === undefined ) { p = new Proxy( v, { get: ( t, k, r ) => wrap( Reflect.get( t, k, r ) ), set: ( t, k, x, r ) => Reflect.set( t, k, un( x ), r ) } ); known.set( v, p ); raw.set( p, v ); }
+				return p;
+
+			};
+
+			list = wrap( mixers );
+
+		}
+
+		mutate = f => {
+
+			if ( mix === 'uncache' ) for ( let j = 0; j < 10; j ++ ) { const i = ( f * 10 + j ) % N, mx = mixers[ i ]; mx.stopAllAction(); mx.uncacheRoot( mx.getRoot() ); start( mx, ( i * 0.37 ) % 2 ); }
+			for ( let i = 0; i < list.length; i ++ ) list[ i ].update( 1 / 60 );
+
+		};
+
 	} else if ( kind === 'inst' || kind === 'instpose' ) {
 
 		// three's webgl_instancing_dynamic: 100x100 InstancedMesh, RoomEnvironment PMREM, every instance's matrix

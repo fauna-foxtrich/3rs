@@ -221,10 +221,12 @@ function install( k ) {
 }
 
 // A module that does not come is no error: three's own code does its work. One message a page, whatever is missing.
+// Vite up to 7 bundles packages into node_modules/.vite/deps/ in development and leaves the .wasm files behind; the published package
+// looks for them in the folder next to that (3rs/build/wasm-async.mjs, home), which in a hoisted monorepo is not where three is.
 let _told = false;
 function lost( name, e ) {
 
-	if ( _told === false ) console.warn( '3rs: ' + name + '.wasm did not load, three.js runs its own code instead. ' + e );
+	if ( _told === false ) console.warn( '3rs: ' + name + '.wasm did not load, three.js runs its own code instead. ' + e + ( /\/\.vite\/deps\//.test( new Error().stack ) ? "\nIn vite.config.js, optimizeDeps: { exclude: [ 'three' ] } gets the files served." : '' ) );
 	_told = true;
 
 }
@@ -1529,6 +1531,9 @@ function listExposed( o, h, world ) {
 
 }
 
+/** How many world matrices were handed out so far: unmoved, no other object's is held than at the last look (cull.js). */
+export let worldsHanded = 0;
+
 /** `obj.matrixWorld` was read: user code holds the Matrix4 from now on. */
 export function exposeWorld( o ) {
 
@@ -1537,6 +1542,7 @@ export function exposeWorld( o ) {
 	const v = U32[ ( f - 8 ) >>> 2 ];
 	if ( v !== h.wv ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); h.wv = v; }
 	U8[ f + 1 ] = xb | X_W;
+	worldsHanded ++;
 	listExposed( o, h, true );
 
 }

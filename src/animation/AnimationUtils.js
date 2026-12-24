@@ -175,10 +175,10 @@ function flattenJSON( jsonKeys, times, values, valuePropertyName ) {
 /**
  * Creates a new clip, containing only the segment of the original clip between the given frames.
  *
- * @param {AnimationClip} sourceClip - The values to sort.
+ * @param {AnimationClip} sourceClip - The source clip.
  * @param {string} name - The name of the clip.
  * @param {number} startFrame - The start frame.
- * @param {number} endFrame - The end frame.
+ * @param {number} endFrame - The end frame (exclusive).
  * @param {number} [fps=30] - The FPS.
  * @return {AnimationClip} The new sub clip.
  */
@@ -319,6 +319,10 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 
 		if ( targetTrack.createInterpolant.isInterpolantFactoryMethodGLTFCubicSpline ) {
 
+			// Cubic spline tracks store an in-tangent, the value and an out-tangent per keyframe.
+			// Subtracting a constant does not change the tangents of numeric tracks, but removing
+			// a rotation from quaternion tracks has to rotate the tangents as well.
+
 			targetOffset = targetValueSize / 3;
 
 		}
@@ -363,29 +367,35 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 
 		const targetValues = keyframesOf( targetTrack, 'values' );
 		const numTimes = keyframesOf( targetTrack, 'times' ).length;
-		const done = subtractReference( targetValues, numTimes, targetValueSize, targetOffset, referenceValue, referenceTrackType === 'quaternion' ); // 3rs
+		// 3rs (a cubic spline has three quaternions a key, tangents included: r188 multiplies all, one after the other)
+		const done = referenceTrackType === 'quaternion' ?
+			targetValueSize % 4 === 0 && subtractReference( targetValues, numTimes * targetValueSize / 4, 4, 0, referenceValue, true ) :
+			subtractReference( targetValues, numTimes, targetValueSize, targetOffset, referenceValue, false );
 
 		if ( done === false ) for ( let j = 0; j < numTimes; ++ j ) {
 
-			const valueStart = j * targetValueSize + targetOffset;
-
 			if ( referenceTrackType === 'quaternion' ) {
 
-				// Multiply the conjugate for quaternion track types
-				Quaternion.multiplyQuaternionsFlat(
-					targetValues,
-					valueStart,
-					referenceValue,
-					0,
-					targetValues,
-					valueStart
-				);
+				for ( let k = 0; k < targetValueSize; k += 4 ) {
+
+					const offset = j * targetValueSize + k;
+
+					Quaternion.multiplyQuaternionsFlat(
+						targetValues,
+						offset,
+						referenceValue,
+						0,
+						targetValues,
+						offset
+					);
+
+				}
 
 			} else {
 
+				const valueStart = j * targetValueSize + targetOffset;
 				const valueEnd = targetValueSize - targetOffset * 2;
 
-				// Subtract each value for all other numeric track types
 				for ( let k = 0; k < valueEnd; ++ k ) {
 
 					targetValues[ valueStart + k ] -= referenceValue[ k ];
@@ -500,10 +510,10 @@ class AnimationUtils {
 	 * Creates a new clip, containing only the segment of the original clip between the given frames.
 	 *
 	 * @static
-	 * @param {AnimationClip} sourceClip - The values to sort.
+	 * @param {AnimationClip} sourceClip - The source clip.
 	 * @param {string} name - The name of the clip.
 	 * @param {number} startFrame - The start frame.
-	 * @param {number} endFrame - The end frame.
+	 * @param {number} endFrame - The end frame (exclusive).
 	 * @param {number} [fps=30] - The FPS.
 	 * @return {AnimationClip} The new sub clip.
 	 */

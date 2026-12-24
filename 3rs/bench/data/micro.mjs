@@ -9,7 +9,7 @@ const OPS = [ 'apply4-i16n', 'apply4-f32i', 'apply4-i16', 'apply4-f64', 'apply4-
 	'box-i16n', 'box-f32i', 'box-i16', 'box-u8', 'box-f64', 'box-half', 'sphere-i16n', 'sphere-f32i', 'sphere-i16', 'sphere-f64', 'sphere-half',
 	'normals-i16n', 'normals-f32i', 'normals-i16', 'normals-f64', 'normals-half', 'normals-into-i8n', 'normalize-i8n', 'normalize-i16n', 'normalize-f32i', 'normalize-f64', 'normalize-half', 'tangents-i16n', 'tangents-f32', 'tangents-f64',
 	'line-f32', 'line-i16', 'line-f64', 'segments-f32', 'segments-i16', 'nonindexed-f32i', 'clone-i16i', 'wire-u16', 'wire-u32', 'wire-none', 'morph-f32', 'morph-i16n', 'morph-i16', 'morph-half',
-	'rgbe-half', 'rgbe-float', 'gain-half', 'gain-float', 'probe-u8', 'probe-half', 'probe-f32', 'interleave-f32', 'interleave-i16n', 'deinterleave-i16n', 'deinterleave-f32', 'merge-i16n', 'merge-f32',
+	'rgbe-half', 'rgbe-float', 'gain-half', 'gain-float', 'interleave-f32', 'interleave-i16n', 'deinterleave-i16n', 'deinterleave-f32', 'merge-i16n', 'merge-f32',
 	'apply4-i16i', 'apply4-i32', 'apply4-i32i', 'apply4-i32nm', 'applyN-i32', 'normalize-i32', 'normalize-i32nm', 'apply4-f32m', 'applyN-f32m', 'box-f32m', 'sphere-f32m', 'normals-f32m', 'normalize-f32m', 'tangents-f32m', 'line-f32m', 'nonindexed-f32m', 'deinterleave-f32m', 'morph-f32m', 'box-f32w', 'normals-f32w', 'tangents-f32w', 'clone-i16w' ];
 const DEFAULT = [ 32, 1000, 100000 ];
 
@@ -22,7 +22,7 @@ if ( process.argv[ 2 ] !== '--child' ) {
 		for ( const op of ops ) for ( const n of ( process.argv[ 3 ] || DEFAULT.join() ).split( ',' ) ) {
 
 			const t = [ [], [] ];
-			for ( let k = 0; k < 18; k ++ ) t[ k & 1 ].push( Number( spawnSync( process.execPath, [ fileURLToPath( import.meta.url ), '--child', op, n ], { encoding: 'utf8', env: { ...process.env, COLD: String( k & 1 ) } } ).stdout ) );
+			for ( let k = 0; k < 18; k ++ ) t[ k & 1 ].push( Number( spawnSync( process.execPath, [ '--js-float16array', fileURLToPath( import.meta.url ), '--child', op, n ], { encoding: 'utf8', env: { ...process.env, COLD: String( k & 1 ) } } ).stdout ) );
 			const [ a, b ] = t.map( x => x.sort( ( p, q ) => p - q )[ 4 ] );
 			console.log( op.padEnd( 20 ) + n.padStart( 8 ) + a.toFixed( 1 ).padStart( 12 ) + b.toFixed( 1 ).padStart( 12 ) + ( b / a ).toFixed( 2 ).padStart( 12 ) );
 
@@ -34,7 +34,7 @@ if ( process.argv[ 2 ] !== '--child' ) {
 
 	for ( const op of ops ) {
 
-		const r = spawnSync( process.execPath, [ fileURLToPath( import.meta.url ), '--child', op, process.argv[ 3 ] || DEFAULT.join() ], { encoding: 'utf8' } );
+		const r = spawnSync( process.execPath, [ '--js-float16array', fileURLToPath( import.meta.url ), '--child', op, process.argv[ 3 ] || DEFAULT.join() ], { encoding: 'utf8' } );
 		process.stdout.write( r.stdout + ( r.status ? r.stderr.slice( 0, 600 ) : '' ) );
 
 	}
@@ -57,7 +57,7 @@ const T = { f32: Float32Array, f64: Float64Array, i8: Int8Array, u8: Uint8Array,
 function values( C, n ) { const a = new C( n ); for ( let i = 0; i < n; i ++ ) a[ i ] = C === Float32Array || C === Float64Array ? Math.random() * 2 - 1 : ( C === Uint8ClampedArray ? Math.random() * 256 - 0.5 : ( Math.random() - 0.5 ) * 4294967296 ); return a; }
 function attr( k, n, C = T ) {
 
-	if ( kind === 'half' ) { const a = new THREE.Float16BufferAttribute( new Uint16Array( n * k ), k ); for ( let i = 0; i < n * k; i ++ ) a.array[ i ] = THREE.DataUtils.toHalfFloat( Math.random() ); return a; }
+	if ( kind === 'half' ) return new THREE.Float16BufferAttribute( values( Float32Array, n * k ), k );
 	return inter ? new THREE.InterleavedBufferAttribute( new THREE.InterleavedBuffer( values( C, n * wide ), wide ), k, 1, norm ) : new THREE.BufferAttribute( values( C, n * k ), k, norm );
 
 }
@@ -105,14 +105,6 @@ const make = {
 		const bytes = new Uint8Array( head.length + n * 4 ); bytes.set( head ); bytes.set( values( Uint8Array, n * 4 ), head.length );
 		const l = new HDRLoader(); l.type = kind === 'half' ? THREE.HalfFloatType : THREE.FloatType;
 		return () => l.parse( bytes.buffer );
-
-	},
-	probe: async n => {
-
-		const { LightProbeGenerator } = await import( '../../../examples/jsm/lights/LightProbeGenerator.js' ), w = Math.max( 1, Math.round( Math.sqrt( n ) ) );
-		const px = kind === 'f32' ? values( Float32Array, w * w * 4 ).map( Math.abs ) : kind === 'u8' ? values( Uint8Array, w * w * 4 ) : new Uint16Array( w * w * 4 ).fill( 0x3800 );
-		const r = { isWebGLRenderer: true, coordinateSystem: THREE.WebGLCoordinateSystem, readRenderTargetPixelsAsync: async ( a, b, c, d, e, out ) => out.set( px ) };
-		return () => LightProbeGenerator.fromCubeRenderTarget( r, { width: w, texture: { type: { u8: THREE.UnsignedByteType, f32: THREE.FloatType, half: THREE.HalfFloatType }[ kind ], colorSpace: kind !== 'half' ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace } } );
 
 	},
 	gain: async n => {

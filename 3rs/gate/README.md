@@ -35,6 +35,9 @@ network service, apart from the QUnit script three's own test pages load from a 
   else `--base`). See "The organ reference" below.
 - Chrome: `GATE_CHROME=/path/to/chrome`, else `PUPPETEER_EXECUTABLE_PATH`, else the one puppeteer downloaded,
   else a system Chrome.
+- A release step (the base follows another stock release than the head's 3rs/stock.mjs; a base without that file follows r187):
+  the test files under `test/`, the unit tests and the GL call streams are compared with the head's stock release (`STOCK_REF`),
+  not with the base, since upstream changed all three. The maintainer-only check and every other component still use the base.
 - `--only unit,trace` runs a subset. A subset can fail a change; it cannot approve one.
 - `--tree <dir>` grades another checkout with this copy of the gate. This is how the maintainer runs trunk's
   gate against a pull request, so that a pull request cannot pass by editing its own grader.

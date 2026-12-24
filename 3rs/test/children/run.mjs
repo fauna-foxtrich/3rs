@@ -1,26 +1,27 @@
 // Fixed cases for direct edits of children and parent, objects held in a deep reactive Proxy (as Vue does), a lost and
-// restored WebGL context, and (--high N) a slab whose blocks lie above 2 GiB: this tree against pristine r187, in one Node
+// restored WebGL context, and (--high N) a slab whose blocks lie above 2 GiB: this tree against pristine stock three, in one Node
 // process over the fake WebGL of ../first-touch. The random programs are 3rs/test/first-touch/run.mjs --kids.
 //   node 3rs/test/children/run.mjs [--tree DIR] [--only TEXT] [--high MIB] [--verbose]
-// Pristine r187 is taken as in first-touch/run.mjs, or from STOCK_TREE. --high 2304 takes about 2.5 GB of memory.
+// Pristine stock three (3rs/stock.mjs) is taken as in first-touch/run.mjs, or from STOCK_TREE. --high 2304 takes about 2.5 GB of memory.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeGL } from '../first-touch/gl.mjs';
+import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), args = process.argv.slice( 2 );
 const opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; }, verbose = args.includes( '--verbose' );
-const R187 = '7e89746a687b', subject = path.resolve( opt( 'tree', tree ) ), only = opt( 'only', '' ), high = Number( opt( 'high', 0 ) );
+const subject = path.resolve( opt( 'tree', tree ) ), only = opt( 'only', '' ), high = Number( opt( 'high', 0 ) );
 
 function pristine() {
 
 	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + R187 + '-' + os.userInfo().uid );
+	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
 	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
 	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', tree, 'archive', R187, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
+	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', tree, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
 	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
 	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; }
 	return dir;
@@ -32,7 +33,7 @@ await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the 
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
 await ( await import( '../../gate/pages/organs.js' ) ).organsHere( pathToFileURL( path.resolve( subject ) ).href + '/' ); // fetched organs: bulk geometry goes to the kernel from the first case on
-if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
+if ( A === B || A.REVISION !== STOCK_REVISION ) throw new Error( 'pristine stock three did not load' );
 const { slab } = await import( pathToFileURL( path.join( subject, 'src/wasm/slab.js' ) ).href );
 
 function renderer( T, shadows ) {

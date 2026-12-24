@@ -1,13 +1,13 @@
 //! 3rs organ `geom`: bulk geometry processing (whole-vertex-buffer loops of BufferGeometry,
 //! BufferAttribute, Box3.setFromBufferAttribute and BufferGeometryUtils).
 //!
-//! Every function mirrors the three.js r187 routine operation-for-operation: attribute values are
+//! Every function mirrors the three.js r188 routine operation-for-operation: attribute values are
 //! f32, widened to f64, combined in three's order, and rounded to f32 exactly where three stores
 //! into a Float32Array. No allocation: every buffer (inputs, outputs, scratch) is handed in by
 //! src/wasm/geom.js. A function that meets an input three defines only through JS out-of-bounds
 //! semantics (index past the end) returns a "use the stock path" status instead of guessing.
 
-use crate::exact::{sqrt as f64_sqrt, trunc as f64_trunc};
+use crate::exact::sqrt as f64_sqrt;
 use crate::host::{js_cos, js_sin};
 
 const STOCK: u32 = 1; // status: caller must run three's JS
@@ -50,6 +50,18 @@ fn inv_len(x: f64, y: f64, z: f64) -> f64 {
     // `l || 1`: 0 and NaN are falsy (l is never -0)
     let l = if l > 0.0 { l } else { 1.0 };
     1.0 / l
+}
+
+/// computeTangents, a degenerate tangent: `tmp` (normalized) of length 0 becomes a direction across the normal.
+#[inline(always)]
+fn or_across(t: [f64; 3], (nx, ny, nz): (f64, f64, f64)) -> [f64; 3] {
+    if t[0] * t[0] + t[1] * t[1] + t[2] * t[2] != 0.0 {
+        return t; // NaN too
+    }
+    let (bx, by, bz) = if crate::exact::abs(nx) < 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 1.0, 0.0) };
+    let (x, y, z) = (ny * bz - nz * by, nz * bx - nx * bz, nx * by - ny * bx);
+    let s = inv_len(x, y, z);
+    [x * s, y * s, z * s]
 }
 
 #[inline(always)]
@@ -167,10 +179,11 @@ pub unsafe extern "C" fn geom_bounds(
         let mp = *morphs.add(m * 3) as *const f32;
         let mb = box_of(mp, *morphs.add(m * 3 + 1) as usize, *morphs.add(m * 3 + 2) as usize);
         if relative != 0 {
-            let v = [b.min[0] + mb.min[0], b.min[1] + mb.min[1], b.min[2] + mb.min[2]];
-            expand(&mut b, v);
-            let v = [b.max[0] + mb.max[0], b.max[1] + mb.max[1], b.max[2] + mb.max[2]];
-            expand(&mut b, v);
+            // both from the box as it was
+            let lo = [b.min[0] + mb.min[0], b.min[1] + mb.min[1], b.min[2] + mb.min[2]];
+            let hi = [b.max[0] + mb.max[0], b.max[1] + mb.max[1], b.max[2] + mb.max[2]];
+            expand(&mut b, lo);
+            expand(&mut b, hi);
         } else {
             expand(&mut b, mb.min);
             expand(&mut b, mb.max);
@@ -503,6 +516,7 @@ pub unsafe extern "C" fn geom_tangents(
         let y = ty - ny * d;
         let z = tz - nz * d;
         let s = inv_len(x, y, z);
+        let [x, y, z] = or_across([x * s, y * s, z * s], (nx, ny, nz));
 
         // handedness
         let c0 = ny * tz - nz * ty;
@@ -512,15 +526,15 @@ pub unsafe extern "C" fn geom_tangents(
         let w: f32 = if test < 0.0 { -1.0 } else { 1.0 };
 
         let o = out.add(v * 4);
-        *o = (x * s) as f32;
-        *o.add(1) = (y * s) as f32;
-        *o.add(2) = (z * s) as f32;
+        *o = x as f32;
+        *o.add(1) = y as f32;
+        *o.add(2) = z as f32;
         *o.add(3) = w;
     }
     OK
 }
 
-// ---- gather (toNonIndexed, remapAttribute) --------------------------------------------------
+// ---- gather (toNonIndexed) --------------------------------------------------
 
 /// dst[i] = src[idx[i]] for items of `item` bytes. Indices are validated by the caller
 /// (geom_index_max). Typed-array element type does not matter: items move as bytes.
@@ -634,114 +648,6 @@ pub unsafe extern "C" fn geom_tri_mode(idx: *const u8, kind: u32, count: usize, 
         }
     }
     m
-}
-
-// ---- mergeVertices --------------------------------------------------------------------------
-
-const MAX_COMPONENTS: usize = 64;
-
-#[inline(always)]
-unsafe fn read_num(p: *const u8, ty: u32, i: usize) -> f64 {
-    match ty {
-        0 => *(p as *const f32).add(i) as f64,
-        1 => *(p as *const f64).add(i),
-        2 => *(p as *const i8).add(i) as f64,
-        3 => *p.add(i) as f64,
-        4 => *(p as *const i16).add(i) as f64,
-        5 => *(p as *const u16).add(i) as f64,
-        6 => *(p as *const i32).add(i) as f64,
-        _ => *(p as *const u32).add(i) as f64,
-    }
-}
-
-/// The vertex's hash key: one u64 per component, equal exactly when three's string keys
-/// (`${ Math.trunc( v * mult + add ) },`) are equal. String() prints every NaN as "NaN" and
-/// -0 as "0", and is otherwise injective on doubles.
-#[inline(always)]
-unsafe fn vertex_key(desc: *const u32, nattr: usize, index: usize, mult: f64, add: f64, key: &mut [u64; MAX_COMPONENTS]) -> u32 {
-    let mut k = 0;
-    let mut h: u64 = 0x9E37_79B9_7F4A_7C15;
-    for a in 0..nattr {
-        let p = *desc.add(a * 3) as *const u8;
-        let item = *desc.add(a * 3 + 1) as usize;
-        let ty = *desc.add(a * 3 + 2);
-        for c in 0..item {
-            let t = f64_trunc(read_num(p, ty, index * item + c) * mult + add);
-            let bits = if t != t {
-                0x7FF8_0000_0000_0000
-            } else if t == 0.0 {
-                0
-            } else {
-                t.to_bits()
-            };
-            key[k] = bits;
-            k += 1;
-            h = (h ^ bits).wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-            h ^= h >> 32;
-        }
-    }
-    h as u32
-}
-
-/// BufferGeometryUtils.mergeVertices, the hashing loop. `desc` = `nattr` triples (ptr, itemSize,
-/// type) with at most 64 components in total; `kind` 0 = non-indexed. `table` has `cap` (a power
-/// of two >= 2 * vcount) u32 slots, `hashes`, `new_idx` and `src_idx` have `vcount` u32 each.
-/// Returns the number of unique vertices; new_idx[i] is vertex i's merged index and
-/// src_idx[k] the source vertex of merged vertex k, in first-seen order like three.
-#[no_mangle]
-pub unsafe extern "C" fn geom_merge_vertices(
-    desc: *const u32,
-    nattr: usize,
-    idx: *const u8,
-    kind: u32,
-    vcount: usize,
-    mult: f64,
-    add: f64,
-    table: *mut u32,
-    cap: usize,
-    hashes: *mut u32,
-    new_idx: *mut u32,
-    src_idx: *mut u32,
-) -> u32 {
-    core::ptr::write_bytes(table, 0, cap);
-    let mask = cap - 1;
-    let mut key = [0u64; MAX_COMPONENTS];
-    let mut other = [0u64; MAX_COMPONENTS];
-    let mut ncomp = 0;
-    for a in 0..nattr {
-        ncomp += *desc.add(a * 3 + 1) as usize;
-    }
-    let mut next = 0u32;
-    for i in 0..vcount {
-        let index = if kind == 0 { i } else { idx_at(idx, kind, i) };
-        let h = vertex_key(desc, nattr, index, mult, add, &mut key);
-        let mut slot = h as usize & mask;
-        loop {
-            let e = *table.add(slot);
-            if e == 0 {
-                *table.add(slot) = next + 1;
-                *hashes.add(next as usize) = h;
-                *src_idx.add(next as usize) = index as u32;
-                *new_idx.add(i) = next;
-                next += 1;
-                break;
-            }
-            let cand = (e - 1) as usize;
-            if *hashes.add(cand) == h {
-                vertex_key(desc, nattr, *src_idx.add(cand) as usize, mult, add, &mut other);
-                let mut same = true;
-                for k in 0..ncomp {
-                    same &= key[k] == other[k];
-                }
-                if same {
-                    *new_idx.add(i) = cand as u32;
-                    break;
-                }
-            }
-            slot = (slot + 1) & mask;
-        }
-    }
-    next
 }
 
 // ---- generators -----------------------------------------------------------------------------

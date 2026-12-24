@@ -18,7 +18,7 @@ const _skinIndex = /*@__PURE__*/ new Vector4();
 const _skinWeight = /*@__PURE__*/ new Vector4();
 
 const _vector4 = /*@__PURE__*/ new Vector4();
-const _matrix4 = /*@__PURE__*/ new Matrix4();
+const _direction = /*@__PURE__*/ new Vector4();
 const _vertex = /*@__PURE__*/ new Vector3();
 
 const _sphere = /*@__PURE__*/ new Sphere();
@@ -229,11 +229,25 @@ class SkinnedMesh extends Mesh {
 
 	}
 
-	getVertexPosition( index, target ) {
+	getVertexAttribute( name, index, target ) {
 
-		super.getVertexPosition( index, target );
+		// fetch the mesh data with morph targets applied
+		super.getVertexAttribute( name, index, target );
 
-		this.applyBoneTransform( index, target );
+		// apply skinning for relevant attributes
+		if ( name === 'position' ) {
+
+			this.applyBoneTransform( index, target );
+
+		} else if ( name === 'normal' || name === 'tangent' ) {
+
+			_direction.set( target.x, target.y, target.z, 0 );
+			this.applyBoneTransform( index, _direction );
+			target.x = _direction.x;
+			target.y = _direction.y;
+			target.z = _direction.z;
+
+		}
 
 		return target;
 
@@ -266,7 +280,7 @@ class SkinnedMesh extends Mesh {
 	}
 
 	/**
-	 * This method sets the skinned mesh in the rest pose).
+	 * This method sets the skinned mesh in the rest pose.
 	 */
 	pose() {
 
@@ -367,9 +381,9 @@ class SkinnedMesh extends Mesh {
 
 				const boneIndex = _skinIndex.getComponent( i );
 
-				_matrix4.multiplyMatrices( worldOf( skeleton.bones[ boneIndex ] ), skeleton.boneInverses[ boneIndex ] );
+				_vector4.copy( _baseVector ).applyMatrix4( skeleton.boneInverses[ boneIndex ] ).applyMatrix4( worldOf( skeleton.bones[ boneIndex ] ) );
 
-				target.addScaledVector( _vector4.copy( _baseVector ).applyMatrix4( _matrix4 ), weight );
+				target.addScaledVector( _vector4, weight );
 
 			}
 
@@ -391,8 +405,8 @@ class SkinnedMesh extends Mesh {
 // 3rs: the methods the kernel stands in for, before user code can patch them
 const _stock = /*@__PURE__*/ ( () => {
 
-	const { getVertexPosition, applyBoneTransform, updateMatrixWorld } = SkinnedMesh.prototype;
-	return { updateMatrixWorld, getVertexPosition, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
+	const { getVertexPosition, getVertexAttribute, applyBoneTransform, updateMatrixWorld } = SkinnedMesh.prototype;
+	return { updateMatrixWorld, getVertexPosition, getVertexAttribute, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
 
 } )();
 let _marked = false;
@@ -400,7 +414,7 @@ let _marked = false;
 // 3rs: the kernel's answer, while everything stock's loop below would call is three's own. mode: 0 box, 1 sphere
 function kernelBounds( mesh, mode ) {
 
-	return own.mesh.proto.getVertexPosition === own.mesh.getVertexPosition && Vector3.prototype.fromBufferAttribute === _stock.read &&
+	return own.mesh.proto.getVertexAttribute === own.mesh.getVertexAttribute && mesh.getVertexAttribute === _stock.getVertexAttribute && Vector3.prototype.fromBufferAttribute === _stock.read &&
 		( mode === 0 ? mesh.boundingBox.expandByPoint === _stock.box : mesh.boundingSphere.expandByPoint === _stock.sphere ) &&
 		skinnedBounds( mesh, mode, _stock.getVertexPosition, _stock.applyBoneTransform );
 
