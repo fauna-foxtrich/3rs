@@ -3,7 +3,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { Object3D } from '../core/Object3D.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Quaternion } from '../math/Quaternion.js';
-import { worldOf } from '../wasm/slab.js';
+import { worldOf, markThreesUpdate, inverseOf } from '../wasm/slab.js';
 
 const _position = /*@__PURE__*/ new Vector3();
 const _quaternion = /*@__PURE__*/ new Quaternion();
@@ -24,6 +24,8 @@ class Camera extends Object3D {
 	constructor() {
 
 		super();
+
+		if ( _marked === false ) { _marked = true; markThreesUpdate( _threes.updateMatrixWorld ); markThreesUpdate( _threes.updateWorldMatrix ); } // 3rs
 
 		/**
 		 * This flag can be used for type testing.
@@ -120,11 +122,11 @@ class Camera extends Object3D {
 
 		if ( _scale.x === 1 && _scale.y === 1 && _scale.z === 1 ) {
 
-			this.matrixWorldInverse.copy( worldOf( this ) ).invert();
+			inverseOf( this.matrixWorldInverse ).copy( worldOf( this ) ).invert();
 
 		} else {
 
-			this.matrixWorldInverse.compose( _position, _quaternion, _scale.set( 1, 1, 1 ) ).invert();
+			inverseOf( this.matrixWorldInverse ).compose( _position, _quaternion, _scale.set( 1, 1, 1 ) ).invert();
 
 		}
 
@@ -140,11 +142,11 @@ class Camera extends Object3D {
 
 		if ( _scale.x === 1 && _scale.y === 1 && _scale.z === 1 ) {
 
-			this.matrixWorldInverse.copy( worldOf( this ) ).invert();
+			inverseOf( this.matrixWorldInverse ).copy( worldOf( this ) ).invert();
 
 		} else {
 
-			this.matrixWorldInverse.compose( _position, _quaternion, _scale.set( 1, 1, 1 ) ).invert();
+			inverseOf( this.matrixWorldInverse ).compose( _position, _quaternion, _scale.set( 1, 1, 1 ) ).invert();
 
 		}
 
@@ -157,5 +159,9 @@ class Camera extends Object3D {
 	}
 
 }
+
+// 3rs: three's own methods, taken at load (a pure expression) and marked on the first construction
+const _threes = /*@__PURE__*/ ( () => { const { updateMatrixWorld, updateWorldMatrix } = Camera.prototype; return { updateMatrixWorld, updateWorldMatrix }; } )();
+let _marked = false;
 
 export { Camera };

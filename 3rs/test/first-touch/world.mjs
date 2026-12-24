@@ -342,7 +342,8 @@ function hook( W, op, t ) {
 
 	}
 
-	if ( method === 'shadowMap' ) { target = t.shadowMap; method = 'render'; }
+	if ( method === 'bindcopy' ) { target = t.bindMatrixInverse; method = 'copy'; }
+	else if ( method === 'shadowMap' ) { target = t.shadowMap; method = 'render'; }
 	else if ( method === 'sort' ) {
 
 		h.when = 'post';

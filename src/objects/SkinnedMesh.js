@@ -9,7 +9,7 @@ import { AttachedBindMode, DetachedBindMode } from '../constants.js';
 import { warn } from '../utils.js';
 import { skinnedBounds } from '../wasm/anim.js';
 import { normalizeWeights } from '../wasm/clips.js';
-import { worldOf } from '../wasm/slab.js';
+import { worldOf, markThreesUpdate, inverseOf } from '../wasm/slab.js';
 import { own } from '../wasm/getters.js';
 
 const _baseVector = /*@__PURE__*/ new Vector4();
@@ -50,6 +50,8 @@ class SkinnedMesh extends Mesh {
 	constructor( geometry, material ) {
 
 		super( geometry, material );
+
+		if ( _marked === false ) { _marked = true; markThreesUpdate( _stock.updateMatrixWorld ); } // 3rs
 
 		own.skin = _stock; // 3rs
 
@@ -312,11 +314,11 @@ class SkinnedMesh extends Mesh {
 
 		if ( this.bindMode === AttachedBindMode ) {
 
-			this.bindMatrixInverse.copy( worldOf( this ) ).invert();
+			inverseOf( this.bindMatrixInverse ).copy( worldOf( this ) ).invert();
 
 		} else if ( this.bindMode === DetachedBindMode ) {
 
-			this.bindMatrixInverse.copy( this.bindMatrix ).invert();
+			inverseOf( this.bindMatrixInverse ).copy( this.bindMatrix ).invert();
 
 		} else {
 
@@ -389,10 +391,11 @@ class SkinnedMesh extends Mesh {
 // 3rs: the methods the kernel stands in for, before user code can patch them
 const _stock = /*@__PURE__*/ ( () => {
 
-	const { getVertexPosition, applyBoneTransform } = SkinnedMesh.prototype;
-	return { getVertexPosition, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
+	const { getVertexPosition, applyBoneTransform, updateMatrixWorld } = SkinnedMesh.prototype;
+	return { updateMatrixWorld, getVertexPosition, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
 
 } )();
+let _marked = false;
 
 // 3rs: the kernel's answer, while everything stock's loop below would call is three's own. mode: 0 box, 1 sphere
 function kernelBounds( mesh, mode ) {

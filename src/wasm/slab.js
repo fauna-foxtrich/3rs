@@ -1932,6 +1932,33 @@ let _baseUMW, _baseUWM, _baseUM; // Object3D.prototype.updateMatrixWorld / updat
 /** Called once by Object3D.js. */
 export function registerObject3D( proto, base ) { _base3D = base; _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; _baseUM = proto.updateMatrix; }
 
+// The update methods of three's own classes that add something to Object3D's (Camera, SkinnedMesh): they write no other
+// object's matrix. Known by the function: a subclass of the user's, or a method of one object, has another.
+const kThrees = Symbol( '3rs_threesUpdate' );
+export function markThreesUpdate( fn ) { fn[ kThrees ] = true; }
+
+function threesOwn( o ) {
+
+	const a = o.updateMatrixWorld, b = o.updateWorldMatrix;
+	return o[ kForeign ] === false && ( a === _baseUMW || a[ kThrees ] === true ) && ( b === _baseUWM || b[ kThrees ] === true ) && o.updateMatrix === _baseUM;
+
+}
+
+// Counts the places in a tree pass where code that is not three's may have run: a JS-driven child that is not threesOwn(),
+// the loops of three's own JS (whose children nobody has looked at), a matrix with methods of the user's.
+let _ran = 0;
+export function mayRunUser() { _ran ++; }
+
+const _M = /*@__PURE__*/ ( () => { const { copy, invert, compose } = Matrix4.prototype; return { copy, invert, compose }; } )();
+
+/** The matrix those methods write ( bindMatrixInverse, matrixWorldInverse ): it may be one of the user's, with its own methods. */
+export function inverseOf( m ) {
+
+	if ( m.copy !== _M.copy || m.invert !== _M.invert || m.compose !== _M.compose ) _ran ++;
+	return m;
+
+}
+
 function enter( o, parentPos ) {
 
 	const k = _n ++, h = o[ kSlot ];
@@ -2585,10 +2612,12 @@ export function updateTree( root, force, viaUWM ) {
 		from = bend[ j ];
 		e0 = epoch;
 		c.busy ++; // (left up if the child throws: the next build then takes a new record, no harm)
-		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
+		const ran = _ran, b = barriers[ j ];
+		if ( b === null || b === undefined || threesOwn( b ) === false ) _ran ++;
+		if ( viaUWM === true ) b.updateWorldMatrix( false, true, forced ); else b.updateMatrixWorld( forced );
 		c.busy --;
 
-		if ( nex > 0 || late.m.length > 0 ) {
+		if ( _ran !== ran && ( nex > 0 || late.m.length > 0 ) ) {
 
 			// (one handed out since is on the late list, or the order is out of date)
 			const q = c.bup[ 2 * j ];
@@ -2652,6 +2681,8 @@ function heldAbove( c, q ) {
 // own loops, entered where they stand now: the children after j's object, then those after each ancestor up to the root,
 // by index and with the length each array had when its loop began, as in stock (which throws where an array has shrunk).
 function finishByHand( root, c, j, u, viaUWM ) {
+
+	_ran ++;
 
 	let q = c.bup[ 2 * j ], i = c.bup[ 2 * j + 1 ];
 
