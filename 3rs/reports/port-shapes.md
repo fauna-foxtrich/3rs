@@ -112,5 +112,15 @@ On Thor, commit 2a994aabc (only this report and the lab notes come after it), Ch
   overflow at the third. That is an argument, not a proof; the check stays, and the case where a user passes NaN is in the scenario.
 - On 89162477d (same kernel and glue): bundle PASS, shape-ops and geom-ops bit-exact.
 
-Not run: the gate's diff, coverage, trace, churn, pixels and speed parts; growth-stress with solids.
+After the merge of trunk 378ab0e and the geom fix (b8295c2df, Thor, against 378ab0e; what follows it changes only 3rs/diff and notes):
 
+- deviations, unit (+0 -0), oracle (4985 x 3, 45 within tolerance), bundle (largest +312 B, Raycaster) PASS; mutants 99 of 100.
+- solids 43.4 million, async 740 million, geom 279 million, shape 38 million numbers, growth-hazards: 0 mismatches.
+- `3rs/test/retain`: 295 cases (3 new, for the shape builders), none keeps more than r187. `3rs/test/first-touch`: 1,800 seeds and 47 fixed
+  cases, 0 different.
+- Growth: `solids-growth.js`, a page of its own (builders started with the memory full, getters that grow it): 0 mismatches, and a planted stale view
+  is caught. growth-stress itself only gains the check that solids ran. A solids growth inside it used up its 192 MB cap
+  and failed its own self-check (no growth left for `getter`), so I took that out. Both run in Chrome on hearth: 0 mismatches.
+- The geom guard: each of its 14 comparisons, the two calls and the `normalizeNormals` test removed one at a time, 17 of 17 caught.
+
+Not run: the gate's trace, coverage, churn, pixels and speed parts.

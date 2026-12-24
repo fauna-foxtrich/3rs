@@ -13,7 +13,6 @@
 //   raycast    a custom Object3D.raycast that allocates between BVH meshes in one intersectObjects() call,
 //              and BVH rebuilds started with the memory filled to the brim (the build's own allocation grows it)
 //   geom/shape geometry and shape operations started with the memory filled to the brim (they grow it themselves)
-//   solids     shape builders and edge extractors started with the memory filled to the brim (blocks of their own, over 1 MB)
 //   batched    a BatchedMesh's own onBeforeRender / onBeforeShadow has written its draw list, the memory grows
 //              before three reads it; setInstanceCount re-adopts started with the memory filled to the brim
 //
@@ -42,8 +41,8 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	const S = slabNs.slab;
 	const forcing = side === 'B' && S !== null && S !== undefined && S.memory !== null && S.growth === 'grow' && S.growable;
 	const grows = {}, budget = {};
-	const BUDGET = { between: 2, cull: 1, draw: 2, shadow: 1, anim: 1, raycast: 1, geom: 1, shape: 1, solids: 1, batched: 1, readopt: 1, bvh: 1, bounds: 1, customSort: 1, override: 1, getter: 1 };
-	const REQUIRED = [ 'between', 'cull', 'draw', 'shadow', 'anim', 'raycast', 'geom', 'shape', 'solids', 'batched', 'readopt', 'bvh', 'customSort', 'override', 'getter' ];
+	const BUDGET = { between: 2, cull: 1, draw: 2, shadow: 1, anim: 1, raycast: 1, geom: 1, shape: 1, batched: 1, readopt: 1, bvh: 1, bounds: 1, customSort: 1, override: 1, getter: 1 };
+	const REQUIRED = [ 'between', 'cull', 'draw', 'shadow', 'anim', 'raycast', 'geom', 'shape', 'batched', 'readopt', 'bvh', 'customSort', 'override', 'getter' ];
 
 	// grow the memory now (where: a phase name), at most BUDGET[ where ] times
 	const growNow = where => {
@@ -361,18 +360,6 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 			record( 'tube', [ tube.attributes.position.array, tube.attributes.normal.array ] );
 			record( 'spaced', pts.map( p => p.toArray() ) );
 			ex.dispose(); sh.dispose(); tube.dispose();
-
-		}
-
-		// shape builders and edge extractors started at the brim
-		{
-
-			const probe = brim( 'solids' );
-			const lathe = new T.LatheGeometry( [ 0, 1, 2, 3, 4 ].map( k => new T.Vector2( 1 + Math.sin( k + f ), k ) ), 9000 + f * 500 ); // over 1 MB
-			const edges = new T.EdgesGeometry( lathe, 1 ), wire = new T.WireframeGeometry( new T.CylinderGeometry( 1, 0.5, 2, 24, 3 ) );
-			const poly = new T.IcosahedronGeometry( 1, 5 );
-			probe();
-			for ( const g of [ lathe, edges, wire, poly ] ) { for ( const n in g.attributes ) record( `solids ${g.type} ${n}`, g.attributes[ n ].array ); record( `solids ${g.type} index`, g.index === null ? null : g.index.array ); }
 
 		}
 

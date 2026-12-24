@@ -11,3 +11,7 @@ Result and numbers: `reports/port-shapes.md`. Entries without a clock time were 
   radius, overflowing polyhedra, Math.round ties, several NaN payloads, `coverage.handled` instead of crossings.
 - 2026-12-23 17:11 PST 2a994aabc: a NaN corner in the scenario shows the glue declines it, so the `!nan` mutant has no input I can find.
 - 2026-12-23 17:22 to 17:38 PST Thor, 2a994aabc: deviations, unit, oracle PASS; solids and async scenarios 0 mismatches; mutants 99 of 100.
+- 2026-12-23 17:39 PST Merged trunk 378ab0e; only BUNDLE-CHANGES.md and rebuilt wasm conflicted.
+- 2026-12-23 17:41 PST geom guard, first form: about 15 ns (x1.06 at 12 vertices, but two identical trees gave up to x1.035). Prototypes held in constants: free.
+- 2026-12-23 17:41 PST First shape in Chrome 1.82 against 1.34 ms. The 1.3 to 2.4 against 0.55 of before was mostly Node 22 decoding base64 (1.3 ms).
+- 2026-12-23 evening Thor b8295c2df: all pass but growth-stress, whose cap my added growth used up. Moved to solids-growth.js.
