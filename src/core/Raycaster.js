@@ -3,6 +3,7 @@ import { Ray } from '../math/Ray.js';
 import { Layers } from './Layers.js';
 import { error } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
+import { kidsOf } from '../wasm/kids.js';
 import { raycastWasm } from '../wasm/raycast.js';
 import { RAYCAST_WASM } from '../wasm/raycast.wasm.js';
 
@@ -258,7 +259,7 @@ function intersect( object, raycaster, intersects, recursive ) {
 
 	if ( propagate === true && recursive === true ) {
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 

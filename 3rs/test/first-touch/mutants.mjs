@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' );
 const opt = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; };
-const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js';
+const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js', D = W + 'bind.js';
 
 const MUTANTS = [ // organ, what is broken, file, from, to
 	// The bug of override-first-touch.md. Since refreshLate() either half of its fix is enough by itself, so both are taken out;
@@ -23,7 +23,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'matrixAutoUpdate / matrixWorldAutoUpdate changed after a quiet frame', S, 'U8[ f ] = n; U8[ ANY ] = 1;', 'U8[ f ] = n;' ],
 	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;\n\ttreeChanged( o );', 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;' ],
 	[ 'matrix', 'a write into a handed-out local matrix after a quiet frame', S, 'U8[ f ] = fl | D_LX; U8[ ANY ] = 1;', 'U8[ f ] = fl | D_LX;' ],
-	[ 'matrix', 'an override that changes the tree: the pass goes on by its order', S, 'if ( c.version !== allOrders || root[ kOrder ] !== c ) {', 'if ( false ) {' ],
+	[ 'matrix', 'an override that changes the tree: the pass goes on by its order', S, 'if ( c.version !== allOrders || root[ kOrder ].stamp !== stamp || c.odd === true ||', 'if ( c.odd === true ||' ],
 	[ 'matrix', 'an object used by hand before it is in a scene: its transform is not marked when it comes back to the slab', S, '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;\n\tU8[ h.f ] |= D_TRS;', '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;', 'the bit is set at birth, and nothing clears it before a pass or an organ settles the object' ],
 	[ 'matrix', 'the same: its scale stays behind', S, 'F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;', '' ],
 	[ 'matrix', 'the same: a matrix handed out earlier is forgotten', S, 'if ( ( U8[ h.f + 1 ] & X_L ) !== 0 ) t.lm = o[ kMatrix ];', '' ],
@@ -46,7 +46,19 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'shadow', 'user code run while a light places its camera (B17)', 'src/renderers/webgl/WebGLShadowMap.js', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) userCode();', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) return;' ],
 	[ 'raycast', 'positions or indices written after the first ray', R, 'fresh = identical( c );', 'fresh = true;' ],
 	[ 'raycast', 'drawRange changed after the first ray', R, 'if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;', '' ],
-	[ 'batched', 'a geometry changed after the first render', B, 'st.geoSynced === false || mesh._visibilityChanged || ', 'st.geoSynced === false || ' ]
+	[ 'batched', 'a geometry changed after the first render', B, 'st.geoSynced === false || mesh._visibilityChanged || ', 'st.geoSynced === false || ' ],
+	[ 'binding', 'position replaced after the record was made', D, 'r.p !== a.position || ', '' ],
+	[ 'binding', 'uv replaced after the record was made', D, 'r.u !== a.uv || ', '' ],
+	[ 'binding', 'index replaced after the record was made', D, 'r.index !== index || ', '' ],
+	[ 'binding', 'index written after the record was made', D, 'if ( index !== null && r.ib.version < index.version ) return false;', '' ],
+	[ 'binding', 'the buffer under an interleaved attribute replaced', D, 'return r.il === null || holdsData( r.il, a );', 'return true;' ],
+	[ 'binding', 'geometry or material disposed: the record stays', D, 'if ( i !== - 1 ) r.list.splice( i, 1 );', '' ],
+	[ 'binding', 'the index disposed with another geometry that shares it', 'src/renderers/webgl/WebGLAttributes.js', 'data.version = - 1;', '' ],
+	[ 'binding', 'a geometry changed by an upload callback inside the setup', D, 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }', '' ],
+	[ 'binding', 'an attribute only a custom shader reads', D, 'if ( plain === false ) return;', '' ],
+	[ 'renderer', 'the context lost and restored (B20)', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3rs', '// 3rs' ],
+	[ 'submit', 'a listed mesh given another geometry (B21)', M, 'if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) {', 'if ( false ) {' ],
+	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ]
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );

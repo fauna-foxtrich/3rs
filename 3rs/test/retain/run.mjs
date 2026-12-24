@@ -1,29 +1,13 @@
 // Does anything 3rs holds keep a user's object alive longer than three.js r187 does?   node 3rs/test/retain/run.mjs [part of a name]
 // Runs cases.mjs on this tree and on pristine r187 (two processes) and compares, case by case and name by name, how many of
 // the watched objects are still alive after full collections. Fails where this tree keeps more. Exit 1 on a failure.
-// Pristine r187 is taken from git (7e89746) into the temp directory, as first-touch's run.mjs does, or from STOCK_TREE.
-// TREE: another tree to check in place of this one.
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+// r187: pristine.mjs. TREE: another tree to check in place of this one.
+import { spawn, spawnSync } from 'node:child_process';
+import { pristine } from './pristine.mjs';
 import { fileURLToPath } from 'node:url';
 
 const here = p => fileURLToPath( new URL( p, import.meta.url ) );
 const tree = process.env.TREE || here( '../../..' ), stock = pristine(), part = process.argv[ 2 ] || '';
-
-function pristine() {
-
-	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const R187 = '7e89746a687b', dir = path.join( os.tmpdir(), '3rs-pristine-' + R187 + '-' + os.userInfo().uid );
-	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
-	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', here( '../../..' ), 'archive', R187, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
-	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
-	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; } // another run was first
-	return dir;
-
-}
 
 const play = ( t, again ) => new Promise( done => {
 

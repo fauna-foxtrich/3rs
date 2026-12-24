@@ -92,9 +92,9 @@ function init() {
 	const bytes = 544 + CMD_CAP * 4 + FAST_CAP * W * 4 + FAST_CAP * W * 8 + 16;
 	const b = slab.tryMalloc( bytes );
 	if ( b === 0 ) return false;
-	bP = ( b + 7 ) & ~ 7;
+	bP = ( ( b + 7 ) & ~ 7 ) >>> 0; // (above 2 GiB & gives a negative number)
 	bCMD = bP + 544;
-	const bPAY = bCMD + CMD_CAP * 4, bPUB = ( bPAY + FAST_CAP * W * 4 + 7 ) & ~ 7;
+	const bPAY = bCMD + CMD_CAP * 4, bPUB = ( ( bPAY + FAST_CAP * W * 4 + 7 ) & ~ 7 ) >>> 0;
 	P = bP >>> 3; Q = ( bP + 456 ) >>> 2; CMD = bCMD >>> 2; PAY = bPAY >>> 2; PUB = bPUB >>> 3;
 	const U32 = MEM_U32;
 	U32[ Q + 7 ] = bCMD; U32[ Q + 8 ] = CMD_CAP; U32[ Q + 9 ] = bPAY; U32[ Q + 10 ] = bPUB; U32[ Q + 11 ] = FAST_CAP;
@@ -188,6 +188,9 @@ function resyncRows( t, list, base, from, n ) {
 		const U32 = MEM_U32, row = U32[ PERM + i ];
 		if ( ( MEM_U8[ LF + row ] & FL_ESC ) !== 0 ) continue;
 		const ms = U32[ MAT + row ], gs = U32[ GEO + row ];
+		// the object has another geometry than the one the list draws: three builds a program from the object's and compares it
+		// with the list's, so such a draw is three's and starts no run
+		if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) { MEM_U32[ GEO + row ] = 0; continue; }
 		if ( ms !== pm && ms !== 0 ) { pm = ms; const f = materialFlags( list[ i ].material ); MEM_U32[ M.FLAGS.at( ms ) ] = f; MEM_U32[ M.STAMP.at( ms ) ] = stamp; }
 
 		if ( gs !== pg && gs !== 0 ) {
@@ -400,7 +403,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 				for ( let i = from, il = list.length; i < il; i ++ ) {
 
 					const it = list[ i ], o = it.object;
-					if ( o.layers.test( cl ) ) { renderObject( o, scene, camera, it.geometry, it.material, it.group ); nStock ++; }
+					if ( o.layers.test( camera.layers ) ) { renderObject( o, scene, camera, it.geometry, it.material, it.group ); nStock ++; }
 
 				}
 
