@@ -232,6 +232,23 @@ for ( const kind of [ 'mesh', 'mesh with a child', 'group', 'instanced', 'skinne
 
 } );
 
+// ---- uncacheRoot while an action of that root, whose clip has a second one, goes on: three takes active bindings out of the list
+for ( const how of [ 'uncacheRoot', 'uncacheClip' ] ) for ( let k = 0; k < 6; k ++ ) test( `mixer.${ how } under a running action, ${ k }`, T => {
+
+	const g = new T.Group(), out = []; for ( const n of 'abc' ) { const o = new T.Object3D(); o.name = n; g.add( o ); }
+	const m = new T.AnimationMixer( g ), clip = i => new T.AnimationClip( 'c' + i, 1, [ ...'abc' ].flatMap( ( n, j ) => [ new T.VectorKeyframeTrack( n + '.position', [ 0, 1 ], [ i, j, 0, 5, i, j ] ), new T.VectorKeyframeTrack( n + '.scale', [ 0, 1 ], [ 1, 1, 1, i + 2, j + 2, 3 ] ) ] ).slice( i, i + 4 ) );
+	const clips = [ clip( 0 ), clip( 1 ) ], acts = [ m.clipAction( clips[ 0 ] ), m.clipAction( clips[ 0 ], undefined, T.AdditiveAnimationBlendMode ), m.clipAction( clips[ 1 ] ) ];
+	for ( const i of [ [ 0 ], [ 1 ], [ 0, 1 ], [ 0, 2 ], [ 1, 2 ], [ 0, 1, 2 ] ][ k ] ) acts[ i ].play();
+	const frame = () => { try { m.update( .1 ); } catch ( e ) { out.push( e.constructor.name ); } for ( const o of g.children ) out.push( ...o.position.toArray().map( fx ), ...o.scale.toArray().map( fx ) ); };
+	frame(); frame();
+	if ( how === 'uncacheRoot' ) m.uncacheRoot( g ); else m.uncacheClip( clips[ 0 ] );
+	frame(); frame();
+	try { m.clipAction( clips[ 1 ] ).play(); } catch ( e ) { out.push( e.constructor.name ); }
+	frame(); frame();
+	return out;
+
+} );
+
 // ---- a deep reactive Proxy, as Vue 3 makes them ( data(), ref(), reactive() ): get wraps what it returns, set stores the raw value
 const map = new WeakMap(), RAW = Symbol( 'raw' ), builtin = new Set( Object.getOwnPropertyNames( Symbol ).map( k => Symbol[ k ] ).filter( s => typeof s === 'symbol' ) );
 const toRaw = o => { const r = o && o[ RAW ]; return r ? toRaw( r ) : o; };
