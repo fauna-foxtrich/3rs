@@ -22,6 +22,7 @@ import { generate, shrink, print } from './program.mjs';
 import { play, differ } from './world.mjs';
 import { KNOWN } from './known.mjs';
 
+os.setPriority( Math.max( os.getPriority(), 15 ) ); // long and hungry: whatever else the machine does goes first (its child processes inherit it)
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), subject = path.resolve( opt0( 'tree', tree ) );
 function opt0( k, d ) { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; }
 const R187 = '7e89746a687b';

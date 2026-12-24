@@ -22,7 +22,7 @@ function generateAny( seed ) {
 	const r3 = v => Math.round( v * 1000 ) / 1000, val = s => r3( ( rng() - 0.5 ) * 2 * s );
 	const vec = ( s = 4 ) => [ val( s ), val( s ), val( s ) ];
 	const size = () => coin( 0.1 ) ? [ - 1, 1, 1 ] : coin( 0.05 ) ? [ 0, 1, 1 ] : [ r3( 0.5 + rng() ), r3( 0.5 + rng() ), r3( 0.5 + rng() ) ];
-	const ids = { o: [], mesh: [], geo: [], mat: [], scene: [], cam: [], light: [], shadow: [], inst: [], batch: [], skin: [], skel: [], lod: [], mixer: [], action: [], sprite: [], leaf: [], tmesh: [] };
+	const ids = { o: [], mesh: [], geo: [], mat: [], scene: [], cam: [], light: [], shadow: [], inst: [], batch: [], skin: [], skel: [], lod: [], mixer: [], action: [], turned: [], sprite: [], leaf: [], tmesh: [] };
 	let next = 0;
 	// the same few things come up again and again: bugs need two actions to meet on one object
 	const one = k => { const a = ids[ k ]; return a.length === 0 ? null : coin( 0.4 ) ? a[ int( Math.min( 3, a.length ) ) ] : pick( a ); };
@@ -95,7 +95,7 @@ function generateAny( seed ) {
 		[ 10, () => ( { op: 'move', on: any(), v: vec( 3 ) } ) ],
 		[ 3, () => ( { op: 'turn', on: any(), v: vec( 3 ) } ) ],
 		[ 3, () => ( { op: 'size', on: any(), v: size() } ) ],
-		[ 6, () => ( { op: 'euler', on: coin( 0.3 ) ? unattached() : any(), how: pick( [ 'axis', 'axis', 'order', 'reorder', 'quat', 'qy', 'mul', 'slerp', 'copy', 'fromq', 'frome', 'rot', 'flat', 'rcb', 'qcb' ] ), k: int( 6 ), v: vec( 1.5 ), see: coin( 0.4 ), ref: keep > 0 && coin( 0.2 ) ? int( keep ) : undefined } ) ],
+		[ 6, () => ( { op: 'euler', on: coin( 0.3 ) ? unattached() : coin( 0.3 ) && one( 'turned' ) || any(), how: pick( [ 'axis', 'axis', 'order', 'reorder', 'quat', 'qy', 'mul', 'slerp', 'copy', 'fromq', 'frome', 'rot', 'flat', 'rcb', 'qcb' ] ), k: int( 6 ), v: vec( 1.5 ), see: coin( 0.4 ), ref: keep > 0 && coin( 0.2 ) ? int( keep ) : undefined } ) ],
 		[ 1, () => ( { op: 'own', on: any(), prop: pick( [ 'position', 'quaternion', 'scale' ] ), v: vec( 2 ), to: coin() ? one( 'o' ) : undefined, keep: coin() ? keep ++ : undefined } ) ],
 		[ 3, () => ( { op: 'compose', on: unattached() } ) ],
 		[ 3, () => ( { op: 'move', on: unattached(), v: vec( 3 ) } ) ],
@@ -160,10 +160,11 @@ function generateAny( seed ) {
 
 		[ 4, () => {
 
-			const id = 'x' + next ++, on = coin() ? 's0' : one( 'o' ), tracks = [];
-			for ( let i = 0; i < 1 + int( 3 ); i ++ ) { const path = pick( [ 'position', 'position', 'quaternion', 'scale', 'visible', 'material.opacity', 'morphTargetInfluences' ] ); tracks.push( { node: ( path[ 0 ] === 'm' ? one( 'mesh' ) : one( 'o' ) ) || 's0', path, smooth: coin( 0.2 ) } ); }
-			ids.mixer.push( id ); ids.action.push( id + 'a' );
-			return { op: 'mixer', on, id, tracks, v: vec( 2 ), once: coin( 0.3 ), play: coin( 0.8 ) };
+			const id = 'x' + next ++, on = coin() ? 's0' : one( 'o' ), sets = [ [] ];
+			if ( coin( 0.3 ) ) sets.push( [] ); // a second action
+			for ( const tracks of sets ) for ( let i = 0; i < 1 + int( 3 ); i ++ ) { const path = pick( [ 'position', 'position', 'quaternion', 'scale', 'visible', 'material.opacity', 'morphTargetInfluences' ] ); tracks.push( { node: ( path[ 0 ] === 'm' ? one( 'mesh' ) : one( 'o' ) ) || 's0', path, smooth: coin( 0.2 ) } ); if ( path === 'quaternion' && tracks[ tracks.length - 1 ].node !== 's0' ) ids.turned.push( tracks[ tracks.length - 1 ].node ); }
+			ids.mixer.push( id ); ids.action.push( id + 'a' ); if ( sets.length > 1 ) ids.action.push( id + 'b' );
+			return { op: 'mixer', on, id, tracks: sets[ 0 ], second: sets[ 1 ], v: vec( 2 ), once: coin( 0.3 ), play: coin( 0.8 ), halt: coin( 0.15 ) };
 
 		} ],
 		[ 6, () => ( { op: 'mix', on: one( 'mixer' ), dt: pick( [ 0, 0.1, 0.3, 0.7 ] ) } ) ],
@@ -208,7 +209,7 @@ function generateAny( seed ) {
 		else if ( where < 0.81 ) { h.on = one( 'geo' ); h.point = pick( [ 'upload', 'upload', 'computeBoundingSphere', 'dispose' ] ); }
 		else if ( where < 0.84 ) { h.on = 'renderer'; h.point = pick( [ 'shadowMap', 'shadowMap', 'shadowMap', 'sort', 'renderBufferDirect' ] ); }
 		else if ( where < 0.87 ) { h.on = one( 'o' ); h.point = pick( [ 'added', 'removed', 'childadded', 'childremoved' ] ); }
-		else if ( where < 0.94 ) { h.on = one( coin() ? 'action' : 'mixer' ); if ( h.on !== null ) h.point = h.on.endsWith( 'a' ) ? pick( [ 'interpolant', 'binding', 'mixerApply', '_update' ] ) : pick( [ 'loop', 'finished', 'update' ] ); h.k = int( 3 ); }
+		else if ( where < 0.94 ) { h.on = one( coin() ? 'action' : 'mixer' ); if ( h.on !== null ) h.point = /[ab]$/.test( h.on ) ? pick( [ 'interpolant', 'binding', 'mixerApply', '_update' ] ) : pick( [ 'loop', 'finished', 'update' ] ); h.k = int( 3 ); }
 		else if ( where < 0.96 ) { h.on = one( 'skel' ) || one( 'skin' ); h.point = 'update'; if ( h.on !== null && ! h.on.endsWith( 'k' ) ) h.point = 'computeBoundingSphere'; }
 		else if ( where < 0.975 ) { h.on = one( 'lod' ); h.point = 'update'; }
 		else if ( where < 0.985 ) { h.on = one( 'shadow' ); h.point = pick( [ 'updateMatrices' ] ); }

@@ -525,7 +525,7 @@ export const OPS = {
 	// ---- animation
 	mixer( W, op, t ) {
 
-		const T = W.T, tr = op.tracks.map( k => {
+		const T = W.T, make = tracks => tracks.map( k => {
 
 			const ts = [ 0, 0.5, 1 ], v = op.v, at = k.node + '.' + k.path;
 			if ( k.path === 'quaternion' ) return new T.QuaternionKeyframeTrack( at, ts, [ 0, 0, 0, 1, 0, 0.6, 0, 0.8, 0.6, 0, 0, 0.8 ] );
@@ -536,9 +536,11 @@ export const OPS = {
 
 		} );
 		const x = W.name( op.id, new T.AnimationMixer( t ) );
-		const a = W.name( op.id + 'a', x.clipAction( new T.AnimationClip( op.id, - 1, tr ) ) );
+		const a = W.name( op.id + 'a', x.clipAction( new T.AnimationClip( op.id, - 1, make( op.tracks ) ) ) );
 		if ( op.once ) a.setLoop( T.LoopOnce );
+		const b = op.second && W.name( op.id + 'b', x.clipAction( new T.AnimationClip( op.id + 'b', - 1, make( op.second ) ) ) );
 		if ( op.play ) a.play();
+		if ( op.halt ) for ( const y of [ a, b ] ) if ( y ) y.play().stop(); // its bindings are bound, and in no table yet
 
 	},
 	mix( W, op, t ) { t.update( op.dt ); },

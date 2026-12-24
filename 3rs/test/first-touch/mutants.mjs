@@ -41,7 +41,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'animation', 'an action started or stopped between two updates', A, 'mixer[ kMS ].applyDirty = true;', '' ],
 	[ 'animation', 'rotation read after the mixer wrote the quaternion', A, '\tU8[ e[ kEStale ] ] = 0;\n\te.setFromQuaternion( e[ kEQuat ], undefined, false );', '\tU8[ e[ kEStale ] ] = 0;' ],
 	[ 'animation', 'setFromEuler( e, false ) while the angles are stale', S, 'if ( update !== true ) settleEuler( this );', '' ],
-	[ 'animation', 'an onChange callback set while the angles are stale', S, 'if ( this[ kEu ] !== null ) settleEuler( this );', '' ],
+	[ 'animation', 'an onChange callback set while the angles are stale', S, 'settleEuler( this );\n\t\t\tif ( _rebindHook', 'if ( _rebindHook' ],
 	[ 'animation', 'rotation.order set while the angles are stale', A, 'if ( U8[ this[ kEStale ] ] !== 0 ) syncEuler( this ); // stale angles belong to the old order', '' ],
 	[ 'shadow', 'user code run while a light places its camera (B17)', 'src/renderers/webgl/WebGLShadowMap.js', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) userCode();', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) return;' ],
 	[ 'raycast', 'positions or indices written after the first ray', R, 'fresh = identical( c );', 'fresh = true;' ],
@@ -49,6 +49,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'batched', 'a geometry changed after the first render', B, 'st.geoSynced === false || mesh._visibilityChanged || ', '' ]
 ];
 
+os.setPriority( Math.max( os.getPriority(), 15 ) );
 const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'seed', '1' );
 const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-first-touch-mutant-' ) );
 fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } );
