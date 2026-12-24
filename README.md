@@ -27,7 +27,9 @@ The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock thr
 
 Apart from the gate, 25 popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 26 scenes on r187 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
 
-What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), Firefox and Safari (only Chrome and Node have been tested), and the WebGPU renderer (untouched).
+What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), Firefox and Safari (only Chrome and Node have been tested), and the WebGPU renderer.
+
+**Do not use this with `WebGPURenderer` yet: it is slower than three.js there.** We have not changed that renderer, but it reads our objects through getters and takes a copy of every world matrix. With 10,000 meshes on one Linux machine and a stand-in for the GPU, `render()` took 7 to 15% more CPU time than r187, and a small app was about 40 kB larger (gzip). The WebGL renderer is the one this work has made faster.
 
 ### Known problems (2026-12-23)
 
