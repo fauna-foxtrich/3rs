@@ -17,7 +17,7 @@ M = {
  'shape-onGrow': ('src/wasm/shape.js', [("	if ( viewsFollow === false ) { viewsFollow = true; slab.onGrow( takeViews ); }\n", "")]),
  'shape-extrude-locals': ('src/wasm/shape.js', [("						const x = v.x, y = v.y, z = v.z;\n						F64[ o ] = x; F64[ o + 1 ] = y; F64[ o + 2 ] = z;", "						F64[ o ] = v.x; F64[ o + 1 ] = v.y; F64[ o + 2 ] = v.z;")]),
  'shape-area-locals': ('src/wasm/shape.js', [("		const p = contour[ i ], x = p.x, y = p.y;\n		F64[ o ] = x; F64[ o + 1 ] = y;", "		F64[ o ] = contour[ i ].x; F64[ o + 1 ] = contour[ i ].y;")]),
- 'anim-interpolant-stays': ('src/wasm/anim.js', [("			if ( kind === - 1 ) evict( pm, ms, AWAY );\n", ""), ("	interpolantsReachable( action );\n	for", "	for")]),
+ 'anim-interpolant-stays': ('src/wasm/anim.js', [("			if ( kind === - 1 ) evict( pm, ms, AWAY );\n", ""), ("	interpolantsReachable( action );\n	repointResults", "	repointResults")]),
  'anim-binding-stays': ('src/wasm/anim.js', [("if ( reachable( pm ) ) evict( pm, ms, AWAY ); js.push", "js.push")]),
  'anim-store-stale-view': ('src/wasm/anim.js', [("from = s.from + ( accuIndex + 1 ) * n;", "from = s.from + ( accuIndex + 1 ) * n, f64 = F64;"), ("array[ k ] = F64[ from + k ];", "array[ k ] = f64[ from + k ];")]),
  'anim-off-path': ('src/wasm/anim.js', [("		if ( action[ kAWasm ] === true ) { for", "		if ( false ) { for")]),

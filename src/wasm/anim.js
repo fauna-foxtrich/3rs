@@ -731,6 +731,14 @@ export function mixerSaveOriginal( pm ) {
 
 }
 
+// An interpolant that writes to the block, or the copy of it (evict), its PropertyMixer had before: to the one it has now.
+function repointResult( interpolant, pm ) {
+
+	const rb = interpolant && interpolant.resultBuffer, buffer = pm.buffer;
+	if ( rb && rb !== buffer && rb[ kPMAt ] !== undefined && rb[ kPMAt ] === buffer[ kPMAt ] ) interpolant.resultBuffer = buffer;
+
+}
+
 // After the memory has grown, the views this action's interpolants write their results to are detached
 // (writes to them are dropped without an error): point them at the PropertyMixers' current ones.
 function repointResults( action ) {
@@ -741,11 +749,9 @@ function repointResults( action ) {
 	for ( let j = 0, n = interpolants.length; j < n; j ++ ) {
 
 		const pm = pms[ j ];
-		if ( pm === undefined || pm[ kPMGen ] === PRIVATE || pm[ kPMGen ] === undefined ) continue;
-		wasm = true;
-		const rb = interpolants[ j ] && interpolants[ j ].resultBuffer;
-		const view = pm.buffer;
-		if ( rb !== view && rb !== null && rb !== undefined && rb[ kPMAt ] === pm[ kPMB ] ) interpolants[ j ].resultBuffer = view;
+		if ( pm === undefined || pm[ kPMGen ] === undefined ) continue;
+		if ( pm[ kPMGen ] !== PRIVATE ) wasm = true;
+		repointResult( interpolants[ j ], pm );
 
 	}
 
@@ -973,8 +979,8 @@ export function interpolantsHandedOut( action ) {
 	if ( nCmd > 0 ) flush();
 	const at = action[ kAT ];
 	if ( at !== undefined && at.live ) writeBack( action, at ); // the table is built again at the next update
-	if ( action[ kAGen ] !== memGen && action[ kAGen ] !== undefined ) repointResults( action );
 	interpolantsReachable( action );
+	repointResults( action ); // (an uncached action is not in the list evict goes through)
 	for ( const interpolant of action[ kInterpolants ] ) { retireKeyframes( interpolant.parameterPositions ); retireKeyframes( interpolant.sampleValues ); }
 
 }
@@ -1365,8 +1371,7 @@ function retireKeyframes( array ) {
 	if ( off === 0 ) return;
 	keyframes.set( array, 0 );
 	if ( off === undefined ) return;
-	if ( nCmd > 0 ) flush(); // a pending command reads it
-	slab.free( off );
+	slab.free( off ); // (no pending command reads it: interpolantsHandedOut has run them)
 	kfGen ++; // every table that points at the block is rebuilt before it is used again
 
 }
@@ -1546,8 +1551,7 @@ function buildActionTable( action, ms ) {
 		}
 
 		// its PropertyMixer was evicted, or came back, while this action was not in the mixer's list (repointTo): uncached, or see buildApply
-		const rb = interpolants[ j ] && interpolants[ j ].resultBuffer;
-		if ( pm !== undefined && rb && rb[ kPMAt ] !== undefined && rb !== pm.buffer && rb[ kPMAt ] === pm.buffer[ kPMAt ] ) interpolants[ j ].resultBuffer = pm.buffer;
+		if ( pm !== undefined ) repointResult( interpolants[ j ], pm );
 
 		_kinds[ j ] = kind < 0 ? - 1 : kind;
 
