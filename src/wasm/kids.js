@@ -26,6 +26,9 @@ export function kidsOf( o ) {
 
 }
 
+/** Lets go of an object whose `children` threw. */
+export function unquiet() { QUIET = null; }
+
 /** object.parent = parent, by three's own code, which reports the change itself. */
 export function setParent( o, parent ) {
 

@@ -158,6 +158,7 @@ function out9( e, b ) {
 // Both are made together, so that `o[ kMV ] !== null` implies `o[ kNM ] !== null` (the renderer reads `object[ kNM ]`
 // right after mvBoth / mvSync, which make only what is missing through kMV).
 // A slot handle mirrors both (h.mv / h.nm, slab.js allocSlot): mvBoth / mvSync read them from there.
+// `undefined`: not an object of this three.js (a plugin's own copy, of 3rs or of any release): its public matrices are the ones.
 function newMV( o ) { if ( o[ kNM ] === null ) o[ kNM ] = new Matrix3(); const m = o[ kMV ] = new Matrix4(); handleMirrors( o ); return m; }
 function newNM( o ) { if ( o[ kMV ] === null ) o[ kMV ] = new Matrix4(); const m = o[ kNM ] = new Matrix3(); handleMirrors( o ); return m; }
 function handleMirrors( o ) { const h = o[ kSlot ]; if ( h !== undefined ) { h.mv = o[ kMV ]; h.nm = o[ kNM ]; } }
@@ -255,14 +256,14 @@ export function nmR( o ) {
 /**
  * The draw loop's JS path (WebGLRenderer.renderObject): both matrices are about to be overwritten whole by three's own
  * math. Clears both column bits with one state read and returns the modelViewMatrix; the normalMatrix is then
- * `object[ kNM ]` (made with it). No hand-out. Objects without a slot carry their own matrices under kMV / kNM too.
+ * nmOf( object ) (made with it). No hand-out. Objects without a slot carry their own matrices under kMV / kNM too.
  * (Measured, s4pair: a module `let` for the second matrix, or the `f === undefined` early return with the own
  * properties, cost the JS path some 7 to 15 % per draw against reading the two properties.)
  */
 export function mvBoth( o ) {
 
 	const h = o[ kSlot ]; // one load from the object (a draw loop sees many classes); the rest from the handle
-	if ( h === undefined ) return o[ kMV ] || newMV( o );
+	if ( h === undefined ) return o[ kMV ] || o.modelViewMatrix;
 	const f = h.f, s = MEM_U8[ f + 3 ];
 	if ( ( s & ( S_CMV | S_CNM ) ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ ( S_CMV | S_CNM );
 	return h.mv || newMV( o );
@@ -271,7 +272,7 @@ export function mvBoth( o ) {
 
 /**
  * setProgram's upload of both: brings the two matrices up to date (from the column where a kernel published the last
- * value) and returns the modelViewMatrix; the normalMatrix is then `object[ kNM ]`. No hand-out. The column copy is
+ * value) and returns the modelViewMatrix; the normalMatrix is then nmOf( object ). No hand-out. The column copy is
  * out of line so that the usual case (nothing published since three's own math, or already synced) stays small.
  * `nm === false`: the program has no normalMatrix uniform (the shadow pass's depth / distance materials), so the
  * normal matrix is left where it is current (render seam S5: after a FAST draw it is the column, and the shadow
@@ -280,12 +281,15 @@ export function mvBoth( o ) {
 export function mvSync( o, nm ) {
 
 	const h = o[ kSlot ];
-	if ( h === undefined ) return o[ kMV ] || newMV( o );
+	if ( h === undefined ) return o[ kMV ] || o.modelViewMatrix;
 	const f = h.f, s = MEM_U8[ f + 3 ];
 	if ( ( s & ( nm === false ? S_CMV : S_CMV | S_CNM ) ) !== 0 ) syncSlow( o, f, s, nm !== false );
 	return h.mv || newMV( o );
 
 }
+
+/** The normalMatrix that goes with what mvBoth / mvSync returned: `object[ kNM ]`, or the public one of another copy's object. */
+export function nmOf( o ) { return o[ kNM ] || o.normalMatrix; }
 
 function syncSlow( o, f, s, nm ) {
 

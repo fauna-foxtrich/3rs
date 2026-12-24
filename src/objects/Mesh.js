@@ -9,7 +9,8 @@ import { Triangle } from '../math/Triangle.js';
 import { BackSide, FrontSide } from '../constants.js';
 import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
-import { raycastMesh } from '../wasm/raycast.js';
+import { pick } from '../wasm/pick.js';
+import { own } from '../wasm/getters.js';
 import { worldOf } from '../wasm/slab.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
@@ -51,7 +52,7 @@ class Mesh extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Mesh.prototype ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Mesh.prototype ); own.mesh = _stock; } // 3rs cull, raycast
 
 		/**
 		 * This flag can be used for type testing.
@@ -305,7 +306,7 @@ class Mesh extends Object3D {
 	_computeIntersections( raycaster, intersects, rayLocalSpace ) {
 
 		// 3rs organ "raycast": Rust picks the triangles, checkGeometryIntersection still builds each hit
-		if ( this.getVertexPosition === _stockGetVertexPosition && rayLocalSpace.intersectTriangle === _stockIntersectTriangle && _vA.fromBufferAttribute === _stockFromBufferAttribute && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
+		if ( pick.rays !== null && pick.rays.mesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		let intersection;
 
@@ -533,8 +534,6 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 // so that a bundle without Mesh does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Mesh.prototype.intersectsFrustum )();
 let _stockMarked = false;
-const _stockGetVertexPosition = /*@__PURE__*/ ( () => Mesh.prototype.getVertexPosition )(); // 3rs raycast: likewise
-const _stockIntersectTriangle = /*@__PURE__*/ ( () => Ray.prototype.intersectTriangle )();
-const _stockFromBufferAttribute = /*@__PURE__*/ ( () => Vector3.prototype.fromBufferAttribute )();
+const _stock = /*@__PURE__*/ ( ( proto = Mesh.prototype ) => ( { proto, getVertexPosition: proto.getVertexPosition } ) )(); // 3rs raycast: likewise
 
 export { Mesh };

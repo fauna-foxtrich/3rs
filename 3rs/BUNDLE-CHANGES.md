@@ -11,14 +11,10 @@ Object3D only: +3 KB as above, the core kernel's growth, embedded in every entry
 Scene+Mesh+BoxGeometry+camera: +3 KB as above, the core kernel's growth (measured +2,392 B)
 +Raycaster: +3 KB as above, the core kernel's growth (measured +2,507 B)
 +AnimationMixer: +3 KB as above, the core kernel's growth (measured +2,529 B)
-# Not one of the gate's entries: an app that imports a shape builder other than Box, Plane and Sphere (Circle, Ring, Cylinder, Cone, Lathe, Torus, TorusKnot, Capsule, the polyhedra), EdgesGeometry or WireframeGeometry carries the solids module: +11.9 KB min+gzip embedded, one such class or all of them (solids.wasm is 5.5 KB gzipped when fetched). Measured at port/shapes against cce2c49.
+# Not one of the gate's entries: an app that imports a shape builder other than Box, Plane and Sphere (Circle, Ring, Cylinder, Cone, Lathe, Torus, TorusKnot, Capsule, the polyhedra), EdgesGeometry or WireframeGeometry carries the solids module: +11.9 KB min+gzip embedded, one such class or all of them (solids.wasm is 5.5 KB gzipped when fetched). Measured at port/shapes against cce2c49, before wasm-opt and hex.
 WebGLRenderer app: +4 KB two branches merged as one set, integ/touch: S8 (declared above; 2,278 B at 223192c) and test/first-touch's fixes for user code that changes the scene in the middle of a pass or a draw (934 B on their own at b3c111b, inside the undeclared allowance): src/wasm/slab.js, shadow.js, cull.js, submit.js (measured together +3,421 B min+gzip at fcbfa41 against 7edcaba)
 WebGLRenderer app: +3 KB four fix branches merged as one set, integ/fixes: slot identity (stamp.js), children and parent as accessors (kids.js), area4's getter checks (getters.js), the first-touch fixes; each inside the allowance on its own (measured together +2,625 B min+gzip at ef67922 against 378ab0e)
 Scene+Mesh+BoxGeometry+camera: +3 KB as above (measured +2,383 B)
 +Raycaster: +3 KB as above (measured +2,654 B)
 +AnimationMixer: +3 KB as above (measured +2,369 B)
-+AnimationMixer: +6 KB the clips organ: keyframe tracks, AnimationUtils, Skeleton.pose and skin weights in the anim module (anim.wasm 13.3 -> 20.9 KB raw, about 3.6 KB gzip) and their glue, src/wasm/clips.js (measured +5,460 B min+gzip at port/clips against cce2c49)
-WebGLRenderer app: +4 KB the ports merged as one set on integ/fixes, integ/ports; this and the next three lines are the sums of the lines above and what each port adds inside its own allowance: port/shapes (geom's checks for patched methods, src/wasm/geom.js and getters.js) and port/clips (measured together +3,682 B min+gzip against 378ab0e, of which integ/fixes +2,625 B)
-Scene+Mesh+BoxGeometry+camera: +4 KB as above (measured together +3,302 B, of which integ/fixes +2,383 B)
-+Raycaster: +4 KB as above (measured together +3,586 B, of which integ/fixes +2,654 B)
-+AnimationMixer: +8 KB as above (measured together +7,854 B, of which integ/fixes +2,369 B and the clips organ +5,460 B)
+# Release 2 (integ/ports: clips, picking, shapes, fixes, and wasm-opt with hex): nothing to declare, every entry is smaller than trunk 37ae54b: Object3D only -3,604 B min+gzip, Scene+Mesh -11,242, +Raycaster -8,702, +AnimationMixer -962, WebGLRenderer app -10,082. On their own the clips organ adds 5,460 B to +AnimationMixer and the picking organ 5,265 B to +Raycaster.

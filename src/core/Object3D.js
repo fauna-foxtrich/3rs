@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, updateTree, updateOne, registerObject3D, pendingFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
@@ -97,17 +97,17 @@ function _installSlabAccessors() {
 		matrix: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { const t = this[ kSlot ].t; return t !== null ? t.lm || exposeLocal( this ) : ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) !== 0 ? this[ kMatrix ] : exposeLocal( this ); },
-			set( v ) { if ( lent( this ) ) { this.matrix = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; const t = this[ kSlot ].t; if ( t !== null && t.p !== null ) t.lm = v; } // t.p null: the shared mark FRESH (slab.js)
+			set( v ) { if ( lent( this ) ) { this.matrix = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; giveMatrix( v ); const t = this[ kSlot ].t; if ( t !== null && t.p !== null ) t.lm = v; } // t.p null: the shared mark FRESH (slab.js)
 		},
 		matrixWorld: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 2 ) === 0 ) exposeWorld( this ); return this[ kMatrixWorld ]; },
-			set( v ) { if ( lent( this ) ) { this.matrixWorld = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrixWorld ] = v; }
+			set( v ) { shareWorld( this, v ); if ( lent( this ) ) { this.matrixWorld = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrixWorld ] = v; }
 		},
 		matrixAutoUpdate: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) !== 0; },
-			set( v ) { setFlag( this, F_AUTO, v ); }
+			set( v ) { if ( v && this[ kForeign ] === true && ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) === 0 ) treeChanged( this ); setFlag( this, F_AUTO, v ); } // (checkGiven)
 		},
 		matrixWorldAutoUpdate: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -199,7 +199,8 @@ function _pendingWorld( object ) {
 // ( with `below`, and an order of its own already: that has looked at the transform )
 function _kernelDriven( object, below ) {
 
-	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix || ( ( below !== true || object[ kOrder ] === undefined ) && ownsTransform( object ) === false ) ) return false;
+	if ( object[ kForeign ] === null ) pendingFields( object );
+	if ( object[ kForeign ] !== false || object.updateMatrix !== _organStock.updateMatrix || ( ( below !== true || object[ kOrder ] === undefined ) && ownsTransform( object ) === false ) || object[ kPivot ] !== null ) return false;
 	const parent = object.parent;
 	return ( parent === null || parent[ kForeign ] === false ) && lent( object ) === false;
 
@@ -1998,7 +1999,7 @@ const _organStock = /*@__PURE__*/ ( () => {
 function _bindOrgans() {
 
 	_organsBound = true;
-	registerObject3D( _organStock );
+	registerObject3D( _organStock, Object3D.prototype );
 	cullRegisterObject3D( _organStock );
 	animRegisterObject3D( Object3D.prototype );
 	shadowRegister( _organStock );
