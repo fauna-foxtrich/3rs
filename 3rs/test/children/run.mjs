@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeGL } from '../first-touch/gl.mjs';
-import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
+import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), args = process.argv.slice( 2 );
 const opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; }, verbose = args.includes( '--verbose' );
@@ -33,7 +33,7 @@ await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the 
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
 await ( await import( '../../gate/pages/organs.js' ) ).organsHere( pathToFileURL( path.resolve( subject ) ).href + '/' ); // fetched organs: bulk geometry goes to the kernel from the first case on
-if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine stock three did not load' );
+if ( A === B || A.REVISION !== STOCK_REVISION ) throw new Error( 'pristine stock three did not load' );
 const { slab } = await import( pathToFileURL( path.join( subject, 'src/wasm/slab.js' ) ).href );
 
 function renderer( T, shadows ) {

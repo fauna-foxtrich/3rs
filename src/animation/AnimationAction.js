@@ -1,4 +1,4 @@
-import { actionEvaluate, makeInterpolant, interpolantsHandedOut, mixerHandedOut, kInterpolants, kPropertyBindings } from '../wasm/anim.js';
+import { actionEvaluate, makeInterpolant, interpolantsHandedOut, interpolantsResetCache, mixerHandedOut, kInterpolants, kPropertyBindings } from '../wasm/anim.js';
 import { WrapAroundEnding, ZeroCurvatureEnding, ZeroSlopeEnding, LoopPingPong, LoopOnce, LoopRepeat, NormalAnimationBlendMode, AdditiveAnimationBlendMode } from '../constants.js';
 
 /**
@@ -954,13 +954,7 @@ class AnimationAction {
 
 		if ( settings.endingStart !== endingStart || settings.endingEnd !== endingEnd ) {
 
-			const interpolants = this._interpolants;
-
-			for ( let i = 0, n = interpolants.length; i !== n; ++ i ) {
-
-				interpolants[ i ]._cachedIndex = 0;
-
-			}
+			interpolantsResetCache( this ); // 3rs: r188's loop over this._interpolants, without handing them out (src/wasm/anim.js)
 
 		}
 
