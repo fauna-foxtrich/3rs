@@ -415,7 +415,7 @@ export class SlabOutOfMemory extends RangeError {
 
 }
 
-function heapAlloc( bytes ) {
+function heapAlloc( bytes, raw ) {
 
 	const p = heapTop, end = p + Math.ceil( bytes / 8 ) * 8; // no bit operations on addresses: they pass 2^31
 
@@ -449,7 +449,7 @@ function heapAlloc( bytes ) {
 	}
 
 	// memory above heapHigh has never been handed out and is zero; below it, a block freed off the top may have left bytes
-	if ( p < heapHigh ) U8.fill( 0, p, Math.min( end, heapHigh ) );
+	if ( p < heapHigh && raw !== true ) U8.fill( 0, p, Math.min( end, heapHigh ) );
 	if ( end > heapHigh ) heapHigh = end;
 	heapTop = end;
 	return p;
@@ -510,7 +510,7 @@ function malloc( bytes, raw ) {
 
 		} else {
 
-			ptr = heapAlloc( _classBytes( cls ) );
+			ptr = heapAlloc( _classBytes( cls ), raw );
 
 		}
 
@@ -596,7 +596,8 @@ function shrink( ptr, bytes ) {
 	const given = _classBytes( cls ) - _classBytes( keep );
 	_blockClass.set( ptr, keep );
 	_arenaLive -= given;
-	giveBack( ptr + _classBytes( keep ), given );
+	if ( ptr + _classBytes( cls ) === heapTop ) heapTop = ptr + _classBytes( keep ); // as in release()
+	else giveBack( ptr + _classBytes( keep ), given );
 	return given;
 
 }

@@ -17,7 +17,7 @@
 
 import { slab, organOff, worldOf } from './slab.js';
 import { own, stockReads } from './getters.js';
-import { raycastKernel, raycastMesh, raycastRelease, raycastWasm } from './raycast.js';
+import { raycastKernel, raycastMesh, raycastRelease, raycastSlow, raycastWasm } from './raycast.js';
 import { RAYCAST_WASM } from './raycast.wasm.js';
 import { pick } from './pick.js';
 import { BackSide, FrontSide } from '../constants.js';
@@ -262,7 +262,9 @@ function mesh( object, raycaster, intersects, ray, check ) {
 	const drawn = object.geometry.index || object.geometry.attributes.position;
 	if ( drawn === undefined || ! ( drawn.count >= 3 * MIN.deformed ) ) return tally( false ); // the least of the minimums, first
 	const skin = own.skin !== null && f === own.skin.getVertexPosition && object.applyBoneTransform === own.skin.applyBoneTransform && own.mesh.proto.getVertexPosition === three;
-	return tally( ( f === three || skin ) && triangles( object, raycaster, intersects, ray, check, skin, drawn ) );
+	const done = tally( ( f === three || skin ) && triangles( object, raycaster, intersects, ray, check, skin, drawn ) );
+	if ( done === false ) raycastSlow( object.geometry );
+	return done;
 
 }
 
