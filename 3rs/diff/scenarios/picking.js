@@ -745,4 +745,19 @@ export function run( ctx ) {
 
 	}
 
+	// ---- a group and a draw range that both start below 0: stock reads vertices that are not there ----
+
+	for ( const Type of [ Float64Array, Int16Array ] ) for ( const withIndex of [ false, true ] ) {
+
+		const g = new T.BufferGeometry(), at = Array( 24 ).fill( [ - 1, - 1, 0, 1, - 1, 0, 0, 1, 0 ] ).flat();
+		g.setAttribute( 'position', new T.BufferAttribute( new Type( at ), 3 ) );
+		if ( withIndex ) g.setIndex( new T.BufferAttribute( Uint16Array.from( { length: 72 }, ( _, i ) => i ), 1 ) );
+		g.boundingSphere = new T.Sphere( new T.Vector3(), 9 );
+		g.addGroup( - 3, 75, 0 ); g.setDrawRange( - 3, 75 );
+		const o = new T.Mesh( g, [ new T.MeshBasicMaterial() ] ), found = [];
+		attempt( 'negative start', () => { o.raycast( new T.Raycaster( new T.Vector3( 0, 0, 1 ), new T.Vector3( 0, 0, - 1 ) ), found ); } );
+		hits( 'negative start', found );
+
+	}
+
 }

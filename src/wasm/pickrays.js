@@ -283,7 +283,7 @@ function triangles( object, raycaster, intersects, ray, check, skin, drawn ) {
 		const start = Math.max( multi ? group.start : 0, dr.start ), end = Math.min( drawn.count, multi ? group.start + group.count : Infinity, dr.start + dr.count );
 		if ( ! ( end > start ) ) continue;
 		const n = 3 * Math.ceil( ( end - start ) / 3 );
-		if ( ! m || isData( m, 'side' ) === false || ! Number.isInteger( start ) || start + n > drawn.count ) return false; // (the last: stock reads past the end)
+		if ( ! m || isData( m, 'side' ) === false || ! Number.isInteger( start ) || start < 0 || start + n > drawn.count ) return false; // (the last two: stock reads outside the data)
 		ranges.push( { start, n, m, group, list: null } );
 		tris += n / 3; lo = Math.min( lo, start ); hi = Math.max( hi, start + n );
 
