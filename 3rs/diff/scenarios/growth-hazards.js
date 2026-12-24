@@ -21,7 +21,8 @@
 //   interp        a patched interpolant.evaluate inside the mixer's JS tracks (H3)
 //   interpOff     the same, on an update with the mixer organ switched off (stock's loop over wasm buffers) (H3)
 // and one re-entrancy:
-//   reenter       an index attribute's getX that raycasts again from inside a raycast's per-hit loop (H9)
+//   reenter       a uv attribute's getX that raycasts again from inside a raycast's per-hit loop (H9). (It was the index's
+//                 getX until fix/area4: a mesh with one of those is stock's now, area4.js, and never reaches that loop.)
 //
 // It runs in its own page (gate entry growth-hazards.scenario.mjs): every growth adds at least a quarter to the
 // memory, and growth-stress already takes it to its cap. Growth is forced on side B only; the getters and patches
@@ -137,7 +138,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	const coneOne = new T.Mesh( cone1, mB ); coneOne.name = 'coneOne'; coneOne.position.set( 3, 2, 12 );
 	scene.add( hookMesh, coneOne );
 
-	// raycast: a box with a material per face (side modes), and a BVH mesh whose index raycasts again from inside
+	// raycast: a box with a material per face (side modes), and a BVH mesh whose uv raycasts again from inside
 	const faceMats = [];
 	for ( let k = 0; k < 6; k ++ ) faceMats.push( new T.MeshBasicMaterial( { side: k === 0 ? T.FrontSide : T.BackSide } ) );
 	growProp( faceMats[ 0 ], 'side', 'raySide', /at raycastMesh_ / );
@@ -149,8 +150,8 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	const rayGroup = new T.Group(); rayGroup.add( rayBox, ball2 ); scene.add( rayGroup );
 	const raycaster = new T.Raycaster(), innerRc = new T.Raycaster();
 	let inInner = false;
-	const idx = ball2.geometry.index, getX0 = idx.getX;
-	idx.getX = function ( i ) {
+	const uv = ball2.geometry.attributes.uv, getX0 = uv.getX;
+	uv.getX = function ( i ) {
 
 		if ( inInner === false ) {
 

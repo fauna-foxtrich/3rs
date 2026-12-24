@@ -28,6 +28,7 @@
 import { slab, organOff } from './slab.js';
 import { stamps } from './stamp.js';
 import { BackSide, FrontSide } from '../constants.js';
+import { stockReads } from './getters.js';
 
 // This organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). The module's
 // bytes are handed in by the classes the feature belongs to (their constructors call raycastWasm), not imported
@@ -151,6 +152,19 @@ function attrArray( a ) {
 
 }
 
+// where the vertices are in that array
+function attrStride( a ) {
+
+	return a.isInterleavedBufferAttribute === true ? a.data.stride : a.itemSize;
+
+}
+
+function attrOffset( a ) {
+
+	return a.isInterleavedBufferAttribute === true ? a.offset : 0;
+
+}
+
 // true when the block built for c still describes what stock would iterate
 function current( c, geometry, multi ) {
 
@@ -160,6 +174,7 @@ function current( c, geometry, multi ) {
 	if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;
 	if ( position === undefined ) return false;
 	if ( c.posVersion !== attrVersion( position ) || ! same( c.posArray, attrArray( position ) ) || c.posCount !== position.count ) return false;
+	if ( c.stride !== attrStride( position ) || c.offset !== attrOffset( position ) ) return false;
 	if ( index !== null && ( c.indexVersion !== index.version || ! same( c.indexArray, index.array ) || c.indexCount !== index.count ) ) return false;
 
 	if ( multi === true ) {
@@ -274,6 +289,8 @@ function snapshot( c, geometry, multi ) {
 	c.posVersion = position !== undefined ? attrVersion( position ) : - 1;
 	c.posArray = weak( c.posArray, position !== undefined ? attrArray( position ) : null );
 	c.posCount = position !== undefined ? position.count : - 1;
+	c.stride = position !== undefined ? attrStride( position ) : 0;
+	c.offset = position !== undefined ? attrOffset( position ) : 0;
 	c.indexVersion = index !== null ? index.version : - 1;
 	c.indexArray = weak( c.indexArray, index !== null ? index.array : null );
 	c.indexCount = index !== null ? index.count : - 1;
@@ -322,11 +339,9 @@ function plan( c, geometry, multi ) {
 
 	// what the copies can represent exactly
 	const pa = attrArray( position );
-	if ( ! ( pa instanceof Float32Array ) ) return false;
+	if ( ! ( pa instanceof Float32Array ) || pa.length === 0 ) return false; // (0: transferred to a worker, perhaps)
 	const interleaved = position.isInterleavedBufferAttribute === true;
 	if ( interleaved === false && position.isBufferAttribute !== true ) return false;
-	c.stride = interleaved ? position.data.stride : position.itemSize;
-	c.offset = interleaved ? position.offset : 0;
 	if ( ! Number.isInteger( c.stride ) || ! Number.isInteger( c.offset ) || c.stride < 1 || c.offset < 0 ) return false;
 	if ( interleaved === false && position.itemSize < 3 ) return false;
 	c.verts = pa.length >= c.offset + 3 ? Math.floor( ( pa.length - c.offset - 3 ) / c.stride ) + 1 : 0;
@@ -557,6 +572,11 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	why = 'morph';
 	if ( geometry.morphAttributes.position && object.morphTargetInfluences ) return false;
 
+	// stock reads the vertices through these, whatever they are; asked on every ray, they can change at any time
+	const position = geometry.attributes.position, index = geometry.index;
+	why = 'accessor';
+	if ( ( position !== undefined && stockReads( position ) === false ) || ( index !== null && stockReads( index ) === false ) ) return false;
+
 	const multi = Array.isArray( material );
 	let c = caches.of( geometry );
 
@@ -749,7 +769,6 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	}
 
 	// stock's per-hit code, on the live attributes
-	const index = geometry.index;
 	const attributes = geometry.attributes;
 	const uv = attributes.uv, uv1 = attributes.uv1, normal = attributes.normal;
 	const out = outPtr >>> 2;
