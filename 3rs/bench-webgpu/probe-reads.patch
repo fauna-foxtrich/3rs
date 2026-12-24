@@ -1,0 +1,256 @@
+--- a2/src/materials/nodes/manager/NodeMaterialObserver.js	2026-12-23 22:31:01.975053266 -0800
++++ b/src/materials/nodes/manager/NodeMaterialObserver.js	2026-12-23 22:31:02.004401692 -0800
+@@ -1,3 +1,4 @@
++import { worldOfDraw } from '../../../wasm/slab.js';
+ import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
+ 
+ const refreshUniforms = [
+@@ -244,7 +245,7 @@
+ 				geometryVersion: this.getGeometryData( geometry )._version,
+ 				materialVersion: this.getMaterialData( renderObject.material )._version,
+ 				attributesDisposeVersion: renderObject._geometries.attributes.disposeVersion,
+-				worldMatrix: object.matrixWorld.clone()
++				worldMatrix: worldOfDraw( object ).clone()
+ 			};
+ 
+ 			if ( object.center ) {
+@@ -592,9 +593,9 @@
+ 
+ 		// world matrix
+ 
+-		if ( renderObjectData.worldMatrix.equals( object.matrixWorld ) !== true ) {
++		if ( renderObjectData.worldMatrix.equals( worldOfDraw( object ) ) !== true ) {
+ 
+-			renderObjectData.worldMatrix.copy( object.matrixWorld );
++			renderObjectData.worldMatrix.copy( worldOfDraw( object ) );
+ 
+ 			return false;
+ 
+--- a2/src/nodes/accessors/ModelNode.js	2026-12-23 22:31:01.976871159 -0800
++++ b/src/nodes/accessors/ModelNode.js	2026-12-23 22:31:02.005404639 -0800
+@@ -1,3 +1,4 @@
++import { worldOfDraw } from '../../wasm/slab.js';
+ import Object3DNode from './Object3DNode.js';
+ import { Fn, nodeImmutable } from '../tsl/TSLBase.js';
+ import { uniform } from '../core/UniformNode.js';
+@@ -109,7 +110,7 @@
+  * @tsl
+  * @type {UniformNode<mat3>}
+  */
+-export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => self.value.getNormalMatrix( object.matrixWorld ) );
++export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => self.value.getNormalMatrix( worldOfDraw( object ) ) );
+ 
+ /**
+  * TSL object that represents the object's inverse world matrix.
+@@ -117,7 +118,7 @@
+  * @tsl
+  * @type {UniformNode<mat4>}
+  */
+-export const modelWorldMatrixInverse = /*@__PURE__*/ uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( object.matrixWorld ).invert() );
++export const modelWorldMatrixInverse = /*@__PURE__*/ uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( worldOfDraw( object ) ).invert() );
+ 
+ /**
+  * TSL object that represents the object's model view matrix.
+@@ -175,7 +176,7 @@
+ 
+ 			for ( let i = 0, l = subCameras.length; i < l; i ++ ) {
+ 
+-				array[ i ].multiplyMatrices( subCameras[ i ].matrixWorldInverse, object.matrixWorld );
++				array[ i ].multiplyMatrices( subCameras[ i ].matrixWorldInverse, worldOfDraw( object ) );
+ 
+ 			}
+ 
+@@ -187,7 +188,7 @@
+ 
+ 		highpModelViewMatrix = uniform( 'mat4' ).onObjectUpdate( ( { object, camera } ) => {
+ 
+-			return object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
++			return object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOfDraw( object ) );
+ 
+ 		} );
+ 
+@@ -229,7 +230,7 @@
+ 
+ 			for ( let i = 0, l = subCameras.length; i < l; i ++ ) {
+ 
+-				_modelViewMatrix.multiplyMatrices( subCameras[ i ].matrixWorldInverse, object.matrixWorld );
++				_modelViewMatrix.multiplyMatrices( subCameras[ i ].matrixWorldInverse, worldOfDraw( object ) );
+ 
+ 				array[ i ].getNormalMatrix( _modelViewMatrix );
+ 
+@@ -245,7 +246,7 @@
+ 
+ 			if ( isHighPrecisionModelViewMatrix !== true ) {
+ 
+-				object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
++				object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOfDraw( object ) );
+ 
+ 			}
+ 
+--- a2/src/nodes/accessors/Object3DNode.js	2026-12-23 22:31:01.977007849 -0800
++++ b/src/nodes/accessors/Object3DNode.js	2026-12-23 22:31:02.005471368 -0800
+@@ -1,3 +1,4 @@
++import { worldOfDraw } from '../../wasm/slab.js';
+ import Node from '../core/Node.js';
+ import { NodeUpdateType } from '../core/constants.js';
+ import UniformNode from '../core/UniformNode.js';
+@@ -114,19 +115,19 @@
+ 
+ 		if ( scope === Object3DNode.WORLD_MATRIX ) {
+ 
+-			uniformNode.value = object.matrixWorld;
++			uniformNode.value = worldOfDraw( object );
+ 
+ 		} else if ( scope === Object3DNode.POSITION ) {
+ 
+ 			uniformNode.value = uniformNode.value || new Vector3();
+ 
+-			uniformNode.value.setFromMatrixPosition( object.matrixWorld );
++			uniformNode.value.setFromMatrixPosition( worldOfDraw( object ) );
+ 
+ 		} else if ( scope === Object3DNode.SCALE ) {
+ 
+ 			uniformNode.value = uniformNode.value || new Vector3();
+ 
+-			uniformNode.value.setFromMatrixScale( object.matrixWorld );
++			uniformNode.value.setFromMatrixScale( worldOfDraw( object ) );
+ 
+ 		} else if ( scope === Object3DNode.DIRECTION ) {
+ 
+@@ -139,7 +140,7 @@
+ 			const camera = frame.camera;
+ 
+ 			uniformNode.value = uniformNode.value || new Vector3();
+-			uniformNode.value.setFromMatrixPosition( object.matrixWorld );
++			uniformNode.value.setFromMatrixPosition( worldOfDraw( object ) );
+ 
+ 			uniformNode.value.applyMatrix4( camera.matrixWorldInverse );
+ 
+@@ -149,7 +150,7 @@
+ 
+ 			if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
+ 
+-			_sphere.copy( geometry.boundingSphere ).applyMatrix4( object.matrixWorld );
++			_sphere.copy( geometry.boundingSphere ).applyMatrix4( worldOfDraw( object ) );
+ 
+ 			uniformNode.value = _sphere.radius;
+ 
+--- a2/src/renderers/common/RenderList.js	2026-12-23 22:31:01.985945167 -0800
++++ b/src/renderers/common/RenderList.js	2026-12-23 22:31:02.010831139 -0800
+@@ -1,3 +1,4 @@
++import { kVisible, kLayers, kFrustumCulled, kRenderOrder, kGeometry, kMaterial } from '../../wasm/cull.js';
+ import { DoubleSide } from '../../constants.js';
+ 
+ const _emptyArray = /*@__PURE__*/ Object.freeze( [] );
+@@ -266,7 +267,7 @@
+ 				geometry: geometry,
+ 				material: material,
+ 				groupOrder: groupOrder,
+-				renderOrder: object.renderOrder,
++				renderOrder: object[ kRenderOrder ],
+ 				z: z,
+ 				group: group,
+ 				clippingContext: clippingContext
+@@ -281,7 +282,7 @@
+ 			renderItem.geometry = geometry;
+ 			renderItem.material = material;
+ 			renderItem.groupOrder = groupOrder;
+-			renderItem.renderOrder = object.renderOrder;
++			renderItem.renderOrder = object[ kRenderOrder ];
+ 			renderItem.z = z;
+ 			renderItem.group = group;
+ 			renderItem.clippingContext = clippingContext;
+--- a2/src/renderers/common/StandardDrawingPipeline.js	2026-12-23 22:31:01.986390379 -0800
++++ b/src/renderers/common/StandardDrawingPipeline.js	2026-12-23 22:31:02.010812035 -0800
+@@ -1,3 +1,5 @@
++import { kVisible, kLayers, kFrustumCulled, kRenderOrder, kGeometry, kMaterial } from '../../wasm/cull.js';
++import { worldOfDraw } from '../../wasm/slab.js';
+ import { Frustum } from '../../math/Frustum.js';
+ import { FrustumArray } from '../../math/FrustumArray.js';
+ import { Matrix4 } from '../../math/Matrix4.js';
+@@ -144,7 +146,7 @@
+ 	 */
+ 	isCulled( object, camera ) {
+ 
+-		if ( ! object.frustumCulled || this._bundleDepth > 0 ) return false;
++		if ( ! object[ kFrustumCulled ] || this._bundleDepth > 0 ) return false;
+ 
+ 		const frustum = camera.isArrayCamera ? this._frustumArray : this._frustum;
+ 
+@@ -182,16 +184,16 @@
+ 	 */
+ 	project( object, camera, groupOrder, renderList, clippingContext ) {
+ 
+-		if ( object.visible === false ) return;
++		if ( object[ kVisible ] === false ) return;
+ 
+ 		const renderer = this.renderer;
+-		const visible = object.layers.test( camera.layers );
++		const visible = object[ kLayers ].test( camera[ kLayers ] );
+ 
+ 		if ( visible ) {
+ 
+ 			if ( object.isGroup ) {
+ 
+-				groupOrder = object.renderOrder;
++				groupOrder = object[ kRenderOrder ];
+ 
+ 				if ( object.isClippingGroup && object.enabled ) clippingContext = clippingContext.getGroupContext( object );
+ 
+@@ -209,11 +211,11 @@
+ 
+ 					if ( renderer.sortObjects === true ) {
+ 
+-						_vector4.setFromMatrixPosition( object.matrixWorld ).applyMatrix4( this._projScreenMatrix );
++						_vector4.setFromMatrixPosition( worldOfDraw( object ) ).applyMatrix4( this._projScreenMatrix );
+ 
+ 					}
+ 
+-					const { geometry, material } = object;
++					const geometry = object[ kGeometry ], material = object[ kMaterial ];
+ 
+ 					if ( material.visible ) {
+ 
+@@ -231,7 +233,7 @@
+ 
+ 				if ( this.isCulled( object, camera ) === false ) {
+ 
+-					const { geometry, material } = object;
++					const geometry = object[ kGeometry ], material = object[ kMaterial ];
+ 
+ 					if ( renderer.sortObjects === true ) {
+ 
+@@ -239,7 +241,7 @@
+ 
+ 						_vector4
+ 							.copy( geometry.boundingSphere.center )
+-							.applyMatrix4( object.matrixWorld )
++							.applyMatrix4( worldOfDraw( object ) )
+ 							.applyMatrix4( this._projScreenMatrix );
+ 
+ 					}
+--- a2/src/renderers/webgpu/WebGPUBackend.js	2026-12-23 22:31:01.993189058 -0800
++++ b/src/renderers/webgpu/WebGPUBackend.js	2026-12-23 22:31:02.013414392 -0800
+@@ -1,3 +1,4 @@
++import { worldOfDraw } from '../../wasm/slab.js';
+ // debugger tools
+ // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
+ 
+@@ -2419,7 +2420,7 @@
+ 		const depthStencilFormat = utils.getCurrentDepthStencilFormat( renderObject.context );
+ 		const primitiveTopology = utils.getPrimitiveTopology( object, material );
+ 		const stripIndexFormat = utils.getStripIndexFormat( object, geometry );
+-		const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
++		const frontFaceCW = ( object.isMesh && worldOfDraw( object ).determinantAffine() < 0 );
+ 
+ 		let needsUpdate = false;
+ 
+@@ -2486,7 +2487,7 @@
+ 		// meshes with negative scale have a different frontFace render pipeline
+ 		// descriptor value so the following must be honored in the cache key
+ 
+-		const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
++		const frontFaceCW = ( object.isMesh && worldOfDraw( object ).determinantAffine() < 0 );
+ 
+ 		return [
+ 			material.transparent, material.blending, material.premultipliedAlpha,
