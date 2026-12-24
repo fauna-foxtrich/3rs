@@ -19,3 +19,4 @@
 - 17:31 Mac 8: the version as shipped; worst row at 30 is 1.05 (points, +17 ns).
 - 17:35 Thor, 7f94dfb: deviations, unit, oracle pass; differentials exact; 6 of 35 mutants survive. Scenario extended, three mutants that could only add candidates replaced.
 - Thor: a cancelled run left a `flock` child holding the tree lock; stopped by hand (my own processes only). Cancel by killing the remote process group.
+- 18:15 trunk 378ab0e merged, modules rebuilt, checks repeated on Thor: pass.

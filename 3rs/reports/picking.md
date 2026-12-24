@@ -90,3 +90,9 @@ the prototype of the moment). Everything else is a line in front of stock's code
 - When a call goes back to stock after looking at the inputs, a user's getter on them runs twice.
 - Patched Ray, Vector3, Matrix4 or Triangle prototypes are not looked for.
 - `raycast` coverage counts as declined the meshes that picking then handles.
+
+## State
+
+HIT. Trunk 378ab0e merged in at 3f31204, both modules rebuilt; on that commit (Thor): deviations, unit +0 -0, oracle pass; picking, raycast-rays, geom-ops, 4 seeds each, bit-exact;
+retention and lifetime tests pass; bundle within the declared budgets (+9,198, +16,709, +9,331 B). Mutants and Mac timing were run before that merge, on f492a04 and 7f94dfb; the picking code is the same.
+Not run: the full gate, pixels, whole-frame speed. Ready for the maintainer's full run.
