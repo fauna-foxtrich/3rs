@@ -234,9 +234,9 @@ fn ray_gate(ray: &[f64; 7], s: &[f64; 4]) -> bool {
     let (ox, oy, oz) = (ray[0], ray[1], ray[2]);
     let (dx, dy, dz) = (ray[3], ray[4], ray[5]);
     let r = s[3];
-    // _sphere.containsPoint( _ray.origin )
+    // _sphere.containsPoint( _ray.origin ); r188: an empty sphere (radius < 0) contains nothing
     let (ex, ey, ez) = (ox - s[0], oy - s[1], oz - s[2]);
-    if ex * ex + ey * ey + ez * ez <= r * r {
+    if r >= 0.0 && ex * ex + ey * ey + ez * ez <= r * r {
         return true;
     }
     // _ray.intersectSphere( _sphere, _sphereHitAt )
