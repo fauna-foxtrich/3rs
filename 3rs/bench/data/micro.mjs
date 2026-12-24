@@ -55,7 +55,7 @@ const [ , , , op, sizes ] = process.argv, [ what, kind = '' ] = op.split( /-(?!i
 const wide = kind.endsWith( 'w' ) ? 32 : ( kind.endsWith( 'm' ) ? 12 : 8 ), inter = wide !== 8 || kind.endsWith( 'i' ), norm = kind.includes( 'n' );
 const T = { f32: Float32Array, f64: Float64Array, i8: Int8Array, u8: Uint8Array, i16: Int16Array, u16: Uint16Array, i32: Int32Array, u32: Uint32Array }[ kind.replace( /n?[imw]?$/, '' ) ] || Int16Array;
 
-function values( C, n ) { const a = new C( n ); for ( let i = 0; i < n; i ++ ) a[ i ] = C === Float32Array || C === Float64Array ? Math.random() * 2 - 1 : ( Math.random() - 0.5 ) * 4294967296; return a; }
+function values( C, n ) { const a = new C( n ); for ( let i = 0; i < n; i ++ ) a[ i ] = C === Float32Array || C === Float64Array ? Math.random() * 2 - 1 : ( C === Uint8ClampedArray ? Math.random() * 256 - 0.5 : ( Math.random() - 0.5 ) * 4294967296 ); return a; }
 function attr( k, n, C = T ) {
 
 	if ( kind === 'half' ) { const a = new THREE.Float16BufferAttribute( new Uint16Array( n * k ), k ); for ( let i = 0; i < n * k; i ++ ) a.array[ i ] = THREE.DataUtils.toHalfFloat( Math.random() ); return a; }

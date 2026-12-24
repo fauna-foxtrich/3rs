@@ -1,0 +1,163 @@
+operation                  n    trunk us     rust us  rust/trunk
+apply4-i16i              600        4.72        4.33        0.92
+apply4-i16i             1000        7.89        6.96        0.88
+apply4-i16i             1500       11.83       10.24        0.87
+apply4-i16i             2048       16.41       13.98        0.85
+apply4-i16i             2500       20.04       17.19        0.86
+apply4-i16i             3500       27.73       25.60        0.92
+apply4-i16i             4096       32.30       31.19        0.97
+apply4-i16i             6000       47.09       44.63        0.95
+apply4-i16i           100000      800.12      677.67        0.85
+apply4-i16m              600        4.70        4.45        0.95
+apply4-i16m             1000        7.88        7.17        0.91
+apply4-i16m             1500       12.01       10.78        0.90
+apply4-i16m             2048       16.12       15.84        0.98
+apply4-i16m             2500       19.68       21.06        1.07
+apply4-i16m             3500       27.63       29.57        1.07
+apply4-i16m             4096       32.37       33.23        1.03
+apply4-i16m             6000       47.80       43.13        0.90
+apply4-i16m           100000      819.29      712.79        0.87
+apply4-i32i              600        4.71        4.58        0.97
+apply4-i32i             1000        8.01        7.47        0.93
+apply4-i32i             1500       12.01       12.43        1.03
+apply4-i32i             2048       16.69       19.23        1.15
+apply4-i32i             2500       20.24       23.34        1.15
+apply4-i32i             3500       28.12       29.46        1.05
+apply4-i32i             4096       33.12       31.27        0.94
+apply4-i32i             6000       47.52       45.44        0.96
+apply4-i32i           100000      811.37      746.83        0.92
+apply4-u8w               600        4.71        4.65        0.99
+apply4-u8w              1000        7.70        7.37        0.96
+apply4-u8w              1500       11.75       11.95        1.02
+apply4-u8w              2048       15.94       18.88        1.18
+apply4-u8w              2500       19.83       23.01        1.16
+apply4-u8w              3500       27.72       29.55        1.07
+apply4-u8w              4096       32.71       31.52        0.96
+apply4-u8w              6000       47.86       45.63        0.95
+apply4-u8w            100000      825.87      749.38        0.91
+file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73
+	apply3: n => { const a = attr( 3, n ); return () => a.applyMatrix3( m3 ); },
+	                                                      ^
+
+TypeError: a.applyMatrix3 is not a function
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73:56
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:160:57
+
+Node.js v22.24.0
+file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73
+	apply3: n => { const a = attr( 3, n ); return () => a.applyMatrix3( m3 ); },
+	                                                      ^
+
+TypeError: a.applyMatrix3 is not a function
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73:56
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:160:57
+
+Node.js v22.24.0
+file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73
+	apply3: n => { const a = attr( 3, n ); return () => a.applyMatrix3( m3 ); },
+	                                                      ^
+
+TypeError: a.applyMatrix3 is not a function
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73:56
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:160:57
+
+Node.js v22.24.0
+file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73
+	apply3: n => { const a = attr( 3, n ); return () => a.applyMatrix3( m3 ); },
+	                                                      ^
+
+TypeError: a.applyMatrix3 is not a function
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73:56
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:160:57
+
+Node.js v22.24.0
+file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73
+	apply3: n => { const a = attr( 3, n ); return () => a.applyMatrix3( m3 ); },
+	                                                      ^
+
+TypeError: a.applyMatrix3 is not a function
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73:56
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:160:57
+
+Node.js v22.24.0
+applyN-i32i              600        5.11        4.77        0.93
+applyN-i32i             1000        8.58        7.76        0.90
+applyN-i32i             1500       12.88       12.94        1.00
+applyN-i32i             2048       17.85       19.71        1.10
+applyN-i32i             2500       21.58       23.70        1.10
+applyN-i32i             3500       30.24       30.09        0.99
+applyN-i32i             4096       35.64       31.71        0.89
+applyN-i32i             6000       52.01       46.37        0.89
+applyN-i32i           100000      868.46      761.38        0.88
+apply4-f32m              600        4.45        4.52        1.02
+apply4-f32m             1000        7.40        7.48        1.01
+apply4-f32m             1500       11.19       11.28        1.01
+apply4-f32m             2048       15.39       15.48        1.01
+apply4-f32m             2500       18.97       19.19        1.01
+apply4-f32m             3500       27.28       27.36        1.00
+apply4-f32m             4096       31.28       31.40        1.00
+apply4-f32m             6000       46.34       46.46        1.00
+apply4-f32m           100000      779.42      779.29        1.00
+apply4-f64               600        4.26        3.45        0.81
+apply4-f64              1000        7.06        5.54        0.78
+apply4-f64              1500       10.70        8.28        0.77
+apply4-f64              2048       14.48       12.10        0.84
+apply4-f64              2500       17.46       16.13        0.92
+apply4-f64              3500       24.28       22.98        0.95
+apply4-f64              4096       28.49       25.72        0.90
+apply4-f64              6000       42.32       32.61        0.77
+apply4-f64            100000      722.21      532.54        0.74
+apply3-f64               600        3.50        3.58        1.02
+apply3-f64              1000        5.79        5.87        1.01
+apply3-f64              1500        8.91        8.99        1.01
+apply3-f64              2048       11.85       11.92        1.01
+apply3-f64              2500       14.60       14.67        1.01
+apply3-f64              3500       20.27       20.36        1.00
+apply3-f64              4096       23.54       23.66        1.00
+apply3-f64              6000       35.57       35.70        1.00
+apply3-f64            100000      603.58      603.62        1.00
+apply4-i16nm             600       26.98        5.27        0.20
+apply4-i16nm            1000       43.98        8.52        0.19
+apply4-i16nm            1500       66.11       12.96        0.20
+apply4-i16nm            2048       90.23       18.80        0.21
+apply4-i16nm            2500      110.25       24.47        0.22
+apply4-i16nm            3500      154.99       34.29        0.22
+apply4-i16nm            4096      181.94       39.25        0.22
+apply4-i16nm            6000      270.42       52.04        0.19
+apply4-i16nm          100000     4462.63      856.58        0.19
+apply4-i32nm             600       24.03        5.86        0.24
+apply4-i32nm            1000       39.29       10.67        0.27
+apply4-i32nm            1500       58.85       18.51        0.31
+apply4-i32nm            2048       80.25       24.03        0.30
+apply4-i32nm            2500       98.04       25.78        0.26
+apply4-i32nm            3500      139.92       34.15        0.24
+apply4-i32nm            4096      160.56       39.46        0.25
+apply4-i32nm            6000      236.46       60.86        0.26
+apply4-i32nm          100000     3954.00      942.96        0.24
+file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73
+	apply3: n => { const a = attr( 3, n ); return () => a.applyMatrix3( m3 ); },
+	                                                      ^
+
+TypeError: a.applyMatrix3 is not a function
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:73:56
+    at file:///Users/fauna/3rs.noindex/data-port/3rs/bench/data/micro.mjs:160:57
+
+Node.js v22.24.0
+normalize-i32i           600        3.18        3.19        1.00
+normalize-i32i          1000        5.35        5.35        1.00
+normalize-i32i          1500        8.06        8.07        1.00
+normalize-i32i          2048       10.82       10.83        1.00
+normalize-i32i          2500       12.70       12.71        1.00
+normalize-i32i          3500       18.55       18.56        1.00
+normalize-i32i          4096       21.63       29.07        1.34
+normalize-i32i          6000       32.28       39.80        1.23
+normalize-i32i        100000      551.04      650.83        1.18
+normalize-i32nm          600       12.28       12.27        1.00
+normalize-i32nm         1000       22.91       22.90        1.00
+normalize-i32nm         1500       50.24       50.22        1.00
+normalize-i32nm         2048       67.01       67.07        1.00
+normalize-i32nm         2500       96.88       96.86        1.00
+normalize-i32nm         3500      132.49      132.51        1.00
+normalize-i32nm         4096      156.10       36.72        0.24
+normalize-i32nm         6000      253.25       56.13        0.22
+normalize-i32nm       100000     4856.54      858.25        0.18
