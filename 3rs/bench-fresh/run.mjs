@@ -37,7 +37,9 @@ const BUDGET = + opt( 'budget', Infinity ), started = Date.now();
 const done = new Set( fs.existsSync( out ) ? fs.readFileSync( out, 'utf8' ).split( '\n' ).filter( l => l ).map( l => { const j = JSON.parse( l ); return `${j.scene} ${j.round} ${j.tree}`; } ) : [] );
 let missing = 0;
 
-for ( let r = r0; r <= r1; r ++ ) for ( const sc of scenes ) for ( let k = 0, late = Date.now() - started > BUDGET * 1000; k < trees.length; k ++ ) {
+// --more gltf:24,...: a scene kind that gets this many rounds, the others keep --pages
+const more = Object.fromEntries( opt( 'more', '' ).split( ',' ).filter( s => s ).map( s => s.split( ':' ) ) ), roundsOf = sc => Math.max( r1 + 1, + ( more[ sc.split( ':' )[ 0 ] ] || 0 ) );
+for ( let r = r0; r < Math.max( ...scenes.map( roundsOf ) ); r ++ ) for ( const sc of scenes.filter( s => r < roundsOf( s ) ) ) for ( let k = 0, late = Date.now() - started > BUDGET * 1000; k < trees.length; k ++ ) {
 
 	const t = trees[ ( k + r ) % trees.length ];
 	if ( done.has( `${sc} ${r} ${t.id}` ) ) continue;
@@ -55,7 +57,7 @@ for ( let r = r0; r <= r1; r ++ ) for ( const sc of scenes ) for ( let k = 0, la
 		page.on( 'console', m => { if ( m.type() === 'error' ) console.log( 'console', t.id, sc, m.text().slice( 0, 300 ) ); } );
 		await page.goto( `http://127.0.0.1:${port}/@bench/page.html` );
 		await page.waitForFunction( () => window.bench, { timeout: 60000 } );
-		const res = await page.evaluate( o => window.bench( o ), { prefix: '/@t/' + t.id + '/', tag: t.tag, organs: t.organs, kind, n: + n, shadow: has( 'shadow' ), read: has( 'read' ), sort: has( 'sort' ), WARM, CPU, IV, CAP, ...same } );
+		const res = await page.evaluate( o => window.bench( o ), { prefix: '/@t/' + t.id + '/', tag: t.tag, organs: t.organs, kind, n: + n, shadow: has( 'shadow' ), read: has( 'read' ), readall: has( 'readall' ), sort: has( 'sort' ), WARM, CPU, IV, CAP, ...same } );
 		const row = { at: new Date().toISOString(), scene: sc, tree: t.id, round: r, order: k, spot, load, chrome: await browser.version(), host: os.hostname(), ...res };
 		fs.appendFileSync( out, JSON.stringify( row ) + '\n' );
 		console.log( row.at.slice( 11, 19 ), sc, r, t.id, 'cpu', row.cpu.toFixed( 3 ), 'frame', row.frame.toFixed( 3 ), 'build', row.buildMs.toFixed( 0 ), 'spot', spot, 'load', load.toFixed( 1 ) );
