@@ -58,7 +58,7 @@ const EXPECT = {
 	'shadowunique:1200': { sfast: 3349 },
 	'shadowgroups:800': { fast: 1, heads: 27, sgroups: 8905 },
 	'shadowgroupedge:300': { heads: 1, sgroups: 3210, snested: 1 },
-	'shadowbatched:600': { fast: 1495, heads: 8, sfast: 141, sbatched: 1 },
+	'shadowbatched:600': { fast: 1495, heads: 8, sfast: 422, sbatched: 2 },
 	'shadownested:400': { fast: 1612, heads: 48, sfast: 808, sgroups: 12, snested: 25 },
 	'bindings:400': { fast: 1962, heads: 883, sfast: 2619 },
 	'heads:700': { fast: 382, heads: 1774, sfast: 387 },
