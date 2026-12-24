@@ -2079,7 +2079,7 @@ function buildOrder( root, c ) {
 		let prev = isNew ? null : c;
 		for ( let p = c, n = 0; p !== null && p !== undefined; p = p.prev ) if ( ++ n === 8 ) p.prev = null; // ( busy stays up where a child threw )
 
-		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
+		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
 		segRegistry.register( c, c.seg );
 
 	}
@@ -2113,11 +2113,25 @@ function buildOrder( root, c ) {
 	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
 	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.odd = _odd;
 	c.barriers = nb > 0 ? _barriers : null;
-	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
+	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null; c.bq = _partial ? unlisted( _bat, _bend, _bup ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
 	c.quietEpoch = - 1;
 	_barriers = null; _bat = null; _bend = null; _bup = null; _ex = null;
 	return c;
+
+}
+
+// JS-driven children that have no position in the order (`parent` set by hand, a stock object). Whether three would force them
+// says their parent: `at` is their place, but may be the end of its subtree, where the updated set has nothing to reach.
+//   pos   positions of such parents, ascending      on   were they in the updated set?      of   per barrier: index in pos, - 1 if listed
+function unlisted( bat, bend, bup ) {
+
+	const set = new Set();
+	for ( let j = 0; j < bat.length; j ++ ) if ( bat[ j ] === bend[ j ] ) set.add( bup[ 2 * j ] );
+	if ( set.size === 0 ) return null;
+	const pos = Uint32Array.from( set ).sort(), at = new Map();
+	pos.forEach( ( q, i ) => at.set( q, i ) );
+	return { pos, on: new Uint8Array( pos.length ), of: bat.map( ( a, j ) => a === bend[ j ] ? at.get( bup[ 2 * j ] ) : - 1 ), at };
 
 }
 
@@ -2273,9 +2287,9 @@ export function updateTree( root, force, viaUWM ) {
 	if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || U32[ pw ] === c.rootPwv );
 	const whole = ! quiet;
-	const bat = c.bat, bend = c.bend, bu = c.bu, epos = exl.pos, nb = barriers.length;
+	const bat = c.bat, bend = c.bend, bu = c.bu, bq = c.bq, on = bq !== null ? ( bq.on = bq.on.slice() ) : null, epos = exl.pos, nb = barriers.length;
 	const e1 = epoch;
-	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch;
+	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch, iq = 0;
 	const kids = c.kids, nk = kids.i.length, run = ++ kids.run, stamp = c.stamp;
 	if ( nk > 0 ) { kids.next = 0; kids.open.length = 0; kidsHold( c, 0, bat[ 0 ], 0 ); } // puts the cursors where the first child is reached
 
@@ -2297,6 +2311,23 @@ export function updateTree( root, force, viaUWM ) {
 
 		if ( quiet === false ) {
 
+			while ( bq !== null && iq < bq.pos.length && bq.pos[ iq ] < at ) { // stop right behind the parent of an unlisted one: only its own subtree reaches further
+
+				const q = bq.pos[ iq ];
+
+				if ( q >= from ) {
+
+					slab.crossings ++;
+					st |= ex.seam_update( p, from, q + 1, f, u );
+					u = U32[ OUT_U ]; from = q + 1;
+					on[ iq ] = u > q ? 1 : 0;
+
+				}
+
+				iq ++;
+
+			}
+
 			if ( at > from ) {
 
 				slab.crossings ++;
@@ -2317,13 +2348,14 @@ export function updateTree( root, force, viaUWM ) {
 
 		// the JS-driven child, at the place stock's traversal reaches it
 		// (its parent is in the updated set, so stock would pass force = true, exactly if the set reaches past here)
-		const uj = bu[ j ], forced = at < uj;
+		const uj = bu[ j ], forced = bq !== null && bq.of[ j ] !== - 1 ? on[ bq.of[ j ] ] === 1 : at < uj;
 		from = bend[ j ];
 		e0 = epoch;
 		c.busy ++; // (left up if the child throws: the next build then takes a new record, no harm)
 		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
 		c.busy --;
 		bu[ j ] = uj; // (a pass over this same order inside that call writes its own)
+		if ( on !== null ) bq.on = on;
 
 		// its code changed the tree, or the arrays: the rest goes as three's own loops would go on (also where it got hold of
 		// an array for the first time: once per array, the next pass knows it)
@@ -2365,7 +2397,8 @@ function finishByHand( root, c, j, u, viaUWM ) {
 	for ( ; ; ) {
 
 		const node = c.objs[ q ], children = kidsThen( c, node ), end = U32[ ( c.ptr >>> 2 ) + 3 * q + 1 ];
-		const force = end <= u; // the updated set reaches the end of this node's subtree: the node is in it
+		const iq = c.bq !== null ? c.bq.at.get( q ) : undefined;
+		const force = iq !== undefined ? c.bq.on[ iq ] === 1 : end <= u; // the updated set reaches the end of this node's subtree: the node is in it
 		let l = 0;
 		for ( let s = q + 1; s < end; s = U32[ ( c.ptr >>> 2 ) + 3 * s + 1 ] ) l ++;
 		if ( c.partial === true ) for ( let b = 0; b < c.bat.length; b ++ ) if ( c.bup[ 2 * b ] === q && c.bat[ b ] === c.bend[ b ] ) l ++; // those not in the order

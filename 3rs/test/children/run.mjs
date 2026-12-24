@@ -131,6 +131,30 @@ for ( const to of [ 'null', 'group', 'a later sibling', 'not in a tree, moving',
 	return out;
 
 } );
+// ---- an object that comes into a tree through the array: whether three computes its world matrix again is for its new parent to say
+for ( const kid of [ false, true ] ) for ( const auto of [ false, true ] ) for ( const above of [ true, false ] ) for ( const how of [ 'array', 'array and parent', 'push', 'push and parent', 'popped and pushed back', 'moved', 'moved with parent', 'behind an own update method' ] ) test( `enters by ${how}${kid ? ', with a child' : ''}, matrixAutoUpdate ${auto}, above it ${above}`, T => {
+
+	const s = new T.Scene(), a = new T.Group(), b = new T.Group(), x = new T.Mesh(), y = new T.Mesh(), o = new T.Mesh(), k = new T.Group(), out = [];
+	const hand = () => o.matrixWorld.makeTranslation( .85, - .97, 2.1 ), frame = () => { s.updateMatrixWorld(); for ( const q of [ o, k, y ] ) out.push( ...q.matrixWorld.elements.slice( 12, 15 ).map( fx ) ); };
+	if ( kid ) o.add( k );
+	a.position.x = 1; b.position.x = 10; s.add( a, b ); a.add( x ); b.add( y );
+	for ( const q of [ s, a, b ] ) q.matrixAutoUpdate = above;
+	o.matrixAutoUpdate = auto; y.matrixAutoUpdate = true;
+	if ( how.startsWith( 'moved' ) ) a.add( o );
+	if ( how.startsWith( 'popped' ) ) b.add( o );
+	if ( how.startsWith( 'behind' ) ) { const own = y.updateMatrixWorld; y.updateMatrixWorld = function ( f ) { own.call( this, f ); }; }
+	frame(); frame(); hand();
+	if ( how === 'array' ) b.children = [ y, o ];
+	else if ( how === 'array and parent' ) { b.children = [ y, o ]; o.parent = b; }
+	else if ( how === 'push' || how.startsWith( 'behind' ) ) b.children.push( o );
+	else if ( how === 'push and parent' ) { o.parent = b; b.children.push( o ); }
+	else if ( how.startsWith( 'popped' ) ) { b.children.pop(); frame(); hand(); b.children.push( o ); }
+	else { a.children.pop(); b.children.push( o ); if ( how.endsWith( 'parent' ) ) o.parent = b; }
+	frame(); frame(); hand(); frame();
+	b.matrixWorldNeedsUpdate = true; hand(); frame(); b.position.x = 20; b.updateMatrix(); frame(); s.updateMatrixWorld( true ); frame();
+	return out;
+
+} );
 test( 'parent = null, no renderer', T => { const root = new T.Group(), a = new T.Object3D(), b = new T.Object3D(); b.position.x = 2; root.position.x = 1; root.add( a, b ); root.updateMatrixWorld(); b.parent = null; b.updateMatrixWorld(); root.updateMatrixWorld(); return [ a, b ].map( o => o.matrixWorld.elements[ 12 ] ); } );
 test( 'children behind a getter of a subclass', T => { class F extends T.Group { get children() { return this._k ??= []; } set children( v ) { this._k = v; } } const s = new T.Scene(), f = new F(), o = new T.Group(), out = []; s.add( f ); f.add( o ); const step = () => { f.position.x ++; s.updateMatrixWorld(); out.push( o.matrixWorld.elements[ 12 ], f.matrixWorld.elements[ 12 ] ); }; step(); f._k = []; step(); step(); f._k = [ new T.Group(), o ]; f._k[ 0 ].parent = f; step(); f._k.pop(); step(); return out; } );
 test( 'parent behind a getter of a subclass', T => { class F extends T.Group { get parent() { return this._p === undefined ? null : this._p; } set parent( v ) { this._p = v; } } const s = new T.Scene(), f = new F(), free = new T.Group(), out = []; free.position.x = 9; free.updateMatrixWorld(); s.add( f ); s.position.x = 1; f.position.x = 2; for ( const p of [ s, free, null, s ] ) { f._p = p; s.updateMatrixWorld(); out.push( f.matrixWorld.elements[ 12 ] ); } return out; } );

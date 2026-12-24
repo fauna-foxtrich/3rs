@@ -62,3 +62,4 @@ LOG below (newest last).
 - 15:20 Follow-up: trunk 6622479 merged. Defects found in 5ab1948: records held the slot handle (slots never freed), payload read after an upload callback, bind.ib of another state. Fixed in 9e9ec55.
 - 15:35 Random programs of first-touch by seed: seeds.mjs in chunks of 500 (one process for 3000 runs out of heap in both trees). touch and touch+S8 give the same output line for line, 7000 seeds.
 - 16:00 Scene `nested` and its mutants. A getter on a ShaderMaterial never fired inside a HEAD: r187 ShaderMaterials all have uniformsGroups, so MF_UBO makes them STOCK. Report corrected.
+- Gate PASS on 223192c, differential 23/23 both modes, S8 mutants 34/34. S7 mutants stopped at 14 of 23 (all killed) and S5's not started: Thor's slots were needed.
