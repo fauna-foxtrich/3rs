@@ -20,7 +20,7 @@ SCENES=$SCENES,static:10000:read,moving:10000:read            # beside the mean:
 SCENES=$SCENES,moving:10000:readall                           # or in every frame,
 SCENES=$SCENES,static:10000:sort,unique:10000:sort,unique:10000:shadow+sort  # and a setOpaqueSort of the app's,
 SCENES=$SCENES,static:10000:own                               # and 7 meshes of 10 with a renderOrder accessor of their own
-SET=${SET:-}; [ "$SET" = mixers ] && SCENES=mixers:1000,mixers:1000:onekey,mixers:1000:uncache,mixers:100:proxy,skin:50,bloom:1,gltf:1
+SET=${SET:-}; [ "$SET" = mixers ] && SCENES=mixers:5000,mixers:5000:onekey,mixers:5000:uncache,mixers:500:proxy,skin:50,bloom:1,gltf:1
 BASES=${BASES:-r187 r188}; TREES=; for b in $BASES; do TREES=$TREES$b=../../$SHA/$b,; done   # BASES=r187 leaves r188 out
 PREV=${PREV:-}; PT=; i=; for p in $PREV; do PT="$PT prev$i=$(git rev-parse --short=9 "$p^{commit}")"; i=$((${i:-1}+1)); done; for p in $PT; do TREES=$TREES${p%=*}=../../$SHA/${p%=*},; done
 PARTS="src examples/jsm examples/models/gltf/LittlestTokyo.glb examples/models/gltf/Soldier.glb examples/models/gltf/PrimaryIonDrive.glb package.json"

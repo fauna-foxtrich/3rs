@@ -6,7 +6,7 @@ Mac, Chrome, one build per page, builds interleaved. Only quiet pages count: Spo
 
 Set 1: the usual 15 scenes, and outside their mean static:10000:read, moving:10000:read, moving:10000:readall, static:10000:sort,
   unique:10000:sort, unique:10000:shadow+sort, static:10000:own. 6 pages a build, gltf:1 24.
-Set 2, mixers, 12 pages a build (gltf:1 24): mixers:1000, mixers:1000:onekey, mixers:1000:uncache, mixers:100:proxy, skin:50, bloom:1, gltf:1.
+Set 2, mixers, 12 pages a build (gltf:1 24): mixers:5000, mixers:5000:onekey, mixers:5000:uncache, mixers:500:proxy, skin:50, bloom:1, gltf:1.
   Release 7 may stand still in some variant (that is what was fixed); where the smoke run shows that, it is not compared there.
 
 Number 1, our r188 against stock r188: geometric mean of the frame ratios of the 15 scenes, 95 % bootstrap, with and without gltf:1.
