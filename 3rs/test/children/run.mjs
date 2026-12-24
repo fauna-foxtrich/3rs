@@ -233,6 +233,23 @@ for ( const kind of [ 'mesh', 'mesh with a child', 'group', 'instanced', 'skinne
 
 } );
 
+// ---- uncacheRoot while an action of that root, whose clip has a second one, goes on: three takes active bindings out of the list
+for ( const how of [ 'uncacheRoot', 'uncacheClip' ] ) for ( let k = 0; k < 6; k ++ ) test( `mixer.${ how } under a running action, ${ k }`, T => {
+
+	const g = new T.Group(), out = []; for ( const n of 'abc' ) { const o = new T.Object3D(); o.name = n; g.add( o ); }
+	const m = new T.AnimationMixer( g ), clip = i => new T.AnimationClip( 'c' + i, 1, [ ...'abc' ].flatMap( ( n, j ) => [ new T.VectorKeyframeTrack( n + '.position', [ 0, 1 ], [ i, j, 0, 5, i, j ] ), new T.VectorKeyframeTrack( n + '.scale', [ 0, 1 ], [ 1, 1, 1, i + 2, j + 2, 3 ] ) ] ).slice( i, i + 4 ) );
+	const clips = [ clip( 0 ), clip( 1 ) ], acts = [ m.clipAction( clips[ 0 ] ), m.clipAction( clips[ 0 ], undefined, T.AdditiveAnimationBlendMode ), m.clipAction( clips[ 1 ] ) ];
+	for ( const i of [ [ 0 ], [ 1 ], [ 0, 1 ], [ 0, 2 ], [ 1, 2 ], [ 0, 1, 2 ] ][ k ] ) acts[ i ].play();
+	const frame = () => { try { m.update( .1 ); } catch ( e ) { out.push( e.constructor.name ); } for ( const o of g.children ) out.push( ...o.position.toArray().map( fx ), ...o.scale.toArray().map( fx ) ); };
+	frame(); frame();
+	if ( how === 'uncacheRoot' ) m.uncacheRoot( g ); else m.uncacheClip( clips[ 0 ] );
+	frame(); frame();
+	try { m.clipAction( clips[ 1 ] ).play(); } catch ( e ) { out.push( e.constructor.name ); }
+	frame(); frame();
+	return out;
+
+} );
+
 // ---- a deep reactive Proxy, as Vue 3 makes them ( data(), ref(), reactive() ): get wraps what it returns, set stores the raw value
 const map = new WeakMap(), RAW = Symbol( 'raw' ), builtin = new Set( Object.getOwnPropertyNames( Symbol ).map( k => Symbol[ k ] ).filter( s => typeof s === 'symbol' ) );
 const toRaw = o => { const r = o && o[ RAW ]; return r ? toRaw( r ) : o; };
@@ -268,6 +285,37 @@ for ( const at of [ 0, 2 ] ) for ( const held of [ 'mixer', 'mixer and object' ]
 	return out;
 
 } );
+// what an action holds is read by the user (its interpolants, its bindings), through the state or not, before the first update or after
+// two, with the memory grown before that, after it, or not (each growth stays: few of them); `own`: and then an interpolant is his
+for ( const at of [ 0, 2 ] ) for ( const [ field, own ] of [ [ '_interpolants', false ], [ '_interpolants', true ], [ '_propertyBindings', false ] ] ) for ( const when of [ 'grown before', 'grown after', 'not grown' ] ) for ( const by of [ 'state', 'raw', 'both' ] ) for ( const held of [ 'mixer', 'mixer and object' ] )
+	if ( when === 'not grown' || held === 'mixer' && ( ( at === 0 || by === 'state' ) && by !== 'both' && ( when === 'grown before' || own ) || args.includes( '--all' ) ) )
+	proxy( `mixer in the state, ${ field } read before update ${ at }, ${ when }, ${ held }, by ${ by }${ own ? ', and patched' : '' }`, T => {
+
+		const g = new T.Group(), kid = new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ), d = reactive( { g, mx: null } ), out = []; kid.name = 'kid'; g.add( kid );
+		d.mx = new T.AnimationMixer( held === 'mixer' ? g : d.g );
+		const clip = n => new T.AnimationClip( 'a' + n, 1, [ new T.VectorKeyframeTrack( '.position', [ 0, 1 ], [ 1, 0, 0, 5, n, 0 ] ), new T.QuaternionKeyframeTrack( 'kid.quaternion', [ 0, 1 ], [ 0, 0, 0, 1, 0, 1, 0, 0 ] ), new T.VectorKeyframeTrack( 'kid.scale', [ 0, .5, 1 ], [ 1, 1, 1, 2, n, 2, 3, 1, 3 ], T.InterpolateSmooth ), new T.NumberKeyframeTrack( 'kid.material.opacity', [ 0, 1 ], [ 0, 1 ] ) ] );
+		const a = d.mx.clipAction( clip( 1 ) ).play(), b = d.mx.clipAction( clip( 2 ) ).play(); b.weight = .5; // two on the same bindings
+
+		for ( let i = 0; i < 6; i ++ ) {
+
+			if ( i === at ) {
+
+				if ( when === 'grown before' ) grow( T );
+				const from = by === 'raw' ? toRaw( a ) : a, had = from[ field ]; if ( by === 'both' ) out.push( toRaw( a )[ field ].length );
+				if ( own ) { const f = had[ 0 ].evaluate; had[ 0 ].evaluate = function ( t ) { const r = f.call( this, t ); r[ 1 ] += 1; return r; }; }
+				if ( when === 'grown after' ) grow( T );
+
+			}
+
+			if ( i === 4 ) { a.stop(); a.play(); }
+			( by === 'both' && i & 1 ? toRaw( d.mx ) : d.mx ).update( .15 );
+			out.push( fx( g.position.x ), fx( g.position.y ), fx( kid.quaternion.y ), ...kid.scale.toArray().map( fx ), fx( kid.material.opacity ) );
+
+		}
+
+		return out;
+
+	} );
 proxy( 'mixer, a callback given to the quaternion it animates', T => {
 
 	const out = [];
@@ -448,6 +496,17 @@ if ( only === '' ) {
 	const w = scene( B, { nested: true, barrier: true } ), d = reactive( { gr: w.gr, box: w.os[ 1 ] } ), stamps = new Set();
 	for ( let i = 0; i < 6; i ++ ) { d.gr.children.length; d.box.parent.children[ 3 ].position.x += 1; d.box.position.x += 1; w.frame(); if ( i > 1 ) stamps.add( w.s[ kOrder ].stamp ); }
 	if ( stamps.size !== 1 || w.s[ kOrder ].kids.i.length === 0 ) say( 'an array read through a proxy: the order is made again every frame, or the array is not watched' );
+
+	// tracks that three's JS evaluates for a reason of three's own (a smooth one with one key): the kernel applies them, and does the rest
+	{
+
+		const { coverage } = await import( pathToFileURL( path.join( subject, 'src/wasm/anim.js' ) ).href ), o = new B.Object3D(), m = new B.AnimationMixer( o );
+		m.clipAction( new B.AnimationClip( 'c', 1, [ new B.VectorKeyframeTrack( '.position', [ 0 ], [ 1, 2, 3 ], B.InterpolateSmooth ), new B.VectorKeyframeTrack( '.scale', [ 0, 1 ], [ 1, 1, 1, 2, 2, 2 ] ) ] ) ).play();
+		m.update( .1 );
+		const handled = coverage.handled, declined = coverage.declined; m.update( .1 );
+		if ( coverage.handled - handled !== 3 || coverage.declined - declined !== 1 ) say( `a smooth track with one key: the kernel did ${ coverage.handled - handled } of 3, JS ${ coverage.declined - declined } of 1` );
+
+	}
 
 	// an address above 2 GiB is negative after `>> n`, `& n` or `| 0`: shifts in the glue are unsigned, and what is rounded with `& ~` is made unsigned again
 	for ( const f of fs.readdirSync( path.join( subject, 'src/wasm' ) ) ) if ( f.endsWith( '.js' ) && ! f.endsWith( '.wasm.js' ) ) fs.readFileSync( path.join( subject, 'src/wasm', f ), 'utf8' ).split( '\n' ).forEach( ( l, i ) => {

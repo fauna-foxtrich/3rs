@@ -157,7 +157,7 @@ export const cases = {
 		before: w => { const o = new w.THREE.Object3D(); o.name = 'o3'; w.root.add( o ); w.tracks.splice( 6, 0, new w.THREE.BooleanKeyframeTrack( 'o3.visible', [ 0, 0.8 ], [ true, false ] ) ); },
 		change: w => { const o = w.o; w.a._propertyBindings[ 6 ].binding.setValue = () => { o[ 2 ].quaternion.x = 9; }; }
 	},
-	'setValue on a binding, from mixer._bindingsByRootAndName': { change: w => { w.mixer._bindingsByRootAndName[ w.root.uuid ][ 'o1.position' ].binding.setValue = () => {}; } },
+	'setValue on a binding, from mixer._bindingsByRootAndName': { change: w => { w.mixer._bindingsByRootAndName.get( w.root.uuid ).get( 'o1.position' ).binding.setValue = () => {}; } },
 	'_mixBufferRegionAdditive and _setIdentity on a PropertyMixer': { additive: true, change: w => { const pm = w.b._propertyBindings[ 0 ]; pm._mixBufferRegionAdditive = function () {}; }, each: ( w, f ) => { if ( f === 6 ) { const pm = w.b._propertyBindings[ 1 ], id = pm._setIdentity; pm._setIdentity = function () { id.call( this ); this.buffer[ 16 ] = 0.5; }; } } },
 	'accumulate on a PropertyMixer': { change: w => { const pm = w.a._propertyBindings[ 0 ]; pm.accumulate = nudged( pm.accumulate ); } },
 	'accumulateAdditive on a PropertyMixer': { additive: true, change: w => { const pm = w.b._propertyBindings[ 0 ]; pm.accumulateAdditive = function () {}; } },

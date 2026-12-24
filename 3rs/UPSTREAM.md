@@ -26,9 +26,9 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 |---|---|---|---|
 | picking | Mesh.getVertexPosition goes through getVertexAttribute; uv, uv1 and normal of a hit are interpolated through morphs and skinning | pickrays takes a mesh only when getVertexAttribute is Mesh's own | test/picking, random-render |
 | picking | SkinnedMesh.applyBoneTransform: boneInverse, then the bone's world, applied to the vector (not their product); normals and tangents skinned as directions | skinned meshes are three's (`SKIN_R188`, pickrays.js) | test/picking |
-| anim | the same order in skinned bounds | SkinnedMesh.computeBoundingBox and computeBoundingSphere are three's (`SKIN_R188`, SkinnedMesh.js) | test/anim |
-| clips | makeClipAdditive multiplies every quaternion of a cubic-spline key, tangents included | quaternion tracks with a value size other than 4 are three's (AnimationUtils.js) | test/anim |
-| anim | the mixer keeps Maps; AnimationAction resets `_cachedIndex` when endings change; setTime resets `_loopCount`; PropertyBinding refuses unsafe keys | merged into three's files. The ending reset reads `this._interpolants`, whose getter hands the interpolants out: the kernel writes its cache back first, so it is right, but that action stays three's from then on (follow-up: reset the kernel's cachedIndex instead) | test/anim |
+| anim | the same order in skinned bounds | followed: `anim_skin_bounds` applies the bone's inverse, then its world, to the vector; morphed positions are three's as before | test/anim (stock-diff, skin-diff) |
+| clips | makeClipAdditive multiplies every quaternion of a cubic-spline key, tangents included | followed: the kernel gets them as that many keys of one quaternion each (AnimationUtils.js) | test/anim (stock-diff) |
+| anim | the mixer keeps Maps; AnimationAction resets `_cachedIndex` when endings change; setTime resets `_loopCount`; PropertyBinding refuses unsafe keys | merged into three's files. The ending reset goes to the interpolants and to the kernel's rows (`interpolantsResetCache`, anim.js), so the action stays the kernel's | test/anim (stock-diff) |
 | image | LightProbeGenerator removed | r188's stub; `imageProbe` is unused | — |
 | batched | `_updateDrawParameters( …, indirectTexture )` for nested WebGPU renders | batchedUpdate only for the object's own indirect texture | test/render (shadowbatched) |
 | cull | LOD `transition` | a LOD in transition is updated by three's update(); `_transitionProgress` is reset as update() does | test/cull, children |
