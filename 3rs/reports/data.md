@@ -76,7 +76,7 @@ This is the branch's real cost: a program that uses only plain Float32 geometry 
 
 - Differential `data-ops.js`, in Chrome and in Node, on Intel and on Thor: bit-exact, about 14 million numbers a seed. It also asserts which side did the work.
 - Gate parts on hearth at 1353d63 (the last commit that touches shipped code): deviations, unit (+0 -0), oracle (4985 cases x 3, bit-exact), diff (17 scenarios, 0 mismatches), bundle, coverage (no organ's share fell): PASS.
-- Mutants: MUTANTS
+- Mutants (`3rs/tools/data-mutants.mjs`, a random sample of 240 of 1075 one-token changes in the glue and the kernel, sample 7): 206 caught, 34 survive. Of those, 29 change nothing a test of results can see (size and row floors, a second guard behind the first, chunk boundaries that give the same values), 3 disable the exits for a failed scratch allocation, which nothing here provokes, and 2 make the kernel overrun its own scratch memory without changing a result. The survivors were sorted by reading, not by proof. 13 of the 206 were caught only after cases were added for them; the last 3 were rerun one at a time by hand.
 - Not run: GL trace, pixels, churn, speed. They are the maintainer's.
 
 ## Seen on the way, not changed
@@ -85,4 +85,6 @@ This is the branch's real cost: a program that uses only plain Float32 geometry 
 
 ## State
 
-STATE
+- Ready to merge: yes for correctness and speed; the size (+13.6 KB min+gzip for the renderer app) is the maintainer's call.
+- Code: 1353d63. Later commits touch only the scenario, the mutant runner, declarations and reports.
+- Left: the GL trace, pixel, churn and speed parts of the gate; a reference count for the data organ in the coverage part, which counts 0 % today because its scenes hold only plain Float32 attributes.

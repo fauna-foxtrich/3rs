@@ -600,6 +600,25 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
+		for ( const T of [ Float32Array, Int16Array ] ) {
+
+			// a normal lane that starts its row, beside other data, and one the position runs into from the row before
+			for ( const offset of [ 0, 6 ] ) {
+
+				const g = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer( fill( T, 8 * 91, false ), 8 ); ib.count = 90;
+				g.setAttribute( 'position', offset === 0 ? attribute( T, 'inter', true, 3, 90 ) : new THREE.InterleavedBufferAttribute( ib, 3, offset, true ) );
+				g.setAttribute( 'normal', new THREE.InterleavedBufferAttribute( ib, 3, 0, true ) );
+				on( offset === 0 ? 'wasm' : 'any', `normal lane ${T.name} ${offset}`, () => g.computeVertexNormals() ); record( 'lane', ib.array );
+
+			}
+
+			const g = new THREE.BufferGeometry(); // a relative morph target longer than the position
+			g.setAttribute( 'position', attribute( T, 'inter', true, 3, 90 ) );
+			g.morphAttributes.position = [ attribute( T, 'inter', true, 3, 97 ) ]; g.morphTargetsRelative = true;
+			on( 'any', 'long morph', () => g.computeBoundingSphere() ); record( 'long morph', [ g.boundingSphere.center, g.boundingSphere.radius ] );
+
+		}
+
 		for ( const key of [ 'distanceTo', 'distanceToSquared' ] ) { // Vector3 patched, under lines and spheres
 
 			const was = V3.prototype[ key ], g = new THREE.BufferGeometry(); g.setAttribute( 'position', Q() ); g.boundingBox = null;
