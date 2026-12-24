@@ -1840,6 +1840,66 @@ export function worldOfDraw( o ) {
 
 }
 
+/** The object whose matrixWorld a renderer is reading right now (worldRead): the accessor then does not hand the matrix out. */
+export let READING = null;
+
+/** Object3D.prototype.matrixWorld, asked by worldRead: ends the quiet read before anything else runs. */
+export function readQuietly( o ) { READING = null; return worldOfDraw( o ); }
+
+/**
+ * o.matrixWorld for the code of WebGPURenderer, which reads it and does not keep it: by the public name, as three does, so
+ * that an accessor of the user's own, a Proxy, a stock object and a matrix of the user's all answer as in r187, but without
+ * handing the matrix out (the same way kids.js reads `children`). The numbers are those of this moment: whoever keeps the
+ * Matrix4 across user code asks liveWorld() before reading it again.
+ */
+export function worldRead( o ) {
+
+	READING = o;
+	const m = o.matrixWorld; // if this throws, only `o` stays quiet, until the next read
+	READING = null;
+	return m;
+
+}
+
+/** Where a uniform that shows an object's own world matrix keeps the object's handle. */
+export const kLive = Symbol( '3rs_live' );
+
+/** What liveWorld() needs to know of `m` = worldRead( o ): null if the matrix is not the seam's, and so is always current. */
+export function liveHandle( o, m ) {
+
+	const h = o[ kSlot ];
+	if ( h === undefined || h.mw === null ) return null;
+	if ( h.mw === m ) return h;
+	void o.matrixWorld; // somebody's own answer (a deep Proxy's, of the seam's matrix): handed out, and so kept current by the seam
+	return null;
+
+}
+
+/** `m`, with the numbers its object has now: in stock it is the object's matrix, and a callback may have moved the object since. */
+export function liveWorld( h, m ) {
+
+	if ( h.mw === m && ( U8[ h.f + 1 ] & X_W ) === 0 ) {
+
+		const v = U32[ ( h.f - 8 ) >>> 2 ];
+		if ( v !== h.wv ) { out16( m.elements, h.x + XF_WORLD ); h.wv = v; }
+
+	}
+
+	return m;
+
+}
+
+/**
+ * A number for the contents of `m` = worldRead( o ), just read: the same number again, for the same object, means the same
+ * 16 elements. - 1: nothing is known (user code holds the matrix, or it is not the seam's).
+ */
+export function worldStamp( o, m ) {
+
+	const h = o[ kSlot ];
+	return h !== undefined && h.mw === m && ( U8[ h.f + 1 ] & X_W ) === 0 ? h.wv : - 1;
+
+}
+
 export function localOf( o ) {
 
 	const m = o[ kMatrix ];

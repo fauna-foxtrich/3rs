@@ -1,3 +1,4 @@
+import { worldRead } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import NodeMaterial from '../../materials/nodes/NodeMaterial.js';
 import QuadMesh from '../../renderers/common/QuadMesh.js';
 import ShadowBaseNode, { shadowPositionWorld } from './ShadowBaseNode.js';
@@ -465,7 +466,7 @@ class ShadowNode extends ShadowBaseNode {
 
 			const highpShadowModelMatrix = uniform( 'mat4' ).onObjectUpdate( ( { object }, self ) => {
 
-				return self.value.multiplyMatrices( shadowMatrix.value, object.matrixWorld );
+				return self.value.multiplyMatrices( shadowMatrix.value, worldRead( object ) );
 
 			} );
 

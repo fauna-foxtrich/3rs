@@ -1,0 +1,51 @@
+// WebGPURenderer: what user code may do to an object while it is drawn, on r187 and on this tree, call for call.
+//   node 3rs/test/webgpu-reads/run.mjs [--only name,name] [--random 200 [--seed 1]] [--webgl2] [--tree DIR] [--log]     Exit 1 on any difference.
+//   --random N: after the cases, N random programs (random.mjs) from --seed on
+// Pristine r187: STOCK_TREE, else taken from git ( 7e89746 ) into the temp directory.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cases, quiet } from './cases.mjs';
+import { program } from './random.mjs';
+import { load, play, differ } from './world.mjs';
+
+const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
+const here = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ), R187 = '7e89746a687b';
+
+export function stockTree() {
+
+	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
+	const dir = path.join( os.tmpdir(), `3rs-webgpu-r187-${os.userInfo().username}` );
+	if ( ! fs.existsSync( dir + '/ok' ) ) { fs.mkdirSync( dir, { recursive: true } ); const tar = execFileSync( 'git', [ '-C', here, 'archive', R187, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ); execFileSync( 'tar', [ '-x', '-C', dir ], { input: tar } ); fs.writeFileSync( dir + '/ok', '' ); }
+	return dir;
+
+}
+
+const S = await load( stockTree() ), N = await load( path.resolve( opt( 'tree', here ) ) );
+const { slab, kSlot, kF } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/slab.js' ) ).href );
+const only = opt( 'only', null )?.split( ',' );
+const how = { webgl2: args.includes( '--webgl2' ) };
+let bad = 0, n = 0, threw = 0;
+const all = Object.entries( cases ), first = + opt( 'seed', 1 );
+for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), program( first + i ) ] );
+for ( const [ name, c ] of all ) {
+
+	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
+	const a = await play( S, c, how ), b = await play( N, c, how ), i = differ( a, b ); n ++;
+	const odd = a.find( l => /^(THROWS|ERROR)/.test( l ) );
+	if ( odd && name.startsWith( 'random' ) ) threw ++; else if ( odd && odd !== 'THROWS mine' ) { bad ++; console.log( name, 'the case itself fails in r187:', odd ); }
+	if ( i >= 0 ) { bad ++; console.log( `${name} DIFFERENT at ${i} of ${a.length}, frame ${a.slice( 0, i ).filter( l => l.startsWith( 'frame ' ) ).length - 1}\n  r187: ${String( a[ i ] ).slice( 0, 260 )}\n  here: ${String( b[ i ] ).slice( 0, 260 )}` ); } else if ( args.includes( '--log' ) ) console.log( name, 'same', a.length );
+
+	if ( quiet.includes( name ) ) { // nothing here reads a matrix but the renderer: none may be handed out (lights and cameras are, by three's own code for them)
+
+		const out = []; b.scene.traverse( o => { if ( ! o.isLight && ! o.isLOD && o.parent !== null && ! o.parent.isLight && o[ kSlot ] !== undefined && ( slab.U8[ o[ kF ] + 1 ] & 2 ) !== 0 ) out.push( o.name || o.type ); } );
+		if ( out.length ) { bad ++; console.log( name, 'matrices handed out:', out.join( ' ' ) ); }
+
+	}
+
+}
+
+console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );
+process.exit( bad ? 1 : 0 );

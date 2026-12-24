@@ -1,3 +1,4 @@
+import { worldRead, kLive, liveHandle } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import Node from '../core/Node.js';
 import { NodeUpdateType } from '../core/constants.js';
 import UniformNode from '../core/UniformNode.js';
@@ -114,19 +115,20 @@ class Object3DNode extends Node {
 
 		if ( scope === Object3DNode.WORLD_MATRIX ) {
 
-			uniformNode.value = object.matrixWorld;
+			uniformNode.value = worldRead( object );
+			uniformNode[ kLive ] = liveHandle( object, uniformNode.value );
 
 		} else if ( scope === Object3DNode.POSITION ) {
 
 			uniformNode.value = uniformNode.value || new Vector3();
 
-			uniformNode.value.setFromMatrixPosition( object.matrixWorld );
+			uniformNode.value.setFromMatrixPosition( worldRead( object ) );
 
 		} else if ( scope === Object3DNode.SCALE ) {
 
 			uniformNode.value = uniformNode.value || new Vector3();
 
-			uniformNode.value.setFromMatrixScale( object.matrixWorld );
+			uniformNode.value.setFromMatrixScale( worldRead( object ) );
 
 		} else if ( scope === Object3DNode.DIRECTION ) {
 
@@ -139,7 +141,7 @@ class Object3DNode extends Node {
 			const camera = frame.camera;
 
 			uniformNode.value = uniformNode.value || new Vector3();
-			uniformNode.value.setFromMatrixPosition( object.matrixWorld );
+			uniformNode.value.setFromMatrixPosition( worldRead( object ) );
 
 			uniformNode.value.applyMatrix4( camera.matrixWorldInverse );
 
@@ -149,7 +151,7 @@ class Object3DNode extends Node {
 
 			if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
 
-			_sphere.copy( geometry.boundingSphere ).applyMatrix4( object.matrixWorld );
+			_sphere.copy( geometry.boundingSphere ).applyMatrix4( worldRead( object ) );
 
 			uniformNode.value = _sphere.radius;
 

@@ -1,3 +1,4 @@
+import { kLive, liveWorld } from '../../../wasm/slab.js';
 import {
 	NumberUniform, Vector2Uniform, Vector3Uniform, Vector4Uniform,
 	ColorUniform, Matrix2Uniform, Matrix3Uniform, Matrix4Uniform
@@ -394,6 +395,9 @@ class Matrix4NodeUniform extends Matrix4Uniform {
 	 * @return {Matrix4} The value.
 	 */
 	getValue() {
+
+		const h = this.nodeUniform.node[ kLive ]; // 3rs: an object's own world matrix, which user code may have moved since the node read it
+		if ( h !== undefined && h !== null ) return liveWorld( h, this.nodeUniform.value );
 
 		return this.nodeUniform.value;
 

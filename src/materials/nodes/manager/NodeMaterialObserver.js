@@ -1,3 +1,4 @@
+import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
 
 const refreshUniforms = [
@@ -244,7 +245,8 @@ class NodeMaterialObserver {
 				geometryVersion: this.getGeometryData( geometry )._version,
 				materialVersion: this.getMaterialData( renderObject.material )._version,
 				attributesDisposeVersion: renderObject._geometries.attributes.disposeVersion,
-				worldMatrix: object.matrixWorld.clone()
+				worldMatrix: worldRead( object ).clone(),
+				worldStamp: - 1
 			};
 
 			if ( object.center ) {
@@ -592,11 +594,20 @@ class NodeMaterialObserver {
 
 		// world matrix
 
-		if ( renderObjectData.worldMatrix.equals( object.matrixWorld ) !== true ) {
+		const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the numbers need no look if they are known to be the same
 
-			renderObjectData.worldMatrix.copy( object.matrixWorld );
+		if ( stamp === - 1 || stamp !== renderObjectData.worldStamp ) {
 
-			return false;
+			if ( renderObjectData.worldMatrix.equals( matrixWorld ) !== true ) {
+
+				renderObjectData.worldMatrix.copy( matrixWorld );
+				renderObjectData.worldStamp = - 1; // (a matrix with NaN in it is never equal)
+
+				return false;
+
+			}
+
+			renderObjectData.worldStamp = stamp;
 
 		}
 

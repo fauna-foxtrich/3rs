@@ -9,7 +9,7 @@ const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const low = a => Float64Array.from( a ).sort()[ Math.floor( a.length / 5 ) ]; // 20th percentile: on a shared box the median holds other people's work
 const median = a => { const s = Float64Array.from( a ).sort(); return s.length ? ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2 : NaN; };
 
-function scene( T, kind, N, { shadow, moved, bundle, flag } ) {
+function scene( T, kind, N, { shadow, moved, bundle, flag, held, calls } ) {
 
 	let seed = 12345;
 	const rnd = () => ( seed = ( seed * 1664525 + 1013904223 ) >>> 0 ) / 4294967296;
@@ -65,6 +65,10 @@ function scene( T, kind, N, { shadow, moved, bundle, flag } ) {
 			if ( f === 3 ) { const m = meshes[ 1 ]; m.material.color.set( 0xffffff ); m.visible = false; } if ( f === 4 ) { S.remove( meshes[ 2 ] ); meshes[ 3 ].matrixAutoUpdate = false; meshes[ 3 ].matrixWorld.elements[ 12 ] += 1; } };
 
 	}
+
+	// held: user code keeps every third world matrix; calls: every fifth object moves another one when it is drawn
+	if ( held ) S.userData.held = meshes.filter( ( _, i ) => i % 3 === 0 ).map( m => m.matrixWorld );
+	if ( calls ) for ( let i = 0; i < N; i += 5 ) { const o = meshes[ ( i * 7 + 3 ) % N ]; meshes[ i ].onBeforeRender = () => { o.position.y += 0.01; o.updateMatrixWorld(); }; }
 
 	const half = side + 2, camera = new T.PerspectiveCamera( 50, 16 / 9, 1, 20000 );
 	camera.position.set( 0, 0, half / Math.tan( Math.PI * 25 / 180 ) * 1.05 ); camera.lookAt( 0, 0, 0 );

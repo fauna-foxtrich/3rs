@@ -12,7 +12,7 @@ const mounts = { '/@bench/': here + '/' }; for ( const [ id, dir ] of trees ) mo
 const srv = await serve( mounts, port );
 let bad = 0;
 
-for ( const sc of opt( 'scenes', 'same:300,same:300:moved=1,unique:300:moved=0.3,zoo:300:moved=0.3,zoo:300:moved=0.3:shadow,same:300:bundle=dynamic:moved=0.3' ).split( ',' ) ) {
+for ( const sc of opt( 'scenes', 'same:300,same:300:moved=1,unique:300:moved=0.3,zoo:300:moved=0.3,zoo:300:moved=0.3:shadow,same:300:bundle=dynamic:moved=0.3,zoo:300:moved=0.3:held,zoo:300:moved=0.3:held:shadow,zoo:300:moved=0.3:calls,same:300:moved=0.3:calls:held:shadow' ).split( ',' ) ) {
 
 	const [ kind, n, ...o ] = sc.split( ':' ), opts = { moved: 0 }; for ( const p of o ) { const [ k, v ] = p.split( '=' ); opts[ k ] = v === undefined ? true : isNaN( v ) ? v : + v; }
 	const got = [];
