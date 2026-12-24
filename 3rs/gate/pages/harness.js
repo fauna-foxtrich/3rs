@@ -15,7 +15,7 @@ const graphs = {};
 
 // The switch is set before a graph is imported and again before every run on it, which is right whether an
 // organ reads it at load or per call.
-const use = v => { G.off = VARIANTS[ v ][ 1 ]; };
+const use = v => { G.off = VARIANTS[ v ][ 1 ]; if ( window.__kernelCalls ) window.__kernelCalls.tag = v; };
 
 async function load( v ) {
 
@@ -96,8 +96,16 @@ async function trace( { scenes, frames, variants } ) {
 				for ( const f of ADDONS[ kind ] || [] ) Object.assign( addons, await addon( v, f ) );
 				const s = build( THREE, kind, n, { width: 320, height: 180, addons } );
 				const rec = T.contexts[ first ];
-				for ( let f = 0; f < frames; f ++ ) { use( v ); if ( s.mutate ) s.mutate( f ); s.renderer.render( s.scene, s.camera ); T.mark( rec ); }
-				entry.variants[ v ] = { ...T.summary( rec ), drawCalls: s.renderer.info.render.calls, contexts: T.contexts.length - first };
+				const ran = {}; // kernel family -> frames in which it was called (frames, not calls: batching calls better is no fault)
+				window.__kernelCalls.take( v );
+				for ( let f = 0; f < frames; f ++ ) {
+
+					use( v ); if ( s.mutate ) s.mutate( f ); s.renderer.render( s.scene, s.camera ); T.mark( rec );
+					for ( const k of Object.keys( window.__kernelCalls.take( v ) ) ) ran[ k ] = ( ran[ k ] || 0 ) + 1;
+
+				}
+
+				entry.variants[ v ] = { ...T.summary( rec ), kernel: ran, drawCalls: s.renderer.info.render.calls, contexts: T.contexts.length - first };
 				recs[ v ] = rec;
 				s.dispose();
 

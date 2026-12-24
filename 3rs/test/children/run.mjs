@@ -28,6 +28,7 @@ function pristine() {
 }
 
 globalThis.__3RS = {}; // thresholds as shipped
+await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
 if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
@@ -155,6 +156,20 @@ for ( const kid of [ false, true ] ) for ( const auto of [ false, true ] ) for (
 	return out;
 
 } );
+// (the first pass takes the object's old matrix for the parent's, and gives it a new one: the next pass has to go on from that)
+for ( const times of [ 1, 2 ] ) for ( const own of [ false, true ] ) test( `scene.parent = an object of another tree, then pushed into it ${times} times${own ? ', an own update method in the scene' : ''}`, T => {
+
+	const s = new T.Scene(), a = new T.Group(), b = new T.Group(), o = new T.Group(), out = [];
+	s.add( a, b ); s.position.x = .5; o.position.x = 2; s.parent = o;
+	if ( own ) { const f = a.updateMatrixWorld; a.updateMatrixWorld = function ( force ) { f.call( this, force ); }; }
+	const frame = () => { s.updateMatrixWorld(); out.push( ...[ s, a, o ].map( q => q.matrixWorld.elements[ 12 ] ) ); };
+	frame();
+	for ( let i = 0; i < times; i ++ ) s.children.push( o );
+	for ( let i = 0; i < 4; i ++ ) frame();
+	o.position.x = 3; for ( let i = 0; i < 3; i ++ ) frame();
+	return out;
+
+} );
 test( 'parent = null, no renderer', T => { const root = new T.Group(), a = new T.Object3D(), b = new T.Object3D(); b.position.x = 2; root.position.x = 1; root.add( a, b ); root.updateMatrixWorld(); b.parent = null; b.updateMatrixWorld(); root.updateMatrixWorld(); return [ a, b ].map( o => o.matrixWorld.elements[ 12 ] ); } );
 test( 'children behind a getter of a subclass', T => { class F extends T.Group { get children() { return this._k ??= []; } set children( v ) { this._k = v; } } const s = new T.Scene(), f = new F(), o = new T.Group(), out = []; s.add( f ); f.add( o ); const step = () => { f.position.x ++; s.updateMatrixWorld(); out.push( o.matrixWorld.elements[ 12 ], f.matrixWorld.elements[ 12 ] ); }; step(); f._k = []; step(); step(); f._k = [ new T.Group(), o ]; f._k[ 0 ].parent = f; step(); f._k.pop(); step(); return out; } );
 test( 'parent behind a getter of a subclass', T => { class F extends T.Group { get parent() { return this._p === undefined ? null : this._p; } set parent( v ) { this._p = v; } } const s = new T.Scene(), f = new F(), free = new T.Group(), out = []; free.position.x = 9; free.updateMatrixWorld(); s.add( f ); s.position.x = 1; f.position.x = 2; for ( const p of [ s, free, null, s ] ) { f._p = p; s.updateMatrixWorld(); out.push( f.matrixWorld.elements[ 12 ] ); } return out; } );
@@ -172,6 +187,47 @@ for ( const both of [ false, true ] ) test( `children as a class field${both ? '
 	f.children = [ os[ 0 ] ]; step();
 	f.children.push( os[ 1 ] ); step();
 	return [ out, f.parent === s, os[ 0 ].parent === f ];
+
+} );
+
+// ---- a copy that shares the source's fields, put into the array by hand
+// ( Object.assign( Object.create( Mesh.prototype ), mesh ) lacks modelViewMatrix: r187 throws when it draws one )
+for ( const from of [ 'the same group', 'the scene', 'nowhere' ] ) for ( const drawn of [ true, false ] ) for ( const barrier of [ false, true ] ) test( `Object.create( mesh from ${from} ) pushed${drawn ? '' : ' before the first frame'}${barrier ? ', own update methods beside it' : ''}`, T => {
+
+	const w = scene( T, { n: 50, nested: true, barrier } ), src = w.mk( 7 ), out = [];
+	src.position.set( 2, 1, 3 );
+	if ( from === 'the same group' ) w.gr.add( src ); else if ( from === 'the scene' ) w.s.add( src );
+	if ( drawn ) out.push( w.frame(), w.frame() );
+	const c = Object.create( src );
+	w.gr.children.push( c );
+	const step = f => { f(); try { out.push( w.frame() ); } catch ( e ) { out.push( e.constructor.name ); } out.push( ...src.matrixWorld.elements.slice( 12, 15 ).map( fx ), ...c.matrixWorld.elements.slice( 12, 15 ).map( fx ), src.visible, c.visible ); };
+	step( () => {} ); step( () => { src.position.x ++; } ); step( () => { w.gr.position.y = 2; } ); step( () => { w.gr.children.splice( 3, 1 ); } ); step( () => { w.gr.children = w.gr.children.filter( q => q !== c ); } ); step( () => { src.position.x ++; } );
+	return out;
+
+} );
+
+for ( const kind of [ 'mesh', 'mesh with a child', 'group', 'instanced', 'skinned', 'lod' ] ) for ( const where of [ 'beside it', 'other group', 'other scene', 'source taken out', 'source never in' ] ) for ( const hand of [ false, true ] ) test( `Object.create( ${kind} ), ${where}${hand ? ', matrices by hand' : ''}`, T => {
+
+	const w = scene( T, { n: 30, nested: true, shadows: true } ), out = [], g2 = new T.Group(), s2 = new T.Scene(), seen = [];
+	g2.position.x = 3; w.s.add( g2 ); s2.position.y = 4;
+	const src = kind === 'group' ? new T.Group() : kind === 'instanced' ? new T.InstancedMesh( w.g, w.m, 3 ) : kind === 'skinned' ? new T.SkinnedMesh( new T.BoxGeometry(), w.m ) : kind === 'lod' ? new T.LOD() : w.mk( 7 );
+	if ( kind === 'skinned' ) { const n = src.geometry.attributes.position.count; src.geometry.setAttribute( 'skinIndex', new T.Uint16BufferAttribute( new Uint16Array( 4 * n ), 4 ) ); src.geometry.setAttribute( 'skinWeight', new T.Float32BufferAttribute( new Float32Array( 4 * n ).fill( .25 ), 4 ) ); const b = new T.Bone(); src.add( b ); src.bind( new T.Skeleton( [ b ] ) ); }
+	if ( kind === 'lod' ) for ( const d of [ 0, 5, 18, 30 ] ) src.addLevel( w.mk( d ), d );
+	if ( kind === 'mesh with a child' || kind === 'group' ) src.add( w.mk( 3 ) );
+	src.position.set( 2, 1, 3 ); src.castShadow = true;
+	if ( where !== 'source never in' ) w.gr.add( src );
+	out.push( w.frame(), w.frame() );
+	if ( hand ) { src.matrixAutoUpdate = false; src.matrix.makeTranslation( 1, 1, 1 ); src.matrixWorld.makeTranslation( 5, 5, 5 ); }
+	const c = Object.create( src ), tag = o => o === src ? 'src' : o === c ? 'copy' : 'other';
+	src.onBeforeRender = function ( a, b, d, e, f, k ) { seen.push( tag( this ) ); };
+	if ( where === 'source taken out' ) w.gr.remove( src );
+	const to = where === 'other group' ? g2 : where === 'other scene' ? s2 : w.gr;
+	to.children.push( c );
+	const step = f => { f(); try { out.push( w.frame() ); if ( to === s2 ) { w.r.render( s2, w.c ); out.push( w.frame() ); } } catch ( e ) { out.push( e.constructor.name ); } let n = 0; w.s.traverse( () => n ++ ); out.push( n, seen.splice( 0 ).join(), ...[ src, c ].flatMap( o => o.matrixWorld.elements.slice( 12, 15 ).map( fx ) ) ); };
+	step( () => {} ); step( () => { src.position.x ++; } ); step( () => { to.position.y ++; } ); step( () => { src.visible = false; } ); step( () => { src.visible = true; w.c.position.z = 12; } ); step( () => { to.position.x ++; w.gr.position.z ++; } );
+	out.push( new T.Raycaster( new T.Vector3( 5.1, 5.1, 30 ), new T.Vector3( 0, 0, - 1 ) ).intersectObject( w.s ).map( h => tag( h.object ) + fx( h.distance ) ) );
+	step( () => { to.children.pop(); } ); step( () => { src.position.x ++; } );
+	return out;
 
 } );
 
@@ -317,5 +373,6 @@ if ( only === '' ) {
 
 }
 
+if ( only === '' ) { const idle = globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit' ] ); if ( idle !== '' ) { bad ++; console.log( idle ); } }
 console.log( `children: ${n} cases${high > 0 ? `, blocks above ${high} MiB` : ''}, ${bad} different; ${( slab.memory.buffer.byteLength / 1048576 ).toFixed( 0 )} MiB of slab memory` );
 process.exit( bad > 0 ? 1 : 0 );

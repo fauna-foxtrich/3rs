@@ -140,6 +140,8 @@ cases[ 'material and geometry replaced, rendered' ] = () => {
 const quiet = f => { try { f(); } catch ( e ) { if ( e.message !== 'mine' ) throw e; } };
 const fail = () => { throw new Error( 'mine' ); };
 cases[ 'a sort function throws' ] = () => { const k = KINDS.mesh(), w = world( k ), r = renderer(); r.setOpaqueSort( fail ); quiet( () => r.render( w.scene, w.camera ) ); return { watch: { ...k, ...w, renderer: r } }; };
+cases[ 'a getter throws while the tree is listed' ] = () => { const k = KINDS.mesh(), w = world( k ), driven = new T.Mesh(); driven.updateMatrixWorld = () => {}; w.scene.children.unshift( driven ); driven.parent = w.scene; Object.defineProperty( k.object, 'updateMatrixWorld', { get: fail } ); quiet( () => w.scene.updateMatrixWorld() ); return { watch: { ...k, ...w, driven } }; };
+cases[ 'a children getter throws in a pass' ] = () => { const k = KINDS.mesh(), w = world( k ); Object.defineProperty( k.object, 'children', { get: fail } ); quiet( () => w.scene.updateMatrixWorld() ); return { watch: { ...k, ...w } }; };
 cases[ 'LOD.update throws' ] = () => { const k = KINDS.lod(), l = KINDS.userLod(), w = world( l ), r = renderer(); w.scene.add( k.object ); k.object.update = fail; quiet( () => r.render( w.scene, w.camera ) ); return { watch: { ...k, first: l.object, ...w } }; };
 cases[ 'a shadow hook throws' ] = () => { const k = KINDS.mesh(), w = world( k ), r = renderer(); k.object.onBeforeShadow = fail; quiet( () => r.render( w.scene, w.camera ) ); return { watch: { ...k, ...w, renderer: r } }; };
 cases[ 'a draw hook throws' ] = () => { const k = KINDS.mesh(), w = world( k ), r = renderer(); k.object.onAfterRender = fail; quiet( () => r.render( w.scene, w.camera ) ); return { watch: { ...k, ...w, renderer: r } }; };
@@ -161,6 +163,46 @@ cases[ 'mixer dropped' ] = () => ( { watch: animated() } );
 cases[ 'mixer kept, root uncached' ] = () => { const a = animated(); const mixer = a.mixer; mixer.stopAllAction(); mixer.uncacheRoot( a.root ); mixer._root = null; return { watch: { node: a.node, action: a.action }, keep: mixer }; };
 cases[ 'mixer listener throws' ] = () => { const a = animated(); a.mixer.addEventListener( 'loop', fail ); quiet( () => a.mixer.update( 1 ) ); return { watch: a }; };
 cases[ 'mixer listener throws, another mixer goes on' ] = () => { const a = animated(), b = animated(); a.mixer.addEventListener( 'loop', fail ); quiet( () => a.mixer.update( 1 ) ); b.mixer.update( 0.1 ); return { watch: a, keep: b }; };
+
+// ---- shape builders (organ solids): what they read, and what a getter or a subclass that throws leaves behind
+cases[ 'shape builders: points, curves, source geometry' ] = () => {
+
+	const points = Array.from( { length: 12 }, ( _, i ) => new T.Vector2( 1 + i % 3, i ) ), path = new T.Path( points ), source = new T.CylinderGeometry( 1, 1, 1, 32 );
+	const lathe = new T.LatheGeometry( points, 16 ), edges = new T.EdgesGeometry( source ), wire = new T.WireframeGeometry( source ), spaced = path.getSpacedPoints( 200 );
+	return { watch: { points, point: points[ 3 ], path, source, lathe, edges, wire, spaced } };
+
+};
+cases[ 'shape builders: a point throws' ] = () => { const points = Array.from( { length: 12 }, ( _, i ) => new T.Vector2( 1, i ) ); Object.defineProperty( points[ 7 ], 'x', { get: fail } ); quiet( () => new T.LatheGeometry( points, 16 ) ); quiet( () => new T.Path( points ).getSpacedPoints( 200 ) ); return { watch: { points, point: points[ 7 ] } }; };
+cases[ 'shape builders: a subclass throws' ] = () => { let made; class C extends T.CylinderGeometry { addGroup() { made = this; fail(); } } quiet( () => new C( 1, 1, 1, 32 ) ); return { watch: { made } }; };
+
+// ---- animation work outside the mixer (src/wasm/clips.js), large enough for the kernel; user code reaches its object from the arrays
+const big = () => {
+
+	const n = 3000, t = Float32Array.from( { length: n }, ( _, i ) => i / 30 );
+	return new T.AnimationClip( 'big', - 1, [ new T.VectorKeyframeTrack( 'a.position', t, new Float32Array( 3 * n ).fill( 1 ) ), new T.QuaternionKeyframeTrack( 'a.quaternion', t, new Float32Array( 4 * n ).fill( 0.5 ) ) ] );
+
+};
+cases[ 'clip retimed, checked, cut, made additive, optimized' ] = () => {
+
+	const clip = big(), part = T.AnimationUtils.subclip( clip, 'part', 10, 2000 ), track = clip.tracks[ 0 ], times = track.times, values = track.values;
+	for ( const q of clip.tracks ) q.shift( 1 ).scale( 2 );
+	clip.validate(); T.AnimationUtils.makeClipAdditive( part, 3 );
+	const order = T.AnimationUtils.getKeyframeOrder( Array.from( times ).reverse() );
+	clip.optimize();
+	return { watch: { clip, part, track, times, values, after: track.values, cut: part.tracks[ 1 ].values, order } };
+
+};
+cases[ 'skeleton posed, weights normalized' ] = () => {
+
+	const bones = Array.from( { length: 40 }, () => new T.Bone() ), root = new T.Group(), skeleton = new T.Skeleton( bones ), n = 3000;
+	bones.forEach( ( b, i ) => ( i > 0 ? bones[ i - 1 ] : root ).add( b ) );
+	const geometry = new T.BufferGeometry(), weights = new T.BufferAttribute( new Float32Array( 4 * n ).fill( 0.3 ), 4 ), world = bones[ 7 ].matrixWorld;
+	geometry.setAttribute( 'skinWeight', weights ); weights.onUpload( () => { mesh.userData.x = 1; } );
+	const mesh = new T.SkinnedMesh( geometry, lit() );
+	skeleton.pose(); skeleton.update(); mesh.normalizeSkinWeights();
+	return { watch: { root, skeleton, bone: bones[ 7 ], last: bones[ 39 ], world, mesh, geometry, weights, array: weights.array } };
+
+};
 
 // ---- shared by a clone
 cases[ 'BatchedMesh dropped, its clone kept' ] = () => { const k = KINDS.batched(); const clone = k.object.clone(); return { watch: { object: k.object }, keep: clone }; };

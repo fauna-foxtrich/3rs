@@ -29,9 +29,10 @@ What it does not yet check: pixels and speed on a real GPU (the `--full` mode ex
 
 ### Known problems (2026-12-23)
 
-Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Fixes are being written.
+Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Most are fixed; fixes for these are being written.
 
 - **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, works before the object's first render and is ignored after it.
+- **Skinned meshes that are given a `matrix`, `matrixWorld`, `pivot` or auto-update flag of their own (`Object.defineProperty`) after `bind()`**, or whose bones are: it is ignored. Class fields of those names work.
 
 Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 

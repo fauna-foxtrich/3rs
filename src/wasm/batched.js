@@ -957,10 +957,10 @@ export function instancedRegister( InstancedMesh ) {
 
 // The matrices of the first `count` instances as one Float32Array, or null when the mesh is not in
 // the shape the kernel reads (then stock's per-instance getMatrixAt loop decides what happens).
-function instanceMatrices( mesh ) {
+function instanceMatrices( mesh, count ) {
 
 	if ( noKernel() || mesh.getMatrixAt !== _instancedGetMatrixAt ) return null;
-	const attribute = mesh.instanceMatrix, count = mesh.count;
+	const attribute = mesh.instanceMatrix;
 	if ( attribute === null || attribute === undefined ) return null;
 	const array = attribute.array;
 	if ( ! ( array instanceof Float32Array ) || ( count | 0 ) !== count || count < 0 || array.length < count * 16 ) return null;
@@ -968,12 +968,12 @@ function instanceMatrices( mesh ) {
 
 }
 
-function instancedBounds( mesh, kind, geo ) {
+// count, geometry: as three read them before geometry.computeBoundingSphere() / computeBoundingBox(), which may be the user's
+function instancedBounds( mesh, count, kind, geo ) {
 
-	const array = instanceMatrices( mesh );
+	const array = geo ? instanceMatrices( mesh, count ) : null; // (a geometry's own method may make none)
 	if ( array === null ) return null;
 
-	const count = mesh.count;
 	const base = scratchReserve( count );
 	if ( base === 0 ) return null;
 	const q = base >>> 3, F64 = slab.F64;
@@ -998,10 +998,10 @@ function instancedBounds( mesh, kind, geo ) {
 }
 
 /** InstancedMesh.computeBoundingBox after both boxes exist. False: take the stock loop. */
-export function instancedComputeBoundingBox( mesh ) { return tally( instancedComputeBoundingBox_( mesh ) ); }
-function instancedComputeBoundingBox_( mesh ) {
+export function instancedComputeBoundingBox( mesh, geometry, count ) { return tally( instancedComputeBoundingBox_( mesh, geometry, count ) ); }
+function instancedComputeBoundingBox_( mesh, geometry, count ) {
 
-	const o = instancedBounds( mesh, 0, mesh.geometry.boundingBox );
+	const o = instancedBounds( mesh, count, 0, geometry.boundingBox );
 	if ( o === null ) return false;
 	const F64 = slab.F64, box = mesh.boundingBox;
 	box.min.x = F64[ o ]; box.min.y = F64[ o + 1 ]; box.min.z = F64[ o + 2 ];
@@ -1011,10 +1011,10 @@ function instancedComputeBoundingBox_( mesh ) {
 }
 
 /** InstancedMesh.computeBoundingSphere after both spheres exist. False: take the stock loop. */
-export function instancedComputeBoundingSphere( mesh ) { return tally( instancedComputeBoundingSphere_( mesh ) ); }
-function instancedComputeBoundingSphere_( mesh ) {
+export function instancedComputeBoundingSphere( mesh, geometry, count ) { return tally( instancedComputeBoundingSphere_( mesh, geometry, count ) ); }
+function instancedComputeBoundingSphere_( mesh, geometry, count ) {
 
-	const o = instancedBounds( mesh, 1, mesh.geometry.boundingSphere );
+	const o = instancedBounds( mesh, count, 1, geometry.boundingSphere );
 	if ( o === null ) return false;
 	const F64 = slab.F64, sphere = mesh.boundingSphere;
 	sphere.center.x = F64[ o ]; sphere.center.y = F64[ o + 1 ]; sphere.center.z = F64[ o + 2 ];
@@ -1028,19 +1028,17 @@ function instancedComputeBoundingSphere_( mesh ) {
  * the top of Mesh.raycast. Null: loop over every instance as stock does. `probe` is the module's
  * scratch Mesh, already given the geometry and material.
  */
-export function instancedRaycastCandidates( mesh, raycaster, probe ) { return tally( instancedRaycastCandidates_( mesh, raycaster, probe ) ); }
-function instancedRaycastCandidates_( mesh, raycaster, probe ) {
+export function instancedRaycastCandidates( mesh, raycaster, probe, count ) { return tally( instancedRaycastCandidates_( mesh, raycaster, probe, count ) ); }
+function instancedRaycastCandidates_( mesh, raycaster, probe, count ) {
 
 	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;
-	const array = instanceMatrices( mesh );
-	if ( array === null ) return null;
+	if ( ! ( count > 0 ) ) return new Uint32Array( 0 );
 
-	const count = mesh.count;
-	if ( count === 0 ) return new Uint32Array( 0 );
-
-	// Mesh.raycast computes this on the first instance
+	// Mesh.raycast computes this on the first instance ( it may be the user's: before anything else is read )
 	const geometry = probe.geometry;
 	if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
+	const array = instanceMatrices( mesh, count );
+	if ( array === null ) return null;
 	const gs = geometry.boundingSphere;
 
 	const base = scratchReserve( count );

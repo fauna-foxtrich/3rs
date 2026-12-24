@@ -597,7 +597,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		} catch ( e ) {
 
 			flushCasters( camera, shadowCamera, light, type ); // stock has drawn these by the time its walk throws
-			throw e;
+			if ( _resume === null ) throw e;
+			resumeCasters( renderObject, camera, shadowCamera, light, layers, type ); // user code in one of those draws: the rest anew, up to where it throws, if it still does
 
 		} finally {
 

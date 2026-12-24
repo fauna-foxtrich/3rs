@@ -8,7 +8,9 @@ import { Ray } from '../math/Ray.js';
 import { AttachedBindMode, DetachedBindMode } from '../constants.js';
 import { warn } from '../utils.js';
 import { skinnedBounds } from '../wasm/anim.js';
+import { normalizeWeights } from '../wasm/clips.js';
 import { worldOf } from '../wasm/slab.js';
+import { own } from '../wasm/getters.js';
 
 const _baseVector = /*@__PURE__*/ new Vector4();
 
@@ -48,6 +50,8 @@ class SkinnedMesh extends Mesh {
 	constructor( geometry, material ) {
 
 		super( geometry, material );
+
+		own.skin = _stock; // 3rs
 
 		/**
 		 * This flag can be used for type testing.
@@ -272,6 +276,8 @@ class SkinnedMesh extends Mesh {
 		const vector = new Vector4();
 
 		const skinWeight = this.geometry.attributes.skinWeight;
+
+		if ( normalizeWeights( skinWeight ) ) return; // 3rs
 
 		for ( let i = 0, l = skinWeight.count; i < l; i ++ ) {
 

@@ -8,6 +8,7 @@ import { DataTexture } from '../textures/DataTexture.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { warn } from '../utils.js';
 import { skeletonUpdate, skeletonDispose } from '../wasm/anim.js';
+import { poseBones } from '../wasm/clips.js';
 import { worldOf } from '../wasm/slab.js';
 import { markStockSkeletonUpdate } from '../wasm/cull.js';
 
@@ -174,6 +175,8 @@ class Skeleton {
 	 * Resets the skeleton to the base pose.
 	 */
 	pose() {
+
+		if ( poseBones( this ) ) return; // 3rs
 
 		// recover the bind-time world matrices
 

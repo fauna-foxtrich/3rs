@@ -187,6 +187,13 @@ class CurvePath extends Curve {
 
 	getSpacedPoints( divisions = 40 ) {
 
+		if ( _3rs.pathSpaced !== null ) {
+
+			const fast = _3rs.pathSpaced( this, divisions ); // 3rs: one wasm call; null = stock below
+			if ( fast !== null ) return fast;
+
+		}
+
 		const points = [];
 
 		for ( let i = 0; i <= divisions; i ++ ) {

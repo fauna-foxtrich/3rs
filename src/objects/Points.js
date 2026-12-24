@@ -7,6 +7,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { PointsMaterial } from '../materials/PointsMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { worldOf } from '../wasm/slab.js';
+import { raysFor } from '../wasm/pick.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -163,6 +164,9 @@ class Points extends Object3D {
 
 		const localThreshold = threshold / ( ( this.scale.x + this.scale.y + this.scale.z ) / 3 );
 		const localThresholdSq = localThreshold * localThreshold;
+
+		const organ = raysFor( geometry, 'points' );
+		if ( organ !== null && organ.points( this, raycaster, intersects, _ray, localThresholdSq, matrixWorld, testPoint, _position ) ) return; // 3rs picking: the loops below in one wasm call
 
 		const index = geometry.index;
 		const attributes = geometry.attributes;

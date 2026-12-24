@@ -58,6 +58,7 @@ takeViews();
 slab.onGrow( takeViews );
 
 export { organOff };
+export { K as animKernel, attributeSource, _src, lazyEulerOk }; // for clips.js, whose Rust is in the same module
 
 /**
  * Escape-hatch coverage (3rs/gate/README.md). Units: one skeleton update, one skinned-bounds computation, one
@@ -373,7 +374,9 @@ function copyIn( array, offset, length, to ) {
 // caller must run the stock per-vertex loop. `getVertexPosition` / `applyBoneTransform` are SkinnedMesh's own.
 export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
-	if ( skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) === true ) { coverage.handled ++; return true; }
+	const done = skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform );
+	_src.array = null; // keeps nothing of the user's alive
+	if ( done === true ) { coverage.handled ++; return true; }
 	decline( 'skinned-bounds', 1 );
 	return false;
 
@@ -550,6 +553,27 @@ SlabEuler.prototype = Object.create( Euler.prototype, {
 
 		}, writable: true, configurable: true
 	},
+	// Replaced on one object's Euler, it is called at the moment stock calls it, at every change of the quaternion: from then
+	// on the angles are not computed late.
+	setFromQuaternion: {
+		get() { return Euler.prototype.setFromQuaternion; },
+		set( v ) {
+
+			const e = this, q = e[ kEQuat ];
+
+			if ( q !== undefined && q !== null ) {
+
+				const changed = q._onChangeCallback; // the object's own marks the angles stale; the user's does what it does
+				q._onChange( function () { changed.call( q ); if ( U8[ e[ kEStale ] ] !== 0 ) syncEuler( e ); } ); // (a mixer lets go of it, too)
+
+			}
+
+			Object.defineProperty( e, 'setFromQuaternion', { value: v, writable: true, enumerable: true, configurable: true } );
+
+		},
+		configurable: true
+	},
+	toJSON: { value: function toJSON() { return { isEuler: true, _x: this._x, _y: this._y, _z: this._z, _order: this._order, ...this }; }, writable: true, configurable: true }, // own properties in stock
 	_order: {
 		get() {
 
@@ -703,7 +727,8 @@ export function mixerBufferView( pm ) {
 export function mixerSaveOriginal( pm ) {
 
 	const stride = pm.valueSize, o = stride * pm._origIndex;
-	const tmp = new Array( o + stride );
+	const tmp = new Array( o + stride ), before = pm.buffer;
+	for ( let k = 0; k < stride; k ++ ) tmp[ o + k ] = before[ o + k ]; // a binding without a node, or an array shorter than the track, writes nothing here
 	pm.binding.getValue( tmp, o );
 	const buffer = pm.buffer; // fresh if the memory grew
 	for ( let k = 0; k < stride; k ++ ) buffer[ o + k ] = tmp[ o + k ];
@@ -1092,6 +1117,7 @@ function kernelBinding( pm, ms ) {
 		if ( handle === undefined || handle.i !== node[ kI ] ) break decide; // not this object's slab view
 		if ( node[ kForeign ] === false ) ownsTransform( node ); // a shared position beside this binding's quaternion
 		if ( handle.t !== null ) settleTRS( handle ); // the kernel writes there from now on
+		if ( rp[ kO ] < 0 ) break decide; // frozen: it stays out of the slab
 
 		let size, quat = false;
 

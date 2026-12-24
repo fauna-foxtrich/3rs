@@ -108,7 +108,10 @@ export function bindFind( program, geometry, index ) {
 /** three's setup has just run for this draw: `state` is set up from the geometry as it is now, if no user code ran in it ( `quiet` ). */
 export function bindKeep( state, object, material, program, geometry, index, attributes, quiet ) {
 
-	if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }
+	// What the state's record said is over, whoever's it was: three finds its states by geometry.id, and two copies of three.js
+	// count their geometries alike, so this draw's geometry may not be the one the record was made for.
+	if ( state.b !== null ) clear( state.b );
+	if ( quiet === false ) return;
 
 	let h, ib = null;
 	const sp = G.space;

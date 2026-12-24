@@ -157,4 +157,5 @@ try {
 
 console.log( `\n${cases} scenarios, ${items} draw items compared, ${failed} failed` );
 console.log( 'cull totals', JSON.stringify( totals ) );
+if ( totals.crossings === 0 ) { failed ++; console.log( 'the kernel did not run: stock was compared with stock' ); }
 process.exit( failed ? 1 : 0 );

@@ -57,7 +57,7 @@
 // same render, reads the same verdict (render seam S3: no handover object).
 
 import { kidsOf } from './kids.js';
-import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
@@ -219,7 +219,8 @@ SlabLayers.prototype = Object.create( Layers.prototype, {
 		get() { return this[ kMask ]; },
 		set( v ) { this[ kMask ] = v; MEM_I32[ this[ kP ] ] = v; writes ++; }, // the store is ToInt32, as `&` in Layers.test
 		enumerable: true
-	}
+	},
+	toJSON: { value: function toJSON() { return { mask: this[ kMask ], ...this }; }, writable: true, configurable: true } // `mask` is an own property in stock
 } );
 
 export function layersView( o ) { return new SlabLayers( o ); }
@@ -346,13 +347,15 @@ export function markStockLodUpdate( fn ) { fn[ kStock ] = true; }
 // the accessors of Object3D.prototype; a class or an object that shadows one is left to stock. The last two are
 // the shadow organ's (the SF byte): one shadowed makes only that object's shadow-pass test stock's.
 const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers', 'castShadow', 'receiveShadow' ];
+const SHADOW_KEYS = [ kVisible, kFrustumCulled, kRenderOrder, kLayers ];
 const DRAWN = [ 'geometry', 'material' ];
-let accessors = null;
+let accessors = null, stockLayersTest = null;
 const protoOK = new WeakMap();
 
 export function cullRegisterObject3D( proto ) {
 
 	accessors = SHADOWABLE.map( name => Object.getOwnPropertyDescriptor( proto, name ).get );
+	stockLayersTest = Layers.prototype.test;
 
 }
 
@@ -402,13 +405,35 @@ function plain( o, name ) {
 
 }
 
+// class fields (`class Rock extends Mesh { frustumCulled = false }`) are given to the accessors (slab.js adoptField); what cannot be
+// stays the object's own, and is then left to stock below. For `castShadow`, `receiveShadow`: the accessor's field has another symbol.
+function adoptFields( o, ok ) {
+
+	for ( let j = 0; j < 6; j ++ ) {
+
+		const name = SHADOWABLE[ j ];
+		if ( hasOwn.call( o, name ) && ( ok & ( j < 4 ? 1 : 2 ) ) !== 0 ) adoptField( o, name, j < 4 ? SHADOW_KEYS[ j ] : undefined );
+
+	}
+
+	if ( o[ kGeometry ] !== undefined ) {
+
+		if ( hasOwn.call( o, 'geometry' ) ) adoptField( o, 'geometry', kGeometry );
+		if ( hasOwn.call( o, 'material' ) ) adoptField( o, 'material', kMaterial );
+
+	}
+
+}
+
 function classify( o, p ) {
 
-	let cf = U8[ p + R_CF ] | CF_KINDED;
-	let kind = K_NONE, rec = 0;
 	const proto = Object.getPrototypeOf( o );
 	let ok = protoOK.get( proto );
 	if ( ok === undefined ) ok = checkProto( proto );
+	adoptFields( o, ok );
+
+	let cf = U8[ p + R_CF ] | CF_KINDED;
+	let kind = K_NONE, rec = 0;
 
 	// in the order projectObject tests it
 	if ( o.isGroup ) kind = K_GROUP;
@@ -432,6 +457,7 @@ function classify( o, p ) {
 	}
 
 	if ( ( ok & 1 ) === 0 || hasOwn.call( o, 'visible' ) || hasOwn.call( o, 'frustumCulled' ) || hasOwn.call( o, 'renderOrder' ) || hasOwn.call( o, 'layers' ) ) cf |= CF_SHADOW;
+	if ( o[ kLayers ] && o[ kLayers ].test !== stockLayersTest ) cf |= CF_LAYERS; // `mesh.layers.test = ...`: the scene is stock's
 	// castShadow / receiveShadow shadowed: the SF bits are blind for this object; the shadow pass asks stock code
 	if ( ( ok & 2 ) === 0 || hasOwn.call( o, 'castShadow' ) || hasOwn.call( o, 'receiveShadow' ) ) U8[ p + R_SF ] |= SF_BLIND;
 
@@ -977,7 +1003,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 		if ( ( U8[ fastFlags[ j ] + 1 ] & HANDED_WORLD ) === 0 ) continue; // the byte isHandedOut() reads, by cached address
 
-		// the object's Matrix4 elements and where its world matrix is in the slab, remembered once seen
+		// the object's Matrix4 and where its world matrix is in the slab, remembered once seen
 		// (reading the symbol does not hand the matrix out)
 		if ( fastE === null ) { fastE = c.fastE = new Array( l ).fill( null ); fastB = c.fastB = new Uint32Array( l ); }
 
@@ -997,12 +1023,13 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 			}
 
 			if ( U8[ c.rec[ k ] + R_KIND ] !== K_FAST && ( U8[ c.rec[ k ] + R_CF2 ] & CF2_REC ) === 0 ) continue;
-			e = fastE[ j ] = o[ kMatrixWorld ].elements;
+			e = fastE[ j ] = o[ kMatrixWorld ];
 			fastB[ j ] = o[ kSlot ].x + XF_WORLD;
 
 		}
 
 		const b = fastB[ j ];
+		e = e.elements; // read each time: user code may put another array there
 
 		if ( e[ 12 ] !== F64[ b + 12 ] || e[ 13 ] !== F64[ b + 13 ] || e[ 14 ] !== F64[ b + 14 ] || e[ 0 ] !== F64[ b ] ||
 			e[ 1 ] !== F64[ b + 1 ] || e[ 2 ] !== F64[ b + 2 ] || e[ 3 ] !== F64[ b + 3 ] || e[ 4 ] !== F64[ b + 4 ] ||
@@ -1027,7 +1054,14 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// to dead arrays and the kernel would read the last render's values. They are made again with fresh arrays if the
 	// memory moved under them (the same reads again, so the same values); moved twice: this render is stock's.
 	let g0 = slab.generation;
-	syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp );
+
+	// It reads the geometry and material of every object, hidden ones too, which stock does not: if a getter there throws, this
+	// render is stock's, and it is stock that throws, if it gets there.
+	try { syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp ); } catch ( e ) {
+
+		renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0;
+
+	}
 
 	if ( slab.generation !== g0 ) {
 
@@ -1449,9 +1483,10 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			cullStats.escapes ++;
 			const o = objs[ k ];
 			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
+			const bounds = ownBounds( o ); // before the call: it computes them
 			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
 			if ( ok ) ok = account( t, list, k, b0, b1, b2 );
-			const user = o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true; // see below
+			const user = bounds || ( o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true ); // see below
 
 			if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
 
@@ -1553,6 +1588,32 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 	if ( _prof ) cullStats.msArrange += performance.now() - tA;
 	cullStats.kernelSorts ++;
 	return finishTable( t, ok, 2, list, sortObjects, stamp, depth );
+
+}
+
+// Will stock's frustum test call a computeBoundingSphere of the user's? It may change the spheres and materials already read.
+// three's own is the topmost definition in the prototype chain (BufferGeometry's; that of InstancedMesh, SkinnedMesh, BatchedMesh).
+const boundsOK = new WeakMap();
+
+function ownBounds( o ) {
+
+	const s = o.boundingSphere !== undefined ? o : o.geometry;
+	if ( s === undefined || s === null || s.boundingSphere !== null || typeof s.computeBoundingSphere !== 'function' ) return false;
+	if ( hasOwn.call( s, 'computeBoundingSphere' ) ) return true;
+
+	const proto = Object.getPrototypeOf( s );
+	let own = boundsOK.get( proto );
+
+	if ( own === undefined ) {
+
+		let n = 0;
+		for ( let p = proto; p !== null; p = Object.getPrototypeOf( p ) ) if ( hasOwn.call( p, 'computeBoundingSphere' ) ) n ++;
+		own = n !== 1;
+		boundsOK.set( proto, own );
+
+	}
+
+	return own;
 
 }
 

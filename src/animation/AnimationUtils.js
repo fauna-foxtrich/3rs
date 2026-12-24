@@ -1,6 +1,7 @@
 import { Quaternion } from '../math/Quaternion.js';
 import { AdditiveAnimationBlendMode } from '../constants.js';
 import { isTypedArray } from '../utils.js';
+import { orderKeys, subclipKeys, subtractReference } from '../wasm/clips.js'; // 3rs clips
 
 /**
  * Converts an array to a specific type.
@@ -53,7 +54,7 @@ function getKeyframeOrder( times ) {
 	const result = new Array( n );
 	for ( let i = 0; i !== n; ++ i ) result[ i ] = i;
 
-	result.sort( compareTime );
+	if ( orderKeys( times, result ) === false ) result.sort( compareTime );
 
 	return result;
 
@@ -192,6 +193,20 @@ function subclip( sourceClip, name, startFrame, endFrame, fps = 30 ) {
 
 		const track = clip.tracks[ i ];
 		const valueSize = track.getValueSize();
+
+		const kept = subclipKeys( track.times, track.values, valueSize, startFrame, endFrame, fps ); // 3rs
+
+		if ( kept !== false ) {
+
+			if ( kept.times === null ) continue;
+
+			track.times = kept.times;
+			track.values = kept.values;
+
+			tracks.push( track );
+			continue;
+
+		}
 
 		const times = [];
 		const values = [];
@@ -342,6 +357,8 @@ function makeClipAdditive( targetClip, referenceFrame = 0, referenceClip = targe
 		// Subtract the reference value from all of the track values
 
 		const numTimes = targetTrack.times.length;
+		if ( subtractReference( targetTrack.values, numTimes, targetValueSize, targetOffset, referenceValue, referenceTrackType === 'quaternion' ) ) continue; // 3rs
+
 		for ( let j = 0; j < numTimes; ++ j ) {
 
 			const valueStart = j * targetValueSize + targetOffset;

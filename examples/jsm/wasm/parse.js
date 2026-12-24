@@ -13,7 +13,7 @@
 //
 // Columns: none. This organ has no per-object state.
 
-import { PARSE_WASM_BASE64 } from './parse.wasm.js';
+import { PARSE_WASM } from './parse.wasm.js';
 
 // crossings: calls into the kernel (allocation calls included); files: inputs the kernel path completed
 export const parseStats = { crossings: 0, files: 0 };
@@ -110,15 +110,14 @@ function boot() {
 
 		let bin;
 
-		if ( typeof Uint8Array.fromBase64 === 'function' ) {
+		if ( typeof Uint8Array.fromHex === 'function' ) {
 
-			bin = Uint8Array.fromBase64( PARSE_WASM_BASE64 );
+			bin = Uint8Array.fromHex( PARSE_WASM );
 
 		} else {
 
-			const s = atob( PARSE_WASM_BASE64 );
-			bin = new Uint8Array( s.length );
-			for ( let i = 0; i < s.length; i ++ ) bin[ i ] = s.charCodeAt( i );
+			bin = new Uint8Array( PARSE_WASM.length / 2 );
+			for ( let i = 0; i < bin.length; i ++ ) bin[ i ] = parseInt( PARSE_WASM.slice( 2 * i, 2 * i + 2 ), 16 );
 
 		}
 

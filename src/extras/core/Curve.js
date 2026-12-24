@@ -12,7 +12,7 @@ import { warn } from '../../utils.js';
  */
 // 3rs: bulk samplers, installed by src/wasm/shape.js (it imports the curve classes, so they cannot
 // import it). Each returns null when the kernel cannot honour the curve exactly; stock runs then.
-const _3rs = { getPoints: null, getSpacedPoints: null, getLengths: null, frames: null, pathPoints: null };
+const _3rs = { getPoints: null, getSpacedPoints: null, getLengths: null, frames: null, pathPoints: null, pathSpaced: null };
 
 class Curve {
 
