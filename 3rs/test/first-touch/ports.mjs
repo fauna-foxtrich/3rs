@@ -47,15 +47,15 @@ export function addPorts( p ) {
 
 	const OPS = [
 		[ 4, () => ( { op: 'recast', on: pick( geos ), attr: attr(), as: pick( TYPES ), norm: coin(), inter: coin( 0.35 ), nan: coin( 0.08 ) } ) ],
-		[ 6, () => ( { op: 'gop', on: pick( geos ), attr: attr(), how: pick( [ 'matrix4', 'normalMatrix', 'direction', 'matrix3', 'normals', 'unit', 'tangents', 'flat', 'box', 'sphere', 'copyat', 'clone', 'getter', 'ungetter', 'version' ] ), v: v(), k: int( 9 ) } ) ],
+		[ 6, () => ( { op: 'gop', on: pick( geos ), attr: attr(), how: pick( [ 'matrix4', 'normalMatrix', 'direction', 'matrix3', 'normals', 'unit', 'tangents', 'flat', 'box', 'sphere', 'copyat', 'clone', 'getter', 'ungetter', 'version', 'past' ] ), v: v(), k: int( 9 ) } ) ],
 		[ 4, () => ( { op: 'precise', on: pick( objs ), exact: coin( 0.7 ) } ) ],
 		[ 2, () => ( { op: 'distances', on: pick( users ) } ) ],
 		[ 5, () => { const id = 'gp' + geos.length; const o = { op: 'solid', id, kind: pick( SOLIDS ), k: [ 1 + int( 7 ), 1 + int( 5 ), int( 5 ) ], v: v(), of: pick( geos ), curve: curves.length > 0 ? pick( curves ) : undefined, use: coin( 0.7 ) ? pick( users ) : undefined }; geos.push( id ); return o; } ],
 		[ 3, () => { const id = 'cv' + curves.length; curves.push( id ); return { op: 'curve', id, kind: pick( [ 'spline', 'spline2', 'line', 'bezier', 'arc', 'path', 'shape' ] ), pts: Array.from( { length: 4 + int( 4 ) }, v ), closed: coin( 0.3 ) }; } ],
-		[ 5, () => curves.length === 0 ? null : { op: 'curveop', on: pick( curves ), how: pick( [ 'points', 'spaced', 'frames', 'length', 'edit', 'divisions', 'update', 'patch', 'edit' ] ), k: 1 + int( 9 ), v: v() } ],
+		[ 5, () => curves.length === 0 ? null : { op: 'curveop', on: pick( curves ), how: pick( [ 'points', 'spaced', 'frames', 'length', 'edit', 'divisions', 'update', 'patch', 'edit', 'pointat', 'lengths', 'tension', 'close', 'part', 'part' ] ), k: 1 + int( 9 ), v: v() } ],
 		[ 5, () => ( { op: 'track', id: pick( [ 'tr0', 'tr1', 'tr2' ] ), type: pick( [ 'Number', 'Vector', 'Quaternion', 'Color' ] ), how: pick( [ 'make', 'make', 'shift', 'scale', 'trim', 'optimize', 'validate', 'subclip', 'additive', 'clone', 'poke', 'order', 'patch', 'sort' ] ), n: 1 + int( 20 ), v: v(), flat: coin( 0.4 ), smooth: coin( 0.2 ) } ) ],
 		[ 3, () => ( { op: 'clipop', how: pick( [ 'shift', 'scale', 'optimize', 'trim', 'subclip' ] ), k: int( 3 ), v: v() } ) ],
-		[ 2, () => skins.length === 0 ? null : { op: 'skel', on: pick( skins ), how: 'pose', k: int( 3 ), v: v(), to: pick( objs ) } ],
+		[ 3, () => skins.length === 0 ? null : { op: 'pose', on: pick( skins ), hold: int( 64 ), k: int( 3 ), turn: coin( 0.6 ), leaf: coin( 0.2 ), own: coin( 0.2 ) ? pick( [ 'matrix', 'matrixWorld', 'both' ] ) : undefined } ],
 		[ 2, () => skins.length === 0 ? null : { op: 'weights', on: pick( skins ), as: pick( [ null, 'Uint8', 'Uint16' ] ), v: v() } ],
 		[ 4, () => ( { op: 'ray', on: coin( 0.6 ) ? 's0' : pick( users ), v: [ num( 2 ), num( 2 ), 12 ], d: [ num( 1 ), num( 1 ), - 11.3 ], cam: 'c0', mask: 1, wide: 0.1 + int( 4 ) / 2 } ) ]
 	];
@@ -68,7 +68,18 @@ export function addPorts( p ) {
 		const host = coin( 0.15 ) ? p.ops.slice( at ).find( o => o.op === 'hook' && o.body ) : undefined;
 		const o = one();
 		if ( o === null ) continue;
-		if ( host !== undefined && o.id === undefined ) host.body.push( o ); else p.ops.splice( at, 0, o );
+		if ( host !== undefined && o.id === undefined ) { host.body.push( o ); continue; }
+		p.ops.splice( at, 0, o );
+		// what has just changed is used at once, or the organs seldom meet it
+		if ( coin( 0.4 ) ) continue;
+		if ( ( o.op === 'recast' || o.op === 'gop' && [ 'getter', 'past', 'ungetter' ].includes( o.how ) ) ) p.ops.splice( ++ at, 0, coin( 0.6 ) ?
+			{ op: 'solid', id: 'gq' + i, kind: pick( [ 'Edges', 'Wireframe' ] ), k: [ 1 + int( 7 ), 1, 1 ], v: v(), of: o.on } : { op: 'gop', on: o.on, attr: o.attr, how: pick( [ 'matrix4', 'direction', 'normals', 'box', 'sphere', 'flat', 'unit' ] ), v: v(), k: 0 } );
+		else if ( o.op === 'curveop' && ! [ 'points', 'spaced', 'frames', 'length' ].includes( o.how ) ) {
+
+			p.ops.splice( at, 0, { op: 'curveop', on: o.on, how: pick( [ 'points', 'spaced', 'length' ] ), k: 5 + int( 9 ), v: v() } ); // before it and after it
+			p.ops.splice( at += 2, 0, { op: 'curveop', on: o.on, how: pick( [ 'points', 'spaced', 'spaced', 'frames', 'length' ] ), k: 5 + int( 9 ), v: v() } );
+
+		}
 
 	}
 
@@ -148,7 +159,8 @@ export const PORT_OPS = {
 			case 'clone': if ( a ) { const c = a.clone(); W.rec( 'clone', digest( c.isInterleavedBufferAttribute ? c.data.array : c.array ) ); } break;
 			case 'getter': if ( a ) { const get = a.getX; a.getX = function ( i ) { return get.call( this, i ) + 0.25; }; } break; // seen from here on, by loops that ran before as well
 			case 'ungetter': if ( a ) delete a.getX; break;
-			case 'version': if ( a ) a.needsUpdate = true;
+			case 'version': if ( a ) a.needsUpdate = true; break;
+			case 'past': if ( g.index ) { const l = g.index.array; l[ op.k % l.length ] = 9000 + op.k; }
 
 		}
 
@@ -189,6 +201,11 @@ export const PORT_OPS = {
 			case 'edit': { const q = c.points ? c.points[ op.k % c.points.length ] : c.v1 || ( c.curves && c.curves[ 0 ] && c.curves[ 0 ].v2 ); if ( q ) q.x += op.v[ 0 ]; else if ( c.xRadius ) c.xRadius += 0.3; break; } // the lengths three keeps are now old, until updateArcLengths()
 			case 'divisions': c.arcLengthDivisions = 5 * op.k; break;
 			case 'update': c.updateArcLengths(); break;
+			case 'part': if ( c.curves ) { const q = c.curves[ op.k % c.curves.length ]; if ( op.v[ 0 ] > 0 ) q.needsUpdate = true; else q.arcLengthDivisions = 10 * op.k; if ( q.v2 ) q.v2.x += op.v[ 1 ]; } break; // one curve of a path that has been measured
+			case 'pointat': { const f = c.getPointAt; c.getPointAt = function ( u, o ) { return f.call( this, u * u, o ); }; break; }
+			case 'lengths': { const f = c.getLengths; c.getLengths = function ( n ) { return f.call( this, n ).map( ( x, i ) => x * ( 1 + i / 100 ) ); }; break; }
+			case 'tension': if ( c.tension !== undefined ) { c.tension = Math.abs( op.v[ 0 ] ); c.curveType = 'catmullrom'; c.needsUpdate = true; } break;
+			case 'close': c.closed = ! c.closed; c.needsUpdate = op.k > 4; break;
 			case 'patch': { const f = c.getPoint; c.getPoint = function ( t, o ) { const q = f.call( this, t, o ); q.y += 0.5; return q; }; }
 
 		}
@@ -216,6 +233,20 @@ export const PORT_OPS = {
 		const c = actions[ op.k % actions.length ].getClip();
 		if ( op.how === 'subclip' ) W.T.AnimationUtils.subclip( c, 's', 0, 5, 10 ); else for ( const t of c.tracks ) doTrack( W.T, t, op.how, op.v );
 		for ( const t of c.tracks ) W.rec( 'track', digest( t.times ), digest( t.values ) );
+
+	},
+
+	// pose(), with some of the bones' matrices in the user's hands
+	pose( W, op, t ) {
+
+		if ( ! t.isSkinnedMesh ) return;
+		const l = t.skeleton.bones, o = l[ op.k % l.length ], held = [];
+		if ( op.leaf ) { const b = new W.T.Bone(), up = o.parent; if ( up ) { up.add( b ); b.add( o ); b.position.y = 0.5; b.updateMatrixWorld(); b.matrixWorld.elements[ 12 ] += 1; } } // a parent the skeleton does not know
+		l.forEach( ( b, i ) => { if ( ! b ) return; if ( op.hold >> i & 1 ) held.push( b.matrixWorld ); if ( op.hold >> i + 3 & 1 ) held.push( b.matrix ); if ( op.leaf && b.parent && b.parent.isBone ) held.push( b.parent.matrixWorld ); } );
+		if ( op.own ) for ( const k of op.own === 'both' ? [ 'matrix', 'matrixWorld' ] : [ op.own ] ) held.push( o[ k ] = o[ k ].clone() );
+		if ( op.turn ) o.rotation.x += 0.4;
+		t.skeleton.pose();
+		W.rec( 'pose', digest( Float64Array.from( held.flatMap( m => m.elements ) ) ), ...l.flatMap( b => b ? [ b.rotation.x, b.position.y, b.quaternion.x ] : [] ) );
 
 	},
 
