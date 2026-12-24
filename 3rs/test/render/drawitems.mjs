@@ -55,10 +55,10 @@ function check( t, list, scene, tag ) {
 
 				good = t.side[ r ] === it && I32[ t.GROUP + r ] === ( it.group === null ? - 1 : it.geometry.groups.indexOf( it.group ) );
 
-			} else if ( good ) {
+			} else if ( good ) { // LF 64 (cull's FL_KIND: sprites, material arrays, ...): the row names no geometry slot
 
-				good = objs[ U32[ t.OPOS + r ] ] === it.object && U32[ t.OSLOT + r ] === it.object[ kI ] && it.group === null &&
-					I32[ t.GROUP + r ] === - 1 && U32[ t.GEO + r ] === R.G.space.slotOf( it.geometry ) && U32[ t.MAT + r ] === R.M.space.slotOf( it.material );
+				good = objs[ U32[ t.OPOS + r ] ] === it.object && U32[ t.OSLOT + r ] === it.object[ kI ] && I32[ t.GROUP + r ] === ( it.group === null ? - 1 : it.geometry.groups.indexOf( it.group ) ) &&
+					U32[ t.GEO + r ] === ( ( U8[ t.LF + r ] & 64 ) !== 0 ? 0 : R.G.space.slotOf( it.geometry ) ) && U32[ t.MAT + r ] === R.M.space.slotOf( it.material );
 
 			}
 
