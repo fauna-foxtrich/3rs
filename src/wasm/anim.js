@@ -984,19 +984,20 @@ export function interpolantsHandedOut( action ) {
 // as undefined, and what it writes would be lost. So that PropertyMixer gets a buffer of its own, as in stock, and is stock's from
 // there on (evict): one whose interpolant is or may be the user's, whose methods are, or whose value goes through code of his
 // (buildApply). Its interpolants write there too. If it was for a prototype that is then restored, it comes back (forgetBindings).
-const away = new WeakMap(); // PropertyMixer -> why, if it may come back
+// What is the same is told by the block's address: `this` may have been a reactive Proxy, and what is read through it is one too.
+const kAway = Symbol( '3rs_away' ); // PropertyMixer: why, if it may come back
 const AWAY = 1, AWAY_OFF = 2; // user code; the organ was off
 
-function repointTo( pm, ms, from, to ) {
+function repointTo( pm, ms, to ) {
 
 	for ( const action of ms.mixer._actions ) {
 
 		const interpolants = action[ kInterpolants ], pms = action[ kPropertyBindings ];
 
-		for ( let j = 0; j < pms.length; j ++ ) if ( pms[ j ] === pm && interpolants[ j ] ) {
+		for ( let j = 0; j < pms.length; j ++ ) if ( pms[ j ] && pms[ j ][ kPMB ] === pm[ kPMB ] && interpolants[ j ] ) {
 
 			const rb = interpolants[ j ].resultBuffer; // (one the user has put there stays)
-			if ( rb && ( rb === from || ( rb[ kPMTok ] !== undefined && rb[ kPMTok ] === pm[ kPMTok ] ) ) ) interpolants[ j ].resultBuffer = to;
+			if ( rb && rb[ kPMAt ] === pm[ kPMB ] ) interpolants[ j ].resultBuffer = to;
 
 		}
 
@@ -1011,22 +1012,23 @@ function evict( pm, ms, why ) {
 
 	if ( pm[ kPMGen ] === PRIVATE || pm[ kPMGen ] === undefined ) return;
 	if ( nCmd > 0 ) flush(); // a pending command writes into it
-	const from = pm.buffer, to = Float64Array.from( from );
+	const to = Float64Array.from( pm.buffer );
+	to[ kPMAt ] = pm[ kPMB ];
 	pm[ kPMV ] = to;
 	pm[ kPMGen ] = PRIVATE;
-	if ( why !== 0 ) away.set( pm, why );
-	repointTo( pm, ms, from, to );
+	if ( why !== 0 ) pm[ kAway ] = why;
+	repointTo( pm, ms, to );
 
 }
 
 function comeBack( pm, ms ) {
 
 	const from = pm[ kPMV ];
-	away.delete( pm );
+	pm[ kAway ] = undefined;
 	if ( ms.loose || pm[ kPMGen ] !== PRIVATE ) return;
 	const to = mixerBufferView( pm );
 	to.set( from );
-	repointTo( pm, ms, from, to );
+	repointTo( pm, ms, to );
 
 }
 
@@ -1034,7 +1036,7 @@ function comeBack( pm, ms ) {
 export function interpolantsReachable( action ) {
 
 	const ms = action._mixer && action._mixer[ kMS ];
-	if ( action[ kALoose ] === true && ms ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) { away.delete( pm ); evict( pm, ms, 0 ); }
+	if ( action[ kALoose ] === true && ms ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) { pm[ kAway ] = undefined; evict( pm, ms, 0 ); }
 
 }
 
@@ -1170,7 +1172,7 @@ export function makeInterpolant( track, result ) {
 // PropertyMixer `buffer` assigned by user code
 export function bufferReplaced( pm ) {
 
-	away.delete( pm );
+	pm[ kAway ] = undefined;
 	bindingChanged( pm.binding );
 
 }
@@ -1191,7 +1193,7 @@ function forgetBindings( ms ) {
 	if ( ms.wbGen === wbGen ) return;
 	ms.wbGen = wbGen;
 	ms.applyDirty = true;
-	const again = pm => { pm[ kWB ] = undefined; if ( away.has( pm ) ) comeBack( pm, ms ); };
+	const again = pm => { pm[ kWB ] = undefined; if ( pm[ kAway ] !== undefined ) comeBack( pm, ms ); };
 	for ( const pm of ms.mixer[ kBindings ] ) again( pm );
 	for ( const action of ms.mixer._actions ) for ( const pm of action[ kPropertyBindings ] ) if ( pm ) again( pm ); // (user code may have put others there)
 
@@ -1408,29 +1410,27 @@ function trackKind( action, interpolant, pm, j ) {
 
 	const times = interpolant.parameterPositions, values = interpolant.sampleValues, stride = interpolant.valueSize;
 
-	if ( ! ( times instanceof Float32Array ) || ! ( values instanceof Float32Array ) ) return - 1;
-	if ( stride !== pm.valueSize ) return - 1;
+	if ( ! ( times instanceof Float32Array ) || ! ( values instanceof Float32Array ) ) return ArrayBuffer.isView( times ) && ArrayBuffer.isView( values ) ? - 2 : - 1; // (another kind may be a Proxy)
 	const rb = interpolant.resultBuffer; // the PropertyMixer's buffer, or a view of it from before the memory grew (repointResults)
 	if ( rb !== pm.buffer && ( rb === null || rb === undefined || rb[ kPMAt ] !== pm[ kPMB ] ) ) return - 1;
-	if ( times.length < 1 || values.length < times.length * stride ) return - 1;
+
+	if ( interpolant.intervalChanged_ !== ( kind === K_CUBIC ? stockCubicIntervalChanged : stockNoIntervalChanged ) ) return - 1;
+	if ( kind === K_CUBIC && ( interpolant.getSettings_ !== stockGetSettings || interpolant.settings !== action._interpolantSettings ) ) return - 1;
+
+	// three's own code all through from here on: the buffer can stay in wasm memory, and the kernel applies it
+
+	if ( stride !== pm.valueSize || times.length < 1 || values.length < times.length * stride ) return - 2;
 
 	const cached = interpolant._cachedIndex;
-	if ( ! ( cached >= 0 && cached <= times.length ) || ( cached | 0 ) !== cached ) return - 1;
+	if ( ! ( cached >= 0 && cached <= times.length ) || ( cached | 0 ) !== cached ) return - 2;
 
 	if ( kind === K_CUBIC ) {
 
-		if ( loose.has( times ) || loose.has( values ) ) return - 2; // it reads up to four keyframes, some of them only now and then
-		if ( times.length < 2 || interpolant.intervalChanged_ !== stockCubicIntervalChanged || interpolant.getSettings_ !== stockGetSettings ) return - 1;
-		if ( interpolant.settings !== action._interpolantSettings ) return - 1;
+		if ( times.length < 2 || loose.has( times ) || loose.has( values ) ) return - 2; // loose: it reads up to four keyframes, some of them only now and then
 		const oP = interpolant._offsetPrev, oN = interpolant._offsetNext;
-		if ( ! ( oP >= 0 && oP + stride <= values.length && oN >= 0 && oN + stride <= values.length ) ) return - 1;
+		if ( ! ( oP >= 0 && oP + stride <= values.length && oN >= 0 && oN + stride <= values.length ) ) return - 2;
 
-	} else {
-
-		if ( interpolant.intervalChanged_ !== stockNoIntervalChanged ) return - 1;
-		if ( kind === K_QUAT && stride !== 4 ) return - 1;
-
-	}
+	} else if ( kind === K_QUAT && stride !== 4 ) return - 2;
 
 	return kind;
 
@@ -1487,7 +1487,7 @@ function buildActionTable( action, ms ) {
 		// and mixes by lerp or slerp, whoever applies the binding afterwards: evaluation and accumulation touch
 		// only that buffer (and the interpolant's state, kept in the table). Applying is decided separately
 		// (kernelBinding, buildApply); a binding stock applies reads the buffer after the kernel has run.
-		if ( pm !== undefined && away.get( pm ) === AWAY_OFF ) comeBack( pm, ms );
+		if ( pm !== undefined && pm[ kAway ] === AWAY_OFF ) comeBack( pm, ms );
 		if ( pm !== undefined && evaluable( pm ) === false ) evict( pm, ms, AWAY );
 		else if ( pm !== undefined ) {
 

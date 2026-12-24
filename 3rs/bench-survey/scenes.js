@@ -357,14 +357,14 @@ export async function build( THREE, kind, N, opts = {} ) {
 
 	} else throw new Error( 'unknown scene ' + kind );
 
-	if ( opts.read === true ) {
+	if ( opts.read === true || opts.readall === true ) {
 
-		// `:read`: after the first frame the app reads every mesh's matrixWorld once ( for a sound, a label, a physics body )
+		// `:read`: after the first frame the app reads every mesh's matrixWorld once ( for a sound, a label, a physics body ); `:readall`: in every frame
 		const inner = mutate;
 		let sum = 0;
 		mutate = f => {
 
-			if ( f === 1 ) { for ( const m of meshes ) sum += m.matrixWorld.elements[ 12 ]; if ( Number.isNaN( sum ) ) throw new Error( 'matrixWorld' ); }
+			if ( f === 1 || ( f > 1 && opts.readall === true ) ) { for ( const m of meshes ) sum += m.matrixWorld.elements[ 12 ]; if ( Number.isNaN( sum ) ) throw new Error( 'matrixWorld' ); }
 			if ( inner !== null ) inner( f );
 
 		};
