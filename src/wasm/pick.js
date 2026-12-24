@@ -29,7 +29,7 @@ const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === t
 // Below these sizes stock's loop is at least as quick (measured: 3rs/reports/picking.md).
 export const PICK_MIN = ALWAYS
 	? { segments: 1, points: 1, triangles: 1, deformed: 1, tree: 1, boxTree: 1, vertices: 1, deformedVertices: 1, attribute: 1, array: 1, distances: 2 }
-	: { segments: 48, points: 128, triangles: 24, deformed: 2, tree: 24, boxTree: 4, vertices: 64, deformedVertices: 4, attribute: 64, array: 96, distances: 48 };
+	: { segments: 128, points: 384, triangles: 512, deformed: 32, tree: 512, boxTree: 4, vertices: 64, deformedVertices: 48, attribute: 96, array: 192, distances: 32 };
 
 /** Escape-hatch coverage (3rs/gate/README.md): calls the kernel answered / calls left to stock's loop (size floors included). */
 export const coverage = { handled: 0, declined: 0 };
@@ -354,6 +354,7 @@ function readSource( position, mesh ) {
 }
 
 const deforms = () => _source.morph === 1 || _source.mesh !== null;
+const boneCost = () => ALWAYS || _source.mesh === null ? 0 : _source.bones.length; // each bone is copied and multiplied once, however few vertices there are
 
 function sourceBytes( n ) {
 
@@ -601,7 +602,7 @@ function pickTriangles_( object, raycaster, intersects, ray, check ) {
 
 	if ( tris < PICK_MIN.deformed || readSource( position, object ) === false ) return false;
 	const deformed = deforms();
-	if ( deformed === false && tris < PICK_MIN.triangles ) return false;
+	if ( tris < ( deformed ? PICK_MIN.deformed + boneCost() / 4 : PICK_MIN.triangles ) ) return false;
 	if ( index !== null ? readIndex( index, hi ) === false || ( _position.count > ( deformed ? 64 : 8 ) * tris + 256 ) : hi > _position.count ) return false;
 
 	const o = ray.origin, d = ray.direction, ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
@@ -969,7 +970,7 @@ function pickVertices_( box, object, position, expand ) {
 
 	if ( boundsOff() || busy === true || box.expandByPoint !== expand || position.count < PICK_MIN.deformedVertices ) return false;
 	if ( readSource( position, object.isMesh === true ? object : null ) === false ) return false;
-	if ( deforms() === false && position.count < PICK_MIN.vertices ) return false;
+	if ( position.count < ( deforms() ? PICK_MIN.deformedVertices + boneCost() / 2 : PICK_MIN.vertices ) ) return false;
 	return vertices( box, worldOf( object ).elements );
 
 }

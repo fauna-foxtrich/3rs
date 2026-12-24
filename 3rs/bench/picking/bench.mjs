@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname( fileURLToPath( import.meta.url ) );
 const root = process.env.ROOT ? path.resolve( process.env.ROOT ) : path.resolve( here, '../../..' );
-globalThis.__3RS = {};
+globalThis.__3RS = { alwaysWasm: process.env.ALWAYS === '1' }; // ALWAYS=1: no minimum sizes, to find the break-even
 const T = await import( pathToFileURL( path.join( root, 'src/Three.Core.js' ) ) );
 const only = process.argv.slice( 2 );
 const RUNS = Number( process.env.RUNS || 15 );
@@ -86,7 +86,8 @@ console.log( `# ${ root } node ${ process.version }; microseconds per call, off 
 for ( const [ name, make ] of Object.entries( cases ) ) {
 
 	if ( only.length && ! only.includes( name ) ) continue;
-	const row = [];
+	const row = [], warm = make( 200 );
+	for ( let k = 0; k < 600; k ++ ) { globalThis.__3RS.off = k & 1 ? OFF : []; sink += warm(); }
 	for ( const n of sizes ) {
 
 		const f = make( n );
