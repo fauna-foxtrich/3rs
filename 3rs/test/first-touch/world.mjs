@@ -6,6 +6,7 @@
 // Rule for this file: recording must not touch. Nothing here reads a matrix, a vector or a sphere of an object
 // unless an op says so, because the read itself is the thing under test. What a frame did is seen from outside, in
 // the GL calls (gl.mjs), the render lists and the calls into hooks. The program ends with a dump that reads it all.
+import { PORT_OPS } from './ports.mjs';
 import { copyof, fields, proxy, toRaw } from './own.mjs';
 import { makeGL, makeCanvas } from './gl.mjs';
 import { kids, reaches } from './kids.mjs';
@@ -379,6 +380,7 @@ export const OPS = {
 
 	},
 
+	...PORT_OPS,
 	copyof,
 	proxy,
 	hook,
@@ -565,7 +567,7 @@ export const OPS = {
 	colorset( W, op, t ) { if ( t.color ) t.color.setRGB( ...op.v ); },
 	clip( W, op, t ) { t[ op.which ] = op.n === 0 ? ( t.isMaterial ? null : [] ) : [ new W.T.Plane( new W.T.Vector3( 1, 0, 0 ), op.v[ 0 ] ) ]; if ( op.sh ) t.clipShadows = true; },
 	clipon( W, op, t ) { t.localClippingEnabled = op.v; },
-	depthmat( W, op, t ) { const m = new W.T.MeshDepthMaterial(); if ( op.how === 'dist' ) t.customDistanceMaterial = new W.T.MeshDistanceMaterial(); else t.customDepthMaterial = op.how === 'null' ? undefined : m; },
+	depthmat( W, op, t ) { const m = op.how === 'dist' ? new W.T.MeshDistanceMaterial() : new W.T.MeshDepthMaterial(); if ( op.id ) W.name( op.id, m ); if ( op.k ) m.defines = { K: op.k }; if ( op.how === 'dist' ) t.customDistanceMaterial = m; else t.customDepthMaterial = op.how === 'null' ? undefined : m; },
 	override( W, op, t ) { t.overrideMaterial = op.mat === null ? null : W.get( op.mat ) || null; },
 	background( W, op, t ) { t.background = op.v === null ? null : new W.T.Color( op.v ); },
 	fog( W, op, t ) { t.fog = op.v === null ? null : new W.T.Fog( 0xff0000, 1, op.v ); },
@@ -689,6 +691,7 @@ export const OPS = {
 		r.set( new T.Vector3( ...op.v ), new T.Vector3( ...op.d ).normalize() );
 		r.camera = W.get( op.cam ) || null;
 		r.layers.mask = op.mask;
+		r.params.Line.threshold = r.params.Points.threshold = op.wide || 1;
 		let hits;
 		try { hits = r.intersectObject( t, true ); } catch ( e ) { flushRay( T ); throw e; }
 		W.rec( 'ray', op.on, hits.length );
