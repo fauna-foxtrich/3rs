@@ -1,7 +1,7 @@
 # python3 3rs/tools/picking-mutants.py [name ...]
 # Each mutant breaks one decision of the picking organ; scenarios/picking.js (Node harness, no minimum sizes) must then
 # fail: records that differ, or a crash. The kernel's ray functions may offer too many candidates (stock's code checks each
-# again), so only mutants that lose one can show. Those named zeros-... are for 3rs/test/picking/zeros.mjs instead (rays that can hit nothing). Rust mutants rebuild the modules. Files are restored after each run.
+# again), so only mutants that lose one can show. Those named zeros-..., tasks-... and life-... are for zeros.mjs, tasks.mjs and lifetime.mjs in 3rs/test/picking instead. Rust mutants rebuild the modules. Files are restored after each run.
 import subprocess, sys, os, time
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
 RS, JS, GET, HOOK = '3rs/kernel/src/pick.rs', 'src/wasm/pickrays.js', 'src/wasm/getters.js', 'src/wasm/pick.js'
@@ -84,6 +84,14 @@ M = {
  'zeros-no-material': (JS, 'return sided( material );', 'return true;'),
  'zeros-groups': (JS, 'if ( sided( material[ g.materialIndex ] ) === false ) return false;', ';'),
  'zeros-finite-ray': (JS, 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return tally( false );\n	if ( f', 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return tally( true );\n	if ( f'),
+ # what a record knows only while a task runs, and copies whose arrays are gone
+ 'tasks-positions': ('src/wasm/raycast.js', 'w.pos.deref() !== pa', 'false'),
+ 'tasks-index': ('src/wasm/raycast.js', 'w.index.deref() !== ia', 'false'),
+ 'life-names': ('src/wasm/raycast.js', '		c.posArray = c.indexArray = null;\n', ''),
+ 'life-copies': ('src/wasm/raycast.js', '	watch.register( c.posArray, b, b );\n', ''),
+ 'life-later-copies': ('src/wasm/raycast.js', '	watch.unregister( b );', ''),
+ 'life-no-copies': ('src/wasm/raycast.js', '	if ( c.state === READY && c.block.ptr === 0 ) c.state = 0;', ''),
+ 'life-watch-again': ('src/wasm/raycast.js', 'c.names = null; c.watched = false;', 'c.names = null;'),
  'zeros-left-behind': ('src/objects/InstancedMesh.js', '_instanceIntersects.length === 0 ? ', 'true ? '),
 }
 # cannot change a result, and why
@@ -94,11 +102,12 @@ KNOWN = {
 }
 BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
-def tests(name): return ['3rs/test/picking/zeros.mjs'] if name.startswith('zeros-') else ['3rs/diff/node-run.mjs', 'picking.js', '8']
+OWN = {'zeros': ['3rs/test/picking/zeros.mjs'], 'tasks': ['3rs/test/picking/tasks.mjs'], 'life': ['--expose-gc', '3rs/test/picking/lifetime.mjs']}
+def tests(name): return OWN[name.split('-')[0]] if name.split('-')[0] in OWN else ['3rs/diff/node-run.mjs', 'picking.js', '8']
 alive = bad = 0
 # the unchanged tree must pass here: else every mutant below would look killed
 def verdict(test, r):  # True: it passed; False: it found a difference; None: neither, the run says nothing
-    if test[0].endswith('zeros.mjs'): return True if r.returncode == 0 and r.stdout.endswith('\nPASS\n') else False if r.stdout.endswith('\nFAIL\n') else None
+    if '/picking/' in test[-1]: return True if r.returncode == 0 and r.stdout.endswith('\nPASS\n') else False if r.stdout.split('\n')[-2:-1] and r.stdout.split('\n')[-2].startswith('FAIL') else None
     if r.returncode == 0: return True if r.stdout.count('BIT-EXACT') == 8 else None
     return False if 'DIFFERS' in r.stdout or 'scenarios/picking.js' in r.stderr else None # (the scenario throws at what it finds itself)
 def play(test): return subprocess.run(['node', *test], cwd=R, capture_output=True, text=True, env=env, timeout=600)
