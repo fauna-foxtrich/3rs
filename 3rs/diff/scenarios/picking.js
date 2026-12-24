@@ -457,19 +457,35 @@ export function run( ctx ) {
 
 		const g = new T.BufferGeometry().setAttribute( 'position', new T.BufferAttribute( path( 80 ), 3 ) );
 		const o = new T.Line( g ); o.updateMatrixWorld();
+		const intoRay = ( c, i ) => { // the three vertices of the triangle there, around the ray
+
+			const a = g.attributes.position.array, q = c.ray.origin;
+			for ( let k = 0, v = 3 * ( Math.floor( i / 3 ) % 26 ); k < 3; k ++, v ++ ) a.set( [ q.x + [ - 0.1, 0.1, 0 ][ k ], q.y + [ - 0.1, - 0.1, 0.1 ][ k ], 0.01 * v ], 3 * v );
+
+		};
+
 		const tests = {
 
-			// each hit moves the far plane / the vertices for the next one
+			// each hit brings a later vertex, one that was no candidate before, into the ray
 			far: c => {
 
-				let f = 50; Object.defineProperty( c, 'far', { configurable: true, get: () => f -= 0.7, set: v => f = v } );
+				let k = 0, f = 50;
+				Object.defineProperty( c, 'far', { configurable: true, get: () => {
+
+					intoRay( c, 3 * k ++ + 40 ); return f;
+
+				}, set: v => {
+
+					f = v;
+
+				} } );
 
 			},
 			push: ( c, list ) => {
 
 				list.push = function ( h ) {
 
-					g.attributes.position.array[ 3 * ( ( h.index + 1 ) % 80 ) ] += 0.3; return Array.prototype.push.call( this, h );
+					intoRay( c, ( h.index !== undefined ? h.index : h.face.a ) + 7 ); return Array.prototype.push.call( this, h );
 
 				};
 
@@ -562,7 +578,7 @@ export function run( ctx ) {
 			}
 
 		}
-		const g = new T.SphereGeometry( 1, 12, 8 ), n = g.attributes.position.count;
+		const g = new T.SphereGeometry( 1, 40, 30 ), n = g.attributes.position.count;
 		g.setAttribute( 'skinIndex', new T.BufferAttribute( new Uint16Array( 4 * n ), 4 ) );
 		g.setAttribute( 'skinWeight', new T.BufferAttribute( new Float32Array( 4 * n ).fill( 0.25 ), 4 ) );
 		const root = new T.Group(), c = new T.Raycaster( new T.Vector3( 0.1, 0.2, 5 ), new T.Vector3( 0, 0, - 1 ) );
@@ -589,7 +605,8 @@ export function run( ctx ) {
 
 		}
 
-		// prototypes patched after everything has run once
+		// prototypes patched after everything has run, and often enough for the raycast organ to have built its BVH
+		for ( let k = 0; k < 40; k ++ ) hits( 'before patches', c.intersectObject( root ) );
 		// ( `cast` false: the BVH of the raycast organ, which a plain Mesh goes to first, does not look for a patched
 		// attribute getter, on trunk as here; 3rs/reports/picking.md )
 		const patch = ( proto, key, make, label, cast = true ) => {
@@ -621,7 +638,7 @@ export function run( ctx ) {
 		patch( T.BufferAttribute.prototype, 'getZ', off, 'patched getZ', false );
 		patch( T.Mesh.prototype, 'getVertexPosition', f => function ( i, v ) {
 
-			return f.call( this, i, v ).multiplyScalar( 1.1 );
+			f.call( this, i, v ); v.x += 0.3; return v; // sideways: the ray meets other triangles
 
 		}, 'patched getVertexPosition' );
 		patch( T.SkinnedMesh.prototype, 'applyBoneTransform', () => ( i, v ) => v.multiplyScalar( 1.1 ), 'patched applyBoneTransform' );

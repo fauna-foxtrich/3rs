@@ -1,6 +1,7 @@
 # python3 3rs/tools/picking-mutants.py [name ...]
 # Each mutant breaks one decision of the picking organ; scenarios/picking.js (Node harness, no minimum sizes) must then
-# fail: records that differ, or a crash. Rust mutants rebuild the modules. Files are restored after each run.
+# fail: records that differ, or a crash. The kernel's ray functions may offer too many candidates (stock's code checks each
+# again), so only mutants that lose one can show. Rust mutants rebuild the modules. Files are restored after each run.
 import subprocess, sys, os, time
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
 RS, JS, BOX, MESH = '3rs/kernel/src/pick.rs', 'src/wasm/pick.js', 'src/math/Box3.js', 'src/objects/Mesh.js'
@@ -12,15 +13,15 @@ M = {
  'u32-as-i32': (RS, '(run!(u32), 4294967295.0)', '(run!(i32), 4294967295.0)'),
  'zero-direction': (RS, 'None => return STOCK, // no direction', 'None => return 0, // no direction'),
  # kernel: rays
- 'segment-zero-length': (RS, '1.0 / if length > 0.0 { length } else { 1.0 }', '1.0 / length'),
+ 'segment-ext': (RS, 'let ext = length * 0.5;', 'let ext = length * 0.4;'),
  'line-nan-side': (RS, "            if !(segment(&o, &d, &v0, &v1) > limit) {\n                *out.add(found) = i as u32;", "            if segment(&o, &d, &v0, &v1) <= limit {\n                *out.add(found) = i as u32;"),
  'line-strict': (RS, "            if !(segment(&o, &d, &v0, &v1) > limit) {\n                *out.add(found) = i as u32;", "            if !(segment(&o, &d, &v0, &v1) >= limit * 0.999) {\n                *out.add(found) = i as u32;"),
  'loop-not-closed': (RS, 'if closed != 0 {', 'if closed > 1 {'),
- 'point-behind': (RS, 'if along < 0.0 {', 'if along < -1.0 {'),
+ 'point-behind': (RS, 'if along < 0.0 {', 'if along < 1.0 {'),
  'point-limit': (RS, 'if point(&o, &d, &p) < limit {', 'if point(&o, &d, &p) < limit * 0.99 {'),
  'tri-back-swap': (RS, 'let (a, c) = if mode == 1 { (c, a) } else { (a, c) };', 'let (a, c) = (a, c);'),
  'tri-double-culled': (RS, 'hit(r, &a, &b, &c, mode != 2)', 'hit(r, &a, &b, &c, true)'),
- 'tri-behind': (RS, '!(if det > 0.0 { t < 0.0 } else { t > 0.0 })', 'true'),
+ 'tri-behind': (RS, '!(if det > 0.0 { t < 0.0 } else { t > 0.0 })', '(if det > 0.0 { t < 0.0 } else { t > 0.0 })'),
  'tri-swap-xy': (RS, 'if !(d[kz] >= 0.0) {', 'if false {'),
  # kernel: bounds
  'fold-nan': (RS, 'if get(&self.nan, c).to_bits() != 0 {', 'if false {'),
