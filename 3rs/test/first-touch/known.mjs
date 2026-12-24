@@ -15,7 +15,7 @@ export const KNOWN = [
 	{ name: 'lod-level-elsewhere', avoid: ( op, p ) => ( op.op === 'add' || op.op === 'attach' ) && isLevel( p, op.child ) },
 	{ name: 'ancestor-world', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ) &&
 		( op.op === 'poke' || op.prop === 'matrixWorld' && op.on !== inside.on && hasChildren( p, op.on ) ) },
-	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload', 'indexupload', 'update' ) && op.op === 'render' },
+	{ name: 'nested-throw', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'upload', 'indexupload', 'update', 'computeBoundingSphere' ) && op.op === 'render' },
 	{ name: 'sort-mutates', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'sort' ) && op.op !== 'read' && op.op !== 'ask' && op.op !== 'peek' },
 	{ name: 'patched-in-hook', avoid: ( op, p, inside ) => inside !== null && op.op === 'hook' && op.point === 'renderBufferDirect' },
 	{ name: 'uncache-in-apply', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'mixerApply', 'binding' ) && op.how === 'uncache' },
