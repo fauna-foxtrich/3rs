@@ -11,3 +11,4 @@
 - Mac timing set the minimum sizes. calculateInverses shows 1.45x with unchanged code: position in the bench (swapped trees swap it).
 - 16:36 Skeleton.update's remaining stock loop measured too (bench/clips-update.mjs): 30.5 ns per bone, 49.5 with matrices read in. Declined.
 - Bundle gate failed at +5,460 B, passed once declared.
+- Mutants: controls added; 50 of 60 at first, then six cases added, two dead checks removed; 59 of 59. Held matrices with own steps or f32 numbers now go to stock.

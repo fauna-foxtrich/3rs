@@ -52,11 +52,11 @@ Mac, Node 22, branch / trunk (`clips-mac.log`; below 1 is faster).
 | makeClipAdditive, quaternion (1,000, 30,000) | | 0.34 | 0.27 |
 | skin weights f32 (1,000, 50,000) | | 1.00 | 0.78 |
 | skin weights u8 (128, 50,000) | 0.45 | | 0.29 |
-| pose (bones 8, 20, 300) | 0.98 | 0.54 | 0.45 |
+| pose (bones 8, 20, 300; final code, `clips-mac-pose.log`) | 1.03 | 0.61 | 0.51 |
 
 **Not met at the smallest sizes:** deciding to decline costs a constant per call. Up to about 35 ns for makeClipAdditive on
 quaternions (1.17x at 8 keys), about 27 ns for f32 weights (1.38x at 16 vertices), 2 to 10 ns for validate, 2 for shift and
-scale. All are load-time calls. The bench also shows calculateInverses 1.45x slower; its code is unchanged and swapping the
+scale, 12 to 50 for pose under 10 bones (1.03 to 1.10x in the last run, 0.97 to 0.99 in the one before). All are load-time calls. The bench also shows calculateInverses 1.45x slower; its code is unchanged and swapping the
 trees moves the difference to the other tree (`clips-mac-swapped.log`).
 
 Size: anim.wasm 13,316 -> 20,934 B raw, 5,434 -> 9,051 gzip; +5,460 B on the +AnimationMixer bundle entry, +0 on the other
@@ -64,10 +64,12 @@ four. Declared in BUNDLE-CHANGES.md.
 
 ## Checks
 
-- Differential `clips.js`: 16 seeds in Node; 8 in Chrome beside anim-skeleton, anim-patch and anim-mixer, 8 each.
+- Differential on the final code: `clips.js` 8 seeds in Node and 8 in Chrome; anim-skeleton, anim-patch, anim-mixer 8 each in Chrome.
 - Gate parts deviations, unit (+0 -0), oracle (4,985 x 3), bundle: PASS. Not run: the full gate (the maintainer's), so also
   pixels, trace, churn and coverage.
-- Mutants (`3rs/tools/clips-mutants.py`): MUTANTS_PENDING
+- Mutants (`3rs/tools/clips-mutants.py`): 59 of 59 caught (`clips-mutants.log`), after controls that must pass. The first full run
+  caught 50 of 60. The survivors gave six new cases, removed two checks that did nothing, and left two that cannot show here; those and
+  two more dropped earlier are explained in the script.
 
 ## State
 
@@ -78,5 +80,5 @@ None is kept. Each call takes a block of wasm memory, copies in, runs, copies ou
 
 ## Known gaps
 
-- Methods patched on one bone's own `matrix` or `matrixWorld` object are not looked for in `pose` (the prototype is). Untested.
+- `posable()`'s test for an object born before the kernel arrived (async bundles) is not exercised by any test here.
 - Stock's optimize and interpolants never return on a fractional value size; the scenario skips those calls.
