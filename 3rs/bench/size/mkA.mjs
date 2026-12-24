@@ -1,0 +1,3 @@
+import fs from 'node:fs'; import * as R from './rel.mjs'; import { build, T } from './lib.mjs';
+const mix=(c,id)=>{const m=/^wasm\/(\w+)\.wasm\.js$/.exec(id);if(m){const v=m[1]==='kernel'||m[1]==='raycast'?'3.O3':'s.O3';return c.replace(/"[A-Za-z0-9+\/=]{1000,}"/,()=>'"'+R.wasmBytes(m[1],v,true).toString('hex')+'"')}return id==='wasm/slab.js'?R.wasmJS({enc:'hex'})(c,id):c};
+for(const [n,l] of [['A',[R.lazyGeom]],['Ageom',[]]]){const b=await build(T,"export * from 'SRC/Three.js';",{transform:R.seq(...l,R.text(),R.renameJS,mix),min:R.mangle});fs.mkdirSync('b/'+n+'/src',{recursive:true});fs.writeFileSync('b/'+n+'/src/Three.js',b.code);if(!fs.existsSync('b/'+n+'/examples'))fs.symlinkSync(T+'/examples','b/'+n+'/examples');console.log(n,b.gz)}

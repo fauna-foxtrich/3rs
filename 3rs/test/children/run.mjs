@@ -244,6 +244,27 @@ for ( const shadows of [ false, true ] ) for ( const mats of [ 1, 5 ] ) test( `c
 
 } );
 
+// ---- user code in several shadow draws of one map, casters with children between them: each time the walk goes on where it was
+for ( const edit of [ 'nothing', 'takes itself out', 'takes the next one out', 'new array' ] ) test( `shadow walk interrupted often, the hook: ${edit}`, T => {
+
+	const w = scene( T, { n: 120, nested: true, shadows: true } ), out = [];
+	w.gr.children.push( w.mk( 5 ) ); // its parent is not the owner of the array: the order is partial, three's queue draws the shadows (WebGLShadowMap.js)
+	w.os.forEach( ( o, i ) => {
+
+		if ( i % 5 === 3 ) { w.gr.remove( o ); w.os[ i - 1 ].add( o ); }
+		if ( i % 9 === 4 ) { o.customDepthMaterial = new T.MeshDepthMaterial(); o.customDepthMaterial.onBeforeCompile = () => {
+
+			const l = w.gr.children, k = l.indexOf( o ); w.os[ ( i + 2 ) % 120 ].visible = ! w.os[ ( i + 2 ) % 120 ].visible;
+			if ( edit === 'takes itself out' && k >= 0 ) { l.splice( k, 1 ); l.push( w.mk( i ) ); } else if ( edit === 'takes the next one out' ) { l.splice( k + 1, 1 ); l.push( w.mk( i ) ); } else if ( edit === 'new array' ) w.gr.children = l.slice( 0, 40 );
+
+		}; }
+
+	} );
+	for ( let i = 0; i < 4; i ++ ) { out.push( w.frame() ); for ( const o of w.os ) if ( o.customDepthMaterial ) { o.customDepthMaterial.defines = { F: i + '_' + o.name }; o.customDepthMaterial.needsUpdate = true; } }
+	return out;
+
+} );
+
 // ---- every organ: what --high is for (without it, the same at ordinary addresses)
 test( 'organs: raycast', T => { const ray = ( g, x ) => { const m = new T.Mesh( g ); m.updateMatrixWorld(); return new T.Raycaster( new T.Vector3( x, .1, 9 ), new T.Vector3( 0, 0, - 1 ) ).intersectObject( m ).map( h => [ h.faceIndex, h.distance ] ); }, g = new T.SphereGeometry( 1, 40, 40 ), out = []; for ( let i = 0; i < 20; i ++ ) out.push( ray( g, i / 40 ) ); g.toNonIndexed(); for ( let i = 0; i < 9; i ++ ) out.push( ray( g.toNonIndexed(), .1 ) ); return out; } );
 test( 'organs: geometry', T => { const g = new T.SphereGeometry( 1, 40, 40 ); g.computeVertexNormals(); g.computeTangents(); g.computeBoundingSphere(); g.computeBoundingBox(); const h = g.toNonIndexed(); h.applyMatrix4( new T.Matrix4().makeRotationX( 1 ) ); return [ sum( g.attributes.normal.array ), sum( g.attributes.tangent.array ), g.boundingSphere.radius, sum( h.attributes.position.array ) ]; } );
