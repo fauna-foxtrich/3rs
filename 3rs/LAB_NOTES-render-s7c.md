@@ -56,3 +56,25 @@ medians, profile phases by analyze.mjs. Spotlight 0-10 at every page start (afte
   OPOS, LF are offsets; the group loop reads no views; walkInputs retries; flush reads slab.F64. Why growth-hazards missed
   it: all its sites are getters an organ reads, none a callback that three's code fires inside an organ's call; S7's
   upload-callback mutant did not allocate. New site contSetup + mutant shadow-cont-setup-refresh: BIT-EXACT / DIFFERS.
+- 17:05 Thor mutants on 1a2a85f: 6 SURVIVED of 36 run (groups: identity, clipping fields, user code between groups,
+  empty first group, morph; batched: own hook not called). Thor run then stopped (superseded; it held 2 slots, should
+  have been 1). hearth first-touch --keep 100000 runs: both trees out of memory (the harness, not the trees): no result.
+- 17:23 merged trunk 378ab0e (d72a52e): nested guard keeps trunk's end-of-walk release in the outer walk only; cont's
+  hand-over uses the captured fields and object[ kGeometry ] read before getDepthMaterial.
+- 17:30 found: on trunk every shadow walk in run.mjs's scenes was stock's (shadowruns:3000 0 shadow FAST). S8's page
+  wraps shadowMap.render to count bindings, unmarked; since 3d55503 WebGLRenderer takes that for user code. Marked
+  (__3rsObserver): 7697. Also: multi_draw calls were not recorded (BatchedMesh's draws invisible): recorded now.
+  shadowgroupedge scene for the group cases (a displacement variant has the shared material's side and version; clipping
+  fields alone on a customDepthMaterial / array-like planes; empty first group; a getter that renders between groups).
+  All five group survivors and the batched one killed on hearth; morph is equivalent (same influences to the same
+  program, every call cached) and is dropped from the list; the exclusion stays. (ea58015)
+- 17:55 run.mjs: per-scene minimum counters (half of d72a52e's), below one or no entry: exit 1; mutant 'page: counter
+  unmarked' killed by them. shadows:3000 takes no shadow FAST by design: its first walk per render hands over at its
+  first hooked caster (onBeforeShadow 1 in 53, i = 7 first); the hook is user code, the sync goes stale, the other 7 walks
+  of the frame decline at renderCurrent (probed: walks ".DDDDDDD" per frame). bench/cull/frames timer marked; no report
+  since 3d55503 used that page (cull-coverage.md last changed 13:50). (0a23bf6)
+- 18:10 Thor on ea58015: differential 27/27 IDENTICAL; quick gate PASS; first-touch 3000 cases 0 different (branch:
+  shadow organ 15286 of 17461 records; trunk 13982 of 17478); growth-hazard contSetup mutant DIFFERS. Mutant step
+  stopped as superseded by the integ/fixes merge.
+- 18:12 merged integ/fixes d7c8840 (64531a8): conflict only in shadowWalk (ord.busy, walk( ok, ord )), kept inside the
+  nested guard. Thor (1 slot): differential, first-touch, growth-hazard mutant, mutants-s7.
