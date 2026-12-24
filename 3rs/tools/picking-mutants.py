@@ -122,6 +122,7 @@ M = {
  'walk-accessor': ('src/wasm/raywalk.js', '\'value\' in Object.getOwnPropertyDescriptor( r, \'raycast\' ) === false || ', ''),
  'walk-class-geometry': ('src/wasm/raywalk.js', 'return drawn( proto, \'geometry\' ) && drawn( proto, \'material\' ) ? 2 : 1;', 'return 2;'),
  'walk-foreign': ('src/wasm/raywalk.js', 'o[ kForeign ] !== false || ', ''),
+ 'walk-caster': ('src/wasm/raywalk.js', "if ( isValue( c, name ) === false || c[ name ] === null", "if ( c[ name ] === null"),
  'walk-says-no': ('src/wasm/raywalk.js', 'next = below ? p + 1 : slab.U32[ ( c.ptr >>> 2 ) + 3 * p + 1 ];', 'next = p + 1;'),
  'walk-next': ('src/wasm/raywalk.js', 'next = below ? p + 1 : ', 'next = below ? _upTo : '),
  'walk-no-geometry': (JS, '	if ( object.material === undefined ) return UNKNOWN; // three\'s code returns, geometry or no\n', ''),
@@ -136,7 +137,9 @@ KNOWN = {
 BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
 OWN = {'walk': ['3rs/test/picking/walk.mjs', '--always', '--seeds', '1200'], 'zeros': ['3rs/test/picking/zeros.mjs'], 'tasks': ['3rs/test/picking/tasks.mjs'], 'life': ['--expose-gc', '3rs/test/picking/lifetime.mjs']}
-def tests(name): return OWN[name.split('-')[0]] if name.split('-')[0] in OWN else ['3rs/diff/node-run.mjs', 'picking.js', '8']
+def tests(name):
+    if name == 'walk-caster': return ['3rs/diff/node-run.mjs', 'picking.js', '8']
+    return OWN[name.split('-')[0]] if name.split('-')[0] in OWN else ['3rs/diff/node-run.mjs', 'picking.js', '8']
 alive = bad = 0
 # the unchanged tree must pass here: else every mutant below would look killed
 def verdict(test, r):  # True: it passed; False: it found a difference; None: neither, the run says nothing

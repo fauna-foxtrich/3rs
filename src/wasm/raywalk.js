@@ -344,7 +344,7 @@ export function cast( root, kids, raycaster, intersects, walk ) {
 
 	note.seen ++;
 	const d = note.digest !== null ? note.digest : ( note.digest = digest( c ) );
-	if ( d.odd === true || ! raycaster.layers || typeof raycaster.layers.mask !== 'number' || Array.isArray( intersects ) === false || intersects.push !== Array.prototype.push ) return decline();
+	if ( d.odd === true || plainCaster( raycaster ) === false || Array.isArray( intersects ) === false || intersects.push !== Array.prototype.push ) return decline();
 
 	c.busy ++; // (an order made by user code on the way is then another record: slab.js)
 
@@ -362,6 +362,19 @@ export function cast( root, kids, raycaster, intersects, walk ) {
 	if ( d.strays > d.n ) note.digest = null; // many geometries exchanged: read it again
 	coverage.handled ++;
 	return true;
+
+}
+
+// Is all that a raycast reads of its raycaster values, not accessors of the user's ( near and far are read for every object )? Looked at once.
+const casters = /*@__PURE__*/ new WeakSet();
+
+function plainCaster( c ) {
+
+	if ( casters.has( c ) ) return typeof c.layers.mask === 'number';
+	for ( const name of [ 'near', 'far', 'ray', 'layers', 'params' ] ) if ( isValue( c, name ) === false || c[ name ] === null || c[ name ] === undefined ) return false;
+	if ( isValue( c.ray, 'origin' ) === false || isValue( c.ray, 'direction' ) === false ) return false;
+	casters.add( c );
+	return typeof c.layers.mask === 'number';
 
 }
 

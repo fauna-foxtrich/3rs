@@ -63,8 +63,8 @@ for f in ('ShapeGeometry', 'ExtrudeGeometry'):
     for k, c in (('triangulateShape', '_stockTriangulate'), ('isClockWise', '_stockIsClockWise')): m(f'g4/f10: {f} {k}', f'src/geometries/{f}.js', f'ShapeUtils.{k} === {c} && ', '')
 m('g4/f13: intersectTriangle', P, 'ray.intersectTriangle !== _stock.triangle || Vector3', 'Vector3')
 m('g4/f13: fromBufferAttribute', P, 'ray.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read', 'ray.intersectTriangle !== _stock.triangle')
-m('g4/f13: intersectSphere, batched', B, 'st === null || probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ||', 'st === null || probe.raycast !== meshRaycast ||')
-m('g4/f13: intersectSphere, instanced', B, '	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;', '	if ( probe.raycast !== meshRaycast ) return null;')
+m('g4/f13: intersectSphere, batched', B, 'st === null || probe.raycast !== meshRaycast || gateStock() === false ||', 'st === null || probe.raycast !== meshRaycast ||')
+m('g4/f13: intersectSphere, instanced', B, '	if ( probe.raycast !== meshRaycast || gateStock() === false ) return null;', '	if ( probe.raycast !== meshRaycast ) return null;')
 # ('5/m05: transferred array', C, `pa.length === 0`: a shortcut only, raycast_build itself declines an index past the vertices)
 m('g5/f08: dispose', 'src/objects/Skeleton.js', 'skeletonDispose( this );', '')
 
