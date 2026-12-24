@@ -54,6 +54,7 @@ M = {
  'geom-box-subclass': (GET, 'box.expandByPoint === b.expandByPoint && ', ''),
  'skin-bounds-prototype': ('src/objects/SkinnedMesh.js', 'own.mesh.proto.getVertexPosition === own.mesh.getVertexPosition && ', ''),
  'skin-bounds-read': ('src/objects/SkinnedMesh.js', 'Vector3.prototype.fromBufferAttribute === _stock.read &&', ''),
+ 'instances-sphere': ('src/wasm/batched.js', 'if ( geometry.boundingSphere === null ) return null;', 'if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();'),
  'hook-kind': (HOOK, 'a.count >= rays.min[ kind ] ? rays : null', 'a.count >= rays.min[ kind ] ? null : rays'),
 }
 # cannot change a result, and why

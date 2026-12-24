@@ -851,6 +851,20 @@ export function run( ctx ) {
 
 	}
 
+	// a geometry whose sphere is computed at the first instance, by a method of the user's that moves the instances and adds some
+	{
+
+		const g = new T.BoxGeometry(), o = new T.InstancedMesh( g, new T.MeshBasicMaterial(), 4 ), at = ( i, x ) => o.setMatrixAt( i, new T.Matrix4().makeTranslation( x, 0, 0 ) );
+		for ( let i = 0; i < 4; i ++ ) at( i, 20 * i );
+		o.count = 2; o.boundingSphere = new T.Sphere( new T.Vector3(), 100 ); o.updateMatrixWorld();
+		g.computeBoundingSphere = function () { at( 0, 20 ); at( 1, 0 ); at( 2, 0 ); o.count = 4; T.BufferGeometry.prototype.computeBoundingSphere.call( this ); };
+		const found = [];
+		o.raycast( down( 0 ), found );
+		if ( found.map( h => h.instanceId ).join() !== '0,0,1,1' ) throw new Error( 'instances, own sphere: hits ' + found.map( h => h.instanceId ).join() + ', r187 has 0,0,1,1' ); // (side A asks for the sphere in the same place)
+		shoot( 'instances, own sphere, again', o, down( 0 ) );
+
+	}
+
 	// an attribute whose getZ alone is the user's own, and a ray that meets other things by it
 	for ( const Type of [ Float32Array, Int16Array ] ) for ( const o of kinds( Type, g => {
 
