@@ -7,6 +7,7 @@
 //
 //   --cases N     cases from --seed on (the gate runs a fixed block); --random starts at a seed from the clock
 //   --minutes N   go on for that long instead; --jobs N: that many processes, each its own seeds
+//   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
 //   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
 //   --tree DIR    another checkout of 3rs in place of this one
@@ -18,9 +19,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { generate, shrink, print } from './program.mjs';
+import { generate as generate0, shrink, print } from './program.mjs';
 import { play, differ } from './world.mjs';
 import { KNOWN } from './known.mjs';
+import { addCopies, addFields, addProxies } from './own.mjs';
 
 os.setPriority( Math.max( os.getPriority(), 15 ) ); // long and hungry: whatever else the machine does goes first (its child processes inherit it)
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), subject = path.resolve( opt0( 'tree', tree ) );
@@ -45,6 +47,7 @@ function pristine() {
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
+const generate = ( seed, avoid ) => [ [ 'copies', addCopies ], [ 'fields', addFields ], [ 'proxies', addProxies ] ].reduce( ( p, [ k, f ] ) => has( k ) ? f( p ) : p, generate0( seed, avoid ) );
 let first = has( 'random' ) ? Date.now() % 0x3fffffff : Number( opt( 'seed', 1 ) );
 
 // a long run goes in blocks, each in a process of its own (3rs keeps some of the scenes made here alive: L1 in the report)

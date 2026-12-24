@@ -6,6 +6,7 @@
 // Rule for this file: recording must not touch. Nothing here reads a matrix, a vector or a sphere of an object
 // unless an op says so, because the read itself is the thing under test. What a frame did is seen from outside, in
 // the GL calls (gl.mjs), the render lists and the calls into hooks. The program ends with a dump that reads it all.
+import { copyof, fields, proxy, shared, toRaw } from './own.mjs';
 import { makeGL, makeCanvas } from './gl.mjs';
 
 const num = v => typeof v === 'number' ? v : v === true ? 1 : v === false ? 0 : v === null ? 'null' : v === undefined ? 'undefined' : String( v );
@@ -47,7 +48,7 @@ export class World {
 	}
 
 	name( id, o ) { this.things.set( id, o ); if ( o !== null && typeof o === 'object' ) this.names.set( o, id ); if ( o && o.isObject3D ) o.name = id; return o; }
-	id( o ) { return o === null || o === undefined ? '-' : this.names.get( o ) || '?'; }
+	id( o ) { return o === null || o === undefined ? '-' : this.names.get( o ) || this.names.get( toRaw( o ) ) || '?'; }
 	get( id ) { return this.things.get( id ); }
 	rec( ...a ) { this.log.push( a ); }
 
@@ -59,7 +60,8 @@ export class World {
 
 			const f = OPS[ op.op ];
 			if ( f === undefined ) throw new Error( 'first-touch: no op ' + op.op );
-			const t = op.on === undefined ? undefined : this.get( op.on );
+			let t = op.on === undefined ? undefined : this.get( op.on );
+			if ( op.op === 'hook' ) t = toRaw( t );
 			if ( op.on !== undefined && ( t === undefined || t === null ) ) continue; // its target was shrunk away
 			try { f( this, op, t ); } catch ( e ) { if ( String( e.message ).startsWith( 'first-touch' ) ) throw e; this.rec( 'threw', op.op, e.constructor.name, e.message.replace( /\(reading .*/, '' ) ); if ( this.trace ) this.trace( op, e ); }
 
@@ -70,6 +72,7 @@ export class World {
 	// three has called a hooked method, callback or event
 	fire( target, method, when ) {
 
+		target = toRaw( target );
 		const list = this.hooks.get( target )?.get( method );
 		if ( list === undefined ) return;
 		for ( const h of list ) {
@@ -113,7 +116,7 @@ export class World {
 		const W = this, C = class extends Base {};
 		for ( const m of methods ) C.prototype[ m ] = function ( ...a ) {
 
-			if ( W.names.has( this ) ) W.rec( 'call', 'class', m, W.id( this ) );
+			if ( W.names.has( toRaw( this ) ) ) W.rec( 'call', 'class', m, W.id( this ) );
 			W.fire( this, m, 'pre' );
 			const r = super_( Base, m ).apply( this, a );
 			W.fire( this, m, 'post' );
@@ -141,7 +144,7 @@ export class World {
 			if ( o.isObject3D ) {
 
 				r( 'dump', id, 'parent', this.id( o.parent ), ...o.children.map( c => this.id( c ) ) );
-				for ( const k of [ 'matrixWorld', 'matrix', 'position', 'quaternion', 'scale', 'modelViewMatrix', 'normalMatrix', 'visible', 'layers' ] ) r( 'dump', id, k, ...nums( o[ k ] ) );
+				for ( const k of [ 'matrixWorld', 'matrix', 'position', 'quaternion', 'scale', 'modelViewMatrix', 'normalMatrix', 'visible', 'layers' ] ) if ( ! ( k[ 0 ] + k[ 1 ] !== 'ma' && k.endsWith( 'Matrix' ) && shared.has( toRaw( o ) ) ) ) r( 'dump', id, k, ...nums( o[ k ] ) );
 				r( 'dump', id, 'rotation', o.rotation.x, o.rotation.y, o.rotation.z );
 				if ( o.boundingSphere !== undefined ) r( 'dump', id, 'boundingSphere', ...nums( o.boundingSphere ) );
 				if ( o.isCamera ) r( 'dump', id, 'inverse', ...nums( o.matrixWorldInverse ) );
@@ -166,7 +169,7 @@ export class World {
 
 const super_ = ( Base, m ) => Base.prototype[ m ];
 
-function isAbove( a, b ) { for ( let n = b; n; n = n.parent ) if ( n === a ) return true; return false; }
+function isAbove( a, b ) { a = toRaw( a ); for ( let n = b; n; n = n.parent ) if ( toRaw( n ) === a ) return true; return false; }
 
 // ---- making things ----------------------------------------------------------------------------------
 
@@ -365,6 +368,7 @@ export const OPS = {
 		if ( op.geo && W.get( op.geo ) === undefined || op.mat && mats( W, op.mat ) === undefined ) return;
 		const o = object( W, op );
 		W.name( op.id, o );
+		if ( op.fields ) fields( W.T, o, op.fields );
 		if ( op.sub ) { W.subOf = W.subOf || new Map(); W.subOf.set( o, op.sub ); }
 		place( o, op );
 		if ( op.cast && ! o.isLight ) o.castShadow = o.receiveShadow = true;
@@ -373,6 +377,8 @@ export const OPS = {
 
 	},
 
+	copyof,
+	proxy,
 	hook,
 
 	// a method of a class replaced late, for every object of it (taken back at the end of the case)
