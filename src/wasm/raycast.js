@@ -225,14 +225,14 @@ function identical( c ) {
 
 			const wide = ia.BYTES_PER_ELEMENT === 4;
 			const sp = scratch( ni * ( wide ? 4 : 2 ) );
-			( wide ? slab.U32 : slab.U16 ).set( ia.length === ni ? ia : ia.subarray( 0, ni ), sp >> ( wide ? 2 : 1 ) );
+			( wide ? slab.U32 : slab.U16 ).set( ia.length === ni ? ia : ia.subarray( 0, ni ), sp >>> ( wide ? 2 : 1 ) );
 			slab.crossings ++; stats.crossings ++;
 			if ( ( wide ? K().raycast_same( sp, idx, ni * 4 ) : K().raycast_same16( sp, idx, ni ) ) === 0 ) return false;
 
 		} else {
 
 			const U32 = slab.U32;
-			for ( let i = 0, o = idx >> 2; i < ni; i ++, o ++ ) if ( ia[ i ] !== U32[ o ] ) return false;
+			for ( let i = 0, o = idx >>> 2; i < ni; i ++, o ++ ) if ( ia[ i ] !== U32[ o ] ) return false;
 
 		}
 
@@ -243,7 +243,7 @@ function identical( c ) {
 	if ( stride === 3 && offset === 0 && nv * 3 > VERIFY_JS_MAX ) {
 
 		const sp = scratch( nv * 12 );
-		slab.F32.set( pa.length === nv * 3 ? pa : pa.subarray( 0, nv * 3 ), sp >> 2 );
+		slab.F32.set( pa.length === nv * 3 ? pa : pa.subarray( 0, nv * 3 ), sp >>> 2 );
 		slab.crossings ++; stats.crossings ++;
 		if ( K().raycast_same( sp, pos, nv * 12 ) === 0 ) return false;
 
@@ -251,7 +251,7 @@ function identical( c ) {
 
 		const F32 = slab.F32;
 
-		for ( let i = 0, o = pos >> 2, s = offset; i < nv; i ++, o += 3, s += stride ) {
+		for ( let i = 0, o = pos >>> 2, s = offset; i < nv; i ++, o += 3, s += stride ) {
 
 			if ( pa[ s ] !== F32[ o ] || pa[ s + 1 ] !== F32[ o + 1 ] || pa[ s + 2 ] !== F32[ o + 2 ] ) return false;
 
@@ -405,22 +405,22 @@ function build( c, geometry ) {
 
 	for ( let r = 0; r < nr; r ++ ) {
 
-		const o = ( ranges >> 2 ) + 3 * r;
+		const o = ( ranges >>> 2 ) + 3 * r;
 		U32[ o ] = c.rangeStart[ r ]; U32[ o + 1 ] = c.rangeTris[ r ]; U32[ o + 2 ] = c.rangeBase[ r ];
 
 	}
 
-	if ( index !== null ) U32.set( index.array.subarray( 0, ni ), idx >> 2 );
+	if ( index !== null ) U32.set( index.array.subarray( 0, ni ), idx >>> 2 );
 
 	const pa = c.posArray.deref(), stride = c.stride, offset = c.offset;
 
 	if ( stride === 3 && offset === 0 ) {
 
-		F32.set( pa.subarray( 0, nv * 3 ), pos >> 2 );
+		F32.set( pa.subarray( 0, nv * 3 ), pos >>> 2 );
 
 	} else {
 
-		for ( let i = 0, o = pos >> 2, s = offset; i < nv; i ++, o += 3, s += stride ) {
+		for ( let i = 0, o = pos >>> 2, s = offset; i < nv; i ++, o += 3, s += stride ) {
 
 			F32[ o ] = pa[ s ]; F32[ o + 1 ] = pa[ s + 1 ]; F32[ o + 2 ] = pa[ s + 2 ];
 
@@ -428,7 +428,7 @@ function build( c, geometry ) {
 
 	}
 
-	const h = ptr >> 2;
+	const h = ptr >>> 2;
 	U32[ h ] = index !== null ? idx : 0;
 	U32[ h + 1 ] = pos;
 	U32[ h + 2 ] = nv;
@@ -469,8 +469,8 @@ function build( c, geometry ) {
 
 	c.ptr = ptr; c.nodesPtr = nodesPtr; c.size = size + nodesBytes;
 	const F64 = slab.F64;
-	c.maxAbs = F64[ ( ptr + 48 ) >> 3 ];
-	c.wMin = F64[ ( ptr + 56 ) >> 3 ];
+	c.maxAbs = F64[ ( ptr + 48 ) >>> 3 ];
+	c.wMin = F64[ ( ptr + 56 ) >>> 3 ];
 	c.nodes = nNodes; c.thin = U32[ h + 7 ];
 
 	// spot-check samples (the trustVersion path)
@@ -719,7 +719,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 	if ( dm === 0 ) return true; // intersectTriangle returns null for a zero direction
 
-	const r8 = rayPtr >> 3, F64 = slab.F64;
+	const r8 = rayPtr >>> 3, F64 = slab.F64;
 	F64[ r8 ] = ox; F64[ r8 + 1 ] = oy; F64[ r8 + 2 ] = oz; F64[ r8 + 3 ] = dx; F64[ r8 + 4 ] = dy; F64[ r8 + 5 ] = dz;
 
 	c.queries ++; stats.queries ++; stats.crossings ++; slab.crossings ++;
@@ -752,7 +752,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	const index = geometry.index;
 	const attributes = geometry.attributes;
 	const uv = attributes.uv, uv1 = attributes.uv1, normal = attributes.normal;
-	const out = outPtr >> 2;
+	const out = outPtr >>> 2;
 	const rangeBase = c.rangeBase, rangeStart = c.rangeStart;
 	let r = 0;
 

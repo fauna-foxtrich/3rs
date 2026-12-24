@@ -19,6 +19,7 @@ import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
 import { worldOf } from '../../wasm/slab.js';
+import { kidsOf } from '../../wasm/kids.js';
 import { userCode } from '../../wasm/render.js';
 import { Object3D } from '../../core/Object3D.js';
 import { Camera } from '../../cameras/Camera.js';
@@ -562,6 +563,12 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 	const _queue = [];
 	let _queued = 0, _resume = null;
 
+	// The loops over children arrays the traversal has begun: array, length then, the loop it is inside of and the place in
+	// that one ( - 1: the root). _up and _i say where the object being visited is, _qUp and _qI where each queued one was: an
+	// object in an array need not have that array's owner for a parent, and may be in it twice.
+	const _loopKids = [], _loopEnd = [], _loopUp = [], _loopAt = [], _qUp = [], _qI = [];
+	let _loops = 0, _up = - 1, _i = 0, _upResume = - 1, _iResume = 0;
+
 	function renderCasters( scene, camera, shadowCamera, light, layers, type ) {
 
 		if ( mvOff( 'mv-shadow' ) === true || mvPatched( renderer ) === true ) {
@@ -571,7 +578,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		}
 
-		_queued = 0; _resume = null;
+		const loops = _loops, up = _up, at = _i; // (a render inside a caster's draw comes here too)
+		_queued = 0; _resume = null; _up = - 1; _i = 0;
 
 		try {
 
@@ -581,7 +589,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 			for ( let tries = 0; _resume !== null; tries ++ ) {
 
 				// after a few interruptions, finish the traversal with the stock function
-				resumeCasters( scene, tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
+				resumeCasters( tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
 				if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
 
 			}
@@ -591,6 +599,11 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 			flushCasters( camera, shadowCamera, light, type ); // stock has drawn these by the time its walk throws
 			throw e;
 
+		} finally {
+
+			while ( _loops > loops ) _loopKids[ -- _loops ] = null; // hold no objects between passes
+			_up = up; _i = at;
+
 		}
 
 	}
@@ -599,6 +612,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		if ( object.visible === false ) return;
 
+		const up = _up, at = _i;
 		const visible = object.layers.test( layers );
 
 		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
@@ -614,6 +628,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 					}
 
+					_qUp[ _queued ] = up; _qI[ _queued ] = at;
 					_queue[ _queued ++ ] = object;
 
 				} else {
@@ -630,14 +645,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		}
 
-		const children = object.children;
-
-		for ( let i = 0, l = children.length; i < l; i ++ ) {
-
-			collectCasters( children[ i ], camera, shadowCamera, light, layers, type );
-			if ( _resume !== null ) return;
-
-		}
+		const children = kidsOf( object );
+		visitCasters( children, up, at, collectCasters, camera, shadowCamera, light, layers, type );
 
 	}
 
@@ -655,7 +664,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		for ( let k = 0; k < count; k ++ ) {
 
-			const object = _queue[ k ];
+			const object = _queue[ k ], upK = _qUp[ k ], iK = _qI[ k ]; // (a render inside the draw fills the queue anew)
 			_queue[ k ] = null; // hold no objects between passes
 
 			if ( batched === true ) mvPublishShadow( object ); // computed ahead by the kernel, published at the stock moment
@@ -667,7 +676,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 				// user code ran inside that draw: nothing decided ahead of it stands
 				for ( let j = k + 1; j < count; j ++ ) _queue[ j ] = null;
-				_resume = object;
+				_resume = object; _upResume = upK; _iResume = iK;
 				return;
 
 			}
@@ -676,39 +685,50 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 	}
 
-	// continue a pre-order traversal of `root` just after `_resume`: its children, then the later siblings of it and of each ancestor
-	function resumeCasters( root, visit, camera, shadowCamera, light, layers, type ) {
+	// continue the traversal just after `_resume`: its children, then the later siblings of it and of each ancestor, in the
+	// arrays and to the lengths their loops began with
+	function resumeCasters( visit, camera, shadowCamera, light, layers, type ) {
 
-		let node = _resume;
+		const children = kidsOf( _resume );
+		let up = _upResume, i = _iResume;
 		_resume = null; _queued = 0;
 		mvStats.resumes ++;
 
-		const children = node.children;
+		if ( visitCasters( children, up, i, visit, camera, shadowCamera, light, layers, type ) === false ) return;
 
-		for ( let i = 0, l = children.length; i < l; i ++ ) {
+		for ( ; up !== - 1; i = _loopAt[ up ], up = _loopUp[ up ] ) {
 
-			visit( children[ i ], camera, shadowCamera, light, layers, type );
-			if ( _resume !== null ) return;
+			_up = up;
 
-		}
+			for ( let k = i + 1, l = _loopEnd[ up ], siblings = _loopKids[ up ]; k < l; k ++ ) {
 
-		while ( node !== root ) {
-
-			const parent = node.parent;
-			if ( parent === null ) return; // detached by the callback
-
-			const siblings = parent.children;
-
-			for ( let i = siblings.indexOf( node ) + 1, l = siblings.length; i < l; i ++ ) {
-
-				visit( siblings[ i ], camera, shadowCamera, light, layers, type );
+				_i = k;
+				visit( siblings[ k ], camera, shadowCamera, light, layers, type );
 				if ( _resume !== null ) return;
 
 			}
 
-			node = parent;
+		}
+
+	}
+
+	// one loop over a children array, on record for resumeCasters(); false: interrupted
+	function visitCasters( children, up, at, visit, camera, shadowCamera, light, layers, type ) {
+
+		const l = children.length;
+		if ( l === 0 ) return true;
+		const loop = _loops ++;
+		_loopKids[ loop ] = children; _loopEnd[ loop ] = l; _loopUp[ loop ] = up; _loopAt[ loop ] = at;
+
+		for ( let k = 0; k < l; k ++ ) {
+
+			_up = loop; _i = k;
+			visit( children[ k ], camera, shadowCamera, light, layers, type );
+			if ( _resume !== null ) return false;
 
 		}
+
+		return true;
 
 	}
 
@@ -811,7 +831,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		}
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 

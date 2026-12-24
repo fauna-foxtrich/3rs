@@ -4,7 +4,8 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, worldOf, treeChanged, bumpTopology, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
@@ -128,6 +129,35 @@ function _installSlabAccessors() {
 		normalMatrix: {
 			configurable: true, enumerable: false,
 			get() { return nmHand( this ); }
+		},
+		// user code that has read `children` may edit the array at any time: it is watched from then on (src/wasm/kids.js)
+		children: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { if ( QUIET !== this && ( FLAG_BYTES[ this[ kF ] + 1 ] & 4 ) === 0 ) holdKids( this ); return this[ kChildren ]; },
+			set( v ) {
+
+				if ( this[ kI ] === undefined ) { _stock( this, 'children', v ); return; }
+				if ( v === this[ kChildren ] ) return;
+				holdKids( this ); // a pass or a traversal that is under way goes on with the old array, as in stock
+				this[ kChildren ] = v;
+				treeChanged( this );
+
+			}
+		},
+		parent: {
+			configurable: true, enumerable: true, // for-in still lists it
+			get() { return this[ kParent ]; },
+			set( v ) {
+
+				if ( this[ kI ] === undefined ) { _stock( this, 'parent', v ); return; }
+				if ( QUIET === this ) { this[ kParent ] = v; return; } // add, remove, attach: they report it
+				if ( v === this[ kParent ] ) return;
+				treeChanged( this );
+				this[ kParent ] = v;
+				treeChanged( this );
+				noteLoop( this );
+
+			}
 		},
 		pivot: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -257,14 +287,14 @@ class Object3D extends EventDispatcher {
 		 * @type {?Object3D}
 		 * @default null
 		 */
-		this.parent = null;
+		if ( _slot !== null ) this[ kParent ] = null; else if ( _slabInstalled ) _stock( this, 'parent', null ); else this.parent = null;
 
 		/**
 		 * An array holding the child 3D objects of this instance.
 		 *
 		 * @type {Array<Object3D>}
 		 */
-		this.children = [];
+		if ( _slot !== null ) this[ kChildren ] = []; else if ( _slabInstalled ) _stock( this, 'children', [] ); else this.children = [];
 
 		/**
 		 * Defines the `up` direction of the 3D object which influences
@@ -923,8 +953,8 @@ class Object3D extends EventDispatcher {
 
 			object.removeFromParent();
 			lent( object ); // 3rs: Object.create( mesh ) goes to three's own code (src/wasm/slab.js)
-			object.parent = this;
-			this.children.push( object );
+			setParent( object, this );
+			kidsOf( this ).push( object );
 			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
@@ -967,12 +997,13 @@ class Object3D extends EventDispatcher {
 
 		}
 
-		const index = this.children.indexOf( object );
+		const children = kidsOf( this ), index = children.indexOf( object );
 
 		if ( index !== - 1 ) {
 
-			object.parent = null;
-			this.children.splice( index, 1 );
+			if ( object && object.parent !== this ) treeChanged( object ); // listed here, but said to be another's: that tree changes too
+			setParent( object, null );
+			children.splice( index, 1 );
 			treeChanged( this );
 			if ( object[ kI ] !== undefined ) mark( object, D_W );
 
@@ -1018,7 +1049,7 @@ class Object3D extends EventDispatcher {
 	 */
 	clear() {
 
-		return this.remove( ... this.children );
+		return this.remove( ... kidsOf( this ) );
 
 	}
 
@@ -1052,8 +1083,8 @@ class Object3D extends EventDispatcher {
 		object.applyMatrix4( _m1 );
 
 		object.removeFromParent();
-		object.parent = this;
-		this.children.push( object );
+		setParent( object, this );
+		kidsOf( this ).push( object );
 		treeChanged( this );
 		if ( object[ kI ] !== undefined ) mark( object, D_W );
 
@@ -1107,9 +1138,11 @@ class Object3D extends EventDispatcher {
 
 		if ( this[ name ] === value ) return this;
 
-		for ( let i = 0, l = this.children.length; i < l; i ++ ) {
+		const children = kidsOf( this );
 
-			const child = this.children[ i ];
+		for ( let i = 0, l = children.length; i < l; i ++ ) {
+
+			const child = children[ i ];
 			const object = child.getObjectByProperty( name, value );
 
 			if ( object !== undefined ) {
@@ -1137,7 +1170,7 @@ class Object3D extends EventDispatcher {
 
 		if ( this[ name ] === value ) result.push( this );
 
-		const children = this.children;
+		const children = kidsOf( this );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -1247,7 +1280,7 @@ class Object3D extends EventDispatcher {
 
 		callback( this );
 
-		const children = this.children;
+		const children = kidsOf( this );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -1271,7 +1304,7 @@ class Object3D extends EventDispatcher {
 
 		callback( this );
 
-		const children = this.children;
+		const children = kidsOf( this );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -1412,7 +1445,7 @@ class Object3D extends EventDispatcher {
 
 		// make sure descendants are updated if required
 
-		const children = this.children;
+		const children = kidsOf( this );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -1486,7 +1519,7 @@ class Object3D extends EventDispatcher {
 
 		if ( updateChildren === true ) {
 
-			const children = this.children;
+			const children = kidsOf( this );
 
 			for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -1736,13 +1769,15 @@ class Object3D extends EventDispatcher {
 
 		//
 
-		if ( this.children.length > 0 ) {
+		const children = kidsOf( this );
+
+		if ( children.length > 0 ) {
 
 			object.children = [];
 
-			for ( let i = 0; i < this.children.length; i ++ ) {
+			for ( let i = 0; i < children.length; i ++ ) {
 
-				object.children.push( this.children[ i ].toJSON( meta ).object );
+				object.children.push( children[ i ].toJSON( meta ).object );
 
 			}
 
@@ -1881,9 +1916,11 @@ class Object3D extends EventDispatcher {
 
 		if ( recursive === true ) {
 
-			for ( let i = 0; i < source.children.length; i ++ ) {
+			const children = kidsOf( source );
 
-				const child = source.children[ i ];
+			for ( let i = 0; i < children.length; i ++ ) {
+
+				const child = children[ i ];
 				this.add( child.clone() );
 
 			}
