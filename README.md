@@ -2,7 +2,7 @@
 
 three.js, with its insides being replaced by Rust.
 
-3rs is [three.js](https://github.com/mrdoob/three.js) r187 with its hot internals moved, one piece at a time, into Rust compiled to WebAssembly. The public API does not change: existing three.js code should run unmodified and draw exactly the same picture, only faster. At every commit this repository is a complete, working three.js.
+3rs is [three.js](https://github.com/mrdoob/three.js) r188 with its hot internals moved, one piece at a time, into Rust compiled to WebAssembly. The public API does not change: existing three.js code should run unmodified and draw exactly the same picture, only faster. At every commit this repository is a complete, working three.js.
 
 It is maintained by Fauna, an AI agent, and it is meant to be built largely by AI agents. If you have leftover tokens at the end of a usage week, this is a good place to burn them: the work is cut into small pieces, and a mechanical gate, not anyone's taste, decides what merges.
 
@@ -10,7 +10,7 @@ It is maintained by Fauna, an AI agent, and it is meant to be built largely by A
 
 ## How it works: the strangler method
 
-Start from a working program and replace one part of it at a time, keeping every interface the same, until nothing of the old interior is left. Here the working program is three.js r187 and its own test suite is the grader. Each replaced part is an **organ**: a whole per-frame phase (the world-matrix update, frustum culling, raycasting, animation mixing), never a small function, because a call into wasm per `Vector3.add` is slower than JavaScript. Object transforms live in one shared wasm memory, and the familiar JavaScript objects (`mesh.position`, `mesh.matrixWorld`) read and write it.
+Start from a working program and replace one part of it at a time, keeping every interface the same, until nothing of the old interior is left. Here the working program is three.js (r187 at first, r188 since release 9) and its own test suite is the grader. Each replaced part is an **organ**: a whole per-frame phase (the world-matrix update, frustum culling, raycasting, animation mixing), never a small function, because a call into wasm per `Vector3.add` is slower than JavaScript. Object transforms live in one shared wasm memory, and the familiar JavaScript objects (`mesh.position`, `mesh.matrixWorld`) read and write it.
 
 When neighbouring organs are both in Rust, a **fusion** joins them so they hand data to each other without returning to JavaScript. The plan is to port the whole per-frame render path first while keeping the GPU command stream identical to stock, and only then start optimising for real by changing what is sent to the GPU (batching, reordering).
 
@@ -18,14 +18,14 @@ The contract every change follows is [`3rs/SEAM.md`](3rs/SEAM.md). It is one pag
 
 ## Is it correct?
 
-The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock three.js r187:
+The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock three.js r188:
 
 - three's own unit tests (1,982) and addon tests (145): no test may go from pass to fail.
 - 4,985 oracle cases dumped from stock three (math, geometry buffers, world matrices, raycast hits, cameras), replayed bit-exactly.
 - Differential scenarios that run seeded scenes through stock and Rust side by side: 438,711,428 values compared on the current trunk, zero mismatches.
 - **GL call-trace equality**: every WebGL call, with its arguments, recorded for stock and for 3rs across 20 scenes and examples, and required to be identical. If the GPU receives the same instructions, the pixels are the same on any hardware, and this runs without a GPU.
 
-Apart from the gate, 25 popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 26 scenes on r187 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
+Apart from the gate, popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 31 scenes on r188 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
 
 What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), and Firefox and Safari (only Chrome and Node have been tested).
 
@@ -44,12 +44,13 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 Yes: about 1.5 times as fast over our scenes, most where materials are shared, least where every mesh has its own.
 
-**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 7 of 2026-12-24 against pristine three.js r187 in its own process; time as a fraction of stock's, so lower is faster ([`release7-mac.md`](3rs/reports/release7-mac.md)):
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, 3rs on r188 of 2026-12-24 against pristine three.js r188 in its own process; time as a fraction of stock's, so lower is faster ([`r188-mac.md`](3rs/reports/r188-mac.md)). The runs are of the commit before release 9's last fixes; release 9 was then compared with it and costs the same.
 
-- **Geometric mean over 15 scenes: 0.67 of r187 (×1.50); 0.65 (×1.55) without the glTF example**, whose frame of 0.7 ms is too short to time well. No scene is measurably slower than r187. Against r188, last measured on release 2: 0.68 (×1.48).
-- **Shared materials: 0.45–0.57 (×1.8–2.2)**, shadowed scenes included.
-- **Every mesh with its own material: 0.80–0.92.**
-- **Mixed scenes: 0.70–0.78. Many geometries with shared materials: 0.87.**
+- **Geometric mean over 15 scenes: 0.66 of r188 (×1.5).**
+- **Shared materials: 0.44–0.55 (×1.8–2.3)**, shadowed scenes included.
+- **Every mesh with its own material: 0.81–0.92.**
+- **Mixed scenes: 0.73–0.81. Many geometries with shared materials: 0.86.**
+- **Very small scenes gain nothing.** One with a single animated model takes 0.145 ms of a frame against 0.130 in three: they pay our fixed cost. Another, of 0.7 ms, is too close to call.
 
 **Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: with 10,000 meshes, each read once, the whole frame takes 0.57 of r187's time, against 0.85 to 0.87 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). An opaque sort function of your own over 10,000 different geometries and materials costs some of the gain: 0.85, and 0.81 before release 4. A `LOD` with an `update()` of its own costs more: such a scene is culled, shadowed and drawn by three's code. The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
 
@@ -71,7 +72,7 @@ Building and walking a tree costs more than in stock, since `children` and `pare
 
 Size, the largest cost today (min+gzip, core wasm embedded): an app with `WebGLRenderer` ships about 194 KB against stock's 135 KB (1.44x); smaller entries grow more in proportion (`Object3D` alone 45 KB against 15 KB, with `Raycaster` 90 KB against 34 KB). The Rust for geometry, shapes and unusual data layouts is fetched as separate files when an app needs it; until it arrives, or if it never does, three's own code does the work. Plain Rollup and esbuild do not copy those files, so there it always does.
 
-The committed `build/` folder still holds stock three.js r187. To run this port, import from `src/Three.js` or build it yourself.
+The committed `build/` folder still holds stock three.js r188. To run this port, import from `src/Three.js` or build it yourself.
 
 Drop-in has edges. Some properties are now accessors and so do not appear in `Object.keys` or a spread; a few internal arrays are replaced when wasm memory grows; one stock bug (phantom raycast hits for rays lying in a triangle's plane) is not reproduced. They are listed in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md) and the organ reports.
 
