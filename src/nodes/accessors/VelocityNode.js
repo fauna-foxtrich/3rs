@@ -1,3 +1,4 @@
+import { worldRead } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import Node from '../core/Node.js';
 import { modelViewMatrix } from './ModelNode.js';
 import { positionLocal, positionPrevious } from './Position.js';
@@ -158,7 +159,7 @@ class VelocityNode extends Node {
 	 */
 	updateAfter( { object } ) {
 
-		getPreviousMatrix( object ).copy( object.matrixWorld );
+		getPreviousMatrix( object ).copy( worldRead( object ) );
 
 	}
 
@@ -210,7 +211,7 @@ function getPreviousMatrix( object, index = 0 ) {
 	if ( matrix === undefined ) {
 
 		objectData[ index ] = matrix = new Matrix4();
-		objectData[ index ].copy( object.matrixWorld );
+		objectData[ index ].copy( worldRead( object ) );
 
 	}
 

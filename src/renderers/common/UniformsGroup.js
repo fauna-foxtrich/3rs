@@ -58,11 +58,12 @@ class UniformsGroup extends UniformBuffer {
 		/**
 		 * Uniform indices whose range has already been pushed into `updateRanges`
 		 * during the current update cycle. Reset on `clearUpdateRanges()`.
+		 * 3rs: the number of that cycle, noted in the range; a Set that is filled and cleared for every object of a frame costs more.
 		 *
 		 * @private
-		 * @type {Set<number>}
+		 * @type {number}
 		 */
-		this._addedIndices = new Set();
+		this._cycle = 0;
 
 	}
 
@@ -75,21 +76,21 @@ class UniformsGroup extends UniformBuffer {
 
 		const index = uniform.index;
 
-		if ( this._addedIndices.has( index ) ) return;
-
 		let range = this._updateRangeCache.get( index );
 
 		if ( range === undefined ) {
 
-			range = { start: 0, count: 0 };
+			range = { start: 0, count: 0, cycle: - 1 };
 			this._updateRangeCache.set( index, range );
 
 		}
 
+		if ( range.cycle === this._cycle ) return;
+
 		range.start = uniform.offset;
 		range.count = uniform.itemSize;
 
-		this._addedIndices.add( index );
+		range.cycle = this._cycle;
 		this.updateRanges.push( range );
 
 	}
@@ -99,7 +100,7 @@ class UniformsGroup extends UniformBuffer {
 	 */
 	clearUpdateRanges() {
 
-		this._addedIndices.clear();
+		this._cycle ++;
 
 		super.clearUpdateRanges();
 
@@ -273,7 +274,7 @@ class UniformsGroup extends UniformBuffer {
 		clone._values = null;
 		clone._updateRanges = [];
 		clone._updateRangeCache = new Map();
-		clone._addedIndices = new Set();
+		clone._cycle = 0;
 
 		return clone;
 
@@ -518,8 +519,7 @@ class UniformsGroup extends UniformBuffer {
 		if ( arraysEqual( a, e, offset ) === false ) {
 
 			const b = this.buffer;
-			b.set( e, offset );
-			setArray( a, e, offset );
+			for ( let i = 0, l = e.length; i < l; i ++ ) b[ offset + i ] = a[ offset + i ] = e[ i ]; // 3rs: one loop; TypedArray.set of a plain array is slow
 			updated = true;
 
 			this.addUniformUpdateRange( uniform );
@@ -542,24 +542,6 @@ class UniformsGroup extends UniformBuffer {
 		if ( type === 'int' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4' ) return new Int32Array( this.buffer.buffer );
 		if ( type === 'uint' || type === 'uvec2' || type === 'uvec3' || type === 'uvec4' ) return new Uint32Array( this.buffer.buffer );
 		return this.buffer;
-
-	}
-
-}
-
-/**
- * Sets the values of the second array to the first array.
- *
- * @private
- * @param {TypedArray} a - The first array.
- * @param {TypedArray} b - The second array.
- * @param {number} offset - An index offset for the first array.
- */
-function setArray( a, b, offset ) {
-
-	for ( let i = 0, l = b.length; i < l; i ++ ) {
-
-		a[ offset + i ] = b[ i ];
 
 	}
 

@@ -1,3 +1,4 @@
+import { worldRead } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import GLSLNodeBuilder from './nodes/GLSLNodeBuilder.js';
 import Backend from '../common/Backend.js';
 import { getCacheKey } from '../common/RenderContext.js';
@@ -1141,7 +1142,7 @@ class WebGLBackend extends Backend {
 
 		this._bindUniforms( renderObject.getBindings() );
 
-		const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
+		const frontFaceCW = ( object.isMesh && worldRead( object ).determinantAffine() < 0 );
 
 		state.setMaterial( material, frontFaceCW, hardwareClippingPlanes );
 
