@@ -1,5 +1,5 @@
 import { Quaternion } from '../math/Quaternion.js';
-import { mixerBuffer, mixerBufferView, mixerSaveOriginal, kPMA, kPMW, kPMV, kPMGen, HEAP_F64, HEAP_GEN, PRIVATE } from '../wasm/anim.js';
+import { registerPropertyMixer, bufferReplaced, mixerBuffer, mixerBufferView, mixerSaveOriginal, kPMA, kPMW, kPMV, kPMGen, HEAP_F64, HEAP_GEN, PRIVATE } from '../wasm/anim.js';
 
 /**
  * Buffered scene graph property that allows weighted accumulation; used internally.
@@ -14,6 +14,8 @@ class PropertyMixer {
 	 * @param {number} valueSize - The keyframe track value size.
 	 */
 	constructor( binding, typeName, valueSize ) {
+
+		if ( _organBound === false ) { _organBound = true; registerPropertyMixer( PropertyMixer.prototype, _organStock ); } // 3rs
 
 		/**
 		 * The property binding.
@@ -141,6 +143,7 @@ class PropertyMixer {
 
 		this[ kPMV ] = v;
 		this[ kPMGen ] = PRIVATE; // user code's own array: stock JS from here on
+		bufferReplaced( this );
 
 	}
 
@@ -432,5 +435,14 @@ class PropertyMixer {
 
 }
 
+
+// 3rs: the stock methods the mixer organ compares against, as in PropertyBinding.js
+const _organStock = /*@__PURE__*/ ( () => {
+
+	const p = PropertyMixer.prototype;
+	return { accumulate: p.accumulate, accumulateAdditive: p.accumulateAdditive, apply: p.apply, lerp: p._lerp, slerp: p._slerp, lerpAdditive: p._lerpAdditive, slerpAdditive: p._slerpAdditive, identityNumeric: p._setAdditiveIdentityNumeric, identityQuaternion: p._setAdditiveIdentityQuaternion };
+
+} )();
+let _organBound = false;
 
 export { PropertyMixer };

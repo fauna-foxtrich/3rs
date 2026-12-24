@@ -58,7 +58,8 @@ In every tested case 3rs now keeps no more than stock.
 | anim `current` | the running mixer | end of update | after a listener that threw: **fixed** (WeakRef) |
 | anim `_src.array` | last skinned arrays | next skinned bounds or raycast | until then: **fixed** |
 | anim `ms.js` | bindings, on the mixer | next update | held uncached nodes: **fixed** |
-| anim `keyframes`, registries, `_kinds` | WeakMap, addresses, numbers | | no |
+| anim `protos.seen` | functions user code put on three's prototypes | next mixer update after they are restored | until then only |
+| anim `keyframes`, `pmsSeen`, `animatedQuaternions`, registries, `_kinds` | WeakMaps, a WeakSet, addresses, numbers | | no |
 | geom `fresh`, `_out`, `aPos` ... | WeakSet; last arena arrays (GEOM_ARENA only) | next build | plain arrays, no way back to an object |
 | shape, parse, dispose | numbers; the two slot spaces | | no |
 
@@ -76,7 +77,7 @@ The outer walk now keeps its own copies.
 - `3rs/test/retain/run.mjs` (gate scenario `retain`, about 25 s): 292 cases, 3,218 watched objects, this tree against pristine r187 in plain Node with a fake WebGL2.
   Eleven kinds (mesh, line, points, sprite, textured, material array, instanced, skinned, batched, LOD, LOD with its own update) times seven ways back to the
   object, made / updated / drawn / raycast; render targets, scenes, removals, disposed renderers, mixers, clones, user code that throws.
-  It fails where 3rs keeps more than r187. Base: 167 of the first 291 cases failed. Now none.
+  It fails where 3rs keeps more than r187. Base: 168 of the 292 fail. Now none.
 - `after.mjs`, same entry: 60 seeded programs that edit the tree, let the event loop turn and render; 230,378 GL calls equal to r187's.
 - Mutants, each fix undone alone: 13 of 13 caught.
 - V8 sometimes needs a few more collections (in both trees), so a failing case is looked at again with 40; a real hold fails both looks.
@@ -95,6 +96,7 @@ The shadow row was taken before the 4,096 ring was added; that code runs only wh
 
 ## Merge points
 
+- fix/anim-patch (merged here): its new `mixerAfterEvent` read `current` as the state itself; it now goes through the WeakRef like the others.
 - test/first-touch edits `protoOK`, `setLayers()` and one line of `resume()` in cull.js; none of those lines is touched here.
 - `slotGeometries` / `slotMaterials` are no longer exported by cull.js. Only shadow.js and `spaces.mjs` used them.
 
