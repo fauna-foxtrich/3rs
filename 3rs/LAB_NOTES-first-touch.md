@@ -26,3 +26,11 @@ Times are those of the commits and logs; where an entry has none, only the order
 - 16:31 one block of 4,000 seeds of an earlier long run had died without a word (cause unknown; probably killed). Run again: 0 different. run.mjs now reports a block that gives no result.
 - 16:44 1ada2ed handed over; merged by the maintainer as fcbfa41. Read `composeLocal` there: `t.p === null` in place of the identity test is right (FRESH's `p` is never written, a detached transform always has one).
 - Merged with trunk 7edcaba in a scratch tree: 6,000 seeds, with the ends of tasks as an operation, 0 different.
+
+## 2026-12-23, evening: second round
+
+- `reports/first-touch-2.md` has the findings. What cost time: a generator that misses a bug another agent finds by reading is a missing kind of program, not bad luck; `--depth` came out of that.
+- Passes that add ops after the filter for known differences can put a first use in front of an op the filter let through. The late-transform filter now runs again after them.
+- r187 itself never ends in `KeyframeTrack.optimize()` when values are not a whole number per key, so there is no program for that.
+- A class field on a skinned mesh has to be set before `bind()`: `bind()` updates the tree, and a real class has its fields by then.
+- Random mutants cost more than they told: the runner now plays the fixed cases first, and the seeds only when those miss.

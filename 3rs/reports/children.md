@@ -43,14 +43,12 @@ Exactness needs the second column (a leaf may have got its first child, `parent`
 | `for-in`, `in`, `toJSON`, `Object.assign( o, { children } )`, `clone`, assignment by name (react-three-fiber) | as stock, but for the place in `for-in` |
 | `structuredClone` | throws in both |
 | `assert.deepEqual` / `deepStrictEqual` of two groups with different children | differ in both |
-| class field `children = []` or `parent = null`, a getter of a subclass | followed; the order of that tree is made again at every use (correct, slow) |
+| class field `children = []` or `parent = null` | followed; given to the accessor when the object joins an order (`ownFields`) |
+| a getter of a subclass for either | followed; the order of that tree is made again at every use (correct, slow) |
 | a deep reactive Proxy (Vue) | followed; the order is kept |
 | `Object.create( mesh )` put into an array by hand | as stock in 72 cases (`run.mjs`): it shares the mesh's matrices there too |
 | objects of a second copy of three | followed (driven from JS) |
 | `Object.defineProperty( o, 'children', … )` after the first render | not noticed until the tree next changes. TEST-DEVIATIONS.md |
-
-`fix/objects` has `adoptField()`, which turns a class field back into the accessor's value. Once both are merged, `children` and
-`parent` belong in its list (`ownFields`), and the slow case above is gone for class fields; `odd` remains for getters.
 
 ## Cost
 

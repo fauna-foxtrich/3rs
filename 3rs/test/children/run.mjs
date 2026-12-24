@@ -156,6 +156,20 @@ for ( const kid of [ false, true ] ) for ( const auto of [ false, true ] ) for (
 	return out;
 
 } );
+// (the first pass takes the object's old matrix for the parent's, and gives it a new one: the next pass has to go on from that)
+for ( const times of [ 1, 2 ] ) for ( const own of [ false, true ] ) test( `scene.parent = an object of another tree, then pushed into it ${times} times${own ? ', an own update method in the scene' : ''}`, T => {
+
+	const s = new T.Scene(), a = new T.Group(), b = new T.Group(), o = new T.Group(), out = [];
+	s.add( a, b ); s.position.x = .5; o.position.x = 2; s.parent = o;
+	if ( own ) { const f = a.updateMatrixWorld; a.updateMatrixWorld = function ( force ) { f.call( this, force ); }; }
+	const frame = () => { s.updateMatrixWorld(); out.push( ...[ s, a, o ].map( q => q.matrixWorld.elements[ 12 ] ) ); };
+	frame();
+	for ( let i = 0; i < times; i ++ ) s.children.push( o );
+	for ( let i = 0; i < 4; i ++ ) frame();
+	o.position.x = 3; for ( let i = 0; i < 3; i ++ ) frame();
+	return out;
+
+} );
 test( 'parent = null, no renderer', T => { const root = new T.Group(), a = new T.Object3D(), b = new T.Object3D(); b.position.x = 2; root.position.x = 1; root.add( a, b ); root.updateMatrixWorld(); b.parent = null; b.updateMatrixWorld(); root.updateMatrixWorld(); return [ a, b ].map( o => o.matrixWorld.elements[ 12 ] ); } );
 test( 'children behind a getter of a subclass', T => { class F extends T.Group { get children() { return this._k ??= []; } set children( v ) { this._k = v; } } const s = new T.Scene(), f = new F(), o = new T.Group(), out = []; s.add( f ); f.add( o ); const step = () => { f.position.x ++; s.updateMatrixWorld(); out.push( o.matrixWorld.elements[ 12 ], f.matrixWorld.elements[ 12 ] ); }; step(); f._k = []; step(); step(); f._k = [ new T.Group(), o ]; f._k[ 0 ].parent = f; step(); f._k.pop(); step(); return out; } );
 test( 'parent behind a getter of a subclass', T => { class F extends T.Group { get parent() { return this._p === undefined ? null : this._p; } set parent( v ) { this._p = v; } } const s = new T.Scene(), f = new F(), free = new T.Group(), out = []; free.position.x = 9; free.updateMatrixWorld(); s.add( f ); s.position.x = 1; f.position.x = 2; for ( const p of [ s, free, null, s ] ) { f._p = p; s.updateMatrixWorld(); out.push( f.matrixWorld.elements[ 12 ] ); } return out; } );

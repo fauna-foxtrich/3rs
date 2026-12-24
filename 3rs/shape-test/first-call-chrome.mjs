@@ -31,7 +31,7 @@ for ( let i = 0; i < N; i ++ ) for ( const v of [ 'off', 'on', 'parts' ] ) {
 		if ( v === 'parts' ) {
 
 			const { SOLIDS_WASM: w } = await import( '/src/wasm/solids.wasm.js' );
-			const a = now(), b = Uint8Array.fromBase64 ? Uint8Array.fromBase64( w ) : Uint8Array.from( atob( w ), c => c.charCodeAt( 0 ) ), c = now(), m = new WebAssembly.Module( b ), d = now();
+			const a = now(), b = Uint8Array.fromHex ? Uint8Array.fromHex( w ) : Uint8Array.from( w.match( /../g ), c => parseInt( c, 16 ) ), c = now(), m = new WebAssembly.Module( b ), d = now();
 			new WebAssembly.Instance( m, { env: { memory: new WebAssembly.Memory( { initial: 48, maximum: 65536 } ), js_sin: Math.sin, js_cos: Math.cos, js_atan2: Math.atan2 } } );
 			return { decode: c - a, compile: d - c, instantiate: now() - d };
 

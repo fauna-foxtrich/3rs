@@ -3,11 +3,11 @@
 // kernel = mv_update over a run in linear memory, plus the per-object copy into the MV / NM columns (mvPublish)
 // "render order" = the list visits slots in a shuffled order, as a sorted render list does.
 // CHUNK = run length, as in mv.js.
-import { KERNEL_WASM_BASE64 } from '../../src/wasm/kernel.wasm.js';
+import { KERNEL_WASM } from '../../src/wasm/kernel.wasm.js';
 import { Matrix4 } from '../../src/math/Matrix4.js';
 import { Matrix3 } from '../../src/math/Matrix3.js';
 
-const bin = Uint8Array.from( atob( KERNEL_WASM_BASE64 ), c => c.charCodeAt( 0 ) );
+const bin = Buffer.from( KERNEL_WASM, 'hex' );
 const median = a => { const s = [ ...a ].sort( ( x, y ) => x - y ); return s[ s.length >> 1 ]; };
 let seed = 1; const rnd = () => ( seed = ( seed * 1664525 + 1013904223 ) >>> 0 ) / 4294967296;
 const CHUNK = + ( process.argv[ 2 ] || 128 );
