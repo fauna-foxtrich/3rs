@@ -276,7 +276,12 @@ class InstancedMesh extends Mesh {
 
 		// test with bounding sphere first
 
-		if ( this.boundingSphere === null ) this.computeBoundingSphere();
+		if ( this.boundingSphere === null ) {
+
+			this.computeBoundingSphere();
+			worldOf( this ); // 3rs: a method of the user's may have moved the object: brings matrixWorld up to date
+
+		}
 
 		_sphere.copy( this.boundingSphere );
 		_sphere.applyMatrix4( matrixWorld );

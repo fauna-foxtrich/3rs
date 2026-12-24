@@ -1,0 +1,121 @@
+{
+ "about": "A computeBoundingSphere of the user's, called by a raycast, updates the world matrix of the object under test.",
+ "cfg": {
+  "shadows": 0,
+  "sort": true,
+  "clip": false,
+  "decline": true
+ },
+ "ops": [
+  {
+   "op": "obj",
+   "id": "s0",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "c0",
+   "kind": "camera",
+   "p": [
+    0,
+    0,
+    9
+   ]
+  },
+  {
+   "op": "geo",
+   "id": "g0",
+   "shape": "box"
+  },
+  {
+   "op": "geo",
+   "id": "g2",
+   "shape": "skin"
+  },
+  {
+   "op": "mat",
+   "id": "m0",
+   "type": "basic",
+   "c": 0.5,
+   "transparent": false,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "obj",
+   "id": "o1",
+   "kind": "skinned",
+   "geo": "g2",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    50,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "update",
+   "on": "o1",
+   "force": true
+  },
+  {
+   "op": "move",
+   "on": "o1",
+   "v": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "hook",
+   "nth": 1,
+   "when": "post",
+   "on": "o1",
+   "point": "computeBoundingSphere",
+   "body": [
+    {
+     "op": "updatew",
+     "on": "o1",
+     "up": true,
+     "down": false
+    }
+   ]
+  },
+  {
+   "op": "ray",
+   "on": "s0",
+   "v": [
+    0,
+    0,
+    12
+   ],
+   "d": [
+    0,
+    0,
+    -12
+   ],
+   "cam": "c0",
+   "mask": 1
+  },
+  {
+   "op": "ray",
+   "on": "s0",
+   "v": [
+    0,
+    0,
+    12
+   ],
+   "d": [
+    0,
+    0,
+    -12
+   ],
+   "cam": "c0",
+   "mask": 1
+  }
+ ]
+}

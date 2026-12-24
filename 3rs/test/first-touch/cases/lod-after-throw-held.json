@@ -1,0 +1,136 @@
+{
+ "about": "The same with a LOD whose matrixWorld the user holds.",
+ "cfg": {
+  "shadows": 0,
+  "sort": true,
+  "clip": false,
+  "decline": true
+ },
+ "ops": [
+  {
+   "op": "obj",
+   "id": "s0",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "c0",
+   "kind": "camera",
+   "p": [
+    0,
+    0,
+    9
+   ]
+  },
+  {
+   "op": "geo",
+   "id": "g0",
+   "shape": "box"
+  },
+  {
+   "op": "geo",
+   "id": "g1",
+   "shape": "box"
+  },
+  {
+   "op": "mat",
+   "id": "m0",
+   "type": "basic",
+   "c": 0.5,
+   "transparent": false,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "obj",
+   "id": "o1",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    -1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o2",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o7",
+   "kind": "lod",
+   "parent": "s0"
+  },
+  {
+   "op": "obj",
+   "id": "o8",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m0"
+   ],
+   "parent": "o7",
+   "p": [
+    1,
+    0,
+    0
+   ],
+   "d": 0
+  },
+  {
+   "op": "obj",
+   "id": "o9",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m0"
+   ],
+   "parent": "o7",
+   "p": [
+    2,
+    0,
+    0
+   ],
+   "d": 5
+  },
+  {
+   "op": "read",
+   "on": "o7",
+   "what": "matrixWorld",
+   "keep": "r1"
+  },
+  {
+   "op": "recast",
+   "on": "g0",
+   "attr": "normal",
+   "as": "Float64",
+   "norm": false,
+   "inter": true,
+   "nan": false
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "dump"
+  }
+ ]
+}

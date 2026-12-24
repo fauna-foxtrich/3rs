@@ -793,6 +793,47 @@ function ownSkeleton( o ) {
 
 }
 
+// What updateLods() wrote before three's walk would have got to the LOD: ( position, object, old value ), a level's `visible`
+// or a LOD's _currentLevel; only what changed. Taken back for those the walk has not reached when a render throws, or when
+// the rest of it becomes three's own, which then updates them at its own moment.
+const _lodLog = [];
+let _fillAt = - 1; // the position whose object three's code has in hand (fill)
+
+function undoLods( k ) {
+
+	const L = _lodLog;
+
+	for ( let j = L.length - 3; j >= 0; j -= 3 ) {
+
+		if ( L[ j ] <= k ) break; // in the order of the walk
+		const o = L[ j + 1 ], v = L[ j + 2 ];
+		if ( typeof v === 'number' ) { o._currentLevel = v; if ( _lodDone !== null ) _lodDone.delete( o ); } else if ( o.visible !== v ) o.visible = v;
+
+	}
+
+	L.length = 0;
+
+}
+
+// three's own update() of a LOD updateLods() does not do itself. A level whose `visible` is not three's own is not looked at.
+function updateLogged( k, lod, camera ) {
+
+	const levels = lod.levels, was = [], cur = lod._currentLevel;
+
+	for ( let i = 0, l = levels.length; i < l; i ++ ) {
+
+		const o = levels[ i ].object, p = o[ kC ];
+		if ( p === undefined || ( U8[ p + R_CF ] & ( CF_KINDED | CF_SHADOW ) ) !== CF_KINDED || ( U8[ p + R_CF2 ] & CF2_ODDVIS ) !== 0 ) { lod.update( camera ); return; }
+		was.push( o, o.visible );
+
+	}
+
+	lod.update( camera );
+	_lodLog.push( k, lod, cur );
+	for ( let i = 0; i < was.length; i += 2 ) if ( was[ i ].visible !== was[ i + 1 ] ) _lodLog.push( k, was[ i ], was[ i + 1 ] );
+
+}
+
 function updateLods( c, ord, camera ) {
 
 	const lods = c.lods, lodPos = c.lodPos, lodFlags = c.lodFlags, lodWorld = c.lodWorld, rec = c.rec, order = ord.ptr >>> 2, cam = camera.layers.mask;
@@ -838,7 +879,7 @@ function updateLods( c, ord, camera ) {
 
 		}
 
-		if ( own === false ) { ( _lodDone || ( _lodDone = new WeakSet() ) ).add( lod ); lod.update( camera ); continue; }
+		if ( own === false ) { ( _lodDone || ( _lodDone = new WeakSet() ) ).add( lod ); updateLogged( lodPos[ j ], lod, camera ); continue; }
 		if ( l <= 1 ) continue;
 
 		const e = worldOf( camera ).elements, x = lodWorld[ j ];
@@ -855,12 +896,12 @@ function updateLods( c, ord, camera ) {
 
 		}
 
-		if ( lod._currentLevel !== i - 1 ) lod._currentLevel = i - 1;
+		if ( lod._currentLevel !== i - 1 ) { _lodLog.push( lodPos[ j ], lod, lod._currentLevel ); lod._currentLevel = i - 1; }
 
 		for ( let q = 0; q < l; q ++ ) {
 
 			const v = q === i - 1;
-			if ( ( ( U8[ recs[ at + q ] + R_CF ] & CF_VISIBLE ) !== 0 ) !== v ) seen[ at + q ].visible = v;
+			if ( ( ( U8[ recs[ at + q ] + R_CF ] & CF_VISIBLE ) !== 0 ) !== v ) { _lodLog.push( lodPos[ j ], seen[ at + q ], ! v ); seen[ at + q ].visible = v; }
 
 		}
 
@@ -956,7 +997,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// the list's DrawItem table is not valid for this render unless the kernel path below finishes it
 	const tbl = list[ kDrawItems ];
 	if ( tbl !== undefined ) tbl.drop();
-	_pending = false; _lodDone = null; _heldOrd = null;
+	_pending = false; _lodDone = null; _heldOrd = null; _lodLog.length = 0;
 
 	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
@@ -1028,7 +1069,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		if ( _lodDone !== null && ( orderOf( scene ) !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) ) {
 
 			// code of the user's in there (a level's own `visible`) changed the tree, or gave an object another geometry or material: three's walk makes this list, without calling those again
-			t.drop(); userCode();
+			t.drop(); userCode(); undoLods( - 1 );
 			cullStats.stock ++; coverage.declined ++;
 			projectRec( scene, camera, 0, sortObjects, list, state, objects, frustum, projScreenMatrix );
 			return 1;
@@ -1044,7 +1085,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		let ok = false;
 		ord.busy ++;
 		try { ok = kindsSync( kinds, scene, geometryRecord, materialRecord ); } catch ( e ) { /* see syncInputs below */ } finally { ord.busy --; }
-		if ( ok === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) { t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
+		if ( ok === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) { undoLods( - 1 ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
 
 	}
 
@@ -1091,7 +1132,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	} catch ( e ) { good = false; } finally { ord.busy --; }
 
-	if ( good === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) { renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
+	if ( good === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) { undoLods( - 1 ); renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
 
 	const byRust = sortObjects === true && customSort === false;
 
@@ -1124,7 +1165,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	if ( room === false ) {
 
 		// memory full: this render is stock's; nothing was pushed yet, and the shadow pass may not use this sync
-		renderUnsync( depth ); t.drop();
+		undoLods( - 1 ); renderUnsync( depth ); t.drop();
 		cullStats.stock ++; coverage.declined ++;
 		return 0;
 
@@ -1133,8 +1174,10 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	coverage.handled ++;
 	t.kernelRows();
 	ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
-	const r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth );
-	ord.busy --;
+	let r;
+	_fillAt = - 1;
+	try { r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth ); } catch ( e ) { undoLods( _fillAt ); throw e; } finally { ord.busy --; }
+	_lodLog.length = 0; // hold no objects
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
@@ -1404,6 +1447,7 @@ function resume( ord, runs0, user, k, o, camera, sortObjects, list, state, objec
 	// pass cannot go by it either (a wasm call alone may be three's own: a bounding sphere computed by the geom organ)
 	if ( user ) userCode(); else shadowCode();
 	cullStats.resumes ++;
+	undoLods( k ); // three updates those itself, below
 
 	const objs = ord.objs, at = ord.ptr >>> 2, GOS = bGOS >>> 3;
 	const own = _runs === runs0; // read now: what follows may run user code too
@@ -1660,7 +1704,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 		if ( ( lf & FL_STOCKPOS ) !== 0 ) {
 
-			cullStats.escapes ++;
+			cullStats.escapes ++; _fillAt = k;
 			const o = objs[ k ];
 			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
 			const bounds = ownTest( o ) || ownBounds( o ); // before the call: it computes them
@@ -1685,7 +1729,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 			if ( ( lf & FL_UPDATE ) !== 0 ) {
 
-				const o = objs[ k ];
+				const o = objs[ k ]; _fillAt = k;
 				const geometry = objects.update( o ); // a no-op for every later user of the same geometry
 
 				// a skeleton's update is a kernel call too, not user code (unless it is the user's own)
