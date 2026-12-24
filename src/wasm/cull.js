@@ -864,6 +864,7 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 	const byRust = sortObjects === true && customSort === false;
 
 	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl;
+	c.gfacts = gfacts;
 
 	for ( let j = 0, l = geoms.length; j < l; j ++ ) {
 
@@ -1042,7 +1043,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// list's table (t.facts, its decline state), else G_FLAGS 0 and M_FLAGS without MF_FACTS
 
 	const stamp = renderSync( depth, ord.ptr, ord.count, ord.stamp, objects ); // this render's stamp (frame context of its depth)
-	_reAt = stamp; _reSh = shadowEpoch; _heldOrd = c.held > 0 ? ord : null; // what heldCompare saw is this render's (F1: the rechecks)
+	_reAt = _geAt = stamp; _reSh = _geSh = shadowEpoch; // what heldCompare saw is this render's (F1: the rechecks)
+	// for the recheck after a sort function of the user's (cullSorted), weakly: a module field must not keep the last scene alive
+	_heldOrd = c.held > 0 && sortObjects === true && customSort === true ? new WeakRef( ord ) : null;
 	// The writes below read user-reachable properties (a geometry's bounds and attributes, a material's flags, the
 	// camera's layers): a getter there may allocate and grow the memory, after which the rest of the writes would go
 	// to dead arrays and the kernel would read the last render's values. They are made again with fresh arrays if the
@@ -1188,7 +1191,7 @@ function heldCompare( c, ord ) {
  * order with held fast objects; a matrix found changed gets CF_STALE for the rest of this render, as at cull (the walk
  * leaves it to stock, the submit plan too). Returns how many.
  */
-let _reAt = 0, _reSh = 0, _heldOrd = null;
+let _reAt = 0, _reSh = 0, _heldOrd = null; // _heldOrd: a WeakRef to this render's order, from cull to its sort
 
 export function cullHeldRecheck( ord, stamp ) {
 
@@ -1198,6 +1201,40 @@ export function cullHeldRecheck( ord, stamp ) {
 	const n = _stale.length;
 	c.held = heldCompare( c, ord );
 	return _stale.length - n; // found changed now
+
+}
+
+/**
+ * The same for what cull read of the geometries (syncInputs): draw range, index, attributes, bounding sphere. Again after
+ * the user's code that only the shadow epoch counts (a hook in three's own walk of an earlier light, a sort function).
+ * False if a getter among them threw: the walk is three's then.
+ */
+let _geAt = 0, _geSh = 0;
+
+export function cullGeometryRecheck( ord, stamp ) {
+
+	const c = ord.cache;
+	if ( ( _geAt === stamp && _geSh === shadowEpoch ) || c === undefined || c === null ) return true;
+	if ( c.ordStamp !== ord.stamp ) return false;
+	_geAt = stamp; _geSh = shadowEpoch;
+	const { geoms, geomSph, geomSt, geomDr, geomFl } = c;
+
+	try {
+
+		for ( let j = 0, l = geoms.length; j < l; j ++ ) {
+
+			const g = geoms[ j ], f = c.gfacts === true ? geometryFacts( g, geomDr[ j ] ) : 0, s = g.boundingSphere;
+			slab.U32[ geomFl[ j ] ] = f;
+			if ( s === null || s === undefined ) { slab.U32[ geomSt[ j ] ] = 0; continue; } // three computes it for the first object that needs it
+			const q = s.center, x = + q.x, y = + q.y, z = + q.z, r = + s.radius, p = geomSph[ j ], F64 = slab.F64; // a getter may grow the memory
+			F64[ p ] = x; F64[ p + 1 ] = y; F64[ p + 2 ] = z; F64[ p + 3 ] = r;
+			slab.U32[ geomSt[ j ] ] = stamp;
+
+		}
+
+	} catch ( e ) { _geAt = 0; return false; }
+
+	return true;
 
 }
 
@@ -1217,7 +1254,9 @@ export function cullHeldRows( list, from, n ) {
 	for ( let i = from; i < n; i ++ ) {
 
 		const o = list[ i ].object, r = o[ kC ];
-		if ( r === undefined || o[ kForeign ] !== false || ( U8[ o[ kF ] + 1 ] & HANDED_WORLD ) === 0 || ( U8[ r + R_CF ] & CF_STALE ) !== 0 ) continue;
+		if ( r === undefined || ( U8[ r + R_CF ] & CF_STALE ) !== 0 ) continue;
+		if ( o[ kForeign ] !== false ) { U8[ r + R_CF ] |= CF_STALE; _stale.push( r ); m ++; continue; } // another Matrix4 since cull: three reads that one
+		if ( ( U8[ o[ kF ] + 1 ] & HANDED_WORLD ) === 0 ) continue;
 		const h = o[ kSlot ], mw = h.mw;
 		if ( mw === null ) continue;
 		const e = mw.elements, b = h.x + XF_WORLD;
@@ -1539,7 +1578,9 @@ export function cullSorted( opaque, transmissive, transparent, custom ) {
 
 	// F1: a sort function of the user's ran (the epoch does not count it): the held world matrices again, before the
 	// shadow pass and the submit plan read the slab
-	if ( custom === true && _pending === true && _heldOrd !== null && _heldOrd.cache.held > 0 ) { const n = _stale.length; _heldOrd.cache.held = heldCompare( _heldOrd.cache, _heldOrd ); cullStats.restale += _stale.length - n; }
+	const ho = _heldOrd === null ? undefined : _heldOrd.deref(); _heldOrd = null;
+	if ( custom === true && _pending === true && ho !== undefined && ho.cache.held > 0 ) { const n = _stale.length; ho.cache.held = heldCompare( ho.cache, ho ); cullStats.restale += _stale.length - n; }
+	if ( custom === true && _pending === true ) shadowCode(); // and the geometries' and materials' facts, by those who read them (the shadow walk, the submit plan)
 	if ( _pending === true && _shiftedOpaque.deref() === opaque ) { _shifted.deref().permFrom( opaque, transmissive, transparent ); cullStats.permSort ++; } // the list holds its table
 	_pending = false;
 

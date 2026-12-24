@@ -1,0 +1,132 @@
+{
+ "about": "The first light has its own intersectsObject, so its walk is three's; a hook in there changes a bounding sphere: the second light's walk is the kernel's.",
+ "cfg": {
+  "shadows": 3,
+  "sort": true,
+  "clip": false,
+  "decline": true
+ },
+ "ops": [
+  {
+   "op": "obj",
+   "id": "s0",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "c0",
+   "kind": "camera"
+  },
+  {
+   "op": "obj",
+   "id": "c1",
+   "kind": "camera"
+  },
+  {
+   "op": "geo",
+   "id": "g1",
+   "shape": "box"
+  },
+  {
+   "op": "mat",
+   "id": "m3",
+   "type": "basic",
+   "c": 0.718,
+   "transparent": false,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "obj",
+   "id": "l0",
+   "kind": "spot",
+   "cast": true,
+   "parent": "s0"
+  },
+  {
+   "op": "obj",
+   "id": "l1",
+   "kind": "dir",
+   "cast": true,
+   "parent": "s0"
+  },
+  {
+   "op": "obj",
+   "id": "o12",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m3"
+   ],
+   "parent": "s0"
+  },
+  {
+   "op": "obj",
+   "id": "o13",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m3"
+   ],
+   "parent": "s0",
+   "cast": true
+  },
+  {
+   "op": "obj",
+   "id": "o14",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m3"
+   ],
+   "parent": "s0",
+   "cast": true
+  },
+  {
+   "op": "obj",
+   "id": "o15",
+   "kind": "mesh",
+   "geo": "g1",
+   "mat": [
+    "m3"
+   ],
+   "parent": "s0",
+   "cast": true
+  },
+  {
+   "op": "lightshadow",
+   "on": "l0s",
+   "how": "frustum"
+  },
+  {
+   "op": "hook",
+   "nth": 3,
+   "when": "post",
+   "on": "o15",
+   "point": "onAfterShadow",
+   "body": [
+    {
+     "op": "sphere",
+     "on": "g1",
+     "how": "new",
+     "v": [
+      500,
+      0,
+      0
+     ],
+     "r": 0.1
+    }
+   ]
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  }
+ ]
+}

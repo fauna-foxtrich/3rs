@@ -369,14 +369,14 @@ test( 'organs: raycast', T => { const ray = ( g, x ) => { const m = new T.Mesh( 
 test( 'organs: geometry', T => { const g = new T.SphereGeometry( 1, 40, 40 ); g.computeVertexNormals(); g.computeTangents(); g.computeBoundingSphere(); g.computeBoundingBox(); const h = g.toNonIndexed(); h.applyMatrix4( new T.Matrix4().makeRotationX( 1 ) ); return [ sum( g.attributes.normal.array ), sum( g.attributes.tangent.array ), g.boundingSphere.radius, sum( h.attributes.position.array ) ]; } );
 test( 'organs: shapes', T => { const s = new T.Shape(); for ( let i = 0; i < 200; i ++ ) s.lineTo( Math.cos( i / 32 ) * ( 5 + i % 3 ), Math.sin( i / 32 ) * 5 ); const g = new T.ShapeGeometry( s ), e = new T.ExtrudeGeometry( s, {} ), c = new T.CatmullRomCurve3( [ ...Array( 9 ) ].map( ( _, i ) => new T.Vector3( i, i % 2, 0 ) ) ); return [ g.index.count, sum( g.index.array ), sum( e.attributes.position.array ), c.getLength(), sum( new T.TubeGeometry( c, 60 ).attributes.position.array ) ]; } );
 // hunt4: glass draws the opaque list twice in a frame. A hook in the first pass edits a mesh drawn before it: the second pass has to see that
-for ( const edit of [ 'range', 'wireframe', 'index', 'matrix' ] ) test( `glass: a draw hook edits a mesh drawn earlier (${edit})`, T => {
+for ( const from of [ 'the list', 'the back of the glass' ] ) for ( const edit of [ 'range', 'wireframe', 'index', 'matrix' ] ) test( `glass: a draw hook edits a mesh drawn earlier (${edit}, from ${from})`, T => {
 
 	const { r, log } = renderer( T, false ), s = new T.Scene(), c = new T.PerspectiveCamera( 50, 1.6, .1, 100 ), out = [], os = []; c.position.z = 20;
 	const g = new T.BoxGeometry(), m = new T.MeshBasicMaterial(), row = ( g, m, y ) => { for ( let i = 0; i < 30; i ++ ) { const o = new T.Mesh( g, m ); o.position.set( i % 10 - 5, ( i / 10 | 0 ) + y, 0 ); s.add( o ); os.push( o ); } };
 	row( g, m, - 3 ); const hooked = new T.Mesh( new T.SphereGeometry(), new T.MeshBasicMaterial() ); s.add( hooked ); row( new T.BoxGeometry(), new T.MeshBasicMaterial(), 0 );
-	s.add( new T.Mesh( new T.SphereGeometry(), new T.MeshPhysicalMaterial( { transmission: 1 } ) ) );
+	const glass = new T.Mesh( new T.SphereGeometry(), new T.MeshPhysicalMaterial( { transmission: 1, side: from === 'the list' ? T.FrontSide : T.DoubleSide } ) ); s.add( glass );
 	let f = 0, done = false;
-	hooked.onBeforeRender = () => {
+	( from === 'the list' ? hooked : glass ).onBeforeRender = () => {
 
 		if ( f !== 70 || done ) return; done = true;
 		if ( edit === 'range' ) g.setDrawRange( 0, 6 ); else if ( edit === 'wireframe' ) m.wireframe = true; else if ( edit === 'index' ) g.setIndex( [ 0, 1, 2 ] ); else os[ 7 ].matrixWorld.makeTranslation( 3, 0, 0 );
