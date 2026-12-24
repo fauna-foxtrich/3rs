@@ -25,16 +25,17 @@ let ok = true;
 try {
 
 	const r0 = scenario();
-	console.log( `unmutated: ${ r0.status === 0 ? 'PASS' : 'FAIL ' + why( r0 ) }` );
-	ok = r0.status === 0;
+	console.log( `unmutated: ${ r0.status === 0 ? 'PASS' : 'FAILS, no mutant was tried: ' + why( r0 ) }` );
+	if ( r0.status !== 0 ) process.exit( 2 );
 	for ( const [ name, from, to ] of MUTANTS ) {
 
 		if ( orig.split( from ).length !== 2 ) { console.log( `${ name }: the line to mutate is not there once` ); ok = false; continue; }
 		fs.writeFileSync( file, orig.replace( from, to ) );
 		const r = scenario();
 		fs.writeFileSync( file, orig );
-		console.log( `${ name }: ${ r.status !== 0 ? 'killed (' + why( r ) + ')' : 'SURVIVED' }` );
-		if ( r.status === 0 ) ok = false;
+		const killed = r.status === 1 && /DIFFERS/.test( r.stdout ); // a run without a verdict is no kill
+		console.log( `${ name }: ${ killed ? 'killed (' + why( r ) + ')' : r.status === 0 ? 'SURVIVED' : 'NO RESULT ' + why( r ) }` );
+		if ( ! killed ) ok = false;
 
 	}
 

@@ -41,10 +41,10 @@ fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.js
 const play = () => {
 
 	let r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy ], { encoding: 'utf8', timeout: 120000 } );
-	if ( r.status !== 0 ) return { ok: false, what: r.stdout.split( '\n' )[ 0 ].slice( 0, 140 ) || ( r.error || r.stderr.trim().split( '\n' )[ 0 ] ) };
+	if ( r.status !== 0 ) return { ok: false, ran: /^children: \d+ cases/m.test( r.stdout ) || ( r.error !== undefined && r.error.code === 'ETIMEDOUT' ), what: r.stdout.split( '\n' )[ 0 ].slice( 0, 140 ) || ( r.error || r.stderr.trim().split( '\n' )[ 0 ] ) };
 	r = spawnSync( process.execPath, [ path.join( here, '../first-touch/run.mjs' ), '--tree', copy, '--kids', '--nocases', '--noshrink', '--keep', '1', '--cases', cases, '--seed', seed ], { encoding: 'utf8' } );
 	const m = r.stdout.match( /^seed \d+: .*$/m );
-	return { ok: r.status === 0, what: m ? m[ 0 ].slice( 0, 140 ) : r.stderr.trim().split( '\n' )[ 0 ] };
+	return { ok: r.status === 0, ran: r.status === 0 || m !== null || / does not end$/m.test( r.stdout ), what: m ? m[ 0 ].slice( 0, 140 ) : r.stderr.trim().split( '\n' )[ 0 ] };
 
 };
 let bad = 0, caught = 0, n = 0;
@@ -53,7 +53,7 @@ try {
 
 	const r0 = play();
 	console.log( `unchanged: ${r0.ok ? 'passes' : 'FAILS ' + r0.what}` );
-	if ( ! r0.ok ) bad ++;
+	if ( ! r0.ok ) { bad ++; MUTANTS.length = 0; console.log( 'no mutant was tried' ); } // each would look caught
 
 	for ( const [ what, file, from, to, missed ] of MUTANTS ) {
 
@@ -64,8 +64,8 @@ try {
 		const r = play();
 		fs.writeFileSync( f, src );
 		n ++;
-		if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
-		console.log( `${what}: ${r.ok ? 'MISSED' + ( missed ? ' (known: ' + missed + ')' : '' ) : 'caught by ' + r.what}` );
+		if ( ! r.ok && ! r.ran ) bad ++; else if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
+		console.log( `${what}: ${! r.ok && ! r.ran ? 'NO RESULT, ' + r.what : r.ok ? 'MISSED' + ( missed ? ' (known: ' + missed + ')' : '' ) : 'caught by ' + r.what}` );
 
 	}
 

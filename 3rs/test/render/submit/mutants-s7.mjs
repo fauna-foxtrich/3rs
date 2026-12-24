@@ -7,11 +7,12 @@
 // (page: true, on this folder's page.html),
 // and / or run on those scenes only (S7c's mutants run on the S7c scenes; the unmutated run covers all eight).
 //   node 3rs/test/render/submit/mutants-s7.mjs        env: PORT (default 8566), STOCK_TREE (as run.mjs), ONLY (a regular
-//   expression on the mutants' names: those, and no unmutated run), TEXTS=1 (no browser: only looks whether each text to mutate is there once)
+//   expression on the mutants' names: those only), PART=1/2 (every second one, from the first), TEXTS=1 (no browser: only looks whether each text to mutate is there once)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { control, judge } from './verdict.mjs';
 
 const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
@@ -70,8 +71,6 @@ const MUTANTS = [
 const ALL = 'shadowruns:3000,shadowvsm:1500,shadowpoint:1500,shadowclip:1500,shadowunique:1200,' + S7C;
 const scenes = ( only = ALL ) => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', only ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8566' }, encoding: 'utf8' } );
-const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|BELOW|Error/.test( s ) ).map( s => s.slice( 0, 40 ) ).slice( 0, 2 ).join( ' / ' );
-const killed = r => /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0;
 
 const files = [ file, path.join( tree, 'src/wasm/cull.js' ), path.join( tree, 'src/wasm/render.js' ), path.join( here, 'page.html' ) ];
 const origs = files.map( f => fs.readFileSync( f, 'utf8' ) );
@@ -80,13 +79,11 @@ let ok = true;
 try {
 
 	const only = process.env.ONLY ? new RegExp( process.env.ONLY ) : null;
-	const r0 = only !== null || process.env.TEXTS ? { stdout: 'ALL IDENTICAL', status: 0 } : scenes();
-	const pass0 = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
-	if ( only === null && ! process.env.TEXTS ) console.log( `unmutated: ${ pass0 ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
-	ok = pass0;
-	for ( const [ name, ...rest ] of MUTANTS ) {
+	if ( ! process.env.TEXTS ) control( scenes() );
+	const [ part, parts ] = ( process.env.PART || '1/1' ).split( '/' ).map( Number );
+	for ( const [ i, [ name, ...rest ] ] of MUTANTS.entries() ) {
 
-		if ( only !== null && only.test( name ) === false ) continue;
+		if ( only !== null && only.test( name ) === false || i % parts !== part - 1 ) continue;
 
 		const meta = typeof rest[ 0 ] === 'object' ? rest.shift() : {};
 		const target = meta.page === true ? path.join( here, 'page.html' ) : meta.file !== undefined ? path.join( tree, 'src/wasm', meta.file ) : file;
@@ -98,8 +95,7 @@ try {
 		fs.writeFileSync( target, m );
 		const r = scenes( meta.scenes );
 		restore();
-		console.log( `${ name }: ${ killed( r ) ? 'killed (' + why( r ) + ')' : 'SURVIVED' }` );
-		if ( ! killed( r ) ) ok = false;
+		if ( judge( name, r ) === false ) ok = false;
 
 	}
 

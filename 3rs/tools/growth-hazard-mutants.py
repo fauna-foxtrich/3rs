@@ -23,6 +23,15 @@ M = {
  'anim-off-path': ('src/wasm/anim.js', [("		if ( action[ kAWasm ] === true ) { for", "		if ( false ) { for")]),
 }
 only = sys.argv[1:] or list(M)
+def play(scenario):
+    r = subprocess.run(['node', '3rs/diff/run.mjs', '--seeds=1', '--entry=/src/Three.js', '--cfg={"alwaysWasm":true,"raycastMinTriangles":0}', scenario],
+                       cwd=R, capture_output=True, text=True, env={**os.environ, 'PORT': os.environ.get('PORT') or str(int(os.environ.get('GATE_PORT', '8730')) + 2)})
+    return r.stdout + r.stderr
+# the unchanged tree must pass here, or no verdict below means anything
+for scenario in ('mixer-growth.js', 'growth-hazards.js'):
+    if '| BIT-EXACT' not in (out := play(scenario)): sys.exit(f'{scenario}: the unchanged tree does not pass, no mutant was tried: {out[-400:]}')
+print('unchanged: passes', flush=True)
+bad = 0
 for name in only:
     f, reps = M[name]
     p = R + f
@@ -32,15 +41,16 @@ for name in only:
     for a, b in reps:
         if s.count(a) != 1: print(name, 'PATTERN NOT UNIQUE/FOUND', s.count(a), repr(a[:60])); ok = False; break
         s = s.replace(a, b)
-    if not ok: continue
+    if not ok: bad += 1; continue
     open(p, 'w').write(s)
     scenario = 'mixer-growth.js' if name.startswith('anim-') else 'growth-hazards.js'
     try:
-        r = subprocess.run(['node', '3rs/diff/run.mjs', '--seeds=1', '--entry=/src/Three.js', '--cfg={"alwaysWasm":true,"raycastMinTriangles":0}', scenario],
-                           cwd=R, capture_output=True, text=True, env={**os.environ, 'PORT': os.environ.get('PORT') or str(int(os.environ.get('GATE_PORT', '8730')) + 2)})
-        out = r.stdout + r.stderr
+        out = play(scenario)
     finally:
         open(p, 'w').write(orig)
     line = [l for l in out.split('\n') if l.startswith(scenario[:-3] + ' |')]
+    bad += 'DIFFERS' not in ''.join(line)
     first = [l for l in out.split('\n') if 'first:' in l or 'Error' in l]
     print(name, '::', (line[0].split('|')[4:7] if line else 'NO RESULT'), (line[0].split('|')[-1] if line else ''), '::', (first[0].strip()[:220] if first else ''))
+print(f'{len(only) - bad} of {len(only)} caught')
+sys.exit(1 if bad else 0)

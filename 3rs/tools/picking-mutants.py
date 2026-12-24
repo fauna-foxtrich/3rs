@@ -65,6 +65,10 @@ KNOWN = {
 BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
 alive = bad = 0
+# the unchanged tree must pass here: else every mutant below would look killed
+r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'picking.js', '8'], cwd=R, capture_output=True, text=True, env=env, timeout=600)
+if r.returncode != 0 or r.stdout.count('BIT-EXACT') != 8: sys.exit('the unchanged tree does not pass, no mutant was tried: ' + (r.stdout[-300:] + r.stderr[-300:]))
+print('unchanged: passes', flush=True)
 for name in sys.argv[1:] or list(M):
     f, a, b = M[name]
     orig = open(R + f).read()
@@ -82,7 +86,8 @@ for name in sys.argv[1:] or list(M):
                 print(name, 'SAME BINARY', flush=True); bad += 1; continue
         try:
             r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'picking.js', '8'], cwd=R, capture_output=True, text=True, env=env, timeout=600)
-            out = r.stdout; killed = r.returncode != 0
+            out = r.stdout; killed = r.returncode != 0 and 'DIFFERS' in out
+            if r.returncode != 0 and not killed: print(name, 'NO RESULT', r.stderr[:200], flush=True); bad += 1; continue
             how = 'differs in %d of 8 seeds' % out.count('DIFFERS') if 'DIFFERS' in out else (r.stderr.strip().split('\n') or [''])[0][:80]
         except subprocess.TimeoutExpired:
             killed = True; how = 'does not end'

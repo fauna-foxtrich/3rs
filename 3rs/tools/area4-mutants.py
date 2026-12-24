@@ -81,11 +81,12 @@ def run(name):
             open(f'{d}/{f}', 'w').write(s.replace(a, b))
         r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'area4.js', '1'], cwd=d, capture_output=True, text=True)
         out = [l for l in (r.stdout + r.stderr).split('\n') if 'DIFFERS' in l or 'BIT-EXACT' in l or 'Error' in l]
-        return name, r.returncode != 0, (out[-1] if out else '')[:200]
+        return name, None if r.returncode and not any('DIFFERS' in l for l in out) else r.returncode != 0, (out[-1] if out else '')[:200] # neither passed nor differed: no result
     finally: shutil.rmtree(d)
 
 names = [n for n in M if not sys.argv[1:] or any(a in n for a in sys.argv[1:])]
 bad = 0
+if run('none')[1] is not False: sys.exit('the unchanged copy does not pass, no mutant was tried: ' + run('none')[2])
 with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('JOBS', '2'))) as ex:
     for name, caught, line in ex.map(run, ['none'] + names):
         ok = caught is False if name == 'none' else caught is True

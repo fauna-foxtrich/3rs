@@ -83,7 +83,7 @@ try {
 
 	const r0 = play( '' );
 	console.log( `unchanged: ${r0.ok ? 'passes' : 'FAILS ' + r0.what}` );
-	if ( ! r0.ok ) bad ++;
+	if ( ! r0.ok || r0.n === 0 ) { bad ++; MUTANTS.length = 0; console.log( 'no mutant was tried' ); } // each would look caught
 
 	for ( const [ what, file, from, to, part ] of MUTANTS ) {
 
@@ -94,8 +94,8 @@ try {
 		fs.writeFileSync( path.join( copy, file ), froms.reduce( ( t, x, i ) => t.replace( x, () => tos[ i ] ), src ) );
 		const r = play( part );
 		fs.writeFileSync( path.join( copy, file ), src );
-		if ( ! r.ok ) caught ++; else bad ++;
-		console.log( `${what}: ${r.ok ? 'MISSED' : 'caught by ' + r.what}${r.n === 0 ? ' (no case ran)' : ''}` );
+		if ( ! r.ok && r.n > 0 ) caught ++; else bad ++;
+		console.log( `${what}: ${r.n === 0 ? 'NO RESULT (no case ran, or the run did not reach its end) ' + r.what : r.ok ? 'MISSED' : 'caught by ' + r.what}` );
 
 	}
 
