@@ -22,3 +22,6 @@ All times 2026-12-23, Pacific. Commits in order: 500c7f0, 9dd2e7e, d3cf232, 7380
 - Wireframe outputs of 28 to 72 kB were 1.5 to 2.5x slower: the empty output array was copied in. stageOut fixes it.
 - 19:26 Type codes come from the length of the array's name and its element size, decoded in Rust: 38 B less than a table in the glue. Renderer app +1,508 at the end.
 - A build without WASM_OPT stops with the old wasm in place and a message on stderr: the scenario then fails on "expected wasm, was stock".
+- 20:33 fix/data-blocks. Full Intel table first. Blocks alone took interleaved applyMatrix4 from 1.53 to 0.83; SIMD inner loops to about 0.65.
+- three's loop is up to 1.5x faster when a size is the first thing a process runs than after a smaller one: floors must be checked with the floor size first in the list.
+- Mac, one million elements in place: gains vanish (0.95 to 1.02) though 100000 gives 0.75. Rows of 48 bytes were 1.28 there, so the 32-byte limit for in-place loops stays.

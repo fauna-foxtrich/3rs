@@ -24,6 +24,7 @@ import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
 
 const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )();
+const BLOCK = ALWAYS ? 1024 : 98304; // bytes of the first lane: with its copy that fits a second-level cache of 256 kB, and with the bookkeeping geom.js's own scratch block, so no block after the first can lack memory
 const ASK = 1000; // elements: three needs about 0.1 ms for so many
 
 /** Escape-hatch coverage (3rs/gate/README.md): whole operations done here / handed to stock. */
@@ -34,20 +35,37 @@ const V2 = /*@__PURE__*/ ( () => methods( Vector2 ) )(), V3 = /*@__PURE__*/ ( ()
 const vectors = () => same( Vector2.prototype, V2 ) && same( Vector3.prototype, V3 );
 
 // data_run's operations; 0 .. 3 are geom.js's APPLY_*, 4 normalizeNormals
-const BOX = 5, SPHERE = 6, NORMALS = 7, TANGENTS = 8, LINE = 9, PICK = 10, MORPH = 11, WIRE = 12;
+const BOX = 5, SPHERE = 6, NORMALS = 7, TANGENTS = 8, LINE = 9, PICK = 10, MORPH = 11, WIRE = 12, RADIUS = 14;
 
 // What the kernel knows a typed array's kind by (data.rs, kind): the length of its name and its element size. NaN: no typed array.
 function kind( array ) { return ( array[ Symbol.toStringTag ] || '' ).length * 10 + array.BYTES_PER_ELEMENT; }
 
 /** An array and how to read it: kind, stride, offset, count, scale (of a normalized attribute), as the kernel wants them. */
-function lane( array, type = kind( array ), stride = 1, offset = 0, count = array.length, scale = 0 ) {
+function lane( array, type = kind( array ), stride = 1, offset = 0, count = array.length, scale = 0, only ) { // only: written, every byte of it, and not read
 
-	return { array, d: [ type, stride, offset, count, scale, array.length ] };
+	return { array, d: [ type, stride, offset, count, scale ], n: count, only };
+
+}
+
+// Calls fn( rows, i ) for every block of the elements of the first of `list`, i being its first element and `rows` the lanes
+// cut down to it. Blocks keep the copy in wasm inside the processor's cache; a large array copied whole costs more than the
+// loop saves. The last comes first: whatever may be wrong with a lane is wrong there, before anything is written.
+function blocks( list, fn ) {
+
+	if ( list.includes( null ) ) return false;
+	const { n, array, d } = list[ 0 ], size = BLOCK / ( d[ 1 ] * array.BYTES_PER_ELEMENT ) | 0 || 1;
+	for ( let i = Math.max( 0, Math.ceil( n / size - 1 ) ) * size; i >= 0; i -= size ) if ( fn( list.map( l => {
+
+		const [ type, stride, offset, count, scale ] = l.d;
+		return { ...l, array: l.array.subarray( i * stride, ( i + size ) * stride ), d: [ type, stride, offset, Math.min( size, count - i ), scale ] };
+
+	} ), i ) === false ) return false;
+	return n >= 0;
 
 }
 
 // The lane of an attribute whose accessors are three's; null if they are not, or if the array has more than `row` bytes an
-// element (it goes through scratch whole, and copying a wide row costs more than the loop saves).
+// element (whole rows go through scratch, and copying a wide one costs more than the loop saves).
 function read( a, row = 48 ) {
 
 	if ( ! a ) return null;
@@ -69,27 +87,27 @@ function odd( min, fn ) {
 }
 
 // Runs `op` over the lanes of `list`, of which number `w` is written in place (-1: none), with the numbers `extra` and
-// `bytes` of scratch. true, or with `Ctor` what the kernel left in that scratch.
-function run( op, list, w, extra, bytes = 0, Ctor ) {
+// `bytes` of scratch. true, or what `take` makes of what the kernel left in that scratch.
+function run( op, list, w, extra, bytes = 0, take = yes ) {
 
-	if ( list.includes( null ) || organOff( 'data' ) || slab.organReady( 'data', DATA_WASM, big( list[ 0 ].d[ 3 ], ASK ) ) === false ) return false;
+	if ( list.includes( null ) || organOff( 'data' ) || slab.organReady( 'data', DATA_WASM, big( list[ 0 ].n, ASK ) ) === false ) return false;
 	const W = list[ w ];
 	if ( W !== undefined && list.some( ( { array } ) => array !== W.array && array.buffer === W.array.buffer ) ) return false; // they may share bytes
 
 	begin();
 	const at = talloc( list.length * 56 + extra.length * 8 ), out = talloc( bytes );
-	const arrays = list.map( l => l.array ), p = arrays.map( ( a, i ) => arrays.indexOf( a ) < i ? 0 : ( op === WIRE && i === 0 ? stageOut : stage )( a ) ); // an array in two lanes: once
+	const arrays = list.map( l => l.array ), p = arrays.map( ( a, i ) => arrays.indexOf( a ) < i ? 0 : ( list[ i ].only ? stageOut : stage )( a ) ); // an array in two lanes: once
 	let r = false;
 
 	if ( failed === false ) {
 
-		list.forEach( ( l, i ) => slab.F64.set( [ p[ arrays.indexOf( l.array ) ], ...l.d ], at / 8 + i * 7 ) );
+		list.forEach( ( l, i ) => slab.F64.set( [ p[ arrays.indexOf( l.array ) ], ...l.d, l.array.length ], at / 8 + i * 7 ) );
 		slab.F64.set( extra, at / 8 + list.length * 7 );
 		if ( _k === null ) _k = slab.loadOrgan( 'data', DATA_WASM );
 		geomStats.crossings ++; slab.crossings ++;
 		r = _k.data_run( op, at, list.length, extra.length, out ) === 0;
 		if ( r && W !== undefined ) unstage( W.array, p[ arrays.indexOf( W.array ) ] );
-		if ( r && Ctor !== undefined ) r = new Ctor( slab.buffer.slice( out, out + bytes ) );
+		if ( r ) r = take( slab.buffer, out, bytes );
 
 	}
 
@@ -99,28 +117,45 @@ function run( op, list, w, extra, bytes = 0, Ctor ) {
 }
 
 let _k = null;
+const yes = () => true;
+const as = C => ( b, p, n ) => new C( b.slice( p, p + n ) );
 
-/** applyMatrix4 / applyMatrix3 / applyNormalMatrix / transformDirection, `op` as geom.js's APPLY_*; normalizeNormals, `op` 4 */
-export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => // numbers that need no conversion: a gain from 4096 on
-	( a.normalized || a.isFloat16BufferAttribute || big( a.count, 4096 ) ) && ( op !== 1 || a.itemSize === 3 ) && run( op, [ read( a, 32 ) ], 0, m ? m.elements : [] ) );
+/**
+ * applyMatrix4 / applyMatrix3 / applyNormalMatrix / transformDirection, `op` as geom.js's APPLY_*; normalizeNormals, `op` 4.
+ * Numbers that need no conversion: floats gain from 20000 elements on, but not from normalizing alone; integers hardly ever.
+ */
+export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => {
 
-/** Box3.setFromBufferAttribute. Floats that need no conversion are three's (on Intel the kernel takes 1.1 to 1.4 times as long); integers gain from 5000 on. */
-export const dataBox = /*@__PURE__*/ odd( 1200, ( a, box ) => {
+	const half = a.isFloat16BufferAttribute, l = [ read( a, 32 ) ], e = m ? m.elements : [], go = l => run( op, l, 0, e );
+	if ( ! ( a.normalized || half || big( a.count, op !== 4 && /^F/.test( a.array[ Symbol.toStringTag ] ) ? 20000 : Infinity ) ) || ( op === 1 && a.itemSize !== 3 ) ) return false;
+	return half ? go( l ) : blocks( l, go ); // a half float can turn out to be three's half-way
+
+} );
+
+// Bounds of attribute `a`, in blocks. What the kernel leaves is what it goes on from: centre, radius, box, square of the radius.
+function bounds( a, ops ) {
+
+	let r = [];
+	return ops.every( op => blocks( [ read( a ) ], l => ( r = run( op, l, - 1, r, 88, as( Float64Array ) ) ) !== false ) ) && r;
+
+}
+
+/** Box3.setFromBufferAttribute */
+export const dataBox = /*@__PURE__*/ odd( 10000, ( a, box ) => {
 
 	const { min, max } = box;
-	if ( ! ( ALWAYS || a.normalized || a.isFloat16BufferAttribute || ( a.count >= 5000 && ! /^Float/.test( a.array.constructor.name ) ) ) ) return false;
-	const r = own.geometry !== null && stockBox( box, V3.min, V3.max ) && run( BOX, [ read( a ) ], - 1, [], 48, Float64Array );
+	const r = own.geometry !== null && stockBox( box, V3.min, V3.max ) && bounds( a, [ BOX ] );
 	if ( r === false ) return false;
-	min.x = r[ 0 ]; min.y = r[ 1 ]; min.z = r[ 2 ]; max.x = r[ 3 ]; max.y = r[ 4 ]; max.z = r[ 5 ];
+	min.x = r[ 4 ]; min.y = r[ 5 ]; min.z = r[ 6 ]; max.x = r[ 7 ]; max.y = r[ 8 ]; max.z = r[ 9 ];
 	return true;
 
 } );
 
 /** BufferGeometry.computeBoundingSphere: centre and radius, morph targets included. boxStock(): are Box3's methods three's own? */
-export const dataSphere = /*@__PURE__*/ odd( 256, ( a, sphere, morphs, relative, boxStock ) => {
+export const dataSphere = /*@__PURE__*/ odd( 2500, ( a, sphere, morphs, relative, boxStock ) => {
 
 	const c = sphere.center;
-	const r = boxStock() && same( c, V3 ) && run( SPHERE, [ a, ...( morphs || [] ) ].map( m => read( m ) ), - 1, [ relative ? 1 : 0 ], 32, Float64Array );
+	const r = boxStock() && same( c, V3 ) && ( morphs ? run( SPHERE, [ a, ...morphs ].map( m => read( m ) ), - 1, [ relative ? 1 : 0 ], 32, as( Float64Array ) ) : bounds( a, [ BOX, RADIUS ] ) );
 	if ( r === false ) return false;
 	c.x = r[ 0 ]; c.y = r[ 1 ]; c.z = r[ 2 ];
 	sphere.radius = r[ 3 ];
@@ -144,7 +179,7 @@ export const dataTangents = /*@__PURE__*/ odd( 64, ( a, index, normal, uv, tange
 /** computeLineDistances of Line, or of LineSegments: the distances as a new Float32Array. */
 export const dataLine = /*@__PURE__*/ once( ( a, segments ) => {
 
-	const r = big( a.count, 256 ) && vectors() && run( LINE, [ read( a ) ], - 1, [ segments ? 1 : 0 ], a.count * 4, Float32Array );
+	const r = big( a.count, 256 ) && vectors() && run( LINE, [ read( a ) ], - 1, [ segments ? 1 : 0 ], a.count * 4, as( Float32Array ) );
 	if ( r !== false ) fresh.add( r ); // Float32BufferAttribute keeps it instead of copying
 	return r;
 
@@ -157,7 +192,7 @@ export const dataPick = /*@__PURE__*/ once( ( a, indices ) => {
 	if ( a.isInterleavedBufferAttribute !== true || big( n, 256 ) === false ) return false;
 	const list = [ read( a ) ], { array } = a.data;
 	if ( indices ) list.push( lane( indices ) );
-	return run( PICK, list, - 1, [ a.itemSize ], n * a.itemSize * array.BYTES_PER_ELEMENT, array.constructor );
+	return run( PICK, list, - 1, [ a.itemSize ], n * a.itemSize * array.BYTES_PER_ELEMENT, as( array.constructor ) );
 
 }, false, tally );
 
@@ -170,14 +205,23 @@ export const dataMorph = /*@__PURE__*/ once( ( buffer, layer, row, targets, norm
 	const list = [ read( t ) ], color = colors && colors[ i ];
 	if ( normals !== null ) list.push( read( normals[ i ] ) );
 	if ( colors !== null ) list.push( read( color ) );
-	const r = t.count * row <= layer && run( MORPH, list, - 1, [ row, normals !== null ? 1 : 0, color && color.itemSize === 4 ? 4 : 3 ], t.count * row * 4, Float32Array );
-	if ( r !== false ) buffer.set( r, layer * i );
-	return r !== false;
+	return t.count * row <= layer && blocks( list, ( rows, k ) => {
+
+		const size = rows[ 0 ].d[ 3 ] * row;
+		return run( MORPH, rows, - 1, [ row, normals !== null ? 1 : 0, color && color.itemSize === 4 ? 4 : 3 ], size * 4, ( b, p ) => buffer.set( new Float32Array( b, p, size ), layer * i + k * row ) );
+
+	} );
 
 } ), false, tally );
 
 /** WebGLGeometries: line indices of `source`'s triangles, or (null) of consecutive vertices, into the new array `out`. */
-export const dataWire = /*@__PURE__*/ once( ( out, source ) => big( out.length, 1536 ) && run( WIRE, source !== null ? [ lane( out ), lane( source ) ] : [ lane( out ) ], 0, [] ), false, tally );
+export const dataWire = /*@__PURE__*/ once( ( out, source ) => {
+
+	const list = [ lane( out, undefined, 6, 0, out.length / 6, 0, true ) ];
+	if ( source !== null ) list.push( lane( source, undefined, 3, 0, source.length / 3 ) );
+	return big( out.length, 1536 ) && blocks( list, ( rows, k ) => run( WIRE, rows, 0, [ k * 3 ] ) );
+
+}, false, tally );
 
 /** For addons, which import only the public 'three': under geomHooks.data (BufferAttribute.js). See BufferGeometryUtils.js. */
-export const dataHooks = { run, lane, read, big, once, tally };
+export const dataHooks = { run, blocks, lane, read, big, once, tally };

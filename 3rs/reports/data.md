@@ -100,6 +100,36 @@ The 7- file was taken before the last floors: its wireframe losses (2.5x at 1200
 
 These are load-time and edit-time operations. Nothing here runs in an ordinary frame.
 
+## Large arrays (branch `fix/data-blocks`, from bd666a7)
+
+Every operation of micro.mjs on hearth at 1200, 5000, 100000 and 1000000 elements (`data-intel/1-release3.txt`) showed the same pattern in more places than the two known ones. Two causes: the whole array was copied into wasm and back, which no longer fits the cache; and the kernel's own loops were scalar and only level with three's.
+
+- **Blocks.** Transforms, bounds, morph textures, wireframes, merge and interleave now copy 96 kB at a time. Sizes 16, 32, 64 and 96 kB were tried; 96 was best. A transform goes through its blocks from the last to the first, so a lane that is too short is noticed before anything is written. Half floats, which can turn out to be three's part-way, still go whole.
+- **Inner loops.** Transforms, sphere radius, and Float32 and Float64 reads use SIMD; boxes keep four minima side by side.
+- **Given back to three**, because they do not win everywhere: transforms on plain (not normalised) integers, normalizeNormals on plain numbers, de-interleaving plain numbers. The old Int32 normalizeNormals loss (1.24) is gone with it.
+- **Floors now:** transforms of plain floats 20000, boxes 10000, spheres 2500. Boxes of plain floats are the kernel's again.
+
+Kernel time over three's, release 3 and now:
+
+| operation | Intel 100000 | Intel 1000000 | Mac, now, 100000 / 1000000 |
+|---|---|---|---|
+| applyMatrix4, Float32 interleaved | 1.53, now 0.68 | 1.48, now 0.66 | 0.73 / 1.02 |
+| applyMatrix4, Float64 | 1.00, now 0.62 | 1.25, now 0.69 | 0.70 / 0.87 |
+| applyMatrix3, Float64 | 1.43, now 0.75 | 1.60, now 0.74 | 0.79 / 0.98 |
+| bounding sphere, Float32 interleaved | 1.33, now 0.61 | 1.31, now 0.79 | 0.31 / 0.31 |
+| bounding box, Float32 interleaved | three's, now 0.74 | three's, now 0.72 | 0.45 / 0.45 |
+| bounding box, Int16 | 0.96, now 0.82 | 1.06, now 0.77 | 0.47 / 0.47 |
+| morph texture, Float32 stride 12 | 1.71, now 0.76 | 1.51, now 0.64 | 0.61 / 0.58 |
+| wireframe index, Uint32 | 1.33, now 0.85 | 1.54, now 1.00 | 0.41 / 0.59 |
+
+Normals and tangents are not cut into blocks (their triangles point anywhere in the array); they were 0.13 to 0.42 already.
+
+Above 1.0 at the end: level within noise, at one million elements, Uint32 wireframes (1.00 to 1.12 on Intel over several runs) and applyMatrix4 / applyNormalMatrix on interleaved Float32 on the Mac (1.02, 1.01). sphere-f32m at 1000000 gave 1.06 once at load 20. Everything else above 1.0 in the tables is three's own loop on both sides, which scatters up to 1.16 there. Hearth's load was 3 to 5 for the release 3 table and 10 to 20 for the last one, so the last one's ratios are good and its microseconds are not.
+
+Size: renderer app +286 B, Scene+Mesh+Box +229 B, `data.wasm` 7835 to 8944 B gzip (fetched). All of this organ is now about 1.8 kB in the renderer app, above the 1.5 kB asked for before; the blocks are what it buys.
+
+Tests, once: `data-ops` with alwaysWasm and GUARD=1, two seeds, bit-exact, 215,814 scratch blocks, 0 overrun. Under alwaysWasm a block is 1 kB, so nearly every case crosses block borders; four faults put in by hand (wrong start, forgotten running result, wrong target, wrong length) were all caught. `3rs/test/data` and `3rs/test/fetched`: 0 failed. Unit +0 -0, run before the last changes of floors. Skipped, for the release: everything else, and the mutant runner.
+
 ## Two faults in the first version, found by the new tests
 
 - computeTangents and computeVertexNormals with an odd vertex count wrote 8 bytes past their scratch block (the arithmetic works in pairs). Fixed; the guard counted 261 overruns before and none after.
@@ -124,5 +154,4 @@ getters.js now covers the patched `getX` and Vector3 case for geom that this rep
 
 ## State
 
-- Ready for release 3, together with size/lazy-geom: this branch contains 954551f and cannot go in without it.
-- Contains trunk 37ae54b. Not pushed.
+- Branch `fix/data-blocks` from trunk bd666a7, ready to merge. Not pushed.
