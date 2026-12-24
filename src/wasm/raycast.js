@@ -7,7 +7,7 @@
 // face, uv, uv1, normal and barycoord are produced by the same code as before.
 //
 // Columns (per BufferGeometry, not per Object3D; none are added to the slab):
-//   geometry[ kCache ]  JS object   written here on first raycast   read here
+//   caches.of( geometry )  JS object   written here on first raycast   read here (a note of its own: stamp.js)
 //     -> two blocks in the shared slab arena ( slab.malloc ), read by 3rs/kernel/src/raycast.rs:
 //        c.ptr       header    64 bytes     kernel `Geom`
 //                    ranges    u32 x 3 per material range (start, triangle count, ordinal base)
@@ -26,6 +26,7 @@
 // ( globalThis.__3RS.raycastTrust sets the default for raycasters that do not say. )
 
 import { slab, organOff } from './slab.js';
+import { stamps } from './stamp.js';
 import { BackSide, FrontSide } from '../constants.js';
 
 // This organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). The module's
@@ -36,7 +37,7 @@ let _k = null, _wasm = null;
 export function raycastWasm( source ) { _wasm = source; } // base64, or a function giving the .wasm URL (slab.loadOrgan)
 function K() { return _k !== null ? _k : ( _k = slab.loadOrgan( 'raycast', _wasm ) ); }
 
-const kCache = Symbol( '3rs_raycast' );
+const caches = /*@__PURE__*/ stamps();
 
 // (read at load through pure expressions, so that a bundle without the organ drops them)
 const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
@@ -557,11 +558,11 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	if ( geometry.morphAttributes.position && object.morphTargetInfluences ) return false;
 
 	const multi = Array.isArray( material );
-	let c = geometry[ kCache ];
+	let c = caches.of( geometry );
 
 	if ( c === undefined ) {
 
-		c = geometry[ kCache ] = {
+		c = {
 			state: 0, ptr: 0, nodesPtr: 0, size: 0, epoch: 0, queries: 0, strikes: 0, cool: 0, coolSpan: 8,
 			index: null, position: null, multi: false, drStart: 0, drCount: 0,
 			posVersion: 0, posArray: null, posCount: 0, indexVersion: 0, indexArray: null, indexCount: 0, groupSig: null,
@@ -569,6 +570,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 			stride: 3, offset: 0, verts: 0, maxAbs: 0, wMin: 0, nodes: 0, thin: 0,
 			posSamples: null, indexSamples: null, sr: NaN, sx: 0, sy: 0, sz: 0
 		};
+		if ( caches.put( geometry, c ) === false ) { why = 'frozen'; return false; }
 		if ( registry !== null ) registry.register( geometry, c );
 
 	}
@@ -816,7 +818,7 @@ export function raycastStats() {
 
 export function raycastInfo( geometry ) {
 
-	const c = geometry[ kCache ];
+	const c = caches.of( geometry );
 	if ( c === undefined ) return null;
 	return { state: c.state, triangles: c.tris, bytes: c.size, nodes: c.nodes, thin: c.thin, ranges: c.rangeTris ? c.rangeTris.length : 0, wMin: c.wMin, maxAbs: c.maxAbs };
 
@@ -831,7 +833,7 @@ export function raycastConfig( o ) {
 // Frees a geometry's block now (it is otherwise freed when the geometry is collected).
 export function raycastRelease( geometry ) {
 
-	const c = geometry[ kCache ];
+	const c = caches.of( geometry );
 	if ( c !== undefined ) {
 
 		freeBlock( c ); c.state = 0; c.strikes = 0;

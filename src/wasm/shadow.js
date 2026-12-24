@@ -38,7 +38,7 @@
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
 import { MEM_U8, slab, organOff, worldOf, orderOf } from './slab.js';
-import { recordOf, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum } from './cull.js';
+import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
@@ -151,7 +151,7 @@ function own( o, name, v ) {
 export function setCastShadow( o, v ) {
 
 	const p = recordOf( o );
-	if ( p === undefined ) { own( o, 'castShadow', v ); return; }
+	if ( p === undefined || borrows( o, o[ kCastShadow ], v ) ) { own( o, 'castShadow', v ); return; }
 	o[ kCastShadow ] = v;
 	if ( v ) MEM_U8[ p + R_SF ] |= SF_CAST; else MEM_U8[ p + R_SF ] &= ~ SF_CAST;
 
@@ -160,7 +160,7 @@ export function setCastShadow( o, v ) {
 export function setReceiveShadow( o, v ) {
 
 	const p = recordOf( o );
-	if ( p === undefined ) { own( o, 'receiveShadow', v ); return; }
+	if ( p === undefined || borrows( o, o[ kReceiveShadow ], v ) ) { own( o, 'receiveShadow', v ); return; }
 	o[ kReceiveShadow ] = v;
 	if ( v ) MEM_U8[ p + R_SF ] |= SF_RECEIVE; else MEM_U8[ p + R_SF ] &= ~ SF_RECEIVE;
 

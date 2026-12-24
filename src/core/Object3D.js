@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, copyMatrices, lent, worldOf, treeChanged, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
@@ -96,12 +96,12 @@ function _installSlabAccessors() {
 		matrix: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { const t = this[ kSlot ].t; return t !== null ? t.lm || exposeLocal( this ) : ( FLAG_BYTES[ this[ kF ] + 1 ] & 1 ) !== 0 ? this[ kMatrix ] : exposeLocal( this ); },
-			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; const t = this[ kSlot ].t; if ( t !== null && t.p !== null ) t.lm = v; } // t.p null: the shared mark FRESH (slab.js)
+			set( v ) { if ( lent( this ) ) { this.matrix = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrix ] = v; const t = this[ kSlot ].t; if ( t !== null && t.p !== null ) t.lm = v; } // t.p null: the shared mark FRESH (slab.js)
 		},
 		matrixWorld: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 2 ) === 0 ) exposeWorld( this ); return this[ kMatrixWorld ]; },
-			set( v ) { if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrixWorld ] = v; }
+			set( v ) { if ( lent( this ) ) { this.matrixWorld = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrixWorld ] = v; }
 		},
 		matrixAutoUpdate: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -134,6 +134,7 @@ function _installSlabAccessors() {
 			get() { return this[ kPivot ]; },
 			set( v ) {
 
+				if ( lent( this ) ) { this.pivot = v; return; }
 				if ( ( v === null ) !== ( this[ kPivot ] === null ) ) { treeChanged( this ); mark( this, D_TRS | D_W ); }
 				this[ kPivot ] = v;
 
@@ -169,7 +170,7 @@ function _kernelDriven( object ) {
 
 	if ( object[ kForeign ] !== false || object[ kPivot ] !== null ) return false;
 	const parent = object.parent;
-	return parent === null || parent[ kForeign ] === false;
+	return ( parent === null || parent[ kForeign ] === false ) && lent( object ) === false;
 
 }
 
