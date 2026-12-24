@@ -21,7 +21,11 @@ for ( let seed = A; seed <= B; seed ++ ) {
 	const tex = new T.DataTexture( new Uint8Array( 16 ).fill( 9 ), 2, 2 ); tex.needsUpdate = true;
 	const all = [ scene ], hooks = []; let note = [];
 	const pos = o => { o.position.set( R() * 16 - 8, R() * 10 - 5, R() * 16 - 12 ); o.rotation.set( R(), R(), 0 ); return o; };
-	const add = o => { pos( o ); o.castShadow = I( 2 ) === 0; o.receiveShadow = I( 2 ) === 0; ( I( 4 ) ? scene : pick( all ) ).add( o ); all.push( o ); return o; };
+	function own( o ) { // properties with accessors of the object's own, as InstancedMesh2's levels have; there before the first render
+		const name = pick( [ 'renderOrder', 'frustumCulled', 'renderOrder', 'visible', 'castShadow' ] ); let v = o[ name ];
+		Object.defineProperty( o, name, { get: () => v, set( x ) { v = x; }, configurable: true, enumerable: true } );
+	}
+	const add = o => { pos( o ); o.castShadow = I( 2 ) === 0; o.receiveShadow = I( 2 ) === 0; ( I( 4 ) ? scene : pick( all ) ).add( o ); if ( process.env.OWN && I( 5 ) === 0 ) own( o ); all.push( o ); return o; };
 	function make() {
 		const g = pick( G ), m = pick( M );
 		switch ( NO.has( 'kinds' ) ? 9 : I( 14 ) ) {
