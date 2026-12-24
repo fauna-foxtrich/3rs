@@ -1,8 +1,8 @@
 // Teeth of the first-touch differential: each mutant takes out one thing that makes 3rs notice WHEN user code acts.
-// The mutant goes into a copy of src/; the random programs (without the fixed cases) must then differ from r187. Exit 0
+// The mutant goes into a copy of src/; the fixed cases, or else the random programs, must then differ from r187. Exit 0
 // when the unchanged copy passes and every mutant is caught, but for those marked `missed` with the reason.
-//   node 3rs/test/first-touch/mutants.mjs [--cases 1500] [--seed 1] [--only text]
-import { spawnSync } from 'node:child_process';
+//   node 3rs/test/first-touch/mutants.mjs [--jobs 1] [--cases 1500] [--seed 1] [--only text]
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,33 +70,53 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );
-const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'seed', '1' ), ports = process.argv.includes( '--ports' );
-const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-first-touch-mutant-' ) );
-fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } );
-fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.json' ) );
-const play = () => {
+const only = opt( 'only', '' ), cases = opt( 'cases', '1500' ), seed = opt( 'seed', '1' ), jobs = Number( opt( 'jobs', 1 ) );
 
-	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--noshrink', '--keep', '1', '--cases', cases, '--seed', seed, ...( ports ? [ '--ports' ] : [] ) ], { encoding: 'utf8' } );
-	const bySeed = r.stdout.match( /^seed \d+: .*$/m ) || r.stdout.match( /^first-touch: .*does not end$/m ), byCase = r.stdout.match( /^case [\w-]+: DIFFERENT/mg );
-	const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
-	return { ok: r.status === 0, what: what || r.stderr.trim().split( '\n' )[ 0 ] };
+// each worker changes a copy of src/ of its own
+const copies = [];
+function newCopy() {
 
-};
+	const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-first-touch-mutant-' ) );
+	copies.push( copy );
+	fs.cpSync( path.join( tree, 'src' ), path.join( copy, 'src' ), { recursive: true } );
+	fs.copyFileSync( path.join( tree, 'package.json' ), path.join( copy, 'package.json' ) );
+	return copy;
+
+}
+
+const play = ( copy, ...flags ) => new Promise( done => {
+
+	let out = '';
+	const c = spawn( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', copy, '--noshrink', '--keep', '1', '--seed', seed, ...flags ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+	c.stdout.on( 'data', d => out += d ); c.stderr.on( 'data', d => out += d );
+	c.on( 'close', code => {
+
+		const bySeed = out.match( /^seed \d+: .*$/m ) || out.match( /^first-touch: .*does not end$/m ), byCase = out.match( /^case [\w-]+: DIFFERENT/mg );
+		const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
+		done( { ok: code === 0, what: what || out.trim().split( '\n' )[ 0 ] } );
+
+	} );
+
+} );
+
+// the fixed cases first: a mutant they catch needs no programs
+const programs = ( copy, ports ) => play( copy, '--nocases', '--cases', cases, ...( ports ? [ '--ports' ] : [] ) );
+const attack = async ( copy, ports ) => { const r = await play( copy, '--cases', '0' ); return r.ok ? programs( copy, ports ) : r; };
+
+const list = [ ...MUTANTS.map( m => [ false, ...m ] ), ...PORT_MUTANTS.filter( m => fs.existsSync( path.join( tree, m[ 2 ] ) ) ).map( m => [ true, ...m ] ) ].filter( m => ( m[ 1 ] + ' ' + m[ 2 ] ).includes( only ) );
 let bad = 0, caught = 0, n = 0;
 
-try {
+async function worker() {
 
-	const r0 = play();
-	console.log( `unchanged: ${r0.ok ? 'passes' : 'FAILS ' + r0.what}` );
-	if ( ! r0.ok ) bad ++;
+	const copy = newCopy();
 
-	for ( const [ organ, what, file, from, to, missed ] of ports ? PORT_MUTANTS.filter( m => fs.existsSync( path.join( copy, m[ 2 ] ) ) ) : MUTANTS ) {
+	for ( let m; ( m = list.shift() ) !== undefined; ) {
 
-		if ( ! ( organ + ' ' + what ).includes( only ) ) continue;
+		const [ ports, organ, what, file, from, to, missed ] = m;
 		const f = path.join( copy, file ), src = fs.readFileSync( path.join( tree, file ), 'utf8' ), froms = [ from ].flat(), tos = [ to ].flat();
 		if ( froms.some( t => src.split( t ).length !== 2 ) ) { console.log( `${organ}: ${what}: the text to change is not there exactly once` ); bad ++; continue; }
 		fs.writeFileSync( f, froms.reduce( ( t, x, i ) => t.replace( x, () => tos[ i ] ), src ) );
-		const r = play();
+		const r = await attack( copy, ports );
 		fs.writeFileSync( f, src );
 		n ++;
 		if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
@@ -104,7 +124,16 @@ try {
 
 	}
 
-} finally { fs.rmSync( copy, { recursive: true, force: true } ); }
+}
+
+try {
+
+	const copy = newCopy(), l = await Promise.all( [ attack( copy, false ), programs( copy, true ) ] );
+	for ( const r of l ) if ( ! r.ok ) { bad ++; console.log( 'unchanged: FAILS ' + r.what ); }
+	if ( bad === 0 ) console.log( 'unchanged: passes' );
+	await Promise.all( Array.from( { length: jobs }, worker ) );
+
+} finally { for ( const c of copies ) fs.rmSync( c, { recursive: true, force: true } ); }
 
 console.log( `${caught} of ${n} mutants caught` );
 process.exit( bad > 0 ? 1 : 0 );

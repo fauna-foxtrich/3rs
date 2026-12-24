@@ -11,6 +11,7 @@
 //   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
 //   --depth, --ports     user code between shadow draws; solids, curves, tracks, bounds, attribute types (ports.mjs)
 //   --mix         some of all these, by seed
+//   (release.mjs plays all of them for a set time)
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
 //   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
 //   --tree DIR    another checkout of 3rs in place of this one
@@ -53,8 +54,8 @@ function pristine() {
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
 const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts };
-// --mix: each program gets some of them, by its seed ( class fields wait for fix/objects )
-const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => k !== 'fields' && ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
+// --mix: each program gets some of them, by its seed
+const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
 const generate = ( seed, avoid ) => {
 
 	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid ) );

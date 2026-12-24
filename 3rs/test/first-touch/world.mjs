@@ -265,6 +265,7 @@ function object( W, op ) {
 
 			const o = new ( C( T.SkinnedMesh ) )( g, m ), bones = [];
 			for ( let i = 0; i < 3; i ++ ) { const b = new T.Bone(); W.name( op.id + 'b' + i, b ); b.position.y = i === 0 ? - 1.5 : 1.5; if ( i > 0 ) bones[ i - 1 ].add( b ); bones.push( b ); }
+			if ( op.fields ) fields( T, o, op.fields ); // where a class has them: before bind(), which updates the tree
 			o.add( bones[ 0 ] );
 			o.bind( W.name( op.id + 'k', new T.Skeleton( bones ) ) );
 			return o;
@@ -371,7 +372,7 @@ export const OPS = {
 		if ( op.geo && W.get( op.geo ) === undefined || op.mat && mats( W, op.mat ) === undefined ) return;
 		const o = object( W, op );
 		W.name( op.id, o );
-		if ( op.fields ) fields( W.T, o, op.fields );
+		if ( op.fields && op.kind !== 'skinned' ) fields( W.T, o, op.fields );
 		if ( op.sub ) { W.subOf = W.subOf || new Map(); W.subOf.set( o, op.sub ); }
 		place( o, op );
 		if ( op.cast && ! o.isLight ) o.castShadow = o.receiveShadow = true;
