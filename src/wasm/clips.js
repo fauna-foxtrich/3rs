@@ -238,6 +238,7 @@ export function normalizeWeights( attribute ) {
 	if ( ! ( n >= 1 ) || ! ready( 'skinning', n, attribute.normalized ? MIN_WEIGHTS : MIN_WEIGHTS_F32 ) || Number.isInteger( n ) === false || ! attributeSource( attribute, 4 ) ) return declined();
 
 	const { array, offset, stride } = _src;
+	_src.array = null; // keeps nothing of the user's alive
 	const w = attribute.isInterleavedBufferAttribute === true ? 3 : 0;
 	const max = attribute.normalized ? ( array.constructor === Uint8Array ? 255 : array.constructor === Uint16Array ? 65535 : - 1 ) : array.constructor === Float32Array ? 0 : - 1;
 	const length = ( n - 1 ) * stride + 4;
