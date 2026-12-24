@@ -37,9 +37,11 @@ somebody *took* the thing, not that they changed it:
    binding by binding on every update and stays on the kernel while everything is intact. three's own code reads the
    arrays through symbols.
 2. **`track.times` and `track.values` are accessors** (own and enumerable, so `Object.keys` and spread see what stock shows).
-   A read after the kernel copied the array retires the copy; from then on JS plays the array itself. Track factories
-   are exempt, or the second character playing a clip would retire the first one's copies (my first version did that, and
-   was 3x slower on a crowd). The scenario now checks that a crowd spawned later stays on the kernel.
+   An array that user code passed to a constructor, assigned, or read, before the copy was made or after, is *loose*: before each
+   evaluation the keyframes it is about to read (and their times) are copied again, so the track stays on the kernel and an edit
+   shows at the next update, as in stock (branch fix/keyframes; before that a read retired the copy, and an array held from before
+   went unnoticed). Arrays three made itself are not loose, nor are GLTFLoader's: it calls
+   `track[ Symbol.for( '3rs.ownKeyframes' ) ]()`, which any loader may. A loose cubic track plays in JS. Price: see "Loose keyframes".
 3. **25 compares in `AnimationMixer.update`** cover the prototypes and statics. Every operand hangs off one module constant,
    so V8 folds them away; written out in place, because as a function they cost the call (see Speed).
 4. **`_onChange` on a slab quaternion** computes the Euler the old callback still owed, then calls a hook for the mixer.
@@ -54,11 +56,11 @@ played (`clone()`, `resetDuration()`, `getValueSize()` and `mixer.stats` do not 
 
 ## Documented, not fixed
 
-Stock honours these and the kernel path does not. `node 3rs/tools/anim-patch-cases.mjs documented` shows all six still differ.
+Stock honours these and the kernel path does not. `node 3rs/tools/anim-patch-cases.mjs documented` shows that the four it covers still differ (the parser row has no case there).
 
 | change | why not |
 |---|---|
-| a keyframe array held from **before** the first update, then edited: the caller's own `Float32Array`, or `track.values` read during setup | the plausible one. No trace is left, and only comparing whole arrays on every update would find it. Counting every early read as a hand-out would send ordinary retargeting code (mixamo to VRM loaders pass `track.times` on to new tracks) to JS. **Remedy: read `track.values` or `track.times` once after the clip has started**; that is enough for good |
+| the array of a glTF animation taken from the **parser** (`parser.getDependency( 'accessor', n )`, which hands out the very array the track plays) and edited | GLTFLoader says its arrays are its own, which keeps loaded clips free of cost. **Remedy: read `track.values` or `track.times` once, at any time**; or edit what that returns |
 | `position.fromArray = fn` on one object's vector | a check per binding on every update; I know of no code that does it |
 | `quaternion._onChangeCallback = fn` assigned directly | `_onChange()` is the method for it, and is honoured |
 | an accessor defined over `position.x` | leaves the slab's own column behind; the matrix organ has the same limit |
@@ -78,6 +80,24 @@ Also: a prototype patched from inside a track's own `evaluate` or a setter (not 
 - `mixer-diff` (40 seeds, 19 M values) and `gltf-diff` (Soldier, Xbot, Michelle, Horse, RobotExpressive, 52 M values): 0
   mismatches, 0 JS tracks on the glTF models, the same conflicts as trunk (912 against 910 in the mixed suite).
 
+
+## Loose keyframes
+
+Branch fix/keyframes against integ/ports 3640758 and r187, Mac, Node, medians of 7 and 3 rounds (`3rs/bench/keyframes.mjs`,
+`3rs/reports/keyframes-mac.log`; ms per frame, ratio [min-max]):
+
+| scene | integ/ports | fix | fix / integ/ports | fix / r187 |
+|---|---:|---:|---:|---:|
+| Horse, GLTFLoader | 0.343 | 0.334 | 0.991 [0.923-1.032] | **1.340** [1.318-1.349] |
+| RobotExpressive, GLTFLoader | 0.990 | 0.990 | 1.000 [0.901-1.107] | 0.405 |
+| the same clips, loader without the mark | 0.992 | 1.641 | **1.656** [1.493-1.775] | 0.682 |
+| tracks from the caller's Float32Arrays | 4.122 | 7.392 | **1.793** [1.769-1.801] | 0.503 |
+| tracks from plain lists | 4.174 | 4.183 | 1.001 [0.995-1.006] | 0.283 |
+
+- Clips from our GLTFLoader or from plain lists pay nothing that shows; the ranges of the two glTF rows are wider than 3 %.
+- Anyone who hands over a Float32Array pays 1.7 to 1.8x of our own time, and stays faster than stock in these scenes. That
+  includes an app with its own copy of GLTFLoader, and clips whose `values` were read. The way back is the mark above.
+- Horse (many mixers, one track each) is slower than r187 with or without this branch.
 
 ## Speed
 

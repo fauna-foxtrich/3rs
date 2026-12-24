@@ -1,6 +1,6 @@
 # python3 3rs/tools/anim-patch-mutants.py [name part ...]
-# Each mutant takes one check of 3rs/reports/anim-patch.md out of a copy of src/; the anim-patch differential (in Node,
-# 3rs/diff/node-run.mjs) must then fail. Exits 1 if one survives. The worktree is not touched.
+# Each mutant takes one check of 3rs/reports/anim-patch.md out of a copy of src/; the anim-patch or the keyframes-held
+# differential (in Node, 3rs/diff/node-run.mjs) must then fail. Exits 1 if one survives. The worktree is not touched.
 import concurrent.futures, os, re, shutil, subprocess, sys, tempfile
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
 A, P, X, K, T, S, Q = 'src/wasm/anim.js', 'src/animation/PropertyMixer.js', 'src/animation/AnimationMixer.js', 'src/animation/KeyframeTrack.js', 'src/animation/AnimationAction.js', 'src/wasm/slab.js', 'src/animation/PropertyBinding.js'
@@ -34,17 +34,28 @@ m('hand-out: _bindingsByRootAndName', X, '		mixerHandedOut( this );\n		return th
 m('interpolants: tracks stay in JS', A, '	if ( action[ kALoose ] === true ) return - 1;\n', '')
 m('interpolants: state written back', A, '	if ( at !== undefined && at.live ) writeBack( action, at ); // the table is built again at the next update', '	if ( at !== undefined ) at.live = false;')
 m('interpolants: repointed', A, '	if ( action[ kAGen ] !== memGen && action[ kAGen ] !== undefined ) repointResults( action );\n', '')
-m('interpolants: values retired', A, 'retireKeyframes( interpolant.sampleValues, true );', '')
-m('interpolants: times retired', A, 'retireKeyframes( interpolant.parameterPositions, true );', '')
+m('interpolants: values retired', A, 'retireKeyframes( interpolant.sampleValues );', '')
+m('interpolants: times retired', A, 'retireKeyframes( interpolant.parameterPositions );', '')
 m('interpolants: pending commands run first', A, '	if ( nCmd > 0 ) flush();\n	const at = action[ kAT ];', '	const at = action[ kAT ];')
 m('interpolants: user factory', A, '	if ( track !== undefined && track.getInterpolation() === undefined ) return - 1;', '')
 m('settings: the captured object', A, 'const settings = at.settings;', 'const settings = action._interpolantSettings;')
 m('keyframes: times', K, 'return keyframesHandedOut( this[ kTimes ] );', 'return this[ kTimes ];')
 m('keyframes: values', K, 'return keyframesHandedOut( this[ kValues ] );', 'return this[ kValues ];')
 m('keyframes: retired', A, '	keyframes.set( array, 0 );\n', '')
+m('loose: constructor times', K, '		if ( this[ kTimes ] === times ) keyframesHandedOut( times ); // 3rs: the caller\'s own arrays, not converted ones\n', '')
+m('loose: constructor values', K, '		if ( this[ kValues ] === values ) keyframesHandedOut( values );\n', '')
+m('loose: assigned times', K, 'this[ kTimes ] = keyframesHandedOut( v );', 'this[ kTimes ] = v;')
+m('loose: assigned values', K, 'this[ kValues ] = keyframesHandedOut( v );', 'this[ kValues ] = v;')
+m('loose: tables already built', A, '		if ( nCopies > 0 && keyframes.get( array ) > 0 ) kfGen ++; // the tables that play it have to know\n', '')
+m('loose: refreshed', A, '		if ( at.loose !== null ) refreshLoose( at.loose, clipTime );\n', '')
+m('loose: times refreshed', A, '		if ( i > 0 ) f32[ pt + i - 1 ] = times[ i - 1 ];\n		if ( i < n ) f32[ pt + i ] = times[ i ];\n', '')
+m('loose: values refreshed', A, 'stride: loose.has( interpolant.sampleValues ) ? interpolant.valueSize : 0 }', 'stride: 0 }')
+m('loose: times out of order', A, '					f32.set( times, pt ); f32.set( values, u32[ e4 + 1 ] >>> 2 );\n', '')
+m('loose: cubic in JS', A, '		if ( loose.has( times ) || loose.has( values ) ) return - 1; // it reads', '		// it reads')
+m('loose: three\'s own edits', A, '	F32.set( array, off >>> 2 );\n', '')
 m('keyframes: tables rebuilt', A, 'at.gen !== ms.gen + kfGen )', 'at.gen - ms.gen < 1 )')
 m('keyframes: pending commands run first', A, '	if ( nCmd > 0 ) flush(); // a pending command reads it\n', '')
-m('keyframes: factories do not retire', A, '	making = true;', '	making = false;')
+m('keyframes: factories do not retire', A, '	making = true;\n\n	try {', '	making = false;\n\n	try {')
 m('keyframes: getValueSize does not retire', K, 'return this[ kValues ].length / this[ kTimes ].length;', 'return this.values.length / this.times.length;')
 m('keyframes: clone does not retire', K, 'const values = this[ kValues ].slice();', 'const values = this.values.slice();')
 m('keyframes: resetDuration does not retire', 'src/animation/AnimationClip.js', 'track[ kTimes ] || track.times', 'track.times')
@@ -72,8 +83,10 @@ def run(name):
             s = open(f'{d}/{f}').read()
             if s.count(a) != 1 or a == b: return name, None, f'PATTERN x{s.count(a)}'
             open(f'{d}/{f}', 'w').write(s.replace(a, b))
-        r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'anim-patch.js', os.environ.get('SEEDS', '1')], cwd=d, capture_output=True, text=True)
-        out = [l for l in (r.stdout + r.stderr).split('\n') if 'anim-patch' in l and 'file://' not in l and 'throw' not in l or 'Error' in l]
+        for scenario in ['anim-patch.js', 'keyframes-held.js']:
+            r = subprocess.run(['node', '3rs/diff/node-run.mjs', scenario, os.environ.get('SEEDS', '1')], cwd=d, capture_output=True, text=True)
+            if r.returncode != 0: break
+        out = [l for l in (r.stdout + r.stderr).split('\n') if ( 'anim-patch' in l or 'keyframes-held' in l ) and 'file://' not in l and 'throw' not in l or 'Error' in l]
         return name, r.returncode != 0, (out[-1] if out else '')[:200]
     finally: shutil.rmtree(d)
 
