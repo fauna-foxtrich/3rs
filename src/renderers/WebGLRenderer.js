@@ -1861,6 +1861,8 @@ class WebGLRenderer {
 
 			if ( renderStateStack.length > 0 ) {
 
+				userCode(); // 3rs: the user's code that made this render goes on: what was read for it (its sync is the last one) does not stand for the render around it
+
 				currentRenderState = renderStateStack[ renderStateStack.length - 1 ];
 
 				textures.setTextureUnits( currentRenderState.state.textureUnits );

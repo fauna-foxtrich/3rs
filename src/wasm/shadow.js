@@ -39,7 +39,7 @@
 
 import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen } from './slab.js';
 import { kidsOf } from './kids.js';
-import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum, cullHeldRecheck } from './cull.js';
+import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum, cullHeldRecheck, cullGeometryRecheck } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
@@ -206,11 +206,12 @@ const hasOwn = Object.prototype.hasOwnProperty;
 // ---- per render ------------------------------------------------------------------------------
 
 // First statement of WebGLShadowMap.render. Nothing to hand over any more (S3): each walk asks the frame
-// context. Returns whether the organ can run at all (the kernel is there).
+// context. Returns 0 if the organ cannot run at all (the kernel is not there), else the render stamp the pass begins
+// under: a later one means a render ran inside the pass (one that threw does not reach its end, where the epoch moves).
 export function shadowBegin() {
 
 	if ( ex === null ) ex = slab.kernel;
-	return ex !== null;
+	return ex !== null ? renderStampNow() : 0;
 
 }
 
@@ -400,7 +401,7 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 	let r;
 	if ( walking === true ) { shadowStats.nested ++; r = false; } else {
 
-		const ord = ok === true ? orderOf( scene ) : null;
+		const ord = ok !== 0 ? orderOf( scene ) : null;
 		if ( ord !== null ) ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
 		walking = true;
 		try { r = walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx ); } finally { // hold nothing of this scene or renderer until the next walk, whenever that is
@@ -456,7 +457,7 @@ function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera, point )
 function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
 	if ( organOff( 'shadow' ) ) return false;
-	if ( ok !== true ) { coverage.declined ++; return false; }
+	if ( ok === 0 ) { coverage.declined ++; return false; }
 
 	shadowStats.walks ++;
 
@@ -470,7 +471,7 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 
 	// the frame context: the sync of the render under way, by this renderer, for this scene as it is now
 	// (a patched renderBufferDirect may change anything at any draw, unless it says that it only looks on: `fn.__3rsObserver = true`)
-	const depth = ord === null || ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 : renderCurrent( objects, ord );
+	const depth = ord === null || ok !== now || ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 : renderCurrent( objects, ord );
 
 	if ( depth < 0 || Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
 
@@ -484,6 +485,8 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 
 	// held world matrices written since cull compared them, by code the epoch does not count: CF_STALE, stock's here (F1)
 	shadowStats.restale += cullHeldRecheck( ord, stamp );
+	// the same for the geometries' draw ranges, indices and spheres. False: a getter among them threw, or rendered
+	if ( cullGeometryRecheck( ord, stamp ) === false || renderCurrent( objects, ord ) !== depth ) { shadowStats.stock ++; coverage.declined ++; return false; }
 
 	if ( bPARAMS === 0 ) {
 
