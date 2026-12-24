@@ -32,7 +32,6 @@ What it does not yet check: pixels and speed on a real GPU (the `--full` mode ex
 Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Fixes are being written.
 
 - **Editing `.children` directly is ignored.** After `group.children.length = 0`, `children = []`, `splice` or `filter`, removed objects are still drawn. `add`, `remove` and `clear` work.
-- **Memory leak.** An object whose material or geometry refers back to it (for instance an `onBeforeCompile` that closes over the mesh) is never freed.
 - **A material or geometry copied with `Object.assign` or `Object.create`** after its source was rendered is drawn as the source. `clone()` works.
 - **After the WebGL context is lost and restored**, some draws use the old context's buffers.
 - **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, is ignored.
