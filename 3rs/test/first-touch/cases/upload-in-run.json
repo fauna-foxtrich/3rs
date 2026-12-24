@@ -1,0 +1,25 @@
+{
+"about": "An index with an onUploadCallback (an empty one) is uploaded in the middle of a list by a new renderer; then the same view again.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[-0.844,-1.092,6],"parent":"s0"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.728,"transparent":true,"side":0,"map":false},
+{"op":"mat","id":"m4","type":"basic","c":0.905,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o24","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0"},
+{"op":"mat","id":"m25","type":"raw","c":0.316,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m26","type":"lambert","c":0.449,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o30","kind":"mesh","geo":"g2","mat":["m26"],"parent":"s0"},
+{"op":"obj","id":"o31","kind":"mesh","geo":"g1","mat":["m4"],"parent":"s0"},
+{"op":"obj","id":"o32","kind":"mesh","geo":"g0","mat":["m25"],"parent":"s0"},
+{"op":"obj","id":"o44","kind":"mesh","geo":"g2","mat":["m4"],"parent":"s0","p":[0.148,-0.426,2.703]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"pre","on":"g1","point":"indexupload","body":[]},
+{"op":"ctx","on":"renderer","how":"renew"},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

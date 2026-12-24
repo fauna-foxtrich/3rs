@@ -218,7 +218,7 @@ function shader( T, op ) {
 
 function material( T, op ) {
 
-	const M = { basic: T.MeshBasicMaterial, lambert: T.MeshLambertMaterial, normal: T.MeshNormalMaterial, standard: T.MeshStandardMaterial, line: T.LineBasicMaterial, points: T.PointsMaterial, sprite: T.SpriteMaterial, depth: T.MeshDepthMaterial }[ op.type ];
+	const M = { basic: T.MeshBasicMaterial, lambert: T.MeshLambertMaterial, phong: T.MeshPhongMaterial, normal: T.MeshNormalMaterial, standard: T.MeshStandardMaterial, line: T.LineBasicMaterial, points: T.PointsMaterial, sprite: T.SpriteMaterial, depth: T.MeshDepthMaterial }[ op.type ];
 	const m = M ? new M() : shader( T, op );
 	if ( m.color ) m.color.setRGB( op.c, 0.5, 0.25 );
 	if ( op.transparent ) { m.transparent = true; m.opacity = 0.5; }
@@ -504,6 +504,31 @@ export const OPS = {
 			else if ( op.how === 'poke' ) { a.data.array[ op.k % a.data.array.length ] = 0.4; a.data.needsUpdate = op.v; }
 
 		}
+
+	},
+	matval( W, op, t ) { // a colour of a material: one component, another Color, none, the first one again, a getter
+
+		const T = W.T, k = op.key, c = t[ k ], s = W.stash = W.stash || new Map(), key = op.on + k;
+		if ( c === undefined ) return;
+		if ( ! s.has( key ) && c ) s.set( key, c );
+		if ( op.how === 'r' ) { if ( c ) c.r = op.v; } else if ( op.how === 'new' ) t[ k ] = new T.Color( op.v, 0.2, 0.7 ); else if ( op.how === 'null' ) t[ k ] = null; else if ( op.how === 'back' ) { if ( s.has( key ) ) t[ k ] = s.get( key ); }
+		else { let v = c; Object.defineProperty( t, k, { get() { W.rec( 'get', op.on, k ); return v; }, set( x ) { v = x; }, configurable: true, enumerable: true } ); }
+
+	},
+	matmap( W, op, t ) { if ( ! ( 'map' in t ) ) return; if ( op.v ) { t.map = new W.T.DataTexture( new Uint8Array( 16 ).fill( 70 ), 2, 2 ); t.map.needsUpdate = true; } else t.map = null; if ( op.needs ) t.needsUpdate = true; },
+	matcopy( W, op, t ) { const s = W.get( op.from ); if ( s && s !== t && s.type === t.type && ! s.isShaderMaterial ) t.copy( s ); },
+	output( W, op, t ) { t[ op.prop ] = op.v; },
+	fogset( W, op, t ) {
+
+		const f = t.fog, T = W.T, s = W.stash = W.stash || new Map();
+		if ( op.how === 'exp' ) t.fog = new T.FogExp2( 0x00ff00, op.v / 10 ); else if ( op.how === 'lin' ) t.fog = new T.Fog( 0x0000ff, op.v, 20 ); else if ( op.how === 'none' ) t.fog = null; else if ( op.how === 'back' ) { if ( s.has( 'fog' ) ) t.fog = s.get( 'fog' ); }
+		else if ( f ) { if ( op.how === 'color' ) f.color.g = op.v; else if ( op.how === 'out' ) { s.set( 'fog', f ); t.fog = f.clone(); } else if ( op.how in f ) f[ op.how ] = op.how === 'far' ? 10 + op.v : op.v / 5; }
+
+	},
+	light( W, op, t ) {
+
+		if ( op.how === 'color' ) t.color.b = op.v; else if ( op.how === 'intensity' ) t.intensity = op.v; else if ( op.how === 'visible' ) t.visible = op.v > 0.4; else if ( op.how === 'cast' ) t.castShadow = op.v > 0.5;
+		else if ( op.how === 'out' ) t.removeFromParent(); else W.get( 's0' ).add( t );
 
 	},
 	// another program for a material, and back

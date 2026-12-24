@@ -89,7 +89,7 @@ function generateAny( seed ) {
 
 	if ( draws ) {
 
-		for ( let i = 0; i < 1 + int( 3 ); i ++ ) ops.push( newMat( pick( [ 'basic', 'lambert', 'normal', 'standard', 'shader', 'shader', 'raw' ] ) ) );
+		for ( let i = 0; i < 1 + int( 3 ); i ++ ) ops.push( newMat( pick( [ 'basic', 'lambert', 'phong', 'phong', 'normal', 'standard', 'standard', 'shader', 'raw' ] ) ) );
 		for ( let i = 0, k = 8 + int( 16 ); i < k; i ++ ) { const id = 'o' + next ++; ids.o.push( id ); ids.mesh.push( id ); ids.tmesh.push( id ); ids.leaf.push( id ); ops.push( { op: 'obj', id, kind: 'mesh', geo: pick( ids.geo ), mat: [ pick( ids.mat ) ], parent: 's0', p: vec( 3 ), s: coin( 0.1 ) ? size() : undefined, cast: coin( 0.6 ) } ); }
 
 	}
@@ -195,15 +195,27 @@ function generateAny( seed ) {
 		[ 1, () => ( { op: 'matprop', on: one( 'mat' ), prop: 'wireframe', v: coin() } ) ],
 		[ 3, () => ( { op: 'ctx', on: by() || 'renderer', how: pick( [ 'lose', 'restore', 'restore', 'renew' ] ) } ) ]
 	];
+	// what a switch of materials has to upload: values written into a material, the light, fog and output it is drawn with
+	const V = [
+		[ 8, () => ( { op: 'matval', on: one( 'mat' ), key: pick( [ 'color', 'color', 'emissive', 'specular' ] ), how: pick( [ 'r', 'r', 'r', 'new', 'null', 'back', 'getter' ] ), v: r3( rng() ) } ) ],
+		[ 8, () => ( { op: 'matprop', on: one( 'mat' ), ...pick( [ { prop: 'opacity', v: r3( rng() ) }, { prop: 'emissiveIntensity', v: r3( rng() * 2 ) }, { prop: 'roughness', v: r3( rng() ) }, { prop: 'metalness', v: r3( rng() ) }, { prop: 'shininess', v: int( 60 ) }, { prop: 'alphaTest', v: coin() ? 0.5 : 0.25 }, { prop: 'alphaTest', v: 0 }, { prop: 'fog', v: coin() }, { prop: 'toneMapped', v: coin() }, { prop: 'depthTest', v: coin() }, { prop: 'depthFunc', v: int( 8 ) }, { prop: 'colorWrite', v: coin() }, { prop: 'premultipliedAlpha', v: coin() }, { prop: 'blending', v: int( 5 ) }, { prop: 'side', v: int( 3 ) }, { prop: 'stencilWrite', v: coin() }, { prop: 'flatShading', v: coin() }, { prop: 'uniformsNeedUpdate', v: true } ] ), needs: coin( 0.2 ) } ) ],
+		[ 2, () => ( { op: 'matmap', on: one( 'mat' ), v: coin(), needs: coin( 0.8 ) } ) ],
+		[ 4, () => ( { op: 'output', on: by() || 'renderer', ...pick( [ { prop: 'toneMapping', v: int( 5 ) }, { prop: 'toneMappingExposure', v: r3( rng() * 2 ) }, { prop: 'outputColorSpace', v: coin() ? 'srgb' : 'srgb-linear' } ] ) } ) ],
+		[ 5, () => ( { op: 'fogset', on: pick( ids.scene ), how: pick( [ 'color', 'near', 'far', 'density', 'exp', 'lin', 'none', 'out', 'back' ] ), v: r3( rng() ) } ) ],
+		[ 5, () => ( { op: 'light', on: one( 'light' ), how: pick( [ 'color', 'intensity', 'visible', 'cast', 'out', 'in' ] ), v: r3( rng() ) } ) ],
+		[ 1, () => ( { op: 'matcopy', on: one( 'mat' ), from: one( 'mat' ) } ) ],
+		[ 2, () => ( { op: 'setmat', on: one( 'tmesh' ), mat: [ one( 'mat' ) ] } ) ]
+	];
 	const total = A.reduce( ( s, a ) => s + a[ 0 ], 0 );
 
 	function action( into ) {
 
 		if ( draws && coin( 0.6 ) ) {
 
-			let x = rng() * D.reduce( ( s, a ) => s + a[ 0 ], 0 ), k = 0;
-			while ( ( x -= D[ k ][ 0 ] ) > 0 ) k ++;
-			const op = D[ k ][ 1 ]();
+			const L = coin() ? D : V;
+			let x = rng() * L.reduce( ( s, a ) => s + a[ 0 ], 0 ), k = 0;
+			while ( ( x -= L[ k ][ 0 ] ) > 0 ) k ++;
+			const op = L[ k ][ 1 ]();
 			if ( op.on !== null && ! ( op.mat && op.mat.includes( null ) ) ) into.push( op );
 			return;
 
@@ -277,7 +289,17 @@ function generateAny( seed ) {
 
 	}
 
-	const frames = still ? 0 : 3 + int( 4 );
+	// and half of those about drawing: the same view again and again, one change before each frame
+	const steady = ! still && draws && coin();
+	if ( steady ) {
+
+		const view = render( false ), again = () => ops.push( { ...view, on: 's0', cam: 'c0' }, { op: 'rest' } );
+		again(); again();
+		for ( let f = 0; f < 10; f ++ ) { const l = []; if ( coin( 0.12 ) ) { const h = hookOp( 0 ); if ( h ) l.push( h ); } else action( l ); ops.push( ...l ); again(); if ( coin( 0.3 ) ) again(); }
+
+	}
+
+	const frames = still || steady ? 0 : 3 + int( 4 );
 	for ( let f = 0; f < frames; f ++ ) {
 
 		const k = int( 4 );
