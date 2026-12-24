@@ -19,7 +19,7 @@
 //         writers: JS (parent, flags, exposed), kernel (versions, flags). readers: kernel, organs (parent, flags).
 // Organs add their own columns with slab.addColumn( name, ArrayType, width ); see the `slab` export.
 
-// KERNEL_WASM: a base64 string (instantiated now) or, in async bundles, a function returning the .wasm URL (3rs/build.sh).
+// KERNEL_WASM: a hex string (instantiated now) or, in async bundles, a function returning the .wasm URL (3rs/build.sh).
 // KERNEL_MAP: the fetched form's memory map (seam addresses, read from that very module by 3rs/build.sh); null when embedded.
 import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
 import { disposeRegister } from './dispose.js';
@@ -135,7 +135,7 @@ const growListeners = [];
 
 // ---- loading the kernel ------------------------------------------------------------------------
 // The memory is created synchronously when this module loads, always. The kernel module comes one of two ways:
-//   embedded (KERNEL_WASM is base64: src/ as it stands, the gate, the oracle, Node): instantiated here, now.
+//   embedded (KERNEL_WASM is hex: src/ as it stands, the gate, the oracle, Node): instantiated here, now.
 //   fetched  (KERNEL_WASM is a function returning a URL: bundles built with 3rs/build/wasm-async.mjs): compiled
 //            in the background. Until it arrives `ex` is null and every Object3D is born *pending*: slab-backed
 //            for its TRS, flags and organ columns, but with kForeign === null, so three's own code drives its
@@ -167,10 +167,11 @@ function holdBack( name, src ) {
 
 }
 
-function base64Bytes( b64 ) {
+function hexBytes( hex ) {
 
-	if ( typeof Uint8Array.fromBase64 === 'function' ) return Uint8Array.fromBase64( b64 );
-	return Uint8Array.from( atob( b64 ), c => c.charCodeAt( 0 ) );
+	if ( typeof Uint8Array.fromHex === 'function' ) return Uint8Array.fromHex( hex );
+	const digit = i => { const c = hex.charCodeAt( i ); return c < 58 ? c - 48 : c - 87; }; // lower case only, as build.sh writes it
+	return Uint8Array.from( { length: hex.length / 2 }, ( _, i ) => digit( 2 * i ) << 4 | digit( 2 * i + 1 ) );
 
 }
 
@@ -287,7 +288,7 @@ const _modules = new Map(); // organ name -> compiled WebAssembly.Module, or nul
 // A source -> compiled module, synchronously, or null if the source must be fetched.
 function compileNow( src ) {
 
-	const bin = typeof src === 'string' ? base64Bytes( src ) : syncBytes( src );
+	const bin = typeof src === 'string' ? hexBytes( src ) : syncBytes( src );
 	return bin === null ? null : new WebAssembly.Module( bin );
 
 }
@@ -305,7 +306,7 @@ function compileLater( src ) {
  * An off-frame organ's own wasm module (src/wasm/<organ>.wasm.js, or .wasm.url.js in async bundles), instantiated
  * against the slab's memory: returns a fresh instance's exports, or null if the module is not there yet. The
  * organ's glue calls it the first time it needs the kernel and keeps a non-null result, so a page that never uses
- * the organ never fetches or compiles it. An embedded module (base64) is compiled at once and never gives null. A
+ * the organ never fetches or compiles it. An embedded module (hex) is compiled at once and never gives null. A
  * fetched one gives null on the first call, which starts the fetch, and on every call until it has been compiled:
  * the glue then does that piece of work on the stock path. The module shares the memory, the column directory and
  * the host Math imports with the core; it has its own stack and statics (3rs/build.sh). Calling again gives a new
