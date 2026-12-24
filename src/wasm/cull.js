@@ -23,7 +23,7 @@
 //                   differs from the slab, 64 an LOD, 128 one of the four properties is shadowed
 //                   writes: Object3D accessors, classify, per-render check   reads: kernel, glue
 //     +25 u8  KIND  0 none, 1 Group, 2 fast Mesh/Line/Points, 3 stock JS per object   writes: classify   reads: kernel
-//     +26 u8  CF2   1 (glue) the slot's geometry / material are kept in SG / SM, 2 (kernel) AFF is valid, 4 (glue,
+//     +26 u8  CF2   1 unused, 2 (kernel) AFF is valid, 4 (glue,
 //                   classify) a fast Mesh (not Line / Points): read by the submit kernel, and for KIND 3 (glue,
 //                   classify): 8 a Sprite, 16 an object with a sphere of its own (skinned, instanced, batched), both
 //                   decided by the kernel from their record in cullkinds.js; 32 a light
@@ -104,7 +104,7 @@ export const R_SF = 27;
 export const SF_CAST = 1, SF_RECEIVE = 2, SF_BLIND = 4;
 
 const CF_VISIBLE = 1, CF_FRUSTUM = 2, CF_ODD = 4, CF_KINDED = 8, CF_LAYERS = 16, CF_STALE = 32, CF_LOD = 64, CF_SHADOW = 128;
-const CF2_RETAINED = 1, CF2_MESH = 4, CF2_SPRITE = 8, CF2_OWN = 16, CF2_LIGHT = 32, CF2_ODDVIS = 64, CF2_REC = CF2_SPRITE | CF2_OWN;
+const CF2_MESH = 4, CF2_SPRITE = 8, CF2_OWN = 16, CF2_LIGHT = 32, CF2_ODDVIS = 64, CF2_REC = CF2_SPRITE | CF2_OWN;
 const FL_KIND = 64, FL_SPRITE = 128; // cull.rs: main-list rows written from a cullkinds.js record; of a Sprite
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4;
@@ -261,39 +261,21 @@ function materialRecord( m ) {
 }
 
 // Mesh / Line / Points: object.geometry and object.material are accessors that keep GEOM / MAT current.
-// The JS objects themselves are also kept by slot, so that the per-render code reaches the geometry and the
-// material of a position (slot, from the shared order) without touching the Object3D.
+// Nothing here may hold the JS objects from a module-level table: a material or geometry that leads back to its mesh
+// (onBeforeCompile, userData, a dispose listener) would keep all of them alive for good. The per-render code finds
+// them by order position on the scene's own cache (c.geos, c.bmats: syncBound).
+//
+// Only the latest few thousand are noted here, until the running task ends. That is for the garbage collector: it lays
+// objects out in the order it finds them, and found through the scene, each between its mesh and its attributes, they
+// cost the per-render sync a cache miss more apiece (10,000 meshes with a geometry and a material each: 1.1 ms).
 
-const SG = [], SM = [], ST = []; // by slot: geometry, material, token of the object that put them there
-let tokens = 0;
-const SLOT_SPAN = 4194304; // more than any slot index
+const RECENT = 4096;
+const _geos = [], _mats = [];
+let geoAt = 0, matAt = 0, noted = false;
 
-// when the object (and every view of its slot) is collected, its two references go; the token tells a
-// recycled slot's new occupant from the old one
-const retained = /*@__PURE__*/ new FinalizationRegistry( held => {
+function forget() { _geos.length = _mats.length = geoAt = matAt = 0; noted = false; }
 
-	const i = held % SLOT_SPAN;
-	if ( ST[ i ] === ( held - i ) / SLOT_SPAN ) { SG[ i ] = undefined; SM[ i ] = undefined; }
-
-} );
-
-function slotOf( o, p ) {
-
-	const i = o[ kI ];
-
-	if ( ( U8[ p + R_CF2 ] & CF2_RETAINED ) === 0 ) { // first bind of this object
-
-		U8[ p + R_CF2 ] |= CF2_RETAINED;
-		for ( let j = SG.length; j <= i; j ++ ) { SG.push( undefined ); SM.push( undefined ); ST.push( 0 ); } // dense: stays a fast array
-		const t = ++ tokens;
-		ST[ i ] = t; SG[ i ] = undefined; SM[ i ] = undefined;
-		retained.register( o[ kSlot ], t * SLOT_SPAN + i );
-
-	}
-
-	return i;
-
-}
+function note() { noted = true; queueMicrotask( forget ); }
 
 export function bindGeometry( o, g ) {
 
@@ -302,7 +284,8 @@ export function bindGeometry( o, g ) {
 	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
 	writes ++;
-	SG[ slotOf( o, p ) ] = g;
+	if ( noted === false ) note();
+	_geos[ geoAt ++ & ( RECENT - 1 ) ] = g;
 	const r = geometryRecord( g ); // may grow the memory: the arrays are read after it
 	MEM_U32[ ( p + R_GEOM ) >>> 2 ] = r;
 	const cf = U8[ p + R_CF ];
@@ -323,7 +306,8 @@ export function bindMaterial( o, m ) {
 	if ( p === undefined ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
 	writes ++;
-	SM[ slotOf( o, p ) ] = m;
+	if ( noted === false ) note();
+	_mats[ matAt ++ & ( RECENT - 1 ) ] = m;
 	const r = materialRecord( m );
 	MEM_U32[ ( p + R_MAT ) >>> 2 ] = r;
 	if ( ( U8[ p + R_CF ] & CF_KINDED ) !== 0 ) bindVersion ++;
@@ -469,6 +453,42 @@ function derive( c, ord ) {
 
 }
 
+// c.geos / c.bmats: the geometry and material bound at each position the kernel decides. An object is read only where its
+// record names another slot than the one kept (c.geoSlot, c.matSlot; 0, no slot, is read every time): what is kept here
+// is alive, so its slot is still its own, and the same slot is the same object whatever moved in the order meanwhile.
+function syncBound( c, ord ) {
+
+	const { geos, bmats: mats, geoSlot, matSlot, rec, fastPos } = c, objs = ord.objs, count = ord.count, U32 = MEM_U32;
+	while ( geos.length < count ) { geos.push( null ); mats.push( null ); geoSlot.push( 0 ); matSlot.push( 0 ); } // dense
+	geos.length = mats.length = geoSlot.length = matSlot.length = count;
+
+	for ( let k = 0, j = 0; k < count; k ++ ) {
+
+		if ( j < fastPos.length && fastPos[ j ] === k ) {
+
+			j ++;
+			const p = rec[ k ], g = U32[ ( p + R_GEOM ) >>> 2 ], m = U32[ ( p + R_MAT ) >>> 2 ];
+			if ( g === 0 || g !== geoSlot[ k ] ) { geoSlot[ k ] = g; geos[ k ] = objs[ k ][ kGeometry ]; }
+			if ( m === 0 || m !== matSlot[ k ] ) { matSlot[ k ] = m; mats[ k ] = objs[ k ][ kMaterial ]; }
+
+		} else if ( geos[ k ] !== null || mats[ k ] !== null ) { geoSlot[ k ] = matSlot[ k ] = 0; geos[ k ] = mats[ k ] = null; }
+
+	}
+
+}
+
+// The tree under this order changed and no render has followed (slab.js dropLapsed): hold none of its objects.
+function lapse( ord ) {
+
+	const c = ord.cache;
+	if ( c.ordStamp === ord.stamp && ord.objs.length > 0 ) return; // rendered since
+	c.ordStamp = - 1; c.bindVersion = 0;
+	c.geos.length = c.bmats.length = c.geoSlot.length = c.matSlot.length = c.geoms.length = c.mats.length = 0;
+	c.lods = c.lodObjs = c.fastE = null;
+	kindsClear( c.kinds );
+
+}
+
 // the distinct geometries and materials bound to the fast objects of an order (read from the records)
 let epoch = 0;
 
@@ -478,11 +498,13 @@ function collect( c, ord, scene ) {
 	if ( epoch === 0 ) epoch = 1;
 
 	const geoms = c.geoms, geomSph = c.geomSph, geomSt = c.geomSt, geomDr = c.geomDr, geomFl = c.geomFl, mats = c.mats, matFl = c.matFl, matSt = c.matSt;
-	const rec = c.rec, fastPos = c.fastPos, at = ord.ptr >>> 2, U32 = MEM_U32;
+	const rec = c.rec, fastPos = c.fastPos, U32 = MEM_U32;
 	geoms.length = 0; geomSph.length = 0; geomSt.length = 0; geomDr.length = 0; geomFl.length = 0; mats.length = 0; matFl.length = 0; matSt.length = 0;
 	let esc = c.escKinds;
 	const x = c.kinds, objs = ord.objs;
 	kindsClear( x );
+	syncBound( c, ord );
+	const GEOS = c.geos, MATS = c.bmats;
 	// a slot's index in a column is constant; slots under SPACE_SLOTS (block 0) are base + slot, no directory read
 	const gm0 = GS !== null && GS.blocks > 0 ? GMARK.at( 0 ) : 0, mm0 = MS !== null && MS.blocks > 0 ? MMARK.at( 0 ) : 0;
 
@@ -493,16 +515,16 @@ function collect( c, ord, scene ) {
 
 		if ( m === 0 || U8[ p + R_KIND ] !== K_FAST ) { // decided from a record of its own (cullkinds.js), unless it has no slots
 
-			const slot = U32[ at + 3 * k ], sprite = ( U8[ p + R_CF2 ] & CF2_SPRITE ) !== 0;
-			if ( sprite || ( g !== 0 && ( m !== 0 || Array.isArray( SM[ slot ] ) ) ) ) kindsAdd( x, k, objs[ k ], sprite, ( U8[ p + R_CF2 ] & CF2_OWN ) !== 0, SG[ slot ], g, SM[ slot ], m );
+			const sprite = ( U8[ p + R_CF2 ] & CF2_SPRITE ) !== 0;
+			if ( sprite || ( g !== 0 && ( m !== 0 || Array.isArray( MATS[ k ] ) ) ) ) kindsAdd( x, k, objs[ k ], sprite, ( U8[ p + R_CF2 ] & CF2_OWN ) !== 0, GEOS[ k ], g, MATS[ k ], m );
 			else esc ++;
 			if ( U8[ p + R_KIND ] !== K_FAST ) continue;
 
 		} else if ( g === 0 ) esc ++; // no record: stock code every render
 
 		// indices into the columns are constant for the life of a slot: kept for the per-render sync
-		if ( g !== 0 ) { const q = g < SPACE_SLOTS ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( SG[ U32[ at + 3 * k ] ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); geomDr.push( G.DRAW.at( g ) ); geomFl.push( G.FLAGS.at( g ) ); } }
-		if ( m !== 0 ) { const q = m < SPACE_SLOTS ? mm0 + m : MMARK.at( m ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; mats.push( SM[ U32[ at + 3 * k ] ] ); matFl.push( M.FLAGS.at( m ) ); matSt.push( M.STAMP.at( m ) ); } }
+		if ( g !== 0 ) { const q = g < SPACE_SLOTS ? gm0 + g : GMARK.at( g ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; geoms.push( GEOS[ k ] ); geomSph.push( G.SPHERE.at( g ) ); geomSt.push( G.STAMP.at( g ) ); geomDr.push( G.DRAW.at( g ) ); geomFl.push( G.FLAGS.at( g ) ); } }
+		if ( m !== 0 ) { const q = m < SPACE_SLOTS ? mm0 + m : MMARK.at( m ); if ( U32[ q ] !== epoch ) { U32[ q ] = epoch; mats.push( MATS[ k ] ); matFl.push( M.FLAGS.at( m ) ); matSt.push( M.STAMP.at( m ) ); } }
 
 	}
 
@@ -660,12 +682,11 @@ function projectStock( object, camera, groupOrder, sortObjects, list, state, obj
 // flag is in their records) and without storing a flag that already has the value: with many LODs those stores and
 // the cache misses behind them cost more than the rest of the pass. An update that is not three's, a level object
 // this module knows nothing about or a world matrix user code holds: the LOD's own update().
-const _lodDone = []; // those of this pass: a resumed walk does not call them again
+let _lodDone = null; // those of this pass (a WeakSet, once there is one): a resumed walk does not call them again
 const LOD_LEVELS = 8; // levels kept per LOD; one with more uses its own update()
 
 function updateLods( c, ord, camera ) {
 
-	_lodDone.length = 0;
 	const lods = c.lods, lodPos = c.lodPos, lodFlags = c.lodFlags, lodWorld = c.lodWorld, rec = c.rec, order = ord.ptr >>> 2, cam = camera.layers.mask;
 	// a level's object as last seen, and its record address (0: use its visible property)
 	if ( c.lodObjs === null ) { c.lodObjs = new Array( lods.length * LOD_LEVELS ).fill( null ); c.lodRecs = new Uint32Array( lods.length * LOD_LEVELS ); }
@@ -709,7 +730,7 @@ function updateLods( c, ord, camera ) {
 
 		}
 
-		if ( own === false ) { _lodDone.push( lod ); lod.update( camera ); continue; }
+		if ( own === false ) { ( _lodDone || ( _lodDone = new WeakSet() ) ).add( lod ); lod.update( camera ); continue; }
 		if ( l <= 1 ) continue;
 
 		const e = worldOf( camera ).elements, x = lodWorld[ j ];
@@ -826,7 +847,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// the list's DrawItem table is not valid for this render unless the kernel path below finishes it
 	const tbl = list[ kDrawItems ];
 	if ( tbl !== undefined ) tbl.drop();
-	_pending = null;
+	_pending = false; _lodDone = null;
 
 	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
@@ -844,7 +865,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false, children: scene.children, childCount: scene.children.length,
 			fastPos: [], fastFlags: [], fastE: null, fastB: null, escKinds: 0, mostlyStock: false,
-			bindVersion: 0, geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
+			bindVersion: 0, geos: [], bmats: [], geoSlot: [], matSlot: [], geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
 
 	}
@@ -861,6 +882,7 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
+	ord.cache = c; ord.lapse = lapse;
 	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof
 	if ( c.ordStamp !== ord.stamp ) derive( c, ord );
 	if ( _prof ) cullStats.msDerive += performance.now() - tp; // derive alone
@@ -1018,7 +1040,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	coverage.handled ++;
 	t.kernelRows();
 	const r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth );
-	_lodDone.length = 0;
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
 	return r;
@@ -1033,9 +1054,6 @@ const _stale = [];
 
 /** The byte address of a slab-backed object's record in the object column (undefined without a slot). */
 export function recordOf( o ) { return o[ kC ]; }
-
-/** By object slot: the geometry / material its Mesh / Line / Points accessor last bound (the JS objects). */
-export { SG as slotGeometries, SM as slotMaterials };
 
 /** Marks three's own intersectsFrustum implementations (Mesh, Line, Points), which the kernels reproduce. */
 export { kStock as kStockFrustum };
@@ -1109,7 +1127,7 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 		} else if ( object.isLOD ) {
 
-			if ( object.autoUpdate === true && _lodDone.includes( object ) === false ) object.update( camera );
+			if ( object.autoUpdate === true && ( _lodDone === null || _lodDone.has( object ) === false ) ) object.update( camera );
 
 		} else projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
 
@@ -1296,7 +1314,7 @@ function permFromRows( t, list ) {
 }
 
 // The table is complete for this render: PERM from the kernel when the lists are in the kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
-let _pending = null, _pendingOpaque = null; // a table whose PERM waits for the JS sort of its list
+let _pending = false; // the table of _shifted waits for the JS sort of its list (its PERM)
 // the last table finished (background may unshift into its list later in the same render). Held weakly: a strong
 // reference kept the last frame's table and opaque list, and with them every object of that frame, alive after the
 // scene had dropped them and the renderer had been disposed (the gate's churn check: a whole burst, 13,940 slots).
@@ -1321,7 +1339,7 @@ function finishTable( t, ok, r, list, sortObjects, stamp, depth ) {
 
 	} else {
 
-		_pending = t; _pendingOpaque = list.opaque; // the caller sorts next (the items carry their rows)
+		_pending = true; // the caller sorts next (the items carry their rows)
 
 	}
 
@@ -1334,8 +1352,8 @@ function finishTable( t, ok, r, list, sortObjects, stamp, depth ) {
 /** 3RS-HOOK (WebGLRenderList.sort wrapper): the list was sorted by three's code; its table's PERM follows. */
 export function cullSorted( opaque, transmissive, transparent ) {
 
-	if ( _pending !== null && _pendingOpaque === opaque ) { _pending.permFrom( opaque, transmissive, transparent ); cullStats.permSort ++; }
-	_pending = null; _pendingOpaque = null;
+	if ( _pending === true && _shiftedOpaque.deref() === opaque ) { _shifted.deref().permFrom( opaque, transmissive, transparent ); cullStats.permSort ++; } // the list holds its table
+	_pending = false;
 
 }
 
@@ -1357,12 +1375,14 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 	const objs = ord.objs;
 	const opaque = list.opaque, transmissive = list.transmissive, transparent = list.transparent;
 	const nvis = t.n; // the kernel's rows
+	if ( c.bindVersion !== bindVersion ) syncBound( c, ord ); // user code since collect (a LOD's update, a getter) bound others
+	const GEOS = c.geos, MATS = c.bmats;
 
 	// three's own code runs inside this loop (objects.update, the stock path of an escape) and may allocate
 	// slab memory, which replaces the arrays: they are fetched again whenever slab.generation has moved.
 	// Giving stock-built items rows may move the table's columns: their indices are fetched again after that.
 	let F64 = slab.F64, U32 = slab.U32, U8m = slab.U8, gen = slab.generation;
-	let OPOS = t.OPOS, LF = t.LF, GO = t.GO, RO = t.RO, Z = t.Z, OID = t.OID, OSLOT = t.OSLOT, blk = t.block;
+	let OPOS = t.OPOS, LF = t.LF, GO = t.GO, RO = t.RO, Z = t.Z, OID = t.OID, blk = t.block;
 	// the kernel's order will be the lists' (byRust: no sort function of the user's; not a NaN key among its rows): it
 	// has it already, unless stock code decides some position: then it sorts when those items have rows too (cull_sort)
 	const sorted = byRust && U32[ P_U32 + 16 ] !== 0;
@@ -1372,7 +1392,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 	// items already in the lists (pushed before this pass: XR's depth-sensing mesh) get the first stock rows
 	_stockN[ 0 ] = _stockN[ 1 ] = _stockN[ 2 ] = 0;
 	let ok = account( t, list, NO_SLOT, 0, 0, 0 );
-	if ( t.block !== blk ) { OPOS = t.OPOS; LF = t.LF; GO = t.GO; RO = t.RO; Z = t.Z; OID = t.OID; OSLOT = t.OSLOT; blk = t.block; }
+	if ( t.block !== blk ) { OPOS = t.OPOS; LF = t.LF; GO = t.GO; RO = t.RO; Z = t.Z; OID = t.OID; blk = t.block; }
 
 	// one pass in traversal order, exactly the pushes stock makes: render items are created while
 	// the objects are still hot in the cache; _pos remembers where each of the kernel's entries landed.
@@ -1409,7 +1429,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			}
 
 			if ( slab.generation !== gen ) { F64 = slab.F64; U32 = slab.U32; U8m = slab.U8; gen = slab.generation; }
-			if ( t.block !== blk ) { OPOS = t.OPOS; LF = t.LF; GO = t.GO; RO = t.RO; Z = t.Z; OID = t.OID; OSLOT = t.OSLOT; blk = t.block; }
+			if ( t.block !== blk ) { OPOS = t.OPOS; LF = t.LF; GO = t.GO; RO = t.RO; Z = t.Z; OID = t.OID; blk = t.block; }
 
 		} else {
 
@@ -1446,14 +1466,13 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 			if ( cls !== LIST_NONE ) {
 
-				// everything a render item holds is in the row or cached by slot: the object is not touched
-				const slot = U32[ OSLOT + e ];
+				// everything a render item holds is in the row or cached by position: the object is not touched
 				if ( sorted ) _pos[ e ] = ( cls === 0 ? opaque : ( cls === 1 ? transmissive : transparent ) ).length;
 
-				if ( ( lf & FL_KIND ) === 0 ) list.pushItem( U32[ OID + e ], objs[ k ], SG[ slot ], SM[ slot ], F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls, 0, null );
+				if ( ( lf & FL_KIND ) === 0 ) list.pushItem( U32[ OID + e ], objs[ k ], GEOS[ k ], MATS[ k ], F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls, 0, null );
 				else if ( ( lf & FL_SPRITE ) !== 0 ) { const o = objs[ k ]; list.pushItem( U32[ OID + e ], o, o.geometry, o.material, F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls, 0, null ); } else {
 
-					const geometry = SG[ slot ], material = SM[ slot ], g = U32[ t.GROUP + e ];
+					const geometry = GEOS[ k ], material = MATS[ k ], g = U32[ t.GROUP + e ];
 					const group = g === NO_SLOT ? null : geometry.groups[ g ]; // - 1: a single material
 					list.pushItem( U32[ OID + e ], objs[ k ], geometry, group === null ? material : material[ group.materialIndex ], F64[ GO + e ], F64[ RO + e ], F64[ Z + e ], cls, U8m[ t.VAR + e ], group );
 
