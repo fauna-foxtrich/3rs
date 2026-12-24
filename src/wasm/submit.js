@@ -152,7 +152,7 @@ function headMatrix( gl, u, n, b, p ) {
 // a group, read live. `cw` is what stock took before setProgram.
 function headLive( R, ctx, o, geometry, material, program, cw ) {
 
-	const gl = R.gl, state = R.state, info = R.info.render;
+	const gl = R.gl, state = R.state;
 	const mv = mvSync( o, true );
 	if ( ctx.mvU !== null ) ctx.mvU.setValue( gl, mv );
 	if ( ctx.nmU !== null ) ctx.nmU.setValue( gl, o[ kNM ] );
@@ -169,8 +169,15 @@ function headLive( R, ctx, o, geometry, material, program, cw ) {
 	const count = end - start;
 	if ( count < 0 || count === Infinity ) return;
 	R.bindingStates.setup( o, material, program, geometry, index );
-	if ( wire ) state.setLineWidth( material.wireframeLinewidth * R.getTargetPixelRatio() );
-	const mode = wire ? 1 : 4;
+	drawLive( R, material, index, start, count );
+
+}
+
+// three's draw call after a setup in which user code ran: it reads the material's wireframe again there
+function drawLive( R, material, index, start, count ) {
+
+	const gl = R.gl, info = R.info.render, wire = material.wireframe === true, mode = wire ? 1 : 4;
+	if ( wire ) R.state.setLineWidth( material.wireframeLinewidth * R.getTargetPixelRatio() );
 	if ( index !== null ) { const a = R.attributes.get( index ); gl.drawElements( mode, count, a.type, start * a.bytesPerElement ); } else gl.drawArrays( mode, start, count );
 	info.calls ++;
 	if ( wire ) info.lines += count / 2; else info.triangles += count / 3;
@@ -532,9 +539,15 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 			}
 
-			if ( indexed ) gl.drawElements( 4, dCount, type, dStart * bpe ); else gl.drawArrays( 4, dStart, dCount );
-			info.calls ++;
-			info.triangles += dCount / 3;
+			if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) drawLive( R, material, index, dStart, dCount );
+			else {
+
+				if ( indexed ) gl.drawElements( 4, dCount, type, dStart * bpe ); else gl.drawArrays( 4, dStart, dCount );
+				info.calls ++;
+				info.triangles += dCount / 3;
+
+			}
+
 
 			if ( head === true ) { pending = false; nHead ++; } else { pending = true; nFast ++; }
 			last = k; k ++;
