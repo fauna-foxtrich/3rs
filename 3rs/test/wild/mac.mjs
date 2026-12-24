@@ -114,11 +114,11 @@ if ( process.argv[ 1 ] === import.meta.filename ) {
 
 	const n = Math.min( ...runs.map( r => r.js.length ) ), sort = a => a.slice().sort( ( x, y ) => x - y ), at = ( a, q ) => a[ Math.floor( ( a.length - 1 ) * q ) ], mean = x => x.reduce( ( s, y ) => s + y, 0 ) / x.length, f = x => x.toFixed( 3 );
 	const drawn = runs[ 0 ].calls.map( ( c, i ) => c > 0 ? i : - 1 ).filter( i => i >= 0 && i < n ); // a frame that draws nothing is no frame ( an app that draws when something changed )
-	const least = ( v, k ) => { const rs = runs.filter( r => r.v === v ); return drawn.map( i => Math.min( ...rs.map( r => r[ k ][ i ] ) ) ); }; // of each frame the quickest of its runs
+	const each = ( v, k ) => { const rs = runs.filter( r => r.v === v ); return drawn.map( i => mean( rs.map( r => r[ k ][ i ] ) ) ); }; // of each frame the mean of its runs
 	console.log( `${ name }: ${ drawn.length } frames that draw, of ${ n }; ${ mean( drawn.map( i => runs[ 0 ].calls[ i ] ) ).toFixed( 0 ) } draw calls and ${ mean( runs[ 0 ].objects.filter( x => x > 0 ) ).toFixed( 0 ) } objects each; runs ${ runs.map( r => r.v ).join( ', ' ) }` );
 	for ( const k of [ 'js', 'render', 'done' ] ) {
 
-		const a = least( 'stock', k ), b = least( '3rs', k );
+		const a = each( 'stock', k ), b = each( '3rs', k );
 		console.log( `   ${ { js: 'page JavaScript', render: 'of it in render()', done: 'until the GPU is done' }[ k ] } ms, stock / 3rs: mean ${ f( mean( a ) ) } / ${ f( mean( b ) ) } (${ ( mean( b ) / mean( a ) ).toFixed( 2 ) }), median ${ f( at( sort( a ), 0.5 ) ) } / ${ f( at( sort( b ), 0.5 ) ) }, 95% ${ f( at( sort( a ), 0.95 ) ) } / ${ f( at( sort( b ), 0.95 ) ) }; each run ${ runs.map( r => f( mean( drawn.map( i => r[ k ][ i ] ) ) ) ).join( ', ' ) }` );
 
 	}
@@ -126,7 +126,7 @@ if ( process.argv[ 1 ] === import.meta.filename ) {
 	for ( const v of [ 'stock', '3rs' ] ) {
 
 		if ( ! fs.existsSync( file3( v ) ) ) continue;
-		const s = parts[ v ] = split( JSON.parse( fs.readFileSync( file3( v ) ) ), whose( dir, v ) ), render = mean( least( v, 'render' ) ), rest = mean( least( v, 'js' ) ) - render, gl = render * s.parts.gl / ( s.parts.gl + s.parts.render ), out = s.parts.three + s.parts.lib + s.parts.app;
+		const s = parts[ v ] = split( JSON.parse( fs.readFileSync( file3( v ) ) ), whose( dir, v ) ), render = mean( each( v, 'render' ) ), rest = mean( each( v, 'js' ) ) - render, gl = render * s.parts.gl / ( s.parts.gl + s.parts.render ), out = s.parts.three + s.parts.lib + s.parts.app;
 		console.log( `   ${ v }: render ${ f( render ) } ( WebGL itself ${ f( gl ) }, three ${ f( render - gl ) } ), rest of three ${ f( rest * s.parts.three / out ) }, app ${ f( rest * s.parts.app / out ) }, other libraries ${ f( rest * s.parts.lib / out ) } ms a frame   ( profile, ms in all: ${ Object.entries( s.parts ).map( ( [ k, t ] ) => k + ' ' + ( t / 1000 ).toFixed( 0 ) ).join( ', ' ) }, gc ${ ( s.gc / 1000 ).toFixed( 0 ) } )` );
 
 	}
