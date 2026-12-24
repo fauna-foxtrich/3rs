@@ -18,8 +18,8 @@ for c in re.findall(r's\.\w+ === [\w.]+', body): M['binding: ' + c] = (A, body, 
 def m(name, f, a, b): M[name] = (f, a, b)
 m('update: protosMoved', X, ' ) === false ) protosMoved();', ' ) === false ) ;')
 m('begin: verifyBindings', A, '	if ( ms.loose ) verifyBindings( ms );\n	ms.prev', '	ms.prev')
-m('listener: protosMoved', A, '	protosMoved();\n	if ( current.loose )', '	if ( current.loose )')
-m('listener: verifyBindings', A, '	if ( current.loose ) verifyBindings( current );', '')
+m('listener: protosMoved', A, '	protosMoved();\n	if ( ms.loose ) verifyBindings( ms );\n\n}', '	if ( ms.loose ) verifyBindings( ms );\n\n}')
+m('listener: verifyBindings', A, '	protosMoved();\n	if ( ms.loose ) verifyBindings( ms );\n\n}', '	protosMoved();\n\n}')
 m('protosMoved: kfGen', A, '	kfGen ++;\n	wbGen ++;', '	wbGen ++;')
 m('protosMoved: wbGen', A, '	kfGen ++;\n	wbGen ++;', '	kfGen ++;')
 m('protosMoved: restored', A, '		protos.seen = null; // restored', '		return;')
@@ -53,6 +53,12 @@ m('loose: values refreshed', A, 'stride: loose.has( interpolant.sampleValues ) ?
 m('loose: times out of order', A, '					f32.set( times, pt ); f32.set( values, u32[ e4 + 1 ] >>> 2 );\n', '')
 m('loose: cubic in JS', A, '		if ( loose.has( times ) || loose.has( values ) ) return - 1; // it reads', '		// it reads')
 m('loose: three\'s own edits', A, '	F32.set( array, off >>> 2 );\n', '')
+m('arrays: only if changed', A, '			if ( U8[ s.changed ] === 0 ) continue;\n', '')
+m('arrays: one element', A, '			if ( s.index !== - 1 ) array[ s.index ] = f64[ from ];\n			else for', '			for')
+m('arrays: matrixWorldNeedsUpdate', A, 'NO_SLOT : b.targetObject[ kI ];', 'NO_SLOT : NO_SLOT;')
+m('arrays: another length', A, 'array.length !== pm.valueSize', 'false')
+m('arrays: order against JS bindings on arrays', A, ' || ( stores.length > 0 && ( Array.isArray( b.resolvedProperty ) || ArrayBuffer.isView( b.resolvedProperty ) ) )', '')
+m('arrays: patched apply', A, 'evaluable( pm ) === false || pm.apply !== stockPM.apply', 'evaluable( pm ) === false')
 m('keyframes: tables rebuilt', A, 'at.gen !== ms.gen + kfGen )', 'at.gen - ms.gen < 1 )')
 m('keyframes: pending commands run first', A, '	if ( nCmd > 0 ) flush(); // a pending command reads it\n', '')
 m('keyframes: factories do not retire', A, '	making = true;\n\n	try {', '	making = false;\n\n	try {')
@@ -83,10 +89,10 @@ def run(name):
             s = open(f'{d}/{f}').read()
             if s.count(a) != 1 or a == b: return name, None, f'PATTERN x{s.count(a)}'
             open(f'{d}/{f}', 'w').write(s.replace(a, b))
-        for scenario in ['anim-patch.js', 'keyframes-held.js']:
+        for scenario in ['anim-patch.js', 'keyframes-held.js', 'morph-apply.js']:
             r = subprocess.run(['node', '3rs/diff/node-run.mjs', scenario, os.environ.get('SEEDS', '1')], cwd=d, capture_output=True, text=True)
             if r.returncode != 0: break
-        out = [l for l in (r.stdout + r.stderr).split('\n') if ( 'anim-patch' in l or 'keyframes-held' in l ) and 'file://' not in l and 'throw' not in l or 'Error' in l]
+        out = [l for l in (r.stdout + r.stderr).split('\n') if ( 'anim-patch' in l or 'keyframes-held' in l or 'morph-apply' in l ) and 'file://' not in l and 'throw' not in l or 'Error' in l]
         return name, r.returncode != 0, (out[-1] if out else '')[:200]
     finally: shutil.rmtree(d)
 

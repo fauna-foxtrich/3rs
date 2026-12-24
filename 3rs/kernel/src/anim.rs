@@ -3,7 +3,7 @@
 //! Exports are prefixed `anim_`. All pointers are byte offsets into linear memory, supplied by
 //! src/wasm/anim.js, which owns allocation.
 
-use super::{mark_trs_written, mul, world};
+use super::{mark_needs_update, mark_trs_written, mul, world};
 use super::exact::sqrt;
 use super::host::{js_acos, js_sin};
 
@@ -12,6 +12,7 @@ const F_NEEDS: u8 = 2;
 static IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
 const NO_BONE: u32 = 0xFFFF_FFFF;
+const NO_SLOT: u32 = 0xFFFF_FFFF;
 
 // ---- Skeleton.update ------------------------------------------------------------------------
 // table: n entries of [slot: u32, inverse: u32 (byte offset of 16 f64)]; slot NO_BONE = stock's
@@ -155,13 +156,14 @@ pub struct Command {
 #[repr(C)]
 pub struct Apply {
     buf: *mut f64,
-    dest: *mut f64,  // position / quaternion / scale of the target in the slab
+    dest: *mut f64,  // position / quaternion / scale of the target in the slab; null: JS stores the value
     flags: *mut u8,  // the target's slab flag byte
     stale: *mut u8,  // ROT_STALE byte of the target when dest is its quaternion, else null
-    slot: u32,       // the target's slot, for the seam's dirty tracking
+    slot: u32,       // the target's slot, for the seam's dirty tracking; without a dest: NO_SLOT if there is no flag to set
     stride: u8,
     mix: u8,
-    _pad: u16,
+    changed: u8, // out, without a dest: whether JS has to store the value
+    _pad: u8,
 }
 
 // `pp[i]` with JS semantics: None is `undefined`.
@@ -472,7 +474,7 @@ unsafe fn accumulate_additive(buf: *mut f64, stride: isize, mix: u8, weight: f64
 /// The evaluate + accumulate loops of AnimationAction._update for `ncmd` actions, then
 /// PropertyMixer.apply for `napply` bindings (binding.setValue included).
 #[no_mangle]
-pub unsafe extern "C" fn anim_mix(cmds: *const Command, ncmd: usize, apply: *const Apply, napply: usize, accu_index: u32) {
+pub unsafe extern "C" fn anim_mix(cmds: *const Command, ncmd: usize, apply: *mut Apply, napply: usize, accu_index: u32) {
     for c in 0..ncmd {
         let cmd = &*cmds.add(c);
         let additive = cmd.flags & 1 != 0;
@@ -494,7 +496,7 @@ pub unsafe extern "C" fn anim_mix(cmds: *const Command, ncmd: usize, apply: *con
 
     let accu_index = accu_index as isize;
     for k in 0..napply {
-        let a = &*apply.add(k);
+        let a = &mut *apply.add(k);
         let buf = a.buf;
         let stride = a.stride as isize;
         let offset = accu_index * stride + stride;
@@ -508,6 +510,19 @@ pub unsafe extern "C" fn anim_mix(cmds: *const Command, ncmd: usize, apply: *con
         }
         if weight_additive > 0.0 {
             mix_region_additive(buf, offset, 4 * stride, 1.0, stride, a.mix);
+        }
+        if a.dest.is_null() {
+            a.changed = 0;
+            for i in stride..stride + stride {
+                if *buf.offset(i) != *buf.offset(i + stride) {
+                    a.changed = 1;
+                    if a.slot != NO_SLOT {
+                        mark_needs_update(a.slot as usize); // targetObject.matrixWorldNeedsUpdate = true
+                    }
+                    break;
+                }
+            }
+            continue;
         }
         for i in stride..stride + stride {
             if *buf.offset(i) != *buf.offset(i + stride) {

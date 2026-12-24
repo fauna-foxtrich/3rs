@@ -55,7 +55,7 @@ In every tested case 3rs now keeps no more than stock.
 | batched `live` | WeakRefs to states | | no |
 | batched state `mesh` | the mesh, reached from texture images that a clone shares | | clone kept the source alive: **fixed** (WeakRef) |
 | raycast registry's held value | index, position and their arrays | geometry's death | **yes** (`onUpload` closure): **fixed** (WeakRefs) |
-| anim `current` | the running mixer | end of update | after a listener that threw: **fixed** (WeakRef) |
+| anim `current` | the running mixer | end of update | after a listener that threw: **fixed** (`mixerThrew` clears it; a WeakRef before fix/horse) |
 | anim `_src.array` | last skinned arrays | next skinned bounds or raycast | until then: **fixed** |
 | anim `ms.js` | bindings, on the mixer | next update | held uncached nodes: **fixed** |
 | anim `protos.seen` | functions user code put on three's prototypes | next mixer update after they are restored | until then only |
