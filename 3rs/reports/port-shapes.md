@@ -1,0 +1,109 @@
+# Shape builders, edge extractors and path sampling in Rust (branch port/shapes, from cce2c49)
+
+New: `3rs/kernel/src/solids.rs`, `src/wasm/solids.js` (switch name `solids`), its own wasm module `solids.wasm` in window 7
+(0x230000). `shape.rs` / `shape.js` gain `CurvePath.getSpacedPoints` and one bug fix.
+
+## Moved
+
+| three's function | stock code lines that no longer run | how |
+|---|--:|---|
+| CircleGeometry | 28 | one call builds all buffers, a second narrows the index |
+| RingGeometry | 39 | same |
+| CylinderGeometry, ConeGeometry | 105 | same, caps and group counts included |
+| LatheGeometry | 79 | same |
+| TorusGeometry | 39 | same |
+| TorusKnotGeometry | 60 | same |
+| CapsuleGeometry | 83 | same |
+| PolyhedronGeometry (Tetra, Octa, Icosa, Dodeca) | 144 | position and uv in one call; the closing `computeVertexNormals` / `normalizeNormals` stay calls on the geometry (the geom organ does them) |
+| EdgesGeometry | 63 | one call finds the edges, one writes the positions |
+| WireframeGeometry | 47 | same |
+| CurvePath.getSpacedPoints (Path, Shape) | 8, plus getPoint, getPointAt, getUtoTmapping, getPoint of the curve per point | one call, over the arc-length tables stock has cached |
+
+Trunk already had, for three's own curve classes: getPoints, getSpacedPoints, getLengths, computeFrenetFrames,
+CurvePath.getPoints, triangulateShape, ShapePath.toShapes. The getUtoTmapping loop runs in Rust inside those.
+
+## Not moved, and why
+
+- `getUtoTmapping`, `getPointAt`, `getTangent` called singly: one binary search over a cached array; a crossing would first copy the array.
+- `CurvePath.getPoint`, `getLength`, `getCurveLengths`: a handful of operations per curve; the lengths themselves are already in Rust.
+- `ShapeUtils.area`, `isClockWise`: x0.37 to x0.48 at every size when tried (reports/shape.md); the copy costs more than the sum.
+- Lone LineCurve and EllipseCurve `getPoints`: declined on trunk by measurement (reports/shape.md), unchanged.
+- `ShapePath` moveTo / lineTo and friends, `Path.setFromPoints`: a few operations per call, all object creation.
+- `BufferGeometry` construction, attributes, `copy`, `fromJSON`: no loop.
+
+## Bit-exact
+
+`3rs/diff/scenarios/solids-ops.js` (about 8,760 records, 14.3 million numbers a seed) and `solids-paths.js` (375 records) against stock,
+no difference; no tolerance used. They cover seeded parameters; strings, NaN, infinities, fractions, zero and negative values
+in every position; the Uint16 / Uint32 switch on both sides of a largest index of 65,534; array types, classes, attribute
+order, ids, groups; the order in which a subclass sees addGroup, setAttribute and the normals calls; overridden
+`setIndex`; Vector2, Vector3, Triangle, Math, BufferGeometry and BufferAttribute methods patched after load; getters that build
+other geometries or throw; stale and tampered arc-length caches; user Curve subclasses and overridden getPoint / getPointAt.
+
+The kernel only takes plain input. Fractional segment counts (Circle and Ring do not floor theirs), non-finite or
+non-number parameters, fractional `detail`, interleaved, normalized or non-Float32 positions, indices out of range and anything patched
+or overridden run stock's code.
+
+One difference remains, only for impure getters: Lathe's points and a path's control points are read once, not once per vertex.
+Trunk's curve sampling already works this way.
+
+## Found on trunk
+
+1. **Fixed here.** A user getter on a control point that itself samples a curve or builds a shape corrupted the outer call
+   (shape.js keeps its half-read input in module variables): wrong points from getPoints, getSpacedPoints, getLengths, frames, ShapeGeometry and
+   ExtrudeGeometry, silently. Such a nested call now goes to stock. `solids-paths.js` tests it.
+2. **Not fixed, geom's.** `computeVertexNormals` and `normalizeNormals` ignore a patched `Vector3`, `Math.sqrt` or
+   `BufferAttribute.prototype.getX`, where stock honours them (with geom off the scenario is exact). The scenario leaves
+   out polyhedron normals in those cases only.
+3. **Documentation.** build.sh and lib.rs say each module's stack is in its own window. All modules' stack pointers really
+   start at 0x10000 (the global section of every .wasm says so): they share the core's stack area. Harmless while no module calls
+   another, since the host functions they import are only Math. build.sh's window check now allows a module with no static data.
+
+## Speed
+
+Mac (M1 Max), Node 22, `3rs/shape-test/bench-solids.mjs`, microseconds, medians of 7, Spotlight at 1.8%. Trunk and stock run
+the same code here (their columns agreed within noise).
+
+| | small | medium | large |
+|---|---|---|---|
+| Circle 8 / 32 / 4096 | 1.82 -> 1.63, x1.11 | 3.18 -> 2.30, x1.4 | 236 -> 105, x2.2 |
+| Ring 3x1 / 64x16 / 256x256 | 1.64 -> 1.43, x1.15 | 75.8 -> 14.8, x5.1 | 6320 -> 590, x10.7 |
+| Cylinder 3x1 / 32x1 / 256x256 | 2.57 -> 1.77, x1.45 | 11.2 -> 3.34, x3.4 | 7290 -> 680, x10.7 |
+| Lathe 3x12 / 10x32 / 256x256 | 3.40 -> 2.24, x1.5 | 20.1 -> 6.06, x3.3 | 5220 -> 605, x8.6 |
+| Torus 2x3 / 12x48 / 256x256 | 2.26 -> 1.86, x1.2 | 46.7 -> 10.6, x4.4 | 6390 -> 656, x9.7 |
+| TorusKnot 3x3 / 64x8 / 512x128 | 3.14 -> 2.23, x1.4 | 53.8 -> 16.3, x3.3 | 7160 -> 766, x9.3 |
+| Capsule 1x3 / 4x8 / 128x256 | 2.48 -> 1.89, x1.3 | 7.52 -> 2.93, x2.6 | 6630 -> 649, x10.2 |
+| Tetrahedron 0 / Icosahedron 4 / 64 | 2.80 -> 2.29, x1.2 | 108 -> 37.4, x2.9 | 20400 -> 4070, x5.0 |
+| Edges of box / sphere 32x16 / 256x128 | 11.9 -> 1.26, x9.5 | 1010 -> 24.5, x41 | 88000 -> 2010, x44 |
+| Wireframe of the same | 20.0 -> 1.26, x16 | 1850 -> 18.7, x99 | 179000 -> 1480, x121 |
+| Path.getSpacedPoints 24 / 50 / 1000, 4 curves | stock runs, x1.0 | 7.51 -> 3.27, x2.3 | 153 -> 26.8, x5.7 |
+
+Below 10 vertices stock runs (a circle of 3 segments was x0.97). Edges and Wireframe need no minimum (x1.5 for one triangle). A path goes to
+the kernel from 12 + 6 x curves points.
+
+**The first shape on a page is slower, once**: 1.26 to 2.4 ms against 0.53 to 0.55 ms (five fresh processes each), because the module is
+compiled then. Every off-frame organ has this cost; a page that makes one small cylinder and nothing else does not earn it back.
+
+## Size
+
+`solids.wasm` 15,402 B raw, 5,522 B gzipped, built with opt-level s (opt-level 3: 23,206 / 8,384). An app importing one of these classes
+grows by 11.9 KB min+gzip in the embedded build (EdgesGeometry 9.8), and the second such class is nearly free. Object3D, BoxGeometry
+and CatmullRomCurve3 apps: +1 or 2 B. ShapeGeometry: +1.5 KB.
+
+The brief named the geom module as the home. I tried that first: it added 7.9 KB gzipped to geom.wasm, which every app with a
+BufferGeometry carries, so I gave the organ a module of its own. **For the merge:** window 6 is left free in case another branch of this
+wave took "the next free one"; `lib.rs`, `Cargo.toml` and `build.sh` get one line each; rebuild the .wasm.js files.
+
+## Tests
+
+On Thor, commit 2a994aabc (only this report and the lab notes come after it), Chrome for Testing 156:
+
+- Gate parts: deviations PASS (0 new), unit PASS (+0 -0), oracle PASS (4985 cases x 3 configurations, 45 within tolerance).
+- `solids.scenario.mjs`: 43.2 million numbers, 0 mismatches. `async.scenario.mjs` with solids added: 740 million, 0 mismatches.
+- `3rs/shape-test/mutants-solids.mjs`: 99 of 100 caught. The one that gets through drops `!nan &&` in `face()`. By my reasoning no
+  input reaches it: the glue declines NaN and infinite vertices, and two corners small enough to have a longitude rule out an
+  overflow at the third. That is an argument, not a proof; the check stays, and the case where a user passes NaN is in the scenario.
+- On 89162477d (same kernel and glue): bundle PASS, shape-ops and geom-ops bit-exact.
+
+Not run: the gate's diff, coverage, trace, churn, pixels and speed parts; growth-stress with solids.
+

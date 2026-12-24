@@ -1,0 +1,13 @@
+# Lab notes: port/shapes
+
+Result and numbers: `reports/port-shapes.md`. Entries without a clock time were written up afterwards, in order.
+
+- 2026-12-23 Trunk already covers the curve samplers, frames, triangulation and toShapes. Left: the ten builders, CurvePath.getSpacedPoints.
+- 2026-12-23 Dead end: builders in the geom module. geom.wasm +7.9 KB gz, paid by every BufferGeometry app. Own module `solids` instead.
+- 2026-12-23 opt-level 3 is 8,384 B gz against 5,522 for s; kept s.
+- 2026-12-23 Circle of 3 segments x0.97, so below 10 vertices stock runs. ShapeUtils.area stays declined (x0.37 to x0.48).
+- 2026-12-23 Found a trunk bug: a getter that samples a curve corrupted the outer call in shape.js. Fixed with a re-entrancy guard.
+- 2026-12-23 First mutant run (Thor, 89162477d): 94 of 100. Scenarios strengthened: full-turn lathes at 49/98/103/107, negative capsule
+  radius, overflowing polyhedra, Math.round ties, several NaN payloads, `coverage.handled` instead of crossings.
+- 2026-12-23 17:11 PST 2a994aabc: a NaN corner in the scenario shows the glue declines it, so the `!nan` mutant has no input I can find.
+- 2026-12-23 17:22 to 17:38 PST Thor, 2a994aabc: deviations, unit, oracle PASS; solids and async scenarios 0 mismatches; mutants 99 of 100.
