@@ -24,7 +24,7 @@
 //   frame 4  local clipping off  frame 5  plain
 //
 // shadowbatched (PCF): a BatchedMesh first in the scene (its own hook: the walk goes on), plain casters after it, a
-// BatchedMesh with a customSort (user code: stock), a subclass of BatchedMesh (stock), a sun and a point light.
+// BatchedMesh with a customSort (user code: stock) halfway, a subclass of BatchedMesh (stock) at three quarters, a sun and a point light.
 //   frame 1  instances moved and hidden; the first BatchedMesh's perObjectFrustumCulled off
 //   frame 2  BatchedMesh.prototype.onBeforeShadow wrapped (user code: stock); sortObjects off on the customSort one
 //   frame 3  the wrapper removed; an own onBeforeShadow on the first BatchedMesh
@@ -195,8 +195,10 @@ export function build( THREE, name, n, renderer, R ) {
 
 		};
 
-		// user code reached from a BatchedMesh's hook moves a later caster (the walk must not have drawn it from its rows)
-		const nudge = () => { const m = meshes[ meshes.length - 3 ]; m.position.x += 0.01; m.updateMatrixWorld(); };
+		// user code reached from a BatchedMesh's hook moves a later caster (the walk must not have drawn it from its rows: the
+		// kernel made its modelViewMatrix at the walk's start). Each moves one between itself and the next object that hands
+		// the walk to stock anyway (B3, the subclass, now after B2), or a difference could not show
+		const nudge = ( m = meshes[ meshes.length - 3 ] ) => { m.position.x += 0.01; m.updateMatrixWorld(); };
 		class SubBM extends THREE.BatchedMesh { getMatrixAt( i, m ) { if ( i === 0 ) nudge(); return super.getMatrixAt( i, m ); } }
 		const B1 = makeBM( THREE.BatchedMesh, 120, A );
 		scene.add( B1 );
@@ -206,12 +208,12 @@ export function build( THREE, name, n, renderer, R ) {
 			const m = new THREE.Mesh( i % 7 === 0 ? ball : box, i % 3 ? A : B );
 			place( m, i ); m.castShadow = i % 17 !== 0; m.receiveShadow = i % 2 === 0;
 			scene.add( m ); meshes.push( m );
-			if ( i === ( n >> 2 ) ) { const B3 = makeBM( SubBM, 40, A ); B3.position.set( - 6, 4, 2 ); scene.add( B3 ); } // a subclass whose getMatrixAt is user code
+			if ( i === half + ( n >> 2 ) ) { const B3 = makeBM( SubBM, 40, A ); B3.position.set( - 6, 4, 2 ); scene.add( B3 ); } // a subclass whose getMatrixAt is user code
 			if ( i === half ) {
 
 				// a BatchedMesh with a user sort, in the middle of the walk
 				const B2 = makeBM( THREE.BatchedMesh, 60, B ); B2.position.set( 5, - 5, 1 );
-				let sorts = 0; B2.setCustomSort( function ( list ) { sorts ++; nudge(); list.sort( ( a, b ) => a.z - b.z ); } );
+				let sorts = 0; B2.setCustomSort( function ( list ) { sorts ++; nudge( meshes[ half + 3 ] ); list.sort( ( a, b ) => a.z - b.z ); } );
 				B2.userData.sorts = () => sorts;
 				scene.add( B2 ); meshes.push( B2 );
 
@@ -224,13 +226,13 @@ export function build( THREE, name, n, renderer, R ) {
 		frame = f => {
 
 			if ( f === 1 ) { const m4 = new THREE.Matrix4(); B1.getMatrixAt( 3, m4 ); m4.elements[ 12 ] += 1; B1.setMatrixAt( 3, m4 ); B1.setVisibleAt( 5, false ); B1.perObjectFrustumCulled = false; }
-			if ( f === 2 ) { THREE.BatchedMesh.prototype.onBeforeShadow = function ( ...a ) { wrapped ++; nudge(); return stockHook.apply( this, a ); }; meshes[ half + 1 ].sortObjects = false; }
-			if ( f === 3 ) { THREE.BatchedMesh.prototype.onBeforeShadow = stockHook; B1.onBeforeShadow = function ( ...a ) { wrapped ++; nudge(); return stockHook.apply( this, a ); }; }
+			if ( f === 2 ) { THREE.BatchedMesh.prototype.onBeforeShadow = function ( ...a ) { wrapped ++; nudge( meshes[ 2 ] ); return stockHook.apply( this, a ); }; meshes[ half + 1 ].sortObjects = false; }
+			if ( f === 3 ) { THREE.BatchedMesh.prototype.onBeforeShadow = stockHook; B1.onBeforeShadow = function ( ...a ) { wrapped ++; nudge( meshes[ 2 ] ); return stockHook.apply( this, a ); }; }
 			if ( f === 4 ) { delete B1.onBeforeShadow; B1.castShadow = false; }
 			for ( let i = f; i < n; i += 11 ) meshes[ i ].position.z += 0.3;
 			camera.position.x += 0.37;
 			renderer.render( scene, camera );
-			R.add( 40, [ wrapped ] );
+			R.add( 40, [ wrapped, meshes[ half + 1 ].userData.sorts() ] ); // the user sort: as often as in r187 (and with the shadow cameras: its draws)
 			if ( R.dumpNow !== false ) { scene.traverse( o => read( 30, o ) ); read( 30, camera ); }
 
 		};
