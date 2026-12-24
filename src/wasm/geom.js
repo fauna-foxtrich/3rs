@@ -25,6 +25,7 @@
 
 import { slab, organOff } from './slab.js';
 import { GEOM_WASM } from './geom.wasm.js';
+import { own } from './getters.js';
 
 // this organ's own wasm module, instantiated the first time it is needed (see slab.loadOrgan). null while a fetched
 // module is on its way: begin() then marks the operation failed (slab.organReady), and it declines to stock before any kernel call.
@@ -299,14 +300,15 @@ function outTake( Ctor, p, length, arenaArray ) {
 // so two copies of three on one page each keep their own.
 export const kGeom = Symbol.for( '3rs.geom' );
 
-// BufferAttribute.prototype, handed over by the first BufferAttribute constructed (avoids an import cycle, and a
-// module-level call that would keep BufferAttribute and this file in every bundle). Until then there is no
-// attribute to test, and every test below says no.
+// BufferAttribute's accessors as they were when it loaded (a later patch of the prototype is user code, and goes to
+// stock), handed over by the first BufferAttribute constructed (avoids an import cycle, and a module-level call that
+// would keep BufferAttribute and this file in every bundle). Until then there is no attribute to test, and every test
+// below says no.
 let BAp = null;
 
-export function geomBind( bufferAttributePrototype ) {
+export function geomBind( accessors ) {
 
-	BAp = bufferAttributePrototype;
+	BAp = own.plain = accessors;
 
 }
 

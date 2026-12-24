@@ -32,7 +32,7 @@ class BufferAttribute extends EventDispatcher {
 
 		super();
 
-		if ( _geomBound === false ) { _geomBound = true; geomBind( BufferAttribute.prototype ); } // 3rs geom
+		if ( _geomBound === false ) { _geomBound = true; geomBind( _stock ); } // 3rs geom
 
 		if ( Array.isArray( array ) ) {
 
@@ -1092,8 +1092,14 @@ class Float32BufferAttribute extends BufferAttribute {
 
 // 3rs geom: addons (examples/jsm) find the organ under Symbol.for( '3rs.geom' ) on this prototype, from the time
 // this module loads. A write to the class's own prototype, which a bundler drops with the class; the glue gets the
-// prototype itself on the first construction.
+// accessors, read here before user code can patch them, on the first construction.
 Object.defineProperty( BufferAttribute.prototype, kGeom, { value: geomHooks, enumerable: false, writable: false, configurable: true } );
+const _stock = /*@__PURE__*/ ( () => {
+
+	const { getX, getY, getZ, getW, setXY, setXYZ, setXYZW } = BufferAttribute.prototype;
+	return { getX, getY, getZ, getW, setXY, setXYZ, setXYZW };
+
+} )();
 let _geomBound = false;
 
 export {

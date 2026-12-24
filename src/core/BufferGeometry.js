@@ -1034,7 +1034,7 @@ class BufferGeometry extends EventDispatcher {
 			}
 
 			// the kernel also runs normalizeNormals(), unless that method has been overridden
-			const fused = this.normalizeNormals === BufferGeometry.prototype.normalizeNormals;
+			const fused = this.normalizeNormals === _stockNormalizeNormals;
 
 			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) {
 
@@ -1522,5 +1522,7 @@ class BufferGeometry extends EventDispatcher {
 	}
 
 }
+
+const _stockNormalizeNormals = /*@__PURE__*/ ( () => BufferGeometry.prototype.normalizeNormals )(); // 3rs: before user code can patch it
 
 export { BufferGeometry };

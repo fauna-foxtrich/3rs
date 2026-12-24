@@ -449,6 +449,7 @@ const C_getPointAt = /*@__PURE__*/ ( () => Curve.prototype.getPointAt )();
 const C_getUtoTmapping = /*@__PURE__*/ ( () => Curve.prototype.getUtoTmapping )();
 const C_getTangent = /*@__PURE__*/ ( () => Curve.prototype.getTangent )();
 const C_getTangentAt = /*@__PURE__*/ ( () => Curve.prototype.getTangentAt )();
+const C_getSpacedPoints = /*@__PURE__*/ ( () => Curve.prototype.getSpacedPoints )();
 const C_computeFrenetFrames = /*@__PURE__*/ ( () => Curve.prototype.computeFrenetFrames )();
 const GP_LINE2 = /*@__PURE__*/ ( () => LineCurve.prototype.getPoint )();
 const GP_LINE3 = /*@__PURE__*/ ( () => LineCurve3.prototype.getPoint )();
@@ -1246,6 +1247,15 @@ const MIN_EXTRUDE = ALWAYS ? 0 : 0; // faster even for a triangle
 
 // ---- ExtrudeGeometry -------------------------------------------------------------------------------
 
+// a 3D curve whose sampling and frames are three's own code from end to end
+function stockPath( path ) {
+
+	const kind = kindOf( path );
+	if ( kind < 10 || path.getSpacedPoints !== C_getSpacedPoints || path.computeFrenetFrames !== C_computeFrenetFrames || spacedMode( path, kind ) === 0 ) return false;
+	return kind === K_LINE3 ? path.getTangentAt === L3_getTangentAt && path.getTangent === L3_getTangent : path.getTangentAt === C_getTangentAt && path.getTangent === C_getTangent;
+
+}
+
 /**
  * The buffers of ExtrudeGeometry for an Array of shapes and stock's default UV generator.
  * Returns { position, uv (Float32Array), groups: [ lid count, side count ] per shape } or null
@@ -1287,7 +1297,11 @@ function extrudeBuffers_( shapes, options ) {
 
 	if ( extrudePath ) {
 
-		// stock makes these two calls per shape, before it touches the shape; once gives the same result
+		// Stock makes these two calls per shape, before it touches the shape; once gives the same result while they are
+		// three's own code. A path of the user's is sampled as often as stock samples it: only for a single shape, and
+		// only if the kernel will take that shape (staged again below: the sampling may use the same buffers).
+		if ( stockPath( extrudePath ) === false && ( ns > 1 || stageShapes( shapes, curveSegments ) === false ) ) return null;
+
 		extrudePts = extrudePath.getSpacedPoints( steps );
 		const isClosed = extrudePath.isCatmullRomCurve3 ? extrudePath.closed : false;
 		splineTube = extrudePath.computeFrenetFrames( steps, isClosed );
