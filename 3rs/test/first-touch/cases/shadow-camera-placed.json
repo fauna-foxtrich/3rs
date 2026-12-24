@@ -1,0 +1,17 @@
+{
+"about": "B17. Object3D.prototype.updateWorldMatrix replaced: it runs while a shadow camera is placed and disposes a caster's geometry between culling and the shadow walk.",
+"cfg": {"shadows":2,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","parent":"s0"},
+{"op":"obj","id":"c1","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m4","type":"basic","c":0.215,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l0","kind":"mesh","parent":"s0"},
+{"op":"obj","id":"l1","kind":"dir","cast":true,"parent":"s0"},
+{"op":"obj","id":"o6","kind":"mesh","parent":"s0","cast":true,"geo":"g0","mat":["m4"]},
+{"op":"ray","on":"s0","v":[0.68,2.132,12],"d":[0.232,-1.141,-10.602],"cam":"c0","mask":3},
+{"op":"classhook","nth":1,"when":"post","cls":"Object3D","point":"updateWorldMatrix","body":[{"op":"dispose","on":"g0"}]},
+{"op":"render","on":"s0","cam":"c1"}
+]
+}

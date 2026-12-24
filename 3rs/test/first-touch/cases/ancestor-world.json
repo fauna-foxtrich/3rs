@@ -1,0 +1,15 @@
+{
+"about": "B10, known. An override writes the matrixWorld of an object above it: r187 uses it for the siblings that follow.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,6]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o1","kind":"object","parent":"s0","p":[0,0,0]},
+{"op":"obj","id":"o2","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[1,0,0]},
+{"op":"hook","nth":1,"when":"post","on":"o1","point":"updateMatrixWorld","body":[{"op":"setmatrix","on":"s0","prop":"matrixWorld","v":[2,1,-1],"needs":false}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

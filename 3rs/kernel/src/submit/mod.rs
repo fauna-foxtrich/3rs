@@ -7,6 +7,8 @@
 //!   FAST   a draw that continues a run: same material, same two program facts, no user code since the previous
 //!          draw. Stock's setProgram / setMaterial / bindingStates.setup would emit only what the bits say
 //!          (the continuation lemma, RENDER-SEAM §6)
+//!   HEAD   (a FAST word with B_HEAD, S8) a draw that starts a run and whose geometry side is proved: matrices, front
+//!          face, draw range; three's setProgram and setMaterial, not its renderObject
 //!   SYNC   the last FAST draw's 41 values (its publication block) go into three's three matrix uniform caches
 //!          (emitted before any STOCK that follows a FAST, and at the end of every plan call)
 //!
@@ -37,6 +39,9 @@ pub const B_FLIP: u32 = 16; // ... to this value (CW)
 pub const B_GEO: u32 = 32; // a different geometry: three's bindingStates.setup
 pub const B_DRAW: u32 = 64; // new draw parameters follow (start, count)
 pub const B_PUB: u32 = 256; // publication copies (mv::submit_write): else it sets the slot's two C bits
+pub const B_HEAD: u32 = 1024; // render seam S8: the material side is three's (the glue calls setProgram without its matrix uploads and
+                             // setMaterial with B_FLIP as frontFaceCW), the rest is the plan's; the matrix bits are not set: the glue
+                             // compares with the caches of the program setProgram returns, and leaves them current
 pub const B_RUN0: u32 = 128; // first FAST after a STOCK: the glue looks up material, program and uniforms again
 
 /// Payload per FAST draw: f32 x41 (modelView 16, normal 9, model 16), the layout uniformMatrix*fv takes.
@@ -71,6 +76,8 @@ pub struct Params {
     pub nfast: u32,
     pub nstock: u32,
     pub nsync: u32,
+    // render seam S8
+    pub heads: u32, // in: 1 = run starts may be HEAD draws
 }
 
 pub const PS_ELIG: u32 = 1; // the previous drawn item was eligible (a FAST or a run-starting STOCK); `prev*` hold it

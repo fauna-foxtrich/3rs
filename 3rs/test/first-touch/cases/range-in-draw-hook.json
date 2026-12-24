@@ -1,0 +1,29 @@
+{
+"about": "A draw hook changes the draw range of the geometry of objects drawn later in the same run.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,10]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o0","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[0,0,1]},
+{"op":"obj","id":"o1","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[-1,-1,-0.5]},
+{"op":"obj","id":"o2","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[0,-1,-1]},
+{"op":"obj","id":"o3","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[1,-1,-1.5]},
+{"op":"obj","id":"o4","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[2,-1,-2]},
+{"op":"obj","id":"o5","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[-2,0,-2.5]},
+{"op":"obj","id":"o6","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[-1,0,-3]},
+{"op":"obj","id":"o7","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[0,0,-3.5]},
+{"op":"obj","id":"o8","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[1,0,-4]},
+{"op":"obj","id":"o9","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[2,0,-4.5]},
+{"op":"obj","id":"o10","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[-2,1,-5]},
+{"op":"obj","id":"o11","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[-1,1,-5.5]},
+{"op":"obj","id":"o12","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[0,1,-6]},
+{"op":"obj","id":"o13","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[1,1,-6.5]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"post","on":"o0","point":"onBeforeRender","body":[{"op":"range","on":"g1","a":6,"n":12}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

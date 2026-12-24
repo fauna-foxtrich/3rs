@@ -1,0 +1,13 @@
+{
+"about": "B5. An interpolant patched while its action plays.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"o18","kind":"mesh","parent":"s0","sub":["updateMatrixWorld"]},
+{"op":"mixer","on":"s0","id":"x28","tracks":[{"node":"o21","path":"quaternion","smooth":true}],"v":[-1.175,-1.563,0.875],"once":true,"play":true},
+{"op":"mix","on":"x28","dt":0.2},
+{"op":"hook","nth":1,"when":"post","on":"x28a","point":"interpolant","k":1,"body":[]},
+{"op":"mix","on":"x28","dt":0.2},
+{"op":"update","on":"s0"}
+]
+}

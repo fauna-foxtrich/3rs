@@ -1,0 +1,19 @@
+{
+"about": "F4. The same with an array that shrinks: r187 throws.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,6]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o1","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[0,0,0]},
+{"op":"obj","id":"o3","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[1,0,0]},
+{"op":"obj","id":"o4","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[1,1,0]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"post","on":"o1","point":"updateMatrixWorld","body":[{"op":"remove","on":"o3"}]},
+{"op":"move","on":"o4","v":[2,1,0]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"dump"}
+]
+}

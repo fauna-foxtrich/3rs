@@ -13,7 +13,10 @@ import { build as buildMV } from '/mvt/scenes.js';
 import { build as buildS6, SCENES as S6 } from '/t/scenes-s6.js'; // render seam S6: hook bits
 import { build as buildS7, SCENES as S7 } from '/t/scenes-s7.js'; // render seam S7: shadow runs
 import { build as buildS7b, SCENES as S7b } from '/t/scenes-s7b.js'; // render seam S7b: point lights, local clipping, unique materials
-const build = ( THREE, name, ...a ) => ( S7b[ name ] !== undefined ? buildS7b : S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
+import { build as buildS8, SCENES as S8 } from '/t/scenes-s8.js'; // render seam S8: binding records
+import { build as buildS8b, SCENES as S8b } from '/t/scenes-s8b.js'; // render seam S8: HEAD draws
+import { build as buildS8c, SCENES as S8c } from '/t/scenes-s8c.js'; // renders inside renders
+const build = ( THREE, name, ...a ) => ( S8c[ name ] !== undefined ? buildS8c : S7b[ name ] !== undefined ? buildS7b : S8b[ name ] !== undefined ? buildS8b : S8[ name ] !== undefined ? buildS8 : S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
 
 const q = new URLSearchParams( location.search );
 const off = q.get( 'off' );
@@ -68,6 +71,13 @@ const idOf = x => { if ( x === null ) return 0; let i = firstSeen.get( x ); if (
 const up = gl.useProgram, bva = gl.bindVertexArray;
 gl.useProgram = function ( p ) { R.add( 11, [ idOf( p ) ] ); return up.call( gl, p ); };
 gl.bindVertexArray = function ( v ) { R.add( 12, [ idOf( v ) ] ); return bva.call( gl, v ); };
+// render seam S8: every call three's attribute setup and uploads make, in order
+const KA = { vertexAttribPointer: 13, vertexAttribIPointer: 14, enableVertexAttribArray: 15, disableVertexAttribArray: 16, vertexAttribDivisor: 17 };
+for ( const fn in KA ) { const orig = gl[ fn ]; gl[ fn ] = function ( ...a ) { R.add( KA[ fn ], a.map( Number ) ); return orig.apply( gl, a ); }; }
+const KO = { bindBuffer: 18, deleteBuffer: 19, deleteVertexArray: 20 };
+for ( const fn in KO ) { const orig = gl[ fn ]; gl[ fn ] = function ( ...a ) { R.add( KO[ fn ], a.map( x => typeof x === 'number' ? x : idOf( x ) ) ); return orig.apply( gl, a ); }; }
+const KD = { bufferData: 21, bufferSubData: 22, vertexAttrib1fv: 23, vertexAttrib2fv: 24, vertexAttrib3fv: 25, vertexAttrib4fv: 26 };
+for ( const fn in KD ) { const orig = gl[ fn ]; gl[ fn ] = function ( ...a ) { R.add( KD[ fn ], a.map( x => typeof x === 'number' ? x : ( x.byteLength || x.length ) ) ); return orig.apply( gl, a ); }; }
 const ff = gl.frontFace;
 gl.frontFace = function ( m ) { R.add( 8, [ m ] ); return ff.call( gl, m ); };
 for ( const fn of [ 'drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced' ] ) {
@@ -84,15 +94,20 @@ window.runDiff = () => {
 
 	const s = build( THREE, q.get( 'scene' ), parseInt( q.get( 'n' ) ), renderer, R );
 	const per = [];
+	// render seam S8: how many of the binding records' answers were for the shadow pass
+	const sm = renderer.shadowMap, smRender = sm.render, bstats = () => { const b = globalThis.__3RS.bindStats; return b ? b.found : 0; };
+	let bshadow = 0;
+	sm.render = function ( ...a ) { const b0 = bstats(); smRender.apply( this, a ); bshadow += bstats() - b0; };
 	const lastOnly = q.get( 'dump' ) === 'last';
 	const st = globalThis.__3RS.submitStats;
-	let fast = 0, planned = 0, sfast = 0;
+	let heads = 0, fast = 0, planned = 0, sfast = 0, bfound = 0, bkept = 0;
 	for ( let f = 0; f < s.frames; f ++ ) {
 
 		R.dumpNow = lastOnly === false || f === s.frames - 1;
 		s.frame( f );
 		if ( globalThis.__3RS.shadowStats ) { sfast += globalThis.__3RS.shadowStats.fast; globalThis.__3RS.shadowStats.fast = 0; } // render seam S7
-		if ( globalThis.__3RS.submitStats ) { fast += globalThis.__3RS.submitStats.fast; planned += globalThis.__3RS.submitStats.planned; for ( const k in globalThis.__3RS.submitStats ) globalThis.__3RS.submitStats[ k ] = 0; }
+		if ( globalThis.__3RS.submitStats ) { fast += globalThis.__3RS.submitStats.fast; heads += globalThis.__3RS.submitStats.heads | 0; planned += globalThis.__3RS.submitStats.planned; for ( const k in globalThis.__3RS.submitStats ) globalThis.__3RS.submitStats[ k ] = 0; }
+		if ( globalThis.__3RS.bindStats ) { const b = globalThis.__3RS.bindStats; bfound += b.found; bkept += b.kept; b.found = b.kept = 0; } // render seam S8
 		per.push( ( R.h1 >>> 0 ).toString( 16 ) + ( R.h2 >>> 0 ).toString( 16 ) );
 
 	}
@@ -100,7 +115,7 @@ window.runDiff = () => {
 	return {
 		hash: ( R.h1 >>> 0 ).toString( 16 ).padStart( 8, '0' ) + ( R.h2 >>> 0 ).toString( 16 ).padStart( 8, '0' ),
 		perFrame: per, records: R.count, values: R.values, nan: R.nan, uploads: R.uploads, draws: R.draws, hookReads: R.hookReads,
-		calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, frames: s.frames, fast, planned, sfast, errors
+		calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, frames: s.frames, heads, fast, planned, sfast, bshadow, bfound, bkept, errors
 	};
 
 };
