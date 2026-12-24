@@ -19,6 +19,11 @@ import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
 import { Vector3 } from '../../math/Vector3.js';
 import { worldOf } from '../../wasm/slab.js';
+import { userCode } from '../../wasm/render.js';
+import { Object3D } from '../../core/Object3D.js';
+import { Camera } from '../../cameras/Camera.js';
+import { LightShadow } from '../../lights/LightShadow.js';
+import { SpotLightShadow } from '../../lights/SpotLightShadow.js';
 import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN, mvW } from '../../wasm/mv.js';
 
 const _cubeDirections = [
@@ -34,6 +39,20 @@ const _cubeUps = [
 const _projScreenMatrix = /*@__PURE__*/ new Matrix4();
 const _lightPositionWorld = /*@__PURE__*/ new Vector3();
 const _lookTarget = /*@__PURE__*/ new Vector3();
+
+// 3rs: what placing a light's shadow camera calls, as three defines it. If any of it is the user's, it may have changed
+// what the kernel had read for the walk that follows (userCode: the walk is then three's own).
+const _O = Object3D.prototype, _C = Camera.prototype;
+const _uw = _O.updateWorldMatrix, _um = _O.updateMatrixWorld, _cw = _C.updateWorldMatrix, _cm = _C.updateMatrixWorld, _look = _O.lookAt, _local = _O.updateMatrix;
+const _ls = LightShadow.prototype.updateMatrices, _ss = SpotLightShadow.prototype.updateMatrices;
+
+function placed( shadow ) {
+
+	const c = shadow.camera, f = shadow.updateMatrices;
+	if ( ( f !== _ls && f !== _ss ) || LightShadow.prototype.updateMatrices !== _ls || c.updateWorldMatrix !== _cw || c.updateMatrixWorld !== _cm || c.lookAt !== _look || c.updateMatrix !== _local ||
+		_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) userCode();
+
+}
 
 function WebGLShadowMap( renderer, objects, capabilities ) {
 
@@ -294,6 +313,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 			const faceCount = shadow.map.isWebGLCubeRenderTarget ? 6 : shadow.getViewportCount();
 
 			if ( light.isPointLight !== true ) shadow.updateMatrices( light, camera );
+			if ( light.isPointLight !== true ) placed( shadow );
 
 			const layers = ( shadow.camera.layers.mask & 0xFFFFFFFE ) !== 0 ? shadow.camera.layers : camera.layers;
 
@@ -323,6 +343,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 					camera.up.copy( _cubeUps[ face ] );
 					camera.lookAt( _lookTarget );
 					camera.updateMatrixWorld();
+					placed( shadow );
 
 					shadowMatrix.makeTranslation( - _lightPositionWorld.x, - _lightPositionWorld.y, - _lightPositionWorld.z );
 
@@ -552,14 +573,23 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		_queued = 0; _resume = null;
 
-		collectCasters( scene, camera, shadowCamera, light, layers, type );
-		if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+		try {
 
-		for ( let tries = 0; _resume !== null; tries ++ ) {
-
-			// after a few interruptions, finish the traversal with the stock function
-			resumeCasters( scene, tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
+			collectCasters( scene, camera, shadowCamera, light, layers, type );
 			if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+
+			for ( let tries = 0; _resume !== null; tries ++ ) {
+
+				// after a few interruptions, finish the traversal with the stock function
+				resumeCasters( scene, tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
+				if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
+
+			}
+
+		} catch ( e ) {
+
+			flushCasters( camera, shadowCamera, light, type ); // stock has drawn these by the time its walk throws
+			throw e;
 
 		}
 

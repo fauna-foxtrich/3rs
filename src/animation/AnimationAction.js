@@ -1,4 +1,4 @@
-import { actionEvaluate } from '../wasm/anim.js';
+import { actionEvaluate, makeInterpolant, interpolantsHandedOut, mixerHandedOut, kInterpolants, kPropertyBindings } from '../wasm/anim.js';
 import { WrapAroundEnding, ZeroCurvatureEnding, ZeroSlopeEnding, LoopPingPong, LoopOnce, LoopRepeat, NormalAnimationBlendMode, AdditiveAnimationBlendMode } from '../constants.js';
 
 /**
@@ -40,7 +40,7 @@ class AnimationAction {
 
 		for ( let i = 0; i !== nTracks; ++ i ) {
 
-			const interpolant = tracks[ i ].createInterpolant( null );
+			const interpolant = makeInterpolant( tracks[ i ] ); // 3rs: createInterpolant( null )
 			interpolants[ i ] = interpolant;
 			interpolant.settings = interpolantSettings;
 
@@ -558,6 +558,35 @@ class AnimationAction {
 
 	// Internal
 
+	// 3rs: whoever reads these two can patch what is in them at any later time, without a trace the kernel path could
+	// afford to look for on every update; so the read itself is what it notices. three's own code uses the symbols.
+
+	get _interpolants() {
+
+		interpolantsHandedOut( this );
+		return this[ kInterpolants ];
+
+	}
+	set _interpolants( v ) {
+
+		if ( this[ kInterpolants ] !== undefined ) interpolantsHandedOut( this ); // not the constructor's
+		this[ kInterpolants ] = v;
+
+	}
+
+	get _propertyBindings() {
+
+		mixerHandedOut( this._mixer );
+		return this[ kPropertyBindings ];
+
+	}
+	set _propertyBindings( v ) {
+
+		if ( this[ kPropertyBindings ] !== undefined ) mixerHandedOut( this._mixer );
+		this[ kPropertyBindings ] = v;
+
+	}
+
 	_update( time, deltaTime, timeDirection, accuIndex ) {
 
 		// called by the mixer
@@ -605,8 +634,8 @@ class AnimationAction {
 		// 3rs: on a kernel-run update this only records ( clipTime, weight ) for the kernel
 		if ( weight > 0 && actionEvaluate( this, clipTime, weight, accuIndex ) === false ) {
 
-			const interpolants = this._interpolants;
-			const propertyMixers = this._propertyBindings;
+			const interpolants = this[ kInterpolants ];
+			const propertyMixers = this[ kPropertyBindings ];
 
 			switch ( this.blendMode ) {
 

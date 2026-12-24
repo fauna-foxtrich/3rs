@@ -17,12 +17,12 @@ const MUTANTS = [
 	[ 'index version not compared', B, 'if ( index !== null && r.ib.version < index.version ) return false;', '' ],
 	[ 'interleaved data not compared', B, 'return r.il === null || holdsData( r.il, a );', 'return true;' ],
 	[ 'program not compared', B, 'if ( r.pid === pid ) {', 'if ( true ) {' ],
-	[ 'record written though user code ran in setup', B, 'if ( quiet === false ) { if ( state.b !== null ) state.b.index = undefined; return; }', '' ],
-	[ 'record never voided', B, "r.index = undefined; // void: three's setup is about to change what the state was set up from", '', 'if ( state.b !== null ) state.b.index = undefined; return;', 'return;' ],
+	[ 'record written though user code ran in setup', B, 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }', '' ],
+	[ 'record never voided', B, "clear( r ); // void: three's setup is about to change what the state was set up from", '', 'if ( state.b !== null ) clear( state.b ); return;', 'return;' ],
 	[ 'InstancedMesh recorded', B, 'object.isInstancedMesh === true || material.isRawShaderMaterial === true || ', '' ],
 	[ 'RawShaderMaterial recorded', B, ' || material.isRawShaderMaterial === true', '' ],
 	[ 'any program recorded', B, 'plain = false;', 'plain = true;' ],
-	[ 'released states still found', B, 'if ( i !== - 1 ) b.splice( i, 1 );', '' ],
+	[ 'released states still found', B, 'if ( i !== - 1 ) r.list.splice( i, 1 );', '' ],
 	[ 'forceUpdate ignored', S, 'if ( forceUpdate === false ) {', 'if ( true ) {' ],
 	[ 'removed buffer not marked', A, 'data.version = - 1;', '' ]
 ];

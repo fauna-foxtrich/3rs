@@ -58,7 +58,7 @@ import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
 import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvSync, kNM } from '../wasm/mv.js';
-import { renderBegin, hookProgram } from '../wasm/render.js';
+import { renderBegin, hookProgram, userCode } from '../wasm/render.js';
 import { submitList } from '../wasm/submit.js';
 import { shadowRegisterRenderer } from '../wasm/shadow.js';
 
@@ -385,7 +385,7 @@ class WebGLRenderer {
 
 		let extensions, capabilities, state, info;
 		let properties, textures, environments, attributes, geometries, objects;
-		let programCache, materials, renderLists, renderStates, clipping, shadowMap;
+		let programCache, materials, renderLists, renderStates, clipping, shadowMap, _shadowRender;
 
 		let background, morphtargets, bufferRenderer, indexedBufferRenderer;
 
@@ -484,6 +484,7 @@ class WebGLRenderer {
 			renderStates = new WebGLRenderStates( extensions );
 			background = new WebGLBackground( _this, environments, state, objects, _alpha, premultipliedAlpha );
 			shadowMap = new WebGLShadowMap( _this, objects, capabilities );
+			_shadowRender = shadowMap.render;
 			uniformsGroups = new WebGLUniformsGroups( _gl, info, capabilities, state );
 
 			bufferRenderer = new WebGLBufferRenderer( _gl, extensions, info );
@@ -1762,7 +1763,11 @@ class WebGLRenderer {
 
 			const shadowsArray = currentRenderState.state.shadowsArray;
 
+			// 3rs: a wrapped one is user code, which may change anything before and after the shadow pass
+			const wrapped = shadowMap.render !== _shadowRender && shadowMap.render.__3rsObserver !== true; // __3rsObserver: it says that it changes nothing (a timer)
+			if ( wrapped ) userCode();
 			shadowMap.render( shadowsArray, scene, camera );
+			if ( wrapped ) userCode();
 
 			if ( _clippingEnabled === true ) clipping.endShadows();
 

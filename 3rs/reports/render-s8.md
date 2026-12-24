@@ -31,8 +31,9 @@ planned with its matrices from the kernel. C: B, and the kernel names the VAO. r
    every caller: three's own draws, FAST draws, and the shadow pass.
 2. **HEAD draws** (`submit/plan.rs`, `submit.js`). A draw that starts a run was three's whole `renderObject`. Now, where the plan proves the geometry side
    (plain Mesh, no hook, matrices, front face, draw range), it is a FAST word with the bit `B_HEAD`: three's `setProgram` without its three matrix uploads, then
-   `state.setMaterial`, then the kernel's matrices compared with that program's caches, setup, draw. This also covers Shader, Normal and Matcap materials,
-   which FAST does not.
+   `state.setMaterial`, then the kernel's matrices compared with that program's caches, setup, draw. This also covers Normal and Matcap materials,
+   which FAST does not. (Not ShaderMaterial, as this report first said: r187 gives each one `uniformsGroups = []`, and the plan leaves any material that has
+   the property to three. Letting HEAD take them is a possible later step: three's `setProgram` handles the groups.)
 3. **User code inside a HEAD draw** (onBeforeCompile, texture.onUpdate, an index's onUploadCallback) moves the user epoch. The draw is then finished from live
    values (`headLive`) and the rest of the list is planned again.
 4. **Declining.** A list without runs used to be declined by its material count. It is now planned if at least 0.6 of its rows can be HEAD draws. `__3RS.off:
@@ -41,7 +42,7 @@ planned with its matrices from the kernel. C: B, and the kernel names the VAO. r
 In-body edits to three: `setProgram` takes a sixth argument and returns before its matrix uploads if it is `true`; `WebGLAttributes.remove` marks the record it drops
 (`data.version = - 1`); `createBindingState` gets a `b` field; the four release loops call `bindDrop`.
 
-**Not exact, by choice:** a `.data` property that user code adds to a *plain* `BufferAttribute` after its record was made is not seen. three would compare it.
+**Not exact, by choice (`3rs/TEST-DEVIATIONS.md`):** a `.data` property that user code adds to a *plain* `BufferAttribute` after its record was made is not seen. three would compare it.
 
 **Not covered:** wireframe, lines, points, sprites, skinned, morphed, instanced and batched draws, groups, two-pass and transmissive materials: three draws them as before.
 
@@ -54,7 +55,7 @@ In-body edits to three: `setProgram` takes a sixth argument and returns before i
   - A correction found on the way: one S8 mutant ("any program recorded") had been counted as killed because it was a syntax error and its page never
     loaded. Made valid, it survived. The scene now replaces an attribute only a ShaderMaterial reads. The two S8 scripts no longer count a page that never
     loads as a kill; `mutants-s7.mjs` was not changed.
-  - Letting a FAST draw continue a ShaderMaterial's HEAD changes nothing visible. The plan excludes it out of caution; no mutant covers that rule.
+  - "No FAST draw continues a ShaderMaterial's HEAD" has no mutant: no such HEAD is ever planned (step 2, item 2).
   - S5's `mutants.mjs` no longer matched its line after growth-hazards; its text is updated here.
 - Deopts (hearth, `--trace-deopt`, 450 renders at 10k, before the 7832685 merge): multi, trunk: `needsUpdate` 10,180, `setup` 438, `replay` 7; branch: `needsUpdate` 0,
   `setup` 2, `replay` 2. unique, trunk: `needsUpdate` 8,062; branch: `needsUpdate` 0, `replay` 2. (Replay first had 91 on unique, 88 of them from adding up the counters
@@ -90,6 +91,12 @@ HEAD against binding records alone, first page of each batch: unique 24.6 agains
 against 10.7, multi 17.2 against 17.1. Pristine r187 and the other scenes were not timed, by the maintainer's rule of 11:20 (the full 15 run once on the combined trunk).
 
 ## For the other organs
+
+### Added by the nested-render follow-up: also to respect
+
+- Anything the replay or the plan keeps in shared memory (parameter block, command words, PAY, PUB) is gone after any user code. Every plan writes every
+  parameter word. After each call that can reach user code the replay compares `userEpoch` **and** `planSeq`, before it reads a word or a payload again.
+- If a pending FAST run calls something that can reach user code, set `openCtx` / `openK` first: `userCode()` then brings the uniform caches up to date.
 
 ### What S9 must respect when it merges on top
 
@@ -136,21 +143,55 @@ The two gains overlap and **do not add up**: many of the draws HEAD covers are B
 Nothing to wire: `cont()` calls `bindingStates.setup` and gets the records. It may use the returned state's `.b.ib` (null if not recorded)
   in place of `attributes.get( index )`. Conflicts: only the differential's `page.html` and `run.mjs`, and the built wasm.
 
+## Follow-up: renders inside renders (trunk 6622479 merged)
+
+Checking S8 against renders inside draw hooks and callbacks found three defects in 5ab1948. All are fixed.
+
+1. **Geometry slots leaked.** A binding record held the slot handle, whose collection is what frees the slot. Geometries dropped without `dispose()` never gave
+   theirs back: 603 slots of 603 stayed, now 303, as on trunk. The meshes, geometries and attributes themselves were not held. Records now hold the array.
+2. **Payload read after user code.** `replay` wrote the uniform caches from the payload after an upload callback; a render in that callback had already
+   overwritten it, and saw stale caches while it ran (trunk has this one too). The caches are now written before the callback.
+3. **Index record of another state.** After a render inside `setup`, the bound state may not be this draw's. Its record is used only if it names this index.
+
+`planSeq` also catches a render started by code the epoch does not count, such as a getter on a material.
+
+Evidence:
+
+- New scene `nested:600` (default settings, both lists planned; mirrors, upload callbacks, onBeforeCompile, a getter): IDENTICAL, 7,125 FAST and 2,855 HEAD draws.
+  Four new mutants, all killed by it. Writing the block's item count only once is an endless loop, so it is not kept as a mutant.
+- first-touch: `nest.p.json` and `hang.p.json` give stock's calls, always-wasm and default. Random programs, compared seed by seed:
+
+| seeds | settings | first-touch branch | the same + S8 |
+|---|---|---|---|
+| 1-4000 | known differences avoided | 0 differ | 0 differ |
+| 4001-5500 | not avoided | 85 differ | the same 85, same first difference |
+| 6001-7500 | not avoided, default thresholds | 97 differ | the same 97, same first difference |
+
+  Without the first-touch fixes, seeds 1-1000: trunk's code before S8 230 differ, with S8 the same 230 (`run.mjs` itself stops at 742 cases there, so these were run by seed).
+- Records in the shadow pass: found 15,232 times in `shadowpoint:1500`, 13,214 in `shadowclip:1500`, 6,183 in `shadowunique:1200`; all IDENTICAL.
+- On 223192c, Thor: submit differential 23 of 23 scenes IDENTICAL, by default and with `--nodecline --dump-last`. Mutants: `mutants-s8-heads.mjs` 16 of 16 and
+  `mutants-s8.mjs` 18 of 18 killed. `mutants-s7.mjs` was stopped to free the machine: 14 of its 23 run, all killed. `mutants.mjs` (S5, 2) not run again; both were
+  complete on 5ab1948 or before.
+- Deopts of `replay` over 450 renders at 10k: unique 5, multi 3, all from warm-up. The Mac was not timed again after the follow-up.
+- The gate's churn line shows 551.8 MB high water (144.6 before). `fix/inst-regression` (03afcc9), which has no S8, shows the same 551.8 MB and the same slot
+  count, so it does not come from S8; probably it depends on when gc runs. Not confirmed by repeated runs.
+- Retention (`retain-s8.mjs`, 300 of each): meshes, geometries and replaced attributes alive after gc are equal in stock, trunk and S8.
+
 ## State
 
-- **Merge-ready: yes.** Trunk 7832685 merged, wasm rebuilt from source. **Gated commit: 5ab1948**; the commits after it touch only this report and the lab notes.
+- **Merge-ready: yes.** Trunk 6622479 merged, wasm rebuilt from source. **Gated commit: 223192c** (before the follow-up: 5ab1948); the commits after it touch only this report and the lab notes.
 - Quick gate on Thor (45 within tolerance is that host's clean-tree baseline):
 
 ```
-[gate    0s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.3 s)
-[gate    6s] oracle: PASS  4985 cases × 3 configurations, 45 within tolerance but not bit-exact  (5.5 s)
-[gate   26s] size: PASS  kernel.wasm 30,963 B (new); three.core.js + three.module.js +503,319 B  (25.8 s)
-[gate   35s] bundle: PASS  5 entries against 783268528: all within 2 KB min+gzip and no new wasm module; largest change +2,240 B (WebGLRenderer app); 1 declared in 3rs/BUNDLE-CHANGES.md  (34.2 s)
-[gate   37s] unit: PASS  +0 −0  (36.8 s)
-[gate  484s] diff: PASS  15 scenarios, 1227501664 cases, 0 mismatches, max abs diff 0  (446.8 s)
-[gate  640s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (156.4 s)
-[gate  659s] coverage: PASS  10 organs counted: anim 92% (92%), batched 100% (100%), cull 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 86% (86%), shadow 100% (100%), shape 75% (75%), submit 92% (85%)  (1
-[gate  675s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 144.6 MB high water; heap 17.1 MB after warm-up, 17.1 MB forced (bound 17.5 MB); slots 14,202 → 169,122 
+[gate    1s] deviations: PASS  1 files under test/ differ from base, 0 without a new entry in 3rs/TEST-DEVIATIONS.md  (0.8 s)
+[gate    9s] oracle: PASS  4985 cases × 3 configurations, 45 within tolerance but not bit-exact  (8.1 s)
+[gate   53s] size: PASS  kernel.wasm 31,210 B (new); three.core.js + three.module.js +519,843 B  (52.0 s)
+[gate   72s] bundle: PASS  5 entries against 662247982: all within 2 KB min+gzip and no new wasm module; largest change +2,278 B (WebGLRenderer app); 1 declared in 3rs/BUNDLE-CHANGES.md  (70.9 s)
+[gate   74s] unit: PASS  +0 −0  (72.5 s)
+[gate  525s] diff: PASS  15 scenarios, 1228250637 cases, 0 mismatches, max abs diff 0  (451.3 s)
+[gate  645s] trace: PASS  25/25 call streams identical to base (12 scenes × 6 frames, 13 examples, 83,159 GL calls)  (120.5 s)
+[gate  658s] coverage: PASS  10 organs counted: anim 92% (92%), batched 100% (100%), cull 100% (100%), geom 81% (81%), matrix 90% (90%), parse 38% (38%), raycast 86% (86%), shadow 100% (100%), shape 75% (75%), submit 92% (85%)  (12.3 s)
+[gate  670s] churn: PASS  952,000 objects in 56 bursts (8 with forced gc): slab memory 19.3 MB after warm-up, 19.3 MB forced, 551.8 MB high water; heap 17.1 MB after warm-up, 17.1 MB forced (bound 17.5 MB); slots 14,202 → 674,582 (0.98 of never reclaiming), 40 live at the end; survivors, tags, fresh slots, views and canaries intact  (11.9 s)
 PASS: passes the quick gate; the maintainer's --full run on a real GPU decides pixels and speed
   tests: +0 −0
   render: GL call trace equality: pass

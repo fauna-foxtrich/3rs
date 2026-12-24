@@ -11,3 +11,4 @@ Object3D only: +3 KB as above, the core kernel's growth, embedded in every entry
 Scene+Mesh+BoxGeometry+camera: +3 KB as above, the core kernel's growth (measured +2,392 B)
 +Raycaster: +3 KB as above, the core kernel's growth (measured +2,507 B)
 +AnimationMixer: +3 KB as above, the core kernel's growth (measured +2,529 B)
+WebGLRenderer app: +4 KB two branches merged as one set, integ/touch: S8 (declared above; 2,278 B at 223192c) and test/first-touch's fixes for user code that changes the scene in the middle of a pass or a draw (934 B on their own at b3c111b, inside the undeclared allowance): src/wasm/slab.js, shadow.js, cull.js, submit.js (measured together +3,421 B min+gzip at fcbfa41 against 7edcaba)

@@ -7,12 +7,16 @@
 //   obj       shared material, planned; one object has onBeforeRender (the replay's SCAFFOLD path draws it)
 //   mat       shared material, planned; one item's material has onBeforeRender (a STOCK draw with a hook)
 //   declined  a material per item, so the list is declined (three's loop draws all of it); one object hook
+//   mirror    shared material, planned; one object early in the list renders the scene again from onBeforeRender, with
+//             another camera, into a render target (what Reflector and Water do), and the rest of the list has to be
+//             drawn after it. The gate's reflector scene could not show this: its mirror has a material made after the
+//             shared one, sorts last, and nothing of the list is left to lose (3rs/reports/first-touch.md, F8)
 // Both kinds of mutant must fail this: resync marking the whole table's facts read (obj, mat) and a declined list
 // not marking them stale (declined). Run by the gate's diff step: 3rs/diff/scenarios/submit-lists.js.
 //
 // build( THREE, variant, renderer ) -> { frames, frame( f ) }
 
-export const VARIANTS = [ 'obj', 'mat', 'declined' ];
+export const VARIANTS = [ 'obj', 'mat', 'declined', 'mirror' ];
 
 export function build( THREE, variant, renderer ) {
 
@@ -37,6 +41,19 @@ export function build( THREE, variant, renderer ) {
 	// the hook: a different draw range for the transparent geometry at every render (cull synced the previous one)
 	const hook = () => gT.setDrawRange( 0, 6 * ( 1 + frameNo % 5 ) );
 
+	const eye = new THREE.PerspectiveCamera( 20, 1, 0.5, 200 ), target = variant === 'mirror' ? new THREE.WebGLRenderTarget( 64, 64 ) : null;
+	eye.position.set( 4, 3, 30 ); // sees part of the scene: lists of other lengths than the outer ones
+	let inside = false;
+	const mirror = () => {
+
+		if ( inside ) return;
+		inside = true;
+		const before = renderer.getRenderTarget();
+		renderer.setRenderTarget( target ); renderer.render( scene, eye ); renderer.setRenderTarget( before );
+		inside = false;
+
+	};
+
 	for ( let i = 0; i < N; i ++ ) {
 
 		const x = ( i % 8 ) * 2.2 - 7.7, y = Math.floor( i / 8 ) * 2.2 - 5.5;
@@ -46,6 +63,7 @@ export function build( THREE, variant, renderer ) {
 		const o = new THREE.Mesh( gO, m );
 		o.position.set( x, y, - 2 );
 		if ( ( variant === 'obj' || variant === 'declined' ) && i === 21 ) o.onBeforeRender = hook;
+		if ( variant === 'mirror' && i === 21 ) o.onBeforeRender = mirror;
 		scene.add( o );
 
 		const t = new THREE.Mesh( gT, mT );
