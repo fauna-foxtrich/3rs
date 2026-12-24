@@ -117,6 +117,12 @@ class RenderObject {
 		 */
 		this._environmentData = null;
 
+		// 3rs: its neighbours in the order of use, and the chain map it is in, see `RenderObjects`
+
+		this._before = null;
+		this._after = null;
+		this._chainMap = null;
+
 		/**
 		 * Renderer component for managing geometries.
 		 *

@@ -25,6 +25,13 @@ const mutants = [
 	[ 'the group memo ignores the version', C + 'nodes/NodeManager.js', 'groupData.version !== groupNode.version', 'groupData.version === undefined' ],
 	[ 'a range is never pushed again', C + 'UniformsGroup.js', 'this._cycle ++;', '' ],
 	[ 'the uniform keeps one element less', C + 'UniformsGroup.js', 'l = e.length; i < l; i ++ ) b[', 'l = e.length - 2; i < l; i ++ ) b[' ],
+	[ 'the guess forgets the material', C + 'RenderObjects.js', 'renderObject.material !== material', 'false' ],
+	[ 'the guess forgets the render context', C + 'RenderObjects.js', 'renderObject.context !== renderContext', 'false' ],
+	[ 'the guess forgets the source material', C + 'RenderObjects.js', 'renderObject._sourceMaterial !== sourceMaterial', 'false' ],
+	[ 'the guess forgets the pass', C + 'RenderObjects.js', 'renderObject._chainMap !== chainMap', 'false' ],
+	[ 'a disposed render object is still found', C + 'RenderObjects.js', 'this._forget( renderObject );', '' ],
+	[ 'a material value is not kept', O, 'values[ i ] = mtlValue;\n\n					changed', 'changed' ],
+	[ 'equal objects are not looked into', O, "( value === null || typeof value !== 'object' ) ) continue;", 'true ) continue; if ( value !== null && value.equals !== undefined ) continue;' ],
 ];
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );

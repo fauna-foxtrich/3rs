@@ -74,6 +74,16 @@ class Pipelines extends DataMap {
 			compute: new Map()
 		};
 
+		/**
+		 * 3rs: the render object `getForRender()` was last called with, and its data: `isReady()` is asked right after it.
+		 *
+		 * @private
+		 * @type {?RenderObject}
+		 * @default null
+		 */
+		this._asked = null;
+		this._askedData = null;
+
 	}
 
 	/**
@@ -168,8 +178,9 @@ class Pipelines extends DataMap {
 		const { backend } = this;
 
 		const data = this.get( renderObject );
+		this._asked = renderObject; this._askedData = data;
 
-		if ( this._needsRenderUpdate( renderObject ) ) {
+		if ( this._needsRenderUpdate( renderObject, data ) ) {
 
 			const previousPipeline = data.pipeline;
 
@@ -264,7 +275,7 @@ class Pipelines extends DataMap {
 	 */
 	isReady( renderObject ) {
 
-		const data = this.get( renderObject );
+		const data = this._asked === renderObject ? this._askedData : this.get( renderObject );
 		const pipeline = data.pipeline;
 
 		if ( pipeline === undefined ) return false;
@@ -313,6 +324,8 @@ class Pipelines extends DataMap {
 
 		}
 
+		if ( this._asked === object ) this._asked = this._askedData = null;
+
 		return super.delete( object );
 
 	}
@@ -323,6 +336,8 @@ class Pipelines extends DataMap {
 	dispose() {
 
 		super.dispose();
+
+		this._asked = this._askedData = null;
 
 		this.caches = new Map();
 		this.programs = {
@@ -499,11 +514,10 @@ class Pipelines extends DataMap {
 	 *
 	 * @private
 	 * @param {RenderObject} renderObject - The render object.
+	 * @param {Object} data - What `get()` gives for it.
 	 * @return {boolean} Whether the render object for the given render object requires an update or not.
 	 */
-	_needsRenderUpdate( renderObject ) {
-
-		const data = this.get( renderObject );
+	_needsRenderUpdate( renderObject, data ) {
 
 		return data.pipeline === undefined || this.backend.needsRenderUpdate( renderObject );
 

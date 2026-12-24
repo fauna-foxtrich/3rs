@@ -538,7 +538,7 @@ class NodeMaterialObserver {
 
 		if ( data === undefined ) {
 
-			data = { _renderId: - 1, _version: 0 };
+			data = { _renderId: - 1, _version: 0, keys: [], values: [] }; // 3rs: two arrays, which are quicker to walk than an object with so many properties
 
 			for ( const property of this.refreshUniforms ) {
 
@@ -546,27 +546,23 @@ class NodeMaterialObserver {
 
 				if ( value === undefined ) continue;
 
-				if ( value === null ) {
+				let known = value;
 
-					data[ property ] = null; // track unset properties
-
-				} else if ( typeof value === 'object' && value.clone !== undefined ) {
+				if ( value !== null && typeof value === 'object' && value.clone !== undefined ) { // ( null: track unset properties )
 
 					if ( value.isTexture === true ) {
 
-						data[ property ] = { id: value.id, version: 0, cacheVersion: this.getTextureData( value )._version, transform: this.getTextureTransformData( value ) };
+						known = { id: value.id, version: 0, cacheVersion: this.getTextureData( value )._version, transform: this.getTextureTransformData( value ) };
 
 					} else {
 
-						data[ property ] = value.clone();
+						known = value.clone();
 
 					}
 
-				} else {
-
-					data[ property ] = value;
-
 				}
+
+				data.keys.push( property ); data.values.push( known );
 
 			}
 
@@ -623,13 +619,14 @@ class NodeMaterialObserver {
 
 			let changed = false;
 
-			for ( const property in materialData ) {
+			const { keys, values } = materialData;
 
-				const value = materialData[ property ];
-				const mtlValue = material[ property ];
+			for ( let i = 0, l = keys.length; i < l; i ++ ) {
 
-				if ( property === '_renderId' ) continue;
-				if ( property === '_version' ) continue;
+				const value = values[ i ];
+				const mtlValue = material[ keys[ i ] ];
+
+				if ( value === mtlValue && ( value === null || typeof value !== 'object' ) ) continue; // 3rs: most of them
 
 				if ( value === null || mtlValue === null || mtlValue === undefined ) {
 
@@ -639,19 +636,19 @@ class NodeMaterialObserver {
 
 						if ( mtlValue === null || mtlValue === undefined ) {
 
-							materialData[ property ] = null;
+							values[ i ] = null;
 
 						} else if ( mtlValue.isTexture === true ) {
 
-							materialData[ property ] = { id: mtlValue.id, version: mtlValue.version, cacheVersion: this.getTextureData( mtlValue )._version, transform: this.getTextureTransformData( mtlValue ) };
+							values[ i ] = { id: mtlValue.id, version: mtlValue.version, cacheVersion: this.getTextureData( mtlValue )._version, transform: this.getTextureTransformData( mtlValue ) };
 
 						} else if ( typeof mtlValue === 'object' && mtlValue.clone !== undefined ) {
 
-							materialData[ property ] = mtlValue.clone();
+							values[ i ] = mtlValue.clone();
 
 						} else {
 
-							materialData[ property ] = mtlValue;
+							values[ i ] = mtlValue;
 
 						}
 
@@ -690,7 +687,7 @@ class NodeMaterialObserver {
 
 				} else if ( value !== mtlValue ) {
 
-					materialData[ property ] = mtlValue;
+					values[ i ] = mtlValue;
 
 					changed = true;
 
