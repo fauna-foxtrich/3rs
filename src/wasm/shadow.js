@@ -791,11 +791,11 @@ function cont( r, n ) {
 		let setup = false;
 		if ( geometry !== geo0 ) {
 
-			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );
+			const index = geometry.index; // three reads it once, before setup (an upload callback in there may set another)
+			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, index );
 			// an upload callback inside setup is user code and may allocate: the views are re-read before the row's range
 			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
 			geo0 = geometry; setup = true; info = I.info.render; // ( I is live: the callback may have had the context restored )
-			const index = geometry.index;
 			idx = index !== null;
 			if ( idx === true ) { const a = I.attributes.get( index ); ty = a.type; bpe = a.bytesPerElement; }
 
