@@ -5,7 +5,7 @@
 - the GL comparison (test/render/submit)
 - mv and ecosystem
 
-The gate is maintainer-only. It still has its own default (`3rs/gate/lib/speed.mjs`, `STOCK_REF`). Until it imports 3rs/stock.mjs, pass `--stock <STOCK_REF>` to it.
+The gate takes its stock release from there too (`3rs/gate/lib/speed.mjs` re-exports `STOCK_REF` and `STOCK_REVISION`); `--stock <ref>` still overrides it. The harnesses' check that the pristine tree loaded compares `REVISION` with `STOCK_REVISION`.
 
 Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8, whose parent is 7e89746. So a release step is an ordinary three-way merge with the right base. Upstream's r187 → r188 changes are applied to our tree, and examples/, test/, build/ and docs come over as upstream has them. After the step, `git diff <STOCK_REF> HEAD` is only our work.
 
@@ -42,6 +42,8 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 **Followed by the merge alone:**
 - the Line and Points threshold (computed in three's file and passed to the kernel);
 - BatchedMesh's sphere-first raycast and its min-heap ids;
+- Sphere.containsPoint false for an empty sphere: the kernel's copy of Mesh.raycast's sphere gate (batched.rs `ray_gate`) follows it;
+- no kernel copies Vector4.setAxisAngleFromQuaternion, Color.lerpHSL or MathUtils' power-of-two rounding, so their r188 fixes need nothing;
 - r188's WebGLRenderer changes (viewport rounding, READ_FRAMEBUFFER, output resize; none in what submit mirrors);
 - the NodeMaterialObserver rewrite (ours and r188's did the same thing; see reports/to-r188.md).
 
