@@ -168,6 +168,7 @@ for ( ; n < cases; n ++ ) {
 
 const cov = {};
 for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
+{ const { bindStats: b } = await import( pathToFileURL( path.join( subject, 'src/wasm/bind.js' ) ).href ).catch( () => ( {} ) ), { submitStats: h } = await import( pathToFileURL( path.join( subject, 'src/wasm/submit.js' ) ).href ); if ( b ) cov.bindings = b.found + '/' + ( b.found + b.kept ); if ( h.heads !== undefined ) cov.heads = h.heads; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
 console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
 process.exit( bad + failed > 0 ? 1 : 0 );

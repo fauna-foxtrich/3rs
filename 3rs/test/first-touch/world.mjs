@@ -24,15 +24,25 @@ export class World {
 		this.undo = [];
 		this.depth = 0;
 		const p = program.cfg;
-		const canvas = makeCanvas();
-		const r = this.renderer = new T.WebGLRenderer( { canvas, context: makeGL( this.log, canvas ) } );
+		this.cfg = p;
+		for ( let k = 0; k < ( p.renderers || 1 ); k ++ ) this.newRenderer( k );
+		this.renderer = this.get( 'renderer' );
+		this.sort = p.sort;
+		this.ray = new T.Raycaster();
+
+	}
+
+	newRenderer( k ) {
+
+		const T = this.T, p = this.cfg, canvas = makeCanvas();
+		const r = new T.WebGLRenderer( { canvas, context: makeGL( this.log, canvas ) } );
 		r.shadowMap.enabled = p.shadows > 0;
 		r.shadowMap.type = [ T.PCFShadowMap, T.PCFShadowMap, T.BasicShadowMap, T.VSMShadowMap ][ p.shadows ];
 		r.sortObjects = p.sort;
 		r.localClippingEnabled = p.clip;
-		this.sort = p.sort;
-		this.name( 'renderer', r );
-		this.ray = new T.Raycaster();
+		this.name( k === 0 ? 'renderer' : 'renderer' + k, r );
+		this.made = ( this.made || [] ).concat( r );
+		return r;
 
 	}
 
@@ -40,6 +50,8 @@ export class World {
 	id( o ) { return o === null || o === undefined ? '-' : this.names.get( o ) || '?'; }
 	get( id ) { return this.things.get( id ); }
 	rec( ...a ) { this.log.push( a ); }
+
+	rest() { for ( const f of this.tasks.splice( 0 ) ) f(); }
 
 	run( ops ) {
 
@@ -49,7 +61,7 @@ export class World {
 			if ( f === undefined ) throw new Error( 'first-touch: no op ' + op.op );
 			const t = op.on === undefined ? undefined : this.get( op.on );
 			if ( op.on !== undefined && ( t === undefined || t === null ) ) continue; // its target was shrunk away
-			try { f( this, op, t ); } catch ( e ) { if ( String( e.message ).startsWith( 'first-touch' ) ) throw e; this.rec( 'threw', op.op, e.constructor.name, e.message ); if ( this.trace ) this.trace( op, e ); }
+			try { f( this, op, t ); } catch ( e ) { if ( String( e.message ).startsWith( 'first-touch' ) ) throw e; this.rec( 'threw', op.op, e.constructor.name, e.message.replace( /\(reading .*/, '' ) ); if ( this.trace ) this.trace( op, e ); }
 
 		}
 
@@ -112,10 +124,10 @@ export class World {
 
 	}
 
-	lists( scene ) {
+	lists( scene, renderer ) {
 
-		if ( this.renderer.renderLists === undefined || ! scene.isScene ) return;
-		const l = this.renderer.renderLists.get( scene, 0 );
+		if ( renderer.renderLists === undefined || ! scene.isScene ) return;
+		const l = renderer.renderLists.get( scene, 0 );
 		for ( const k of [ 'opaque', 'transmissive', 'transparent' ] ) for ( const it of l[ k ] ) this.rec( 'item', k, this.id( it.object ), this.id( it.geometry ), this.id( it.material ), num( it.groupOrder ), num( it.renderOrder ), this.sort ? num( it.z ) : 0, it.group ? it.group.start : '-' );
 
 	}
@@ -146,7 +158,7 @@ export class World {
 	end() {
 
 		for ( const f of this.undo.reverse() ) f();
-		this.renderer.dispose();
+		for ( const r of this.made ) r.dispose();
 
 	}
 
@@ -192,10 +204,22 @@ function geometry( T, op ) {
 
 }
 
+// a user's own shader; `extra` is an attribute no built-in material reads
+function shader( T, op ) {
+
+	const raw = op.type === 'raw', u = raw ? 'precision highp float;\nuniform mat4 projectionMatrix; uniform mat4 modelViewMatrix;\nattribute vec3 position;\n' : '';
+	return new ( raw ? T.RawShaderMaterial : T.ShaderMaterial )( {
+		uniforms: { tint: { value: op.c } },
+		vertexShader: u + ( op.map ? 'attribute vec3 extra;\nvoid main() { gl_Position = projectionMatrix * modelViewMatrix * vec4( position + extra, 1.0 ); }' : 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }' ),
+		fragmentShader: ( raw ? 'precision highp float;\n' : '' ) + 'uniform float tint;\nvoid main() { gl_FragColor = vec4( tint ); }'
+	} );
+
+}
+
 function material( T, op ) {
 
 	const M = { basic: T.MeshBasicMaterial, lambert: T.MeshLambertMaterial, normal: T.MeshNormalMaterial, standard: T.MeshStandardMaterial, line: T.LineBasicMaterial, points: T.PointsMaterial, sprite: T.SpriteMaterial, depth: T.MeshDepthMaterial }[ op.type ];
-	const m = new M();
+	const m = M ? new M() : shader( T, op );
 	if ( m.color ) m.color.setRGB( op.c, 0.5, 0.25 );
 	if ( op.transparent ) { m.transparent = true; m.opacity = 0.5; }
 	if ( op.side ) m.side = op.side;
@@ -288,6 +312,14 @@ function hook( W, op, t ) {
 
 		target = t.attributes.position; h.when = 'post';
 		if ( target !== undefined && W.addHook( target, method, h ) && target.onUpload ) target.onUpload( () => { W.rec( 'call', label, 'upload' ); W.fire( target, method, 'post' ); } );
+		return;
+
+	}
+
+	if ( method === 'indexupload' ) {
+
+		target = t.index; h.when = 'post';
+		if ( target && W.addHook( target, method, h ) ) target.onUpload( () => { W.rec( 'call', label, 'indexupload' ); W.fire( target, method, 'post' ); } );
 		return;
 
 	}
@@ -449,6 +481,47 @@ export const OPS = {
 	normals( W, op, t ) { t.computeVertexNormals(); },
 	morphs( W, op, t ) { if ( op.how === 'del' ) t.morphAttributes = {}; else if ( op.how === 'rel' ) t.morphTargetsRelative = ! t.morphTargetsRelative; else if ( t.morphAttributes.position ) { t.morphAttributes.position[ 0 ].setX( 0, op.v[ 0 ] ); t.morphAttributes.position[ 0 ].needsUpdate = true; } },
 	influence( W, op, t ) { if ( op.how === 'update' ) { if ( t.updateMorphTargets ) t.updateMorphTargets(); } else if ( t.morphTargetInfluences && t.morphTargetInfluences.length > 0 ) t.morphTargetInfluences[ op.k % t.morphTargetInfluences.length ] = op.v[ 0 ]; },
+	// attributes shared, swapped and swapped back, interleaved, their buffers replaced
+	attr( W, op, t ) {
+
+		const T = W.T, A = t.attributes, a = A[ op.attr ], g = W.get( op.from ), key = op.on + op.attr, s = W.stash = W.stash || new Map();
+		if ( op.how === 'share' ) { if ( g && g.attributes[ op.attr ] ) t.setAttribute( op.attr, g.attributes[ op.attr ] ); }
+		else if ( op.how === 'shareindex' ) { if ( g ) t.setIndex( g.index ); }
+		else if ( op.how === 'out' ) { if ( a ) { s.set( key, a ); const c = a.clone(); c.setX( op.k % c.count, 0.1 ); t.setAttribute( op.attr, c ); } }
+		else if ( op.how === 'back' ) { if ( s.has( key ) ) t.setAttribute( op.attr, s.get( key ) ); }
+		else if ( op.how === 'iout' ) { if ( t.index ) { s.set( op.on, t.index ); const c = t.index.clone(); c.setX( op.k % c.count, op.k % 5 ); t.setIndex( c ); } }
+		else if ( op.how === 'iback' ) { if ( s.has( op.on ) ) t.setIndex( s.get( op.on ) ); }
+		else if ( op.how === 'iarray' ) { if ( t.index ) { t.index.array = t.index.array.slice(); t.index.array[ op.k % t.index.count ] = op.k % 5; t.index.needsUpdate = op.v; } }
+		else if ( op.how === 'array' ) { if ( a && a.array && ! a.isInterleavedBufferAttribute ) { a.array = a.array.slice(); a.array[ op.k % a.array.length ] = 0.3; a.needsUpdate = op.v; } }
+		else if ( op.how === 'dict' ) t.attributes = { ...A };
+		else if ( op.how === 'named' ) { if ( a ) t.setAttribute( [ 'uv1', 'uv2', 'tangent', 'extra' ][ op.k % 4 ], op.v ? a : a.clone() ); }
+		else if ( op.how === 'grow' ) { if ( a && ! a.isInterleavedBufferAttribute ) { const n = new T.BufferAttribute( new Float32Array( a.array.length * 2 ), a.itemSize ); n.array.set( a.array ); t.setAttribute( op.attr, n ); } }
+		else if ( op.how === 'inter' ) { if ( a && ! a.isInterleavedBufferAttribute ) { const b = new T.InterleavedBuffer( new Float32Array( a.array ), a.itemSize ); t.setAttribute( op.attr, new T.InterleavedBufferAttribute( b, a.itemSize, 0 ) ); } }
+		else if ( a && a.isInterleavedBufferAttribute ) { // data: another buffer under the same attribute; poke: the same one written
+
+			if ( op.how === 'data' ) { s.set( key + 'd', a.data ); a.data = new T.InterleavedBuffer( a.data.array.slice(), a.data.stride ); }
+			else if ( op.how === 'databack' ) { if ( s.has( key + 'd' ) ) a.data = s.get( key + 'd' ); }
+			else if ( op.how === 'poke' ) { a.data.array[ op.k % a.data.array.length ] = 0.4; a.data.needsUpdate = op.v; }
+
+		}
+
+	},
+	// another program for a material, and back
+	prog( W, op, t ) {
+
+		if ( op.how === 'define' ) t.defines = { ...t.defines, FT: op.k % 3 }; else if ( op.how === 'undefine' ) { if ( t.defines ) delete t.defines.FT; }
+		else { const k = op.k % 3; t.onBeforeCompile = s => { W.rec( 'call', op.on, 'compile', k ); s.vertexShader = '#define FTB ' + k + '\n' + s.vertexShader; }; t.customProgramCacheKey = () => 'ft' + k; }
+		t.needsUpdate = true;
+
+	},
+	ctx( W, op, t ) { // the context lost, restored; a renderer thrown away for a new one
+
+		const c = t.domElement, send = k => { const f = c.on.get( k ); if ( f ) f( { preventDefault() {}, type: k } ); };
+		if ( op.how === 'lose' ) { if ( ! c.lost ) { c.lost = true; send( 'webglcontextlost' ); } }
+		else if ( op.how === 'restore' ) { if ( c.lost ) { c.lost = false; send( 'webglcontextrestored' ); } }
+		else { t.dispose(); const n = W.newRenderer( op.on === 'renderer' ? 0 : 1 ); if ( op.on === 'renderer' ) W.renderer = n; }
+
+	},
 	dispose( W, op, t ) { if ( t.dispose ) t.dispose(); },
 
 	// ---- material
@@ -559,17 +632,18 @@ export const OPS = {
 
 		const c = W.get( op.cam );
 		if ( ! c ) return;
+		const R = W.get( op.by ) || W.renderer, rt = op.by || 'rt';
 		W.rec( 'render', op.on, op.cam );
 		try {
 
-			if ( op.rt ) { W.rt = W.rt || new W.T.WebGLRenderTarget( 64, 64 ); W.renderer.setRenderTarget( W.rt ); }
-			W.renderer.render( t, c );
+			if ( op.rt ) { W[ rt ] = W[ rt ] || new W.T.WebGLRenderTarget( 64, 64 ); R.setRenderTarget( W[ rt ] ); }
+			R.render( t, c );
 
 		} finally {
 
-			if ( op.rt && W.depth === 0 ) W.renderer.setRenderTarget( null );
-			W.rec( 'rendered', W.renderer.info.render.calls, W.renderer.info.render.triangles, W.renderer.info.memory.geometries, W.renderer.info.memory.textures );
-			if ( W.depth === 0 ) W.lists( t );
+			if ( op.rt && W.depth === 0 ) R.setRenderTarget( null );
+			W.rec( 'rendered', R.info.render.calls, R.info.render.triangles, R.info.memory.geometries, R.info.memory.textures );
+			if ( W.depth === 0 ) W.lists( t, R );
 
 		}
 
@@ -587,6 +661,7 @@ export const OPS = {
 		for ( const h of hits ) W.rec( 'hit', W.id( h.object ), ..._hit( h ) );
 
 	},
+	rest( W ) { W.rest(); }, // the code returns to the event loop: 3rs has work queued for then
 	dump( W ) { W.dump(); }
 
 };
@@ -608,9 +683,13 @@ export function play( T, program, trace ) {
 
 	const W = new World( T, program );
 	W.trace = trace;
-	const warn = console.warn, error = console.error;
+	W.tasks = [];
+	const later = globalThis.queueMicrotask;
+	globalThis.queueMicrotask = f => { W.tasks.push( f ); }; // a program runs in one go; its `rest` ops stand for the ends of tasks
+	const { warn, error, log } = console;
+	console.log = () => {}; // context lost, restored
 	console.warn = console.error = ( ...a ) => W.rec( 'console', String( a[ 0 ] ).slice( 0, 200 ) );
-	try { W.run( program.ops ); } finally { console.warn = warn; console.error = error; try { W.end(); } catch ( e ) { W.rec( 'threw', 'end', e.message ); } }
+	try { W.run( program.ops ); } finally { console.warn = warn; console.error = error; console.log = log; try { W.end(); } catch ( e ) { W.rec( 'threw', 'end', e.message ); } W.rest(); globalThis.queueMicrotask = later; }
 	return W.log;
 
 }

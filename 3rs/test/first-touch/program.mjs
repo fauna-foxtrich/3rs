@@ -30,6 +30,11 @@ function generateAny( seed ) {
 
 	const cfg = { shadows: coin( 0.5 ) ? 1 + int( 3 ) : 0, sort: coin( 0.85 ), clip: coin( 0.15 ), decline: coin( 0.2 ) };
 	const ops = [];
+	// one program in three is about drawing: many meshes over few geometries and materials, and what is swapped is what a
+	// draw is set up from (attributes, index, program, context)
+	const draws = coin( 0.35 );
+	if ( draws ) { cfg.decline = coin( 0.1 ); if ( coin( 0.4 ) ) cfg.renderers = 2; }
+	const by = () => cfg.renderers === 2 && coin() ? 'renderer1' : undefined;
 
 	const newGeo = shape => { const id = 'g' + next ++; ids.geo.push( id ); return { op: 'geo', id, shape }; };
 	const newMat = type => { const id = 'm' + next ++; if ( ! [ 'line', 'points', 'sprite' ].includes( type ) ) ids.mat.push( id ); return { op: 'mat', id, type, c: r3( rng() ), transparent: coin( 0.2 ), side: coin( 0.15 ) ? 2 : 0, map: coin( 0.15 ) }; };
@@ -81,6 +86,13 @@ function generateAny( seed ) {
 	if ( coin( 0.2 ) ) for ( let i = 0; i < 2; i ++ ) ops.push( { op: 'own', on: one( 'o' ), prop: pick( [ 'position', 'position', 'quaternion', 'scale' ] ), v: vec( 2 ), to: coin() ? one( 'o' ) : undefined, keep: coin( 0.7 ) ? keep ++ : undefined } );
 	// runs of draws that share a material, which is what the submit and shadow replays are for
 	if ( coin( 0.6 ) ) { const mat = [ one( 'mat' ) ], k = 4 + int( 9 ); for ( let i = 0; i < k; i ++ ) { const id = 'o' + next ++; ids.o.push( id ); ids.mesh.push( id ); ids.tmesh.push( id ); ids.leaf.push( id ); ops.push( { op: 'obj', id, kind: 'mesh', geo: ids.geo[ int( 2 ) ], mat, parent: coin( 0.8 ) ? 's0' : one( 'o' ), p: vec( 3 ), s: coin( 0.15 ) ? size() : undefined, cast: coin( 0.85 ) } ); } }
+
+	if ( draws ) {
+
+		for ( let i = 0; i < 1 + int( 3 ); i ++ ) ops.push( newMat( pick( [ 'basic', 'lambert', 'normal', 'standard', 'shader', 'shader', 'raw' ] ) ) );
+		for ( let i = 0, k = 8 + int( 16 ); i < k; i ++ ) { const id = 'o' + next ++; ids.o.push( id ); ids.mesh.push( id ); ids.tmesh.push( id ); ids.leaf.push( id ); ops.push( { op: 'obj', id, kind: 'mesh', geo: pick( ids.geo ), mat: [ pick( ids.mat ) ], parent: 's0', p: vec( 3 ), s: coin( 0.1 ) ? size() : undefined, cast: coin( 0.6 ) } ); }
+
+	}
 
 	// ---- one action
 	const READS = [ 'matrix', 'matrixWorld', 'matrixWorld', 'position', 'quaternion', 'scale', 'rotation', 'layers', 'modelViewMatrix', 'normalMatrix', 'geometry.boundingSphere', 'boundingSphere', 'visible', 'material.opacity', 'parent.matrixWorld' ];
@@ -170,9 +182,29 @@ function generateAny( seed ) {
 		[ 6, () => ( { op: 'mix', on: one( 'mixer' ), dt: pick( [ 0, 0.1, 0.3, 0.7 ] ) } ) ],
 		[ 3, () => ( { op: 'act', on: one( 'action' ), how: pick( [ 'play', 'play', 'stop', 'pause', 'weight', 'time', 'scale', 'fade', 'reset', 'additive', 'stopall', 'uncache' ] ), v: vec( 2 ) } ) ]
 	];
+	const D = [
+		[ 10, () => ( { op: 'attr', on: one( 'geo' ), from: one( 'geo' ), attr: pick( [ 'position', 'position', 'normal', 'uv', 'color', 'uv1', 'extra' ] ), how: pick( [ 'share', 'share', 'shareindex', 'out', 'out', 'back', 'back', 'iout', 'iout', 'iback', 'iback', 'iarray', 'array', 'dict', 'named', 'grow', 'inter', 'inter', 'data', 'databack', 'poke' ] ), k: int( 40 ), v: coin( 0.7 ) } ) ],
+		[ 4, () => ( { op: 'prog', on: one( 'mat' ), how: pick( [ 'define', 'undefine', 'compile' ] ), k: int( 6 ) } ) ],
+		[ 3, () => ( { op: 'setmat', on: one( 'tmesh' ), mat: [ one( 'mat' ) ] } ) ],
+		[ 3, () => ( { op: 'setgeo', on: one( 'tmesh' ), geo: one( 'geo' ) } ) ],
+		[ 2, () => ( { op: 'index', on: one( 'geo' ), how: pick( [ 'null', 'new', 'poke' ] ), k: int( 30 ) } ) ],
+		[ 3, () => ( { op: 'dispose', on: one( coin( 0.7 ) ? 'geo' : 'mat' ) } ) ],
+		[ 1, () => ( { op: 'matprop', on: one( 'mat' ), prop: 'wireframe', v: coin() } ) ],
+		[ 3, () => ( { op: 'ctx', on: by() || 'renderer', how: pick( [ 'lose', 'restore', 'restore', 'renew' ] ) } ) ]
+	];
 	const total = A.reduce( ( s, a ) => s + a[ 0 ], 0 );
 
 	function action( into ) {
+
+		if ( draws && coin( 0.6 ) ) {
+
+			let x = rng() * D.reduce( ( s, a ) => s + a[ 0 ], 0 ), k = 0;
+			while ( ( x -= D[ k ][ 0 ] ) > 0 ) k ++;
+			const op = D[ k ][ 1 ]();
+			if ( op.on !== null && ! ( op.mat && op.mat.includes( null ) ) ) into.push( op );
+			return;
+
+		}
 
 		for ( let tries = 0; tries < 20; tries ++ ) {
 
@@ -187,7 +219,7 @@ function generateAny( seed ) {
 
 	}
 
-	const render = ( rt = coin( 0.1 ) ) => ( { op: 'render', on: coin( 0.8 ) ? 's0' : 's1', cam: coin( 0.75 ) ? 'c0' : 'c1', rt: rt ? 1 : undefined } );
+	const render = ( rt = coin( 0.1 ) ) => ( { op: 'render', on: coin( 0.8 ) ? 's0' : 's1', cam: coin( 0.75 ) ? 'c0' : 'c1', rt: rt ? 1 : undefined, by: by() } );
 	const ray = () => { const v = [ val( 3 ), val( 3 ), 12 ], to = vec( 2 ); return { op: 'ray', on: coin( 0.8 ) ? 's0' : one( 'o' ), v, d: [ r3( to[ 0 ] - v[ 0 ] ), r3( to[ 1 ] - v[ 1 ] + 0.0137 ), r3( to[ 2 ] - v[ 2 ] ) ], cam: 'c0', mask: coin( 0.85 ) ? 1 : 3 }; };
 
 	function body( depth ) {
@@ -201,12 +233,12 @@ function generateAny( seed ) {
 	function hookOp( depth ) {
 
 		const h = { op: 'hook', nth: coin( 0.6 ) ? 1 : 1 + int( 5 ), when: coin() ? 'pre' : 'post' };
-		const where = rng();
+		const where = draws && coin( 0.4 ) ? pick( [ 0.72, 0.74, 0.78, 0.78 ] ) : rng(); // materials and geometries
 		if ( where < 0.45 ) { h.on = drawn() || one( 'o' ); h.point = pick( DRAW_HOOKS ); if ( ! ids.leaf.includes( h.on ) ) h.point = pick( OBJECT_HOOKS ); }
 		else if ( where < 0.65 ) { h.on = any(); h.point = pick( OBJECT_HOOKS ); }
 		else if ( where < 0.7 ) { h.on = pick( ids.scene ); h.point = pick( [ 'onBeforeRender', 'onAfterRender' ] ); }
 		else if ( where < 0.75 ) { h.on = one( 'mat' ); h.point = pick( [ 'onBeforeRender', 'onBeforeRender', 'onBeforeCompile', 'customProgramCacheKey', 'texture', 'dispose' ] ); }
-		else if ( where < 0.81 ) { h.on = one( 'geo' ); h.point = pick( [ 'upload', 'upload', 'computeBoundingSphere', 'dispose' ] ); }
+		else if ( where < 0.81 ) { h.on = one( 'geo' ); h.point = pick( [ 'upload', 'upload', 'indexupload', 'computeBoundingSphere', 'dispose' ] ); }
 		else if ( where < 0.84 ) { h.on = 'renderer'; h.point = pick( [ 'shadowMap', 'shadowMap', 'shadowMap', 'sort', 'renderBufferDirect' ] ); }
 		else if ( where < 0.87 ) { h.on = one( 'o' ); h.point = pick( [ 'added', 'removed', 'childadded', 'childremoved' ] ); }
 		else if ( where < 0.94 ) { h.on = one( coin() ? 'action' : 'mixer' ); if ( h.on !== null ) h.point = /[ab]$/.test( h.on ) ? pick( [ 'interpolant', 'binding', 'mixerApply', '_update' ] ) : pick( [ 'loop', 'finished', 'update' ] ); h.k = int( 3 ); }
@@ -246,11 +278,12 @@ function generateAny( seed ) {
 	for ( let f = 0; f < frames; f ++ ) {
 
 		const k = int( 4 );
-		for ( let i = 0; i < k; i ++ ) { if ( coin( 0.35 ) ) { const h = hookOp( 0 ); if ( h ) ops.push( h ); } else action( ops ); }
+		for ( let i = 0; i < k; i ++ ) { if ( coin( 0.35 ) ) { const h = hookOp( 0 ); if ( h ) ops.push( h ); } else action( ops ); if ( coin( 0.15 ) ) ops.push( { op: 'rest' } ); }
 		if ( ids.mixer.length > 0 && coin( 0.6 ) ) ops.push( { op: 'mix', on: one( 'mixer' ), dt: 0.2 } );
 		if ( coin( 0.15 ) ) ops.push( { op: 'update', on: 's0', force: undefined } );
 		if ( coin( 0.25 ) ) ops.push( ray() );
 		ops.push( render() );
+		if ( coin( 0.7 ) ) ops.push( { op: 'rest' } );
 		if ( coin( 0.25 ) ) { if ( coin( 0.6 ) ) action( ops ); ops.push( render() ); }
 		if ( coin( 0.2 ) ) ops.push( ray() );
 
