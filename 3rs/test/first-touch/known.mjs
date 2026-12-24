@@ -22,6 +22,8 @@ export const KNOWN = [
 	{ name: 'stop-in-apply', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'mixerApply', 'binding' ) && op.op === 'act' && ( op.how === 'stop' || op.how === 'stopall' ) },
 	// ( made by kids.mjs, after the filter: rare, so it may turn up in a --kids run )
 	{ name: 'parent-later-in-walk', avoid: () => false },
+	{ name: 'child-keeps-its-matrices', avoid: () => false }, // own.mjs does not make them
+	{ name: 'child-shares-modelview', avoid: () => false },
 	// (shows only with the shipped thresholds, --default, so it has no file in cases/)
 	{ name: 'texture-unit', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'onBeforeCompile', 'customProgramCacheKey', 'texture' ) && op.op === 'render' }
 ];

@@ -6,7 +6,7 @@
 // Rule for this file: recording must not touch. Nothing here reads a matrix, a vector or a sphere of an object
 // unless an op says so, because the read itself is the thing under test. What a frame did is seen from outside, in
 // the GL calls (gl.mjs), the render lists and the calls into hooks. The program ends with a dump that reads it all.
-import { copyof, fields, proxy, shared, toRaw } from './own.mjs';
+import { copyof, fields, proxy, toRaw } from './own.mjs';
 import { makeGL, makeCanvas } from './gl.mjs';
 import { kids, reaches } from './kids.mjs';
 
@@ -146,7 +146,7 @@ export class World {
 			if ( o.isObject3D ) {
 
 				r( 'dump', id, 'parent', this.id( o.parent ), ...o.children.map( c => this.id( c ) ) );
-				for ( const k of [ 'matrixWorld', 'matrix', 'position', 'quaternion', 'scale', 'modelViewMatrix', 'normalMatrix', 'visible', 'layers' ] ) if ( ! ( k[ 0 ] + k[ 1 ] !== 'ma' && k.endsWith( 'Matrix' ) && shared.has( toRaw( o ) ) ) ) r( 'dump', id, k, ...nums( o[ k ] ) );
+				for ( const k of [ 'matrixWorld', 'matrix', 'position', 'quaternion', 'scale', 'modelViewMatrix', 'normalMatrix', 'visible', 'layers' ] ) r( 'dump', id, k, ...nums( o[ k ] ) );
 				r( 'dump', id, 'rotation', o.rotation.x, o.rotation.y, o.rotation.z );
 				if ( o.boundingSphere !== undefined ) r( 'dump', id, 'boundingSphere', ...nums( o.boundingSphere ) );
 				if ( o.isCamera ) r( 'dump', id, 'inverse', ...nums( o.matrixWorldInverse ) );
