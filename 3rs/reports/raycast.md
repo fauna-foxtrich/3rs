@@ -1,5 +1,7 @@
 # Organ report: raycast
 
+When the BVH is built, and what happens to the workspace, has changed since: `pick-cost.md`.
+
 Branch `organ/raycast`, cut from trunk `a9cb78b` (trunk has since gained `7b9c8a3`, SEAM.md only; not merged in).
 Measured 2026-12-19 on hearth, Chrome 156.0.8078.79 headless and Node 22.23.4.
 
