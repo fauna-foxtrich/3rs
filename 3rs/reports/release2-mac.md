@@ -72,7 +72,7 @@ measure now: **0.670 [0.665-0.673]** of r187, 0.674 [0.668-0.678] of r188. Mutat
 
 Yes, in every scene; `3rs/bench-fresh/ran.mjs` asserts it from the counters of the timed frames. The pages wrap nothing of three's, so no
 `__3rsObserver` mark is needed. matrix and cull handled every scene. Shadow replayed all but one or two draws in the shared-material shadow scenes and
-multi. submit replayed the shared-material scenes; it declined every draw in some or all pages of unique-moving:50000, and about 60% in `mixed`.
+multi. submit replayed the shared-material scenes; it declined every draw of unique-moving:50000, in all pages (at 10,000 it takes all but 41 to 74), and about 60% in `mixed`.
 Draw counts are the same for all three builds, except in the first mixed:50000 run, below.
 
 ## How far to trust it
@@ -80,7 +80,7 @@ Draw counts are the same for all three builds, except in the first mixed:50000 r
 - **mixed:50000 was run again.** Its camera moves with the frame number, and the time cap stopped the slower builds at another view: 62,501 draws
   against about 55,000 for ours, which flattered us. The harness now gives every build the same frames of that scene (61,947 draws each). The tables
   use the second run. It changed 0.774 to 0.778, and the mean by nothing visible.
-- **Spotlight** was active in 7 of the 270 pages, one round of multi and mixed mostly (up to 168% CPU), on all builds of that round. Without the
+- **Spotlight** was active before 8 of the 270 pages, mostly one round of multi and mixed (up to 168% CPU). Without the
   rounds it touched: 0.663 and 0.674.
 - One machine, one browser, one evening. moving:50000, unique-moving:50000 and the like are capped by time, so they have fewer frames per page (13 at least).
 
