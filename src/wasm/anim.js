@@ -75,13 +75,16 @@ export const stats = { crossings: 0, skeletonJS: 0, skeletonWasm: 0, skinningWas
 // ---- memory -----------------------------------------------------------------------------------
 // slab.malloc throws when the memory is exhausted; here that becomes 0, and the caller stays on the stock JS path.
 
-function heapAlloc( bytes ) {
+// With `owner` the block is released when that object is collected, or before by slab.free( ptr ), which also withdraws the
+// registration, by address: a token kept on the owner would come back as another object where the owner is read through a deep
+// reactive Proxy, the withdrawal would miss, and the finalizer free whoever has the address by then.
+function heapAlloc( bytes, owner ) {
 
 	if ( slab.memory === null ) return 0;
 
 	try {
 
-		return slab.malloc( bytes );
+		return owner === undefined ? slab.malloc( bytes ) : slab.mallocFor( owner, bytes );
 
 	} catch ( e ) {
 
@@ -89,18 +92,6 @@ function heapAlloc( bytes ) {
 		return 0;
 
 	}
-
-}
-
-// A block is released when the JS object that stands for it is collected. (Not slab.mallocFor: these blocks are
-// also freed by hand when a table is rebuilt, and a block freed by hand may belong to somebody else by the time
-// the old owner is collected, so the registration has to be withdrawn, which needs the token.)
-const registry = /*@__PURE__*/ new FinalizationRegistry( ptr => slab.free( ptr ) );
-
-function heapFree( ptr, token ) {
-
-	if ( token !== undefined && token !== null ) registry.unregister( token );
-	slab.free( ptr );
 
 }
 
@@ -124,7 +115,6 @@ class SkeletonState {
 		this.topo = - 1; // slab topology version at build (a bone's matrixWorld cannot have been replaced since)
 		this.ptr = 0; // the block
 		this.cap = 0; // bones the block has room for
-		this.token = null;
 		this.outView = null; // Float32Array over the block's `out` part
 		this.outGen = - 1; // memGen it was made at
 		this.outLen = - 1;
@@ -158,12 +148,11 @@ function buildSkeleton( skeleton, st ) {
 
 	if ( n > st.cap ) {
 
-		if ( st.ptr !== 0 ) heapFree( st.ptr, st.token );
+		if ( st.ptr !== 0 ) slab.free( st.ptr );
 		st.cap = 0;
-		st.ptr = heapAlloc( Math.max( n, 1 ) * ( 8 + 128 + 64 ) );
+		st.ptr = heapAlloc( Math.max( n, 1 ) * ( 8 + 128 + 64 ), st );
 		if ( st.ptr === 0 ) return;
 		st.cap = n;
-		registry.register( st, st.ptr, st.token = {} );
 		st.flags = new Uint32Array( n );
 		st.world = new Int32Array( n );
 		st.outGen = - 1;
@@ -349,7 +338,7 @@ function scratchFor( bytes ) {
 
 	if ( bytes > scratchBytes ) {
 
-		if ( scratch !== 0 ) heapFree( scratch );
+		if ( scratch !== 0 ) slab.free( scratch );
 		scratchBytes = Math.max( bytes, scratchBytes * 2, 1 << 16 );
 		scratch = heapAlloc( scratchBytes );
 		if ( scratch === 0 ) scratchBytes = 0;
@@ -650,6 +639,7 @@ const kPMLen = Symbol( '3rs_pm_len' ); // PropertyMixer: elements in the buffer
 const kPMV = Symbol( '3rs_pm_view' ); // PropertyMixer: the current `buffer`
 const kPMGen = Symbol( '3rs_pm_gen' ); // PropertyMixer: memGen its view was made at, or PRIVATE
 const kPMTok = Symbol( '3rs_pm_tok' ); // PropertyMixer and each view handed out for it: the block lives as long as any of them
+const kPMAt = Symbol( '3rs_pm_at' ); // each such view: the address of its block (a number: read through a deep reactive Proxy, a token is not the same object)
 const kPMMix = Symbol( '3rs_pm_mix' ); // PropertyMixer: 0 lerp, 1 slerp, 2 select (never in the kernel)
 const kWB = Symbol( '3rs_wb' ); // PropertyMixer: its kernel binding (undefined: not known yet, null: none)
 const kMS = Symbol( '3rs_ms' ); // PropertyMixer and AnimationMixer: the MixerState
@@ -685,7 +675,7 @@ export function mixerBuffer( pm, typeName, length ) {
 	pm[ kPMLen ] = length;
 
 	// a PropertyMixer born while the organ is off is plain stock for life
-	const off = ( mix === MIX_SELECT || organOff( 'mixer' ) ) ? 0 : heapAlloc( 16 + length * 8 );
+	const tok = {}, off = ( mix === MIX_SELECT || organOff( 'mixer' ) ) ? 0 : heapAlloc( 16 + length * 8, tok );
 
 	if ( off === 0 ) {
 
@@ -699,8 +689,6 @@ export function mixerBuffer( pm, typeName, length ) {
 
 	}
 
-	const tok = {};
-	registry.register( tok, off );
 	pm[ kPMA ] = null;
 	pm[ kPMW ] = off >>> 3;
 	pm[ kPMB ] = off + 16;
@@ -714,6 +702,7 @@ export function mixerBufferView( pm ) {
 
 	const view = new Float64Array( slab.buffer, pm[ kPMB ], pm[ kPMLen ] );
 	view[ kPMTok ] = pm[ kPMTok ]; // interpolants hold the view too
+	view[ kPMAt ] = pm[ kPMB ];
 	pm[ kPMV ] = view;
 	pm[ kPMGen ] = memGen;
 	return view;
@@ -753,7 +742,7 @@ function repointResults( action ) {
 		wasm = true;
 		const rb = interpolants[ j ].resultBuffer;
 		const view = pm.buffer;
-		if ( rb !== view && rb !== null && rb !== undefined && rb[ kPMTok ] === pm[ kPMTok ] ) interpolants[ j ].resultBuffer = view;
+		if ( rb !== view && rb !== null && rb !== undefined && rb[ kPMAt ] === pm[ kPMB ] ) interpolants[ j ].resultBuffer = view;
 
 	}
 
@@ -865,7 +854,6 @@ class MixerState {
 		this.js = []; // active PropertyMixers the kernel does not apply
 		this.conflict = false; // a JS-applied binding writes an object the kernel also writes: keep stock order
 		this.prev = null;
-		this.token = null;
 		this.ref = new WeakRef( this );
 		this.wbGen = 0; // wbGen the kernel bindings of its PropertyMixers were decided at
 		this.loose = false; // user code has had its PropertyMixers: verifyBindings on every update
@@ -1112,11 +1100,11 @@ export function bufferReplaced( pm ) {
 }
 
 // Quaternion._onChange on a slab quaternion: the Euler the old callback owes is computed before the callback goes.
-const animatedQuaternions = /*@__PURE__*/ new WeakSet();
+const animatedQuaternions = /*@__PURE__*/ new Set(); // their objects' slots: the quaternion itself may have been met as a Proxy (a slot given out again costs a needless rebuild)
 
 function quaternionRebound( q ) { // (_onChange has already computed the angles the old callback owed: slab.js, settleEuler)
 
-	if ( animatedQuaternions.has( q ) ) wbGen ++;
+	if ( animatedQuaternions.has( q[ kH ].i ) ) wbGen ++;
 
 }
 
@@ -1196,7 +1184,7 @@ function kernelBinding( pm, ms ) {
 		if ( quat ) {
 
 			if ( lazyEulerOk( node ) === false ) break decide;
-			animatedQuaternions.add( rp );
+			animatedQuaternions.add( node[ kI ] );
 			onQuaternionRebind( quaternionRebound );
 
 		}
@@ -1240,10 +1228,10 @@ function keyframePtr( array ) {
 
 	if ( off === undefined ) {
 
-		off = heapAlloc( array.length * 4 );
+		off = heapAlloc( array.length * 4, array );
 		if ( off !== 0 ) {
 
-			F32.set( array, off >>> 2 ); registry.register( array, off, array ); nCopies ++;
+			F32.set( array, off >>> 2 ); nCopies ++;
 
 		}
 
@@ -1263,7 +1251,7 @@ function retireKeyframes( array ) {
 	keyframes.set( array, 0 );
 	if ( off === undefined ) return;
 	if ( nCmd > 0 ) flush(); // a pending command reads it
-	heapFree( off, array );
+	slab.free( off );
 	kfGen ++; // every table that points at the block is rebuilt before it is used again
 
 }
@@ -1346,7 +1334,7 @@ function trackKind( action, interpolant, pm, j ) {
 	if ( ! ( times instanceof Float32Array ) || ! ( values instanceof Float32Array ) ) return - 1;
 	if ( stride !== pm.valueSize ) return - 1;
 	const rb = interpolant.resultBuffer; // the PropertyMixer's buffer, or a view of it from before the memory grew (repointResults)
-	if ( rb !== pm.buffer && ( rb === null || rb === undefined || rb[ kPMTok ] === undefined || rb[ kPMTok ] !== pm[ kPMTok ] ) ) return - 1;
+	if ( rb !== pm.buffer && ( rb === null || rb === undefined || rb[ kPMAt ] !== pm[ kPMB ] ) ) return - 1;
 	if ( times.length < 1 || values.length < times.length * stride ) return - 1;
 
 	const cached = interpolant._cachedIndex;
@@ -1403,7 +1391,7 @@ function buildActionTable( action, ms ) {
 
 	let at = action[ kAT ];
 
-	if ( at === undefined ) at = action[ kAT ] = { gen: 0, live: false, ptr: 0, cap: 0, n: 0, idx: [], js: null, loose: null, jsShared: false, token: null, settings: null };
+	if ( at === undefined ) at = action[ kAT ] = { gen: 0, live: false, ptr: 0, cap: 0, n: 0, idx: [], js: null, loose: null, jsShared: false, settings: null };
 	else if ( at.live ) writeBack( action, at );
 
 	if ( nCmd > 0 ) flush(); // a pending command may point at this table
@@ -1450,12 +1438,11 @@ function buildActionTable( action, ms ) {
 
 	if ( n > at.cap ) {
 
-		if ( at.ptr !== 0 ) heapFree( at.ptr, at.token );
+		if ( at.ptr !== 0 ) slab.free( at.ptr );
 
-		at.ptr = heapAlloc( n * TRACK_BYTES );
+		at.ptr = heapAlloc( n * TRACK_BYTES, at );
 		at.cap = at.ptr !== 0 ? n : 0;
-		if ( at.ptr !== 0 ) registry.register( at, at.ptr, at.token = {} );
-		else n = 0;
+		if ( at.ptr === 0 ) n = 0;
 
 	}
 
@@ -1642,11 +1629,10 @@ function buildApply( ms ) {
 
 	if ( n > ms.applyCap ) {
 
-		if ( ms.apply !== 0 ) heapFree( ms.apply, ms.token );
+		if ( ms.apply !== 0 ) slab.free( ms.apply );
 
-		ms.apply = heapAlloc( n * APPLY_BYTES );
+		ms.apply = heapAlloc( n * APPLY_BYTES, ms );
 		ms.applyCap = ms.apply !== 0 ? n : 0;
-		if ( ms.apply !== 0 ) registry.register( ms, ms.apply, ms.token = {} );
 
 	}
 
