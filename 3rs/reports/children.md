@@ -45,6 +45,7 @@ Exactness needs the second column (a leaf may have got its first child, `parent`
 | `assert.deepEqual` / `deepStrictEqual` of two groups with different children | differ in both |
 | class field `children = []` or `parent = null`, a getter of a subclass | followed; the order of that tree is made again at every use (correct, slow) |
 | a deep reactive Proxy (Vue) | followed; the order is kept |
+| `Object.create( mesh )` put into an array by hand | as stock in 72 cases (`run.mjs`): it shares the mesh's matrices there too |
 | objects of a second copy of three | followed (driven from JS) |
 | `Object.defineProperty( o, 'children', … )` after the first render | not noticed until the tree next changes. TEST-DEVIATIONS.md |
 

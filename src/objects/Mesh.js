@@ -52,7 +52,7 @@ class Mesh extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); own.mesh = _stock; } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Mesh.prototype ); own.mesh = _stock; } // 3rs cull, raycast
 
 		/**
 		 * This flag can be used for type testing.
