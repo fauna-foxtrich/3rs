@@ -22,7 +22,7 @@ function generateAny( seed ) {
 	const r3 = v => Math.round( v * 1000 ) / 1000, val = s => r3( ( rng() - 0.5 ) * 2 * s );
 	const vec = ( s = 4 ) => [ val( s ), val( s ), val( s ) ];
 	const size = () => coin( 0.1 ) ? [ - 1, 1, 1 ] : coin( 0.05 ) ? [ 0, 1, 1 ] : [ r3( 0.5 + rng() ), r3( 0.5 + rng() ), r3( 0.5 + rng() ) ];
-	const ids = { o: [], mesh: [], geo: [], mat: [], scene: [], cam: [], light: [], shadow: [], inst: [], batch: [], skin: [], skel: [], lod: [], mixer: [], action: [], turned: [], sprite: [], leaf: [], tmesh: [] };
+	const ids = { o: [], mesh: [], geo: [], mat: [], scene: [], cam: [], light: [], shadow: [], inst: [], batch: [], skin: [], skel: [], lod: [], mixer: [], action: [], turned: [], inter: [], sprite: [], leaf: [], tmesh: [] };
 	let next = 0;
 	// the same few things come up again and again: bugs need two actions to meet on one object
 	const one = k => { const a = ids[ k ]; return a.length === 0 ? null : coin( 0.4 ) ? a[ int( Math.min( 3, a.length ) ) ] : pick( a ); };
@@ -184,6 +184,9 @@ function generateAny( seed ) {
 	];
 	const D = [
 		[ 10, () => ( { op: 'attr', on: one( 'geo' ), from: one( 'geo' ), attr: pick( [ 'position', 'position', 'normal', 'uv', 'color', 'uv1', 'extra' ] ), how: pick( [ 'share', 'share', 'shareindex', 'out', 'out', 'back', 'back', 'iout', 'iout', 'iback', 'iback', 'iarray', 'array', 'dict', 'named', 'grow', 'inter', 'inter', 'data', 'databack', 'poke' ] ), k: int( 40 ), v: coin( 0.7 ) } ) ],
+		[ 2, () => { const on = one( 'geo' ), attr = pick( [ 'position', 'normal', 'uv' ] ); ids.inter.push( { on, attr } ); return { op: 'attr', on, attr, how: 'inter' }; } ],
+		[ 3, () => ( { op: 'attr', ...( ids.inter.length > 0 ? pick( ids.inter ) : { on: null } ), how: pick( [ 'data', 'data', 'databack', 'poke' ] ), k: int( 40 ), v: coin( 0.7 ) } ) ],
+		[ 2, () => ( { op: 'attr', on: one( 'geo' ), attr: pick( [ 'normal', 'extra' ] ), how: 'named', k: 3, v: false } ) ],
 		[ 4, () => ( { op: 'prog', on: one( 'mat' ), how: pick( [ 'define', 'undefine', 'compile' ] ), k: int( 6 ) } ) ],
 		[ 3, () => ( { op: 'setmat', on: one( 'tmesh' ), mat: [ one( 'mat' ) ] } ) ],
 		[ 3, () => ( { op: 'setgeo', on: one( 'tmesh' ), geo: one( 'geo' ) } ) ],
