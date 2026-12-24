@@ -124,7 +124,7 @@ export function makeGL( log, canvas ) {
 		getSupportedExtensions: () => Object.keys( EXT ),
 		getParameter: p => p === G.SCISSOR_BOX || p === G.VIEWPORT ? new Int32Array( [ 0, 0, canvas.width, canvas.height ] ) : PARAMS[ p ] !== undefined ? PARAMS[ p ] : 0,
 		getShaderPrecisionFormat: () => ( { precision: 23, rangeMin: 127, rangeMax: 127 } ),
-		isContextLost: () => false, getError: () => 0, checkFramebufferStatus: () => G.FRAMEBUFFER_COMPLETE,
+		isContextLost: () => canvas.lost === true, getError: () => 0, checkFramebufferStatus: () => G.FRAMEBUFFER_COMPLETE,
 		getShaderInfoLog: () => '', getProgramInfoLog: () => '', getShaderParameter: () => true, getShaderSource: s => s.src,
 		getProgramParameter: ( p, w ) => w === G.ACTIVE_UNIFORMS ? p.uniforms.length : w === G.ACTIVE_ATTRIBUTES ? p.attributes.length : true,
 		getActiveUniform: ( p, i ) => p.uniforms[ i ], getActiveAttrib: ( p, i ) => p.attributes[ i ],
@@ -191,4 +191,4 @@ export function makeGL( log, canvas ) {
 
 }
 
-export function makeCanvas() { return { width: 320, height: 200, clientWidth: 320, clientHeight: 200, style: {}, addEventListener() {}, removeEventListener() {}, getContext() { return null; } }; }
+export function makeCanvas() { return { width: 320, height: 200, clientWidth: 320, clientHeight: 200, style: {}, lost: false, on: new Map(), addEventListener( k, f ) { this.on.set( k, f ); }, removeEventListener( k ) { this.on.delete( k ); }, getContext() { return null; } }; }

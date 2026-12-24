@@ -1,0 +1,19 @@
+{
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true,"renderers":2},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.629,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m26","type":"shader","c":0.838,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o29","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o35","kind":"mesh","geo":"g2","mat":["m3"],"parent":"s0","p":[-1.463,-0.197,-0.988]},
+{"op":"obj","id":"o36","kind":"mesh","geo":"g2","mat":["m26"],"parent":"s0"},
+{"op":"obj","id":"o40","kind":"mesh","geo":"g0","mat":["m26"],"parent":"s0"},
+{"op":"ray","on":"s0","v":[1.817,1.655,12],"d":[-1.066,-1.516,-11.233],"cam":"c0","mask":1},
+{"op":"hook","nth":1,"when":"post","on":"g2","point":"indexupload","body":[]},
+{"op":"render","on":"s0","cam":"c0","by":"renderer1"},
+{"op":"render","on":"s0","cam":"c0","by":"renderer1"}
+]
+}

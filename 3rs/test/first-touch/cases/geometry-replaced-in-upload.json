@@ -1,0 +1,28 @@
+{
+"about": "An upload callback gives a mesh already in the render list another geometry, one with morph targets.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"s1","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[1.423,-1.032,6]},
+{"op":"obj","id":"c1","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"morph"},
+{"op":"mat","id":"m4","type":"lambert","c":0.958,"transparent":true,"side":0,"map":false},
+{"op":"obj","id":"o6","kind":"mesh","parent":"s1"},
+{"op":"mat","id":"m8","type":"sprite","c":0.802,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o7","kind":"mesh","parent":"s0","mat":["m8"]},
+{"op":"obj","id":"o19","kind":"mesh","geo":"g1","mat":["m4"],"parent":"s0"},
+{"op":"obj","id":"o24","kind":"mesh","geo":"g0","mat":["m4"],"parent":"s0","p":[2.972,-2.417,-2.65]},
+{"op":"obj","id":"o25","kind":"mesh","geo":"g0","mat":["m4"],"parent":"s0","p":[0.774,1.134,-1.792]},
+{"op":"obj","id":"o30","kind":"mesh","geo":"g1","mat":["m4"],"parent":"o6"},
+{"op":"mat","id":"m31","type":"basic","c":0.377,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o34","kind":"mesh","geo":"g2","mat":["m31"],"parent":"s0"},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"ctx","on":"renderer","how":"renew"},
+{"op":"render","on":"s1","cam":"c1"},
+{"op":"hook","nth":1,"when":"post","on":"g2","point":"upload","body":[{"op":"setgeo","on":"o24","geo":"g2"}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

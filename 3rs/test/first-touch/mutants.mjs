@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' );
 const opt = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; };
-const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js';
+const W = 'src/wasm/', S = W + 'slab.js', C = W + 'cull.js', M = W + 'submit.js', H = W + 'shadow.js', A = W + 'anim.js', R = W + 'raycast.js', B = W + 'batched.js', V = W + 'mv.js', N = W + 'render.js', D = W + 'bind.js';
 
 const MUTANTS = [ // organ, what is broken, file, from, to
 	// The bug of override-first-touch.md. Since refreshLate() either half of its fix is enough by itself, so both are taken out;
@@ -46,7 +46,19 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'shadow', 'user code run while a light places its camera (B17)', 'src/renderers/webgl/WebGLShadowMap.js', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) userCode();', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) return;' ],
 	[ 'raycast', 'positions or indices written after the first ray', R, 'fresh = identical( c );', 'fresh = true;' ],
 	[ 'raycast', 'drawRange changed after the first ray', R, 'if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;', '' ],
-	[ 'batched', 'a geometry changed after the first render', B, 'st.geoSynced === false || mesh._visibilityChanged || ', 'st.geoSynced === false || ' ]
+	[ 'batched', 'a geometry changed after the first render', B, 'st.geoSynced === false || mesh._visibilityChanged || ', 'st.geoSynced === false || ' ],
+	[ 'binding', 'position replaced after the record was made', D, 'r.p !== a.position || ', '' ],
+	[ 'binding', 'uv replaced after the record was made', D, 'r.u !== a.uv || ', '' ],
+	[ 'binding', 'index replaced after the record was made', D, 'r.index !== index || ', '' ],
+	[ 'binding', 'index written after the record was made', D, 'if ( index !== null && r.ib.version < index.version ) return false;', '' ],
+	[ 'binding', 'the buffer under an interleaved attribute replaced', D, 'return r.il === null || holdsData( r.il, a );', 'return true;' ],
+	[ 'binding', 'geometry or material disposed: the record stays', D, 'if ( i !== - 1 ) r.list.splice( i, 1 );', '' ],
+	[ 'binding', 'the index disposed with another geometry that shares it', 'src/renderers/webgl/WebGLAttributes.js', 'data.version = - 1;', '' ],
+	[ 'binding', 'a geometry changed by an upload callback inside the setup', D, 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }', '' ],
+	[ 'binding', 'an attribute only a custom shader reads', D, 'if ( plain === false ) return;', '' ],
+	[ 'renderer', 'the context lost and restored (B20)', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3rs', '// 3rs' ],
+	[ 'submit', 'a listed mesh given another geometry (B21)', M, 'if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) {', 'if ( false ) {' ],
+	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ]
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );
