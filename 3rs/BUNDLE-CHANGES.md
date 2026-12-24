@@ -10,3 +10,4 @@ Object3D only: +3 KB as above, the core kernel's growth, embedded in every entry
 Scene+Mesh+BoxGeometry+camera: +3 KB as above, the core kernel's growth (measured +2,392 B)
 +Raycaster: +3 KB as above, the core kernel's growth (measured +2,507 B)
 +AnimationMixer: +3 KB as above, the core kernel's growth (measured +2,529 B)
+# Not one of the gate's entries: an app that imports a shape builder other than Box, Plane and Sphere (Circle, Ring, Cylinder, Cone, Lathe, Torus, TorusKnot, Capsule, the polyhedra), EdgesGeometry or WireframeGeometry carries the solids module: +11.9 KB min+gzip embedded, one such class or all of them (solids.wasm is 5.5 KB gzipped when fetched). Measured at port/shapes against cce2c49.

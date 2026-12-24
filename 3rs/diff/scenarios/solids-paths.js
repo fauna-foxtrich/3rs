@@ -2,7 +2,7 @@
 // compared bit for bit with stock, with the caches both sides leave behind; and the paths that must stay on stock.
 export const name = 'solids-paths';
 
-import { shapeStats } from '../../../src/wasm/shape.js';
+import { coverage } from '../../../src/wasm/shape.js';
 
 export function run( { THREE, rng, record, int, pick, side } ) {
 
@@ -11,7 +11,7 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 
 	const list = ( label, fn, sure = false ) => {
 
-		const c = shapeStats.crossings;
+		const c = coverage.handled;
 		let p;
 
 		try {
@@ -25,7 +25,7 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
-		if ( sure && side === 'B' && shapeStats.crossings === c ) throw new Error( label + ': no wasm call' );
+		if ( sure && side === 'B' && coverage.handled === c ) throw new Error( label + ': the kernel did not answer' );
 		record( label + ' kinds', p.map( q => q === null || q === undefined ? '-' : q.constructor.name[ 6 ] ).join( '' ) + ' ' + p.lastIndexOf( p[ 0 ] ) );
 		record( label, p.map( q => q === null || q === undefined ? null : [ q.x, q.y, q.z ] ) );
 		return p;

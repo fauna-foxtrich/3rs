@@ -86,12 +86,30 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 	for ( let i = 0; i < 14; i ++ ) { const p = profile( 2 + int( 20 ) ), a = [ seg(), ang(), ang() ]; make( `Lathe ${p.length} ${a}`, () => new T.LatheGeometry( p, ...a ), true ); }
 	{ const p = new T.Vector2( 1, 1 ); make( 'Lathe repeated point', () => new T.LatheGeometry( [ p, p, p, new T.Vector2( 1, 2 ) ], 5 ), true ); }
 
+	for ( const s of [ 49, 98, 103, 107 ] ) make( `Lathe ${s} full turn`, () => new T.LatheGeometry( [ new T.Vector2( 1, 0 ), new T.Vector2( 1, 1 ) ], s ), true ); // s * ( 1 / s ) is not 1
+	make( 'Capsule of negative radius', () => new T.CapsuleGeometry( - 0.3, 4, 2, 5, 12 ), true ); // v past 1 before the clamp
+
 	// a user's polyhedron: a grid soup, vertices on the axis and at the origin, typed arrays
 	for ( let i = 0; i < 8; i ++ ) {
 
 		const nv = 4 + int( 9 ), v = Array.from( { length: nv * 3 }, () => pick( [ 0, 1, - 1, - 0, rng() - 0.5 ] ) ), f = Array.from( { length: 3 * ( 1 + int( 9 ) ) }, () => int( nv ) );
 		const typed = i % 3 === 2, d = int( 7 );
 		make( `Polyhedron ${i} ${d}`, () => new T.PolyhedronGeometry( typed ? new Float32Array( v ) : v, typed ? new Uint16Array( f ) : f, pos(), d ), true );
+
+	}
+
+	for ( let i = 0; i < 40; i ++ ) { // coordinates that overflow in the subdivision: NaN beside numbers
+
+		const v = Array.from( { length: 18 }, () => pick( [ 0, 1, - 1, - 0.01, 0.01, 1.7e308, - 1.7e308 ] ) ), d = int( 3 );
+		make( `Polyhedron overflow ${i} ${d}`, () => new T.PolyhedronGeometry( v, [ 0, 1, 2, 3, 4, 5, 0, 3, 4, 1, 5, 2 ], 1, d ), true );
+
+	}
+
+	for ( const at of [ 0, 1, 2 ] ) { // one NaN corner, the other two on either side of the seam: Math.max is NaN, nothing is corrected (stock's: the glue declines NaN)
+
+		const c = [ [ 1, 0.3, 0.01 ], [ 1, - 0.3, - 0.01 ] ];
+		c.splice( at, 0, [ NaN, 0, 0 ] );
+		for ( const d of [ 0, 1, 3 ] ) make( `Polyhedron NaN corner ${at} ${d}`, () => new T.PolyhedronGeometry( [ ...c.flat(), 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1 ], [ 0, 1, 2, 0, 1, 2, 3, 4, 5, 4, 5, 6 ], 1, d ) );
 
 	}
 
@@ -163,6 +181,8 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 	for ( let i = 0; i < 6; i ++ ) both( `soup ${i}`, soup( 3 * ( 5 + int( 300 ) ), 5 + int( 200 ), pick( [ 1, 0.0001, 0.00005, 1e4 ] ), i % 2 === 0, 3 + i % 3 ) );
 	{ const g = soup( 300, 80, 1, true ); g.setIndex( new T.Uint32BufferAttribute( g.index.array, 1 ) ); both( 'Uint32 index', g ); }
 	{ const g = soup( 90, 0, 1, false ), a = g.attributes.position.array; a[ 4 ] = NaN; a[ 22 ] = Infinity; a[ 31 ] = - Infinity; a[ 40 ] = 3e38; a[ 50 ] = 1e-40; both( 'not finite', g ); }
+	{ const g = new T.BufferGeometry(), a = new Float32Array( Array.from( { length: 270 }, () => pick( [ 1 / 32, 0.0312, 0.0313, - 1 / 32, - 0.0312, - 0.0313, 0 ] ) ) ); g.setAttribute( 'position', new T.BufferAttribute( a, 3 ) ); both( 'ties of Math.round', g ); }
+	{ const g = soup( 90, 0, 1, false ), bits = new Uint32Array( g.attributes.position.array.buffer ); for ( let i = 0; i < 90; i ++ ) if ( i % 3 !== 0 ) bits[ i * 3 ] = pick( [ 0x7fc00000, 0x7fc00001, 0xffc00000 ] ); both( 'several NaNs', g ); }
 	for ( const groups of [ [ [ 0, 12, 0 ], [ 6, 30, 1 ] ], [ [ 3, 10, 0 ] ], [ [ 1, 7, 0 ], [ 0, 0, 1 ] ], [ [ 280, 60, 0 ] ], [ [ 0, Infinity, 0 ] ].slice( 1 ), [ [ 0.5, 6, 0 ] ], [ [ - 3, 6, 0 ] ] ] ) {
 
 		const g = soup( 300, 80, 1, true ); for ( const [ a, b, c ] of groups ) g.addGroup( a, b, c ); both( 'groups ' + JSON.stringify( groups ), g, false );
