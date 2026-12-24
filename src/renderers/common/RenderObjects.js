@@ -82,6 +82,16 @@ class RenderObjects {
 		 */
 		this._renderObjects = new Set();
 
+		/**
+		 * 3rs: the render object that was asked for last. Each one remembers which came after it (`_after`): a frame asks in the
+		 * order of the frame before, so that one is tried first, and four lookups in weak maps are saved.
+		 *
+		 * @private
+		 * @type {?RenderObject}
+		 * @default null
+		 */
+		this._last = null;
+
 	}
 
 	/**
@@ -104,6 +114,12 @@ class RenderObjects {
 		const sourceMaterial = this.renderer._currentSourceMaterial;
 		const sourceMaterialVersion = sourceMaterial !== null ? sourceMaterial.version : 0;
 
+		const last = this._last;
+		let renderObject = last !== null ? last._after : null;
+
+		if ( renderObject === null || renderObject.object !== object || renderObject.material !== material || renderObject.context !== renderContext ||
+			renderObject.lightsNode !== lightsNode || renderObject._sourceMaterial !== sourceMaterial || renderObject._chainMap !== chainMap ) renderObject = undefined;
+
 		// set chain keys
 
 		const chainKeys = sourceMaterial !== null ? _overrideChainKeys : _chainKeys;
@@ -117,7 +133,12 @@ class RenderObjects {
 
 		//
 
-		let renderObject = chainMap.get( chainKeys );
+		if ( renderObject === undefined ) {
+
+			renderObject = chainMap.get( chainKeys );
+			if ( renderObject !== undefined ) this._follow( renderObject );
+
+		}
 
 		if ( renderObject === undefined ) {
 
@@ -125,7 +146,13 @@ class RenderObjects {
 
 			chainMap.set( chainKeys, renderObject );
 
+			renderObject._chainMap = chainMap;
+			this._follow( renderObject );
+			this._last = renderObject;
+
 		} else {
+
+			this._last = renderObject;
 
 			let force = false;
 
@@ -184,6 +211,43 @@ class RenderObjects {
 		//
 
 		return renderObject;
+
+	}
+
+	/**
+	 * 3rs: notes that `renderObject` was asked for after the last one.
+	 *
+	 * @private
+	 * @param {RenderObject} renderObject - The render object.
+	 */
+	_follow( renderObject ) {
+
+		const last = this._last;
+
+		if ( last === null || last === renderObject ) return;
+		if ( last._after !== null ) last._after._before = null;
+		if ( renderObject._before !== null ) renderObject._before._after = null;
+
+		last._after = renderObject;
+		renderObject._before = last;
+
+	}
+
+	/**
+	 * 3rs: takes a disposed render object out of that order. Nothing may find or keep it.
+	 *
+	 * @private
+	 * @param {RenderObject} renderObject - The render object.
+	 */
+	_forget( renderObject ) {
+
+		const { _before: before, _after: after } = renderObject;
+
+		if ( before !== null ) before._after = null;
+		if ( after !== null ) after._before = null;
+		if ( this._last === renderObject ) this._last = before;
+
+		renderObject._before = renderObject._after = null;
 
 	}
 
@@ -248,6 +312,7 @@ class RenderObjects {
 			chainMap.delete( renderObject.getChainArray() );
 
 			this._renderObjects.delete( renderObject );
+			this._forget( renderObject );
 
 		};
 

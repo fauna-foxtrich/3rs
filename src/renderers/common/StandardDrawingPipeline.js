@@ -1,3 +1,4 @@
+import { worldRead } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { Frustum } from '../../math/Frustum.js';
 import { FrustumArray } from '../../math/FrustumArray.js';
 import { Matrix4 } from '../../math/Matrix4.js';
@@ -209,7 +210,7 @@ class StandardDrawingPipeline {
 
 					if ( renderer.sortObjects === true ) {
 
-						_vector4.setFromMatrixPosition( object.matrixWorld ).applyMatrix4( this._projScreenMatrix );
+						_vector4.setFromMatrixPosition( worldRead( object ) ).applyMatrix4( this._projScreenMatrix );
 
 					}
 
@@ -239,7 +240,7 @@ class StandardDrawingPipeline {
 
 						_vector4
 							.copy( geometry.boundingSphere.center )
-							.applyMatrix4( object.matrixWorld )
+							.applyMatrix4( worldRead( object ) )
 							.applyMatrix4( this._projScreenMatrix );
 
 					}

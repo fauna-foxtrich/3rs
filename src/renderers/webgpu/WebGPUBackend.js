@@ -1,3 +1,4 @@
+import { worldRead, worldStamp } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 // debugger tools
 // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
 
@@ -2419,7 +2420,21 @@ class WebGPUBackend extends Backend {
 		const depthStencilFormat = utils.getCurrentDepthStencilFormat( renderObject.context );
 		const primitiveTopology = utils.getPrimitiveTopology( object, material );
 		const stripIndexFormat = utils.getStripIndexFormat( object, geometry );
-		const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
+		let frontFaceCW = false;
+
+		if ( object.isMesh ) {
+
+			const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the same matrix as last time has the same determinant
+
+			if ( stamp !== - 1 && stamp === data.worldStamp ) frontFaceCW = data.worldCW;
+			else {
+
+				frontFaceCW = matrixWorld.determinantAffine() < 0;
+				data.worldStamp = stamp; data.worldCW = frontFaceCW;
+
+			}
+
+		}
 
 		let needsUpdate = false;
 
@@ -2486,7 +2501,7 @@ class WebGPUBackend extends Backend {
 		// meshes with negative scale have a different frontFace render pipeline
 		// descriptor value so the following must be honored in the cache key
 
-		const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
+		const frontFaceCW = ( object.isMesh && worldRead( object ).determinantAffine() < 0 );
 
 		return [
 			material.transparent, material.blending, material.premultipliedAlpha,

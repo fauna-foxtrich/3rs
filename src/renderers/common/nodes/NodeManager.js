@@ -73,6 +73,15 @@ class NodeManager extends DataMap {
 		this.callHashCache = new ChainMap();
 
 		/**
+		 * 3rs: what the last call of `getCacheKey()` found or made in it. The same object for the same scene and lights
+		 * node for good, so a render object may keep it and need not look it up at every draw.
+		 *
+		 * @type {?Object}
+		 * @default null
+		 */
+		this.cacheKeyData = null;
+
+		/**
 		 * A cache for managing node uniforms group data.
 		 *
 		 * @type {ChainMap}
@@ -121,14 +130,22 @@ class NodeManager extends DataMap {
 
 		// check for update
 
-		_chainKeys[ 0 ] = groupNode;
-		_chainKeys[ 1 ] = nodeUniformsGroup;
+		let groupData = nodeUniformsGroup.groupData; // 3rs: looked up once; asked for every object that is refreshed ( of: a clone brings the one of its source )
 
-		let groupData = this.groupsData.get( _chainKeys );
-		if ( groupData === undefined ) this.groupsData.set( _chainKeys, groupData = {} );
+		if ( groupData === undefined || groupData.of !== nodeUniformsGroup || groupData.nodes !== this || groupData.groupNode !== groupNode ) {
 
-		_chainKeys[ 0 ] = null;
-		_chainKeys[ 1 ] = null;
+			_chainKeys[ 0 ] = groupNode;
+			_chainKeys[ 1 ] = nodeUniformsGroup;
+
+			groupData = this.groupsData.get( _chainKeys );
+			if ( groupData === undefined ) this.groupsData.set( _chainKeys, groupData = { of: nodeUniformsGroup, nodes: this, groupNode, version: undefined } );
+
+			_chainKeys[ 0 ] = null;
+			_chainKeys[ 1 ] = null;
+
+			nodeUniformsGroup.groupData = groupData;
+
+		}
 
 		if ( groupData.version !== groupNode.version ) {
 
@@ -723,6 +740,8 @@ class NodeManager extends DataMap {
 
 		_chainKeys[ 0 ] = null;
 		_chainKeys[ 1 ] = null;
+
+		this.cacheKeyData = cacheKeyData;
 
 		return cacheKeyData.cacheKey;
 

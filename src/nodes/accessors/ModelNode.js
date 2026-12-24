@@ -1,3 +1,4 @@
+import { worldRead } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import Object3DNode from './Object3DNode.js';
 import { Fn, nodeImmutable } from '../tsl/TSLBase.js';
 import { uniform } from '../core/UniformNode.js';
@@ -109,7 +110,7 @@ export const modelRadius = /*@__PURE__*/ nodeImmutable( ModelNode, ModelNode.RAD
  * @tsl
  * @type {UniformNode<mat3>}
  */
-export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => self.value.getNormalMatrix( object.matrixWorld ) );
+export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => self.value.getNormalMatrix( worldRead( object ) ) );
 
 /**
  * TSL object that represents the object's inverse world matrix.
@@ -117,7 +118,7 @@ export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObject
  * @tsl
  * @type {UniformNode<mat4>}
  */
-export const modelWorldMatrixInverse = /*@__PURE__*/ uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( object.matrixWorld ).invert() );
+export const modelWorldMatrixInverse = /*@__PURE__*/ uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( worldRead( object ) ).invert() );
 
 /**
  * TSL object that represents the object's model view matrix.
@@ -175,7 +176,7 @@ export const highpModelViewMatrix = /*@__PURE__*/ ( Fn( ( builder ) => {
 
 			for ( let i = 0, l = subCameras.length; i < l; i ++ ) {
 
-				array[ i ].multiplyMatrices( subCameras[ i ].matrixWorldInverse, object.matrixWorld );
+				array[ i ].multiplyMatrices( subCameras[ i ].matrixWorldInverse, worldRead( object ) );
 
 			}
 
@@ -187,7 +188,7 @@ export const highpModelViewMatrix = /*@__PURE__*/ ( Fn( ( builder ) => {
 
 		highpModelViewMatrix = uniform( 'mat4' ).onObjectUpdate( ( { object, camera } ) => {
 
-			return object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
+			return object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldRead( object ) );
 
 		} );
 
@@ -229,7 +230,7 @@ export const highpModelNormalViewMatrix = /*@__PURE__*/ ( Fn( ( builder ) => {
 
 			for ( let i = 0, l = subCameras.length; i < l; i ++ ) {
 
-				_modelViewMatrix.multiplyMatrices( subCameras[ i ].matrixWorldInverse, object.matrixWorld );
+				_modelViewMatrix.multiplyMatrices( subCameras[ i ].matrixWorldInverse, worldRead( object ) );
 
 				array[ i ].getNormalMatrix( _modelViewMatrix );
 
@@ -245,7 +246,7 @@ export const highpModelNormalViewMatrix = /*@__PURE__*/ ( Fn( ( builder ) => {
 
 			if ( isHighPrecisionModelViewMatrix !== true ) {
 
-				object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
+				object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldRead( object ) );
 
 			}
 

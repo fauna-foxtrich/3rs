@@ -3,6 +3,7 @@ import { hashArray, hashString } from '../../nodes/core/NodeUtils.js';
 let _id = 0;
 const _protoKeysCache = new WeakMap();
 const _cacheKeyValues = [ 0, 0, 0, 0, 0 ];
+let _cacheKey = null; // their hash
 const _enumProperties = [ 'side', 'blending', 'combine', 'normalMapType' ];
 
 function getKeys( obj ) {
@@ -106,6 +107,21 @@ class RenderObject {
 		 * @private
 		 */
 		this._nodes = nodes;
+
+		/**
+		 * 3rs: the environment part of the dynamic cache key, see `NodeManager.cacheKeyData`.
+		 *
+		 * @private
+		 * @type {?Object}
+		 * @default null
+		 */
+		this._environmentData = null;
+
+		// 3rs: its neighbours in the order of use, and the chain map it is in, see `RenderObjects`
+
+		this._before = null;
+		this._after = null;
+		this._chainMap = null;
 
 		/**
 		 * Renderer component for managing geometries.
@@ -1014,17 +1030,33 @@ class RenderObject {
 
 		if ( this.material.isShadowPassMaterial !== true ) {
 
-			environmentKey = this._nodes.getCacheKey( this.scene, this.lightsNode );
+			const data = this._environmentData;
+
+			if ( data !== null && data.callId === this.renderer.info.calls ) environmentKey = data.cacheKey;
+			else {
+
+				environmentKey = this._nodes.getCacheKey( this.scene, this.lightsNode );
+				this._environmentData = this._nodes.cacheKeyData;
+
+			}
 
 		}
 
-		_cacheKeyValues[ 0 ] = environmentKey;
-		_cacheKeyValues[ 1 ] = this.camera.isArrayCamera ? this.camera.cameras.length : 0;
-		_cacheKeyValues[ 2 ] = this.object.receiveShadow ? 1 : 0;
-		_cacheKeyValues[ 3 ] = this.renderer.contextNode.id;
-		_cacheKeyValues[ 4 ] = this.renderer.contextNode.version;
+		const cameras = this.camera.isArrayCamera ? this.camera.cameras.length : 0;
+		const receiveShadow = this.object.receiveShadow ? 1 : 0;
+		const { id, version } = this.renderer.contextNode;
+		const v = _cacheKeyValues;
 
-		return hashArray( _cacheKeyValues );
+		// 3rs: asked for every object of a frame, nearly always with the numbers of the one before
+
+		if ( _cacheKey === null || v[ 0 ] !== environmentKey || v[ 1 ] !== cameras || v[ 2 ] !== receiveShadow || v[ 3 ] !== id || v[ 4 ] !== version ) {
+
+			v[ 0 ] = environmentKey; v[ 1 ] = cameras; v[ 2 ] = receiveShadow; v[ 3 ] = id; v[ 4 ] = version;
+			_cacheKey = hashArray( v );
+
+		}
+
+		return _cacheKey;
 
 	}
 
