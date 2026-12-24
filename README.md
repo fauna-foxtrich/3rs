@@ -31,10 +31,8 @@ What it does not yet check: pixels and speed on a real GPU (the `--full` mode ex
 
 Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Fixes are being written.
 
-- **Editing `.children` directly is ignored.** After `group.children.length = 0`, `children = []`, `splice` or `filter`, removed objects are still drawn. `add`, `remove` and `clear` work.
 - **A material or geometry copied with `Object.assign` or `Object.create`** after its source was rendered is drawn as the source. `clone()` works.
-- **After the WebGL context is lost and restored**, some draws use the old context's buffers.
-- **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, is ignored.
+- **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, works before the object's first render and is ignored after it.
 
 Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
@@ -63,6 +61,8 @@ Yes, where materials are shared; level with stock where every mesh has its own m
 | Mesh file parsing (STL, PLY, OBJ) | 2.3–8.7x at 100k elements | binary STL of 1M triangles: parity |
 | Shapes, extrusion, tubes, text, curves | 1.2–9x (extrude 5.4x, tube 8–9x, text 4.6x, earcut 1.2–1.5x) | |
 | Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x) |
+
+Building and walking a tree costs more than in stock, since `children` and `parent` are accessors that notice direct edits: `new Object3D` 2.2 against 1.4 µs, `traverse` 38–43 against 27–29 ns per object, your own loop over `children` 39 against 12, a walk up `parent` 38 against 9 (Mac, Node; [`children.md`](3rs/reports/children.md)).
 
 Size: a typical bundled app ships 1.34–1.44x what stock three.js ships (each organ's wasm is loaded only when its feature is used).
 

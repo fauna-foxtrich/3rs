@@ -1,4 +1,4 @@
-import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff, MEM_U8, MEM_F64 } from './slab.js';
+import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, HANDED_WORLD, slab, organOff, MEM_U8, MEM_F64, kMV, kNM } from './slab.js';
 import { Material } from '../materials/Material.js';
 import { Matrix4 } from '../math/Matrix4.js';
 import { Matrix3 } from '../math/Matrix3.js';
@@ -99,7 +99,7 @@ function init() {
 
 	bLIST = slab.alloc( CHUNK * 4 ); bOUT = slab.alloc( CHUNK * 200 );
 	bOUT32 = slab.alloc( CHUNK * 100 ); bCAM = slab.alloc( 128 );
-	LIST = bLIST >> 2; OUT = bOUT >> 3; CAM = bCAM >> 3; next = 0;
+	LIST = bLIST >>> 2; OUT = bOUT >>> 3; CAM = bCAM >>> 3; next = 0;
 	LIST_END = LIST + CHUNK;
 	mvScratch.list = bLIST; mvScratch.out = bOUT; mvScratch.out32 = bOUT32; mvScratch.cam = bCAM; mvScratch.capacity = CHUNK;
 
@@ -116,8 +116,7 @@ function init() {
 
 // ---- the accessors (RENDER-SEAM S4) ----------------------------------------------------------
 
-export const kMV = Symbol( '3rs_modelViewMatrix' );
-export const kNM = Symbol( '3rs_normalMatrix' );
+export { kMV, kNM };
 const S_HMV = 1, S_HNM = 2, S_CMV = 4, S_CNM = 8;
 const ALT = 0x80000000;
 
@@ -359,7 +358,7 @@ export const MV_CURRENT = S_CMV | S_CNM;
 
 // ---- for the submit organ ---------------------------------------------------------------------
 // While on, every kernel call also writes OUT32: position k of the run just computed is
-// slab.F32[ ( mvScratch.out32 >> 2 ) + k * 25 .. + 25 ), modelView (16) then normal matrix (9, main passes only),
+// slab.F32[ ( mvScratch.out32 >>> 2 ) + k * 25 .. + 25 ), modelView (16) then normal matrix (9, main passes only),
 // each the f64 result rounded as a Float32Array store rounds it. Valid until the next mvRun / mvShadowFlush.
 
 let flagF32 = 0;

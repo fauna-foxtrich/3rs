@@ -224,6 +224,11 @@ const FIELDS = {
 	'quaternion, scale': [ B => class extends B { quaternion = new T.Quaternion( 0, 1, 0, 0 ); scale = new V( 2, 2, 2 ); }, o => { o.scale.x = - 1; } ],
 	'accessors of its own': [ B => class extends B { get visible() { return this.v !== false; } set visible( v ) { this.v = v; } get castShadow() { return this.w; } set castShadow( v ) { this.w = v; } }, o => { o.visible = false; o.castShadow = true; } ],
 	'matrix flags answered by the class': [ B => class extends B { get matrixAutoUpdate() { return this.asleep !== true; } set matrixAutoUpdate( v ) {} get pivot() { return this.p || null; } set pivot( v ) { this.p = v; } }, o => { o.asleep = true; o.matrixWorldNeedsUpdate = true; } ],
+	'children = []': [ B => class extends B { children = []; }, o => { o.children.push( new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ) ); o.children.at( - 1 ).parent = o; o.add( new T.Group() ); } ],
+	'children = [ ... ]': [ B => class extends B { kid = new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ); children = [ this.kid ]; constructor( ...a ) { super( ...a ); this.kid.parent = this; } }, o => { o.children = []; o.add( o.kid ); o.kid.position.x = 3; } ],
+	'parent = null': [ B => class extends B { parent = null; }, o => { const p = o.parent, g = new T.Group(); g.position.x = 2; p.add( g ); g.add( o ); } ],
+	'parent, children, matrixAutoUpdate': [ B => class extends B { parent = null; children = []; matrixAutoUpdate = true; }, o => { o.matrixAutoUpdate = false; o.parent.position.y = 1; } ],
+	'children answered by the class': [ B => class extends B { get children() { return this.c || ( this.c = [] ); } set children( v ) { this.c = v; } }, o => { o.children.length = 0; o.add( new T.Group() ); } ],
 	'a field over an accessor of its own': [ B => class extends class extends B { get visible() { return false; } set visible( v ) {} } { visible = true; }, o => { o.visible = false; } ],
 	'defineProperty, read-only': [ B => class extends B { constructor( ...a ) { super( ...a ); Object.defineProperty( this, 'matrixAutoUpdate', { value: false, writable: false, configurable: true } ); Object.defineProperty( this, 'frustumCulled', { value: false, writable: false, configurable: true } ); } }, o => { o.matrixAutoUpdate = true; } ],
 	'defineProperty, not enumerable': [ B => class extends B { constructor( ...a ) { super( ...a ); Object.defineProperty( this, 'matrixAutoUpdate', { value: false, writable: true, enumerable: false } ); } }, o => { o.matrixAutoUpdate = true; } ],
@@ -232,6 +237,39 @@ const FIELDS = {
 	'defineProperty, a getter': [ B => class extends B { constructor( ...a ) { super( ...a ); this.on = false; Object.defineProperty( this, 'matrixAutoUpdate', { get() { return this.on; } } ); Object.defineProperty( this, 'visible', { get() { return ! this.on; } } ); } }, o => { o.on = true; } ],
 	'layers.test': [ B => class extends B { constructor( ...a ) { super( ...a ); this.layers.test = () => false; } }, o => { delete o.layers.test; } ]
 };
+
+// ---- one matrixWorld for two objects ---------------------------------------------------------------
+
+for ( const early of [ true, false ] ) for ( const who of [ 'parent', 'parent, by one with a matrix of its own', 'root', 'leaf', 'cousin', 'other tree', 'below', 'below a pivot', 'a leaf below a pivot', 'Object.create' ] ) test( `one matrixWorld, of ${ who }, ${ early ? 'before' : 'after' } the first update`, () => {
+
+	const { frame } = stage(), s = new T.Scene(), c = cam(), m = new T.MeshBasicMaterial(), g = new T.BoxGeometry(), M = x => { const o = new T.Mesh( g, m ); o.position.x = x; o.rotation.z = 0.1 * x; return o; };
+	crowd( s, 50, T, m, g );
+	const p = M( 1 ), kid = M( 2 ), leaf = M( 0.5 ), a = M( 3 ), b = M( 4 ), aa = M( 5 ), bb = M( 6 ), uncle = M( 7 ), cousin = M( 8 ), away = new T.Scene(), far = M( 9 ), farKid = M( 1.5 );
+	s.position.y = 0.5; if ( who.endsWith( 'below a pivot' ) ) p.pivot = new T.Vector3( 1, 0, 0 );
+	s.add( p, uncle ); p.add( leaf, kid, a, b ); a.add( aa ); b.add( bb ); uncle.add( cousin ); away.add( far ); far.add( farKid );
+	const list = [ s, p, leaf, kid, a, b, aa, bb, uncle, cousin, far, farKid ];
+	const owner = { parent: p, 'parent, by one with a matrix of its own': p, root: s, leaf, cousin: uncle, 'other tree': far, below: aa, 'below a pivot': a, 'a leaf below a pivot': leaf, 'Object.create': b }[ who ];
+	let user = kid;
+	if ( who.endsWith( 'its own' ) ) { kid.matrixWorld = new T.Matrix4(); say( mat( p.matrixWorld ) ); } // (known to the order already)
+	const share = () => { if ( who === 'Object.create' ) { user = Object.create( owner ); user.children = []; user.parent = null; b.add( user, aa ); } else user.matrixWorld = owner.matrixWorld; };
+	if ( early ) share(); else { frame( s, c, 'before' ); frame( away, c ); share(); }
+	const look = () => { frame( s, c ); frame( away, c ); for ( const o of list ) say( who === 'Object.create' ? [ mat( o.matrix ), mat( o.matrixWorld ) ] : facts( o ) ); }; // (it has a modelViewMatrix of its own here: identity)
+	for ( let i = 0; i < 3; i ++ ) { list.forEach( ( o, j ) => { if ( ( i + j ) % 3 ) o.position.y += 0.1 * j; } ); look(); }
+	say( mat( bb.getWorldPosition( new T.Vector3() ) && bb.matrixWorld ) ); user.updateWorldMatrix( true, true ); look();
+	user.matrixWorld = new T.Matrix4(); look(); // undone
+	p.position.x += 1; owner.position.z = 1; look();
+	user.matrixWorld = owner.matrixWorld; look(); owner.matrixWorld = new T.Matrix4(); p.position.x -= 3; look(); // and again, undone from the other side
+
+} );
+
+test( 'one matrixWorld: shared first, put into the tree later', () => {
+
+	const { frame } = stage(), s = new T.Scene(), c = cam(), a = crowd( s, 50 ), p = new T.Group(), k = new T.Mesh( a[ 0 ].geometry, a[ 0 ].material ), l = k.clone();
+	frame( s, c ); p.position.x = 1; k.position.x = 2; l.position.x = 3; s.position.x = 0.25;
+	k.matrixWorld = s.matrixWorld; p.add( k, l ); s.add( p ); frame( s, c ); a.push( p, k, l, s ); a.forEach( o => say( facts( o ) ) );
+	p.position.x = 5; frame( s, c ); a.forEach( o => say( facts( o ) ) );
+
+} );
 
 // Mesh, Group and a light; small and large scenes; first reached by a render, by updateMatrix(), by a mixer or by hand
 for ( const [ name, [ make, change ] ] of Object.entries( FIELDS ) ) for ( const first of [ 'render', 'updateMatrix', 'updateWorldMatrix', 'mixer', 'clone' ] ) if ( first !== 'updateWorldMatrix' || name.startsWith( 'fields after' ) === false ) test( `field: ${name}, first ${first}`, () => { // (that one: TEST-DEVIATIONS.md)

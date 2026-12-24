@@ -81,7 +81,7 @@ export function bindFind( program, geometry, index ) {
 
 	const sp = G.space;
 	if ( sp === null ) return null;
-	const h = geometry[ sp.key ];
+	const h = sp.handles.of( geometry );
 	if ( h === undefined ) return null;
 	const b = h.b;
 	if ( b === undefined ) return null;
@@ -115,7 +115,7 @@ export function bindKeep( state, object, material, program, geometry, index, att
 
 	const sp = G.space;
 	if ( sp === null || object.isInstancedMesh === true || material.isRawShaderMaterial === true || ( index !== null && index.isInterleavedBufferAttribute === true ) ) return;
-	const h = geometry[ sp.key ];
+	const h = sp.handles.of( geometry );
 	if ( h === undefined || h.slot === 0 ) return;
 	let plain = program[ kPlain ];
 	if ( plain === undefined ) plain = plainProgram( program );

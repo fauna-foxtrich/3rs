@@ -81,7 +81,7 @@ export function kindsCollected( x, owner ) {
 
 		if ( x.ptr !== 0 ) slab.free( x.ptr );
 		x.ptr = 0; x.cap = 0;
-		const cap = n + ( n >> 2 );
+		const cap = n + ( n >>> 2 );
 		x.ptr = own( owner, cap * EXT_BYTES );
 		if ( x.ptr === 0 ) return false;
 		x.cap = cap;
@@ -94,7 +94,7 @@ export function kindsCollected( x, owner ) {
 
 		if ( x.pptr !== 0 ) slab.free( x.pptr );
 		x.pptr = 0; x.pcap = 0;
-		const cap = np + ( np >> 2 );
+		const cap = np + ( np >>> 2 );
 		x.pptr = own( owner, cap * 8 );
 		if ( x.pptr === 0 ) return false;
 		x.pcap = cap;

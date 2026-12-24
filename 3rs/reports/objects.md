@@ -10,6 +10,7 @@ Branch `fix/objects`, from integ/touch fcbfa41. The kernel source is unchanged.
 | 2/f03, g5/f05 an exception in a draw misplaces the first mesh for a frame | fixed; the shadow pass had the same fault, fixed too |
 | 1/f02, f07, f08, f10, f11, f12, 2/f02, f04, f06 | fixed |
 | 1/f05 patched `modelViewMatrix.multiplyMatrices`, 1/f06 a shared `elements` array | not fixed, listed |
+| `child.matrixWorld = parent.matrixWorld`: later siblings placed by the wrong world | fixed (`shareWorld` in slab.js) |
 | g5/f04 shadow draw after an upload callback that grows the memory | fixed (not asked for; one line in shadow.js) |
 
 ## Worth knowing
@@ -18,6 +19,9 @@ Branch `fix/objects`, from integ/touch fcbfa41. The kernel source is unchanged.
   found the wrong geometry drawn for it. `bindKeep` now forgets the kept state first.
 - **Class fields are adopted, not avoided.** The own property is deleted and its value given to the accessor, once per object, so such objects
   stay on the fast path. What cannot be adopted (read-only, a getter, an accessor of a class in between) goes to three's own code.
+- **A shared matrixWorld.** The setter notes the matrix and has the tree ordered again; where an order is made, the object that handed that matrix
+  out goes to three's own code. Nothing in the per-frame path. Assigning a new matrixWorld to an object in every frame orders its tree again in every frame.
+- **`children` and `parent` as class fields** are adopted too, so such trees keep their order (before, they were walked at every use).
 - **No finally in the draw loop.** replay() notes the last draw; a try/catch round the whole call brings the caches to exactly where stock's are.
   Emptying them instead cost extra uploads in 5 of 1500 random programs.
 
@@ -25,6 +29,10 @@ Branch `fix/objects`, from integ/touch fcbfa41. The kernel source is unchanged.
 
 `3rs/test/objects/run.mjs` against pristine r187 (gate entry `3rs/diff/objects.scenario.mjs`); set `OTHER_TREE` to a checkout of another
 release for the rest of the second-copy cases. `mutants.mjs` takes each fix out again.
+
+## State
+
+integ/fixes is merged. Quick gate on Thor passed on f9bef8a, before that merge; the combined set is gated by the maintainer.
 
 ## Speed (Mac, 6 pages, 31dfc10 against fcbfa41)
 
