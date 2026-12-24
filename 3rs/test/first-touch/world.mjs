@@ -635,7 +635,11 @@ export const OPS = {
 		if ( op.how === 'auto' ) t.shadowMap.autoUpdate = op.v; else if ( op.how === 'needs' ) t.shadowMap.needsUpdate = true; else if ( op.how === 'enabled' ) t.shadowMap.enabled = op.v; else t.shadowMap.type = op.v ? W.T.VSMShadowMap : W.T.PCFShadowMap;
 
 	},
-	lightshadow( W, op, t ) { if ( ! t.camera ) return; if ( op.how === 'auto' ) t.autoUpdate = op.v; else if ( op.how === 'needs' ) t.needsUpdate = true; else if ( op.how === 'bias' ) t.bias = 0.01; else { t.camera.far = 50; t.camera.updateProjectionMatrix(); } },
+	lightshadow( W, op, t ) { if ( ! t.camera ) return; if ( op.how === 'auto' ) t.autoUpdate = op.v; else if ( op.how === 'needs' ) t.needsUpdate = true; else if ( op.how === 'bias' ) t.bias = 0.01;
+		else if ( op.how === 'frustum' ) { const f = t.getFrustum(), test = f.intersectsObject; f.intersectsObject = function ( o ) { return test.call( this, o ); }; } // (this light's walks are then three's own)
+		else { t.camera.far = 50; t.camera.updateProjectionMatrix(); } },
+
+	oops( W, op, t ) { t.onAfterRender = () => { delete t.onAfterRender; throw new Error( 'oops' ); }; }, // the next render stops in the middle of its list
 
 	// ---- animation
 	mixer( W, op, t ) {
