@@ -371,6 +371,10 @@ export async function build( THREE, kind, N, opts = {} ) {
 
 	}
 
+	// `:own`: 7 meshes of 10 have their own renderOrder accessor ( as InstancedMesh2's LOD levels ): cull gives each to three's
+	// own code ( from 3 of 4 on it leaves the whole list to three, and nothing of ours runs per object )
+	if ( opts.own === true ) for ( const m of meshes.filter( ( _, i ) => i % 10 < 7 ) ) Object.defineProperty( m, 'renderOrder', { configurable: true, enumerable: true, get: () => 0, set() {} } );
+
 	// `:sort`: the app's own opaque sort, an ordinary compare function ( front to back, ties by id )
 	if ( opts.sort === true ) renderer.setOpaqueSort( ( a, b ) => a.z - b.z || a.id - b.id );
 

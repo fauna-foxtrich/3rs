@@ -25,7 +25,7 @@ for ( const m of metrics ) {
 
 			const r = med( v[ t ] ) / med( v[ base ] ), bs = [];
 			for ( let i = 0; i < 4000; i ++ ) bs.push( med( pick( v[ t ] ) ) / med( pick( v[ base ] ) ) );
-			if ( ! /(read|readall|sort)$/.test( s ) ) { // beside the mean, not in it: the 15 scenes stay comparable between releases
+			if ( ! /(read|readall|sort|own)$/.test( s ) ) { // beside the mean, not in it: the 15 scenes stay comparable between releases
 
 				( logs[ t ] = logs[ t ] || [] ).push( Math.log( r ) ); ( boots[ t ] = boots[ t ] || [] ).push( bs );
 
@@ -38,7 +38,7 @@ for ( const m of metrics ) {
 
 	}
 
-	const names = scenes.filter( s => ! /(read|readall|sort)$/.test( s ) && trees.every( t => rows.some( r => r.scene === s && r.tree === t ) ) );
+	const names = scenes.filter( s => ! /(read|readall|sort|own)$/.test( s ) && trees.every( t => rows.some( r => r.scene === s && r.tree === t ) ) );
 	for ( const t of Object.keys( logs ) ) for ( const gltf of names.some( s => /^gltf/.test( s ) ) && names.length > 1 ? [ true, false ] : [ true ] ) { // gltf: frames of 0.7 ms, mostly noise
 
 		const keep = ( _, i ) => gltf || ! /^gltf/.test( names[ i ] ), L = logs[ t ].filter( keep ), B = boots[ t ].filter( keep );
