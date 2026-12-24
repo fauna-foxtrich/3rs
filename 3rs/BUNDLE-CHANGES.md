@@ -10,3 +10,6 @@ Object3D only: +3 KB as above, the core kernel's growth, embedded in every entry
 Scene+Mesh+BoxGeometry+camera: +3 KB as above, the core kernel's growth (measured +2,392 B)
 +Raycaster: +3 KB as above, the core kernel's growth (measured +2,507 B)
 +AnimationMixer: +3 KB as above, the core kernel's growth (measured +2,529 B)
+Scene+Mesh+BoxGeometry+camera: +10 KB the picking organ's bounds half: src/wasm/pick.js (Box3 and the geometry classes call it) and 11 KB raw more in geom.wasm, embedded as base64 (measured +9,661 B min+gzip at port/picking against 7edcaba)
+WebGLRenderer app: +10 KB as above (measured +9,798 B)
++Raycaster: +19 KB as above, plus the ray half: its glue and 11 KB raw more in raycast.wasm (measured +18,721 B)

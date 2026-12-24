@@ -87,12 +87,21 @@ for ( const [ name, make ] of Object.entries( cases ) ) {
 
 	if ( only.length && ! only.includes( name ) ) continue;
 	const row = [], warm = make( 200 );
-	for ( let k = 0; k < 600; k ++ ) { globalThis.__3RS.off = k & 1 ? OFF : []; sink += warm(); }
+	for ( let k = 0; k < 600; k ++ ) { globalThis.__3RS.off = k & 1 && ! process.env.ONE ? OFF : []; sink += warm(); }
 	for ( const n of sizes ) {
 
 		const f = make( n );
 		let reps = 1;
 		for ( ;; ) { const t = performance.now(); for ( let i = 0; i < reps; i ++ ) sink += f(); if ( performance.now() - t > 4 || reps > 1e6 ) break; reps *= 2; }
+		if ( process.env.ONE ) { // just this tree as it is: for trees.mjs
+
+			for ( const t = performance.now(); performance.now() - t < 80; ) sink += f(); // compiled at this size: below a minimum size it is stock's loop that has to be warm
+			const l = [];
+			for ( let k = 0; k < RUNS; k ++ ) { const t = performance.now(); for ( let i = 0; i < reps; i ++ ) sink += f(); l.push( ( performance.now() - t ) / reps * 1000 ); }
+			row.push( `${ n }: ${ med( l ).toPrecision( 5 ) } µs` ); continue;
+
+		}
+
 		const a = [], b = [];
 		for ( let k = 0; k < RUNS + 3; k ++ ) for ( const [ off, list ] of k % 2 ? [ [ OFF, a ], [ [], b ] ] : [ [ [], b ], [ OFF, a ] ] ) { globalThis.__3RS.off = off; const t = performance.now(); for ( let i = 0; i < reps; i ++ ) sink += f(); if ( k > 2 ) list.push( ( performance.now() - t ) / reps * 1000 ); }
 		const x = med( a ), y = med( b );
