@@ -6,6 +6,14 @@ same scripts were run on trunk 37ae54b to tell new from old. Scripts: `3rs/repor
 two trees are in `lib.mjs`). `cases-N.mjs` prints `r187 | ours`. No gate, mutants or scenario suites were run, except
 `picking.js`, 3 seeds, for the fix.
 
+## Fixed on this branch (after merging ebdc610)
+
+Rows 3 to 12 and the count below 0: each now goes to stock's loop. Cases: `picking.js` (3, 4, 8, 9, 10, 12 boxes, count below 0),
+`clips.js` (7, 11), `solids-ops.js` (5), `solids-paths.js` (6, 12 `setIndex` and plain points). All failed before the fix,
+except the count below 0, whose damage does not show in the hits. Rows 5 and 10 go wrong with the organ off too, so
+those cases compare with r187's known answer and not with side A. Row 7 costs nothing unless user code holds a bone's `matrixWorld`; for 64 held
+bones the difference (0 to 7 us of about 40) is within the noise of a loaded machine. The table below is as found.
+
 ## Confirmed (run), most likely first
 
 | # | New? | What | r187 / ours | Cause | Fix | Script |

@@ -99,14 +99,14 @@ function retimeNow( a, step, x, op ) {
 /** validate: true if neither loop would find anything to report. False says nothing: stock looks, and reports. */
 export function keysValid( times, values ) {
 
-	return times.length + ( values === undefined ? 0 : values.length ) >= MIN_VALID || sizes.none ? keysValidNow( times, values ) : declined();
+	return times.length + ( values ? values.length : 0 ) >= MIN_VALID || sizes.none ? keysValidNow( times, values ) : declined();
 
 }
 
 function keysValidNow( times, values ) {
 
 	const n = times.length;
-	if ( values === undefined || ! ready( 'clips' ) ) return declined();
+	if ( ! values || ! ready( 'clips' ) ) return declined();
 	const nv = floats( values ) ? values.length : Array.isArray( values ) ? 0 : - 1; // stock does not look into plain lists
 	if ( nv < 0 || ! floats( times ) ) return declined();
 
@@ -357,7 +357,7 @@ function poseBonesNow( skeleton ) {
 	return withMemory( n * 136, p => { // n x 16 f64, then n x ( slot, slot of the parent )
 
 		const table = ( p + n * 128 ) >>> 2;
-		let ok = true;
+		let ok = true, read = null;
 
 		for ( let i = 0; i < n && ok; i ++ ) {
 
@@ -370,6 +370,13 @@ function poseBonesNow( skeleton ) {
 				ok = e !== undefined && e.length === 16 && posable( b );
 				if ( ok === false ) break;
 				slot = b[ kI ];
+
+				if ( ( isHandedOut( b ) & HANDED_WORLD ) !== 0 ) { // is it an inverse too? Stock writes bone by bone, and reads what it wrote
+
+					if ( read === null ) read = new Set( inverses.map( m => m && m.elements ) );
+					if ( read.has( b[ kMatrixWorld ].elements ) ) return false;
+
+				}
 
 				if ( parent && parent.isBone ) {
 

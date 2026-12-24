@@ -760,4 +760,56 @@ export function run( ctx ) {
 
 	}
 
+	// ---- odd input that must reach stock (review of release 2): an index that is every second number of an interleaved buffer,
+	// a vertex count below 0, a skinned mesh without a skeleton, a ray that goes nowhere, an instance count below 0 ----
+
+	const down = ( x, y = 0 ) => new T.Raycaster( new T.Vector3( x, y, 9 ), new T.Vector3( 0, 0, - 1 ) );
+	const shoot = ( label, o, ray ) => { const found = []; attempt( label, () => { o.raycast( ray, found ); } ); hits( label, found ); };
+	const odd = ( Type, at, index ) => { const g = new T.BufferGeometry(); g.setAttribute( 'position', new T.BufferAttribute( new Type( at ), 3 ) ); g.index = index; g.boundingSphere = new T.Sphere( new T.Vector3(), 900 ); return g; };
+
+	for ( const what of [ 'interleaved', 'negative count' ] ) {
+
+		const index = n => {
+
+			if ( what !== 'interleaved' ) return new T.BufferAttribute( Uint16Array.from( { length: n }, ( _, i ) => i ), 1 );
+			const a = new Uint16Array( 2 * n );
+			for ( let i = 0; i < n; i ++ ) { a[ 2 * i ] = n - 1; a[ 2 * i + 1 ] = i; }
+			return new T.InterleavedBufferAttribute( new T.InterleavedBuffer( a, 2 ), 1, 1 );
+
+		};
+
+		const row = Array.from( { length: 600 }, ( _, i ) => i % 3 ? 0 : i / 3 ), tris = Array.from( { length: 60 }, ( _, i ) => [ i * 3 - 1, - 1, 0, i * 3 + 1, - 1, 0, i * 3, 1, 0 ] ).flat();
+		const list = [ new T.Points( odd( Float32Array, row, index( 200 ) ) ), new T.Line( odd( Float32Array, row, index( 200 ) ) ), new T.LineSegments( odd( Float32Array, row, index( 200 ) ) ), new T.Mesh( odd( Int16Array, tris, index( 180 ) ), new T.MeshBasicMaterial() ) ];
+		for ( const o of list ) { if ( what !== 'interleaved' ) o.geometry.attributes.position.count = - 1; shoot( what + ' ' + o.type, o, down( 60 ) ); }
+
+	}
+
+	{
+
+		const skinned = ( index ) => {
+
+			const g = odd( Float32Array, Array( 180 ).fill( 1 ), index );
+			g.setAttribute( 'skinIndex', new T.BufferAttribute( new Uint16Array( 240 ), 4 ) ); g.setAttribute( 'skinWeight', new T.BufferAttribute( new Float32Array( 240 ).fill( 1 ), 4 ) );
+			const o = new T.SkinnedMesh( g, new T.MeshBasicMaterial() );
+			o.bind( new T.Skeleton( [ new T.Bone() ] ) ); o.boundingSphere = g.boundingSphere;
+			return o;
+
+		};
+
+		const none = skinned( null ); none.skeleton = null;
+		shoot( 'no skeleton', none, down( 0 ) );
+		const past = Uint16Array.from( { length: 60 }, ( _, i ) => i === 59 ? 70 : i );
+		shoot( 'no direction', skinned( new T.BufferAttribute( past, 1 ) ), new T.Raycaster( new T.Vector3(), new T.Vector3( 0, 0, 0 ) ) );
+
+		const less = new T.InstancedMesh( new T.BoxGeometry(), new T.MeshBasicMaterial(), 2 );
+		less.boundingSphere = new T.Sphere( new T.Vector3(), 10 );
+		for ( const n of [ - 1, NaN, 0 ] ) { less.count = n; shoot( 'instances ' + n, less, down( 0 ) ); if ( less.geometry.boundingSphere !== null ) throw new Error( 'instances ' + n + ': the geometry got a bounding sphere, which r187 does not make' ); } // (side A asks too)
+
+		const g = new T.BoxGeometry(), bare = new T.InstancedMesh( g, new T.MeshBasicMaterial(), 0 );
+		g.computeBoundingBox = g.computeBoundingSphere = () => {};
+		attempt( 'no instances, no box', () => bare.computeBoundingBox() ); box( 'no instances, no box', bare.boundingBox );
+		attempt( 'no instances, no sphere', () => bare.computeBoundingSphere() ); ball( 'no instances, no sphere', bare.boundingSphere );
+
+	}
+
 }

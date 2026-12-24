@@ -64,9 +64,9 @@ class TubeGeometry extends BufferGeometry {
 			closed: closed
 		};
 
-		// 3rs: frames, path samples and buffers in the kernel for stock 3D curves; null = stock below
+		// 3rs: frames, path samples and buffers in the kernel for stock 3D curves; null = stock below (which calls a subclass's setIndex)
 
-		const fast = shapeOn() ? tubeBuffers( path, tubularSegments, radius, radialSegments, closed ) : null;
+		const fast = this.setIndex === _stockSetIndex && shapeOn() ? tubeBuffers( path, tubularSegments, radius, radialSegments, closed ) : null;
 
 		if ( fast !== null ) {
 
@@ -267,5 +267,7 @@ class TubeGeometry extends BufferGeometry {
 
 }
 
+
+const _stockSetIndex = /*@__PURE__*/ ( () => BufferGeometry.prototype.setIndex )();
 
 export { TubeGeometry };
