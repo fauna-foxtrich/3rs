@@ -1638,7 +1638,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 const boundsOK = new WeakMap();
 
 // a frustum test of the user's: it may change a sphere, a material or a draw range without a trace
-function ownTest( o ) { const f = o.intersectsFrustum; return f !== undefined && f[ kStock ] !== true && !! o.frustumCulled; }
+function ownTest( o ) { return ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) && !! o.frustumCulled && o.intersectsFrustum[ kStock ] !== true; }
 
 function ownBounds( o ) {
 

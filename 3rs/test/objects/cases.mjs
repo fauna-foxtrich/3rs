@@ -1,6 +1,8 @@
 // The cases of run.mjs. Each writes down what a page would see (every GL call, matrices, thrown errors); run.mjs plays them
 // on pristine r187 and on this tree and compares line by line. `U` cases put objects of a second copy of three.js into the
 // scene of the first, or the other way round.
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { T, U, renderer } from './setup.mjs';
 
 const part = process.argv[ 4 ] || '';
@@ -661,4 +663,12 @@ for ( const [ name, f ] of all ) {
 	process.stdout.write( JSON.stringify( [ name, out ] ) + '\n' );
 
 }
-process.stdout.write( 'kernel ' + JSON.stringify( globalThis.__kernelCalls.take() ) + '\n' );
+const kernel = globalThis.__kernelCalls.take();
+if ( part === '' && Object.hasOwn( T.Object3D.prototype, 'matrix' ) ) { // the comparison cannot see it if an ordinary scene is left to three's own code: [ handled, declined ] of four frames after two
+
+	const mods = [ 'cull', 'shadow', 'submit' ], cov = await Promise.all( mods.map( m => import( pathToFileURL( path.join( process.argv[ 2 ], 'src/wasm', m + '.js' ) ).href ) ) ), h = hall( { n: 80, shadows: true } );
+	h.r.render( h.s, h.c ); h.r.render( h.s, h.c ); const was = cov.map( c => ( { ...c.coverage } ) ); for ( let i = 0; i < 4; i ++ ) h.r.render( h.s, h.c );
+	kernel.plain = cov.map( ( c, i ) => [ mods[ i ], c.coverage.handled - was[ i ].handled, c.coverage.declined - was[ i ].declined ] );
+
+}
+process.stdout.write( 'kernel ' + JSON.stringify( kernel ) + '\n' );

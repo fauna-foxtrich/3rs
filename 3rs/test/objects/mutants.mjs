@@ -69,7 +69,8 @@ const MUTANTS = [ // what is broken, file, from, to (from and to: one text or se
 	[ 'valueOf: layers', C, 'const m = v | 0; MEM_I32[ this[ kP ] ] = m;', 'MEM_I32[ this[ kP ] ] = v;', 'memory: it moves inside a valueOf' ],
 	[ 'the draw range', R, 'MEM_F64[ d ] = start; MEM_F64[ d + 1 ] = count;', 'MEM_F64[ d ] = dr.start; MEM_F64[ d + 1 ] = dr.count;', 'memory: it moves each' ],
 	[ 'a BatchedMesh disposed of in its sort', T, 'mesh._indirectTexture !== null ? mesh._indirectTexture.image.data : null ]', 'mesh._indirectTexture.image.data ]', 'memory: a sort function that disposes' ],
-	[ 'what follows the normals', G, 'unstage( normal.array, np, nv * 12 )', 'unstage( normal.array, np )', 'memory: computeVertexNormals' ]
+	[ 'what follows the normals', G, 'unstage( normal.array, np, nv * 12 )', 'unstage( normal.array, np )', 'memory: computeVertexNormals' ],
+	[ 'a light leaves the scene to three', C, 'return ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) && !! o.frustumCulled', 'return !! o.frustumCulled', '' ]
 ];
 
 const copy = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-objects-mutant-' ) );
