@@ -158,11 +158,11 @@ function current( c, geometry, multi ) {
 
 	const index = geometry.index, position = geometry.attributes.position, dr = geometry.drawRange;
 
-	if ( c.index !== index || c.position !== position || c.multi !== multi ) return false;
+	if ( ! same( c.index, index ) || ! same( c.position, position ) || c.multi !== multi ) return false;
 	if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;
 	if ( position === undefined ) return false;
-	if ( c.posVersion !== attrVersion( position ) || c.posArray !== attrArray( position ) || c.posCount !== position.count ) return false;
-	if ( index !== null && ( c.indexVersion !== index.version || c.indexArray !== index.array || c.indexCount !== index.count ) ) return false;
+	if ( c.posVersion !== attrVersion( position ) || ! same( c.posArray, attrArray( position ) ) || c.posCount !== position.count ) return false;
+	if ( index !== null && ( c.indexVersion !== index.version || ! same( c.indexArray, index.array ) || c.indexCount !== index.count ) ) return false;
 
 	if ( multi === true ) {
 
@@ -188,7 +188,7 @@ function untouched( c, geometry ) {
 	const s = geometry.boundingSphere;
 	if ( s !== null && ( s.radius !== c.sr || s.center.x !== c.sx || s.center.y !== c.sy || s.center.z !== c.sz ) ) return false;
 
-	const pa = c.posArray, ps = c.posSamples, stride = c.stride, offset = c.offset;
+	const pa = c.posArray.deref(), ps = c.posSamples, stride = c.stride, offset = c.offset;
 
 	for ( let k = 0; k < ps.length; k += 4 ) {
 
@@ -197,7 +197,7 @@ function untouched( c, geometry ) {
 
 	}
 
-	const ia = c.indexArray, is = c.indexSamples;
+	const ia = c.indexArray === null ? null : c.indexArray.deref(), is = c.indexSamples;
 
 	if ( ia !== null ) {
 
@@ -209,10 +209,15 @@ function untouched( c, geometry ) {
 
 }
 
+// The record is this file's registry's held value and outlives a replaced attribute, so what it compares with is held weakly:
+// an attribute that leads back to its geometry (an onUpload closure) would otherwise keep it alive for good.
+function weak( w, o ) { return o === null || o === undefined ? null : ( w !== null && w.deref() === o ? w : new WeakRef( o ) ); }
+function same( w, o ) { return w === null ? o === null || o === undefined : w.deref() === o; }
+
 // Full comparison of the live index and position data with the copies. true when identical.
 function identical( c ) {
 
-	const ia = c.indexArray, pa = c.posArray, ni = ia !== null ? c.indexCount : 0, nv = c.verts;
+	const ia = c.indexArray === null ? null : c.indexArray.deref(), pa = c.posArray.deref(), ni = ia !== null ? c.indexCount : 0, nv = c.verts;
 	const idx = c.ptr + 64 + c.rangeTris.length * 12, pos = idx + ni * 4;
 	stats.verifies ++;
 
@@ -266,13 +271,13 @@ function snapshot( c, geometry, multi ) {
 
 	const index = geometry.index, position = geometry.attributes.position, dr = geometry.drawRange;
 
-	c.index = index; c.position = position; c.multi = multi;
+	c.index = weak( c.index, index ); c.position = weak( c.position, position ); c.multi = multi;
 	c.drStart = dr.start; c.drCount = dr.count;
 	c.posVersion = position !== undefined ? attrVersion( position ) : - 1;
-	c.posArray = position !== undefined ? attrArray( position ) : null;
+	c.posArray = weak( c.posArray, position !== undefined ? attrArray( position ) : null );
 	c.posCount = position !== undefined ? position.count : - 1;
 	c.indexVersion = index !== null ? index.version : - 1;
-	c.indexArray = index !== null ? index.array : null;
+	c.indexArray = weak( c.indexArray, index !== null ? index.array : null );
 	c.indexCount = index !== null ? index.count : - 1;
 	c.groupSig = null;
 
@@ -409,7 +414,7 @@ function build( c, geometry ) {
 
 	if ( index !== null ) U32.set( index.array.subarray( 0, ni ), idx >> 2 );
 
-	const pa = c.posArray, stride = c.stride, offset = c.offset;
+	const pa = c.posArray.deref(), stride = c.stride, offset = c.offset;
 
 	if ( stride === 3 && offset === 0 ) {
 
