@@ -1,0 +1,17 @@
+Plan for the r188 timing, written before any timed page (2026-12-24).
+
+Builds: r188 = stock r188 (ec2c9f81, equal to the upstream tag), trunk = our r188 (r188/oracle 9cb02e27),
+prev = release 8 (1204cdfd). In the mixer set also prev2 = release 7 (1463a45), the last one without release 8's three mixer fixes.
+Mac, Chrome, one build per page, builds interleaved. Only quiet pages count: Spotlight < 20 % CPU and load < 8. Others are run again.
+
+Set 1: the usual 15 scenes, and outside their mean static:10000:read, moving:10000:read, moving:10000:readall, static:10000:sort,
+  unique:10000:sort, unique:10000:shadow+sort, static:10000:own. 6 pages a build, gltf:1 24.
+Set 2, mixers, 12 pages a build (gltf:1 24): mixers:1000, mixers:1000:onekey, mixers:1000:uncache, mixers:100:proxy, skin:50, bloom:1, gltf:1.
+  Release 7 may stand still in some variant (that is what was fixed); where the smoke run shows that, it is not compared there.
+
+Number 1, our r188 against stock r188: geometric mean of the frame ratios of the 15 scenes, 95 % bootstrap, with and without gltf:1.
+Number 2, is anything slower than release 8: a scene of set 1 or 2 is a suspect when the 95 % interval of its frame ratio
+  trunk / prev lies wholly above 1. For set 2 the same with app (the mixers' updates alone), and also prev / prev2 for the fixes.
+  Every suspect is run again alone, 24 new pairs, with stock r187 and stock r188 beside them. It is slower when the
+  new pairs alone give signed-rank |z| > 2 in the same direction; else it is reported as not confirmed. If stock r188 is slower than
+  stock r187 by as much there, the reason is three's own.

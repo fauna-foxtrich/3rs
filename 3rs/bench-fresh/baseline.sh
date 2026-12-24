@@ -3,6 +3,7 @@
 #   bash 3rs/bench-fresh/baseline.sh [REF]            REF: commit or branch to measure, default trunk
 #   BASES=r187 bash 3rs/bench-fresh/baseline.sh [REF]  without r188
 #   PREV="REF [REF]" ...                             earlier commits of ours beside it, as the trees "prev", "prev2"
+#   SET=mixers ...                                   the mixer scenes instead, into <commit>-mixers.jsonl
 #   SMOKE=1 bash 3rs/bench-fresh/baseline.sh [REF]  one very short page per cell: does everything load? No timings.
 # Run it on hearth. It archives the three trees from git, syncs them to ~/3rs/r188-baseline on the Mac, then takes the
 # Mac lock for one batch of under five minutes at a time, releasing it between batches. Interrupted? The same command
@@ -17,12 +18,14 @@ LOCK=${LOCK:-/home/giblfiz/hearth/.3rs-mac.lock}; HOST=${MAC:-mac}; D=3rs/r188-b
 SCENES=static:10000,static:50000,moving:10000,moving:50000,unique:10000,unique-moving:10000,unique-moving:50000,static:10000:shadow,moving:10000:shadow,moving:50000:shadow,unique-moving:10000:shadow,multi:10000,mixed:10000,mixed:50000,gltf:1
 SCENES=$SCENES,static:10000:read,moving:10000:read            # beside the mean: every matrixWorld read once after frame 1,
 SCENES=$SCENES,moving:10000:readall                           # or in every frame,
-SCENES=$SCENES,static:10000:sort,unique:10000:sort,unique:10000:shadow+sort  # and a setOpaqueSort of the app's
+SCENES=$SCENES,static:10000:sort,unique:10000:sort,unique:10000:shadow+sort  # and a setOpaqueSort of the app's,
+SCENES=$SCENES,static:10000:own                               # and 7 meshes of 10 with a renderOrder accessor of their own
+SET=${SET:-}; [ "$SET" = mixers ] && SCENES=mixers:1000,mixers:1000:onekey,mixers:1000:uncache,mixers:100:proxy,skin:50,bloom:1,gltf:1
 BASES=${BASES:-r187 r188}; TREES=; for b in $BASES; do TREES=$TREES$b=../../$SHA/$b,; done   # BASES=r187 leaves r188 out
 PREV=${PREV:-}; PT=; i=; for p in $PREV; do PT="$PT prev$i=$(git rev-parse --short=9 "$p^{commit}")"; i=$((${i:-1}+1)); done; for p in $PT; do TREES=$TREES${p%=*}=../../$SHA/${p%=*},; done
-PARTS="src examples/jsm examples/models/gltf/LittlestTokyo.glb package.json"
-OPTS="--pages ${PAGES:-6} --more gltf:${GLTF:-24} --cap 3000 --budget 230"; OUT=$SHA
-[ -n "${SMOKE:-}" ] && { OPTS="--pages 1 --warm 12 --cpu 12 --frames 12 --cap 100 --budget 230"; OUT=smoke-$SHA; }
+PARTS="src examples/jsm examples/models/gltf/LittlestTokyo.glb examples/models/gltf/Soldier.glb examples/models/gltf/PrimaryIonDrive.glb package.json"
+OPTS="--pages ${PAGES:-6} --more gltf:${GLTF:-24} --cap 3000 --budget 230"; OUT=$SHA${SET:+-$SET}
+[ -n "${SMOKE:-}" ] && { OPTS="--pages 1 --warm 12 --cpu 12 --frames 12 --cap 100 --budget 230"; OUT=smoke-$SHA${SET:+-$SET}; }
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T"/{r187,r188,trunk}
@@ -50,7 +53,7 @@ done
 
 mkdir -p 3rs/reports/r188-data
 rsync -a "$HOST:$D/out/$OUT.jsonl" 3rs/reports/r188-data/
-[ -n "${SMOKE:-}" ] && { node 3rs/bench-fresh/ran.mjs "3rs/reports/r188-data/$OUT.jsonl"; echo "smoke: every cell loaded and drew"; exit 0; }
+[ -n "${SMOKE:-}" ] && { node 3rs/bench-fresh/ran.mjs "3rs/reports/r188-data/$OUT.jsonl"; node -e 'const W={};for(const l of require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n")){const r=JSON.parse(l);((W[r.scene]=W[r.scene]||{})[r.frames+" frames, "+r.where.toFixed(3)]=W[r.scene][r.frames+" frames, "+r.where.toFixed(3)]||[]).push(r.tree)}for(const s in W)if(Object.keys(W[s]).length>1)console.log("STANDS ELSEWHERE",s,JSON.stringify(W[s]))' "3rs/reports/r188-data/$OUT.jsonl"; echo "smoke: every cell loaded and drew"; exit 0; }
 node 3rs/bench-fresh/ran.mjs "3rs/reports/r188-data/$OUT.jsonl"
 cd 3rs/reports/r188-data
 for base in $BASES $(printf '%s\n' $PT | cut -d= -f1); do node ../../bench-fresh/table.mjs "$OUT.jsonl" $base --metric frame,cpu; done
