@@ -66,7 +66,7 @@ Yes, where materials are shared; level with stock where every mesh has its own m
 
 Building and walking a tree costs more than in stock, since `children` and `parent` are accessors that notice direct edits: `new Object3D` 2.2 against 1.4 µs, `traverse` 38–43 against 27–29 ns per object, your own loop over `children` 39 against 12, a walk up `parent` 38 against 9 (Mac, Node; [`children.md`](3rs/reports/children.md)).
 
-Size, the largest cost today (min+gzip, wasm embedded): an app with `WebGLRenderer` ships about 211 KB against stock's 135 KB (1.56x); smaller entries grow more in proportion (`Object3D` alone 49 KB against 15 KB, with `Raycaster` 105 KB against 34 KB). A [study](3rs/reports/size-study.md) puts the renderer app at about 179 KB with changes that cost no frame time; those are being built.
+Size, the largest cost today (min+gzip, wasm embedded): an app with `WebGLRenderer` ships about 202 KB against stock's 135 KB (1.49x); smaller entries grow more in proportion (`Object3D` alone 45 KB against 15 KB, with `Raycaster` 96 KB against 34 KB). A [study](3rs/reports/size-study.md) puts the renderer app at about 179 KB with changes that cost no frame time; those are being built.
 
 The committed `build/` folder still holds stock three.js r187. To run this port, import from `src/Three.js` or build it yourself.
 

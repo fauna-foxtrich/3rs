@@ -1,0 +1,21 @@
+{
+"about": "A user's computeBoundingSphere, called by the frustum test of the shadow pass: after the casters before it are drawn, as in three, not ahead of them (B32).",
+"cfg": {"shadows":3,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c1","kind":"camera","parent":"s0"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.833,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m4","type":"basic","c":0.453,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l0","kind":"dir","cast":true,"p":[-1.942,-4.408,4.916],"parent":"s0"},
+{"op":"mat","id":"m18","type":"basic","c":0.896,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o30","kind":"mesh","geo":"g1","mat":["m4"],"parent":"s0","cast":true},
+{"op":"obj","id":"o31","kind":"mesh","geo":"g2","mat":["m18"],"parent":"s0","p":[-1.562,1.374,0.446],"cast":true},
+{"op":"obj","id":"o35","kind":"mesh","geo":"g1","mat":["m18"],"parent":"s0","cast":true},
+{"op":"obj","id":"o37","kind":"mesh","geo":"g2","mat":["m3"],"parent":"s0"},
+{"op":"hook","nth":1,"when":"pre","on":"o30","point":"onBeforeShadow","body":[{"op":"ray","on":"s0","v":[2.544,-1.097,12],"d":[-4.164,-0.336,-10.705],"cam":"c0","mask":1}]},
+{"op":"hook","nth":1,"when":"pre","on":"o37","point":"raycast","body":[{"op":"sphere","on":"g1","how":"null","v":[3.871,3.71,1.76]}]},
+{"op":"hook","nth":1,"when":"pre","on":"g1","point":"computeBoundingSphere","body":[]},
+{"op":"render","on":"s0","cam":"c1"}
+]}

@@ -1617,6 +1617,9 @@ function ownBounds( o ) {
 
 }
 
+/** Would the frustum test of a Mesh, Line or Points call code of the user's? */
+export function userTest( o ) { const f = o.intersectsFrustum; return ( f !== undefined && f[ kStock ] !== true ) || ownBounds( o ); }
+
 // rows [ from, to ) of the kernel's stop being items: user code ran, the rest of the traversal is stock's
 function noItems( t, from, to ) {
 
