@@ -999,7 +999,7 @@ class Object3D extends EventDispatcher {
 
 		if ( index !== - 1 ) {
 
-			if ( object.parent !== this ) treeChanged( object ); // listed here, but said to be another's: that tree changes too
+			if ( object && object.parent !== this ) treeChanged( object ); // listed here, but said to be another's: that tree changes too
 			setParent( object, null );
 			children.splice( index, 1 );
 			treeChanged( this );

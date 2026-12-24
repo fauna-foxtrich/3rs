@@ -75,7 +75,7 @@ export function kids( W, op, t ) {
 		case 'parent': if ( c && c !== t && ! above( t, c ) ) t.parent = c; break;
 		case 'orphan': t.parent = null; break;
 		case 'share': if ( may( c ) && ! t.children.some( o => o && reaches( o, c ) ) ) { const s = [ c, t, ...sharing.get( c ) || [], ...sharing.get( t ) || [] ]; c.children = t.children; for ( const o of s ) sharing.set( o, s ); } break;
-		case 'both': if ( may( c ) ) for ( const s of [ 's0', 's1' ] ) W.get( s ).children.push( c ); break;
+		case 'both': if ( may( c ) ) for ( const s of [ 's0', 's1' ] ) if ( ! reaches( c, W.get( s ) ) ) W.get( s ).children.push( c ); break; // (a cycle ends where the stack does)
 		case 'null': t.children.splice( op.k, 0, op.n === 1 ? undefined : null ); break;
 		case 'compact': t.children = t.children.filter( Boolean ); break;
 		default: throw new Error( 'first-touch: kids ' + op.how );
