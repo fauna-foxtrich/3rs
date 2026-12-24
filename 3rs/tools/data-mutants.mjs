@@ -33,6 +33,11 @@ const chosen = [];
 while ( chosen.length < count && all.length > 0 ) chosen.push( all.splice( Math.floor( rnd() * all.length ), 1 )[ 0 ] );
 console.log( `${chosen.length} of ${all.length + chosen.length} possible mutants` );
 const run = ( cmd, args, timeout ) => spawnSync( cmd, args, { encoding: 'utf8', timeout, env: { ...process.env, CFG: '{"alwaysWasm":true}' } } );
+const test = () => run( process.execPath, [ '3rs/diff/data-node.mjs', 'data-ops.js', '1' ], 2e5 );
+
+// control: the untouched tree must build and pass here, or every verdict below would read 'caught'
+const build = run( 'sh', [ '3rs/build.sh' ], 3e5 ), control = test();
+if ( build.status !== 0 || control.status !== 0 ) { console.log( 'CONTROL FAILED, no verdicts\n' + ( build.stderr || '' ).slice( - 1500 ) + control.stdout.slice( - 1500 ) + control.stderr.slice( - 1500 ) ); process.exit( 1 ); }
 const survivors = [];
 let caught = 0, invalid = 0;
 
@@ -45,7 +50,7 @@ for ( const m of chosen ) {
 	let verdict = 'caught';
 	const rust = m.file.endsWith( '.rs' );
 	if ( rust && run( 'sh', [ '3rs/build.sh' ], 3e5 ).status !== 0 ) verdict = 'does not compile';
-	else if ( run( process.execPath, [ '3rs/diff/data-node.mjs', 'data-ops.js', '1' ], 2e5 ).status === 0 ) verdict = 'SURVIVED';
+	else if ( test().status === 0 ) verdict = 'SURVIVED';
 	fs.writeFileSync( m.file, before );
 	if ( verdict === 'caught' ) caught ++; else if ( verdict === 'SURVIVED' ) survivors.push( label ); else invalid ++;
 	console.log( `${verdict}  ${label}` );

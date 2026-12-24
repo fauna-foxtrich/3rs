@@ -100,7 +100,8 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		if ( a === undefined || a === null ) { record( label, String( a ) ); return; }
 		record( label, `${a.constructor.name} ${a.array.constructor.name} ${a.itemSize} ${a.count} ${a.normalized} v${a.version ?? a.data?.version} ${a.array.buffer.byteLength}` );
-		record( label, a.array );
+		// which NaN three stores in a half float (sign, payload) depends on the host's compiler tier: any NaN is one NaN here
+		record( label, a.isFloat16BufferAttribute === true ? Uint16Array.from( a.array, h => ( h & 0x7fff ) > 0x7c00 ? 0x7e00 : h ) : a.array );
 
 	}
 
