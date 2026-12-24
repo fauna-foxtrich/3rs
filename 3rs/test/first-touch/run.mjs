@@ -1,0 +1,184 @@
+// First-touch differential: random programs in which user code first reads, replaces, overrides or changes something
+// at a random moment (3rs/reports/first-touch.md), played on pristine three.js r187 and on this tree in one Node
+// process, and compared call for call. No browser and no GPU: gl.mjs stands in for WebGL.
+//
+//   node 3rs/test/first-touch/run.mjs [--cases 1500] [--seed 1] [--random] [--minutes N] [--jobs N] [--default]
+//        [--one SEED [--shrink] [--log]] [--program file.json] [--keep N]
+//
+//   --cases N     cases from --seed on (the gate runs a fixed block); --random starts at a seed from the clock
+//   --minutes N   go on for that long instead; --jobs N: that many processes, each its own seeds
+//   --kids        with direct edits of children arrays and parents (kids.mjs)
+//   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
+//   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
+//   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
+//   --tree DIR    another checkout of 3rs in place of this one
+//   --keep N      stop after N different signatures (default 40); every signature is shrunk and printed once
+// Pristine r187 is taken from git (7e89746) into the temp directory, or from STOCK_TREE. Exit 1 on any difference.
+import { Worker } from 'node:worker_threads';
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { generate as generate0, shrink, print } from './program.mjs';
+import { play, differ } from './world.mjs';
+import { KNOWN } from './known.mjs';
+import { addKids } from './kids.mjs';
+import { addCopies, addFields, addProxies } from './own.mjs';
+
+os.setPriority( Math.max( os.getPriority(), 15 ) ); // long and hungry: whatever else the machine does goes first (its child processes inherit it)
+const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), subject = path.resolve( opt0( 'tree', tree ) );
+function opt0( k, d ) { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; }
+const R187 = '7e89746a687b';
+const args = process.argv.slice( 2 );
+const has = k => args.includes( '--' + k ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
+
+function pristine() {
+
+	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
+	const dir = path.join( os.tmpdir(), '3rs-pristine-' + R187 + '-' + os.userInfo().uid );
+	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
+	const tmp = fs.mkdtempSync( dir + '-' );
+	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', tree, 'archive', R187, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
+	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
+	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; } // another run was first
+	return dir;
+
+}
+
+// --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
+const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
+const jobs = Number( opt( 'jobs', 1 ) );
+const generate = ( seed, avoid ) => [ [ 'kids', addKids ], [ 'copies', addCopies ], [ 'fields', addFields ], [ 'proxies', addProxies ] ].reduce( ( p, [ k, f ] ) => has( k ) ? f( p ) : p, generate0( seed, avoid ) );
+let first = has( 'random' ) ? Date.now() % 0x3fffffff : Number( opt( 'seed', 1 ) );
+
+// a long run goes in blocks, each in a process of its own (3rs keeps some of the scenes made here alive: L1 in the report)
+const BLOCK = 4000, end = has( 'minutes' ) ? Date.now() + 60000 * Number( opt( 'minutes' ) ) : 0;
+if ( jobs === 1 && ! has( 'block' ) && ! has( 'one' ) && ! has( 'program' ) && ( end > 0 || Number( opt( 'cases', 1500 ) ) > BLOCK ) ) {
+
+	const rest = args.filter( ( a, i ) => ! [ '--cases', '--minutes', '--seed', '--random' ].includes( a ) && ! [ '--cases', '--minutes', '--seed' ].includes( args[ i - 1 ] ) );
+	let worst = 0;
+	for ( let left = end > 0 ? Infinity : Number( opt( 'cases' ) ), at = first; left > 0 && ( end === 0 || Date.now() < end ); left -= BLOCK, at += BLOCK ) {
+
+		const c = await new Promise( done => spawn( process.execPath, [ ...process.execArgv, fileURLToPath( import.meta.url ), ...rest, '--block', '--cases', String( Math.min( left, BLOCK ) ), '--seed', String( at ), ...( at > first ? [ '--nocases' ] : [] ) ], { stdio: 'inherit' } ).on( 'close', ( code, signal ) => {
+
+			if ( code === null || code > 1 ) console.log( `first-touch: seeds ${at}..${at + Math.min( left, BLOCK ) - 1}: NO RESULT, the process ended with ${signal || code}` );
+			done( code );
+
+		} ) );
+		if ( c !== 0 ) worst = 1;
+
+	}
+
+	process.exit( worst );
+
+}
+
+if ( jobs > 1 ) {
+
+	pristine();
+	const rest = args.filter( ( a, i ) => ! [ '--jobs', '--seed', '--random' ].includes( a ) && ! [ '--jobs', '--seed' ].includes( args[ i - 1 ] ) );
+	const codes = await Promise.all( Array.from( { length: jobs }, ( _, j ) => new Promise( done => spawn( process.execPath, [ ...process.execArgv, fileURLToPath( import.meta.url ), ...rest, '--seed', String( first + j * 10000000 ) ], { stdio: 'inherit' } ).on( 'close', done ) ) ) );
+	process.exit( codes.some( c => c !== 0 ) ? 1 : 0 );
+
+}
+
+globalThis.__3RS = { alwaysWasm: ! has( 'default' ) };
+const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
+const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
+if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
+
+// a case that never ends (an endless loop in one of the copies) is a finding too: a second thread names it and stops the run
+const beat = new Int32Array( new SharedArrayBuffer( 8 ) );
+new Worker( `const { workerData: b } = require( 'worker_threads' ); let last = - 1, same = 0; setInterval( () => { const now = Atomics.load( b, 0 ); same = now === last ? same + 1 : 0; last = now; if ( same >= 30 ) { require( 'fs' ).writeSync( 1, ( Atomics.load( b, 1 ) < 0 ? 'first-touch: cases/ file ' + - Atomics.load( b, 1 ) : 'first-touch: seed ' + Atomics.load( b, 1 ) ) + ' does not end\\n' ); process.kill( process.pid, 'SIGKILL' ); } }, 1000 );`, { eval: true, workerData: beat } ).unref();
+const tick = seed => { if ( seed !== undefined ) beat[ 1 ] = seed; Atomics.add( beat, 0, 1 ); };
+
+let short = 0;
+function compare( p, trace ) {
+
+	globalThis.__3RS.submitDecline = p.cfg.decline ? undefined : false;
+	tick();
+	const a = play( A, p, trace && trace( 'stock' ) ), b = play( B, p, trace && trace( '3rs' ) );
+	// r187 cannot draw an object held in Vue's reactive(): its modelViewMatrix is read-only, which no such proxy may answer for. 3rs can.
+	// What comes after the first such frame is not compared.
+	const no = a.findIndex( e => e[ 0 ] === 'threw' && String( e[ 3 ] ).startsWith( "'get' on proxy" ) );
+	if ( no >= 0 ) { let k = no; while ( k > 0 && a[ k ][ 0 ] !== 'render' ) k --; a.length = k; b.length = Math.min( b.length, k ); short ++; }
+	const i = differ( a, b );
+	return { a, b, i };
+
+}
+
+const line = e => e === undefined ? '(end)' : e.map( x => typeof x === 'number' ? Number( x.toPrecision( 7 ) ) : x ).join( ' ' ).slice( 0, 220 );
+
+// what the difference looks like, coarsely: shrinking keeps it, and cases that share it are counted together
+function signature( r ) {
+
+	const x = r.a[ r.i ], y = r.b[ r.i ];
+	const k = e => e === undefined ? 'end' : e[ 0 ] === 'threw' ? 'threw ' + e[ 3 ] : e[ 0 ] === 'read' || e[ 0 ] === 'dump' ? e[ 0 ] + ' ' + e[ 2 ] : e[ 0 ] === 'call' ? 'call ' + e[ 2 ] : /^uniform/.test( e[ 0 ] ) ? String( e[ 1 ] ).replace( /#\d+/, '' ) : e[ 0 ];
+	return k( x ) + ' | ' + k( y );
+
+}
+
+const usesHook = p => { const s = new Set(); ( function w( ops ) { for ( const o of ops ) { if ( o.op === 'hook' || o.op === 'classhook' ) s.add( ( o.op === 'classhook' ? 'class ' : '' ) + o.point ); if ( o.sub ) s.add( 'sub ' + o.sub.join() ); if ( ! [ 'geo', 'mat', 'obj', 'render', 'dump' ].includes( o.op ) && o.op !== 'hook' && o.op !== 'classhook' ) s.add( o.op + ( o.how ? ':' + o.how : '' ) + ( o.prop ? ':' + o.prop : '' ) + ( o.what ? ':' + o.what : '' ) ); if ( o.body ) w( o.body ); } } )( p.ops ); return [ ...s ].sort().join( ' + ' ); };
+
+function cut( p, budget ) { const sig = signature( compare( p ) ); return shrink( p, q => { const r = compare( q ); return r.i >= 0 && signature( r ) === sig; }, budget ); }
+
+if ( has( 'one' ) || has( 'program' ) ) {
+
+	let p = has( 'one' ) ? generate( Number( opt( 'one' ) ), avoid ) : JSON.parse( fs.readFileSync( opt( 'program' ), 'utf8' ) );
+	let r = compare( p );
+	if ( r.i >= 0 && has( 'shrink' ) ) { p = cut( p, 6000 ); r = compare( p ); }
+	console.log( print( p ) );
+	if ( has( 'json' ) ) console.log( JSON.stringify( p ) );
+	if ( has( 'stack' ) ) compare( p, side => ( op, e ) => process.stdout.write( `${side}: ${op.op} threw ${e.stack}\n` ) );
+	if ( r.i < 0 ) { console.log( `SAME (${r.a.length} records)` ); process.exit( 0 ); }
+	const n = has( 'log' ) ? 12 : 3;
+	for ( let k = Math.max( 0, r.i - n ); k < r.i; k ++ ) console.log( '      ' + line( r.a[ k ] ) );
+	console.log( `DIFFERENT at record ${r.i} of ${r.a.length} / ${r.b.length}\n  r187 ${line( r.a[ r.i ] )}\n  3rs  ${line( r.b[ r.i ] )}` );
+	process.exit( 1 );
+
+}
+
+// the fixed programs, every time: one per bug found so far. Those named in known.mjs must still differ.
+let failed = 0;
+const files = has( 'nocases' ) ? [] : fs.readdirSync( path.join( here, 'cases' ) ).sort();
+files.forEach( ( file, i ) => {
+
+	tick( - i - 1 );
+	const name = file.replace( '.json', '' ), known = KNOWN.some( k => k.name === name );
+	const r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ) );
+	if ( r.i < 0 === known ) { failed ++; console.log( known ? `case ${name}: the same as r187 now: take it out of known.mjs` : `case ${name}: DIFFERENT at record ${r.i}\n  r187 ${line( r.a[ r.i ] )}\n  3rs  ${line( r.b[ r.i ] )}` ); }
+
+} );
+if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${files.filter( f => KNOWN.some( k => k.name + '.json' === f ) ).length} of them known differences, ${failed} not as expected` );
+
+const cases = Number( opt( 'cases', 1500 ) ), keep = Number( opt( 'keep', 40 ) );
+const kinds = new Map();
+let n = 0, records = 0, bad = 0, threw = 0;
+const t0 = Date.now();
+
+for ( ; n < cases; n ++ ) {
+
+	const seed = first + n; tick( seed );
+	const p = generate( seed, avoid ), r = compare( p );
+	records += r.a.length;
+	if ( r.a.some( e => e[ 0 ] === 'threw' ) ) threw ++;
+	if ( ( n & 15 ) === 0 ) await new Promise( f => setImmediate( f ) ); // collections' callbacks run here: slots are reused
+	if ( r.i < 0 ) continue;
+	bad ++;
+	const small = has( 'noshrink' ) ? p : cut( p, 1200 ), what = has( 'noshrink' ) ? signature( r ) : usesHook( small ) + ' => ' + signature( compare( small ) );
+	const k = kinds.get( what );
+	if ( k !== undefined ) { k.n ++; if ( small.ops.length < k.p.ops.length ) k.p = small; continue; }
+	kinds.set( what, { n: 1, seed, p: small } );
+	const q = compare( small );
+	console.log( `\nseed ${seed}: ${what}\n${print( small )}\n  r187 ${line( q.a[ q.i ] )}\n  3rs  ${line( q.b[ q.i ] )}` );
+	if ( kinds.size >= keep ) { n ++; break; }
+
+}
+
+const cov = {};
+for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
+{ const { bindStats: b } = await import( pathToFileURL( path.join( subject, 'src/wasm/bind.js' ) ).href ).catch( () => ( {} ) ), { submitStats: h } = await import( pathToFileURL( path.join( subject, 'src/wasm/submit.js' ) ).href ); if ( b ) cov.bindings = b.found + '/' + ( b.found + b.kept ); if ( h.heads !== undefined ) cov.heads = h.heads; if ( h.mats !== undefined ) cov.switches = h.mats; }
+if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
+console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
+process.exit( bad + failed > 0 ? 1 : 0 );

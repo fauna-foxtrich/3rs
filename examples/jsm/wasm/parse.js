@@ -745,8 +745,9 @@ function plyColorTable( color, typeName, type, vertex ) {
 // ---- OBJ ---------------------------------------------------------------------------------------------
 
 // OBJ hands the loader views onto scratch memory and gets them back through parseRelease().
-// While they are out (`held`), every entry point takes the stock path (a material creator that
-// loads another model from inside OBJLoader.parse() must not pull the memory from under it).
+// From the moment it starts until they are back (`held`), every entry point takes the stock path: a material
+// creator, or a console.warn of the page's own, that loads another model from inside OBJLoader.parse() must not
+// pull the memory from under it.
 
 export function parseRelease() {
 
@@ -779,6 +780,7 @@ function objKernel( text, state, cb ) {
 	if ( held ) return false;
 
 	let done = false;
+	held = true;
 
 	try {
 
@@ -897,14 +899,13 @@ function objKernel( text, state, cb ) {
 
 		parseStats.files ++;
 		warm.obj = true;
-		held = true;
 		done = true;
 		queueMicrotask( parseRelease ); // backstop, should the loader throw before releasing
 		return true;
 
 	} finally {
 
-		if ( ! done ) scratchReset();
+		if ( ! done ) parseRelease();
 
 	}
 

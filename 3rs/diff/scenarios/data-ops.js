@@ -144,7 +144,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 			}
 
-			// ---- bounds, normals, tangents, lines, skin weights ----
+			// ---- bounds, normals, tangents, lines ----
 			const g = new THREE.BufferGeometry();
 			g.setAttribute( 'position', make() );
 			on( geomTakes ? 'any' : 'wasm', `computeBoundingBox ${tag( v )} ${special} ${n}`, () => g.computeBoundingBox() );
@@ -162,13 +162,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			}
 
 			g.morphAttributes = {};
-
-			const w = make( 4 );
-			g.setAttribute( 'skinWeight', w );
-			if ( rng() < 0.5 && layout !== 'half' ) for ( let c = 0; c < 4; c ++ ) w.setComponent( 0, c, 0 );
-			const mesh = new THREE.SkinnedMesh( g );
-			on( v[ 0 ] === Float32Array || v[ 0 ] === Float64Array ? 'stock' : who, `normalizeSkinWeights ${tag( v )} ${special} ${n}`, () => mesh.normalizeSkinWeights() );
-			put( 'skinWeight', w );
 
 			const nl = n + n % 2;
 			for ( const C of [ THREE.Line, THREE.LineSegments ] ) {
@@ -200,7 +193,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		// normals and tangents: the position in any kind, the normal new, or present in any kind
 		for ( const v of variants ) for ( const special of [ false, true ] ) for ( const indexType of [ null, Uint8Array, Uint16Array, Uint32Array ] ) {
 
-			const n = 240, [ T, layout, norm ] = v;
+			const n = indexType === null ? 240 : 241, [ T, layout, norm ] = v; // odd: the kernel works two doubles at a time
 			const g = new THREE.BufferGeometry();
 			g.setAttribute( 'position', attribute( T, layout, norm, 3, n, special, 0.5 ) );
 			if ( indexType !== null ) {
@@ -311,22 +304,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
-		// ---- images ----
-		for ( const T of [ ...TYPES, Array ] ) {
-
-			let d = fill( T === Array ? Float32Array : T, T === Uint8Array ? 140000 : 5000, true, 1.2 ); // the bytes cross a chunk
-			if ( T === Array ) d = Array.from( d );
-			const image = { data: d, width: 50, height: d.length / 200 };
-			const out = on( T === Uint8Array || T === Uint8ClampedArray ? 'wasm' : 'stock', `sRGBToLinear ${T.name}`, () => THREE.ImageUtils.sRGBToLinear( image ) );
-			record( 'type', out.data.constructor.name + ' ' + out.width + ' ' + ( out.data !== d ) );
-			record( 'data', out.data ); record( 'source', d );
-
-		}
-
-		// every byte value, on both 8-bit paths
-		const every = new Uint8Array( 1024 ).map( ( _, i ) => i & 255 );
-		record( 'every byte', on( 'wasm', 'sRGBToLinear every', () => THREE.ImageUtils.sRGBToLinear( { data: every, width: 16, height: 16 } ) ).data );
-
 		// canvases: stand-ins, so that the pixels are ours and the scenario also runs where there is no DOM
 		const had = { document: Object.getOwnPropertyDescriptor( globalThis, 'document' ), HTMLCanvasElement: globalThis.HTMLCanvasElement, createImageBitmap: globalThis.createImageBitmap };
 		let nextPixels = [];
@@ -346,10 +323,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		globalThis.HTMLCanvasElement = Canvas;
 
 		try {
-
-			const source = new Canvas(); source.width = source.height = 16;
-			nextPixels = [ new Uint8ClampedArray( every ) ];
-			record( 'canvas', on( 'wasm', 'sRGBToLinear canvas', () => THREE.ImageUtils.sRGBToLinear( source ) ).put );
 
 			// ---- LightProbeGenerator ----
 			const { LightProbeGenerator } = await addon( 'lights/LightProbeGenerator.js' );
@@ -667,8 +640,8 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		record( 'user calls', calls );
 		record( 'console', messages.join( '\n' ) );
 
-		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'computeBoundingBox', 'computeBoundingSphere', 'normalizeSkinWeights', 'computeLineDistances',
-			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'setFromArray', 'clone', 'wireframe', 'morphtargets', 'sRGBToLinear', 'fromCubeTexture',
+		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'computeBoundingBox', 'computeBoundingSphere', 'computeLineDistances',
+			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'setFromArray', 'clone', 'wireframe', 'morphtargets', 'fromCubeTexture',
 			'HDRLoader', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) && ! ( op === 'toNonIndexed-lanes' && THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ].on() === false ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
 
 	} finally {

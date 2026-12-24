@@ -8,7 +8,7 @@ import { LineBasicMaterial } from '../materials/LineBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
-import { dataOn, dataLine } from '../wasm/data.js';
+import { dataLine } from '../wasm/data.js';
 import { worldOf } from '../wasm/slab.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
@@ -53,7 +53,7 @@ class Line extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Line.prototype ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -153,9 +153,9 @@ class Line extends Object3D {
 
 			const positionAttribute = geometry.attributes.position;
 
-			const fast = dataOn() ? dataLine( positionAttribute, false ) : null; // 3RS-HOOK: data
+			const fast = dataLine( positionAttribute, false ); // 3RS-HOOK: data
 
-			if ( fast !== null ) {
+			if ( fast !== false ) {
 
 				geometry.setAttribute( 'lineDistance', new Float32BufferAttribute( fast, 1 ) );
 				return this;

@@ -1,6 +1,5 @@
 import { createElementNS, warn } from '../utils.js';
 import { SRGBToLinear } from '../math/ColorManagement.js';
-import { dataLink } from '../wasm/datalink.js';
 
 let _canvas;
 
@@ -88,9 +87,7 @@ class ImageUtils {
 			const imageData = context.getImageData( 0, 0, image.width, image.height );
 			const data = imageData.data;
 
-			const converted = dataLink.srgb !== null && dataLink.srgb( data, true ); // 3RS-HOOK: data
-
-			if ( converted === false ) for ( let i = 0; i < data.length; i ++ ) {
+			for ( let i = 0; i < data.length; i ++ ) {
 
 				data[ i ] = SRGBToLinear( data[ i ] / 255 ) * 255;
 
@@ -104,9 +101,7 @@ class ImageUtils {
 
 			const data = image.data.slice( 0 );
 
-			const converted = dataLink.srgb !== null && dataLink.srgb( data, false ); // 3RS-HOOK: data
-
-			if ( converted === false ) for ( let i = 0; i < data.length; i ++ ) {
+			for ( let i = 0; i < data.length; i ++ ) {
 
 				if ( data instanceof Uint8Array || data instanceof Uint8ClampedArray ) {
 

@@ -3,6 +3,7 @@ import { FrustumArray } from '../../math/FrustumArray.js';
 import { Matrix4 } from '../../math/Matrix4.js';
 import { Vector4 } from '../../math/Vector4.js';
 import { error } from '../../utils.js';
+import { kidsOf } from '../../wasm/kids.js';
 
 const _vector4 = /*@__PURE__*/ new Vector4();
 
@@ -300,7 +301,7 @@ class StandardDrawingPipeline {
 
 				}
 
-				const children = object.children;
+				const children = kidsOf( object );
 
 				this._bundleDepth ++;
 
@@ -328,7 +329,7 @@ class StandardDrawingPipeline {
 
 		//
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 

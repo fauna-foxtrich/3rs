@@ -21,7 +21,7 @@
 // Nothing that user code can hold is a view onto wasm memory, with one exception: PropertyMixer.buffer (used
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
-import { slab, onQuaternionRebind, settleTRS, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
+import { slab, onQuaternionRebind, settleTRS, ownsTransform, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -118,7 +118,7 @@ class SkeletonState {
 		this.n = - 1; // bones.length at build
 		this.ok = false; // eligible for the kernel
 		this.bones = []; // per bone: the bone the table was built from
-		this.flags = null; // Int32Array per bone: address of the bone's flag byte (the "handed out" byte follows it), -1 = no bone
+		this.flags = null; // Uint32Array per bone: address of the bone's flag byte (the "handed out" byte follows it), NO_BONE: none
 		this.world = null; // Int32Array per bone: Float64 index of the bone's world matrix in the slab
 		this.topo = - 1; // slab topology version at build (a bone's matrixWorld cannot have been replaced since)
 		this.ptr = 0; // the block
@@ -129,6 +129,16 @@ class SkeletonState {
 		this.outLen = - 1;
 
 	}
+
+}
+
+const NO_BONE = 0xFFFFFFFF;
+
+/** Skeleton.dispose: the bones of the table are not kept past it. */
+export function skeletonDispose( skeleton ) {
+
+	const st = skeleton[ kSkel ];
+	if ( st !== undefined ) { st.n = - 1; st.bones = []; }
 
 }
 
@@ -153,13 +163,13 @@ function buildSkeleton( skeleton, st ) {
 		if ( st.ptr === 0 ) return;
 		st.cap = n;
 		registry.register( st, st.ptr, st.token = {} );
-		st.flags = new Int32Array( n );
+		st.flags = new Uint32Array( n );
 		st.world = new Int32Array( n );
 		st.outGen = - 1;
 
 	}
 
-	const t = st.ptr >> 2, inverses = st.ptr + st.cap * 8;
+	const t = st.ptr >>> 2, inverses = st.ptr + st.cap * 8;
 
 	for ( let i = 0; i < n; i ++ ) {
 
@@ -175,7 +185,7 @@ function buildSkeleton( skeleton, st ) {
 		} else {
 
 			U32[ t + i * 2 ] = 0xFFFFFFFF;
-			st.flags[ i ] = - 1;
+			st.flags[ i ] = NO_BONE;
 
 		}
 
@@ -231,7 +241,7 @@ function skeletonState( skeleton ) {
 
 		const f = flags[ i ];
 
-		if ( f !== - 1 && ( U8[ f + 1 ] & 2 ) !== 0 ) {
+		if ( f !== NO_BONE && ( U8[ f + 1 ] & 2 ) !== 0 ) {
 
 			const e = cached[ i ][ kMatrixWorld ].elements, w = world[ i ];
 			for ( let k = 0; k < 16; k ++ ) if ( Object.is( e[ k ], F64[ w + k ] ) === false ) return null;
@@ -240,7 +250,7 @@ function skeletonState( skeleton ) {
 
 	}
 
-	let o = ( st.ptr + st.cap * 8 ) >> 3;
+	let o = ( st.ptr + st.cap * 8 ) >>> 3;
 
 	for ( let i = 0; i < n; i ++ ) {
 
@@ -272,7 +282,7 @@ export function skeletonUpdate( skeleton ) {
 
 	}
 
-	const count = Math.min( st.n, bm.length >> 4 );
+	const count = Math.min( st.n, bm.length >>> 4 );
 	const out = st.ptr + st.cap * 136;
 
 	K().anim_skel_update( st.ptr, count, out );
@@ -282,7 +292,7 @@ export function skeletonUpdate( skeleton ) {
 
 	if ( st.outGen !== memGen || st.outLen !== count ) {
 
-		st.outView = F32.subarray( out >> 2, ( out >> 2 ) + count * 16 );
+		st.outView = F32.subarray( out >>> 2, ( out >>> 2 ) + count * 16 );
 		st.outGen = memGen; st.outLen = count;
 
 	}
@@ -302,6 +312,7 @@ const stockGetters = /*@__PURE__*/ ( () => { const p = BufferAttribute.prototype
 const stockInterleavedGetters = /*@__PURE__*/ ( () => { const p = InterleavedBufferAttribute.prototype; return [ p.getX, p.getY, p.getZ, p.getW ]; } )();
 
 const _src = { array: null, offset: 0, stride: 0 };
+function srcArray() { const a = _src.array; _src.array = null; return a; } // taken out: not held between calls
 
 // Where an attribute's numbers are: fills _src with the typed array, the element offset of component 0 of
 // vertex 0 and the element stride between vertices. False for anything read through a non-stock getter.
@@ -325,8 +336,9 @@ function attributeSource( a, size ) {
 
 	} else return false;
 
-	if ( ( _src.offset | 0 ) !== _src.offset || ( _src.stride | 0 ) !== _src.stride ) return false;
-	return a.getX === getters[ 0 ] && a.getY === getters[ 1 ] && a.getZ === getters[ 2 ] && a.getW === getters[ 3 ];
+	if ( ( _src.offset | 0 ) === _src.offset && ( _src.stride | 0 ) === _src.stride && a.getX === getters[ 0 ] && a.getY === getters[ 1 ] && a.getZ === getters[ 2 ] && a.getW === getters[ 3 ] ) return true;
+	_src.array = null;
+	return false;
 
 }
 
@@ -351,9 +363,9 @@ function scratchFor( bytes ) {
 function copyIn( array, offset, length, to ) {
 
 	const src = offset === 0 && length === array.length ? array : array.subarray( offset, offset + length );
-	if ( array instanceof Float32Array ) F32.set( src, to >> 2 );
+	if ( array instanceof Float32Array ) F32.set( src, to >>> 2 );
 	else if ( array instanceof Uint8Array ) U8.set( src, to );
-	else U16.set( src, to >> 1 );
+	else U16.set( src, to >>> 1 );
 
 }
 
@@ -384,23 +396,23 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	// position: f32. skinIndex: u8 / u16 / f32, not normalized. skinWeight: f32. Plain or interleaved.
 
 	if ( ! attributeSource( position, 3 ) ) return false;
-	const pa = _src.array, pOff = _src.offset, pStride = _src.stride, pLen = count === 0 ? 0 : ( count - 1 ) * pStride + 3;
+	const pa = srcArray(), pOff = _src.offset, pStride = _src.stride, pLen = count === 0 ? 0 : ( count - 1 ) * pStride + 3;
 	if ( ! ( pa instanceof Float32Array ) || pa.length < pOff + pLen ) return false;
 
 	if ( ! attributeSource( skinIndex, 4 ) || skinIndex.itemSize !== 4 ) return false;
-	const ia = _src.array, iOff = _src.offset, iStride = _src.stride, iLen = count === 0 ? 0 : ( count - 1 ) * iStride + 4;
+	const ia = srcArray(), iOff = _src.offset, iStride = _src.stride, iLen = count === 0 ? 0 : ( count - 1 ) * iStride + 4;
 	const indexKind = ia instanceof Uint8Array ? 0 : ia instanceof Uint16Array ? 1 : ia instanceof Float32Array ? 2 : - 1;
 	if ( indexKind === - 1 || ( indexKind !== 2 && skinIndex.normalized ) || ia.length < iOff + iLen ) return false;
 
 	if ( ! attributeSource( skinWeight, 4 ) || skinWeight.itemSize !== 4 ) return false;
-	const wa = _src.array, wOff = _src.offset, wStride = _src.stride, wLen = count === 0 ? 0 : ( count - 1 ) * wStride + 4;
+	const wa = srcArray(), wOff = _src.offset, wStride = _src.stride, wLen = count === 0 ? 0 : ( count - 1 ) * wStride + 4;
 	if ( ! ( wa instanceof Float32Array ) || wa.length < wOff + wLen ) return false;
 
 	const st = skeletonState( skeleton );
 	if ( st === null ) return false;
 
 	const n = st.n;
-	const posBytes = ( pLen * 4 + 7 ) & ~ 7, idxBytes = ( iLen * ia.BYTES_PER_ELEMENT + 7 ) & ~ 7, wBytes = wLen * 4;
+	const posBytes = ( ( pLen * 4 + 7 ) & ~ 7 ) >>> 0, idxBytes = ( ( iLen * ia.BYTES_PER_ELEMENT + 7 ) & ~ 7 ) >>> 0, wBytes = wLen * 4;
 	const base = scratchFor( 320 + n * 128 + posBytes + idxBytes + wBytes );
 	if ( base === 0 ) return false;
 
@@ -410,7 +422,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	const bm = mesh.bindMatrix.elements, bi = mesh.bindMatrixInverse.elements;
 	for ( let i = 0; i < 16; i ++ ) {
 
-		F64[ ( bind >> 3 ) + i ] = bm[ i ]; F64[ ( bindInverse >> 3 ) + i ] = bi[ i ];
+		F64[ ( bind >>> 3 ) + i ] = bm[ i ]; F64[ ( bindInverse >>> 3 ) + i ] = bi[ i ];
 
 	}
 
@@ -424,7 +436,7 @@ function skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) {
 	if ( rc !== 0 ) return false; // stock would throw on this mesh: let it
 	stats.skinningWasm ++;
 
-	const o = out >> 3;
+	const o = out >>> 3;
 
 	if ( mode === 0 ) {
 
@@ -666,7 +678,7 @@ export function mixerBuffer( pm, typeName, length ) {
 	const tok = {};
 	registry.register( tok, off );
 	pm[ kPMA ] = null;
-	pm[ kPMW ] = off >> 3;
+	pm[ kPMW ] = off >>> 3;
 	pm[ kPMB ] = off + 16;
 	pm[ kPMTok ] = tok;
 	mixerBufferView( pm );
@@ -829,6 +841,7 @@ class MixerState {
 		this.conflict = false; // a JS-applied binding writes an object the kernel also writes: keep stock order
 		this.prev = null;
 		this.token = null;
+		this.ref = new WeakRef( this );
 		this.wbGen = 0; // wbGen the kernel bindings of its PropertyMixers were decided at
 		this.loose = false; // user code has had its PropertyMixers: verifyBindings on every update
 
@@ -845,7 +858,9 @@ export function mixerInit( mixer ) {
 // AnimationMixer._lendBinding / _takeBackBinding
 export function mixerBindingsChanged( mixer ) {
 
-	mixer[ kMS ].applyDirty = true;
+	const ms = mixer[ kMS ];
+	ms.applyDirty = true;
+	if ( ms.js.length > 0 ) ms.js = []; // rebuilt at the next update; an uncached binding is not held until then
 
 }
 
@@ -1075,6 +1090,7 @@ function kernelBinding( pm, ms ) {
 
 		const handle = rp[ kH ];
 		if ( handle === undefined || handle.i !== node[ kI ] ) break decide; // not this object's slab view
+		if ( node[ kForeign ] === false ) ownsTransform( node ); // a shared position beside this binding's quaternion
 		if ( handle.t !== null ) settleTRS( handle ); // the kernel writes there from now on
 
 		let size, quat = false;
@@ -1157,7 +1173,7 @@ function keyframePtr( array ) {
 		off = heapAlloc( array.length * 4 );
 		if ( off !== 0 ) {
 
-			F32.set( array, off >> 2 ); registry.register( array, off, array ); nCopies ++;
+			F32.set( array, off >>> 2 ); registry.register( array, off, array ); nCopies ++;
 
 		}
 
@@ -1233,14 +1249,14 @@ function writeBack( action, at ) {
 	for ( let k = 0; k < at.n; k ++ ) {
 
 		const e = at.ptr + k * TRACK_BYTES, interpolant = interpolants[ idx[ k ] ];
-		interpolant._cachedIndex = U32[ ( e + 20 ) >> 2 ];
+		interpolant._cachedIndex = U32[ ( e + 20 ) >>> 2 ];
 
 		if ( U8[ e + 13 ] === K_CUBIC ) {
 
-			interpolant._offsetPrev = U32[ ( e + 24 ) >> 2 ];
-			interpolant._offsetNext = U32[ ( e + 28 ) >> 2 ];
-			interpolant._weightPrev = F64[ ( e + 32 ) >> 3 ];
-			interpolant._weightNext = F64[ ( e + 40 ) >> 3 ];
+			interpolant._offsetPrev = U32[ ( e + 24 ) >>> 2 ];
+			interpolant._offsetNext = U32[ ( e + 28 ) >>> 2 ];
+			interpolant._weightPrev = F64[ ( e + 32 ) >>> 3 ];
+			interpolant._weightNext = F64[ ( e + 40 ) >>> 3 ];
 
 		}
 
@@ -1330,7 +1346,7 @@ function buildActionTable( action, ms ) {
 		}
 
 		const interpolant = interpolants[ j ], pm = pms[ j ];
-		const e = at.ptr + k * TRACK_BYTES, e4 = e >> 2;
+		const e = at.ptr + k * TRACK_BYTES, e4 = e >>> 2;
 		const timesPtr = keyframePtr( interpolant.parameterPositions ), valuesPtr = keyframePtr( interpolant.sampleValues ); // both exist already
 		U32[ e4 ] = timesPtr;
 		U32[ e4 + 1 ] = valuesPtr;
@@ -1345,8 +1361,8 @@ function buildActionTable( action, ms ) {
 
 			U32[ e4 + 6 ] = interpolant._offsetPrev;
 			U32[ e4 + 7 ] = interpolant._offsetNext;
-			F64[ ( e + 32 ) >> 3 ] = interpolant._weightPrev;
-			F64[ ( e + 40 ) >> 3 ] = interpolant._weightNext;
+			F64[ ( e + 32 ) >>> 3 ] = interpolant._weightPrev;
+			F64[ ( e + 40 ) >>> 3 ] = interpolant._weightNext;
 
 		}
 
@@ -1371,7 +1387,7 @@ function buildActionTable( action, ms ) {
 const CMD_CAP = 1024;
 const CMD = slab.memory !== null ? slab.alloc( CMD_CAP * CMD_BYTES ) : 0;
 let nCmd = 0;
-let current = null; // the MixerState whose update() is running
+let current = null; // the MixerState whose update() is running (its .ref: an update that threw leaves it here)
 
 function flush() {
 
@@ -1395,7 +1411,7 @@ export function mixerBegin( mixer ) {
 	const ms = mixer[ kMS ];
 	if ( ms.loose ) verifyBindings( ms );
 	ms.prev = current;
-	current = ms;
+	current = ms.ref;
 	return ms;
 
 }
@@ -1412,10 +1428,10 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 
 	if ( action[ kAGen ] !== memGen ) repointResults( action );
 
-	const ms = current;
+	const ms = current === null ? undefined : current.deref();
 	let at = action[ kAT ];
 
-	if ( ms === null || ms.mixer !== action._mixer ) {
+	if ( ms === undefined || ms.mixer !== action._mixer ) {
 
 		if ( at !== undefined && at.live ) writeBack( action, at ); // the JS interpolants take over
 		decline( 'mixer-off', action[ kInterpolants ].length );
@@ -1439,12 +1455,12 @@ export function actionEvaluate( action, clipTime, weight, accuIndex ) {
 		if ( nCmd === CMD_CAP ) flush();
 
 		const settings = at.settings;
-		const c = CMD + nCmd * CMD_BYTES, c4 = c >> 2;
+		const c = CMD + nCmd * CMD_BYTES, c4 = c >>> 2;
 		U32[ c4 ] = at.ptr;
 		U32[ c4 + 1 ] = at.n;
 		U32[ c4 + 2 ] = ( additive ? 1 : 0 ) | ( accuIndex << 1 ) | ( endingCode( settings.endingStart ) << 8 ) | ( endingCode( settings.endingEnd ) << 16 );
-		F64[ ( c + 16 ) >> 3 ] = clipTime;
-		F64[ ( c + 24 ) >> 3 ] = weight;
+		F64[ ( c + 16 ) >>> 3 ] = clipTime;
+		F64[ ( c + 24 ) >>> 3 ] = weight;
 		nCmd ++;
 
 	}
@@ -1516,7 +1532,7 @@ function buildApply( ms ) {
 
 		}
 
-		const e = ms.apply + k * APPLY_BYTES, e4 = e >> 2;
+		const e = ms.apply + k * APPLY_BYTES, e4 = e >>> 2;
 		U32[ e4 ] = wb.buf;
 		U32[ e4 + 1 ] = wb.dest;
 		U32[ e4 + 2 ] = wb.flags;
@@ -1564,6 +1580,13 @@ function buildApply( ms ) {
 
 			}
 
+			// and so may a setter or a callback of the user's: it must find what stock would have applied by then
+			if ( storesOnly( b ) === false ) {
+
+				conflict = true; break;
+
+			}
+
 			const target = b.targetObject;
 			const written = target && target[ kI ] !== undefined ? slots.get( target[ kI ] ) : undefined;
 			if ( written !== undefined && commutes( b, target, written ) === false ) {
@@ -1588,6 +1611,71 @@ function ownSetter( b ) {
 
 	for ( const setters of PropertyBindingPrototype.SetterByBindingTypeAndVersioning ) if ( setters.includes( b.setValue ) ) return true;
 	return b.setValue === PropertyBindingPrototype._setValue_unavailable;
+
+}
+
+// Whether applying a binding with one of PropertyBinding's own setters only stores numbers: no accessor on the way but
+// three's own, no fromArray or change callback of the user's.
+function storesOnly( b ) {
+
+	const table = PropertyBindingPrototype.SetterByBindingTypeAndVersioning, setter = b.setValue;
+	const type = table.findIndex( row => row.includes( setter ) );
+	if ( type === - 1 ) return true; // unbound or unavailable: does nothing, or binds first (and then the tables are built again)
+
+	const target = b.targetObject, rp = b.resolvedProperty, versioning = table[ type ].indexOf( setter );
+
+	if ( versioning === 2 ) {
+
+		const d = findDescriptor( target, 'matrixWorldNeedsUpdate' );
+		if ( d !== undefined && d.set !== undefined && d.set !== needsUpdateSetter() ) return false;
+
+	} else if ( versioning === 1 ) { // Material.needsUpdate: the one on Material.prototype, which also has onBeforeCompile
+
+		for ( let o = target; o !== null; o = Object.getPrototypeOf( o ) ) if ( Object.hasOwn( o, 'needsUpdate' ) ) { if ( ! Object.hasOwn( o, 'onBeforeCompile' ) ) return false; break; }
+
+	}
+
+	if ( type === 0 ) {
+
+		const d = findDescriptor( target, b.propertyName );
+		return d === undefined || 'value' in d || ( b.propertyName === 'visible' && d.set === stockVisibleSetter() );
+
+	}
+
+	if ( Array.isArray( rp ) || ArrayBuffer.isView( rp ) ) return true;
+	if ( type === 1 ) return false;
+
+	if ( type === 3 ) {
+
+		if ( rp.isVector3 === true ? rp.fromArray !== stockVector3FromArray : rp.isQuaternion === true ? rp.fromArray !== stockQuaternionFromArray : rootMethod( rp, 'fromArray' ) === false ) return false;
+
+	}
+
+	if ( rp.isQuaternion === true || rp.isEuler === true ) { // written through a change callback
+
+		const cb = rp._onChangeCallback;
+		return rp === target.quaternion ? cb === target[ kQuatChange ] : rp === target.rotation ? cb === rp[ kEOwn ] : false;
+
+	}
+
+	return ( type === 2 ? [ b.propertyIndex ] : COMPONENTS ).every( i => {
+
+		const d = findDescriptor( rp, i );
+		if ( d === undefined || 'value' in d ) return true;
+		const other = rp[ kH ] !== undefined ? Object.getOwnPropertyDescriptor( rp === target.position ? target.scale : target.position, i ) : undefined;
+		return other !== undefined && other.set === d.set; // the seam's (both views of the object share it)
+
+	} );
+
+}
+
+const COMPONENTS = [ 'x', 'y', 'z', 'w', 'r', 'g', 'b' ];
+
+// a method that comes from the class at the root of the chain (three's Color, Vector2, Matrix4 ..), not from the object or a subclass
+function rootMethod( o, name ) {
+
+	for ( let p = Object.getPrototypeOf( o ); p !== null; p = Object.getPrototypeOf( p ) ) if ( Object.hasOwn( p, name ) ) return Object.hasOwn( o, name ) === false && Object.getPrototypeOf( p ) === Object.prototype;
+	return false;
 
 }
 
@@ -1698,6 +1786,15 @@ export function mixerEnd( ms, accuIndex ) {
 
 }
 
+// User code threw out of an update: stock has evaluated and accumulated the tracks before that point, and applied nothing.
+export function mixerThrew( ms ) {
+
+	if ( nCmd > 0 ) flush();
+	current = ms.prev;
+	ms.prev = null;
+
+}
+
 // AnimationMixer.dispatchEvent: a listener may start, stop or rebind anything, so it must see what stock
 // would have computed by now.
 export function mixerBeforeEvent( mixer, event ) {
@@ -1714,8 +1811,9 @@ export function mixerBeforeEvent( mixer, event ) {
 // AnimationMixer.dispatchEvent, after the listeners: what they patched counts for the rest of this update
 export function mixerAfterEvent( mixer ) {
 
-	if ( current === null || current.mixer !== mixer ) return;
+	const ms = current === null ? undefined : current.deref();
+	if ( ms === undefined || ms.mixer !== mixer ) return;
 	protosMoved();
-	if ( current.loose ) verifyBindings( current );
+	if ( ms.loose ) verifyBindings( ms );
 
 }

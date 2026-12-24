@@ -1,6 +1,7 @@
-//! JavaScript's number rules and three's scalar conversions, for the modules `geom` (data.rs) and `image`.
+//! JavaScript's number rules and three's scalar conversions, for the modules `data` and `image`.
 
 use crate::exact::{abs, sqrt};
+#[cfg(feature = "image")]
 use crate::host::js_pow;
 use core::arch::wasm32::*;
 
@@ -57,6 +58,7 @@ pub fn inv_len(x: f64, y: f64, z: f64) -> f64 {
     1.0 / if l > 0.0 { l } else { 1.0 }
 }
 
+#[cfg(feature = "image")]
 /// ColorManagement's SRGBToLinear.
 #[inline(always)]
 pub unsafe fn srgb_to_linear(c: f64) -> f64 {

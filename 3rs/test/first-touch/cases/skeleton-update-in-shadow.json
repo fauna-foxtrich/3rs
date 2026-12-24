@@ -1,0 +1,23 @@
+{
+"about": "A skeleton.update of the user's, first called in the shadow pass (its mesh is out of the camera's view), makes a material wireframe.",
+"cfg": {"shadows":3,"sort":true,"clip":false,"decline":false},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m4","type":"basic","c":0.42,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m5","type":"basic","c":0.234,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l1","kind":"dir","cast":true,"p":[-5.748,2.93,-0.484],"parent":"s0"},
+{"op":"obj","id":"o15","kind":"mesh","parent":"l1"},
+{"op":"geo","id":"g17","shape":"skin"},
+{"op":"obj","id":"o16","kind":"skinned","parent":"o15","cast":true,"geo":"g17","mat":["m4"]},
+{"op":"mat","id":"m18","type":"basic","c":0.249,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o23","kind":"mesh","geo":"g1","mat":["m4"],"parent":"s0","cast":true},
+{"op":"obj","id":"o24","kind":"mesh","geo":"g1","mat":["m18"],"parent":"s0"},
+{"op":"obj","id":"o25","kind":"mesh","geo":"g17","mat":["m18"],"parent":"s0"},
+{"op":"obj","id":"o37","kind":"mesh","geo":"g1","mat":["m5"],"parent":"s0"},
+{"op":"hook","nth":2,"when":"pre","on":"o16k","point":"update","body":[{"op":"matprop","on":"m4","prop":"wireframe","v":true}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

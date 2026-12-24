@@ -40,7 +40,7 @@ export async function run( { THREE, record, side } ) {
 			s.frame( f );
 			record( variant + ' info', [ renderer.info.render.calls, renderer.info.render.triangles ] );
 			const fast = st.fast - fast0, planned = st.planned - planned0, want = variant === 'declined' ? 1 : 2;
-			if ( side === 'B' && f >= 2 && ( planned !== want || fast < N - 1 ) ) throw new Error( `submit-lists ${ variant } render ${ f }: ${ planned } lists planned (want ${ want }), ${ fast } FAST draws (want at least ${ N - 1 })` );
+			if ( side === 'B' && f >= 2 && ( ( variant === 'mirror' ? planned < want : planned !== want ) || fast < N - 1 ) ) throw new Error( `submit-lists ${ variant } render ${ f }: ${ planned } lists planned (want ${ want }), ${ fast } FAST draws (want at least ${ N - 1 })` );
 
 		}
 

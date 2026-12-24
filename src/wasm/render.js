@@ -47,6 +47,7 @@
 // render(), the spaces are made on first use, the stock defaults are captured through a pure expression.
 
 import { slab, MEM_U32, kI } from './slab.js';
+import { stamps } from './stamp.js';
 import { Material } from '../materials/Material.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
@@ -60,7 +61,11 @@ const F_STAMP = 0, F_EPOCH = 1, F_SYNCED = 2, F_ORDER = 3, F_COUNT = 4, F_OSTAMP
 let FRAMES = - 1; // u32 index of the frame contexts; 0 if the kernel has none; -1 not looked up yet
 let stampCounter = 0;
 let latest = - 1; // the depth that was given the stamp last issued (-1: none, or a depth without a context)
-const owners = []; // by depth: the owner of the last sync (JS side of the frame context)
+const owners = []; // by depth: the number of the last sync's owner (JS side of the frame context; not the owner itself, a
+// renderer's WebGLObjects, which would keep that renderer's context and attributes alive after its last render)
+const kOwnerId = Symbol( '3rs_ownerId' );
+let ownerIds = 0;
+function ownerId( owner ) { return owner === undefined || owner === null ? 0 : ( owner[ kOwnerId ] || ( owner[ kOwnerId ] = ++ ownerIds ) ); }
 
 function frames() {
 
@@ -116,8 +121,8 @@ export function renderSync( depth, orderPtr, orderCount, orderStamp, owner ) {
 	U32[ f + F_ORDER ] = orderPtr;
 	U32[ f + F_COUNT ] = orderCount;
 	U32[ f + F_OSTAMP ] = orderStamp >>> 0;
-	while ( owners.length <= depth ) owners.push( null );
-	owners[ depth ] = owner === undefined ? null : owner;
+	while ( owners.length <= depth ) owners.push( 0 );
+	owners[ depth ] = ownerId( owner );
 	latest = depth;
 	return U32[ f + F_STAMP ];
 
@@ -145,7 +150,7 @@ export function renderCurrent( owner, ord ) {
 	if ( F === 0 ) return - 1;
 	const U32 = slab.U32, f = F + d * FRAME_U32;
 	return U32[ f + F_STAMP ] === stampCounter && U32[ f + F_SYNCED ] !== 0 && U32[ f + F_EPOCH ] === userEpoch &&
-		owners[ d ] === owner && U32[ f + F_ORDER ] === ord.ptr && U32[ f + F_COUNT ] === ord.count && U32[ f + F_OSTAMP ] === ord.stamp >>> 0 ? d : - 1;
+		owners[ d ] !== 0 && owners[ d ] === ownerId( owner ) && U32[ f + F_ORDER ] === ord.ptr && U32[ f + F_COUNT ] === ord.count && U32[ f + F_OSTAMP ] === ord.stamp >>> 0 ? d : - 1;
 
 }
 
@@ -197,9 +202,14 @@ export let userEpoch = 0;
 
 export function userCode() {
 
+	if ( _before !== null ) _before();
 	userEpoch = ( userEpoch + 1 ) | 0;
 
 }
+
+/** `fn` runs before user code does (the submit organ: the uniform caches of an open run are brought up to date). */
+let _before = null;
+export function beforeUserCode( fn ) { _before = fn; }
 
 /**
  * The shadow pass's user code (onBeforeShadow / onAfterShadow, an overridden intersectsFrustum) is not seen by the
@@ -446,7 +456,7 @@ export const NO_SLOT = 0xffffffff;
 /** The row a RenderItem was given in its list's table this render (set on every item of a table that is built). */
 export const kRow = Symbol( '3rs_row' );
 export const kDrawItems = Symbol( '3rs_drawItems' );
-const kShadowItems = Symbol( '3rs_shadowItems' );
+const shadowItems = /*@__PURE__*/ stamps(); // LightShadow -> its tables, by viewport: freed with it, so not for a copy of it (stamp.js)
 
 const H_BYTES = 96, ROW_BYTES = 54, MIN_ROWS = 64, WINDOW = 128;
 const H_CAP = 0, H_N = 1, H_NK = 2, H_STAMP = 3, H_EPOCH = 4, H_DEPTH = 5, H_LEN = 6, H_FLAGS = 9, H_COLS = 10;
@@ -660,8 +670,8 @@ export function drawItemsOf( list ) {
 /** The table of a shadow (light, viewport) pass (`shadow` is the LightShadow), made on first use. Not used before S3. */
 export function shadowDrawItems( shadow, viewport ) {
 
-	let a = shadow[ kShadowItems ];
-	if ( a === undefined ) a = shadow[ kShadowItems ] = [];
+	let a = shadowItems.of( shadow );
+	if ( a === undefined ) { a = []; if ( shadowItems.put( shadow, a ) === false ) return new DrawItems( shadow ); }
 	let t = a[ viewport ];
 	if ( t === undefined ) t = a[ viewport ] = new DrawItems( shadow );
 	return t;

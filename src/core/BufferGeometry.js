@@ -1,6 +1,6 @@
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
-import { Box3 } from '../math/Box3.js';
+import { Box3, stockBox3 } from '../math/Box3.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { BufferAttribute, Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from './BufferAttribute.js';
 import { Sphere } from '../math/Sphere.js';
@@ -11,8 +11,8 @@ import { generateUUID } from '../math/MathUtils.js';
 import { arrayNeedsUint32, warn, error } from '../utils.js';
 import { raycastRelease } from '../wasm/raycast.js';
 import { spaceDispose } from '../wasm/dispose.js';
-import { dataOn, dataKit, dataSphere, dataNormals, dataNormalize, dataTangents, dataGather } from '../wasm/data.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
+import { dataSphere, dataNormals, dataNormalize, dataTangents, dataPick } from '../wasm/data.js';
 
 let _id = 0;
 
@@ -22,12 +22,6 @@ const _offset = /*@__PURE__*/ new Vector3();
 const _box = /*@__PURE__*/ new Box3();
 const _boxMorphTargets = /*@__PURE__*/ new Box3();
 const _vector = /*@__PURE__*/ new Vector3();
-const _boxKit = /*@__PURE__*/ ( () => dataKit( Box3.prototype ) )(); // 3rs data: Box3's own methods, to notice a patched one
-function _boxOwn() {
-
-	return _box.expandByPoint === _boxKit.expandByPoint && _box.setFromBufferAttribute === _boxKit.setFromBufferAttribute && _box.getCenter === _boxKit.getCenter;
-
-}
 
 /**
  * A representation of mesh, line, or point geometry. Includes vertex
@@ -749,7 +743,7 @@ class BufferGeometry extends EventDispatcher {
 		if ( position ) {
 
 			if ( ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ||
-				( dataOn() && _boxOwn() && dataSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ) { // 3RS-HOOK: data
+				dataSphere( position, this.boundingSphere, morphAttributesPosition, this.morphTargetsRelative, _box, stockBox3 ) ) { // 3RS-HOOK: data
 
 				if ( isNaN( this.boundingSphere.radius ) ) {
 
@@ -889,7 +883,7 @@ class BufferGeometry extends EventDispatcher {
 		}
 
 		if ( ( geomOn() && geomTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) ||
-			( dataOn() && dataTangents( index, positionAttribute, normalAttribute, uvAttribute, tangentAttribute, this.groups.length === 0 ? [ { start: 0, count: index.count } ] : this.groups ) ) ) { // 3RS-HOOK: data
+			dataTangents( positionAttribute, index, normalAttribute, uvAttribute, tangentAttribute, this.groups ) ) { // 3RS-HOOK: data
 
 			this._transformed = true;
 			return;
@@ -1043,10 +1037,10 @@ class BufferGeometry extends EventDispatcher {
 			}
 
 			// the kernel also runs normalizeNormals(), unless that method has been overridden
-			const fused = this.normalizeNormals === BufferGeometry.prototype.normalizeNormals;
+			const fused = this.normalizeNormals === _stockNormalizeNormals;
 
 			if ( ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) ||
-				( dataOn() && dataNormals( index, positionAttribute, normalAttribute, fused ) ) ) { // 3RS-HOOK: data
+				dataNormals( positionAttribute, index, normalAttribute, fused ) ) { // 3RS-HOOK: data
 
 				if ( fused === false ) this.normalizeNormals();
 
@@ -1142,7 +1136,7 @@ class BufferGeometry extends EventDispatcher {
 		const normals = this.attributes.normal;
 
 		if ( geomOn() && geomNormalize( normals ) ) return;
-		if ( dataOn() && dataNormalize( normals ) ) return; // 3RS-HOOK: data
+		if ( dataNormalize( normals ) ) return; // 3RS-HOOK: data
 
 		for ( let i = 0, il = normals.count; i < il; i ++ ) {
 
@@ -1177,12 +1171,8 @@ class BufferGeometry extends EventDispatcher {
 
 			}
 
-			if ( gather && dataOn() && attribute.isInterleavedBufferAttribute === true ) { // 3RS-HOOK: data
-
-				const gathered = dataGather( attribute );
-				if ( gathered !== null ) return new BufferAttribute( gathered, itemSize, normalized );
-
-			}
+			const picked = dataPick( attribute, indices ); // 3RS-HOOK: data
+			if ( picked !== false ) return new BufferAttribute( picked, itemSize, normalized );
 
 			const array2 = new array.constructor( indices.length * itemSize );
 
@@ -1540,5 +1530,7 @@ class BufferGeometry extends EventDispatcher {
 	}
 
 }
+
+const _stockNormalizeNormals = /*@__PURE__*/ ( () => BufferGeometry.prototype.normalizeNormals )(); // 3rs: before user code can patch it
 
 export { BufferGeometry };

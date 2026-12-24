@@ -1,0 +1,19 @@
+{
+"about": "F2, known. intersectsFrustum assigned after the first render is not called.",
+"cfg": {"shadows":3,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","parent":"s0"},
+{"op":"obj","id":"c1","kind":"camera","parent":"s0"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.642,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l1","kind":"spot","cast":true,"parent":"s0"},
+{"op":"mat","id":"m7","type":"line","c":0.957,"transparent":true,"side":0,"map":false},
+{"op":"obj","id":"o6","kind":"mesh","parent":"s0","geo":"g2","mat":["m7"]},
+{"op":"obj","id":"o13","kind":"mesh","parent":"s0","geo":"g1","mat":["m3"]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"pre","on":"o13","point":"intersectsFrustum","body":[]},
+{"op":"render","on":"s0","cam":"c1"}
+]
+}

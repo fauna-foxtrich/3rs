@@ -17,7 +17,20 @@ import {
 // 3rs: the geom organ (src/wasm/geom.js), reached through a symbol on this copy of three's BufferAttribute.prototype because addons
 // import only the public 'three' entry point. Undefined on stock three.
 const _geom = BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
-const _data = BufferAttribute.prototype[ Symbol.for( '3rs.data' ) ]; // and the data organ (src/wasm/data.js)
+
+// organ data (src/wasm/data.js): `dst.set?( start + i, src.get?( i ) )` for every element of `src` and its first `nc`
+// components, by getX .. setW, or (`component`) by getComponent / setComponent. false: the loops below must run.
+function _convert( src, dst, start, nc, component ) {
+
+	const D = _geom !== undefined ? _geom.data : undefined;
+	if ( D === undefined || D.big( src.count, 1024 ) === false ) return false;
+	const s = D.read( src ), d = D.read( dst, Infinity );
+	if ( s === null || d === null || ( component && ( src.isFloat16BufferAttribute || dst.isFloat16BufferAttribute ) ) ) return false; // getComponent reads a half float's bits
+	const [ type, stride, offset, , scale ] = d.d, first = offset + start * stride; // only the part of dst that is written goes through scratch
+	if ( ! Number.isInteger( first ) || stride * dst.array.BYTES_PER_ELEMENT > 48 ) return false;
+	return D.once( () => D.run( 13, [ s, D.lane( ( dst.data || dst ).array.subarray( first, first + ( src.count - 1 ) * stride + nc ), type, stride, 0, src.count, scale ) ], 1, [ nc ] ), false, D.tally )();
+
+}
 
 let _gatherOpen = false; // a geom gather over mergeVertices' source indices is open
 
@@ -456,8 +469,7 @@ function mergeAttributes( attributes ) {
 		if ( attribute.isInterleavedBufferAttribute ) {
 
 			const tupleOffset = offset / itemSize;
-			const converted = _data !== undefined && _data.on() && _data.convert( attribute, result, tupleOffset, itemSize, true );
-			if ( converted === false ) for ( let j = 0, l = attribute.count; j < l; j ++ ) {
+			if ( _convert( attribute, result, tupleOffset, itemSize, true ) === false ) for ( let j = 0, l = attribute.count; j < l; j ++ ) {
 
 				for ( let c = 0; c < itemSize; c ++ ) {
 
@@ -564,9 +576,7 @@ function interleaveAttributes( attributes ) {
 
 		// Move the data for each attribute into the new interleavedBuffer
 		// at the appropriate offset
-		const converted = _data !== undefined && _data.on() && _data.convert( attribute, iba, 0, itemSize, false );
-
-		if ( converted === false ) for ( let c = 0; c < count; c ++ ) {
+		if ( _convert( attribute, iba, 0, itemSize, false ) === false ) for ( let c = 0; c < count; c ++ ) {
 
 			for ( let k = 0; k < itemSize; k ++ ) {
 
@@ -607,9 +617,7 @@ function deinterleaveAttribute( attribute ) {
 
 	}
 
-	const converted = _data !== undefined && _data.on() && _data.convert( attribute, newAttribute, 0, Math.min( itemSize, 4 ), false );
-
-	if ( converted === false ) for ( let i = 0; i < count; i ++ ) {
+	if ( _convert( attribute, newAttribute, 0, Math.min( itemSize, 4 ), false ) === false ) for ( let i = 0; i < count; i ++ ) {
 
 		newAttribute.setX( i, attribute.getX( i ) );
 

@@ -1,0 +1,17 @@
+{
+"about": "F4. An override installs another on an object the pass has not reached.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,6]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o1","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[0,0,0]},
+{"op":"obj","id":"o2","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[1,0,0]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"post","on":"o1","point":"updateMatrixWorld","body":[{"op":"hook","nth":1,"when":"pre","on":"o2","point":"updateMatrixWorld","body":[{"op":"move","on":"o2","v":[2,1,0]}]}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"dump"}
+]
+}

@@ -60,6 +60,7 @@ export async function run( { THREE: T, record, seed, side } ) {
 			mv.push( e[ 12 ], e[ 13 ], e[ 14 ] );
 
 		};
+		renderer.renderBufferDirect.__3rsObserver = true; // it changes nothing: the kernel's list of casters is what is tested here (src/wasm/shadow.js)
 
 		const sc = S.diffScene( T, renderer, { ...cfg, idBase: m0 } );
 		const label = JSON.stringify( cfg );

@@ -17,6 +17,7 @@ raycast = []
 parse = []
 shape = []
 image = []
+data = []
 
 [profile.release]
 opt-level = 3

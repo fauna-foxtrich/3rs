@@ -30,6 +30,7 @@ use crate::render::{
 // material classes whose continuation draws the lemma covers: Basic, Lambert, Phong, Standard, Physical, Toon
 // (ShaderMaterial re-uploads on uniformsNeedUpdate, node materials run per-object code, Sprite sets `center`)
 const CLASS_OK: u32 = 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6;
+const CLASS_NODE: u32 = 11;
 const MF_NOT: u32 = MF_HOOK | MF_WIRE | MF_UBO | MF_TWO_PASS | MF_TRANSMISSIVE;
 
 /// JS Math.max for two doubles (NaN propagates; +0 is larger than -0).
@@ -166,6 +167,7 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
         let mut pb = 0u32;
         let (mut mat, mut geo) = (0u32, 0u32);
         let mut draw = None;
+        let mut cont = false; // the class is one the continuation lemma covers
         let mut slot = 0usize;
         if ok {
             slot = *t.oslot.add(row) as usize;
@@ -187,9 +189,10 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
                     && *(sc.g_stamp.at(geo as usize) as *const u32) == stamp
                     && mf & MF_FACTS != 0
                     && mf & MF_NOT == 0
-                    && CLASS_OK >> (mf >> MF_CLASS_SHIFT & 15) & 1 != 0
                     && gf & GF_FACTS != 0
                     && gf & (GF_MORPH | GF_INST) == 0;
+                cont = CLASS_OK >> (mf >> MF_CLASS_SHIFT & 15) & 1 != 0;
+                ok = ok && (cont || (p.heads != 0 && mf >> MF_CLASS_SHIFT & 15 != CLASS_NODE));
                 if ok {
                     draw = draw_range(sc.g_draw.at(geo as usize) as *const f64, gf);
                     ok = draw.is_some();
@@ -260,8 +263,26 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
             if state & PS_RUN != 0 {
                 enc.sync();
             }
-            enc.stock(i);
-            state = (state & !PS_RUN) | PS_STOCK | PS_ELIG;
+            if p.heads != 0 {
+                // S8: only the material side is three's
+                let mut bits = B_HEAD | B_GEO | B_DRAW;
+                if cw {
+                    bits |= B_FLIP;
+                }
+                if crate::mv::submit_write(slot, cur.as_ptr()) {
+                    bits |= B_PUB;
+                }
+                enc.fast(i, bits, draw, &cur);
+                state &= !(PS_RUN | PS_STOCK | PS_ELIG);
+            } else {
+                enc.stock(i);
+                state = (state & !PS_RUN) | PS_STOCK;
+            }
+            if cont {
+                state |= PS_ELIG;
+            } else {
+                state &= !PS_ELIG;
+            }
         }
 
         if cw {
