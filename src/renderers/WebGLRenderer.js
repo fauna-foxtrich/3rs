@@ -1152,6 +1152,7 @@ class WebGLRenderer {
 			shadowMap.autoUpdate = shadowMapAutoUpdate;
 			shadowMap.needsUpdate = shadowMapNeedsUpdate;
 			shadowMap.type = shadowMapType;
+			_submit = null; // 3RS-HOOK: submit (the renderer's internals were made again)
 
 		}
 
