@@ -1,0 +1,15 @@
+{
+"about": "An action whose bindings are bound but not active when the mixer updates is played afterwards.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"o1","kind":"object","parent":"s0"},
+{"op":"obj","id":"o2","kind":"object","parent":"s0"},
+{"op":"mixer","on":"s0","id":"x3","tracks":[{"node":"o1","path":"position"}],"second":[{"node":"o2","path":"position"}],"v":[1,2,3],"halt":true},
+{"op":"act","on":"x3a","how":"play","v":[0,0,0]},
+{"op":"mix","on":"x3","dt":0.2},
+{"op":"act","on":"x3b","how":"play","v":[0,0,0]},
+{"op":"mix","on":"x3","dt":0.2},
+{"op":"dump"}
+]
+}

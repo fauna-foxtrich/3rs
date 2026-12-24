@@ -45,7 +45,8 @@ mod shape; // off-frame: its own module, src/wasm/shape.wasm.js
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    loop {}
+    // a trap, which JS sees as a RuntimeError: a panic we did not foresee must not freeze the page
+    core::arch::wasm32::unreachable()
 }
 
 #[cfg(feature = "anim")]
@@ -583,7 +584,8 @@ pub unsafe extern "C" fn seam_update(order: *const u32, from: usize, to: usize, 
         let in_u;
         if k != 0
             && f & WORK == 0
-            && (!(inherited || f & F_AUTO != 0) || f & F_WAUTO == 0 || (*m).pv == (*meta((*m).parent as usize)).wv)
+            // (no parent: `child.parent = null` by hand, still in its parent's children; node() copies the local matrix)
+            && (!(inherited || f & F_AUTO != 0) || f & F_WAUTO == 0 || ((*m).parent >= 0 && (*m).pv == (*meta((*m).parent as usize)).wv))
         {
             in_u = inherited || f & F_AUTO != 0; // nothing to do for this node
         } else {

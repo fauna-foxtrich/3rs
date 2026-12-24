@@ -1,0 +1,21 @@
+{
+"about": "B15. A user's skeleton.update changes a drawRange while the scene is being culled.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":false},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"ortho"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.53,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m4","type":"basic","c":0.992,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o5","kind":"mesh","parent":"s0","r":[0.231,-0.456,-1.196],"geo":"g0","mat":["m4"]},
+{"op":"obj","id":"o6","kind":"mesh","parent":"s0","geo":"g2","mat":["m3"]},
+{"op":"geo","id":"g9","shape":"skin"},
+{"op":"obj","id":"o8","kind":"skinned","parent":"s0","geo":"g9","mat":["m4"]},
+{"op":"obj","id":"o10","kind":"mesh","parent":"o5","p":[-0.249,-1.239,1.334],"geo":"g1","mat":["m4"]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"pre","on":"o8k","point":"update","body":[{"op":"range","on":"g0","a":0,"n":12}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

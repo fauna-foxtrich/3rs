@@ -1,0 +1,15 @@
+{
+"about": "Positions written without needsUpdate between two rays: raycasting sees them at once, WebGL does not.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":2,"map":false},
+{"op":"obj","id":"o0","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0"},
+{"op":"update","on":"s0"},
+{"op":"ray","on":"s0","v":[0.6,0.1,5],"d":[0,0,-1],"mask":1},
+{"op":"pokeattr","on":"g0","attr":"position","k":17,"v":[1],"quiet":true},
+{"op":"pokeattr","on":"g0","attr":"position","k":19,"v":[1],"quiet":true},
+{"op":"ray","on":"s0","v":[0.6,0.1,5],"d":[0,0,-1],"mask":1}
+]
+}
