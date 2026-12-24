@@ -35,7 +35,7 @@ m('weights: normalized kinds', C, 'array.constructor === Uint16Array ? 65535 : -
 m('weights: offset', C, 'array.subarray( offset, offset + length )', 'array.subarray( 0, length )')
 m('weights: stride', C, 'clips_weights( p, n, stride, max )', 'clips_weights( p, n, 4, max )')
 m('pose: patched Matrix4', C, 'inverses.length < n || ! mathIsStock()', 'inverses.length < n')
-m('pose: foreign bone', C, 'if ( b[ kForeign ] !== false ) return false;', '')
+m('pose: foreign bone', C, 'if ( b[ kForeign ] !== false || ownsTransform( b, true ) === false ) return false;', 'if ( ownsTransform( b, true ) === false ) return false;')
 m('pose: own position', C, 'b.position[ kO ] === h.x && ', '')
 m('pose: own scale', C, 'b.scale[ kO ] === h.x + XF_SCALE && ', '')
 m('pose: callbacks and own rotation', C, ' && lazyEulerOk( b ) && //', ' && //')
@@ -71,9 +71,9 @@ m('rust: pose, D_W', RS, 'D_TRS | D_W;', 'D_TRS;')
 m('rust: pose, any', RS, '    (*G).any = 1;\n', '')
 
 # the wasm arriving late: these go through 3rs/diff/async.scenario.mjs in Chrome (GATE_CHROME or PUPPETEER_EXECUTABLE_PATH)
-m('late: foreign bone', C, 'if ( b[ kForeign ] !== false ) return false;', '')
+m('late: foreign bone', C, 'if ( b[ kForeign ] !== false || ownsTransform( b, true ) === false ) return false;', 'if ( ownsTransform( b, true ) === false ) return false;')
 m('late: nobody asks whether the module is there', C, " && slab.organReady( 'anim', ANIM_WASM );", ';')
-m('late: control', C, '	if ( b[ kForeign ] !== false ) return false;', '	if ( b[ kForeign ] !== false ) return false; // control')
+m('late: control', C, 'if ( b[ kForeign ] !== false || ownsTransform( b, true ) === false ) return false;', 'if ( b[ kForeign ] !== false || ownsTransform( b, true ) === false ) return false; /* control */')
 
 # Tried, and survive because they cannot change a result: without settleTRS in posable() the address checks after it decline
 # (stock's loop, slower); the local version clips_pose counts up has no reader yet (the seam asks every writer to count it);

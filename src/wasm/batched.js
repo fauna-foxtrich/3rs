@@ -1049,9 +1049,8 @@ function instancedRaycastCandidates_( mesh, raycaster, probe, count ) {
 	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;
 	if ( ! ( count > 0 ) ) return new Uint32Array( 0 );
 
-	// Mesh.raycast computes this on the first instance ( it may be the user's: before anything else is read )
 	const geometry = probe.geometry;
-	if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
+	if ( geometry.boundingSphere === null ) return null; // Mesh.raycast computes it at the first instance, perhaps by a method of the user's
 	const array = instanceMatrices( mesh, count );
 	if ( array === null ) return null;
 	const gs = geometry.boundingSphere;

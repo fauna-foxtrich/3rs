@@ -4,7 +4,7 @@ const G = 'src/wasm/geom.js', H = 'src/wasm/shape.js', L = 'src/wasm/solids.js',
 
 export const PORT_MUTANTS = [
 	[ 'solids', 'an accessor of the position patched before EdgesGeometry / WireframeGeometry', L, ' && a.getX === S.getX && a.getY === S.getY && a.getZ === S.getZ', '' ],
-	[ 'solids', 'positions of another type read as Float32', L, 'a.normalized === false && a.array.constructor === Float32Array &&', 'a.normalized === false &&', 'the copy converts the numbers, and what is left of the difference is below the hash\'s rounding' ],
+	[ 'solids', 'positions of another type read as Float32', L, '!! a.array && a.array.constructor === Float32Array &&', '!! a.array &&', 'the copy converts the numbers, and what is left of the difference is below the hash\'s rounding' ],
 	[ 'solids', 'the workspace of the edges not cleared', L, 'U32.fill( 0, ( x + names ) >>> 2, ( x + entries ) >>> 2 );', '' ],
 	[ 'solids', 'an index past the end', L, 'if ( edges < 0 ) { give(); return declined(); }', 'if ( edges < 0 ) edges = 0;' ],
 	[ 'geom', 'an accessor of an attribute patched', G, 'BAp !== null && a.getX === BAp.getX && a.getY === BAp.getY && a.getZ === BAp.getZ &&', 'BAp !== null &&' ],
@@ -20,5 +20,5 @@ export const PORT_MUTANTS = [
 	[ 'clips', 'a bone\'s matrix the user holds is left behind by pose', C, 'if ( ( held & HANDED_LOCAL ) !== 0 ) copyOut( b[ kMatrix ]', 'if ( false ) copyOut( b[ kMatrix ]' ],
 	[ 'clips', 'the angles after a pose', C, 'eulerStale( b.rotation );', '' ],
 	[ 'clips', 'a parent outside the skeleton whose matrix the user holds', C, 'ok = ( isHandedOut( parent ) & HANDED_WORLD ) === 0 || bones.includes( parent );', 'ok = true;' ],
-	[ 'clips', 'a bone driven from JS posed by the kernel', C, 'if ( b[ kForeign ] !== false ) return false;', '', 'all matrices of such a bone count as held, so they are written back all the same; 800 programs with replaced bone matrices show nothing' ]
+	[ 'clips', 'a bone driven from JS posed by the kernel', C, 'if ( b[ kForeign ] !== false || ownsTransform( b, true ) === false ) return false;', 'if ( ownsTransform( b, true ) === false ) return false;', 'all matrices of such a bone count as held, so they are written back all the same; 800 programs with replaced bone matrices show nothing' ]
 ];

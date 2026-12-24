@@ -202,6 +202,7 @@ testU( 'copy: two renderers, one scene', () => {
 // ---- class fields ------------------------------------------------------------------------------
 
 const V = T.Vector3, L2 = () => { const l = new T.Layers(); l.set( 1 ); return l; };
+const RED = new T.MeshBasicMaterial( { color: 0xff0000 } ), BLUE = new T.MeshBasicMaterial( { color: 0x0000ff } ), SMALL = new T.BoxGeometry(), LARGE = new T.SphereGeometry( 2, 5, 4 );
 const FIELDS = {
 	'matrixAutoUpdate = false': [ B => class extends B { matrixAutoUpdate = false; }, o => { o.matrixAutoUpdate = true; } ],
 	'matrixAutoUpdate = true': [ B => class extends B { matrixAutoUpdate = true; }, o => { o.matrixAutoUpdate = false; } ],
@@ -235,6 +236,8 @@ const FIELDS = {
 	'defineProperty, read-only': [ B => class extends B { constructor( ...a ) { super( ...a ); Object.defineProperty( this, 'matrixAutoUpdate', { value: false, writable: false, configurable: true } ); Object.defineProperty( this, 'frustumCulled', { value: false, writable: false, configurable: true } ); } }, o => { o.matrixAutoUpdate = true; } ],
 	'defineProperty, not enumerable': [ B => class extends B { constructor( ...a ) { super( ...a ); Object.defineProperty( this, 'matrixAutoUpdate', { value: false, writable: true, enumerable: false } ); } }, o => { o.matrixAutoUpdate = true; } ],
 	'matrixAutoUpdate over an accessor of its own': [ B => class extends class extends B { get matrixAutoUpdate() { return true; } set matrixAutoUpdate( v ) {} } { matrixAutoUpdate = false; }, o => { o.matrixAutoUpdate = true; } ],
+	'material over an accessor of its own': [ B => class extends class extends B { get material() { return RED; } set material( v ) {} } { material = BLUE; }, o => { o.material = RED; } ],
+	'geometry over an accessor of its own': [ B => class extends class extends B { get geometry() { return SMALL; } set geometry( v ) {} } { geometry = LARGE; }, o => { o.geometry = SMALL; } ],
 	'fields after a constructor that updates': [ B => class extends class extends B { constructor( ...a ) { super( ...a ); this.add( new T.Object3D() ); this.updateMatrixWorld(); this.children.length = 0; } } { matrixAutoUpdate = false; visible = true; }, o => { o.matrixAutoUpdate = true; o.visible = false; } ],
 	'defineProperty, a getter': [ B => class extends B { constructor( ...a ) { super( ...a ); this.on = false; Object.defineProperty( this, 'matrixAutoUpdate', { get() { return this.on; } } ); Object.defineProperty( this, 'visible', { get() { return ! this.on; } } ); } }, o => { o.on = true; } ],
 	'layers.test': [ B => class extends B { constructor( ...a ) { super( ...a ); this.layers.test = () => false; } }, o => { delete o.layers.test; } ]

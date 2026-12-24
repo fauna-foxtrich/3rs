@@ -38,7 +38,7 @@ M = {
  'tri-range-start': (JS, 'const s = r.start - lo;', 'const s = 0;'),
  'tri-relative-morph': (JS, 'geometry.morphTargetsRelative ? 1 : 0 );', '1 );'),
  'tri-ragged-range': (JS, ' || start + n > drawn.count )', ' )'),
- 'not-finite': (JS, 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return false;', ''),
+ 'not-finite': (JS, 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) || ( skin', 'if ( ( skin'),
  'caster-getters': (JS, "isData( raycaster, 'near', 'far', 'ray', 'params' )", "isData( raycaster, 'ray', 'params' )"),
  'ray-getters': (JS, "isData( raycaster.ray, 'origin', 'direction' )", 'true'),
  'patched-push': (JS, 'intersects.push === _stock.push', 'true'),
@@ -52,7 +52,15 @@ M = {
  'triangle-patched': (JS, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( '),
  'read-patched': (JS, " || Vector3.prototype.fromBufferAttribute !== _stock.read ) return null;", ' ) return null;'),
  'geom-box-subclass': (GET, 'box.expandByPoint === b.expandByPoint && ', ''),
+ 'skin-bounds-prototype': ('src/objects/SkinnedMesh.js', 'own.mesh.proto.getVertexPosition === own.mesh.getVertexPosition && ', ''),
+ 'skin-bounds-read': ('src/objects/SkinnedMesh.js', 'Vector3.prototype.fromBufferAttribute === _stock.read &&', ''),
+ 'instances-sphere': ('src/wasm/batched.js', 'if ( geometry.boundingSphere === null ) return null;', 'if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();'),
  'hook-kind': (HOOK, 'a.count >= rays.min[ kind ] ? rays : null', 'a.count >= rays.min[ kind ] ? null : rays'),
+}
+# cannot change a result, and why
+KNOWN = {
+ 'not-finite': 'raycast() normalizes the local direction, so it is finite or all NaN; the kernel does stock\'s arithmetic on that, and declines where a vertex is missing',
+ 'tri-ragged-range': 'load() is given the end of the longest range as `end`, and returns null for an end beyond the count: stock, as here',
 }
 BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
@@ -81,7 +89,7 @@ for name in sys.argv[1:] or list(M):
     finally:
         open(R + f, 'w').write(orig)
         for p in BUILT: open(R + p, 'wb').write(built[p])
-    alive += not killed
-    print('%-22s %-8s %s (%.0f s)' % (name, 'killed' if killed else 'SURVIVED', how if killed else '', time.time() - t), flush=True)
+    alive += not killed and name not in KNOWN
+    print('%-22s %-8s %s (%.0f s)' % (name, 'killed' if killed else 'SURVIVED', how if killed else 'known: ' + KNOWN[name] if name in KNOWN else '', time.time() - t), flush=True)
 print('mutants: %d survived, %d unusable' % (alive, bad))
 sys.exit(1 if alive or bad else 0)

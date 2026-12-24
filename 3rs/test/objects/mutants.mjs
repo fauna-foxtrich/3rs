@@ -19,7 +19,7 @@ const MUTANTS = [ // what is broken, file, from, to (from and to: one text or se
 	[ 'class field matrixWorldNeedsUpdate', S, '( hasOwn.call( o, \'matrixWorldNeedsUpdate\' ) &&', '( false &&', 'field: an object on' ],
 	[ 'class fields: an object new in an order is not looked at', S, '( attached === true || t !== null ) && ownFields', 't !== null && ownFields', 'field: fields after' ],
 	[ 'class fields: updateMatrix() does not see a pivot', S, 'if ( o[ kPivot ] !== null ) return false; // a class field', '// a class field', 'field: pivot, first updateMatrix' ],
-	[ 'class fields: an accessor in between is not noticed', S, 'if ( key === undefined ? p !== _base3D : q.get.call( o ) !== o[ key ] ) return false;', '', 'field: matrixAutoUpdate over' ],
+	[ 'class fields: an accessor in between is not noticed', S, 'if ( key === undefined ? p !== _base3D : q.get.call( o ) !== o[ key ] ) return false;', '', 'over an accessor of its own' ],
 	[ 'class fields: a read-only one is taken for one of ours', S, 'if ( d === undefined || d.writable !== true || d.configurable !== true ) return false;', 'if ( d === undefined ) return false;', 'field: defineProperty' ],
 	[ 'class fields: value given to the accessor is lost', S, 'if ( Reflect.deleteProperty( o, name ) === false ) return false;\n\to[ name ] = d.value;', 'if ( Reflect.deleteProperty( o, name ) === false ) return false;', 'field: visible' ],
 	[ 'class fields: a class that answers the name itself', S, '( ok === undefined ? checkClass( proto ) : ok ) === false ||', '', 'field: matrix flags' ],

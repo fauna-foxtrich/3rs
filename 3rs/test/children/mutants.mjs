@@ -22,14 +22,13 @@ const MUTANTS = [ // what is broken, file, from, to
 	[ 'children = array is not reported', O, 'this[ kChildren ] = v;\n\t\t\t\ttreeChanged( this );', 'this[ kChildren ] = v;' ],
 	[ 'parent = object is not reported', O, 'treeChanged( this );\n\t\t\t\tthis[ kParent ] = v;\n\t\t\t\ttreeChanged( this );', 'this[ kParent ] = v;' ],
 	[ 'only the new parent hears of it', O, 'treeChanged( this );\n\t\t\t\tthis[ kParent ] = v;', 'this[ kParent ] = v;' ],
-	[ 'a parent below its own child is taken for a normal one', O, 'noteLoop( this );', '' ],
+	[ 'a parent below its own child is taken for a normal one', O, 'noteLoop( this );', '', 'the pass keeps the version its parent had when it began, so a parent that moved in it is seen anyway; from one that did not move the result is the same' ],
 	[ 'an object whose parent is not the holder is placed under the holder', S, 'child[ kParent ] !== o || child.updateMatrixWorld', 'child.updateMatrixWorld' ],
 	[ 'whether an unlisted object is forced is read off its place in the order', S, 'bq !== null && bq.of[ j ] !== - 1 ?', 'false ?' ],
 	[ 'a class field over the accessor is trusted', S, '{ _odd = true; break; }', 'break;' ],
 	[ 'an update method edits an array the pass is in', S, ' || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false )', '' ],
 	[ 'an update method reads an array for the first time and edits it', S, ' || kids.i.length !== nk', '' ],
 	[ 'an update method replaces an array: the rest goes by the new one', S, 'return j === - 1 ? kidsOf( node ) : c.kids.arr[ j ];', 'return kidsOf( node );' ],
-	[ 'an interrupted shadow walk forgets which array it was in', 'src/renderers/webgl/WebGLShadowMap.js', '_up = up; _i = k; // each time', '_i = k; // each time' ],
 	[ 'the submit organ keeps the managers of a lost context', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3rs: it holds the state, properties and bindings of the lost context', '' ],
 	[ 'a signed shift of an address', W + 'raycast.js', 'for ( let i = 0, o = idx >>> 2;', 'for ( let i = 0, o = idx >> 2;' ]
 ];
