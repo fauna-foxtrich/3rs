@@ -12,6 +12,7 @@ const hook = `export async function resolve( spec, ctx, next ) {
 	return r;
 }`;
 register( 'data:text/javascript,' + encodeURIComponent( hook ) );
+await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const load = ( tree, q ) => import( pathToFileURL( path.join( tree, 'src/Three.js' ) ).href + q );
 globalThis.self ??= globalThis;
 

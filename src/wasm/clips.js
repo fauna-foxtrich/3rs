@@ -13,7 +13,7 @@
 // No state is kept between calls, and nothing handed to user code is a view of wasm memory.
 // `__3RS.alwaysWasm = true`, read at import, lifts the minimum sizes (tests).
 
-import { slab, settleTRS, organOff, MEM_F64, MEM_F32, MEM_U32, MEM_U16, MEM_U8, kI, kF, kO, kSlot, kForeign, kMatrix, kMatrixWorld, isHandedOut, HANDED_LOCAL, HANDED_WORLD, XF_QUAT, XF_SCALE, XF_LOCAL, XF_WORLD } from './slab.js';
+import { slab, settleTRS, ownsTransform, organOff, MEM_F64, MEM_F32, MEM_U32, MEM_U16, MEM_U8, kI, kF, kO, kSlot, kForeign, kMatrix, kMatrixWorld, isHandedOut, HANDED_LOCAL, HANDED_WORLD, XF_QUAT, XF_SCALE, XF_LOCAL, XF_WORLD } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
 import { animKernel, attributeSource, _src, lazyEulerOk, eulerStale } from './anim.js';
 import { Matrix4 } from '../math/Matrix4.js';
@@ -333,7 +333,7 @@ const plain = m => Array.isArray( m.elements ) && m.copy === stockMath[ 0 ] && m
 // Can the kernel write this bone's transform and matrices, and have stock's effect?
 function posable( b ) {
 
-	if ( b[ kForeign ] !== false ) return false;
+	if ( b[ kForeign ] !== false || ownsTransform( b, true ) === false ) return false; // (class fields, a shared position: perhaps nothing has looked yet)
 	const h = b[ kSlot ];
 	if ( h.t !== null ) settleTRS( h );
 	const held = isHandedOut( b );
@@ -373,6 +373,7 @@ function poseBonesNow( skeleton ) {
 
 				if ( parent && parent.isBone ) {
 
+					if ( parent[ kForeign ] === false ) ownsTransform( parent, true );
 					// a parent outside the skeleton is only read; if user code holds its matrix, that may differ from the slab's
 					ok = ( isHandedOut( parent ) & HANDED_WORLD ) === 0 || bones.includes( parent ); // (all are held of a foreign one)
 					above = parent[ kI ];

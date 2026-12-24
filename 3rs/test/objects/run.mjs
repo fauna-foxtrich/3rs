@@ -34,7 +34,7 @@ const play = ( t, second, which ) => new Promise( done => {
 	const chunks = []; let err = '';
 	const p = spawn( process.execPath, [ here( './cases.mjs' ), t, second, which ] ), timer = setTimeout( () => p.kill( 'SIGKILL' ), 300000 );
 	p.stdout.on( 'data', d => chunks.push( d ) ); p.stderr.on( 'data', d => err += d );
-	p.on( 'close', ( code, signal ) => { clearTimeout( timer ); done( { code: code === null ? signal : code, err, rows: Buffer.concat( chunks ).toString().split( '\n' ).filter( l => l.startsWith( '[' ) ).map( l => JSON.parse( l ) ) } ); } );
+	p.on( 'close', ( code, signal ) => { clearTimeout( timer ); done( { code: code === null ? signal : code, err, kernel: JSON.parse( ( Buffer.concat( chunks ).toString().match( /^kernel (.*)$/m ) || [ '', '{}' ] )[ 1 ] ), rows: Buffer.concat( chunks ).toString().split( '\n' ).filter( l => l.startsWith( '[' ) ).map( l => JSON.parse( l ) ) } ); } );
 
 } );
 
@@ -48,6 +48,8 @@ for ( const [ label, mine, theirs, which ] of rounds ) {
 	if ( mine !== '-' && part !== '' && part.startsWith( 'copy' ) === false ) continue;
 	const a = await play( stock, theirs, want ), b = await play( tree, mine, want );
 	for ( const [ s, r ] of [ [ 'r187', a ], [ 'this tree', b ] ] ) if ( r.code !== 0 ) { bad ++; console.log( `FAIL ${label}: ${s} ended with ${r.code}\n${r.err.slice( - 1500 )}` ); }
+
+	if ( part === '' ) for ( const k of label === 'alone' ? [ 'seam', 'cull', 'submit' ] : [ 'seam', 'cull' ] ) if ( ! ( b.kernel[ k ] > 0 ) ) { bad ++; console.log( `FAIL ${label}: the kernel did not run: no call to ${k}` ); }
 
 	for ( let j = 0; j < Math.max( a.rows.length, b.rows.length ); j ++ ) {
 

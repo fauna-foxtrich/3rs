@@ -477,6 +477,22 @@ test( 'an upload callback in the shadow pass that makes the memory grow', () => 
 
 } );
 
+// Skeleton.pose has a kernel path from 10 bones on (src/wasm/clips.js): it must find what a pass has not looked at yet
+for ( const field of [ 'matrixWorld', 'matrix', 'position', 'pivot', 'accessor' ] ) for ( const where of [ 'bone', 'parent' ] ) test( `skeleton.pose before any update, ${field} of ${where === 'bone' ? 'a bone' : 'the bone above the skeleton'} is its class's own`, () => {
+
+	const M = new T.Matrix4().makeTranslation( 1, 2, 3 ), V = new T.Vector3( 4, 5, 6 );
+	const K = { matrixWorld: class extends T.Bone { matrixWorld = M; }, matrix: class extends T.Bone { matrix = M; }, pivot: class extends T.Bone { pivot = V; }, position: class extends T.Bone { constructor() { super(); Object.defineProperty( this, 'position', { value: V } ); } },
+		accessor: class extends T.Bone { get matrixWorld() { return M; } set matrixWorld( v ) {} } }[ field ];
+	const bones = Array.from( { length: 14 }, ( _, i ) => new ( where === 'bone' && i === 5 ? K : T.Bone )() ), top = where === 'parent' ? new K() : new T.Bone();
+	bones.forEach( ( b, i ) => ( i > 0 ? bones[ i - 1 ] : top ).add( b ) );
+	const inverses = bones.map( ( b, i ) => new T.Matrix4().makeRotationZ( i / 10 ).setPosition( - i, 1, 0 ) );
+	const s = new T.Skeleton( bones, inverses ), show = () => { for ( const b of [ top, ...bones ] ) say( mat( b.matrix ), mat( b.matrixWorld ), b.position.toArray(), b.quaternion.toArray() ); say( mat( M ), V.toArray() ); };
+	attempt( () => s.pose() ); show();
+	top.position.x = 2; attempt( () => top.updateMatrixWorld( true ) ); show();
+	bones[ 3 ].rotation.x = 1; attempt( () => s.pose() ); show(); attempt( () => top.updateMatrixWorld() ); s.update(); show();
+
+} );
+
 for ( const [ name, f ] of all ) {
 
 	if ( name.includes( part ) === false ) continue;
@@ -485,3 +501,4 @@ for ( const [ name, f ] of all ) {
 	process.stdout.write( JSON.stringify( [ name, out ] ) + '\n' );
 
 }
+process.stdout.write( 'kernel ' + JSON.stringify( globalThis.__kernelCalls.take() ) + '\n' );

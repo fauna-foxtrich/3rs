@@ -18,6 +18,6 @@ export async function run() {
 	} );
 	const m = out.match( /objects: (\d+) cases, \d+ lines compared; (\d+) differ/ );
 	const mismatches = code === 0 && m !== null ? Number( m[ 2 ] ) : Math.max( m === null ? 1 : Number( m[ 2 ] ), 1 );
-	return { cases: m === null ? 0 : Number( m[ 1 ] ), mismatches, maxAbsDiff: 0, notes: out.slice( mismatches === 0 ? 0 : - 1500 ).trim() };
+	return { cases: m === null ? 0 : Number( m[ 1 ] ), mismatches, maxAbsDiff: 0, kernelChecked: true, notes: out.slice( mismatches === 0 ? 0 : - 1500 ).trim() };
 
 }
