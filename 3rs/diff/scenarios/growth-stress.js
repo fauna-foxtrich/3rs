@@ -4,7 +4,8 @@
 // may allocate reads zeros (or writes nowhere) afterwards. This scenario makes the memory grow:
 //
 //   between    between frames, and by allocating thousands of Object3D
-//   cull       inside the render list build: an LOD subclass whose update() allocates, and InstancedMesh /
+//   level      inside the kernel's render list build: a level of three's own LOD whose `distance` is a getter that allocates
+//   cull       inside three's walk: an LOD subclass whose update() allocates (frame 0 only: such a scene is walked by three), and InstancedMesh /
 //              BatchedMesh bounds computed lazily by projectObject right after the memory was filled to the brim
 //   draw       inside the draw loop (main and shadow passes): renderBufferDirect allocates before some draws,
 //              including just before a BatchedMesh's multi-draw arrays are read (mv, submit, batched)
@@ -24,7 +25,7 @@
 // of growth above happened, every organ did wasm work, and nothing the organs hand out is detached.
 export const name = 'growth-stress';
 
-const CAP = 192 * 1048576; // no forced growth past this (memory never shrinks; each growth is at least 25%)
+const CAP = 288 * 1048576; // no forced growth past this (memory never shrinks; each growth is at least 25%)
 
 export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
@@ -41,8 +42,8 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	const S = slabNs.slab;
 	const forcing = side === 'B' && S !== null && S !== undefined && S.memory !== null && S.growth === 'grow' && S.growable;
 	const grows = {}, budget = {};
-	const BUDGET = { between: 2, cull: 1, draw: 2, shadow: 1, anim: 1, raycast: 1, geom: 1, shape: 1, batched: 1, readopt: 1, bvh: 1, bounds: 1, customSort: 1, override: 1, getter: 1 };
-	const REQUIRED = [ 'between', 'cull', 'draw', 'shadow', 'anim', 'raycast', 'geom', 'shape', 'batched', 'readopt', 'bvh', 'customSort', 'override', 'getter' ];
+	const BUDGET = { between: 2, cull: 1, level: 1, draw: 2, shadow: 1, anim: 1, raycast: 1, geom: 1, shape: 1, batched: 1, readopt: 1, bvh: 1, bounds: 1, customSort: 1, override: 1, getter: 1 };
+	const REQUIRED = [ 'between', 'cull', 'level', 'draw', 'shadow', 'anim', 'raycast', 'geom', 'shape', 'batched', 'readopt', 'bvh', 'customSort', 'override', 'getter' ];
 
 	// grow the memory now (where: a phase name), at most BUDGET[ where ] times
 	const growNow = where => {
@@ -169,6 +170,11 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 	}
 
+	const plainLod = new T.LOD(); plainLod.name = 'plainLod';
+	for ( let l = 0; l < 3; l ++ ) { const m = new T.Mesh( geos[ l ], mats[ l ] ); m.name = `plainLod.${l}`; plainLod.addLevel( m, l * 25 ); }
+	Object.defineProperty( plainLod.levels[ 1 ], 'distance', { get: () => { growNow( 'level' ); return 25; } } );
+	plainLod.position.set( 2, 8, 5 ); scene.add( plainLod );
+
 	// BatchedMesh and InstancedMesh (batched organ), drawn, shadowed, raycast, bounds computed lazily by the renderer
 	const mkBatched = ( n, nm ) => {
 
@@ -266,6 +272,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 		// between frames
 		growNow( 'between' ); spawn( 1500 );
+		if ( f === 1 ) for ( const lod of lods ) lod.autoUpdate = false; // with their update() three makes the lists, not the kernel
 
 		// move things
 		for ( let i = f % 3; i < meshes.length; i += 3 ) { const m = meshes[ i ]; m.position.x += ( rng() - 0.5 ) * 0.4; m.rotation.y += 0.05; }
@@ -370,7 +377,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	if ( side === 'B' ) {
 
 		if ( forcing === false ) fails.push( `growth was not forced (growth mode ${S && S.growth})` );
-		else for ( const k of REQUIRED ) if ( ! ( grows[ k ] > 0 ) ) fails.push( `no growth happened in ${k}` );
+		else for ( const k of REQUIRED ) if ( ! ( grows[ k ] > 0 ) ) fails.push( `no growth happened in ${k} (${ budget[ k ] || 0 } tries, ${ ( S.buffer.byteLength / 1048576 ).toFixed( 0 ) } MB)` );
 		for ( const bm of batchedList ) {
 
 			const arrays = [ bm._multiDrawStarts, bm._multiDrawCounts, bm._indirectTexture.image.data, bm._matricesTexture.image.data ];
