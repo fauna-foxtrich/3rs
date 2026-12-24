@@ -25,6 +25,7 @@ import { Object3D } from '../../core/Object3D.js';
 import { Camera } from '../../cameras/Camera.js';
 import { LightShadow } from '../../lights/LightShadow.js';
 import { SpotLightShadow } from '../../lights/SpotLightShadow.js';
+import { kStockFrustum } from '../../wasm/cull.js';
 import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN, mvW } from '../../wasm/mv.js';
 
 const _cubeDirections = [
@@ -618,7 +619,16 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
 
-			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
+			const casts = object.castShadow || ( object.receiveShadow && type === VSMShadowMap );
+
+			if ( casts && _queued > 0 && object.frustumCulled && object.intersectsFrustum?.[ kStockFrustum ] !== true ) { // the user's: stock has drawn those before it by now
+
+				flushCasters( camera, shadowCamera, light, type );
+				if ( _resume !== null ) return;
+
+			}
+
+			if ( casts && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
 
 				if ( mvShadowPlain( object ) === true ) {
 

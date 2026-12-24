@@ -547,6 +547,17 @@ for ( const how in LATE ) for ( const kind of [ 'Mesh', 'LineSegments', 'Points'
 	LATE[ how ].forEach( ( f, i ) => { f( o, was, h ); say( Object.hasOwn( o, 'boundingSphere' ), o.boundingSphere === undefined ); h.frame( 'a' + i ); h.frame( 'b' + i ); } );
 
 } );
+test( 'late: a frustum test of the user\'s that changes a material, a draw range and a sphere', () => {
+
+	for ( const what of [ h => { h.m.visible = false; }, h => { h.g.setDrawRange( 0, 6 ); }, h => { h.g.boundingSphere = far(); } ] ) for ( const odd of [ false, true ] ) { // odd: three's own walks
+
+		const h = hall( { shadows: true } ); if ( odd ) { const o = new T.Object3D(); o.renderOrder = 'x'; h.s.add( o ); }
+		let on = 0; h.a[ 5 ].intersectsFrustum = () => { say( 'asked', h.st.log.length ); if ( -- on === 0 ) what( h ); return true; };
+		h.frame(); on = 1; h.frame( 1 ); h.m.visible = true; h.g.setDrawRange( 0, 36 ); h.g.boundingSphere = null; on = 2; h.frame( 2 );
+
+	}
+
+} );
 test( 'late: for-in over a mesh', () => { for ( const o of [ new T.Mesh(), new T.Line(), new T.Points(), new T.Group() ] ) { const a = []; for ( const k in o ) if ( T.EventDispatcher.prototype[ k ] === undefined && typeof o[ k ] !== 'function' ) a.push( k ); say( a.sort().filter( k => k !== 'isQuaternion' ) ); } } );
 
 test( 'memory: a sort function that puts more items into the list', () => {

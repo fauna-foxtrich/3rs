@@ -1525,7 +1525,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			cullStats.escapes ++;
 			const o = objs[ k ];
 			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
-			const bounds = ownBounds( o ); // before the call: it computes them
+			const bounds = ownTest( o ) || ownBounds( o ); // before the call: it computes them
 			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
 			if ( ok ) ok = account( t, list, k, b0, b1, b2, runs0 );
 			const user = bounds || ( o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true ); // see below
@@ -1636,6 +1636,9 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 // Will stock's frustum test call a computeBoundingSphere of the user's? It may change the spheres and materials already read.
 // three's own is the topmost definition in the prototype chain (BufferGeometry's; that of InstancedMesh, SkinnedMesh, BatchedMesh).
 const boundsOK = new WeakMap();
+
+// a frustum test of the user's: it may change a sphere, a material or a draw range without a trace
+function ownTest( o ) { const f = o.intersectsFrustum; return f !== undefined && f[ kStock ] !== true && !! o.frustumCulled; }
 
 function ownBounds( o ) {
 
