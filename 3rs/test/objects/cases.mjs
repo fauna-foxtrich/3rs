@@ -557,6 +557,7 @@ for ( const name of [ 'updateMatrixWorld', 'updateMatrix', 'updateWorldMatrix' ]
 const far = () => new T.Sphere( new T.Vector3( 1e4, 0, 0 ), 1 ), LATE = {
 	'boundingSphere': [ o => { o.boundingSphere = far(); }, o => { o.boundingSphere = undefined; }, o => { o.boundingSphere = far(); }, o => { delete o.boundingSphere; } ],
 	'boundingSphere null': [ o => { o.boundingSphere = null; }, o => { o.boundingSphere = undefined; } ],
+	'boundingSphere undefined, then one': [ o => { o.boundingSphere = undefined; }, ( o, was, h ) => { h.g.boundingSphere = null; o.geometry = o.geometry.clone(); }, o => { o.boundingSphere = far(); }, o => { delete o.boundingSphere; } ], // an own property from here on: no setter hears of the sphere
 	'intersectsFrustum': [ o => { o.intersectsFrustum = () => { say( 'asked' ); return false; }; }, ( o, was ) => { o.intersectsFrustum = was; }, ( o, was, h ) => { h.s.add( new T.Object3D() ); }, o => { o.intersectsFrustum = () => false; }, o => { delete o.intersectsFrustum; } ],
 	'intersectsFrustum of the class': [ ( o, was ) => { Object.getPrototypeOf( o ).intersectsFrustum = function ( f ) { say( 'asked' ); return this === o ? false : was.call( this, f ); }; }, ( o, was ) => { Object.getPrototypeOf( o ).intersectsFrustum = was; } ]
 };
@@ -643,11 +644,29 @@ test( 'memory: a LOD.update that has the tree ordered anew', () => {
 	lod[ 1 ].update = () => { n ++; }; h.frame(); h.frame( 1 ); say( n );
 
 } );
+for ( const which of [ 'autoUpdate', 'object' ] ) test( `memory: a getter of a LOD (${which}) that has the tree ordered anew`, () => { // while the LODs are brought up to date; the hidden one's levels are not asked for theirs
+
+	const h = hall( { n: 10 } ), lod = [ new T.LOD(), new T.LOD() ], hidden = new T.Group(); hidden.visible = false;
+	for ( const l of lod ) { l.addLevel( new T.Mesh( h.g, h.m ), 0 ); l.addLevel( new T.Mesh( h.g, h.m2 ), 15 ); }
+	h.s.add( lod[ 0 ] ); for ( let i = 0; i < 6; i ++ ) h.s.add( new T.Object3D() ); hidden.add( lod[ 1 ] ); h.s.add( hidden ); h.frame(); let done = false, n = 0;
+	const on = which === 'object' ? lod[ 0 ].levels[ 0 ] : lod[ 0 ], was = on[ which ], hid = lod[ 1 ].levels[ 0 ].object;
+	Object.defineProperty( on, which, { configurable: true, get() { if ( done === false ) { done = true; for ( let i = 0; i < 40; i ++ ) h.s.add( new T.Object3D() ); h.s.updateMatrixWorld(); for ( let j = 0; j < 4; j ++ ) { const d = new T.Group(); for ( let i = 0; i < 24; i ++ ) d.add( new T.Object3D() ); d.updateMatrixWorld(); } } return was; } } );
+	Object.defineProperty( lod[ 1 ].levels[ 0 ], 'object', { configurable: true, get() { n ++; return hid; } } ); h.c.position.z = 10; h.frame( 1 ); say( n ); h.c.position.z = 20; h.frame( 2 ); say( n, hid.visible );
+
+} );
 test( 'memory: a material getter that has the tree ordered anew', () => { // (three asks it later, so that one frame may differ: what is drawn has to go together, and the next frame has to be right)
 
 	const h = hall( { n: 10 } ), m = h.m.clone(); h.a[ 2 ].material = m; h.frame(); let done = false;
 	Object.defineProperty( m, 'visible', { configurable: true, get() { if ( done === false ) { done = true; const g = new T.Group(); for ( let i = 0; i < 6; i ++ ) g.add( new T.Mesh( new T.SphereGeometry(), new T.MeshBasicMaterial() ) ); h.s.children.unshift( g ); g.parent = h.s; h.s.updateMatrixWorld(); } return true; } } );
 	h.r.render( h.s, h.c ); say( h.r.renderLists.get( h.s, 0 ).opaque.filter( i => i.material !== i.object.material || i.geometry !== i.object.geometry ).length ); for ( const k of h.s.children ) mat( k.matrixWorld ); h.r.info.reset(); h.r.render( h.s, h.c ); say( h.r.info.render.calls );
+
+} );
+for ( const n of [ 10, 40 ] ) test( `memory: a geometry's getter that adds to the tree and renders the scene, ${n} objects`, () => { // as above: only that object, geometry and material belong together
+
+	const h = hall( { n } ), g = new T.BoxGeometry( 2, 1, 1 ), whole = () => say( h.r.renderLists.get( h.s, 0 ).opaque.filter( i => i.material !== i.object.material || i.geometry !== i.object.geometry ).length ), range = h.g.drawRange; let done = false;
+	h.a.forEach( ( o, i ) => { if ( i > 3 ) o.geometry = g; } ); h.frame(); h.frame( 1 );
+	Object.defineProperty( h.g, 'drawRange', { configurable: true, get() { if ( done === false ) { done = true; const add = new T.Group(); for ( let i = 0; i < 6; i ++ ) add.add( new T.Mesh( g, h.m ) ); h.s.children.unshift( add ); add.parent = h.s; h.r.render( h.s, h.c ); } return range; } } );
+	h.r.render( h.s, h.c ); whole(); h.r.info.reset(); h.r.render( h.s, h.c ); whole(); say( h.r.info.render.calls );
 
 } );
 test( 'memory: a second renderer drawing shadows between two casters of the first', () => {
@@ -663,6 +682,15 @@ test( 'memory: a render inside intersectsFrustum', () => {
 	const h = hall( { n: 20 } ), h2 = hall( { n: 12 } ), own = f => function ( q ) { f(); return T.Mesh.prototype.intersectsFrustum.call( this, q ); }; let arm = false;
 	h2.a.slice( 0, 8 ).forEach( o => { o.intersectsFrustum = own( () => {} ); } ); h.a[ 1 ].intersectsFrustum = own( () => {} ); h.a[ 4 ].intersectsFrustum = own( () => { if ( arm ) { arm = false; h.r.render( h2.s, h.c ); } } );
 	h.frame(); h.frame( 1 ); arm = true; h.frame( 2 ); h.frame( 3 );
+
+} );
+for ( const sort of [ true, false ] ) test( `memory: a render inside intersectsFrustum after objects three decides${sort ? '' : ', not sorted'}`, () => { // where those stand in the lists is not taken from the inner render
+
+	const h = hall( { n: 40 } ), h2 = hall( { n: 30 } ), far = o => { o.matrixWorld.elements[ 12 ] += .25; }; let arm = false; h.r.sortObjects = sort;
+	h.a.forEach( ( o, i ) => { if ( i % 5 === 0 ) o.geometry = new T.BoxGeometry( 1, 1 + i / 40, 1 ); } );
+	h.s.onBeforeRender = () => { for ( const i of [ 1, 4, 5, 9, 14 ] ) far( h.a[ i ] ); }; h2.s.onBeforeRender = () => { for ( let i = 3; i < 25; i += 2 ) far( h2.a[ i ] ); }; // written after the update: three has them for this frame
+	h.a[ 25 ].intersectsFrustum = function ( q ) { if ( arm ) { arm = false; h.r.render( h2.s, h.c ); } return T.Mesh.prototype.intersectsFrustum.call( this, q ); };
+	for ( let i = 0; i < 6; i ++ ) { arm = i > 1 && i !== 4; h.frame( i ); }
 
 } );
 test( 'memory: a ray at a geometry with a fractional index.count', () => {
