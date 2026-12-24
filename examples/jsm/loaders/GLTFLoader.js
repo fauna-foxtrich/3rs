@@ -4746,6 +4746,10 @@ class GLTFParser {
 				interpolation
 			);
 
+			// 3rs: nobody else writes into these arrays, so the mixer need not look at them again on every update
+			const own = track[ Symbol.for( '3rs.ownKeyframes' ) ];
+			if ( own !== undefined ) own.call( track );
+
 			// Override interpolation with custom factory method.
 			if ( sampler.interpolation === 'CUBICSPLINE' ) {
 

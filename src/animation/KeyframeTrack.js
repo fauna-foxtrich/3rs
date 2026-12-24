@@ -10,13 +10,13 @@ import { DiscreteInterpolant } from '../math/interpolants/DiscreteInterpolant.js
 import { BezierInterpolant } from '../math/interpolants/BezierInterpolant.js';
 import * as AnimationUtils from './AnimationUtils.js';
 import { warn, error } from '../utils.js';
-import { keyframesHandedOut, kTimes, kValues } from '../wasm/anim.js';
+import { keyframesHandedOut, keyframesOwned, keyframesOf, setKeyframes, keyframesEdited, kTimes, kValues } from '../wasm/anim.js';
 import { retime, keysValid, optimizeKeys } from '../wasm/clips.js'; // 3rs clips: each stands in for a loop, or declines
 
 // 3rs: `times` and `values` are own enumerable accessors where stock has own data properties. The kernel path plays a
-// copy of these arrays, and an element written in place leaves no trace: what it can notice is that somebody took the
-// array. Reading either one after a copy was made retires that copy, and three's JS plays the array itself. The
-// methods below that only measure or duplicate the arrays read them through the symbols.
+// copy of these arrays, and an element written in place leaves no trace: what it can notice is that somebody has the
+// array. One that was passed in, assigned or read is looked at again on every update (anim.js, `loose`). The methods below
+// read and assign them without that (keyframesOf, setKeyframes, or the symbols), and say so when they write into one.
 const _arrays = {
 	times: {
 		get() {
@@ -26,7 +26,7 @@ const _arrays = {
 		},
 		set( v ) {
 
-			this[ kTimes ] = v;
+			this[ kTimes ] = keyframesHandedOut( v );
 
 		},
 		enumerable: true, configurable: true
@@ -39,7 +39,7 @@ const _arrays = {
 		},
 		set( v ) {
 
-			this[ kValues ] = v;
+			this[ kValues ] = keyframesHandedOut( v );
 
 		},
 		enumerable: true, configurable: true
@@ -91,7 +91,17 @@ class KeyframeTrack {
 		this[ kValues ] = AnimationUtils.convertArray( values, this.ValueBufferType );
 		Object.defineProperty( this, 'values', _arrays.values ); // 3rs
 
+		if ( this[ kTimes ] === times ) keyframesHandedOut( times ); // 3rs: the caller's own arrays, not converted ones
+		if ( this[ kValues ] === values ) keyframesHandedOut( values );
+
 		this.setInterpolation( interpolation || this.DefaultInterpolation );
+
+	}
+
+	// 3rs: whoever made this track says that nobody else has its arrays, nor will write into them (GLTFLoader)
+	[ Symbol.for( '3rs.ownKeyframes' ) ]() {
+
+		keyframesOwned( this[ kTimes ], this[ kValues ] );
 
 	}
 
@@ -334,13 +344,15 @@ class KeyframeTrack {
 
 		if ( timeOffset !== 0.0 ) {
 
-			const times = this.times;
+			const times = keyframesOf( this, 'times' );
 
 			if ( retime( times, 1, timeOffset, 0 ) === false ) for ( let i = 0, n = times.length; i !== n; ++ i ) {
 
 				times[ i ] += timeOffset;
 
 			}
+
+			keyframesEdited( times );
 
 			if ( AnimationUtils.hasTangents( this.settings ) ) {
 
@@ -365,13 +377,15 @@ class KeyframeTrack {
 
 		if ( timeScale !== 1.0 ) {
 
-			const times = this.times;
+			const times = keyframesOf( this, 'times' );
 
 			if ( retime( times, 1, timeScale, 1 ) === false ) for ( let i = 0, n = times.length; i !== n; ++ i ) {
 
 				times[ i ] *= timeScale;
 
 			}
+
+			keyframesEdited( times );
 
 			if ( AnimationUtils.hasTangents( this.settings ) ) {
 
@@ -398,7 +412,7 @@ class KeyframeTrack {
 	 */
 	trim( startTime, endTime ) {
 
-		const times = this.times,
+		const times = keyframesOf( this, 'times' ),
 			nKeys = times.length;
 
 		let from = 0,
@@ -429,8 +443,8 @@ class KeyframeTrack {
 			}
 
 			const stride = this.getValueSize();
-			this.times = times.slice( from, to );
-			this.values = this.values.slice( from * stride, to * stride );
+			setKeyframes( this, 'times', times.slice( from, to ) );
+			setKeyframes( this, 'values', keyframesOf( this, 'values' ).slice( from * stride, to * stride ) );
 
 		}
 
@@ -456,8 +470,8 @@ class KeyframeTrack {
 
 		}
 
-		const times = this.times,
-			values = this.values,
+		const times = keyframesOf( this, 'times' ),
+			values = keyframesOf( this, 'values' ),
 
 			nKeys = times.length;
 
@@ -533,8 +547,8 @@ class KeyframeTrack {
 		// (0,0,0,0,1,1,1,0,0,0,0,0,0,0) --> (0,0,1,1,0,0)
 
 		// times or values may be shared with other tracks, so overwriting is unsafe
-		const times = this.times.slice(),
-			values = this.values.slice(),
+		const times = keyframesOf( this, 'times' ).slice(),
+			values = keyframesOf( this, 'values' ).slice(),
 			stride = this.getValueSize(),
 
 			smoothInterpolation = this.getInterpolation() === InterpolateSmooth,
@@ -629,13 +643,13 @@ class KeyframeTrack {
 
 		if ( writeIndex !== times.length ) {
 
-			this.times = times.slice( 0, writeIndex );
-			this.values = values.slice( 0, writeIndex * stride );
+			setKeyframes( this, 'times', times.slice( 0, writeIndex ) );
+			setKeyframes( this, 'values', values.slice( 0, writeIndex * stride ) );
 
 		} else {
 
-			this.times = times;
-			this.values = values;
+			setKeyframes( this, 'times', times );
+			setKeyframes( this, 'values', values );
 
 		}
 
@@ -655,6 +669,7 @@ class KeyframeTrack {
 
 		const TypedKeyframeTrack = this.constructor;
 		const track = new TypedKeyframeTrack( this.name, times, values );
+		keyframesOwned( times, values ); // 3rs
 
 		// Interpolant argument to constructor is not saved, so copy the factory method directly.
 		track.createInterpolant = this.createInterpolant;
