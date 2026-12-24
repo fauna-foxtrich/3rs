@@ -9,7 +9,7 @@
 
 const _spaces = [];
 
-/** slab.js: a new resource space, `{ key, bump( slot ) }`. */
+/** slab.js: a new resource space, `{ handles, bump( slot ) }`. */
 export function disposeRegister( space ) { _spaces.push( space ); }
 
 /** 3RS-HOOK: first statement of BufferGeometry.dispose / Material.dispose. The slot is kept, its GEN bumped. */
@@ -17,7 +17,7 @@ export function spaceDispose( owner ) {
 
 	for ( let i = 0; i < _spaces.length; i ++ ) {
 
-		const s = _spaces[ i ], h = owner[ s.key ];
+		const s = _spaces[ i ], h = s.handles.of( owner );
 		if ( h !== undefined && h.slot !== 0 ) s.bump( h.slot );
 
 	}

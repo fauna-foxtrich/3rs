@@ -165,7 +165,7 @@ Visible to code that looks:
 Behaviour:
 - Assigning a new array to `matrix.elements` after the matrix was read is not followed.
 - Redefining `position.x` on an instance is not seen by the kernel.
-- Editing `.children` or `.parent` directly, without add/remove, is not seen until the next real topology change; `__3RS.verifyTopology = true` rebuilds every time for finding such code.
+- `.children` and `.parent` are accessors too, since 2026-12-23: direct edits are followed as in stock (`3rs/reports/children.md`).
 
 ## 9. Hazards
 
@@ -173,7 +173,6 @@ Behaviour:
 - Organs that cache a typed array over wasm memory read `undefined` after growth (the old array is detached, length 0), silently. `slab.generation` exists for asserting.
 - An organ that writes TRS without `mark_trs_written`, or matrices without `slab.matricesWritten`, is silently ignored or overwritten.
 - Slots are recycled by FinalizationRegistry, which lags: a loop creating and dropping millions of objects without yielding can reach the 4,194,304 cap (in `'fixed'` mode, 524,288).
-- A JS-driven child whose `updateMatrixWorld` changes the tree during the pass sees the old order for the rest of that pass.
 - Order caches keep references to their subtree's handed-out matrices until the root is next updated or collected.
 - Inline wasm needs `wasm-unsafe-eval` under a strict CSP.
 - Statements of the form `U32[ i ] = slab.alloc( n )` are wrong in any file: the array is fetched before the call that may replace it.

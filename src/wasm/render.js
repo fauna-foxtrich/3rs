@@ -47,6 +47,7 @@
 // render(), the spaces are made on first use, the stock defaults are captured through a pure expression.
 
 import { slab, MEM_U32, kI } from './slab.js';
+import { stamps } from './stamp.js';
 import { Material } from '../materials/Material.js';
 import { BufferAttribute } from '../core/BufferAttribute.js';
 import { InterleavedBuffer } from '../core/InterleavedBuffer.js';
@@ -458,7 +459,7 @@ export const NO_SLOT = 0xffffffff;
 /** The row a RenderItem was given in its list's table this render (set on every item of a table that is built). */
 export const kRow = Symbol( '3rs_row' );
 export const kDrawItems = Symbol( '3rs_drawItems' );
-const kShadowItems = Symbol( '3rs_shadowItems' );
+const shadowItems = /*@__PURE__*/ stamps(); // LightShadow -> its tables, by viewport: freed with it, so not for a copy of it (stamp.js)
 
 const H_BYTES = 96, ROW_BYTES = 54, MIN_ROWS = 64, WINDOW = 128;
 const H_CAP = 0, H_N = 1, H_NK = 2, H_STAMP = 3, H_EPOCH = 4, H_DEPTH = 5, H_LEN = 6, H_FLAGS = 9, H_COLS = 10;
@@ -672,8 +673,8 @@ export function drawItemsOf( list ) {
 /** The table of a shadow (light, viewport) pass (`shadow` is the LightShadow), made on first use. Not used before S3. */
 export function shadowDrawItems( shadow, viewport ) {
 
-	let a = shadow[ kShadowItems ];
-	if ( a === undefined ) a = shadow[ kShadowItems ] = [];
+	let a = shadowItems.of( shadow );
+	if ( a === undefined ) { a = []; if ( shadowItems.put( shadow, a ) === false ) return new DrawItems( shadow ); }
 	let t = a[ viewport ];
 	if ( t === undefined ) t = a[ viewport ] = new DrawItems( shadow );
 	return t;

@@ -115,7 +115,7 @@ window.runDiff = () => {
 	const sm = renderer.shadowMap, smRender = sm.render, bstats = () => { const b = globalThis.__3RS.bindStats; return b ? b.found : 0; };
 	let bshadow = 0;
 	sm.render = function ( ...a ) { const b0 = bstats(); smRender.apply( this, a ); bshadow += bstats() - b0; };
-	sm.render.__3rsObserver = true; // S7c: it only counts (unmarked, WebGLRenderer takes it for user code and every shadow walk is stock's)
+	sm.render.__3rsObserver = true; // it only counts (unmarked, WebGLRenderer takes it for user code and every shadow walk is stock's)
 	const lastOnly = q.get( 'dump' ) === 'last';
 	const st = globalThis.__3RS.submitStats;
 	let heads = 0, fast = 0, planned = 0, sfast = 0, sgroups = 0, sbatched = 0, snested = 0, bfound = 0, bkept = 0;
