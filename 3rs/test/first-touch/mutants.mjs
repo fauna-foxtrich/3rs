@@ -28,6 +28,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'an object used by hand before it is in a scene: its transform is not marked when it comes back to the slab', S, '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;\n\tU8[ h.f ] |= D_TRS;', '\tt.p[ kO ] = x; t.q[ kO ] = x + XF_QUAT; t.s[ kO ] = x + XF_SCALE;', 'the bit is set at birth, and nothing clears it before a pass or an organ settles the object' ],
 	[ 'matrix', 'the same: its scale stays behind', S, 'F64[ x + 7 ] = t.sx; F64[ x + 8 ] = t.sy; F64[ x + 9 ] = t.sz;', '' ],
 	[ 'matrix', 'the same: a matrix handed out earlier is forgotten', S, 'if ( ( U8[ h.f + 1 ] & X_L ) !== 0 ) t.lm = o[ kMatrix ];', '' ],
+	[ 'matrix', 'an override called again by the update that found its matrix shared (B31)', S, 'else _baseUMW.call( root, force );', 'else root.updateMatrixWorld( force );' ],
 	[ 'cull', 'a property changed by an upload callback during culling', C, 'writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {\n\n\t\t\t\t\t// what', 'false ) {\n\n\t\t\t\t\t// what' ],
 	[ 'cull', 'layers replaced after the first render', C, 'U8[ p + R_CF ] |= CF_LAYERS;\n\ttreeChanged( o );', '' ],
 	[ 'cull', 'renderOrder written after the first render reaches the kernel once only', C, '\tif ( typeof v === \'number\' ) {\n\n\t\tMEM_F64[ p >>> 3 ] = v;', '\tif ( typeof v === \'number\' ) {\n\n\t\tif ( MEM_F64[ p >>> 3 ] === 0 ) MEM_F64[ p >>> 3 ] = v;' ],
