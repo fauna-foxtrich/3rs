@@ -1,0 +1,21 @@
+{
+"about": "The upload of the index a draw is binding turns that draw's material to wireframe: three reads it again after the setup and draws lines.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true,"renderers":2},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","parent":"s0"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.252,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m4","type":"basic","c":0.415,"transparent":false,"side":0,"map":false},
+{"op":"geo","id":"g7","shape":"box"},
+{"op":"mat","id":"m26","type":"basic","c":0.541,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o28","kind":"mesh","geo":"g7","mat":["m4"],"parent":"s0"},
+{"op":"obj","id":"o29","kind":"mesh","geo":"g1","mat":["m26"],"parent":"s0"},
+{"op":"obj","id":"o30","kind":"mesh","geo":"g1","mat":["m4"],"parent":"s0"},
+{"op":"obj","id":"o32","kind":"mesh","geo":"g2","mat":["m3"],"parent":"s0"},
+{"op":"hook","nth":2,"when":"post","on":"g1","point":"indexupload","body":[{"op":"matprop","on":"m4","prop":"wireframe","v":true}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0","by":"renderer1"}
+]
+}

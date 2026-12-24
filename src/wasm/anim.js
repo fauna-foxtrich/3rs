@@ -706,7 +706,8 @@ export function mixerBufferView( pm ) {
 export function mixerSaveOriginal( pm ) {
 
 	const stride = pm.valueSize, o = stride * pm._origIndex;
-	const tmp = new Array( o + stride );
+	const tmp = new Array( o + stride ), before = pm.buffer;
+	for ( let k = 0; k < stride; k ++ ) tmp[ o + k ] = before[ o + k ]; // a binding without a node, or an array shorter than the track, writes nothing here
 	pm.binding.getValue( tmp, o );
 	const buffer = pm.buffer; // fresh if the memory grew
 	for ( let k = 0; k < stride; k ++ ) buffer[ o + k ] = tmp[ o + k ];

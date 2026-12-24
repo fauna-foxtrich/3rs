@@ -9,6 +9,8 @@
 //   --minutes N   go on for that long instead; --jobs N: that many processes, each its own seeds
 //   --kids        with direct edits of children arrays and parents (kids.mjs)
 //   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
+//   --depth, --ports     user code between shadow draws; solids, curves, tracks, bounds, attribute types (ports.mjs)
+//   --mix         some of all these, by seed
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
 //   --pose        skinned meshes and Skeleton.pose far more often (other programs than the same seeds without it)
 //   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
@@ -26,6 +28,7 @@ import { play, differ } from './world.mjs';
 import { KNOWN } from './known.mjs';
 import { addKids } from './kids.mjs';
 import { addCopies, addFields, addProxies } from './own.mjs';
+import { addDepth, addPorts } from './ports.mjs';
 
 os.setPriority( Math.max( os.getPriority(), 15 ) ); // long and hungry: whatever else the machine does goes first (its child processes inherit it)
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), subject = path.resolve( opt0( 'tree', tree ) );
@@ -50,7 +53,18 @@ function pristine() {
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
-const generate = ( seed, avoid, pose ) => [ [ 'kids', addKids ], [ 'copies', addCopies ], [ 'fields', addFields ], [ 'proxies', addProxies ] ].reduce( ( p, [ k, f ] ) => has( k ) ? f( p ) : p, generate0( seed, avoid, pose ) );
+const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts };
+// --mix: each program gets some of them, by its seed ( class fields wait for fix/objects )
+const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => k !== 'fields' && ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
+const generate = ( seed, avoid, pose ) => {
+
+	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid, pose ) );
+	// a pass may have put a first use of the object in front of what the filter had let through
+	const late = KNOWN.find( k => k.name === 'own-transform-late' ).avoid;
+	if ( l.length > 0 && avoid.includes( late ) ) p.ops = p.ops.filter( o => ! late( o, p, null ) );
+	return p;
+
+};
 let first = has( 'random' ) ? Date.now() % 0x3fffffff : Number( opt( 'seed', 1 ) );
 
 // a long run goes in blocks, each in a process of its own (3rs keeps some of the scenes made here alive: L1 in the report)

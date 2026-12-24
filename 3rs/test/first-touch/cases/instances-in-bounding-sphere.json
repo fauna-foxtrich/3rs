@@ -1,0 +1,13 @@
+{
+"about": "The geometry's own computeBoundingSphere adds instances while the instanced mesh is measured: three has read the count before.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s1","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[1.021,0.276,6],"parent":"s0"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.045,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o8","kind":"instanced","parent":"s1","geo":"g2","mat":["m3"],"v":[2.087,-2.447,2.685,-2.823,1.471,1.575]},
+{"op":"hook","nth":1,"when":"pre","on":"g2","point":"computeBoundingSphere","body":[{"op":"inst","on":"o8","how":"count","k":6,"v":[-0.22,0.512,-1.453],"needs":false}]},
+{"op":"render","on":"s1","cam":"c0"}
+]
+}

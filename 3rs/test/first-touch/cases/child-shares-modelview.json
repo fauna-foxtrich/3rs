@@ -1,0 +1,18 @@
+{
+"about": "Object.create( mesh ) with a material array; a render in onBeforeShadow draws the mesh between the child's groups. r187's child has the mesh's modelViewMatrix, now of another camera, for its next group; 3rs's has its own. With an own one ( mv: true ) both are the same.",
+"cfg": {"shadows":2,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"s1","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"obj","id":"c1","kind":"ortho","parent":"s0"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m4","type":"basic","c":0.023,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l0","kind":"dir","cast":true,"parent":"s0"},
+{"op":"obj","id":"o5","kind":"mesh","parent":"s1","cast":true,"geo":"g0","mat":["m4","m4"]},
+{"op":"copyof","on":"o5","id":"q1o","how":"create","parent":"s0"},
+{"op":"hook","nth":4,"when":"pre","on":"o5","point":"onBeforeShadow","body":[{"op":"render","on":"s1","cam":"c0"}]},
+{"op":"render","on":"s0","cam":"c1"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

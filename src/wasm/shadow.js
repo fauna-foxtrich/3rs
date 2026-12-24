@@ -134,7 +134,7 @@ function flush() {
 // sync, an unusual frustum, memory full). Not counted while the organ is switched off.
 export const coverage = { handled: 0, declined: 0 };
 
-export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0 };
+export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0, groups: 0, batched: 0, nested: 0 }; // S7c: groups, batched, nested
 
 // ---- Object3D state --------------------------------------------------------------------------
 
@@ -173,6 +173,31 @@ export function shadowRegister( proto ) {
 
 	noopBefore = proto.onBeforeShadow;
 	noopAfter = proto.onAfterShadow;
+
+}
+
+// S7c: BatchedMesh's prototype and its own methods as the module defined them (BatchedMesh's constructor hands them
+// over: its module's _stock). Its onBeforeShadow is three's code: the walk runs it in place, at stock's moment, and goes on
+let bmProto = null, bmBefore = null, bmUpdate = null, bmMatrixAt = null, bmSphereAt = null;
+
+export function shadowRegisterBatched( proto, stock ) {
+
+	bmProto = proto; bmBefore = stock.onBeforeShadow; bmUpdate = stock.updateDrawParameters;
+	bmMatrixAt = stock.getMatrixAt; bmSphereAt = stock.getBoundingSphereAt;
+
+}
+
+// The hooks of `object` are BatchedMesh's own, unpatched, on an unpatched prototype, and nothing in them reaches user
+// code (customSort, an overridden getMatrixAt / getBoundingSphereAt, which _updateDrawParameters calls)
+function batchedOwn( object ) {
+
+	return bmProto !== null && object.isBatchedMesh === true && Object.getPrototypeOf( object ) === bmProto &&
+		bmProto.onBeforeShadow === bmBefore && bmProto._updateDrawParameters === bmUpdate && bmProto.getMatrixAt === bmMatrixAt &&
+		bmProto.getBoundingSphereAt === bmSphereAt && bmProto.onAfterShadow === noopAfter &&
+		hasOwn.call( object, 'onBeforeShadow' ) === false && hasOwn.call( object, 'onAfterShadow' ) === false &&
+		hasOwn.call( object, '_updateDrawParameters' ) === false && hasOwn.call( object, 'getMatrixAt' ) === false &&
+		hasOwn.call( object, 'getBoundingSphereAt' ) === false && ( ! object.sortObjects || object.customSort === null ) &&
+		Array.isArray( object.material ) === false;
 
 }
 
@@ -236,6 +261,68 @@ function stockOne( object, camera, shadowCamera, light, layers, type, frustum, r
 		}
 
 	}
+
+}
+
+// stockOne with stock's hook calls, for an object whose hooks are three's own (batchedOwn: a single material)
+function stockOneHooked( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ) {
+
+	const visible = object.layers.test( layers );
+
+	if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
+
+		if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) ) {
+
+			mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: modelViewMatrix without handing it out
+
+			const geometry = objects.update( object );
+			const material = object.material;
+
+			if ( material.visible ) {
+
+				const depthMaterial = getDepthMaterial( object, material, light, type );
+
+				object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
+
+				renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
+
+				object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
+
+			}
+
+		}
+
+	}
+
+}
+
+// S7c: a later group of a material-array Mesh whose depth material is the one the previous group's draw set up, with
+// the same fields (RENDER-SEAM §6, shadow form: same object, so the same matrices, front face and binding): stock's
+// renderBufferDirect would only compute the group's range and draw it. This is that part of it, verbatim in effect
+let gStart = 0;
+
+// renderBufferDirect's range for a group of a non-wireframe draw: the count (gStart the start); < 0 or Infinity: stock
+// returns before bindingStates.setup and draws nothing
+function groupRange( geometry, group ) {
+
+	const index = geometry.index, drawRange = geometry.drawRange, position = geometry.attributes.position;
+	let drawStart = Math.max( drawRange.start, group.start );
+	let drawEnd = Math.min( drawRange.start + drawRange.count, group.start + group.count );
+	if ( index !== null ) { drawStart = Math.max( drawStart, 0 ); drawEnd = Math.min( drawEnd, index.count ); } else if ( position !== undefined && position !== null ) { drawStart = Math.max( drawStart, 0 ); drawEnd = Math.min( drawEnd, position.count ); }
+	gStart = drawStart;
+	return drawEnd - drawStart;
+
+}
+
+function groupDraw( I, geometry, group ) {
+
+	const drawCount = groupRange( geometry, group ), drawStart = gStart, index = geometry.index;
+	if ( drawCount < 0 || drawCount === Infinity ) return;
+	if ( index !== null ) { const a = I.attributes.get( index ); I.gl.drawElements( 4, drawCount, a.type, drawStart * a.bytesPerElement ); } else I.gl.drawArrays( 4, drawStart, drawCount );
+	const info = I.info.render;
+	info.calls ++;
+	info.triangles += drawCount / 3;
+	shadowStats.groups ++;
 
 }
 
@@ -307,21 +394,25 @@ function ensureMV( t, keep, stride ) {
  */
 export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
-	const ord = ok === true ? orderOf( scene ) : null;
-	if ( ord !== null ) ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
-	let r;
+	// S7c: a render made inside a walk (from user code in a hook, an upload callback or a texture's onUpdate, as a mirror
+	// does) gets stock's walks: the run state and WK are this module's, and the walk under way reads them again after
+	// that code returns (cont's flush, its hand-over to stock)
+	let r = false;
+	if ( walking === true ) { shadowStats.nested ++; r = false; } else {
 
-	try {
+		const ord = ok === true ? orderOf( scene ) : null;
+		if ( ord !== null ) ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
+		walking = true;
+		try { r = walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx ); } finally { // hold nothing of this scene or renderer until the next walk, whenever that is
 
-		r = walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx );
+			walking = false;
+			if ( ord !== null ) ord.busy --;
+			const w = WK;
+			if ( w.I !== null ) w.I = w.ord = w.objs = w.camera = w.shadowCamera = w.light = w.layers = w.ctx = null;
+			run = pending = false;
+			rDm = rSrc = rMp = rProg = rCtx = rCP = rGeo = lastObj = null;
 
-	} finally { // hold nothing of this scene or renderer until the next walk, whenever that is
-
-		if ( ord !== null ) ord.busy --;
-		const w = WK;
-		if ( w.I !== null ) w.I = w.ord = w.objs = w.camera = w.shadowCamera = w.light = w.layers = w.ctx = null;
-		run = pending = false;
-		rDm = rSrc = rMp = rProg = rCtx = rCP = rGeo = lastObj = null;
+		}
 
 	}
 
@@ -329,6 +420,8 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 	return r;
 
 }
+
+let walking = false;
 
 // a walk's parameters (frustum, root, layers, its table and output block, the light camera's view matrix)
 function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera, point ) {
@@ -465,6 +558,8 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 	// rows carry the world matrix for modelMatrix) and local clipping (clipping.setState with useCache is idempotent
 	// within a run: same depth material, same camera, same clipping fields; RENDER-SEAM §6, shadow form) take runs too
 	const runs = organOff( 'shadowdraw' ) === false && internals.has( renderer ) && mvPatched( renderer ) === false;
+	// S7c: the groups of material arrays (groupDraw needs the renderer's internals, as runs do) and BatchedMesh's own hook
+	const groupsOn = runs === true && organOff( 'shadowgroups' ) === false, batchedOn = organOff( 'shadowbatched' ) === false;
 	let I = null;
 	run = false; pending = false;
 	if ( runs === true ) {
@@ -496,10 +591,18 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 		const lf = U8[ LF + r ];
 		const object = objs[ k ];
 
+		let hooked = false;
 		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter ) {
 
-			resume( ord, k, camera, shadowCamera, light, layers, type, ctx );
-			return true;
+			// S7c: BatchedMesh's own onBeforeShadow is three's code: run in place below (its row is always FL_STOCKPOS)
+			if ( ( lf & FL_STOCKPOS ) === 0 || batchedOn === false || batchedOwn( object ) === false ) {
+
+				resume( ord, k, camera, shadowCamera, light, layers, type, ctx );
+				return true;
+
+			}
+
+			hooked = true;
 
 		}
 
@@ -513,7 +616,7 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 			}
 
 			shadowStats.escapes ++;
-			stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial );
+			if ( hooked === true ) { shadowStats.batched ++; stockOneHooked( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial ); } else stockOne( object, camera, shadowCamera, light, layers, type, frustum, renderer, objects, getDepthMaterial );
 			if ( epoch !== mvEpoch ) { resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx ); return true; }
 			continue;
 
@@ -532,6 +635,11 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 		if ( Array.isArray( material ) ) {
 
 			const groups = geometry.groups;
+			// S7c: a group whose depth material is the previous group draw's, with the same fields, is drawn by groupDraw.
+			// A plain Mesh only (skinning, morphs and instancing upload per draw in setProgram / renderBufferDirect)
+			const bare = groupsOn === true && object.isMesh === true && object.isSkinnedMesh !== true && object.isInstancedMesh !== true &&
+				object.isBatchedMesh !== true && object.morphTargetInfluences === undefined;
+			let gd = null, gSide = 0, gVer = 0, gCP = null, gCS = false, gCI = false, c = 0;
 
 			for ( let g = 0, gl = groups.length; g < gl; g ++ ) {
 
@@ -542,7 +650,17 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 
 					const depthMaterial = getDepthMaterial( object, groupMaterial, light, type );
 
+					if ( depthMaterial === gd && depthMaterial.side === gSide && depthMaterial.version === gVer && depthMaterial.wireframe === false &&
+						depthMaterial.clippingPlanes === gCP && depthMaterial.clipShadows === gCS && depthMaterial.clipIntersection === gCI && epoch === mvEpoch ) {
+
+						groupDraw( I, geometry, group );
+						continue;
+
+					}
+
 					renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, group );
+					// (only after a draw that bound this geometry: stock returns before setup for an empty range)
+					if ( bare === true && epoch === mvEpoch && depthMaterial.wireframe === false && ( c = groupRange( geometry, group ) ) >= 0 && c !== Infinity ) { gd = depthMaterial; gSide = depthMaterial.side; gVer = depthMaterial.version; gCP = depthMaterial.clippingPlanes; gCS = depthMaterial.clipShadows; gCI = depthMaterial.clipIntersection; } else gd = null;
 
 				}
 
@@ -623,7 +741,22 @@ function cont( r, n ) {
 			if ( material.visible !== true ) { mvPublishShadowAt( object, b ); continue; } // stock draws nothing for it
 			// stock's getDepthMaterial; if it gives something the run cannot continue with, the walk calls it again for
 			// this row (the same writes: no version moves, the variant cache is filled already)
+			const g = object[ kGeometry ]; // stock's renderObject has it before getDepthMaterial
 			const d = getDepthMaterial( object, material, light, type );
+			if ( epoch !== mvEpoch ) {
+
+				// S7c: user code ran inside getDepthMaterial (a getter that renders: GL state is no longer the run's). Stock
+				// draws this caster with that depth material next: so does this, then stock's walk takes over
+				rSrc = src; prevB = prev; rCw = cw0; rGeo = geo0; rIdx = idx; rType = ty; rBpe = bpe; lastObj = last; pending = pend;
+				shadowStats.fast += fast;
+				flush(); run = false;
+				mvPublishShadowAt( object, b );
+				ctx.renderer.renderBufferDirect( shadowCamera, null, g, d, object, null );
+				resumeAfter( ord, object, camera, shadowCamera, light, layers, type, ctx );
+				return - 1;
+
+			}
+
 			// (S7b) getDepthMaterial copies the source's clipping fields onto the depth material: setProgram's
 			// clipping.setState is the run's only if they are the run's
 			if ( d !== dm || d.side !== side || d.version !== ver || d.wireframe !== false || d.clippingPlanes !== cp || d.clipShadows !== cs || d.clipIntersection !== ci ) break;
@@ -655,6 +788,8 @@ function cont( r, n ) {
 		if ( geometry !== geo0 ) {
 
 			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );
+			// an upload callback inside setup is user code and may allocate: the views are re-read before the row's range
+			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }
 			geo0 = geometry; setup = true;
 			const index = geometry.index;
 			idx = index !== null;
