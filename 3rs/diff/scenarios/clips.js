@@ -210,7 +210,7 @@ export function run( { THREE, rng: r, record, int, pick, side, seed } ) {
 
 	for ( let round = 0; round < 40; round ++ ) {
 
-		const n = small ? 1 + int( 40 ) : pick( [ 1, 255, 256, 900 ] ), kind = int( 10 );
+		const n = small ? 1 + int( 40 ) : pick( [ 1, 127, 128, 1200 ] ), kind = int( 10 );
 		const cell = max => { const x = r(); return x < 0.3 ? 0 : x < 0.35 ? max : r() * max; };
 		const zero = Array.from( { length: n }, () => r() < 0.1 );
 		const fill = max => Array.from( { length: n * 4 }, ( _, i ) => zero[ i >> 2 ] ? 0 : cell( max ) );

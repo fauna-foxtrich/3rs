@@ -96,8 +96,9 @@ export function retime( a, step, x, op ) {
 export function keysValid( times, values ) {
 
 	const n = times.length;
+	if ( values === undefined || ! ready( 'clips', n + values.length, MIN_VALID ) ) return declined();
 	const nv = floats( values ) ? values.length : Array.isArray( values ) ? 0 : - 1; // stock does not look into plain lists
-	if ( ! ready( 'clips', n + nv, MIN_VALID ) || nv < 0 || ! floats( times ) ) return declined();
+	if ( nv < 0 || ! floats( times ) ) return declined();
 
 	return withMemory( ( n + nv ) * 4, p => {
 
@@ -225,7 +226,7 @@ export function orderKeys( times, result ) {
 
 // ---- SkinnedMesh.normalizeSkinWeights -------------------------------------------------------------
 
-const MIN_WEIGHTS = 256;
+const MIN_WEIGHTS = 128, MIN_WEIGHTS_F32 = 1024;
 
 // taken at load through pure expressions: a bundle without skinning drops them
 const stockWrite = /*@__PURE__*/ ( () => { const a = BufferAttribute.prototype, b = InterleavedBufferAttribute.prototype; return [ a.setXYZW, a._normalize, a._denormalize, b.setXYZW, b._normalize, b._denormalize ]; } )();
@@ -234,7 +235,7 @@ const vectorSteps = /*@__PURE__*/ ( () => { const v = Vector4.prototype; return 
 export function normalizeWeights( attribute ) {
 
 	const n = attribute.count, v = Vector4.prototype;
-	if ( ! ( n >= 1 ) || ! ready( 'skinning', n, MIN_WEIGHTS ) || Number.isInteger( n ) === false || ! attributeSource( attribute, 4 ) ) return declined();
+	if ( ! ( n >= 1 ) || ! ready( 'skinning', n, attribute.normalized ? MIN_WEIGHTS : MIN_WEIGHTS_F32 ) || Number.isInteger( n ) === false || ! attributeSource( attribute, 4 ) ) return declined();
 
 	const { array, offset, stride } = _src;
 	const w = attribute.isInterleavedBufferAttribute === true ? 3 : 0;

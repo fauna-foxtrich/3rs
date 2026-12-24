@@ -1,0 +1,131 @@
+Wed Dec 23 04:33:24 PM PST 2026
+spotlight 1.6
+swapped
+node v22.24.0, calculateInverses
+calculateInverses                 2      0.105      0.104   0.99
+calculateInverses                 4      0.165      0.228   1.38
+calculateInverses                 8      0.291      0.420   1.45
+calculateInverses                20      0.696      1.021   1.46
+calculateInverses                70      2.333      3.458   1.48
+calculateInverses               300     12.435     16.895   1.35
+same
+node v22.24.0, calculateInverses
+calculateInverses                 2      0.101      0.101   1.00
+calculateInverses                 4      0.165      0.228   1.38
+calculateInverses                 8      0.290      0.419   1.44
+calculateInverses                20      0.685      1.001   1.46
+calculateInverses                70      2.310      3.447   1.49
+calculateInverses               300     11.164     16.690   1.50
+all
+node v22.24.0, 
+optimize                         16      0.428      0.421   0.98
+optimize                         32      0.782      0.768   0.98
+optimize                         64      1.092      1.057   0.97
+optimize                        128      1.779      1.706   0.96
+optimize                       1000     10.660      9.658   0.90
+optimize                      30000    287.500    128.833   0.44
+optimize quaternion              16      0.481      0.472   0.98
+optimize quaternion              32      0.855      0.853   1.00
+optimize quaternion              64      1.215      1.230   1.01
+optimize quaternion             128      2.019      2.040   1.02
+optimize quaternion            1000     12.462     10.681   0.85
+optimize quaternion           30000    342.125    144.917   0.43
+validate                         16      0.104      0.135   1.31
+validate                         32      0.182      0.215   1.18
+validate                         64      0.365      0.404   1.11
+validate                        128      0.703      0.699   0.99
+validate                       1000      5.306      1.548   0.29
+validate                      30000    158.250     32.000   0.20
+scale                            32      0.047      0.050   1.06
+scale                            64      0.065      0.067   1.03
+scale                           128      0.133      0.135   1.01
+scale                           256      0.252      0.254   1.01
+scale                          1000      0.946      0.946   1.00
+scale                         30000     32.916     19.500   0.56
+shift                            32      0.047      0.052   1.11
+shift                            64      0.065      0.069   1.06
+shift                           128      0.133      0.137   1.03
+shift                           256      0.252      0.256   1.01
+shift                          1000      0.946      0.948   1.00
+shift                         30000     33.416     18.209   0.55
+trim nothing                    128      0.014      0.014   0.98
+trim nothing                   1000      0.015      0.015   1.00
+trim nothing                  30000      0.042      0.042   1.00
+trim half                       128      0.333      0.336   1.01
+trim half                       256      0.448      0.450   1.00
+trim half                       512      0.645      0.646   1.01
+trim half                      1000      1.104      1.112   1.01
+trim half                     30000     20.833     20.959   1.01
+getKeyframeOrder random           8      0.242      0.243   1.00
+getKeyframeOrder random          16      0.584      0.586   1.00
+getKeyframeOrder random          32      1.441      0.728   0.50
+getKeyframeOrder random          64      3.708      1.087   0.29
+getKeyframeOrder random         300     31.353      4.206   0.13
+getKeyframeOrder random        1000    143.579     23.792   0.16
+getKeyframeOrder random       30000   6860.875   2041.125   0.30
+getKeyframeOrder sorted           8      0.145      0.148   1.02
+getKeyframeOrder sorted          16      0.256      0.258   1.01
+getKeyframeOrder sorted          32      0.451      0.092   0.20
+getKeyframeOrder sorted          64      0.872      0.157   0.18
+getKeyframeOrder sorted         300      3.935      0.706   0.18
+getKeyframeOrder sorted        1000     13.040      2.342   0.18
+getKeyframeOrder sorted       30000    421.000     83.000   0.20
+sortedArray                      32      0.335      0.335   1.00
+sortedArray                      64      0.559      0.561   1.00
+sortedArray                     128      0.953      0.951   1.00
+sortedArray                     300      2.257      2.267   1.00
+sortedArray                    1000      6.877      6.877   1.00
+sortedArray                   30000    187.709    187.667   1.00
+subclip                           4      0.851      0.871   1.02
+subclip                           8      1.257      1.273   1.02
+subclip                          16      1.540      1.559   1.01
+subclip                         100      5.371      2.039   0.38
+subclip                        1000     43.779      6.402   0.15
+subclip                       30000   1395.625    138.833   0.10
+makeClipAdditive                  8      0.139      0.168   1.21
+makeClipAdditive                 16      0.219      0.254   1.16
+makeClipAdditive                 32      0.353      0.408   1.16
+makeClipAdditive                 64      0.621      0.716   1.15
+makeClipAdditive                128      1.158      1.333   1.15
+makeClipAdditive               1000      8.698      4.752   0.55
+makeClipAdditive              30000    259.792     99.292   0.38
+makeClipAdditive quaternion       8      0.222      0.232   1.04
+makeClipAdditive quaternion      16      0.353      0.360   1.02
+makeClipAdditive quaternion      32      0.599      0.604   1.01
+makeClipAdditive quaternion      64      1.091      1.091   1.00
+makeClipAdditive quaternion     128      2.075      2.067   1.00
+makeClipAdditive quaternion    1000     15.492      5.221   0.34
+makeClipAdditive quaternion   30000    461.708    125.084   0.27
+normalizeSkinWeights f32         16      0.075      0.094   1.26
+normalizeSkinWeights f32         32      0.139      0.158   1.14
+normalizeSkinWeights f32         64      0.271      0.286   1.06
+normalizeSkinWeights f32        128      0.526      0.541   1.03
+normalizeSkinWeights f32       1000      4.006      4.023   1.00
+normalizeSkinWeights f32      50000    200.209    156.417   0.78
+normalizeSkinWeights u8          16      0.439      0.326   0.74
+normalizeSkinWeights u8          32      0.893      0.656   0.73
+normalizeSkinWeights u8          64      1.861      1.329   0.71
+normalizeSkinWeights u8         128      3.718      1.664   0.45
+normalizeSkinWeights u8        1000     29.502      9.004   0.31
+normalizeSkinWeights u8       50000   1489.583    434.375   0.29
+calculateInverses                 2      0.102      0.132   1.30
+calculateInverses                 4      0.166      0.228   1.37
+calculateInverses                 8      0.291      0.420   1.44
+calculateInverses                20      0.688      1.003   1.46
+calculateInverses                70      2.336      3.414   1.47
+calculateInverses               300     12.636     17.754   1.39
+pose                              1      0.134      0.132   0.99
+pose                              2      0.326      0.317   0.97
+pose                              4      0.677      0.671   0.99
+pose                              8      1.458      1.431   0.98
+pose                             20      4.433      2.393   0.54
+pose                             70     16.133      7.258   0.45
+pose                            300     69.287     31.424   0.45
+update after pose                20      0.625      0.558   0.89
+update after pose                70      2.100      1.880   0.90
+update after pose               300     13.199      8.183   0.62
+bones moving, after pose         20      2.015      0.919   0.46
+bones moving, after pose         70      7.003      3.055   0.44
+bones moving, after pose        300     32.784     13.198   0.40
+spotlight 0
+Wed Dec 23 04:33:35 PM PST 2026
