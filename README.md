@@ -53,7 +53,7 @@ Yes: about 1.5 times as fast over our scenes, most where materials are shared, l
 - **Every mesh with its own material: 0.81–0.92.**
 - **Mixed scenes: 0.73–0.81. Many geometries with shared materials: 0.86.**
 - **Very small scenes gain nothing.** One with a single animated model takes 0.145 ms of a frame against 0.130 in three: they pay our fixed cost. Another, of 0.7 ms, is too close to call.
-- **Setting up animation actions costs more**: creating, playing and first updating an action takes 4 to 6 µs against 1 to 2.5 in three. It is paid once per action; swapping one action in a running mixer of 1,000 objects is faster than in three.
+- **Setting up animation actions costs more**: creating, playing and first updating an action takes 4 to 6 µs against 0.6 to 2.4 in three. It is paid once per action; swapping one action in a running mixer of 1,000 objects is faster than in three.
 
 **Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: with 10,000 meshes, each read once, the whole frame takes 0.57 of r187's time, against 0.85 to 0.87 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). An opaque sort function of your own over 10,000 different geometries and materials costs some of the gain: 0.85, and 0.81 before release 4. A `LOD` with an `update()` of its own costs more: such a scene is culled, shadowed and drawn by three's code. The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
 
