@@ -1,0 +1,18 @@
+{
+"about": "B15, its second half. A user's skeleton.update rescales a geometry during culling: the shadow walk tests the new sphere.",
+"cfg": {"shadows":3,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"geo","id":"g1","shape":"ball"},
+{"op":"mat","id":"m3","type":"basic","c":0.6,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l1","kind":"dir","cast":true,"p":[0.377,0.101,-1.797],"parent":"s0"},
+{"op":"geo","id":"g16","shape":"skin"},
+{"op":"obj","id":"o15","kind":"skinned","parent":"s0","cast":true,"geo":"g16","mat":["m3"]},
+{"op":"obj","id":"o23","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0","p":[0.257,-2.699,-2.199],"cast":true},
+{"op":"obj","id":"o26","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0","cast":true},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"post","on":"o15k","point":"update","body":[{"op":"gmove","on":"g1","how":"scale","v":[1.384,0.862,-0.116]}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

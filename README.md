@@ -27,6 +27,17 @@ The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock thr
 
 What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), Firefox and Safari (only Chrome and Node have been tested), and the WebGPU renderer (untouched).
 
+### Known problems (2026-12-23)
+
+Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Fixes are being written.
+
+- **Editing `.children` directly is ignored.** After `group.children.length = 0`, `children = []`, `splice` or `filter`, removed objects are still drawn. `add`, `remove` and `clear` work.
+- **A material or geometry copied with `Object.assign` or `Object.create`** after its source was rendered is drawn as the source. `clone()` works.
+- **After the WebGL context is lost and restored**, some draws use the old context's buffers.
+- **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, works before the object's first render and is ignored after it.
+
+Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
+
 ## Is it fast?
 
 Yes, where materials are shared; level with stock where every mesh has its own material.

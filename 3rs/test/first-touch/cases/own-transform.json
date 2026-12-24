@@ -1,0 +1,12 @@
+{
+"about": "B19. Object.defineProperty( mesh, 'position', { value: a vector of the user's } ): 3rs goes on with its own.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"obj","id":"o1","kind":"object","parent":"s0"},
+{"op":"own","on":"o1","prop":"position","v":[1,2,3]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"dump"}
+]
+}

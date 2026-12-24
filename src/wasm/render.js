@@ -60,7 +60,11 @@ const F_STAMP = 0, F_EPOCH = 1, F_SYNCED = 2, F_ORDER = 3, F_COUNT = 4, F_OSTAMP
 let FRAMES = - 1; // u32 index of the frame contexts; 0 if the kernel has none; -1 not looked up yet
 let stampCounter = 0;
 let latest = - 1; // the depth that was given the stamp last issued (-1: none, or a depth without a context)
-const owners = []; // by depth: the owner of the last sync (JS side of the frame context)
+const owners = []; // by depth: the number of the last sync's owner (JS side of the frame context; not the owner itself, a
+// renderer's WebGLObjects, which would keep that renderer's context and attributes alive after its last render)
+const kOwnerId = Symbol( '3rs_ownerId' );
+let ownerIds = 0;
+function ownerId( owner ) { return owner === undefined || owner === null ? 0 : ( owner[ kOwnerId ] || ( owner[ kOwnerId ] = ++ ownerIds ) ); }
 
 function frames() {
 
@@ -116,8 +120,8 @@ export function renderSync( depth, orderPtr, orderCount, orderStamp, owner ) {
 	U32[ f + F_ORDER ] = orderPtr;
 	U32[ f + F_COUNT ] = orderCount;
 	U32[ f + F_OSTAMP ] = orderStamp >>> 0;
-	while ( owners.length <= depth ) owners.push( null );
-	owners[ depth ] = owner === undefined ? null : owner;
+	while ( owners.length <= depth ) owners.push( 0 );
+	owners[ depth ] = ownerId( owner );
 	latest = depth;
 	return U32[ f + F_STAMP ];
 
@@ -145,7 +149,7 @@ export function renderCurrent( owner, ord ) {
 	if ( F === 0 ) return - 1;
 	const U32 = slab.U32, f = F + d * FRAME_U32;
 	return U32[ f + F_STAMP ] === stampCounter && U32[ f + F_SYNCED ] !== 0 && U32[ f + F_EPOCH ] === userEpoch &&
-		owners[ d ] === owner && U32[ f + F_ORDER ] === ord.ptr && U32[ f + F_COUNT ] === ord.count && U32[ f + F_OSTAMP ] === ord.stamp >>> 0 ? d : - 1;
+		owners[ d ] !== 0 && owners[ d ] === ownerId( owner ) && U32[ f + F_ORDER ] === ord.ptr && U32[ f + F_COUNT ] === ord.count && U32[ f + F_OSTAMP ] === ord.stamp >>> 0 ? d : - 1;
 
 }
 
@@ -197,9 +201,14 @@ export let userEpoch = 0;
 
 export function userCode() {
 
+	if ( _before !== null ) _before();
 	userEpoch = ( userEpoch + 1 ) | 0;
 
 }
+
+/** `fn` runs before user code does (the submit organ: the uniform caches of an open run are brought up to date). */
+let _before = null;
+export function beforeUserCode( fn ) { _before = fn; }
 
 /**
  * The shadow pass's user code (onBeforeShadow / onAfterShadow, an overridden intersectsFrustum) is not seen by the

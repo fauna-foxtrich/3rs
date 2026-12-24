@@ -177,6 +177,7 @@ function WebGLAttributes( gl ) {
 		if ( data ) {
 
 			gl.deleteBuffer( data.buffer );
+			data.version = - 1; // 3rs: a binding that kept this record (src/wasm/bind.js) goes back to three's update
 
 			buffers.delete( attribute );
 
