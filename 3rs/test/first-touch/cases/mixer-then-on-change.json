@@ -1,5 +1,5 @@
 {
-"about": "quaternion._onChange( fn ) after a mixer has turned the object and nobody has read its rotation.",
+"about": "quaternion._onChange( fn ) after a mixer has turned the object and nobody has read its rotation; then the quaternion changes.",
 "cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},
@@ -8,6 +8,7 @@
 {"op":"mixer","on":"s0","id":"x3","tracks":[{"node":"o1","path":"quaternion"}],"v":[1,2,3],"play":true},
 {"op":"mix","on":"x3","dt":0.2},
 {"op":"euler","on":"o1","how":"qcb","k":0,"v":[0,0,0]},
+{"op":"euler","on":"o1","how":"qy","k":0,"v":[0,0,0.7]},
 {"op":"dump"}
 ]
 }

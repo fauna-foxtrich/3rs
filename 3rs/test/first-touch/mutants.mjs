@@ -46,7 +46,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'shadow', 'user code run while a light places its camera (B17)', 'src/renderers/webgl/WebGLShadowMap.js', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) userCode();', '_O.updateWorldMatrix !== _uw || _O.updateMatrixWorld !== _um ) return;' ],
 	[ 'raycast', 'positions or indices written after the first ray', R, 'fresh = identical( c );', 'fresh = true;' ],
 	[ 'raycast', 'drawRange changed after the first ray', R, 'if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;', '' ],
-	[ 'batched', 'a geometry changed after the first render', B, 'st.geoSynced === false || mesh._visibilityChanged || ', '' ]
+	[ 'batched', 'a geometry changed after the first render', B, 'st.geoSynced === false || mesh._visibilityChanged || ', 'st.geoSynced === false || ' ]
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );

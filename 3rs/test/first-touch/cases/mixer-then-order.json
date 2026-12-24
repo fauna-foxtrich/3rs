@@ -1,0 +1,13 @@
+{
+"about": "rotation.order set after a mixer has turned the object and nobody has read its rotation.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"o1","kind":"object","parent":"s0"},
+{"op":"obj","id":"o2","kind":"object","parent":"s0"},
+{"op":"mixer","on":"s0","id":"x3","tracks":[{"node":"o1","path":"quaternion"}],"v":[1,2,3],"play":true},
+{"op":"mix","on":"x3","dt":0.2},
+{"op":"euler","on":"o1","how":"order","k":1,"v":[0.3,0.4,0.5]},
+{"op":"dump"}
+]
+}
