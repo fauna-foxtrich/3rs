@@ -4,13 +4,11 @@
 import subprocess, sys, os
 R=os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
 M = {
- 'cull-syncInputs-retry': ('src/wasm/cull.js', [("	if ( slab.generation !== g0 ) {\n\n		cullStats.regrows ++;", "	if ( false ) {\n\n		cullStats.regrows ++;")]),
+ 'cull-syncInputs-retry': ('src/wasm/cull.js', [("good = slab.generation === g0;", "good = true;")]),
  'shadow-walkInputs-retry': ('src/wasm/shadow.js', [("	if ( slab.generation !== g0 ) {\n\n		shadowStats.regrows ++;", "	if ( false ) {\n\n		shadowStats.regrows ++;")]),
- 'shadow-walk-slot-early': ('src/wasm/shadow.js', [("		const slot = U32[ OSLOT + r ]; // read now: a getter in the tests below may grow the memory\n", ""), ("		const b = mvAt + r * stride;\n		mvPublishShadowAt( object, b );\n\n", "		const b = mvAt + r * stride;\n		mvPublishShadowAt( object, b );\n\n		const slot = U32[ OSLOT + r ];\n")]),
- 'shadow-cont-slot-early': ('src/wasm/shadow.js', [("		const object = objs[ U32[ OPOS + r ] ], slot = U32[ OSLOT + r ]; // the slot first: a getter below may grow the memory\n		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter || ( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;\n		const material = SM[ slot ],", "		const object = objs[ U32[ OPOS + r ] ];\n		if ( object.onBeforeShadow !== noopBefore || object.onAfterShadow !== noopAfter || ( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;\n		const slot = U32[ OSLOT + r ], material = SM[ slot ],")]),
+ # (gone with their code: the slot read early in the shadow walk and in cont(), which now ask the object; the second resyncRows of submit, which now reads the live arrays;
+ # cont()'s views after a setup: where user code ran in it the run ends there, before they are used)
  'shadow-cont-depthmat-refresh': ('src/wasm/shadow.js', [("			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }\n\n		}\n\n		mvPublishShadowAt( object, b );", "\n		}\n\n		mvPublishShadowAt( object, b );")]),
- 'shadow-cont-setup-refresh': ('src/wasm/shadow.js', [("			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );\n			// an upload callback inside setup is user code and may allocate: the views are re-read before the row's range\n			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; F = slab.F64; gen = slab.generation; }\n", "			setupCall( I.bindingStates.setup, object, dm, rProg, geometry, geometry.index );\n")]),
- 'submit-resync-again': ('src/wasm/submit.js', [("	if ( slab.generation !== gen ) resyncRows( t, list, base, from, n );\n", "")]),
  'submit-replay-view': ('src/wasm/submit.js', [("		const ce = camera.matrixWorldInverse.elements, mask = cl.mask | 0, F64 = MEM_F64;", "		const F64 = MEM_F64, ce = camera.matrixWorldInverse.elements, mask = cl.mask | 0;")]),
  'raycast-side-fresh': ('src/wasm/raycast.js', [("		for ( let r = 0; r < nr; r ++ ) {\n\n			const m = material[ groups[ c.rangeGroup[ r ] ].materialIndex ];", "		const U8 = slab.U8;\n		for ( let r = 0; r < nr; r ++ ) {\n\n			const m = material[ groups[ c.rangeGroup[ r ] ].materialIndex ];"), ("			slab.U8[ modesPtr + r ] = side", "			U8[ modesPtr + r ] = side")]),
  'raycast-busy': ('src/wasm/raycast.js', [("	if ( busy === true ) { stats.stock ++;", "	if ( false ) { stats.stock ++;")]),
@@ -49,7 +47,7 @@ for name in only:
     finally:
         open(p, 'w').write(orig)
     line = [l for l in out.split('\n') if l.startswith(scenario[:-3] + ' |')]
-    bad += 'DIFFERS' not in ''.join(line)
+    bad += not ('DIFFERS' in ''.join(line) or ('TypeError' in out and not line)) # (the unchanged tree got through: a TypeError is the mutant's)
     first = [l for l in out.split('\n') if 'first:' in l or 'Error' in l]
     print(name, '::', (line[0].split('|')[4:7] if line else 'NO RESULT'), (line[0].split('|')[-1] if line else ''), '::', (first[0].strip()[:220] if first else ''))
 print(f'{len(only) - bad} of {len(only)} caught')

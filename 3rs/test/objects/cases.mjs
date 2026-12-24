@@ -585,7 +585,7 @@ test( 'late: the user\'s code in the part of the walk that three\'s own code tak
 		const h = hall( { shadows: true } ), g = new T.BoxGeometry(), o = by === 'LOD.update' ? new T.LOD() : new T.Mesh( g, h.m );
 		const bm = new T.BatchedMesh( 4, 100, 100, h.m ), id = bm.addGeometry( new T.BoxGeometry() ); bm.castShadow = true; bm.addInstance( id );
 		h.s.add( bm, o ); h.s.children.splice( 1, 0, ...h.s.children.splice( - 2 ) ); // before the crowd
-		let on = false; const what = () => { say( 'asked', by === 'LOD.update' ? '' : h.st.log.length ); if ( on ) { on = false; h.g.boundingSphere = far(); } };
+		let on = false; const what = () => { say( 'asked', by === 'LOD.update' ? '' : h.st.log.length ); if ( on ) { on = false; h.g.boundingSphere = far(); h.m2.side = T.DoubleSide; h.m2.shadowSide = T.FrontSide; } };
 		if ( by === 'frustum test' ) o.intersectsFrustum = () => { what(); return true; };
 		else if ( by === 'LOD.update' ) o.update = what;
 		else { const was = g.computeBoundingSphere; g.computeBoundingSphere = function () { what(); was.call( this ); }; }
@@ -669,7 +669,7 @@ test( 'memory: a ray at a geometry with a fractional index.count', () => {
 
 	const u = new Uint16Array( [ 0x4120, 0xc000, 0x41a0, 0xc000, 0x4120, 0x3f80, 0x41a0, 0x4000, 0x4120, 0xc000, 0x4120, 0x3f80, 0x4120, 0x3f80, 0x41a0, 0x4000, 0x4120, 0x3f80 ] ), g = new T.BufferGeometry(), i = new T.BufferAttribute( Uint16Array.from( { length: 64 }, ( _, k ) => k % 3 ), 1 );
 	i.count = 60.5; g.setAttribute( 'position', new T.BufferAttribute( new Float32Array( u.buffer ), 3 ) ); g.setIndex( i ); g.setDrawRange( 0, 60 );
-	const o = new T.Mesh( g, new T.MeshBasicMaterial( { side: T.DoubleSide } ) ); say( new T.Raycaster( new T.Vector3( 0, 0, 5 ), new T.Vector3( 0, 0, - 1 ) ).intersectObject( o ).map( k => [ k.distance, k.faceIndex ] ) );
+	const o = new T.Mesh( g, new T.MeshBasicMaterial( { side: T.DoubleSide } ) ); for ( let k = 0; k < 40; k ++ ) say( new T.Raycaster( new T.Vector3( 0, 0, 5 ), new T.Vector3( 0, 0, - 1 ) ).intersectObject( o ).map( k => [ k.distance, k.faceIndex ] ) ); // (many: the first rays do not build the tree)
 
 } );
 test( 'memory: it moves inside a valueOf()', () => {

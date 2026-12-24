@@ -33,7 +33,7 @@ try {
 		fs.writeFileSync( file, orig.replace( from, to ) );
 		const r = scenario();
 		fs.writeFileSync( file, orig );
-		const killed = r.status === 1 && /DIFFERS/.test( r.stdout ); // a run without a verdict is no kill
+		const killed = ( r.status === 1 && /DIFFERS/.test( r.stdout ) ) || ( r.status !== 0 && /Error: submit-lists /.test( r.stdout + r.stderr ) ); // the scenario's own checks throw; a run without a verdict is no kill
 		console.log( `${ name }: ${ killed ? 'killed (' + why( r ) + ')' : r.status === 0 ? 'SURVIVED' : 'NO RESULT ' + why( r ) }` );
 		if ( ! killed ) ok = false;
 

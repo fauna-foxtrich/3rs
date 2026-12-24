@@ -10,7 +10,7 @@ M = {
  'morph-absolute': (RS, 'if relative != 0 { x } else { x - *base.add(i) }', 'x'),
  'skin-weight-zero': (RS, 'if w != 0.0 {', 'if w > 0.5 {'),
  'skin-bone-check': (RS, 'if bone as f64 != f || bone >= n_bones {\n                    return 1;', 'if bone as f64 != f || bone >= n_bones {\n                    continue;'),
- 'skin-bind': (RS, 'm[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12];', 'm[c] * x + m[c + 4] * y + m[c + 8] * z;'),
+ 'skin-bind': (RS, 'let b = apply(m, &[x, y, z, 1.0]);', 'let b = apply(m, &[x, y, z, 0.0]);'),
  'skin-inverse-w': (RS, '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z + inv[c + 12]) * w;', '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z) * w;'),
  'vertex-beyond': (RS, 'if v < n { Some(*p.add(v)) } else { None }', 'Some(*p.add(if v < n { v } else { 0 }))'),
  # kernel: rays
@@ -50,7 +50,7 @@ M = {
  'segment-patched': (JS, ' && ray.distanceSqToSegment === _stock.segment', ''),
  'point-patched': (JS, ' && ray.distanceSqToPoint === _stock.point', ''),
  'triangle-patched': (JS, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( '),
- 'read-patched': (JS, " || Vector3.prototype.fromBufferAttribute !== _stock.read ) return null;", ' ) return null;'),
+ 'read-patched': (JS, " || Vector3.prototype.fromBufferAttribute !== _stock.read || Vector4", ' || Vector4'),
  'geom-box-subclass': (GET, 'box.expandByPoint === b.expandByPoint && ', ''),
  'skin-bounds-prototype': ('src/objects/SkinnedMesh.js', 'own.mesh.proto.getVertexPosition === own.mesh.getVertexPosition && ', ''),
  'skin-bounds-read': ('src/objects/SkinnedMesh.js', 'Vector3.prototype.fromBufferAttribute === _stock.read &&', ''),
@@ -86,7 +86,7 @@ for name in sys.argv[1:] or list(M):
                 print(name, 'SAME BINARY', flush=True); bad += 1; continue
         try:
             r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'picking.js', '8'], cwd=R, capture_output=True, text=True, env=env, timeout=600)
-            out = r.stdout; killed = r.returncode != 0 and 'DIFFERS' in out
+            out = r.stdout; killed = r.returncode != 0 and ('DIFFERS' in out or 'scenarios/picking.js' in r.stderr) # (the scenario throws at what it finds itself)
             if r.returncode != 0 and not killed: print(name, 'NO RESULT', r.stderr[:200], flush=True); bad += 1; continue
             how = 'differs in %d of 8 seeds' % out.count('DIFFERS') if 'DIFFERS' in out else (r.stderr.strip().split('\n') or [''])[0][:80]
         except subprocess.TimeoutExpired:

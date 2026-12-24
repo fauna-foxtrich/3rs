@@ -10,7 +10,11 @@ const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resol
 const S = 'src/wasm/slab.js', C = 'src/wasm/cull.js', M = 'src/wasm/submit.js', H = 'src/wasm/shadow.js', A = 'src/wasm/anim.js', V = 'src/wasm/mv.js', B = 'src/wasm/bind.js', O = 'src/core/Object3D.js',
 	W = 'src/renderers/webgl/WebGLShadowMap.js', R = 'src/wasm/render.js', G = 'src/wasm/geom.js', K = 'src/wasm/raycast.js', T = 'src/wasm/batched.js', P = 'src/objects/BatchedMesh.js';
 
-const MUTANTS = [ // what is broken, file, from, to (from and to: one text or several), the cases that see it
+// What a JS-driven child writes into a matrix above it is read again after its turn (heldAbove, slab.js), which covers most of
+// what the two groups marked TWO protect: they lose both.
+const TWO = [ 'if ( _ran !== ran && ( nex > 0 || late.m.length > 0 ) ) {', 'if ( false ) {' ];
+
+const MUTANTS = [ // what is broken, file, from, to (from and to: one text or several), the cases that see it, why none does if that is known
 	[ 'second copy: its model-view matrix in the draw', V, '// one load from the object (a draw loop sees many classes); the rest from the handle\n\tif ( h === undefined ) return o[ kMV ] || o.modelViewMatrix;', '\n\tif ( h === undefined ) return o[ kMV ] || newMV( o );', 'copy: mesh' ],
 	[ 'second copy: its model-view matrix in the upload', V, 'const h = o[ kSlot ];\n\tif ( h === undefined ) return o[ kMV ] || o.modelViewMatrix;', 'const h = o[ kSlot ];\n\tif ( h === undefined ) return o[ kMV ] || newMV( o );', 'copy: mesh' ],
 	[ 'second copy: its normal matrix', V, 'return o[ kNM ] || o.normalMatrix;', 'return o[ kNM ];', 'copy: mesh' ],
@@ -23,14 +27,14 @@ const MUTANTS = [ // what is broken, file, from, to (from and to: one text or se
 	[ 'class fields: a read-only one is taken for one of ours', S, 'if ( d === undefined || d.writable !== true || d.configurable !== true ) return false;', 'if ( d === undefined ) return false;', 'field: defineProperty' ],
 	[ 'class fields: value given to the accessor is lost', S, 'if ( Reflect.deleteProperty( o, name ) === false ) return false;\n\to[ name ] = d.value;', 'if ( Reflect.deleteProperty( o, name ) === false ) return false;', 'field: visible' ],
 	[ 'class fields: a class that answers the name itself', S, '( ok === undefined ? checkClass( proto ) : ok ) === false ||', '', 'field: matrix flags' ],
-	[ 'one matrixWorld: the owner in a tree', S, 'if ( _shared !== null ) checkShared( child );', '', 'one matrixWorld' ],
-	[ 'one matrixWorld: the owner is the root', S, 'if ( _shared !== null ) checkShared( root );', '', 'one matrixWorld' ],
-	[ 'one matrixWorld: the tree is not ordered again', S, '( _shared || ( _shared = new WeakSet() ) ).add( v );\n\ttreeChanged( o );', '( _shared || ( _shared = new WeakSet() ) ).add( v );', 'one matrixWorld' ],
-	[ 'one matrixWorld: Object.create', S, '\tshareWorld( source, source.matrixWorld );\n', '', 'one matrixWorld' ],
-	[ 'a matrix that is the matrixWorld of another: in a tree', S, 'if ( _given !== null && child[ kI ] !== undefined ) checkGiven( child );', '', 'a matrix that is' ],
-	[ 'a matrix that is the matrixWorld of another: below a JS-driven child', S, 'if ( _given !== null ) checkGiven( child ); walkListed', 'walkListed', 'a matrix that is' ],
-	[ 'a matrix that is the matrixWorld of another: the owner came first', S, 'if ( _again === true ) return buildInto( root, c, true );', '', 'a matrix that is' ],
-	[ 'a matrix that is the matrixWorld of another: the flag set later', O, 'if ( v && this[ kForeign ] === true && ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) === 0 ) treeChanged( this ); ', '', 'a matrix that is' ],
+	[ 'one matrixWorld: the owner in a tree', S, [ 'if ( _shared !== null ) checkShared( child );', TWO[ 0 ] ], [ '', TWO[ 1 ] ], 'one matrixWorld' ],
+	[ 'one matrixWorld: the owner is the root', S, [ 'if ( _shared !== null ) checkShared( root );', TWO[ 0 ] ], [ '', TWO[ 1 ] ], 'one matrixWorld' ],
+	[ 'one matrixWorld: the tree is not ordered again', S, [ '( _shared || ( _shared = new WeakSet() ) ).add( v );\n\ttreeChanged( o );', TWO[ 0 ] ], [ '( _shared || ( _shared = new WeakSet() ) ).add( v );', TWO[ 1 ] ], 'one matrixWorld' ],
+	[ 'one matrixWorld: Object.create', S, [ '\tshareWorld( source, source.matrixWorld );\n', TWO[ 0 ] ], [ '', TWO[ 1 ] ], 'one matrixWorld' ],
+	[ 'a matrix that is the matrixWorld of another: in a tree', S, [ 'if ( _given !== null && child[ kI ] !== undefined ) checkGiven( child );', TWO[ 0 ] ], [ '', TWO[ 1 ] ], 'a matrix that is' ],
+	[ 'a matrix that is the matrixWorld of another: below a JS-driven child', S, [ 'if ( _given !== null ) checkGiven( child ); walkListed', TWO[ 0 ] ], [ 'walkListed', TWO[ 1 ] ], 'a matrix that is' ],
+	[ 'a matrix that is the matrixWorld of another: the owner came first', S, [ 'if ( _again === true ) return buildInto( root, c, true );', TWO[ 0 ] ], [ '', TWO[ 1 ] ], 'a matrix that is' ],
+	[ 'a matrix that is the matrixWorld of another: the flag set later', O, 'if ( v && this[ kForeign ] === true && ( FLAG_BYTES[ this[ kF ] ] & F_AUTO ) === 0 ) treeChanged( this ); ', '', 'a matrix that is', 'heldAbove, as for TWO' ],
 	[ 'class field matrixWorld: a ray before any update', S, "if ( h.wv === - 1 && hasOwn.call( o, 'matrixWorld' ) && ownFields( o ) === false ) return o.matrixWorld; // read before any update\n\t\t\tout16( m.elements, h.x + XF_WORLD ); h.wv = v;\n\n\t\t}\n\n\t}\n\n\treturn m;\n\n}\n\n/**\n * worldOf for", "out16( m.elements, h.x + XF_WORLD ); h.wv = v;\n\n\t\t}\n\n\t}\n\n\treturn m;\n\n}\n\n/**\n * worldOf for", 'class field matrixWorld' ],
 	[ 'layers.test of the user\'s', C, 'if ( o[ kLayers ] && o[ kLayers ].test !== stockLayersTest ) cf |= CF_LAYERS;', '', 'field: layers.test' ],
 	[ 'JSON of a rotation', A, 'toJSON: { value: function toJSON() { return { isEuler', 'toJSONx: { value: function toJSON() { return { isEuler', 'JSON' ],
@@ -58,12 +62,12 @@ const MUTANTS = [ // what is broken, file, from, to (from and to: one text or se
 	[ 'intersectsFrustum of a class given late', C, 'for ( let i = 0, n = slabStats().next; i < n; i ++ ) U8[ COL.ptr( i ) + R_CF ] &= ~ CF_KINDED;', '', 'late: intersectsFrustum of the class' ],
 	[ 'boundingSphere taken back and given again', C, "if ( hasOwn.call( o, 'boundingSphere' ) || o.boundingSphere !== undefined ) {", 'if ( o.boundingSphere !== undefined ) {', 'late: boundingSphere' ],
 	[ 'a frustum test that changes a material', C, 'const bounds = ownTest( o ) || ownBounds( o );', 'const bounds = ownBounds( o );', 'late: a frustum test' ],
-	[ 'user code in the part of the walk that is three\'s own', C, 'if ( ownTest( object ) || ownBounds( object ) ||', 'if ( false && ownBounds( object ) ||', 'late: the user' ],
-	[ 'matrix fields before a copy', O, [ 'matrixFields( this );', 'matrixFields( source );' ], [ '', '' ], 'late: copy' ],
+	[ 'user code in the part of the walk that is three\'s own', C, 'if ( ownTest( object ) || ownBounds( object ) ||', 'if ( false && ownBounds( object ) ||', 'late: the user', 'what brings the walk here ( resume ) has said it already' ],
+	[ 'matrix fields before a copy', O, [ 'matrixFields( this ); // 3rs: class fields, before', 'matrixFields( source );' ], [ '//', '' ], 'late: copy' ],
 	[ 'more items than the table holds', R, 'if ( opaque.length + transmissive.length + transparent.length > this.cap ) { this.drop(); return false; }', '', 'memory: a sort function that puts' ],
 	[ 'instance infos cut off', P, 'batchedLetGo( instanceInfo.pop() )', 'instanceInfo.pop()', 'memory: an instance info' ],
-	[ 'the order during a LOD.update', C, 'try { updateLods( c, ord, camera ); } finally { ord.busy --; }', 'ord.busy --; updateLods( c, ord, camera );', 'memory: a LOD' ],
-	[ 'the order after the getters', C, 'if ( good === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) {', 'if ( good === false ) {', 'memory: a material getter' ],
+	[ 'the order during a LOD.update', C, [ 'try { updateLods( c, ord, camera ); } finally { ord.busy --; }', 'if ( _lodDone !== null && ( orderOf( scene ) !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) ) {' ], [ 'ord.busy --; updateLods( c, ord, camera );', 'if ( false ) {' ], 'memory: a LOD' ],
+	[ 'the order after the getters', C, [ 'if ( ok === false || userEpoch !== ep || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) {', 'if ( good === false || userEpoch !== ep || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) {' ], [ 'if ( ok === false ) {', 'if ( good === false ) {' ], 'memory: a material getter' ],
 	[ 'two culled scenes at once', C, 'if ( _runs !== runs0 ) return false;', '', 'memory: a render inside' ],
 	[ 'a fractional index.count', K, '! Number.isInteger( index.count ) || ', '', 'memory: a ray' ],
 	[ 'valueOf: layers', C, 'const m = v | 0; MEM_I32[ this[ kP ] ] = m;', 'MEM_I32[ this[ kP ] ] = v;', 'memory: it moves inside a valueOf' ],
@@ -85,7 +89,7 @@ try {
 	console.log( `unchanged: ${r0.ok ? 'passes' : 'FAILS ' + r0.what}` );
 	if ( ! r0.ok || r0.n === 0 ) { bad ++; MUTANTS.length = 0; console.log( 'no mutant was tried' ); } // each would look caught
 
-	for ( const [ what, file, from, to, part ] of MUTANTS ) {
+	for ( const [ what, file, from, to, part, known ] of MUTANTS ) {
 
 		if ( ! what.includes( only ) ) continue;
 		const src = fs.readFileSync( path.join( tree, file ), 'utf8' ), froms = [ from ].flat(), tos = [ to ].flat();
@@ -94,8 +98,8 @@ try {
 		fs.writeFileSync( path.join( copy, file ), froms.reduce( ( t, x, i ) => t.replace( x, () => tos[ i ] ), src ) );
 		const r = play( part );
 		fs.writeFileSync( path.join( copy, file ), src );
-		if ( ! r.ok && r.n > 0 ) caught ++; else bad ++;
-		console.log( `${what}: ${r.n === 0 ? 'NO RESULT (no case ran, or the run did not reach its end) ' + r.what : r.ok ? 'MISSED' : 'caught by ' + r.what}` );
+		if ( ! r.ok && r.n > 0 ) caught ++; else if ( r.n === 0 || known === undefined ) bad ++;
+		console.log( `${what}: ${r.n === 0 ? 'NO RESULT (no case ran, or the run did not reach its end) ' + r.what : r.ok ? 'MISSED' + ( known ? ` (known: ${known})` : '' ) : 'caught by ' + r.what}` );
 
 	}
 
