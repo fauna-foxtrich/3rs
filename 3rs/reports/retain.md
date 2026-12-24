@@ -98,8 +98,19 @@ The shadow row was taken before the 4,096 ring was added; that code runs only wh
 
 - fix/anim-patch (merged here): its new `mixerAfterEvent` read `current` as the state itself; it now goes through the WeakRef like the others.
 - test/first-touch edits `protoOK`, `setLayers()` and one line of `resume()` in cull.js; none of those lines is touched here.
+- test/first-touch (b87ee3c) conflicts in one place, the order record in slab.js `buildOrder`: take its version and add `cache: null, lapse: null`.
 - `slotGeometries` / `slotMaterials` are no longer exported by cull.js. Only shadow.js and `spaces.mjs` used them.
 
 ## State
 
-GATE
+Merge-ready: **yes**. Contains trunk cce2c49. Quick gate on Thor at 16dffc4 (only this report changes after it), 680 s:
+
+```
+deviations PASS; unit PASS +0 −0; oracle PASS 4985 x 3, 45 within tolerance (Thor's figure on a clean tree)
+diff PASS 17 scenarios, 1,229,047,905 cases, 0 mismatches; trace PASS 25/25 streams, 83,159 GL calls
+coverage PASS, all 10 organs unchanged; churn PASS, heap 17.1 MB (bound 17.5)
+bundle PASS, largest +328 B (WebGLRenderer app); speed not measured (--quick)
+```
+
+- Mac rows are from before the merge of anim-patch, which touches no render code.
+- Left: `protoOK` (test/first-touch) and the small holds listed above.
