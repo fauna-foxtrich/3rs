@@ -1,0 +1,83 @@
+// Entry of every bundle: runs one case and describes everything that can be compared.
+import * as THREE from 'three';
+import * as K from 'eco:counters';
+import * as CASE from 'eco:case';
+
+const E = globalThis.ECO, q = new URLSearchParams( location.search );
+const num = a => Array.from( a, v => Object.is( v, - 0 ) ? '-0' : String( v ) ).join( ' ' );
+const canvas = document.createElement( 'canvas' );
+canvas.width = 320; canvas.height = 180; canvas.style.width = '320px'; canvas.style.height = '180px';
+document.body.appendChild( canvas );
+
+/** what is asked of the finished scene */
+function world( scene ) {
+
+	const o = [];
+	scene.traverse( n => o.push( `${ n.type } ${ n.name } vis ${ n.visible } kids ${ n.children.length } pos ${ num( n.position.toArray() ) } W ${ num( n.matrixWorld.elements ) }${ n.count !== undefined ? ' count ' + n.count : '' }` ) );
+	return o;
+
+}
+const hitText = h => `${ h.object.type } ${ h.object.name } d ${ h.distance } p ${ num( h.point.toArray() ) } f ${ h.faceIndex } i ${ h.instanceId } uv ${ h.uv ? num( h.uv.toArray() ) : '-' } n ${ h.face ? num( h.face.normal.toArray() ) : '-' }`;
+const RAYS = []; for ( let y = - 0.8; y <= 0.81; y += 0.16 ) for ( let x = - 0.9; x <= 0.91; x += 0.1 ) RAYS.push( [ x + 0.013, y + 0.007 ] );
+function pick( camera, objects, note, filter ) {
+
+	const rc = new THREE.Raycaster(), p = new THREE.Vector2();
+	rc.camera = camera;
+	let n = 0;
+	for ( const [ x, y ] of RAYS ) { rc.setFromCamera( p.set( x, y ), camera ); const hits = rc.intersectObjects( objects, true ); n += hits.length; note( `${ x.toFixed( 2 ) },${ y.toFixed( 2 ) }: ${ hits.map( hitText ).join( ' | ' ) }` ); }
+	return n;
+
+}
+
+const alive = async () => { for ( let i = 0; i < 8; i ++ ) { await new Promise( r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage( 0 ); } ); gc(); } };
+
+// in a function of its own, so that no register of run() keeps the scene alive
+async function play( R, refs ) {
+	const seen = new WeakSet();
+	const track = ( kind, x ) => { if ( x && typeof x === 'object' && ! seen.has( x ) ) { seen.add( x ); refs.push( [ kind, new WeakRef( x ) ] ); } };
+	let renderer = null;
+	const ctx = {
+		THREE, canvas, E, q, tick: E.tick, settle: E.settle,
+		renderer( opts = {} ) { renderer = new THREE.WebGLRenderer( { canvas, antialias: false, ...opts } ); renderer.setPixelRatio( 1 ); renderer.setSize( 320, 180, false ); return renderer; },
+		use( r ) { renderer = r; },
+		pick: ( camera, objects ) => { R.picked += pick( camera, Array.isArray( objects ) ? objects : [ objects ], s => R.hits.push( s ) ); },
+		note: ( k, v ) => R.notes.push( k + ' ' + ( typeof v === 'string' ? v : v && v.length !== undefined && typeof v[ 0 ] === 'number' ? num( v ) : JSON.stringify( v ) ) )
+	};
+	let s = null;
+	try {
+
+		s = await CASE.default( ctx );
+		for ( let f = 0; f < ( s.frames || 20 ); f ++ ) {
+
+			if ( s.frame ) E.guard( () => s.frame( f ) );
+			await E.tick( 1 );
+			if ( s.after ) await s.after( f );
+			const scene = typeof s.scene === 'function' ? s.scene() : s.scene;
+			// how the tree is walked matters to 3rs, so by three's own traverse, reading only plain fields
+			if ( scene ) scene.traverse( n => { track( n.type, n ); track( 'geometry', n.geometry ); for ( const m of Array.isArray( n.material ) ? n.material : [ n.material ] ) track( 'material', m ); } );
+			if ( renderer ) R.info.push( `${ f }: calls ${ renderer.info.render.calls } tris ${ renderer.info.render.triangles } lines ${ renderer.info.render.lines } points ${ renderer.info.render.points } geo ${ renderer.info.memory.geometries } tex ${ renderer.info.memory.textures } prog ${ renderer.info.programs ? renderer.info.programs.length : 0 }` );
+
+		}
+		const scene = typeof s.scene === 'function' ? s.scene() : s.scene, camera = typeof s.camera === 'function' ? s.camera() : s.camera;
+		R.world = scene ? world( scene ) : [];
+		if ( scene && camera && s.pick !== false ) ctx.pick( camera, s.pickRoot ? s.pickRoot() : scene );
+		if ( renderer ) { E.mute = true; const gl = renderer.getContext(), px = new Uint8Array( 320 * 180 * 4 ); renderer.setRenderTarget( null ); try { E.guard( () => s.redraw ? s.redraw() : scene && camera && renderer.render( scene, camera ) ); gl.readPixels( 0, 0, 320, 180, gl.RGBA, gl.UNSIGNED_BYTE, px ); } finally { E.mute = false; } R.pixels = E.hash( px ); R.lit = px.reduce( ( a, v, i ) => a + ( i % 4 !== 3 && v > 8 ? 1 : 0 ), 0 ); }
+		E.frames.push( [] ); // what taking things down does
+		if ( s.dispose ) { await s.dispose(); await E.tick( 3, false ); }
+
+	} catch ( e ) { E.log( 'CASE THREW', String( e && e.message || e ) ); E.stacks.push( String( e && e.stack ) ); }
+	if ( renderer ) { R.after = { ...renderer.info.memory, programs: renderer.info.programs ? renderer.info.programs.length : 0 }; if ( ! ( s && s.keepRenderer ) ) renderer.dispose(); }
+
+}
+
+window.run = async () => {
+
+	const R = { hits: [], notes: [], info: [], picked: 0 }, refs = [];
+	await play( R, refs );
+	await E.tick( 5, false ); await alive();
+	const left = {}; let total = 0;
+	for ( const [ k, r ] of refs ) if ( r.deref() !== undefined ) { left[ k ] = ( left[ k ] | 0 ) + 1; total ++; }
+	return { ...R, tracked: refs.length, left, leftTotal: total, gl: E.frames, live: E.live, out: E.out, stacks: E.stacks, draws: E.draws, counters: K.read(), subs: globalThis.__3RS };
+
+};
+window.ready = true;
