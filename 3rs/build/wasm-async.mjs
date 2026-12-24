@@ -11,12 +11,15 @@
 //
 //   import wasmAsync from './3rs/build/wasm-async.mjs';   plugins: [ wasmAsync() ]
 //
+// wasmAsync( { embed: [ 'kernel' ] } ) keeps the named modules embedded: they run at once and wherever the bundle runs, also
+// where nothing copies the .wasm files next to it (plain Rollup, esbuild); embed: true keeps all that have the form.
+//
 // geom and solids have only the fetched form, in src/ too; for them this plugin just emits the file.
 // Addon organs (examples/jsm/wasm/*.wasm.js, parse) have no fetched form and stay embedded.
 import fs from 'node:fs';
 import path from 'node:path';
 
-export default function wasmAsync() {
+export default function wasmAsync( { embed = [] } = {} ) {
 
 	return {
 
@@ -24,7 +27,7 @@ export default function wasmAsync() {
 
 		async resolveId( source, importer, options ) {
 
-			if ( importer === undefined || ! source.endsWith( '.wasm.js' ) ) return null;
+			if ( importer === undefined || ! source.endsWith( '.wasm.js' ) || embed === true || embed.includes( path.basename( source, '.wasm.js' ) ) ) return null;
 			const r = await this.resolve( source, importer, { ...options, skipSelf: true } );
 			if ( r === null || r.external ) return r;
 			const url = r.id.replace( /\.wasm\.js$/, '.wasm.url.js' );
