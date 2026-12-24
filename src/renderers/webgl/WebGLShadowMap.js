@@ -698,11 +698,9 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		for ( ; up !== - 1; i = _loopAt[ up ], up = _loopUp[ up ] ) {
 
-			_up = up;
-
 			for ( let k = i + 1, l = _loopEnd[ up ], siblings = _loopKids[ up ]; k < l; k ++ ) {
 
-				_i = k;
+				_up = up; _i = k; // each time: the visit before has gone below
 				visit( siblings[ k ], camera, shadowCamera, light, layers, type );
 				if ( _resume !== null ) return;
 
