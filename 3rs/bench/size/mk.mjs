@@ -1,0 +1,5 @@
+import fs from 'node:fs'; import * as R from './rel.mjs'; import * as g from './glue.mjs'; import { build, T, minify } from './lib.mjs'; import { cut, misses } from './cut.mjs';
+const e="export * from 'SRC/Three.js';";
+const V={plain:{},rel:{transform:R.seq(R.text(),R.renameJS,R.wasmJS({v:'s.O3',enc:'hex',ren:true})),min:R.mangle},rellazy:{transform:R.seq(R.lazyGeom,R.text(),R.renameJS,R.wasmJS({v:'s.O3',enc:'hex',ren:true})),min:R.mangle},wasms:{transform:R.wasmJS({v:'s.O3'})},wasmsraw:{transform:R.wasmJS({v:'s'})},wasm2:{transform:R.wasmJS({v:'2'})},wasm3o:{transform:R.wasmJS({v:'3.O3'})}};
+for(const v in V){const b=await build(T,e,V[v]);fs.mkdirSync('b/'+v+'/src',{recursive:true});fs.writeFileSync('b/'+v+'/src/Three.js',b.code);if(!fs.existsSync('b/'+v+'/examples'))fs.symlinkSync(T+'/examples','b/'+v+'/examples');console.log(v,b.min,b.gz)}
+{const s=await build(process.cwd()+'/stock',e);fs.mkdirSync('b/stock/src',{recursive:true});fs.writeFileSync('b/stock/src/Three.js',s.code);console.log('stock',s.min,s.gz)}

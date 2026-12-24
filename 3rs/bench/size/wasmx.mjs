@@ -1,0 +1,5 @@
+// rename a module's exports / env imports: rename(buf, map) -> buf
+export function rename(b,map){let p=8;const leb=()=>{let r=0,s=0,c;do{c=b[p++];r+=(c&127)*2**s;s+=7}while(c&128);return r};const enc=n=>{const o=[];do{let c=n&127;n>>>=7;if(n)c|=128;o.push(c)}while(n);return Buffer.from(o)};const str=()=>{const l=leb();const s=b.toString('utf8',p,p+l);p+=l;return s};const S=s=>Buffer.concat([enc(Buffer.byteLength(s)),Buffer.from(s)]);
+ const out=[b.subarray(0,8)];while(p<b.length){const id=b[p++],n=leb(),st=p,e=p+n;let body=b.subarray(st,e);
+ if(id===7||id===2){const c=leb(),q=[enc(c)];for(let i=0;i<c;i++){if(id===7){const s=str();const k=p;p++;leb();q.push(S(map[s]||s),b.subarray(k,p))}else{const m=str(),s=str();const k=p;const kd=b[p++];if(kd===0)leb();else if(kd===2){const f=leb();leb();if(f&1)leb()}else if(kd===3)p+=2;else{p++;const f=leb();leb();if(f&1)leb()}q.push(S(m),S(map[s]||s),b.subarray(k,p))}}body=Buffer.concat(q)}
+ p=e;out.push(Buffer.from([id]),enc(body.length),body)}return Buffer.concat(out)}
