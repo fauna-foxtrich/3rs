@@ -1042,7 +1042,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// list's table (t.facts, its decline state), else G_FLAGS 0 and M_FLAGS without MF_FACTS
 
 	const stamp = renderSync( depth, ord.ptr, ord.count, ord.stamp, objects ); // this render's stamp (frame context of its depth)
-	_reAt = stamp; _reSh = shadowEpoch; _heldOrd = c.held > 0 ? ord : null; // what heldCompare saw is this render's (F1: the rechecks)
+	_reAt = stamp; _reSh = shadowEpoch; // what heldCompare saw is this render's (F1: the rechecks)
+	// for the recheck after a sort function of the user's (cullSorted), weakly: a module field must not keep the last scene alive
+	_heldOrd = c.held > 0 && sortObjects === true && customSort === true ? new WeakRef( ord ) : null;
 	// The writes below read user-reachable properties (a geometry's bounds and attributes, a material's flags, the
 	// camera's layers): a getter there may allocate and grow the memory, after which the rest of the writes would go
 	// to dead arrays and the kernel would read the last render's values. They are made again with fresh arrays if the
@@ -1188,7 +1190,7 @@ function heldCompare( c, ord ) {
  * order with held fast objects; a matrix found changed gets CF_STALE for the rest of this render, as at cull (the walk
  * leaves it to stock, the submit plan too). Returns how many.
  */
-let _reAt = 0, _reSh = 0, _heldOrd = null;
+let _reAt = 0, _reSh = 0, _heldOrd = null; // _heldOrd: a WeakRef to this render's order, from cull to its sort
 
 export function cullHeldRecheck( ord, stamp ) {
 
@@ -1539,7 +1541,8 @@ export function cullSorted( opaque, transmissive, transparent, custom ) {
 
 	// F1: a sort function of the user's ran (the epoch does not count it): the held world matrices again, before the
 	// shadow pass and the submit plan read the slab
-	if ( custom === true && _pending === true && _heldOrd !== null && _heldOrd.cache.held > 0 ) { const n = _stale.length; _heldOrd.cache.held = heldCompare( _heldOrd.cache, _heldOrd ); cullStats.restale += _stale.length - n; }
+	const ho = _heldOrd === null ? undefined : _heldOrd.deref(); _heldOrd = null;
+	if ( custom === true && _pending === true && ho !== undefined && ho.cache.held > 0 ) { const n = _stale.length; ho.cache.held = heldCompare( ho.cache, ho ); cullStats.restale += _stale.length - n; }
 	if ( _pending === true && _shiftedOpaque.deref() === opaque ) { _shifted.deref().permFrom( opaque, transmissive, transparent ); cullStats.permSort ++; } // the list holds its table
 	_pending = false;
 
