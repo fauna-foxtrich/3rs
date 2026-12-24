@@ -3,7 +3,7 @@
 //!
 //! src/wasm/pickrays.js copies the attributes in as flat f64 arrays (vertices `p`: xyz xyz ...), so nothing here knows
 //! about types, strides or normalizing. The ray functions return *candidates*: the glue then runs three's own per-hit
-//! code on each, on the live data, so every hit record is built by the same code as before. Decisions are three r187's
+//! code on each, on the live data, so every hit record is built by the same code as before. Decisions are three r188's
 //! arithmetic, operation for operation. Comparisons keep three's direction, so that NaN falls on the same side.
 
 use crate::exact::{abs, sqrt};
@@ -39,9 +39,9 @@ unsafe fn at(p: *const V3, n: usize, idx: *const u32, i: usize) -> Option<V3> {
     if v < n { Some(*p.add(v)) } else { None }
 }
 
-// ---- getVertexPosition, for every vertex at once --------------------------------------------------
+// ---- getVertexAttribute( 'position' ), for every vertex at once --------------------------------------------------
 
-/// dst += ( relative ? src : src - base ) * influence, over n numbers: one morph target of Mesh.getVertexPosition.
+/// dst += ( relative ? src : src - base ) * influence, over n numbers: one morph target of Mesh.getVertexAttribute.
 #[no_mangle]
 pub unsafe extern "C" fn pick_morph(dst: *mut f64, src: *const f64, base: *const f64, n: usize, influence: f64, relative: u32) {
     for i in 0..n {
@@ -50,17 +50,20 @@ pub unsafe extern "C" fn pick_morph(dst: *mut f64, src: *const f64, base: *const
     }
 }
 
-/// SkinnedMesh.applyBoneTransform on n vertices. index, weight: four per vertex. bones: matrixWorld * boneInverse of
-/// each. bind: bindMatrix, bindMatrixInverse. 1: a bone that is not there (stock throws).
+/// Vector4.applyMatrix4
+#[inline(always)]
+fn apply(e: &M4, v: &[f64; 4]) -> [f64; 4] {
+    core::array::from_fn(|c| e[c] * v[0] + e[c + 4] * v[1] + e[c + 8] * v[2] + e[c + 12] * v[3])
+}
+
+/// SkinnedMesh.applyBoneTransform on n vertices. index, weight: four per vertex. bones: boneInverse and matrixWorld of
+/// each, applied to the vector one after the other. bind: bindMatrix, bindMatrixInverse. 1: a bone that is not there (stock throws).
 #[no_mangle]
-pub unsafe extern "C" fn pick_skin(p: *mut V3, n: usize, index: *const f64, weight: *const f64, bones: *const M4, n_bones: usize, bind: *const M4) -> u32 {
+pub unsafe extern "C" fn pick_skin(p: *mut V3, n: usize, index: *const f64, weight: *const f64, bones: *const [M4; 2], n_bones: usize, bind: *const M4) -> u32 {
     let (m, inv) = (&*bind, &*bind.add(1));
     for v in 0..n {
         let [x, y, z] = *p.add(v);
-        let mut b = [0.0; 4];
-        for c in 0..4 {
-            b[c] = m[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12];
-        }
+        let b = apply(m, &[x, y, z, 1.0]);
         let mut t = [0.0; 3];
         for k in v * 4..v * 4 + 4 {
             let w = *weight.add(k);
@@ -70,9 +73,10 @@ pub unsafe extern "C" fn pick_skin(p: *mut V3, n: usize, index: *const f64, weig
                 if bone as f64 != f || bone >= n_bones {
                     return 1;
                 }
-                let e = &*bones.add(bone);
+                let [inverse, world] = &*bones.add(bone);
+                let q = apply(world, &apply(inverse, &b));
                 for c in 0..3 {
-                    t[c] += (e[c] * b[0] + e[c + 4] * b[1] + e[c + 8] * b[2] + e[c + 12] * b[3]) * w;
+                    t[c] += q[c] * w;
                 }
             }
         }

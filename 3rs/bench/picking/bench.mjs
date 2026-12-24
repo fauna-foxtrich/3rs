@@ -1,5 +1,6 @@
 // node 3rs/bench/picking/bench.mjs [case ...]   microbenchmarks of organ/picking: the same call with the organ off and on.
 // ROOT=<tree> times another tree's src/ (e.g. trunk); SIZES=1000,10000 overrides the sizes; RUNS=n.
+// BONES=n: bones of the skinned meshes (40).
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname( fileURLToPath( import.meta.url ) );
@@ -15,7 +16,7 @@ const cloud = n => { const a = new Float32Array( n * 3 ); for ( let i = 0; i < a
 const pathLine = n => { const a = new Float32Array( n * 3 ); let x = 0, y = 0, z = 0; for ( let i = 0; i < n; i ++ ) { x += r() - 0.5; y += r() - 0.5; z += r() - 0.5; a[ 3 * i ] = x; a[ 3 * i + 1 ] = y; a[ 3 * i + 2 ] = z; } return a; };
 const rc = () => { const c = new T.Raycaster( new T.Vector3( 0.3, 0.2, 60 ), new T.Vector3( 0.01, 0.02, - 1 ).normalize() ); c.params.Line.threshold = 0.05; c.params.Points.threshold = 0.05; return c; };
 const geo = a => new T.BufferGeometry().setAttribute( 'position', new T.BufferAttribute( a, 3 ) );
-function skinned( n, bones = 40 ) {
+function skinned( n, bones = Number( process.env.BONES || 40 ) ) {
 
 	const w = Math.max( 1, Math.round( Math.sqrt( n / 2 ) ) );
 	const g = new T.PlaneGeometry( 20, 20, w, Math.max( 1, Math.round( n / 2 / w ) ) ), c = g.attributes.position.count;

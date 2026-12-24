@@ -24,8 +24,8 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 
 | organ | r188's change | ours now | the suite that shows it |
 |---|---|---|---|
-| picking | Mesh.getVertexPosition goes through getVertexAttribute; uv, uv1 and normal of a hit are interpolated through morphs and skinning | pickrays takes a mesh only when getVertexAttribute is Mesh's own | test/picking, random-render |
-| picking | SkinnedMesh.applyBoneTransform: boneInverse, then the bone's world, applied to the vector (not their product); normals and tangents skinned as directions | skinned meshes are three's (`SKIN_R188`, pickrays.js) | test/picking |
+| picking | Mesh.getVertexPosition goes through getVertexAttribute; uv, uv1 and normal of a hit are interpolated through morphs and skinning | followed: the kernel finds the triangles, r188's own code builds each hit, morphed uv and normals included. Three's: an overridden getVertexAttribute (on the mesh, its class or Mesh). An overridden getVertexPosition no longer counts, as in r188 | test/picking/stock.mjs, random-render |
+| picking | SkinnedMesh.applyBoneTransform: boneInverse, then the bone's world, applied to the vector (not their product); normals and tangents skinned as directions | followed, bit for bit (`pick_skin`); an overridden applyBoneTransform is three's | test/picking/stock.mjs ("through vertices") |
 | anim | the same order in skinned bounds | followed: `anim_skin_bounds` applies the bone's inverse, then its world, to the vector; morphed positions are three's as before | test/anim (stock-diff, skin-diff) |
 | clips | makeClipAdditive multiplies every quaternion of a cubic-spline key, tangents included | followed: the kernel gets them as that many keys of one quaternion each (AnimationUtils.js) | test/anim (stock-diff) |
 | anim | the mixer keeps Maps; AnimationAction resets `_cachedIndex` when endings change; setTime resets `_loopCount`; PropertyBinding refuses unsafe keys | merged into three's files. The ending reset goes to the interpolants and to the kernel's rows (`interpolantsResetCache`, anim.js), so the action stays the kernel's | test/anim (stock-diff) |
@@ -33,6 +33,7 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 | batched | `_updateDrawParameters( …, indirectTexture )` for nested WebGPU renders | batchedUpdate only for the object's own indirect texture | test/render (shadowbatched) |
 | cull | LOD `transition` | a LOD in transition is updated by three's update(); `_transitionProgress` is reset as update() does | test/cull, children |
 | matrix | updateWorldMatrix returns whether it computed this world matrix, and a parent's true forces the child | followed: the kernel path returns stock's value (Object3D.js) | children, first-touch, unit |
+| geom, data | computeBoundingBox and computeBoundingSphere with `morphTargetsRelative`: both corners of a target's box are added to the box as it was before either extended it (r187 extended it with the min corner first, then added the max to the extended box) | followed by the kernels in r188/data (61917ac7); shows only when every vertex of a target moves one way by more than the box | test/data (stock.mjs) |
 
 **Followed by the data and geometry kernels** (`node --js-float16array 3rs/test/data/stock.mjs` compares each with pristine three and checks that the kernel did it):
 - data: Float16BufferAttribute holds a Float16Array. The kernel reads and stores one like any other kind (nearest, ties to even). applyMatrix4 and its kin, normalizeNormals alone, and bounds without a geometry's normals stay three's for half floats: Chrome's JavaScript is as fast there;
@@ -44,7 +45,7 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 
 **Followed by the merge alone:**
 - the Line and Points threshold (computed in three's file and passed to the kernel);
-- BatchedMesh's sphere-first raycast and its min-heap ids;
+- BatchedMesh's sphere-first raycast and its min-heap ids (this and the thresholds: test/picking/stock.mjs, "thresholds, batches");
 - Sphere.containsPoint false for an empty sphere: the kernel's copy of Mesh.raycast's sphere gate (batched.rs `ray_gate`) follows it;
 - no kernel copies Vector4.setAxisAngleFromQuaternion, Color.lerpHSL or MathUtils' power-of-two rounding, so their r188 fixes need nothing;
 - r188's WebGLRenderer changes (viewport rounding, READ_FRAMEBUFFER, output resize; none in what submit mirrors);

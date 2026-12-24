@@ -211,6 +211,13 @@ export function run( ctx ) {
 			const deltas = int( 4 );
 			src.morphTargetsRelative = chance( 0.6 );
 			src.morphAttributes.position = Array.from( { length: deltas }, () => attribute( cloud( n ).map( x => src.morphTargetsRelative ? x * 0.2 : x * 0.2 + rv( 0.5 ) ) ) );
+			// r188: what a hit says of these goes through the morphs too, and through the bones
+			for ( const name of [ 'uv', 'uv1', 'normal' ] ) if ( src.attributes[ name ] && chance( 0.4 ) ) {
+
+				const wide = name === 'normal' ? 3 : 2;
+				src.morphAttributes[ name ] = Array.from( { length: chance( 0.8 ) ? deltas : int( 4 ) }, () => name === 'normal' ? attribute( cloud( n ) ) : new T.BufferAttribute( Float32Array.from( { length: wide * n }, () => rv( 0.5 ) ), wide ) );
+
+			}
 
 		}
 
@@ -551,6 +558,33 @@ export function run( ctx ) {
 			}
 
 		}
+		class Moved extends T.Mesh { // r188: this is what a ray asks, not getVertexPosition
+
+			getVertexAttribute( name, i, v ) {
+
+				super.getVertexAttribute( name, i, v ); v.x += name === 'position' ? 0.3 : 0.1; return v;
+
+			}
+
+		}
+		class MovedSkin extends T.SkinnedMesh {
+
+			getVertexAttribute( name, i, v ) {
+
+				super.getVertexAttribute( name, i, v ); v.y += name === 'position' ? 0.2 : 0.1; return v;
+
+			}
+
+		}
+		class SkinPosition extends T.SkinnedMesh {
+
+			getVertexPosition( i, v ) {
+
+				return super.getVertexPosition( i, v ).multiplyScalar( 1.2 );
+
+			}
+
+		}
 		class Bones extends T.SkinnedMesh {
 
 			applyBoneTransform( i, v ) {
@@ -582,7 +616,7 @@ export function run( ctx ) {
 		g.setAttribute( 'skinIndex', new T.BufferAttribute( new Uint16Array( 4 * n ), 4 ) );
 		g.setAttribute( 'skinWeight', new T.BufferAttribute( new Float32Array( 4 * n ).fill( 0.25 ), 4 ) );
 		const root = new T.Group(), c = new T.Raycaster( new T.Vector3( 0.1, 0.2, 5 ), new T.Vector3( 0, 0, - 1 ) );
-		for ( const K of [ Wide, Bones, T.Mesh ] ) {
+		for ( const K of [ Wide, Moved, Bones, MovedSkin, SkinPosition, T.SkinnedMesh, T.Mesh ] ) {
 
 			const m = new K( g );
 			if ( m.isSkinnedMesh ) {
@@ -598,6 +632,28 @@ export function run( ctx ) {
 
 		}
 
+		const mg = new T.SphereGeometry( 1, 40, 30 );
+		mg.morphAttributes.position = [ new T.BufferAttribute( cloud( n ).map( x => 0.1 * x ), 3 ) ];
+		mg.morphAttributes.normal = [ new T.BufferAttribute( cloud( n ), 3 ) ];
+		mg.morphTargetsRelative = true;
+		const mm = new T.Mesh( mg ); mm.morphTargetInfluences[ 0 ] = 0.7; mm.updateMatrixWorld(); root.add( mm );
+		{ // user code that a hit runs through a morph target: it brings the last triangle, no candidate before, into the ray
+
+			const a = mg.morphAttributes.normal[ 0 ], keep = mg.attributes.position.array.slice();
+			mm.material.side = T.DoubleSide;
+			a.getX = function ( i ) {
+
+				const p = mg.attributes.position, k = mg.index;
+				for ( let j = 0; j < 3; j ++ ) p.setXYZ( k.getX( k.count - 3 + j ), [ - 5, 5, 0 ][ j ], [ - 5, - 5, 5 ][ j ], 0.3 );
+				return this.array[ 3 * i ];
+
+			};
+			hits( 'morphed normal of the user', c.intersectObject( mm ) );
+			delete a.getX; mg.attributes.position.array.set( keep );
+			hits( 'morphed normal', c.intersectObject( mm ) );
+
+		}
+
 		for ( const K of [ Loud, Counted ] ) for ( const f of [ b => b.setFromObject( root ), b => b.setFromObject( root, true ), b => b.setFromBufferAttribute( g.attributes.position ), b => b.setFromArray( g.attributes.position.array ), b => b.setFromBufferAttribute( new T.BufferAttribute( new Int8Array( 30 ), 3, true ) ) ] ) {
 
 			const b = f( new K() );
@@ -606,15 +662,15 @@ export function run( ctx ) {
 		}
 
 		// prototypes patched after everything has run, and often enough for the raycast organ to have built its BVH
-		for ( let k = 0; k < 40; k ++ ) hits( 'before patches', c.intersectObject( root ) );
+		for ( let k = 0; k < 40; k ++ ) hits( 'before patches', c.intersectObject( root.children[ 6 ] ) ); // the plain mesh
 		const patch = ( proto, key, make, label ) => {
 
 			const stock = proto[ key ];
 			proto[ key ] = make( stock );
 			try {
 
-				hits( label, c.intersectObject( root ) );
-				box( label + ' box', new T.Box3().setFromObject( root, true ) );
+				for ( const o of root.children ) attempt( label, () => hits( label, c.intersectObject( o ) ) ); // (one of them may throw: a bone number of 0.25)
+				attempt( label, () => box( label + ' box', new T.Box3().setFromObject( root, true ) ) );
 				box( label + ' loose', new T.Box3().setFromObject( root ) );
 				box( label + ' attr', new T.Box3().setFromBufferAttribute( new T.BufferAttribute( Int8Array.from( cloud( 12 ), x => x * 100 ), 3, true ) ) );
 
@@ -639,6 +695,16 @@ export function run( ctx ) {
 			f.call( this, i, v ); v.x += 0.3; return v; // sideways: the ray meets other triangles
 
 		}, 'patched getVertexPosition' );
+		for ( const K of [ T.Mesh, T.SkinnedMesh ] ) patch( K.prototype, 'getVertexAttribute', f => function ( name, i, v ) {
+
+			f.call( this, name, i, v ); if ( name === 'position' ) v.x += 0.3; return v;
+
+		}, 'patched getVertexAttribute' );
+		patch( T.Vector4.prototype, 'fromBufferAttribute', f => function ( ...a ) {
+
+			f.apply( this, a ); this.x += 0.3; return this;
+
+		}, 'patched Vector4.fromBufferAttribute' );
 		patch( T.SkinnedMesh.prototype, 'applyBoneTransform', () => ( i, v ) => v.multiplyScalar( 1.1 ), 'patched applyBoneTransform' );
 		const cloudy = new T.BufferGeometry().setAttribute( 'position', new T.BufferAttribute( path( 60 ), 3 ) );
 		const others = [ T.Line, T.LineSegments, T.Points ].map( K => new K( cloudy ) );
@@ -650,7 +716,7 @@ export function run( ctx ) {
 			try {
 
 				c.params.Line.threshold = c.params.Points.threshold = 0.4;
-				hits( label, c.intersectObject( root ) );
+				for ( const o of root.children ) attempt( label, () => hits( label, c.intersectObject( o ) ) );
 				others.forEach( o => hits( label + ' ' + o.type, c.intersectObject( o ) ) );
 
 			} finally {
