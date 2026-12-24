@@ -27,7 +27,9 @@ The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock thr
 
 Apart from the gate, popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 31 scenes on r188 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
 
-What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), and Firefox and Safari (only Chrome and Node have been tested).
+What it does not check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), and browsers other than Chrome, which have a runner of their own ([`3rs/test/browsers`](3rs/test/browsers)).
+
+**Browsers.** It is tested in Chrome, Firefox 162, Safari 26.4 (on a Mac) and Node: in each browser, 21 of three's examples come out as three draws them, pixel for pixel. The times below are Chrome's; with 10,000 objects, Firefox and Safari need 0.4 to 0.6 of three's main-thread time when they share a material and 0.8 to 0.9 when each has its own. Phones are not tested.
 
 **`WebGPURenderer`** has not been ported: it is three's JavaScript, reading our objects. Since release 7 it takes 5 to 40% less JavaScript time than r187 in six scenes on an M1 Max (release 4 took 5 to 19% more). On the real GPU, 10,000 meshes with a material each go from 29 to 21 ms a frame and 10,000 moving ones from 40.5 to 38; 10,000 static ones do not change, because Chrome's GPU process sets that pace. Ten scenes give the same WebGPU calls as r187. Not checked: pixels, WebXR, compute, other browsers and GPUs ([`webgpu-loss.md`](3rs/reports/webgpu-loss.md)).
 
