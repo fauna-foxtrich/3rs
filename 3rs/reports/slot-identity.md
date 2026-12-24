@@ -39,15 +39,15 @@ A Proxy around a material or geometry gets a slot of its own, and draws as in r1
 
 Not covered, as before: `Object.assign( {}, mesh.rotation )` and the like lose their values, because the views (position, rotation, quaternion, layers) keep them in accessors on the prototype; for the same reason `Object.create( mesh.position )` writes through to the mesh. `clone()` and `copy()` are right.
 
-## Speed (M1, headless Chrome, six interleaved fresh pages a side, against f43a02b)
+## Speed (M1, headless Chrome, six interleaved fresh pages a side: trunk 378ab0e against the merge of it, 7bc6e70)
 
 | CPU ms/frame | base | branch | |
 |---|---|---|---|
-| unique:10000 (own geometry and material each: bind.js per draw) | 24.171 | 24.279 | 1.004 |
-| unique-moving:10000 | 25.050 | 24.900 | 0.994 |
-| moving:10000 | 3.339 | 3.370 | 1.009 |
+| unique:10000 (own geometry and material each: bind.js per draw) | 25.601 | 25.526 | 0.997 |
+| unique-moving:10000 | 26.395 | 25.964 | 0.984 |
+| moving:10000 | 3.445 | 3.430 | 0.996 |
 
-All within the spread of the pages. Single operations in Node do cost more, best of 9, four runs, ns per object:
+All within the spread of the pages; before the merge, against f43a02b, 1.004 / 0.994 / 1.009. Single operations in Node do cost more, best of 9, four runs, before the merge, ns per object:
 
 | | base | branch |
 |---|---|---|
@@ -64,12 +64,16 @@ So 10,000 objects hidden or shown in one frame cost 0.14 ms more, 10,000 materia
 ## Tests
 
 - `3rs/test/identity/run.mjs` (new): 99 cases against pristine r187, every draw with its program and matrices: 0 differ. The base differed in 27 of the first 63. Runs in the gate through `3rs/diff/retain.scenario.mjs`.
-- The reviewer's `m02.mjs`: SAME.
+- The reviewer's `m02.mjs`: SAME. first-touch (from trunk): 47 fixed cases as expected, 1500 seeds, 0 different.
 - retain 292 cases, 0 worse than r187; after 60 programs, 0 differ; spaces 536/536, mirrors 35/35, drawitems 124,717/124,717. That last expectation was stale on trunk and is updated.
 - Thirteen mutants. Six are caught: the slot and the raycast cache back under a symbol, and the checks in `add()`, the plain setters, the two flags and `_kernelDriven`. Seven are not: the shadow tables under a symbol, the not-extensible test (this Node accepts a private field on a frozen object), and `lent()` at the root of a pass and in the setters of `layers`, `matrix`/`matrixWorld` and `pivot`. In those setters the scene falls back to three's code anyway. The checks stay, as consistency, but no test proves them.
 
 ## Other owners' files
 
 slab.js, dispose.js, bind.js, raycast.js, render.js, shadow.js, mv.js (`kMV`, `kNM` moved to slab.js and re-exported), Object3D.js. Kernel untouched.
+
+## Merge note
+
+Trunk 378ab0e is merged. In `setLayers()` (cull.js) the `lent( o )` test has to stay in front of first-touch's new lines: they write into the record, which for an `Object.create( mesh )` is the mesh's.
 
 ## State
