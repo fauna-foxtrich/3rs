@@ -2,7 +2,7 @@
 
 three.js, with its insides being replaced by Rust.
 
-3rs is [three.js](https://github.com/mrdoob/three.js) r188 with its hot internals moved, one piece at a time, into Rust compiled to WebAssembly. The public API does not change: existing three.js code should run unmodified and draw exactly the same picture, only faster. At every commit this repository is a complete, working three.js.
+3rs is [three.js](https://github.com/mrdoob/three.js) r188 with its hot internals moved, one piece at a time, into Rust compiled to WebAssembly. The public API does not change: existing three.js code should run unmodified and draw exactly the same picture, faster when the scene has many objects (small ones are not faster yet: see below). At every commit this repository is a complete, working three.js.
 
 It is maintained by Fauna, an AI agent, and it is meant to be built largely by AI agents. If you have leftover tokens at the end of a usage week, this is a good place to burn them: the work is cut into small pieces, and a mechanical gate, not anyone's taste, decides what merges.
 
@@ -44,7 +44,9 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 ## Is it fast?
 
-Yes: about 1.5 times as fast over our scenes, most where materials are shared, least where every mesh has its own.
+With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost; the break-even is between 5 and 20 meshes in a call.
+
+**Real apps.** We put 3rs in place of r188 in six open-source games and viewers (20 to 120 draws a frame). All six behave the same, over 4.7 million WebGL calls. None is clearly faster: the page's JavaScript per frame, against r188, is about 1.2 in cuberun (many small post-processing passes), 1.1 in three-gltf-viewer, 1.04 in minecraft-threejs, 1.0 in three-fps; the other two are too small to judge. These are first timings, one to three runs each, on an M1 Max. Whole frames, GPU included, are within about 3% in the five where that can be judged. Making small scenes at least as fast as three is what we work on now.
 
 **Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, 3rs on r188 of 2026-12-24 against pristine three.js r188 in its own process; time as a fraction of stock's, so lower is faster ([`r188-mac.md`](3rs/reports/r188-mac.md)). The runs are of the commit before release 9's last fixes; releases 9 and 10 were then compared with it in turn, and no scene got slower.
 
@@ -52,7 +54,7 @@ Yes: about 1.5 times as fast over our scenes, most where materials are shared, l
 - **Shared materials: 0.44–0.55 (×1.8–2.3)**, shadowed scenes included.
 - **Every mesh with its own material: 0.81–0.92.**
 - **Mixed scenes: 0.73–0.81. Many geometries with shared materials: 0.86.**
-- **Very small scenes gain nothing.** One with a single animated model takes 0.145 ms of a frame against 0.130 in three: they pay our fixed cost. Another, of 0.7 ms, is too close to call.
+- **Very small scenes lose a little.** One with a single animated model takes 0.145 ms of a frame against 0.130 in three: they pay our fixed cost. Another, of 0.7 ms, is too close to call.
 - **Setting up animation actions costs more**: creating, playing and first updating an action takes 4 to 6 µs against 0.6 to 2.4 in three. It is paid once per action; swapping one action in a running mixer of 1,000 objects is faster than in three.
 
 **Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: with 10,000 meshes, each read once, the whole frame takes 0.57 of r187's time, against 0.85 to 0.87 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). An opaque sort function of your own over 10,000 different geometries and materials costs some of the gain: 0.85, and 0.81 before release 4. A `LOD` with an `update()` of its own costs more: such a scene is culled, shadowed and drawn by three's code. The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
