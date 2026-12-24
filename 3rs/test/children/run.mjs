@@ -28,6 +28,7 @@ function pristine() {
 }
 
 globalThis.__3RS = {}; // thresholds as shipped
+await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
 if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
@@ -358,5 +359,6 @@ if ( only === '' ) {
 
 }
 
+if ( only === '' ) { const idle = globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit' ] ); if ( idle !== '' ) { bad ++; console.log( idle ); } }
 console.log( `children: ${n} cases${high > 0 ? `, blocks above ${high} MiB` : ''}, ${bad} different; ${( slab.memory.buffer.byteLength / 1048576 ).toFixed( 0 )} MiB of slab memory` );
 process.exit( bad > 0 ? 1 : 0 );

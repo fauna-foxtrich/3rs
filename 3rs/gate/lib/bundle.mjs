@@ -3,7 +3,7 @@
 // that 3rs is compared with 3rs, not with stock r187, which has no organs at all).
 //
 // Fails when, for any entry,
-//   - the bundle contains an embedded wasm module (`<NAME>_WASM_BASE64`) the reference's did not, or
+//   - the bundle contains an embedded wasm module (`<NAME>_WASM_HEX`, `_BASE64` before 2026-12-23) the reference's did not, or
 //   - it is more than BUDGET bytes larger than the reference's, minified and gzipped,
 // unless the change declares it, the way a draw-stream change does: a line added to 3rs/BUNDLE-CHANGES.md
 //     <entry name or *>: +<N> KB <reason>        raises that entry's budget to N KB

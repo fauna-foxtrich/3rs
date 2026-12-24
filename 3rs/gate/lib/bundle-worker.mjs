@@ -30,7 +30,7 @@ for ( const [ name, code ] of Object.entries( ENTRIES ) ) {
 		const js = ( await b.generate( { format: 'esm' } ) ).output[ 0 ].code;
 		await b.close();
 		const min = ( await minify( js, { module: true, compress: true, mangle: true } ) ).code;
-		const wasm = [ ...new Set( [ ...js.matchAll( /\b([A-Z][A-Z0-9_]*)_WASM_BASE64\s*=\s*["'`]/g ) ].map( m => m[ 1 ] ) ) ].sort();
+		const wasm = [ ...new Set( [ ...js.matchAll( /\b([A-Z][A-Z0-9_]*)_WASM_(?:BASE64|HEX)\s*=\s*["'`]/g ) ].map( m => m[ 1 ] ) ) ].sort();
 		out[ name ] = { bytes: js.length, min: min.length, gzip: zlib.gzipSync( min, { level: 9 } ).length, wasm };
 
 	} catch ( e ) {

@@ -1,7 +1,7 @@
 // organ/mv differential: stock three r187 build vs this tree with the organ off vs this tree with it on.
 //   node 3rs/test/mv/run.mjs [--only flat:1000,hooks:5000] [--chunk 128] [--log] [--dump-last] [--on-off submit]
 // --dump-last: the per-render dump of every object's matrices only after the last frame (S4: earlier frames then run
-// the mirrors' column path, not the copy into a Matrix4 user code holds)      (build first: npx rollup -c 3rs/bench/rollup.config.js)
+// the mirrors' column path, not the copy into a Matrix4 user code holds)      (build first: npx rollup -c 3rs/bench/rollup.sync.config.js; the fetched form of rollup.config.js would compare stock with stock)
 // For every scene the three pages must record the identical sequence (uploads of modelViewMatrix / normalMatrix,
 // draw markers, hook observations, a dump of every object's two matrices after each render), compared by hash.
 import puppeteer from 'puppeteer';
@@ -101,5 +101,6 @@ try {
 
 fs.mkdirSync( path.join( tree, '3rs/reports' ), { recursive: true } );
 if ( ! opt( 'only', null ) && ! LOG && ! process.env.MV_BUILD ) fs.writeFileSync( path.join( tree, '3rs/reports/mv-diff.json' ), JSON.stringify( out, null, 1 ) );
+if ( ! process.env.MV_BUILD && out.every( r => r.crossings === 0 ) ) { bad ++; console.log( 'the organ made no kernel call in any scene' ); }
 console.log( bad === 0 ? 'ALL IDENTICAL' : bad + ' scene(s) DIFFERENT' );
 process.exit( bad === 0 ? 0 : 1 );

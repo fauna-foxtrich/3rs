@@ -27,6 +27,6 @@ export async function run() {
 		if ( code !== 0 || m === null ) { mismatches = Math.max( mismatches, 1 ); notes.push( out.slice( - 1500 ) ); }
 
 	}
-	return { cases, mismatches, maxAbsDiff: 0, notes: notes.join( '\n' ) || `${cases} cases, all as r187` };
+	return { cases, mismatches, maxAbsDiff: 0, kernelChecked: true, notes: notes.join( '\n' ) || `${cases} cases, all as r187` };
 
 }

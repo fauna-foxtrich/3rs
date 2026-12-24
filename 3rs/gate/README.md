@@ -98,6 +98,14 @@ memory records exactly as stock's `uniformMatrix4fv( l, false, sixteenFloats )`.
 no length: their slice runs to the end of the view.) A selftest runs before the scenes on every trace; a
 recorder that records the whole view again fails the component with `recorder selftest: …`.
 
+The trace also fails when the kernel did not run. Stock JS stands behind every organ, so a kernel that never loads
+draws every scene exactly as stock does. `pages/kernel-calls.js` wraps `WebAssembly.Instance` before three loads and
+counts the calls to each organ's exports from outside `src/`, so a build without counters is counted too. `KERNEL_SCENES`
+and `KERNEL_EXAMPLES` in `lib/trace.mjs` say what each scene and example must call; with the stock switch on, no organ
+may be called. The differential part asks the same of every scenario, the pixel part of the run as a whole (the examples
+drawn without a kernel call are listed). *`THE KERNEL DID NOT RUN`: an organ is off, or its module does not load. If the
+change moved work from one organ to another on purpose, the table has to change with it.*
+
 **pixel A/B** (`--full`) — three's own screenshot script (`test/e2e/puppeteer.js --make`) renders every
 example three screenshots, twice on base and once on the working tree, on this machine's GPU. Base against
 base finds the examples that are not deterministic here (not judged). Base against head is compared with
@@ -124,7 +132,7 @@ margin on some scene: the run decides nothing. Rerun on a quieter machine.
 `Scene+Mesh+BoxGeometry+camera`, `+Raycaster`, `+AnimationMixer`, `WebGLRenderer app`) are bundled with rollup
 (tree-shaking on), minified with terser and gzipped, from the working tree and from the organ reference. This is
 the gate's own copy of `3rs/shake-report.mjs`: a change cannot grade itself by editing that script. Fails when an
-entry contains an embedded wasm module (`<NAME>_WASM_BASE64`) it did not contain at the reference, or is more than
+entry contains an embedded wasm module (`<NAME>_WASM_HEX`) it did not contain at the reference, or is more than
 **2,048 B min+gzip** larger. A change that grows a bundle on purpose declares it the way a draw-stream change does,
 with a line added to `3rs/BUNDLE-CHANGES.md`:
 
