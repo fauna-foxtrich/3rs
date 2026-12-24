@@ -6,7 +6,7 @@
 //                                        interleaved or non-finite positions, and geometries whose BVH is not worth building
 //                                      Raycaster.intersectObject(s): the bounding-sphere gates of a tree's meshes, lines and points
 //   bounds, in the geom module         Box3.expandByObject / setFromObject: vertices (precise), boxes of a whole tree (not precise)
-//                                      Box3.setFromArray (typed) / setFromBufferAttribute (what geomBox declines)
+//                                      Box3.setFromArray (typed) / setFromBufferAttribute (integers)
 //                                      the radius of BufferGeometry.computeBoundingSphere, computeLineDistances
 //
 // Nothing is cached: each call copies what it reads into a scratch block, so results follow the live data as stock's do.
@@ -29,9 +29,9 @@ const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === t
 // Below these sizes stock's loop is at least as quick (measured: 3rs/reports/picking.md).
 export const PICK_MIN = ALWAYS
 	? { segments: 1, points: 1, triangles: 1, deformed: 1, tree: 1, boxTree: 1, vertices: 1, deformedVertices: 1, attribute: 1, array: 1, distances: 2 }
-	: { segments: 128, points: 384, triangles: 512, deformed: 32, tree: 512, boxTree: 4, vertices: 64, deformedVertices: 48, attribute: 96, array: 192, distances: 32 };
+	: { segments: 128, points: 384, triangles: 512, deformed: 32, tree: 1024, boxTree: 4, vertices: 64, deformedVertices: 48, attribute: 96, array: 192, distances: 32 };
 
-/** Escape-hatch coverage (3rs/gate/README.md): calls the kernel answered / calls left to stock's loop (size floors included). */
+/** Escape-hatch coverage (3rs/gate/README.md): calls the kernel answered / calls it left to stock's loop (not those the hooks found too small). */
 export const coverage = { handled: 0, declined: 0 };
 function tally( done ) { // every entry point ends here: nothing the readers saw is kept
 
@@ -40,6 +40,14 @@ function tally( done ) { // every entry point ends here: nothing the readers saw
 	for ( let i = 0; i < _morphs.length; i ++ ) _morphs[ i ].array = null;
 	_source.influences = _source.mesh = _source.bones = _source.inverses = null;
 	return done;
+
+}
+
+// too small: said before anything else is looked at
+function small() {
+
+	coverage.declined ++;
+	return false;
 
 }
 
@@ -522,6 +530,16 @@ function candidates( geometry, ray, limit, min, step, closed ) {
 
 const _none = /*@__PURE__*/ new Uint32Array( 0 );
 
+// Fewer indices, or vertices, than n? (A geometry stock would throw at: yes.) The hooks ask this, and compare counts, before
+// they call: V8 would otherwise inline the glue into three's functions and run out of budget for their own loops, which
+// made small inputs up to twice as slow (3rs/reports/picking.md).
+export function tooFew( geometry, n ) {
+
+	const a = geometry.index || geometry.attributes.position;
+	return a === undefined || ! ( a.count >= n );
+
+}
+
 /** The loop of Line.raycast. `check`: Line.js's checkIntersection. True when done. */
 function pickLines( object, raycaster, intersects, ray, limit, check ) {
 
@@ -567,6 +585,8 @@ function pickPoints( object, raycaster, intersects, ray, limit, matrixWorld, tes
 /** Mesh._computeIntersections for what the BVH (raycast.js) declined. `check`: Mesh.js's checkGeometryIntersection. */
 function pickTriangles( object, raycaster, intersects, ray, check ) {
 
+	const geometry = object.geometry, plain = object.isSkinnedMesh !== true && geometry.morphAttributes.position === undefined;
+	if ( tooFew( geometry, 3 * ( plain ? PICK_MIN.triangles : PICK_MIN.deformed ) ) ) return small();
 	return tally( pickTriangles_( object, raycaster, intersects, ray, check ) );
 
 }
@@ -718,20 +738,49 @@ function enough( object, n ) {
 
 }
 
+// Looks like a tree of PICK_MIN.tree objects or more? Adds up the children of its first 16 parents, breadth first,
+// found among 64 objects at most: counting them all took a tenth of the time of a raycast through 400 objects. A large tree it misses is walked by stock.
+const PROBE = 16, _probe = [];
+
+function large( objects, single, recursive ) {
+
+	let missing = PICK_MIN.tree - ( single !== null ? 1 : objects.length ), n = 0, seen = 0;
+	if ( recursive === false || missing <= 0 ) return missing <= 0;
+	const look = list => {
+
+		for ( let i = 0; i < list.length && n < PROBE && seen < 64; i ++, seen ++ ) {
+
+			const c = list[ i ] ? list[ i ].children : undefined;
+			if ( c && c.length > 0 ) _probe[ n ++ ] = c;
+
+		}
+
+	};
+
+	if ( single !== null ) {
+
+		if ( single.children && single.children.length > 0 ) _probe[ n ++ ] = single.children;
+
+	} else look( objects );
+
+	for ( let i = 0; i < n && missing > 0; i ++ ) {
+
+		missing -= _probe[ i ].length;
+		if ( missing > 0 ) look( _probe[ i ] );
+
+	}
+
+	_probe.length = 0;
+	return missing <= 0;
+
+}
+
 /** Raycaster.intersectObject( single ) / intersectObjects( objects ). `layersTest`: three's own Layers.test. False: nothing done, stock's recursion does it. */
 function pickTree( raycaster, objects, single, recursive, intersects, layersTest ) {
 
 	if ( walking === true || _mesh === null || raysOff() || organOff( 'matrix' ) ) return false;
 
-	let missing = PICK_MIN.tree - ( single !== null ? 1 : objects.length );
-	if ( recursive === true ) {
-
-		if ( single !== null ) missing = enough( single, missing );
-		else for ( let i = 0; i < objects.length && missing > 0; i ++ ) if ( objects[ i ] ) missing = enough( objects[ i ], missing );
-
-	}
-
-	if ( ! ( missing <= 0 ) ) return false;
+	if ( large( objects, single, recursive === true ) === false ) return small();
 	const k = raycastKernel();
 	if ( k === null || plainCaster( raycaster, intersects ) === false ) return false;
 
@@ -968,17 +1017,17 @@ export function pickVertices( box, object, position, expand ) {
 
 function pickVertices_( box, object, position, expand ) {
 
-	if ( boundsOff() || busy === true || box.expandByPoint !== expand || position.count < PICK_MIN.deformedVertices ) return false;
+	if ( boundsOff() || busy === true || box.expandByPoint !== expand ) return false;
 	if ( readSource( position, object.isMesh === true ? object : null ) === false ) return false;
 	if ( position.count < ( deforms() ? PICK_MIN.deformedVertices + boneCost() / 2 : PICK_MIN.vertices ) ) return false;
 	return vertices( box, worldOf( object ).elements );
 
 }
 
-/** Box3.setFromBufferAttribute for what geomBox declined: integers, normalized, interleaved. */
+/** Box3.setFromBufferAttribute for integers, normalized or not. (Interleaved floats stay stock: copying the whole stride makes them slower.) */
 export function pickAttribute( box, attribute, expand ) {
 
-	if ( boundsOff() || busy === true || box.expandByPoint !== expand || ! ( attribute.count >= PICK_MIN.attribute ) || readSource( attribute, null ) === false ) return tally( false );
+	if ( boundsOff() || busy === true || box.expandByPoint !== expand || readSource( attribute, null ) === false || _position.kind === 0 || _position.kind === 7 ) return tally( false );
 	box.makeEmpty();
 	return tally( vertices( box, null ) );
 
@@ -1012,7 +1061,7 @@ function vertices( box, world ) {
 /** maxRadiusSq = Math.max( maxRadiusSq, center.distanceToSquared( p ) ) over an attribute, from 0; - 1: stock. */
 export function pickRadiusSq( attribute, center ) {
 
-	if ( boundsOff() || busy === true || ! ( attribute.count >= PICK_MIN.attribute ) || _position.read( attribute, 3 ) === false ) {
+	if ( boundsOff() || busy === true || _position.read( attribute, 3 ) === false ) {
 
 		tally( false ); return - 1;
 
@@ -1054,7 +1103,7 @@ export function pickArray( box, array, expand ) {
 function pickArray_( box, array, expand ) {
 
 	const l = array.length;
-	if ( ! ( l >= 3 * PICK_MIN.array ) || l % 3 !== 0 || boundsOff() || busy === true || box.expandByPoint !== expand ) return false;
+	if ( l % 3 !== 0 || boundsOff() || busy === true || box.expandByPoint !== expand ) return false;
 	const kind = kindOf( array );
 	if ( kind < 0 ) return false;
 	const k = geomKernel(), wide = kind !== 0, p = k === null ? 0 : open( 64 + l * ( wide ? 8 : 4 ) );
@@ -1089,7 +1138,7 @@ function pickArray_( box, array, expand ) {
 /** Line (pairs 0) / LineSegments (pairs 1).computeLineDistances: the values as a Float32Array, or null. */
 export function pickLineDistances( position, pairs ) {
 
-	if ( boundsOff() || busy === true || position === undefined || ! ( position.count >= PICK_MIN.distances ) || _position.read( position, 3 ) === false || ( pairs === 1 && _position.count % 2 !== 0 ) ) {
+	if ( boundsOff() || busy === true || _position.read( position, 3 ) === false || ( pairs === 1 && _position.count % 2 !== 0 ) ) {
 
 		tally( false ); return null;
 

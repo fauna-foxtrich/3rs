@@ -11,7 +11,7 @@ import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { raycastMesh } from '../wasm/raycast.js';
 import { worldOf } from '../wasm/slab.js';
-import { pickBindMesh, rays } from '../wasm/pick.js';
+import { PICK_MIN, pickBindMesh, rays, tooFew } from '../wasm/pick.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -309,7 +309,7 @@ class Mesh extends Object3D {
 		if ( this.getVertexPosition === _stockPick.getVertexPosition && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		// 3rs organ "picking": what it declined (morphed, skinned, integer positions ...), every triangle in one call
-		if ( rays() !== null && rays().triangles( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
+		if ( rays() !== null && tooFew( this.geometry, 3 * PICK_MIN.deformed ) === false && rays().triangles( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		let intersection;
 

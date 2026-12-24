@@ -72,6 +72,7 @@ const cases = {
 	boxAttributeI16: n => { const p = new T.BufferAttribute( new Int16Array( cloud( n ).map( x => x * 1000 ) ), 3, true ), b = new T.Box3(); return () => b.setFromBufferAttribute( p ).min.x; },
 	boxInterleaved: n => { const p = new T.InterleavedBufferAttribute( new T.InterleavedBuffer( cloud( n * 2 ), 6 ), 3, 1 ), b = new T.Box3(); return () => b.setFromBufferAttribute( p ).min.x; },
 	boxAttributeU8: n => { const p = new T.BufferAttribute( new Uint8Array( cloud( n ).map( x => x * 10 + 100 ) ), 3 ), b = new T.Box3(); return () => b.setFromBufferAttribute( p ).min.x; },
+	geoSphereInter: n => { const g = new T.BufferGeometry().setAttribute( 'position', new T.InterleavedBufferAttribute( new T.InterleavedBuffer( cloud( n * 2 ), 6 ), 3, 1 ) ); return () => { g.computeBoundingSphere(); return g.boundingSphere.radius; }; },
 	geoSphereI16: n => { const g = quantized( n ).geometry; return () => { g.computeBoundingSphere(); return g.boundingSphere.radius; }; },
 	spherePoints: n => { const p = v3s( n ), b = new T.Sphere(); return () => b.setFromPoints( p ).radius; },
 	lineDistances: n => { const o = new T.Line( geo( pathLine( n ) ) ); return () => o.computeLineDistances().geometry.attributes.lineDistance.array[ n - 1 ]; },
@@ -79,6 +80,12 @@ const cases = {
 	treeStill: n => tree( n, 200, false ),
 	treeMoving: n => tree( n, 200, true )
 };
+if ( only[ 0 ] === '--list' ) {
+
+	console.log( Object.keys( cases ).join( ' ' ) ); process.exit( 0 );
+
+}
+
 const sizes = ( process.env.SIZES || '100,3000,100000' ).split( ',' ).map( Number );
 let sink = 0;
 const med = a => a.sort( ( x, y ) => x - y )[ a.length >> 1 ];
@@ -87,7 +94,7 @@ for ( const [ name, make ] of Object.entries( cases ) ) {
 
 	if ( only.length && ! only.includes( name ) ) continue;
 	const row = [], warm = make( 200 );
-	for ( let k = 0; k < 600; k ++ ) { globalThis.__3RS.off = k & 1 && ! process.env.ONE ? OFF : []; sink += warm(); }
+	if ( ! process.env.ONE ) for ( let k = 0; k < 600; k ++ ) { globalThis.__3RS.off = k & 1 ? OFF : []; sink += warm(); }
 	for ( const n of sizes ) {
 
 		const f = make( n );

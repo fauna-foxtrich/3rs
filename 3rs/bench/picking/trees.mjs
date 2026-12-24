@@ -1,15 +1,16 @@
 // node 3rs/bench/picking/trees.mjs <trunk tree> <branch tree> [case ...]   Microseconds per call, one tree against the
-// other, both as a user gets them (default minimum sizes). Separate processes, alternating; the median of ROUNDS.
+// other, both as a user gets them (default minimum sizes). A process per case and tree, alternating; the median of ROUNDS.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const [ trunk, branch, ...only ] = process.argv.slice( 2 ), ROUNDS = Number( process.env.ROUNDS || 5 );
 const bench = fileURLToPath( new URL( './bench.mjs', import.meta.url ) ), seen = new Map();
-for ( let k = 0; k < ROUNDS; k ++ ) for ( const [ side, tree ] of k & 1 ? [ [ 1, branch ], [ 0, trunk ] ] : [ [ 0, trunk ], [ 1, branch ] ] ) {
+const names = only.length ? only : execFileSync( process.execPath, [ bench, '--list' ], { encoding: 'utf8' } ).trim().split( ' ' );
+for ( const name of names ) for ( let k = 0; k < ROUNDS; k ++ ) for ( const [ side, tree ] of k & 1 ? [ [ 1, branch ], [ 0, trunk ] ] : [ [ 0, trunk ], [ 1, branch ] ] ) {
 
-	const out = execFileSync( process.execPath, [ bench, ...only ], { encoding: 'utf8', env: { ...process.env, ROOT: tree, ONE: '1' } } );
-	for ( const line of out.split( '\n' ) ) for ( const m of line.matchAll( /(\d+): ([\d.e+]+) µs/g ) ) {
+	const line = execFileSync( process.execPath, [ bench, name ], { encoding: 'utf8', env: { ...process.env, ROOT: tree, ONE: '1' } } ).split( '\n' ).find( l => l.startsWith( name + ' ' ) );
+	for ( const m of line.matchAll( /(\d+): ([\d.e+]+) µs/g ) ) {
 
-		const key = line.split( ' ' )[ 0 ].padEnd( 18 ) + m[ 1 ].padStart( 7 );
+		const key = name.padEnd( 18 ) + m[ 1 ].padStart( 7 );
 		if ( seen.has( key ) === false ) seen.set( key, [ [], [] ] );
 		seen.get( key )[ side ].push( Number( m[ 2 ] ) );
 

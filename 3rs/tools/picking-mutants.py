@@ -49,7 +49,7 @@ M = {
  'box-tree-auto': (JS, ' || ( slab.U8[ h.f ] & F_AUTO ) === 0', ''),
  'box-tree-prototype': (JS, 'if ( proto.expandByPoint !== stock[ 0 ] || proto.applyMatrix4', 'if ( proto.applyMatrix4'),
  'distances-odd': (JS, ' || ( pairs === 1 && _position.count % 2 !== 0 )', ''),
- 'box-subclass': (JS, "if ( boundsOff() || busy === true || box.expandByPoint !== expand || ! ( attribute.count", "if ( boundsOff() || busy === true || ! ( attribute.count"),
+ 'box-subclass': (JS, "if ( boundsOff() || busy === true || box.expandByPoint !== expand || readSource( attribute", "if ( boundsOff() || busy === true || readSource( attribute"),
  'skin-subclass': (JS, ' && mesh.applyBoneTransform === _skin.applyBoneTransform', ''),
  'geom-box-subclass': (BOX, 'geomOn() && this.expandByPoint === _stock[ 0 ] &&', 'geomOn() &&'),
  'mesh-patched-vertex': (MESH, 'this.getVertexPosition === _stockPick.getVertexPosition && raycastMesh', 'this.getVertexPosition === Mesh.prototype.getVertexPosition && raycastMesh'),

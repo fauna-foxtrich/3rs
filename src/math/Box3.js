@@ -1,7 +1,7 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
 import { worldOf } from '../wasm/slab.js';
-import { pickArray, pickAttribute, pickBoxTree, pickVertices } from '../wasm/pick.js';
+import { PICK_MIN, pickArray, pickAttribute, pickBoxTree, pickVertices } from '../wasm/pick.js';
 
 /**
  * Represents an axis-aligned bounding box (AABB) in 3D space.
@@ -67,7 +67,7 @@ class Box3 {
 	 */
 	setFromArray( array ) {
 
-		if ( pickArray( this, array, _stock[ 0 ] ) ) return this; // 3rs picking
+		if ( array.length >= 3 * PICK_MIN.array && pickArray( this, array, _stock[ 0 ] ) ) return this; // 3rs picking ( the size here: below it, nothing of the glue gets into this function's compiled code )
 
 		this.makeEmpty();
 
@@ -91,7 +91,7 @@ class Box3 {
 	setFromBufferAttribute( attribute ) {
 
 		if ( geomOn() && this.expandByPoint === _stock[ 0 ] && geomBox( this, attribute ) ) return this;
-		if ( pickAttribute( this, attribute, _stock[ 0 ] ) ) return this; // 3rs picking
+		if ( attribute.count >= PICK_MIN.attribute && pickAttribute( this, attribute, _stock[ 0 ] ) ) return this; // 3rs picking
 
 		this.makeEmpty();
 
@@ -329,7 +329,7 @@ class Box3 {
 			if ( precise === true && positionAttribute !== undefined && object.isInstancedMesh !== true && object.isBatchedMesh !== true ) {
 
 				// 3rs picking: the loop in one wasm call
-				const done = pickVertices( this, object, positionAttribute, _stock[ 0 ] );
+				const done = positionAttribute.count >= PICK_MIN.deformedVertices && pickVertices( this, object, positionAttribute, _stock[ 0 ] );
 
 				for ( let i = 0, l = done ? 0 : positionAttribute.count; i < l; i ++ ) {
 
