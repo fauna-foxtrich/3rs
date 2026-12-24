@@ -1,6 +1,6 @@
 // What user code can do to an object while WebGPURenderer reads it. Each case is played on r187 and on 3rs: the calls on the device and
 // what the user's own code sees ( say ) must be the same.
-const base = ( T, n = 6, { shadow = false, mat = () => new T.MeshStandardMaterial( { color: 0x88aacc } ) } = {} ) => {
+export const base = ( T, n = 6, { shadow = false, mat = () => new T.MeshStandardMaterial( { color: 0x88aacc } ) } = {} ) => {
 
 	const scene = new T.Scene(), camera = new T.PerspectiveCamera( 50, 16 / 9, 0.1, 100 ); camera.position.set( 0, 0, 14 );
 	const light = new T.DirectionalLight( 0xffffff, 2 ); light.position.set( 3, 4, 10 );

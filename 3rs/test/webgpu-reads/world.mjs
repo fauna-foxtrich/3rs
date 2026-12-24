@@ -16,10 +16,11 @@ for ( const k of [ 'ImageBitmap', 'HTMLImageElement', 'HTMLCanvasElement', 'HTML
 
 export const load = tree => import( pathToFileURL( path.join( tree, 'src/Three.WebGPU.js' ) ).href );
 
+// mode, see the stub: 'record' or 'resolve'. pool: with the uniform pool (3rs/reports/webgpu-plan.md), for 'resolve' only
 // webgl2: the renderer's fallback backend, on the recording WebGL2 context of the first-touch suite
-export async function play( T, program, { frames = 6, webgl2 = false } = {} ) {
+export async function play( T, program, { frames = 6, webgl2 = false, mode = 'record', pool = false } = {} ) {
 
-	const stub = makeStub( 'record' ), log = stub.log;
+	const stub = makeStub( mode ), log = stub.log;
 	const canvas = { width: 320, height: 180, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: () => null };
 	stub.context.canvas = canvas; rafs = [];
 	const calls = { push: e => log.push( e.join( ' ' ) ) };
@@ -27,6 +28,7 @@ export async function play( T, program, { frames = 6, webgl2 = false } = {} ) {
 	renderer.setPixelRatio( 1 ); renderer.setSize( 320, 180, false );
 	renderer.shadowMap.enabled = true;
 	renderer.onError = e => log.push( 'ERROR ' + e.message );
+	( globalThis.__3RS ??= {} ).webgpuPool = pool; // read by init()
 	await renderer.init();
 	const num = x => Object.is( x, - 0 ) ? 0 : x; // (three's own -0 differ nowhere on the GPU)
 	const say = ( ...a ) => log.push( 'user ' + a.map( v => v && v.isMatrix4 ? Array.from( v.elements, x => Math.fround( num( x ) ) ).join( ' ' ) : String( v ) ).join( ' ' ) );
@@ -40,7 +42,7 @@ export async function play( T, program, { frames = 6, webgl2 = false } = {} ) {
 	}
 
 	P.end?.();
-	log.scene = P.scene;
+	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null;
 	return log;
 
 }

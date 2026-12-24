@@ -6,6 +6,7 @@ import {
 import { FloatType, IntType, UnsignedIntType, Compatibility, UnsignedShortType, ShortType } from '../../../constants.js';
 import { NodeAccess } from '../../../nodes/core/constants.js';
 import { isTypedArray, error } from '../../../utils.js';
+import { PooledBlock } from './WebGPUUniformPool.js'; // 3rs
 import { hashString } from '../../../nodes/core/NodeUtils.js';
 
 import GPUBindGroupDescriptor from '../descriptors/GPUBindGroupDescriptor.js';
@@ -195,8 +196,17 @@ class WebGPUBindingUtils {
 		const backend = this.backend;
 		const device = backend.device;
 
+		const data = backend.get( binding );
+
+		if ( data instanceof PooledBlock ) {
+
+			data.pool.update( data, binding );
+			if ( data.own === null ) return;
+
+		}
+
 		const array = binding.buffer; // cpu
-		const buffer = backend.get( binding ).buffer; // gpu
+		const buffer = data.buffer; // gpu
 
 		const updateRanges = binding.updateRanges;
 
@@ -315,7 +325,10 @@ class WebGPUBindingUtils {
 
 				const bindingData = backend.get( binding );
 
-				_bindGroupDescriptor.entries.push( { binding: bindingPoint, resource: { buffer: bindingData.buffer } } );
+				const resource = bindingData instanceof PooledBlock ?
+					{ buffer: bindingData.page.buffer, offset: bindingData.offset, size: bindingData.size } : { buffer: bindingData.buffer };
+
+				_bindGroupDescriptor.entries.push( { binding: bindingPoint, resource } );
 
 			} else if ( binding.isStorageBuffer ) {
 
