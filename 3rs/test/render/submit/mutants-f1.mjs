@@ -21,10 +21,10 @@ const MUTANTS = [
 	[ 'cull: a held matrix found changed not marked', { file: 'wasm/cull.js', scenes: H }, '\t\t\tU8[ r + R_CF ] |= CF_STALE;\n\t\t\tstale.push( r );', '' ],
 	[ 'cull: held count 0 (every recheck skipped)', { file: 'wasm/cull.js', scenes: H }, '		held ++;\n		const r = c.rec[ c.fastPos[ j ] ];', '		const r = c.rec[ c.fastPos[ j ] ];' ],
 	[ 'replay: rows recheck marks nothing', { file: 'wasm/cull.js', scenes: H }, 'if ( e[ j ] !== F64[ b + j ] ) { U8[ r + R_CF ] |= CF_STALE; _stale.push( r ); m ++; break; }', 'if ( false ) break;' ],
-	[ 'replay: no rows recheck before a replan', { file: 'wasm/submit.js', scenes: H }, 'if ( held === true && ( valid === false || replans > 0 ) ) submitStats.heldStale', 'if ( false ) submitStats.heldStale' ],
+	[ 'replay: no rows recheck before a replan', { file: 'wasm/submit.js', scenes: H }, 'if ( valid === false || replans > 0 ) submitStats.heldStale', 'if ( false ) submitStats.heldStale' ],
 	[ 'shadow: no recheck at a kernel walk', { file: 'wasm/shadow.js', scenes: H }, '	shadowStats.restale += cullHeldRecheck( ord, stamp );\n', '' ],
 	[ 'shadow: recheck keyed on the stamp only (not the shadow epoch)', { file: 'wasm/cull.js', scenes: H }, '( _reAt === stamp && _reSh === shadowEpoch ) ) return 0;', '_reAt === stamp ) return 0;' ],
-	[ 'sort: no recheck after a sort function of the user\'s', { file: 'wasm/cull.js', scenes: H }, 'if ( custom === true && _pending === true &&', 'if ( false && _pending === true &&' ],
+	// (not a mutant: 'no recheck after a sort function of the user's' in cullSorted. shadowCode(), two lines below it, has the shadow walk and the plan look again)
 	[ 'sort: custom flag not passed', { file: 'renderers/webgl/WebGLRenderLists.js', scenes: H }, '!! ( customOpaqueSort || customTransparentSort )', 'false' ],
 	[ 'head: own matrix not compared after setProgram', { file: 'wasm/submit.js', scenes: H }, '( hw === true && heldMoved( o, PUB + k * W + 25 ) && ++ submitStats.heldLive > 0 )', 'false' ],
 	// F2

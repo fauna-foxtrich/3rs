@@ -115,13 +115,17 @@ function init() {
 // 8 cmd_cap, 9 pay, 10 pubm, 11 fast_cap, 12 state, 13 prev_mat, 14 prev_geo, 15 prev_pb, 16 words, 17 nfast,
 // 18 nstock, 19 nsync, 20 heads. f64 from P: 0 view[ 16 ], 16 prev[ 41 ].
 
+const SHADOW_MAPS = [ 'sunShadowMap', 'directionalShadowMap', 'spotShadowMap', 'pointShadowMap' ];
+
 // three's three matrix uniforms of a program (SingleUniform: .addr, .cache), looked up once per program
 function makeCtx( program ) {
 
 	const u = program.getUniforms(), map = u.map;
 	const mv = map.modelViewMatrix, nm = map.normalMatrix, mm = map.modelMatrix;
+	let units = 0; // the texture units setProgram gives out at every draw: the shadow maps', arrays one per light
+	for ( const name of SHADOW_MAPS ) { const x = map[ name ]; if ( x !== undefined ) units += x.size !== undefined ? x.size : 1; }
 	return program[ kCtx ] = {
-		u,
+		u, units,
 		mvU: mv !== undefined ? mv : null, nmU: nm !== undefined ? nm : null, mmU: mm !== undefined ? mm : null,
 		mv: mv !== undefined ? mv.addr : null, nm: nm !== undefined ? nm.addr : null, mm: mm !== undefined ? mm.addr : null
 	};
@@ -559,7 +563,9 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 			}
 
-			if ( head === false ) { if ( pending === false ) runCtx = ctx; runK = k; } // from here on the caches are behind
+			// ( units: stock's setProgram counts them from 0 at each draw. What the last draw of a frame leaves is where a render
+			// inside the next frame, a PMREM made in setProgram among them, puts the counter back to )
+			if ( head === false ) { if ( pending === false ) { runCtx = ctx; R.textures.setTextureUnits( ctx.units ); } runK = k; } // from here on the caches are behind
 
 			if ( ( bits & B_MV ) !== 0 && ctx.mv !== null ) gl.uniformMatrix4fv( ctx.mv, false, MEM_F32, pay, 16 );
 			if ( ( bits & B_NM ) !== 0 && ctx.nm !== null ) gl.uniformMatrix3fv( ctx.nm, false, MEM_F32, pay + 16, 9 );

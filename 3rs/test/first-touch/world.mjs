@@ -7,6 +7,7 @@
 // unless an op says so, because the read itself is the thing under test. What a frame did is seen from outside, in
 // the GL calls (gl.mjs), the render lists and the calls into hooks. The program ends with a dump that reads it all.
 import { PORT_OPS } from './ports.mjs';
+import { NEWS_OPS } from './news.mjs';
 import { copyof, fields, proxy, toRaw } from './own.mjs';
 import { makeGL, makeCanvas } from './gl.mjs';
 import { kids, reaches } from './kids.mjs';
@@ -109,6 +110,7 @@ export class World {
 			W.fire( target, method, 'pre' );
 			const r = typeof orig === 'function' ? orig.apply( this, a ) : undefined;
 			W.fire( target, method, 'post' );
+			if ( method === 'updateWorldMatrix' ) W.rec( 'returned', W.id( this ), num( a[ 0 ] ), num( a[ 1 ] ), num( a[ 2 ] ), num( r ) );
 			return r;
 
 		};
@@ -152,6 +154,7 @@ export class World {
 				for ( const k of [ 'matrixWorld', 'matrix', 'position', 'quaternion', 'scale', 'modelViewMatrix', 'normalMatrix', 'visible', 'layers' ] ) r( 'dump', id, k, ...nums( o[ k ] ) );
 				r( 'dump', id, 'rotation', o.rotation.x, o.rotation.y, o.rotation.z );
 				if ( o.boundingSphere !== undefined ) r( 'dump', id, 'boundingSphere', ...nums( o.boundingSphere ) );
+				if ( o.isLOD ) r( 'dump', id, 'level', o.getCurrentLevel(), o.getTransitionProgress() );
 				if ( o.isCamera ) r( 'dump', id, 'inverse', ...nums( o.matrixWorldInverse ) );
 				if ( o.skeleton ) r( 'dump', id, 'boneMatrices', ...nums( o.skeleton.boneMatrices ) );
 				if ( o.morphTargetInfluences ) r( 'dump', id, 'morph', ...nums( o.morphTargetInfluences ) );
@@ -196,9 +199,22 @@ function geometry( T, op ) {
 
 			}
 
+			case 'morphall': { // positions, normals and uvs, every vertex of a target one way
+
+				const b = new T.BoxGeometry( 1, 1, 1, 2, 1, 1 ), t = ( name, f ) => { const a = b.attributes[ name ]; return new T.Float32BufferAttribute( Array.from( a.array, ( v, i ) => f( v, i % a.itemSize, i ) ), a.itemSize ); }, base = v => op.rel ? 0 : v;
+				b.morphAttributes.position = [ t( 'position', ( v, k ) => base( v ) + op.v[ k ] ), t( 'position', ( v, k, i ) => base( v ) + Math.sin( i ) ), t( 'position', v => base( v ) + v ) ];
+				b.morphAttributes.normal = [ t( 'normal', ( v, k ) => base( v ) + op.v[ k ] / 4 ), t( 'normal', v => base( v ) - v ), t( 'normal', base ) ];
+				b.morphAttributes.uv = [ t( 'uv', ( v, k ) => base( v ) + op.v[ k ] ), t( 'uv', base ), t( 'uv', ( v, k, i ) => base( v ) + Math.cos( i ) ) ];
+				b.setAttribute( 'uv1', b.attributes.uv.clone() );
+				b.morphTargetsRelative = op.rel;
+				return b;
+
+			}
+
 			case 'skin': {
 
 				const b = new T.BoxGeometry( 0.6, 3, 0.6, 1, 4, 1 ), n = b.attributes.position.count, ix = [], w = [];
+				if ( op.morph ) b.morphAttributes.position = [ new T.Float32BufferAttribute( Array.from( b.attributes.position.array, v => v * 1.4 ), 3 ) ];
 				for ( let i = 0; i < n; i ++ ) { const y = b.attributes.position.getY( i ); const k = Math.min( 1, Math.max( 0, Math.floor( ( y + 1.5 ) / 1.5 ) ) ), f = ( ( y + 1.5 ) % 1.5 ) / 1.5; ix.push( k, k + 1, 0, 0 ); w.push( 1 - f, f, 0, 0 ); }
 				b.setAttribute( 'skinIndex', new T.Uint16BufferAttribute( ix, 4 ) ); b.setAttribute( 'skinWeight', new T.Float32BufferAttribute( w, 4 ) );
 				return b;
@@ -364,7 +380,7 @@ function hook( W, op, t ) {
 
 // ---- the ops -----------------------------------------------------------------------------------------------
 
-const _hit = h => [ h.distance, h.point.x, h.point.y, h.point.z, num( h.faceIndex ), num( h.instanceId ), num( h.batchId ), num( h.index ), h.uv ? h.uv.x : '-', h.normal ? h.normal.x : '-' ];
+const _hit = h => [ h.distance, h.point.x, h.point.y, h.point.z, num( h.faceIndex ), num( h.instanceId ), num( h.batchId ), num( h.index ), ...[ h.uv, h.uv1, h.normal, h.barycoord ].flatMap( v => v ? v.toArray() : '-' ), h.face ? h.face.materialIndex : '-' ];
 
 export const OPS = {
 
@@ -381,11 +397,12 @@ export const OPS = {
 		place( o, op );
 		if ( op.cast && ! o.isLight ) o.castShadow = o.receiveShadow = true;
 		const p = op.parent && W.get( op.parent );
-		if ( p ) { if ( p.isLOD && op.d !== undefined ) p.addLevel( o, op.d ); else p.add( o ); }
+		if ( p ) { if ( p.isLOD && op.d !== undefined ) p.addLevel( o, op.d, op.hy ); else p.add( o ); }
 
 	},
 
 	...PORT_OPS,
+	...NEWS_OPS,
 	copyof,
 	proxy,
 	hook,
@@ -484,7 +501,7 @@ export const OPS = {
 	reorder( W, op, t ) { if ( t.children.length > 1 ) { const c = t.children[ 0 ]; t.remove( c ); t.add( c ); } },
 
 	// ---- geometry
-	setgeo( W, op, t ) { const g = W.get( op.geo ); if ( g && t.geometry ) t.geometry = g; },
+	setgeo( W, op, t ) { const g = W.get( op.geo ); if ( g && t.geometry ) { t.geometry = g; if ( op.um && t.updateMorphTargets ) t.updateMorphTargets(); } },
 	newattr( W, op, t ) { const a = t.attributes.position; if ( a === undefined ) return; const n = a.clone(); for ( let i = 0; i < n.count; i ++ ) n.setX( i, n.getX( i ) * op.v[ 0 ] ); t.setAttribute( 'position', n ); },
 	pokeattr( W, op, t ) { const a = t.attributes[ op.attr ]; if ( a === undefined ) return; a.setX( op.k % a.count, op.v[ 0 ] ); if ( op.range ) a.addUpdateRange( 0, 3 ); if ( ! op.quiet ) a.needsUpdate = true; }, // (quiet: a raycast sees the write, WebGL does not)
 	delattr( W, op, t ) { t.deleteAttribute( op.attr ); },
@@ -603,7 +620,7 @@ export const OPS = {
 		const m = new W.T.Matrix4(), k = op.k % 4;
 		if ( op.how === 'set' ) t.setMatrixAt( k, m.makeTranslation( ...op.v ) );
 		else if ( op.how === 'visible' ) t.setVisibleAt( k, op.needs );
-		else if ( op.how === 'add' ) t.setMatrixAt( t.addInstance( op.k & 1 ), m.makeTranslation( ...op.v ) );
+		else if ( op.how === 'add' ) { const id = t.addInstance( op.k & 1 ); W.rec( 'added', id ); t.setMatrixAt( id, m.makeTranslation( ...op.v ) ); }
 		else if ( op.how === 'del' ) t.deleteInstance( k );
 		else if ( op.how === 'geo' ) t.setGeometryIdAt( k, op.k & 1 );
 		else if ( op.how === 'color' ) t.setColorAt( k, new W.T.Color( 0.1, 0.2, 0.3 ) );
@@ -659,6 +676,8 @@ export const OPS = {
 			if ( k.path === 'quaternion' ) return new T.QuaternionKeyframeTrack( at, ts, [ 0, 0, 0, 1, 0, 0.6, 0, 0.8, 0.6, 0, 0, 0.8 ] );
 			if ( k.path === 'visible' ) return new T.BooleanKeyframeTrack( at, ts, [ true, false, true ] );
 			if ( k.path === 'material.opacity' ) return new T.NumberKeyframeTrack( at, ts, [ 1, 0.2, 0.7 ] );
+			if ( k.path === 'material.color' ) return new T.ColorKeyframeTrack( at, ts, [ 0, 0.2, 1, 0.5, 0, 0.1, 1, 1, 0 ], k.smooth ? T.InterpolateSmooth : undefined );
+			if ( ! [ 'position', 'scale', 'morphTargetInfluences' ].includes( k.path ) ) return new T.NumberKeyframeTrack( at, ts, [ 0.1, v[ 1 ], v[ 2 ] ], k.smooth ? T.InterpolateSmooth : undefined ); // one component, or what cannot be bound
 			if ( k.path === 'morphTargetInfluences' ) return new T.NumberKeyframeTrack( at, ts, [ 0, 0, 1, 0.5, 0, 1 ] );
 			return new T.VectorKeyframeTrack( at, ts, [ v[ 0 ], v[ 1 ], v[ 2 ], 1, 2, v[ 0 ], v[ 2 ], 1, 0.5 ], k.smooth ? T.InterpolateSmooth : undefined );
 

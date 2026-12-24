@@ -10,6 +10,7 @@
 //   --kids        with direct edits of children arrays and parents (kids.mjs)
 //   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
 //   --depth, --ports     user code between shadow draws; solids, curves, tracks, bounds, attribute types (ports.mjs)
+//   --news        what r188 brought: LODs in transition, getVertexAttribute, endings, half floats, ... (news.mjs)
 //   --mix         some of all these, by seed
 //   (release.mjs plays all of them for a set time)
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
@@ -30,7 +31,19 @@ import { KNOWN } from './known.mjs';
 import { addKids } from './kids.mjs';
 import { addCopies, addFields, addProxies } from './own.mjs';
 import { addDepth, addPorts } from './ports.mjs';
+import { addNews } from './news.mjs';
 import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
+
+// Browsers have Float16Array, which r188's Float16BufferAttribute holds; Node 22 has it behind a flag: the same command again, with the flag
+if ( typeof Float16Array === 'undefined' && /^v2[23]\./.test( process.version ) && ! process.execArgv.includes( '--js-float16array' ) ) {
+
+	const c = spawn( process.execPath, [ '--js-float16array', ...process.execArgv, ...process.argv.slice( 1 ) ], { stdio: 'inherit' } );
+	for ( const s of [ 'SIGTERM', 'SIGINT', 'SIGHUP' ] ) process.on( s, () => c.kill( s ) );
+	const [ code, signal ] = await new Promise( done => c.on( 'close', ( ...a ) => done( a ) ) );
+	if ( signal ) { console.log( 'first-touch: ended by ' + signal ); process.exit( 2 ); }
+	process.exit( code );
+
+}
 
 os.setPriority( Math.max( os.getPriority(), 15 ) ); // long and hungry: whatever else the machine does goes first (its child processes inherit it)
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), subject = path.resolve( opt0( 'tree', tree ) );
@@ -54,14 +67,14 @@ function pristine() {
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
-const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts };
+const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts, news: addNews };
 // --mix: each program gets some of them, by its seed
 const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
 const generate = ( seed, avoid, pose ) => {
 
 	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid, pose ) );
 	// a pass may have put a first use of the object in front of what the filter had let through, or moved a level of a LOD
-	const again = KNOWN.filter( k => k.name === 'own-transform-late' || k.name === 'lod-level-elsewhere' ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
+	const again = KNOWN.filter( k => [ 'own-transform-late', 'lod-level-elsewhere', 'ray-in-vertex' ].includes( k.name ) ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
 	if ( l.length > 0 ) ( function clean( ops, inside ) {
 
 		for ( let i = ops.length - 1; i >= 0; i -- ) if ( again.some( f => f( ops[ i ], p, inside ) ) ) ops.splice( i, 1 ); else if ( ops[ i ].body ) clean( ops[ i ].body, ops[ i ] );

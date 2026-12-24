@@ -13,7 +13,7 @@ const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
 const J = path.join( tree, 'src/wasm/submit.js' ), K = path.join( tree, '3rs/kernel/src/submit/plan.rs' );
 const MUTANTS = [
-	[ 'user code inside setProgram not seen', J, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif', 'if ( false ) {\n\n\t\t\t\t\tif' ],
+	[ 'user code inside setProgram not seen', J, 'if ( userEpoch !== epoch0 || planSeq !== seq || (', 'if ( (' ],
 	[ 'user code inside setup not seen', J, '( bits & B_GEO ) !== 0 && ( userEpoch !== epoch0 || planSeq !== seq )', 'false' ],
 	[ 'matrix caches not compared', J, 'if ( j === n ) return;\n\tif ( n === 16 )', 'if ( n === 16 )' ],
 	[ 'matrix caches not written', J, 'for ( j = 0; j < n; j ++ ) c[ j ] = F64[ b + j ];', '' ],
@@ -27,8 +27,8 @@ const MUTANTS = [
 	[ 'wireframe materials planned', K, 'const MF_NOT: u32 = MF_HOOK | MF_WIRE | ', 'const MF_NOT: u32 = MF_HOOK | ' ],
 	// renders inside renders (scene `nested`). The block's count written once is an endless loop, so no mutant here; its list word is not read by the kernel
 	[ 'the parameter block written once per list', J, 'U32[ Q + 2 ] = base;', 'if ( replans === 0 ) U32[ Q + 2 ] = base;' ],
-	[ 'caches of an open run not written before user code', J, 'openCtx = null; syncCaches( c, openK );', 'openCtx = null;' ],
-	[ 'a nested plan in setProgram not seen', J, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif', 'if ( userEpoch !== epoch0 ) {\n\n\t\t\t\t\tif' ],
+	[ 'caches of an open run not written before user code', J, 'function flushOpen() { if ( runCtx !== null ) syncCaches( runCtx, runK ); }', 'function flushOpen() {}' ],
+	// (not a mutant: 'a nested plan in setProgram not seen'. A render inside a render moves the user epoch by itself)
 	[ 'the buffer record of whatever state is bound', J, 'bind !== null && bind.index === index', 'bind !== null' ]
 ];
 
