@@ -879,10 +879,14 @@ function space( name, init ) {
 
 }
 
+// The same object in V8's fast mode. One accessor in an object literal is enough to make V8 keep all of it as a hash table (Node 22,
+// Chrome 156), and then every slab.F64, slab.malloc( n ) and slab.crossings ++ is a lookup. Defined onto an object it is not.
+export const fast = o => Object.defineProperties( {}, Object.getOwnPropertyDescriptors( o ) );
+
 /**
  * The seam's interface for organ glue modules (src/wasm/<organ>.js).
  */
-export const slab = {
+export const slab = fast( {
 
 	/** Number of calls into wasm so far, every kind. Organs: `slab.crossings ++` at each of your own calls. */
 	crossings: 0,
@@ -1003,7 +1007,7 @@ export const slab = {
 
 	organOff
 
-};
+} );
 
 const COL_XF = wasmBroken ? null : addColumn( 'xf', Float64Array, 42 );
 const COL_META = wasmBroken ? null : addColumn( 'meta', Uint8Array, META_BYTES );
