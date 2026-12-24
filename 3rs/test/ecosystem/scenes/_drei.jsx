@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import * as React from 'react';
 import { createRoot, extend, advance, useThree, events } from '@react-three/fiber';
 import { Instances, Instance, Merged, Text, Line, Bvh, Float, Billboard, Edges, Outlines, OrbitControls, TransformControls, Detailed, RoundedBox, Center, MeshTransmissionMaterial, MeshReflectorMaterial, ContactShadows, Environment, Lightformer, RenderTexture, PerspectiveCamera, Clone, Trail, Sparkles, Stars, Decal, MeshWobbleMaterial, Grid, SoftShadows, AccumulativeShadows, RandomizedLight, useFBO, Segments, Segment, Points, Point, ScrollControls, PivotControls } from '@react-three/drei';
+import { preloadFont, configureTextBuilder } from 'troika-three-text';
 extend( THREE );
+configureTextBuilder( { useWorker: false } );
 const store = {}, q = new URLSearchParams( location.search );
 const mat = new THREE.MeshStandardMaterial( { color: 'teal' } ), A = new THREE.Mesh( new THREE.BoxGeometry( 0.4, 0.4, 0.4 ), mat ), B = new THREE.Mesh( new THREE.SphereGeometry( 0.3, 10, 8 ), mat );
 const proto = new THREE.Group(); proto.name = 'proto'; proto.add( new THREE.Mesh( A.geometry, mat ), new THREE.Mesh( B.geometry, mat ) ); proto.children[ 1 ].position.y = 0.5;
@@ -13,7 +15,7 @@ const GROUPS = [
 		<Merged meshes={ [ A, B ] }>{ ( X, Y ) => <><X position={ [ - 3, 0, 0 ] } /><X position={ [ - 3, 1, step * 0.1 ] } /><Y position={ [ - 2, 0, 0 ] } color="red" /></> }</Merged>
 		<Segments limit={ 10 } lineWidth={ 2 }>{ [ 0, 1, 2 ].map( i => <Segment key={ i } start={ [ i, 0, 0 ] } end={ [ i, 1 + step * 0.1, 0 ] } color="yellow" /> ) }</Segments><Points limit={ 10 }><pointsMaterial vertexColors size={ 0.2 } />{ [ 0, 1, 2, 3 ].map( i => <Point key={ i } position={ [ i, - 1, 0 ] } color="lime" /> ) }</Points></>,
 	step => <><Bvh firstHitOnly enabled={ step !== 4 }><mesh name="knot"><torusKnotGeometry args={ [ 0.6, 0.2, 64, 8 ] } /><meshStandardMaterial /><Edges threshold={ 20 } color="white" /><Outlines thickness={ 0.05 } color="red" /></mesh></Bvh>
-		<Float speed={ 4 } floatIntensity={ 2 }><Text name="text" font="/assets/fonts/ttf/kenpixel.ttf" fontSize={ 0.5 } position={ [ 0, 1.6, 0 ] } outlineWidth={ step > 2 ? 0.03 : 0 }>{ 'step ' + step }</Text></Float>
+		<Float speed={ 4 } floatIntensity={ 2 }><Text name="text" castShadow receiveShadow font="/assets/fonts/ttf/kenpixel.ttf" fontSize={ 0.5 } position={ [ 0, 1.6, 0 ] } outlineWidth={ step > 2 ? 0.03 : 0 }>{ 'step ' + step }</Text></Float>
 		<Billboard position={ [ - 2, 0, 0 ] }><mesh><planeGeometry /><meshBasicMaterial color="purple" side={ THREE.DoubleSide } /></mesh></Billboard>
 		<Line points={ [ [ - 3, - 1, 0 ], [ 0, - 2, 0 ], [ 3, - 1, step * 0.2 ] ] } color="orange" lineWidth={ 3 } /><Center top><RoundedBox args={ [ 0.6, 0.6, 0.6 ] } radius={ 0.1 }><meshStandardMaterial color="gold" /></RoundedBox></Center></>,
 	step => <><Detailed distances={ [ 0, 9, 14 ] } position={ [ - 2, 1, step - 3 ] }><mesh><sphereGeometry args={ [ 0.5, 24, 16 ] } /><meshNormalMaterial /></mesh><mesh><sphereGeometry args={ [ 0.5, 8, 6 ] } /><meshNormalMaterial /></mesh><mesh><boxGeometry /><meshNormalMaterial /></mesh></Detailed>
@@ -32,6 +34,7 @@ export async function drei( ctx, k ) {
 
 	store.ctx = ctx; const renderer = ctx.renderer(), root = createRoot( ctx.canvas );
 	await root.configure( { gl: renderer, frameloop: 'never', events, size: { width: 320, height: 180, top: 0, left: 0 }, dpr: 1, shadows: true, camera: { position: [ 0, 0, 9 ], fov: 50 } } );
+	if ( k === 1 ) { let ok = false; preloadFont( { font: '/assets/fonts/ttf/kenpixel.ttf', characters: 'step 0123456789' }, () => { ok = true; } ); await ctx.settle( () => ok ); }
 	let step = 0; root.render( <App step={ 0 } k={ k } /> ); await ctx.settle( () => store.three !== undefined ); await ctx.tick( 20, false ); store.three.events.connect?.( ctx.canvas );
 	const ev = ( t, x, y ) => ctx.canvas.dispatchEvent( new PointerEvent( t, { clientX: x, clientY: y, bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0 } ) );
 	return { scene: () => store.three.scene, camera: () => store.three.camera, frames: 36, redraw: () => renderer.render( store.three.scene, store.three.camera ), frame( f ) { if ( f % 6 === 5 ) root.render( <App step={ ++ step } k={ k } /> ); if ( f % 4 === 1 ) ev( 'pointermove', 60 + f * 5, 50 + f ); advance( f / 60, true ); }, async dispose() { root.unmount(); await ctx.tick( 60, false ); delete store.three; } };

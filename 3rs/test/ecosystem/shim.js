@@ -5,7 +5,7 @@
 	const E = globalThis.ECO = { frames: [ [] ], out: [], live: {}, counts: {}, draws: 0 };
 	const q = new URLSearchParams( location.search );
 	E.variant = q.get( 'variant' );
-	globalThis.__3RS = q.get( 'variant' ) === 'forced' ? { alwaysWasm: true, submitDecline: false, raycastMinTriangles: 1 } : q.get( 'variant' ) === 'off' ? { off: true } : {};
+	globalThis.__3RS = q.get( 'variant' ) === 'forced' ? { alwaysWasm: true, submitDecline: false, raycastMinTriangles: 1 } : q.get( 'variant' ) === 'off' ? { off: true } : q.get( 'variant' ).startsWith( 'fetched' ) ? { deferKernel: true } : {};
 
 	// ---- random, clock, timers
 	let seed = 12345;
@@ -36,7 +36,7 @@
 			now += 1000 / 60;
 			for ( ;; ) { const due = timers.filter( t => t.at <= now ).sort( ( a, b ) => a.at - b.at || a.id - b.id )[ 0 ]; if ( ! due ) break; timers.splice( timers.indexOf( due ), 1 ); guard( due.f ); }
 			const r = raf; raf = []; for ( const [ , f ] of r ) guard( () => f( now ) );
-			await breathe(); await breathe();
+			await breathe( E.slow | 0 ); await breathe();
 
 		}
 
@@ -72,7 +72,6 @@
 		proto[ fn ] = function ( ...a ) {
 
 			let r, threw = null;
-			if ( E.mute === true ) return orig.apply( this, a );
 			let s = strs[ fn ] || ( strs[ fn ] = fn + '(' );
 			let args = a;
 			if ( slot !== null && args[ slot[ 1 ] ] !== undefined && typeof args[ slot[ 0 ] ] === 'object' ) { // the slice the call selects

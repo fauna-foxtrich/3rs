@@ -9,6 +9,6 @@ export default ctx => {
 	const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera( 50, 16 / 9, 0.1, 100 ); camera.position.z = 8;
 	const light = new THREE.DirectionalLight(); light.castShadow = true; light.position.z = 5; scene.add( light );
 	const geo = new THREE.BoxGeometry(); for ( let i = 0; i < 6; i ++ ) { const m = new ( i === 3 ? Label : THREE.Mesh )( geo, new THREE.MeshStandardMaterial() ); m.position.x = i * 1.5 - 4; m.castShadow = true; scene.add( m ); }
-	return { scene, camera, frames: 3, frame() { renderer.render( scene, camera ); }, dispose() { geo.dispose(); light.dispose(); } };
+	return { scene, camera, frames: 12, frame() { renderer.render( scene, camera ); }, dispose() { geo.dispose(); light.dispose(); } };
 
 };

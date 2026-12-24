@@ -7,11 +7,11 @@ class Marker extends THREE.Mesh { tag = 1; } // class fields, as extend()ed elem
 extend( { Marker } );
 const V = new THREE.Vector3( 0, 2, 0 ), other = new THREE.Object3D(); other.position.set( 1, 2, 3 ); other.rotation.set( 0.1, 0.2, 0.3 );
 const store = {};
-function Box( { ctx, i, on } ) {
+function Box( { ctx, i, on, step } ) {
 
 	const ref = React.useRef(), [ hot, setHot ] = React.useState( false );
 	useFrame( ( s, d ) => { ref.current.rotation.x += d; ref.current.position.y = Math.sin( s.clock.elapsedTime + i ) * 0.3; } );
-	return <mesh ref={ ref } name={ 'box' + i } position-x={ i - 3 } scale={ hot ? 1.5 : 1 } castShadow receiveShadow onPointerOver={ () => { ctx.note( 'over', i ); setHot( true ); } } onPointerOut={ () => setHot( false ) } onClick={ e => { e.stopPropagation(); ctx.note( 'click', i ); } }>
+	return <mesh ref={ ref } name={ 'box' + i } position-x={ i - 3 } scale={ hot ? 1.5 : 1 } castShadow={ step !== 5 || i > 2 } receiveShadow onPointerOver={ () => { ctx.note( 'over', i ); setHot( true ); } } onPointerOut={ () => setHot( false ) } onClick={ e => { e.stopPropagation(); ctx.note( 'click', i ); } }>
 		<boxGeometry args={ [ 0.7, 0.7, 0.7 ] } />{ on ? <meshStandardMaterial color={ hot ? 'hotpink' : 'orange' } /> : <meshBasicMaterial color="blue" /> }
 	</mesh>;
 
@@ -25,7 +25,7 @@ function App( { ctx, step } ) {
 	return <>
 		<ambientLight intensity={ 0.5 } /><directionalLight position={ [ 3, 5, 8 ] } castShadow shadow-mapSize={ [ 256, 256 ] } shadow-camera-far={ 40 }><orthographicCamera attach="shadow-camera" args={ [ - 8, 8, 8, - 8, 0.1, 50 ] } /></directionalLight>
 		<fog attach="fog" args={ [ 'black', 5, 40 ] } />{ step > 1 && <color attach="background" args={ [ '#223' ] } /> }
-		<group name="row" position={ step === 1 ? V : undefined } { ...( step === 2 ? { rotation: other.rotation, quaternion: undefined } : {} ) }>{ list.map( i => <Box key={ i } i={ i } ctx={ ctx } on={ step % 2 === 0 } /> ) }</group>
+		<group name="row" position={ step === 1 ? V : undefined } { ...( step === 2 ? { rotation: other.rotation, quaternion: undefined } : {} ) }>{ list.map( i => <Box key={ i } i={ i } ctx={ ctx } step={ step } on={ step % 2 === 0 } /> ) }</group>
 		<mesh name="shapes" position={ step < 5 ? other.position : [ - 1, - 1, 0 ] } quaternion={ other.quaternion } { ...( step < 4 ? { renderOrder: 2, visible: true, layers: new THREE.Layers(), 'frustumCulled': false, up: [ 0, 0, 1 ], scale: new THREE.Vector3( 2, 1, 1 ) } : {} ) }>
 			<torusGeometry args={ [ 0.5, 0.2, 8, 12 + step ] } />{ step < 3 ? <><meshBasicMaterial attach="material-0" color="red" /><meshBasicMaterial attach="material-1" color="lime" /></> : <meshStandardMaterial transparent opacity={ 0.5 } /> }
 		</mesh>
