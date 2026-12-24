@@ -1,0 +1,33 @@
+<!DOCTYPE html><meta charset="utf-8"><title>3rs: timing</title><link rel="icon" href="data:,"><style>body{margin:0}iframe{border:0;display:block;width:800px;height:500px}</style><body><script type="module">
+if ( location.search === '' ) { // the tab: one iframe after another
+
+	for ( const c of await ( await fetch( '/cells' ) ).json() ) {
+
+		await fetch( '/started' );
+		const f = document.createElement( 'iframe' ), said = new Promise( r => { window.onmessage = e => r( e.data ); } );
+		f.src = `?tree=${ c.tree }&scene=${ c.scene }`; document.body.append( f );
+		const r = await said; f.remove();
+		await fetch( '/row', { method: 'POST', body: JSON.stringify( { ...c, ...r } ) } );
+		await new Promise( r => setTimeout( r, 300 ) );
+
+	}
+
+	await fetch( '/end', { method: 'POST' } ); window.close();
+
+} else try {
+
+	const { build } = await import( '/@survey/scenes.js' );
+	const q = new URLSearchParams( location.search ), prefix = `/@t/${ q.get( 'tree' ) }/`, [ kind, n ] = q.get( 'scene' ).split( ':' ), turn = () => new Promise( r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage( 0 ); } );
+	const T = await import( prefix + 'src/Three.js' ), t0 = performance.now(), S = await build( T, kind, Number( n ), { prefix } ), buildMs = performance.now() - t0, gl = S.renderer.getContext(), px = new Uint8Array( 4 );
+	const ours = await import( prefix + 'src/wasm/cull.js' ).catch( () => null );
+	let f = 0;
+	const wait = () => gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px );
+	const block = async ( n, picture ) => { let t = 0; for ( let i = 0; i < n; i ++ ) { const a = performance.now(); if ( S.mutate ) S.mutate( f ); S.render(); if ( picture ) wait(); t += performance.now() - a; f ++; if ( ! picture ) wait(); await turn(); } return t / n; };
+	await block( 60, true );
+	const cpu = await block( 60, false ), frame = await block( 60, true );
+	for ( const end = performance.now() + 5000; f < 1000 && performance.now() < end; ) await block( 20, true );
+	const from = f, cpu2 = await block( 60, false ), frame2 = await block( 60, true );
+	parent.postMessage( { cpu, frame, cpu2, frame2, from, buildMs, calls: S.renderer.info.render.calls, ran: ours ? ours.coverage.handled / f : 0 } );
+
+} catch ( e ) { parent.postMessage( { error: String( e.stack || e ) } ); }
+</script></body>
