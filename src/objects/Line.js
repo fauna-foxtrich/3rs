@@ -9,7 +9,7 @@ import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
-import { PICK_MIN, pickLineDistances, rays, tooFew } from '../wasm/pick.js';
+import { raysFor } from '../wasm/pick.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
 const _vEnd = /*@__PURE__*/ new Vector3();
@@ -152,14 +152,6 @@ class Line extends Object3D {
 		if ( geometry.index === null ) {
 
 			const positionAttribute = geometry.attributes.position;
-
-			const distances = positionAttribute.count >= PICK_MIN.distances ? pickLineDistances( positionAttribute, 0 ) : null; // 3rs picking: the loop below in one wasm call
-			if ( distances !== null ) {
-
-				geometry.setAttribute( 'lineDistance', new Float32BufferAttribute( distances, 1 ) ); return this;
-
-			}
-
 			const lineDistances = [ 0 ];
 
 			for ( let i = 1, l = positionAttribute.count; i < l; i ++ ) {
@@ -235,7 +227,8 @@ class Line extends Object3D {
 		const localThreshold = threshold / ( ( this.scale.x + this.scale.y + this.scale.z ) / 3 );
 		const localThresholdSq = localThreshold * localThreshold;
 
-		if ( rays() !== null && tooFew( geometry, PICK_MIN.segments ) === false && rays().lines( this, raycaster, intersects, _ray, localThresholdSq, checkIntersection ) ) return; // 3rs picking: the loops below in one wasm call
+		const organ = raysFor( geometry, 'segments' );
+		if ( organ !== null && organ.lines( this, raycaster, intersects, _ray, localThresholdSq, checkIntersection ) ) return; // 3rs picking: the loops below in one wasm call
 
 		const step = this.isLineSegments ? 2 : 1;
 

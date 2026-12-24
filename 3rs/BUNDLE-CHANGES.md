@@ -15,3 +15,7 @@ Scene+Mesh+BoxGeometry+camera: +10 KB the picking organ's bounds half: src/wasm/
 WebGLRenderer app: +10 KB as above (measured +9,434 B)
 +Raycaster: +17 KB as above, plus the ray half: its glue and 10 KB raw more in raycast.wasm (measured +16,831 B)
 WebGLRenderer app: +4 KB two branches merged as one set, integ/touch: S8 (declared above; 2,278 B at 223192c) and test/first-touch's fixes for user code that changes the scene in the middle of a pass or a draw (934 B on their own at b3c111b, inside the undeclared allowance): src/wasm/slab.js, shadow.js, cull.js, submit.js (measured together +3,421 B min+gzip at fcbfa41 against 7edcaba)
+WebGLRenderer app: +3 KB four fix branches merged as one set, integ/fixes: slot identity (stamp.js), children and parent as accessors (kids.js), area4's getter checks (getters.js), the first-touch fixes; each inside the allowance on its own (measured together +2,625 B min+gzip at ef67922 against 378ab0e)
+Scene+Mesh+BoxGeometry+camera: +3 KB as above (measured +2,383 B)
++Raycaster: +3 KB as above (measured +2,654 B)
++AnimationMixer: +3 KB as above (measured +2,369 B)

@@ -9,7 +9,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { Matrix3 } from '../math/Matrix3.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { arrayNeedsUint32, warn, error } from '../utils.js';
-import { raycastRelease } from '../wasm/raycast.js';
+import { pick } from '../wasm/pick.js';
 import { spaceDispose } from '../wasm/dispose.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
 
@@ -1034,7 +1034,7 @@ class BufferGeometry extends EventDispatcher {
 			}
 
 			// the kernel also runs normalizeNormals(), unless that method has been overridden
-			const fused = this.normalizeNormals === BufferGeometry.prototype.normalizeNormals;
+			const fused = this.normalizeNormals === _stockNormalizeNormals;
 
 			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) {
 
@@ -1517,10 +1517,12 @@ class BufferGeometry extends EventDispatcher {
 
 		this.dispatchEvent( { type: 'dispose' } );
 
-		raycastRelease( this ); // 3rs organ "raycast": free the wasm copy now, not at garbage collection
+		if ( pick.rays !== null ) pick.rays.release( this ); // 3rs organ "raycast": free the wasm copy now, not at garbage collection
 
 	}
 
 }
+
+const _stockNormalizeNormals = /*@__PURE__*/ ( () => BufferGeometry.prototype.normalizeNormals )(); // 3rs: before user code can patch it
 
 export { BufferGeometry };

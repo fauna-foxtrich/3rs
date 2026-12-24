@@ -3,9 +3,8 @@ import { Ray } from '../math/Ray.js';
 import { Layers } from './Layers.js';
 import { error } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
-import { raycastWasm } from '../wasm/raycast.js';
-import { RAYCAST_WASM } from '../wasm/raycast.wasm.js';
-import { pickRays, pickBindRays } from '../wasm/pick.js';
+import { kidsOf } from '../wasm/kids.js';
+import { bindRays } from '../wasm/pickrays.js';
 
 const _matrix = /*@__PURE__*/ new Matrix4();
 
@@ -26,8 +25,7 @@ class Raycaster {
 	 */
 	constructor( origin, direction, near = 0, far = Infinity ) {
 
-		raycastWasm( RAYCAST_WASM ); // 3rs: the raycast organ's module comes with this class, so a bundle without Raycaster leaves it out
-		pickBindRays( pickRays ); // 3rs picking: the same for its glue
+		bindRays(); // 3rs: the raycast and picking organs come with this class, so a bundle without Raycaster leaves them out
 
 		/**
 		 * The ray used for raycasting.
@@ -260,7 +258,7 @@ function intersect( object, raycaster, intersects, recursive ) {
 
 	if ( propagate === true && recursive === true ) {
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 

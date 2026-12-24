@@ -1,0 +1,20 @@
+{
+"about": "A hook gives the camera new layers after the submit organ has planned a list so often that it leaves the rest to three.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.711,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o13","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o14","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o15","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o16","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o17","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o18","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0"},
+{"op":"matprop","on":"m3","prop":"depthWrite","v":false,"needs":false},
+{"op":"hook","nth":5,"when":"post","on":"m3","point":"onBeforeRender","body":[{"op":"layers","on":"c0","v":2}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

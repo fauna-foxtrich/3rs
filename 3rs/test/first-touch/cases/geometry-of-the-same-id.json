@@ -1,0 +1,16 @@
+{
+"about": "A mesh with a geometry, and a mesh made by Object.create with a Proxy of it: three finds one binding state for both, by the id.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"ortho"},
+{"op":"mat","id":"m3","type":"basic","c":0.61,"transparent":false,"side":0,"map":false},
+{"op":"geo","id":"g8","shape":"box"},
+{"op":"obj","id":"o9","kind":"mesh","parent":"s0","geo":"g8","mat":["m3"]},
+{"op":"proxy","on":"g8","how":"hold"},
+{"op":"copyof","on":"o9","id":"q2o","how":"create","parent":"s0"},
+{"op":"setgeo","on":"q2o","geo":"g8"},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

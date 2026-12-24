@@ -607,15 +607,13 @@ export function run( ctx ) {
 
 		// prototypes patched after everything has run, and often enough for the raycast organ to have built its BVH
 		for ( let k = 0; k < 40; k ++ ) hits( 'before patches', c.intersectObject( root ) );
-		// ( `cast` false: the BVH of the raycast organ, which a plain Mesh goes to first, does not look for a patched
-		// attribute getter, on trunk as here; 3rs/reports/picking.md )
-		const patch = ( proto, key, make, label, cast = true ) => {
+		const patch = ( proto, key, make, label ) => {
 
 			const stock = proto[ key ];
 			proto[ key ] = make( stock );
 			try {
 
-				hits( label, cast ? c.intersectObject( root ) : c.intersectObjects( root.children.slice( 0, 2 ) ) );
+				hits( label, c.intersectObject( root ) );
 				box( label + ' box', new T.Box3().setFromObject( root, true ) );
 				box( label + ' loose', new T.Box3().setFromObject( root ) );
 				box( label + ' attr', new T.Box3().setFromBufferAttribute( new T.BufferAttribute( Int8Array.from( cloud( 12 ), x => x * 100 ), 3, true ) ) );
@@ -634,8 +632,8 @@ export function run( ctx ) {
 
 		};
 
-		patch( T.BufferAttribute.prototype, 'getX', off, 'patched getX', false );
-		patch( T.BufferAttribute.prototype, 'getZ', off, 'patched getZ', false );
+		patch( T.BufferAttribute.prototype, 'getX', off, 'patched getX' );
+		patch( T.BufferAttribute.prototype, 'getZ', off, 'patched getZ' );
 		patch( T.Mesh.prototype, 'getVertexPosition', f => function ( i, v ) {
 
 			f.call( this, i, v ); v.x += 0.3; return v; // sideways: the ray meets other triangles

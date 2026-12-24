@@ -1,0 +1,10 @@
+const v=process.argv[2];const T=await import(process.cwd()+'/b/'+v+'/src/Three.js');
+const med=a=>a.sort((x,y)=>x-y)[a.length>>1];const time=(f,n,pre)=>{const r=[];for(let i=0;i<n;i++){const s=pre?pre():0;const t=performance.now();f(s);r.push(performance.now()-t)}return med(r.slice(n>>2))};
+const big=new T.SphereGeometry(1,256,128);const out={};
+out.box100=time(()=>new T.BoxGeometry(1,1,1,40,40,40),60);out.sphere=time(()=>new T.SphereGeometry(1,200,100),60);
+out.bsphere=time(()=>big.computeBoundingSphere(),200);out.normals=time(()=>big.computeVertexNormals(),120);out.applyM4=time(()=>big.applyMatrix4(new T.Matrix4().makeRotationX(.01)),120);out.nonidx=time(()=>big.toNonIndexed(),60);
+const m=new T.Mesh(new T.SphereGeometry(1,256,128));m.updateMatrixWorld();const r=new T.Raycaster();let k=0;out.ray1k=time(()=>{for(let i=0;i<300;i++){r.ray.origin.set(Math.sin(k++)*.8,Math.cos(k*1.3)*.8,5);r.ray.direction.set(0,0,-1);r.intersectObject(m)}},60);
+const s=new T.Scene();for(let i=0;i<20000;i++){const o=new T.Object3D();s.add(o)}out.umw20k=time(()=>{for(const o of s.children)o.position.x+=.1;const t=performance.now();s.updateMatrixWorld();},120);
+const g=[];const tr=[];for(let i=0;i<400;i++){const o=new T.Object3D();o.name='o'+i;s.add(o);tr.push(new T.QuaternionKeyframeTrack('o'+i+'.quaternion',[0,1,2],[0,0,0,1,0,.7,0,.7,0,1,0,0]),new T.VectorKeyframeTrack('o'+i+'.position',[0,1,2],[0,0,0,1,1,1,2,2,2]))}const mx=new T.AnimationMixer(s);mx.clipAction(new T.AnimationClip('c',2,tr)).play();out.mixer=time(()=>mx.update(.016),400);
+const sh=new T.Shape();for(let i=0;i<400;i++){const a=i/400*Math.PI*2,q=1+.3*Math.sin(a*9);sh[i?'lineTo':'moveTo'](Math.cos(a)*q,Math.sin(a)*q)}out.shape=time(()=>new T.ShapeGeometry(sh),80);
+console.log(JSON.stringify(out));

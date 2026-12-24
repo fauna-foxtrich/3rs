@@ -1,0 +1,12 @@
+{
+"about": "B22. A patched PropertyMixer.apply that uncaches the mixer's root: r187's loop throws at the next binding, 3rs has none left and goes on.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"o1","kind":"object","parent":"s0"},
+{"op":"obj","id":"o2","kind":"object","parent":"s0"},
+{"op":"mixer","on":"s0","id":"x3","tracks":[{"node":"o1","path":"visible"},{"node":"o2","path":"visible"}],"v":[1,2,3],"play":true},
+{"op":"hook","nth":1,"when":"post","on":"x3a","point":"mixerApply","k":0,"body":[{"op":"act","on":"x3a","how":"uncache","v":[0,0,0]}]},
+{"op":"mix","on":"x3","dt":0.2}
+]
+}

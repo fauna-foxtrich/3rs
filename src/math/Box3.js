@@ -1,7 +1,7 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
 import { worldOf } from '../wasm/slab.js';
-import { PICK_MIN, pickArray, pickAttribute, pickBoxTree, pickVertices } from '../wasm/pick.js';
+import { kidsOf } from '../wasm/kids.js';
 
 /**
  * Represents an axis-aligned bounding box (AABB) in 3D space.
@@ -67,8 +67,6 @@ class Box3 {
 	 */
 	setFromArray( array ) {
 
-		if ( array.length >= 3 * PICK_MIN.array && pickArray( this, array, _stock[ 0 ] ) ) return this; // 3rs picking ( the size here: below it, nothing of the glue gets into this function's compiled code )
-
 		this.makeEmpty();
 
 		for ( let i = 0, il = array.length; i < il; i += 3 ) {
@@ -90,8 +88,7 @@ class Box3 {
 	 */
 	setFromBufferAttribute( attribute ) {
 
-		if ( geomOn() && this.expandByPoint === _stock[ 0 ] && geomBox( this, attribute ) ) return this;
-		if ( attribute.count >= PICK_MIN.attribute && pickAttribute( this, attribute, _stock[ 0 ] ) ) return this; // 3rs picking
+		if ( geomOn() && this.expandByPoint === _stockExpand && geomBox( this, attribute ) ) return this;
 
 		this.makeEmpty();
 
@@ -310,8 +307,6 @@ class Box3 {
 	 */
 	expandByObject( object, precise = false ) {
 
-		if ( pickBoxTree( this, object, precise, _stock ) ) return this; // 3rs picking: a whole tree
-
 		// Computes the world-axis-aligned bounding box of an object (including its children),
 		// accounting for both the object's, and children's, world transforms
 
@@ -328,10 +323,7 @@ class Box3 {
 
 			if ( precise === true && positionAttribute !== undefined && object.isInstancedMesh !== true && object.isBatchedMesh !== true ) {
 
-				// 3rs picking: the loop in one wasm call
-				const done = positionAttribute.count >= PICK_MIN.deformedVertices && pickVertices( this, object, positionAttribute, _stock[ 0 ] );
-
-				for ( let i = 0, l = done ? 0 : positionAttribute.count; i < l; i ++ ) {
+				for ( let i = 0, l = positionAttribute.count; i < l; i ++ ) {
 
 					if ( object.isMesh === true ) {
 
@@ -385,7 +377,7 @@ class Box3 {
 
 		}
 
-		const children = object.children;
+		const children = kidsOf( object );
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
@@ -820,7 +812,6 @@ function satForAxes( axes, v0, v1, v2, extents ) {
 
 }
 
-// 3rs picking: three's own methods, as they are when this module loads
-const _stock = /*@__PURE__*/ ( ( p = Box3.prototype ) => [ p.expandByPoint, p.expandByObject, p.union, p.applyMatrix4, p.setFromPoints, p.copy, p ] )();
+const _stockExpand = /*@__PURE__*/ ( () => Box3.prototype.expandByPoint )(); // 3rs geom: before user code can patch it
 
 export { Box3 };

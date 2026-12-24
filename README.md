@@ -31,9 +31,6 @@ What it does not yet check: pixels and speed on a real GPU (the `--full` mode ex
 
 Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Fixes are being written.
 
-- **Editing `.children` directly is ignored.** After `group.children.length = 0`, `children = []`, `splice` or `filter`, removed objects are still drawn. `add`, `remove` and `clear` work.
-- **A material or geometry copied with `Object.assign` or `Object.create`** after its source was rendered is drawn as the source. `clone()` works.
-- **After the WebGL context is lost and restored**, some draws use the old context's buffers.
 - **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, works before the object's first render and is ignored after it.
 
 Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
@@ -64,7 +61,11 @@ Yes, where materials are shared; level with stock where every mesh has its own m
 | Shapes, extrusion, tubes, text, curves | 1.2–9x (extrude 5.4x, tube 8–9x, text 4.6x, earcut 1.2–1.5x) | |
 | Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x) |
 
-Size: a typical bundled app ships 1.34–1.44x what stock three.js ships (each organ's wasm is loaded only when its feature is used).
+Building and walking a tree costs more than in stock, since `children` and `parent` are accessors that notice direct edits: `new Object3D` 2.2 against 1.4 µs, `traverse` 38–43 against 27–29 ns per object, your own loop over `children` 39 against 12, a walk up `parent` 38 against 9 (Mac, Node; [`children.md`](3rs/reports/children.md)).
+
+Size, the largest cost today (min+gzip, wasm embedded): an app with `WebGLRenderer` ships about 211 KB against stock's 135 KB (1.56x); smaller entries grow more in proportion (`Object3D` alone 49 KB against 15 KB, with `Raycaster` 105 KB against 34 KB). A [study](3rs/reports/size-study.md) puts the renderer app at about 179 KB with changes that cost no frame time; those are being built.
+
+The committed `build/` folder still holds stock three.js r187. To run this port, import from `src/Three.js` or build it yourself.
 
 Drop-in has edges. Some properties are now accessors and so do not appear in `Object.keys` or a spread; a few internal arrays are replaced when wasm memory grows; one stock bug (phantom raycast hits for rays lying in a triangle's plane) is not reproduced. They are listed in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md) and the organ reports.
 
