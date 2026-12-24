@@ -26,6 +26,7 @@
 			const pristine = q.get( 'three' ) === 'pristine';
 			const THREE = await import( pristine ? '/3rs/bench/_r187/src/Three.js' : 'three' );
 			const BGU = await import( pristine ? '/3rs/bench/_r187/examples/jsm/utils/BufferGeometryUtils.js' : '../../examples/jsm/utils/BufferGeometryUtils.js' );
+			if ( ! pristine ) await ( await import( '../gate/pages/organs.js' ) ).organsHere( new URL( '../../', location.href ).href );
 			globalThis.__geomTest = pristine ? { stats: { crossings: 0 }, arena: false } : THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
 			const side = pristine ? 'stock' : ( q.get( 'side' ) || 'both' );
 			const log = line => { document.getElementById( 'log' ).textContent += line + '\n'; console.log( line ); };
