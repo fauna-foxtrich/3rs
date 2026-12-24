@@ -70,10 +70,10 @@ Over the 2 KB budget; declared in BUNDLE-CHANGES.md. geom.wasm 24.3 to 35.4 KB r
 Differential scenario `scenarios/picking.js` (gate entry `picking.scenario.mjs`), stock against the kernel, every field of every hit in raw and sorted order: all
 storage types, normalized, interleaved, morphed (relative and absolute), skinned (missing bone too), drawRange, groups, NaN / Infinity / -0, zero and NaN directions,
 near / far, thresholds, ties, layers, overridden and nested raycasts, handed-out and replaced matrices, getters and a `push` that change the scene
-between hits, patched prototypes, aliasing. Results of the final run: THOR_RESULT
+between hits, patched prototypes, aliasing. Results of the final run: commit f492a04 on Thor, Chrome, no minimum sizes: 6 seeds, 5,221 to 5,375 records each, bit-exact. In the same run raycast-rays, geom-ops and anim-skeleton, 6 seeds each, bit-exact; gate deviations pass, unit +0 -0, oracle 4,985 cases x 3 (45 within tolerance, as on a clean tree there). batched (2 seeds) and growth-hazards (1 seed), on hearth, commit 7f94dfb: bit-exact.
 
 `3rs/test/picking/lifetime.mjs`: no user object kept after any entry point, also after a throw. Trunk's retention test: 292 cases, none keeps more than r187.
-Mutants (`3rs/tools/picking-mutants.py`): MUTANT_RESULT Six survived the first run: three could only add candidates, which stock's check removes, and
+Mutants (`3rs/tools/picking-mutants.py`): 35 of 35 killed (same Thor run). Six survived the first run: three could only add candidates, which stock's check removes, and
 were replaced by ones that lose hits; three showed gaps in the scenario, which was extended until they were killed.
 
 Seen in other scenarios, the same on trunk: `batched.js` throws in its growth case with more than 2 seeds in one page (getBoundingBoxAt, undefined geometry info); the
