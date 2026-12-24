@@ -8,3 +8,6 @@
 - 16:31 `object.position` redefined + updateMatrix differs on trunk already (anim-patch.md): scenario looks before any matrix pass.
 - 16:32 stock's optimize and interpolants never return on a fractional value size: scenario skips those calls.
 - 16:33 16 seeds bit-exact in Node.
+- Mac timing set the minimum sizes. calculateInverses shows 1.45x with unchanged code: position in the bench (swapped trees swap it).
+- 16:36 Skeleton.update's remaining stock loop measured too (bench/clips-update.mjs): 30.5 ns per bone, 49.5 with matrices read in. Declined.
+- Bundle gate failed at +5,460 B, passed once declared.
