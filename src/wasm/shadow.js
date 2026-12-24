@@ -39,7 +39,7 @@
 
 import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen } from './slab.js';
 import { kidsOf } from './kids.js';
-import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum } from './cull.js';
+import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum, cullHeldRecheck, cullGeometryRecheck } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
 import { Frustum } from '../math/Frustum.js';
@@ -134,7 +134,7 @@ function flush() {
 // sync, an unusual frustum, memory full). Not counted while the organ is switched off.
 export const coverage = { handled: 0, declined: 0 };
 
-export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0, groups: 0, batched: 0, nested: 0 }; // S7c: groups, batched, nested
+export const shadowStats = { regrows: 0, walks: 0, crossings: 0, stock: 0, casters: 0, escapes: 0, resumes: 0, grows: 0, fast: 0, runs: 0, groups: 0, batched: 0, nested: 0, restale: 0 }; // S7c: groups, batched, nested; F1: restale
 
 // ---- Object3D state --------------------------------------------------------------------------
 
@@ -206,11 +206,12 @@ const hasOwn = Object.prototype.hasOwnProperty;
 // ---- per render ------------------------------------------------------------------------------
 
 // First statement of WebGLShadowMap.render. Nothing to hand over any more (S3): each walk asks the frame
-// context. Returns whether the organ can run at all (the kernel is there).
+// context. Returns 0 if the organ cannot run at all (the kernel is not there), else the render stamp the pass begins
+// under: a later one means a render ran inside the pass (one that threw does not reach its end, where the epoch moves).
 export function shadowBegin() {
 
 	if ( ex === null ) ex = slab.kernel;
-	return ex !== null;
+	return ex !== null ? renderStampNow() : 0;
 
 }
 
@@ -400,7 +401,7 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 	let r;
 	if ( walking === true ) { shadowStats.nested ++; r = false; } else {
 
-		const ord = ok === true ? orderOf( scene ) : null;
+		const ord = ok !== 0 ? orderOf( scene ) : null;
 		if ( ord !== null ) ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
 		walking = true;
 		try { r = walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx ); } finally { // hold nothing of this scene or renderer until the next walk, whenever that is
@@ -456,7 +457,7 @@ function walkInputs( frustum, ord, layers, type, stamp, t, shadowCamera, point )
 function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx ) {
 
 	if ( organOff( 'shadow' ) ) return false;
-	if ( ok !== true ) { coverage.declined ++; return false; }
+	if ( ok === 0 ) { coverage.declined ++; return false; }
 
 	shadowStats.walks ++;
 
@@ -470,7 +471,7 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 
 	// the frame context: the sync of the render under way, by this renderer, for this scene as it is now
 	// (a patched renderBufferDirect may change anything at any draw, unless it says that it only looks on: `fn.__3rsObserver = true`)
-	const depth = ord === null || ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 : renderCurrent( objects, ord );
+	const depth = ord === null || ok !== now || ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 : renderCurrent( objects, ord );
 
 	if ( depth < 0 || Object.getPrototypeOf( frustum ) !== Frustum.prototype || hasOwn.call( frustum, 'intersectsObject' ) || hasOwn.call( frustum, 'intersectsSphere' ) ) {
 
@@ -481,6 +482,11 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 	}
 
 	const stamp = now; // renderCurrent: the stamp last issued is this sync's
+
+	// held world matrices written since cull compared them, by code the epoch does not count: CF_STALE, stock's here (F1)
+	shadowStats.restale += cullHeldRecheck( ord, stamp );
+	// the same for the geometries' draw ranges, indices and spheres. False: a getter among them threw, or rendered
+	if ( cullGeometryRecheck( ord, stamp ) === false || renderCurrent( objects, ord ) !== depth ) { shadowStats.stock ++; coverage.declined ++; return false; }
 
 	if ( bPARAMS === 0 ) {
 
@@ -580,7 +586,9 @@ function walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx 
 		// S7: rows that continue the open run are drawn by cont(); it stops before the first one that does not
 		if ( run === true ) {
 
-			r = cont( r, n );
+			// in pieces of RUN_PIECE rows, see there (cont keeps its state in this module between calls)
+			let end = 0;
+			do { end = r + RUN_PIECE < n ? r + RUN_PIECE : n; r = cont( r, end ); } while ( r === end && end < n );
 			if ( r < 0 ) return true; // user code ran inside a continuation draw: cont handed the rest to stock
 			if ( r >= n ) break;
 			if ( slab.generation !== gen ) { U32 = slab.U32; U8 = slab.U8; gen = slab.generation; }
@@ -711,6 +719,11 @@ function startRun( dm, material, geometry, lf, b, object, I, point ) {
 	shadowStats.runs ++;
 
 }
+
+// Rows per call of cont(). One call for a whole walk is one call a frame: V8 then has only an on-stack-replaced version
+// of its loop, which bails out at the loop's end in every frame, until the function's own optimized code comes: with S7c's
+// longer loop after frame 80 to 150 in 51 of 73 pages (release3-mac.md). Called often, it has that code in the first frames
+const RUN_PIECE = 256;
 
 // the walk under way, for cont() (one module object, its fields set per walk)
 const WK = { I: null, ord: null, objs: null, camera: null, shadowCamera: null, light: null, layers: null, type: 0, ctx: null, OPOS: 0, LF: 0, mvAt: 0, epoch: 0, stride: MV_STRIDE, point: false };

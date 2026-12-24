@@ -172,6 +172,7 @@ function _installSlabAccessors() {
 				this[ kParent ] = v;
 				treeChanged( this );
 				noteLoop( this );
+				if ( v !== null && v !== undefined ) holdKids( v ); // its array may not name this object: what is below is then in no order of v's (listExposed)
 
 			}
 		},

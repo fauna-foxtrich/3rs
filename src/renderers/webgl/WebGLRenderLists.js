@@ -219,7 +219,7 @@ function WebGLRenderList() {
 	function sort( customOpaqueSort, customTransparentSort ) {
 
 		sortStock( customOpaqueSort, customTransparentSort );
-		cullSorted( opaque, transmissive, transparent ); // 3RS-HOOK: cull (the DrawItem table's PERM follows the sort)
+		cullSorted( opaque, transmissive, transparent, !! ( customOpaqueSort || customTransparentSort ) ); // 3RS-HOOK: cull (the DrawItem table's PERM follows the sort; a sort function of the user's: F1)
 
 	}
 

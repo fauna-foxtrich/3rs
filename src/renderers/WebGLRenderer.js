@@ -58,8 +58,8 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { mvRegisterRenderer, mvBoth, mvSync, nmOf } from '../wasm/mv.js';
-import { renderBegin, hookProgram, userCode } from '../wasm/render.js';
+import { mvRegisterRenderer, mvBoth, mvSync, nmOf, stockBeforeRender, stockAfterRender } from '../wasm/mv.js';
+import { renderBegin, hookProgram, userCode, shadowCode, stockMaterialHook } from '../wasm/render.js';
 import { submitList } from '../wasm/submit.js';
 import { geomWanted } from '../wasm/geom.js';
 import { shadowRegisterRenderer } from '../wasm/shadow.js';
@@ -1861,6 +1861,8 @@ class WebGLRenderer {
 
 			if ( renderStateStack.length > 0 ) {
 
+				userCode(); // 3rs: the user's code that made this render goes on: what was read for it (its sync is the last one) does not stand for the render around it
+
 				currentRenderState = renderStateStack[ renderStateStack.length - 1 ];
 
 				textures.setTextureUnits( currentRenderState.state.textureUnits );
@@ -2131,7 +2133,12 @@ class WebGLRenderer {
 						material.side = BackSide;
 						material.needsUpdate = true;
 
+						// 3rs: a hook of the user's runs here outside any list, and may change what was read for the main pass
+						const hooked = object.onBeforeRender !== stockBeforeRender || object.onAfterRender !== stockAfterRender || material.onBeforeRender !== stockMaterialHook();
+
 						renderObject( object, scene, camera, geometry, material, group );
+
+						if ( hooked ) shadowCode();
 
 						material.side = currentSide;
 						material.needsUpdate = true;

@@ -12,3 +12,4 @@
 - v2 3 pages: static 0.998, static+shadow 1.008 (p .02, three agreeing pages), mixed 1.004 (p .34), unique 0.997.
 - Pooled with v1 where the code is the same (9 pages): static 1.006, static+shadow 0.998 (p .72), unique 0.997. Mixed not poolable.
 - Results copied to 3rs/reports/growth-hazards-mac/ (v1-5e7eb1d, v2-12efed8, an.py). Report finalized.
+- 2026-12-23 fix/mixer-growth: first-touch --mix 5022 (guarded build) called a patched interpolant twice. From 5e7eb1d (the retry in jsTracks), and the normal build does it too: with the growth forced in each kind of user code 20 of 22 cases differed from r187, with wrong numbers. PropertyMixers that user code can reach now keep their buffer outside wasm memory; no retry. Price: once user code has taken an action's `_interpolants`, every action on the same bindings runs those tracks in JS. Ordinary mixers level on hearth. Left: a `pm.buffer` that a caller keeps from a kernel-run binding goes stale when the memory grows.

@@ -472,12 +472,17 @@ export async function run( THREE, S, options = {} ) {
 		let q = slab.malloc( 100000 );
 		while ( q < 2 ** 31 && low.length < 100000 ) { low.push( q ); q = slab.malloc( 100000 ); } // use up what is free lower down
 		for ( const b of low ) slab.free( b );
-		const r = slab.mallocFor( {}, 64 );
+		const r = slab.mallocFor( {}, 64 ), above = slab.malloc( 3e6 ); // so that q is not the top of the heap
 		ok( q > 2 ** 31, 'arena block above 2 GiB' );
 		slab.U32[ q / 4 + 3 ] = 0xdeadbeef;
 		ok( slab.U32[ q / 4 + 3 ] === 0xdeadbeef && slab.shrink( q, 100 ) > 0, 'read, write and shrink above 2 GiB' );
 		slab.free( q ); slab.free( r );
 		ok( slab.malloc( 100 ) === q, 'free and reuse above 2 GiB' );
+		const top = S.slabStats().heapUsed, big = slab.malloc( 2 ** 28 ); slab.U8.fill( 7, big, big + 5000 );
+		ok( slab.shrink( big, 1000 ) > 2 ** 27 && S.slabStats().heapUsed - top < 2000, 'the tail of the last block goes back to the heap' );
+		const after = slab.malloc( 2 ** 27 );
+		ok( after - top < 2000 && slab.U8.subarray( after, after + 5000 ).every( x => x === 0 ), 'and serves another size, zeroed' );
+		slab.free( after ); slab.free( big ); slab.free( above );
 		info.high = ( S.slabStats().heapUsed / 2 ** 30 ).toFixed( 2 ) + ' GiB';
 
 	}

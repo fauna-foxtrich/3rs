@@ -21,6 +21,11 @@
 // matrices), at most MAX_REPLANS times per list, then the rest is three's loop. Object hooks are not in memory yet
 // (SCAFFOLD until S6's hook bits): the replay reads onBeforeRender / onAfterRender of each item it draws (it holds
 // the RenderItem anyway); a hooked item is drawn by three, then the facts are read again and the rest is replanned.
+// World matrices user code holds (F1, 3rs/reports/held-matrix.md): the plan takes one from the slab where it was found
+// equal to the Matrix4 (CF_STALE clear: cull's compare, the rechecks after a sort function of the user's and in the shadow
+// pass). Wherever the plan is made again after user code (the epochs moved, a hook ran, a render inside a render) the
+// rest of the list's held matrices are compared first (cullHeldRows); a HEAD draw's own after its setProgram (heldMoved).
+// Not covered, as for the facts the plan reads: a getter three reads that writes another object's held matrix.
 //
 // Declining to stock (RENDER-SEAM §6): first a bound with no kernel call (the share of draws whose material is the
 // previous draw's caps the FAST share; under DECLINE_SHARE the list is not planned, and is checked again after
@@ -38,17 +43,18 @@
 // words (CMD_CAP u32), the f32 payload (41 per FAST) and the f64 values (41 per FAST), for FAST_CAP draws per call:
 // about 1 MB. Nothing per object, nothing on import.
 
-import { slab, organOff, worldOfDraw, kF, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
+import { slab, organOff, worldOfDraw, kF, kSlot, HANDED_WORLD, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
 import { drawItemsOf, frameStamp, userEpoch, beforeUserCode, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
 import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT, mvSync, kNM } from './mv.js';
 import { kReceiveShadow } from './shadow.js';
+import { cullHeldRows } from './cull.js';
 
 /** Escape-hatch coverage (3rs/gate/README.md). Unit: one draw item of a main-pass render list. handled: drawn as a
  * FAST continuation or a HEAD draw (decided in the kernel); declined: drawn by three's code (a run start, an item the plan cannot
  * prove, a hooked item, every item of a list not taken). */
 export const coverage = { handled: 0, declined: 0 };
 
-export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0, bounded: 0, heads: 0 };
+export const submitStats = { lists: 0, planned: 0, declinedLists: 0, skipped: 0, probes: 0, crossings: 0, fast: 0, stock: 0, syncs: 0, replans: 0, resyncs: 0, capped: 0, bounded: 0, heads: 0, held: 0, heldLive: 0, heldStale: 0 };
 
 const OP_END = 0, OP_STOCK = 1, OP_FAST = 2, OP_SYNC = 3;
 const B_MV = 1, B_NM = 2, B_MM = 4, B_FLIPCHG = 8, B_FLIP = 16, B_GEO = 32, B_DRAW = 64, B_RUN0 = 128, B_PUB = 256, B_HEAD = 1024;
@@ -132,6 +138,20 @@ function syncCaches( ctx, k ) {
 	if ( ctx.nmU !== null ) { c = ctx.nmU.cache; for ( let j = 0; j < 9; j ++ ) c[ j ] = F64[ b + 16 + j ]; }
 	if ( ctx.mmU !== null ) { c = ctx.mmU.cache; for ( let j = 0; j < 16; j ++ ) c[ j ] = F64[ b + 25 + j ]; }
 	submitStats.syncs ++;
+
+}
+
+// F1. A HEAD draw of an object whose world Matrix4 user code holds: setProgram may have run code the epoch does not
+// count (a getter of the material's) that wrote it; stock reads it there for modelMatrix. Compared with the values the
+// plan used ( F64 at `b`; !== as cull compares ). One HEAD in a run: cheap, unlike a compare at every draw
+// (3rs/reports/held-matrix.md, "Cost").
+function heldMoved( o, b ) {
+
+	const m = o[ kSlot ].mw;
+	if ( m === null ) return true;
+	const e = m.elements, F64 = MEM_F64;
+	for ( let j = 0; j < 16; j ++ ) if ( e[ j ] !== F64[ b + j ] ) return true;
+	return false;
 
 }
 
@@ -230,17 +250,18 @@ function resync( t, l, list, base, from, n ) {
 	resyncRows( t, list, base, from, n );
 
 	// valid for this list's rows only (cull's whole-table sync is t.factsAt): another list of the table re-reads its own
-	t.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;
+	// and from this row on: a transmission pass and the main pass draw the same list, and the second starts at its top again
+	t.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch; t.fRow[ l ] = from;
 	submitStats.resyncs ++;
 
 }
 
 // list l's facts hold: synced at this render (by cull for the table, or re-read for the list) with no user code since
-function factsValid( t, l ) {
+function factsValid( t, l, from ) {
 
 	const st = t.stamp;
 	return ( t.factsAt === st && t.factsEpoch === userEpoch && t.factsShadow === shadowEpoch ) ||
-		( t.fAt[ l ] === st && t.fEp[ l ] === userEpoch && t.fSh[ l ] === shadowEpoch );
+		( t.fAt[ l ] === st && t.fRow[ l ] <= from && t.fEp[ l ] === userEpoch && t.fSh[ l ] === shadowEpoch );
 
 }
 
@@ -434,7 +455,11 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 			}
 
 			// facts are valid while no user code ran since they were synced (R3); re-read the rest of the list if it did
-			if ( factsValid( t, l ) === false ) resync( t, l, list, base, from, n );
+			const valid = factsValid( t, l, from );
+			// F1: so are the held world matrices that cull (or the shadow pass) found equal to the slab
+			// (whether or not cull saw any held: a draw hook may be the first to read a matrix, and write it)
+			if ( valid === false || replans > 0 ) submitStats.heldStale += cullHeldRows( list, from, n );
+			if ( valid === false ) resync( t, l, list, base, from, n );
 
 			// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
 			// (the camera's properties first: a getter there may allocate and grow the memory)
@@ -476,6 +501,10 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 			}
 
+			// F1: a world matrix held by user code, drawn from the slab (found equal at the last compare: see the header)
+			const hw = ( MEM_U8[ o[ kF ] + 1 ] & HANDED_WORLD ) !== 0;
+			if ( hw === true ) submitStats.held ++;
+
 			const head = ( bits & B_HEAD ) !== 0;
 
 			if ( ( bits & B_RUN0 ) !== 0 ) {
@@ -511,7 +540,8 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 				ctx = program[ kCtx ];
 				if ( ctx === undefined ) ctx = makeCtx( program );
 
-				if ( userEpoch !== epoch0 || planSeq !== seq ) {
+				// ( held: setProgram's user code may have written it; stock reads it there for modelMatrix, after modelViewMatrix )
+				if ( userEpoch !== epoch0 || planSeq !== seq || ( hw === true && heldMoved( o, PUB + k * W + 25 ) && ++ submitStats.heldLive > 0 ) ) {
 
 					if ( planSeq !== seq ) factsStale( t );
 					headLive( R, ctx, o, it.geometry, material, program, ( bits & B_FLIP ) !== 0 );

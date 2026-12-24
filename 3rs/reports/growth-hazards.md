@@ -63,6 +63,10 @@ Three lessons from making each mutant fail (all in the scenario's comments):
 mutants fail, on hearth and again on Thor on the merged tree 1ce10fe (table above: 3 crash, 11 differ in records or self-checks). The fixed tree is BIT-EXACT: 5,557
 records, 129,858 numbers.
 
+**Later (fix/mixer-growth): H3 and H3' are fixed another way.** Evaluating the interpolant again ran the user's function twice, and
+bindings, PropertyMixer methods, `fromArray` and Proxies had no such repair. Now a PropertyMixer whose buffer user code can reach has it
+outside wasm memory (`evict` in anim.js), as in stock. `mixer-growth.js` forces the growth in each place; its mutants are the `anim-` ones.
+
 ## Not done
 
 - **A refresh after `bindingStates.setup` in `cont()`: dropped, unreachable.** setup can upload an index and so

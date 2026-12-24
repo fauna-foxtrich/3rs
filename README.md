@@ -27,7 +27,9 @@ The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock thr
 
 Apart from the gate, 25 popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 26 scenes on r187 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
 
-What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), Firefox and Safari (only Chrome and Node have been tested), and the WebGPU renderer (untouched).
+What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), Firefox and Safari (only Chrome and Node have been tested), and the WebGPU renderer.
+
+**Do not use this with `WebGPURenderer` yet: it is slower than three.js there.** We have not changed that renderer, but it reads our objects through getters and takes a copy of every world matrix. With 10,000 meshes on one Linux machine and a stand-in for the GPU, `render()` took 7 to 15% more CPU time than r187, and a small app was about 40 kB larger (gzip). The WebGL renderer is the one this work has made faster.
 
 ### Known problems (2026-12-23)
 
@@ -42,14 +44,14 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 Yes: about 1.5 times as fast over our scenes, most where materials are shared, least where every mesh has its own.
 
-**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 2 of 2026-12-23 against pristine three.js in its own process; time as a fraction of stock's, so lower is faster ([`release2-mac.md`](3rs/reports/release2-mac.md)):
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 4 of 2026-12-23 against pristine three.js r187 in its own process; time as a fraction of stock's, so lower is faster ([`release4-mac.md`](3rs/reports/release4-mac.md)):
 
-- **Geometric mean over 15 scenes: 0.66 of r187 (×1.51) and 0.68 of r188 (×1.48).** No scene is measurably slower than either; the glTF example, a frame of 0.7 ms, is too noisy to decide.
+- **Geometric mean: 0.65 of r187 (×1.55) over 14 scenes; 0.68 (×1.46) with the 15th**, a glTF example whose frame of 0.7 ms is too short to time well: it read slower in this run, and running it again alone found no difference from the release before. No other scene is slower than r187. Against r188, last measured on release 2: 0.68 (×1.48).
 - **Shared materials: 0.45–0.57 (×1.8–2.2)**, shadowed scenes included.
-- **Every mesh with its own material: 0.82–0.90.**
-- **Mixed scenes: 0.73–0.78. Many geometries with shared materials: 0.87.**
+- **Every mesh with its own material: 0.80–0.92.**
+- **Mixed scenes: 0.70–0.78. Many geometries with shared materials: 0.87.**
 
-**What these scenes do not show:** code that reads `mesh.matrixWorld`, even once, takes that mesh off the fastest drawing path for good, and most of the gain on shared materials is lost (still no slower than stock in a first measurement). `three-mesh-bvh`, Rapier's React wrapper and `camera-controls` do this, as does much ordinary code. A fix is being built. The same libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
+**Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: with 10,000 meshes, each read once, the whole frame takes 0.57 of r187's time, against 0.85 to 0.87 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). An opaque sort function of your own over 10,000 different geometries and materials costs some of the gain: 0.85, and 0.81 before release 4. A `LOD` with an `update()` of its own costs more: such a scene is culled, shadowed and drawn by three's code. The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
 
 **Each organ at its own work**, against pristine stock r187 run in its own page and process, on hearth (i3-10100F) unless marked. These numbers were audited on 2026-12-20, because some reports had measured against the tree's own stock switch, which runs slower than real stock ([`speed-audit-2026-12-20.md`](3rs/reports/speed-audit-2026-12-20.md)):
 
@@ -58,9 +60,9 @@ Yes: about 1.5 times as fast over our scenes, most where materials are shared, l
 | World-matrix update, with dirty tracking | about 2.4x when everything moved; a frame where nothing moved costs nothing | 1.2–1.5x when app code reads every `matrixWorld` each frame |
 | Frustum culling and sorting | 4.9–5.2x (50k meshes, shared geometry) | 1.0–1.65x when every mesh has its own geometry and material; 0.6–1.0x when most objects take the stock path (material arrays, sprites) |
 | BatchedMesh / InstancedMesh per-frame work | 2–16x (Mac: 4.5–21x) | building and some setters are slower than stock |
-| Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x. **The first pick on a big mesh is slower than stock**, because it builds the index: 1.2–2.1 s against about 0.16 s at 2M triangles. A mesh that is edited and then picked four or more times builds it again after every edit: about 320 ms at 500k triangles, where stock's worst pick takes about 50 ms. A fix is being built |
+| Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x. The index is built only once rays have cost about as much as a build, so one pick is slow: about 195 ms on the Mac at 500k triangles, near the 65th pick, where stock takes about 24 ms for every pick |
 | Geometry processing (normals, tangents, merging, bounds, built-in shapes) | 2.3–10x | |
-| Skeleton and animation mixing | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x; the Horse example, animated by morph targets, takes 1.34 times as long as stock |
+| Skeletal animation (mixing and bones) | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x; morph animation (Horse) 1.1x; a mixer with a single simple track is slower than stock, by 12–58 ns per update |
 | Mesh file parsing (STL, PLY, OBJ) | 2.3–8.7x at 100k elements | binary STL of 1M triangles: parity |
 | Shapes, extrusion, tubes, text, curves | 1.2–9x (extrude 5.4x, tube 8–9x, text 4.6x, earcut 1.2–1.5x) | |
 | Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x) |

@@ -268,6 +268,7 @@ function object( W, op ) {
 			const o = new ( C( T.SkinnedMesh ) )( g, m ), bones = [];
 			for ( let i = 0; i < 3; i ++ ) { const b = new T.Bone(); W.name( op.id + 'b' + i, b ); b.position.y = i === 0 ? - 1.5 : 1.5; if ( i > 0 ) bones[ i - 1 ].add( b ); bones.push( b ); }
 			if ( op.fields ) fields( T, o, op.fields ); // where a class has them: before bind(), which updates the tree
+			if ( op.unbound ) return o;
 			o.add( bones[ 0 ] );
 			o.bind( W.name( op.id + 'k', new T.Skeleton( bones ) ) );
 			return o;
@@ -453,7 +454,7 @@ export const OPS = {
 	},
 	flag( W, op, t ) { t[ op.prop ] = op.v; },
 	mask( W, op, t ) { t.layers.mask = op.v; },
-	layers( W, op, t ) { const l = new W.T.Layers(); l.mask = op.v; t.layers = l; },
+	layers( W, op, t ) { if ( op.v === null ) { t.layers = null; return; } const l = new W.T.Layers(); l.mask = op.v; t.layers = l; },
 	pivot( W, op, t ) { t.pivot = op.v === null ? null : new W.T.Vector3( ...op.v ); },
 	setmatrix( W, op, t ) { t[ op.prop ].makeTranslation( ...op.v ); if ( op.needs ) t.matrixWorldNeedsUpdate = true; },
 	newmatrix( W, op, t ) { const m = new W.T.Matrix4().makeTranslation( ...op.v ); t[ op.prop ] = m; if ( op.keep !== undefined ) W.refs[ op.keep ] = m; },
@@ -635,7 +636,11 @@ export const OPS = {
 		if ( op.how === 'auto' ) t.shadowMap.autoUpdate = op.v; else if ( op.how === 'needs' ) t.shadowMap.needsUpdate = true; else if ( op.how === 'enabled' ) t.shadowMap.enabled = op.v; else t.shadowMap.type = op.v ? W.T.VSMShadowMap : W.T.PCFShadowMap;
 
 	},
-	lightshadow( W, op, t ) { if ( ! t.camera ) return; if ( op.how === 'auto' ) t.autoUpdate = op.v; else if ( op.how === 'needs' ) t.needsUpdate = true; else if ( op.how === 'bias' ) t.bias = 0.01; else { t.camera.far = 50; t.camera.updateProjectionMatrix(); } },
+	lightshadow( W, op, t ) { if ( ! t.camera ) return; if ( op.how === 'auto' ) t.autoUpdate = op.v; else if ( op.how === 'needs' ) t.needsUpdate = true; else if ( op.how === 'bias' ) t.bias = 0.01;
+		else if ( op.how === 'frustum' ) { const f = t.getFrustum(), test = f.intersectsObject; f.intersectsObject = function ( o ) { return test.call( this, o ); }; } // (this light's walks are then three's own)
+		else { t.camera.far = 50; t.camera.updateProjectionMatrix(); } },
+
+	oops( W, op, t ) { t.onAfterRender = () => { delete t.onAfterRender; throw new Error( 'oops' ); }; }, // the next render stops in the middle of its list
 
 	// ---- animation
 	mixer( W, op, t ) {

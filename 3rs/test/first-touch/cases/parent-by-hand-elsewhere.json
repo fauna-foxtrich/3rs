@@ -1,0 +1,123 @@
+{
+ "about": "An object's parent is set by hand to one of another scene, which does not list it: rendering that scene leaves what is below it alone (seed 1200025874 --kids).",
+ "cfg": {
+  "shadows": 0,
+  "sort": true,
+  "clip": false,
+  "decline": true
+ },
+ "ops": [
+  {
+   "op": "obj",
+   "id": "s0",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "s1",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "c0",
+   "kind": "camera",
+   "p": [
+    0,
+    0,
+    9
+   ]
+  },
+  {
+   "op": "geo",
+   "id": "g0",
+   "shape": "box"
+  },
+  {
+   "op": "mat",
+   "id": "m0",
+   "type": "basic",
+   "c": 0.5,
+   "transparent": false,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "obj",
+   "id": "o6",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s1",
+   "p": [
+    -1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o7",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "o6",
+   "p": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o8",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "kids",
+   "on": "s1",
+   "how": "parent",
+   "child": "o8",
+   "other": "o8",
+   "k": 0,
+   "n": 1
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "setmatrix",
+   "on": "o7",
+   "prop": "matrixWorld",
+   "v": [
+    -2,
+    -1,
+    1
+   ],
+   "needs": false
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "dump"
+  }
+ ]
+}

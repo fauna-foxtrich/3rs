@@ -222,7 +222,12 @@ class Line extends Object3D {
 
 		// Checking boundingSphere distance to ray
 
-		if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
+		if ( geometry.boundingSphere === null ) {
+
+			geometry.computeBoundingSphere();
+			worldOf( this ); // 3rs: a method of the user's may have moved the object: brings matrixWorld up to date
+
+		}
 
 		_sphere.copy( geometry.boundingSphere );
 		_sphere.applyMatrix4( matrixWorld );

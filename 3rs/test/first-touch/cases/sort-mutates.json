@@ -1,5 +1,5 @@
 {
-"about": "B14, known. The user's sort function changes a geometry while it is being called.",
+"about": "B14. The user's sort function changes a geometry while it is being called.",
 "cfg": {"shadows":0,"sort":true,"clip":false,"decline":false},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},

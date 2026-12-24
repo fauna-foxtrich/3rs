@@ -1,5 +1,5 @@
 {
-"about": "B3, known (cull-coverage.md). LOD.update replaced by the user runs before the objects ahead of it are uploaded.",
+"about": "B3 (cull-coverage.md). LOD.update replaced by the user runs before the objects ahead of it are uploaded.",
 "cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
 "ops": [
 {"op":"obj","id":"s1","kind":"scene"},

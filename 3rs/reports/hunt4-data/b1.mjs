@@ -1,0 +1,15 @@
+const T = await import( process.argv[ 2 ] + '/src/Three.js' );
+const m = new T.BatchedMesh( 10, 5000, 10000, new T.MeshBasicMaterial() );
+m.setCustomSort( function ( list ) { list.sort( ( a, b ) => a.z - b.z ); } );
+const small = new T.SphereGeometry( 1, 8, 6 ), big = new T.SphereGeometry( 5, 8, 6 );
+const g = m.addGeometry( small, 200, 600 ); const id = m.addInstance( g );
+const id2 = m.addInstance( g ); m.setMatrixAt( id2, new T.Matrix4().makeTranslation( 20, 0, 0 ) );
+const cam = new T.PerspectiveCamera(); cam.position.z = 50; cam.updateMatrixWorld(); m.updateMatrixWorld();
+const frame = () => m.onBeforeRender( {}, null, cam, m.geometry, m.material );
+const ray = new T.Raycaster( new T.Vector3( 3, 0, 50 ), new T.Vector3( 0, 0, - 1 ) );
+const pick = () => ray.intersectObject( m ).map( h => [ h.batchId, h.distance ] );
+const out = l => { m.computeBoundingSphere(); m.computeBoundingBox(); console.log( l, JSON.stringify( pick() ), m.boundingSphere.radius, m.boundingBox.max.x ); };
+frame(); out( 'start' ); frame();
+m.setGeometryAt( g, big ); frame(); out( 'setGeometryAt' );
+const g2 = m.addGeometry( big ); const id3 = m.addInstance( g2 ); m.setMatrixAt( id3, new T.Matrix4().makeTranslation( 3, 0, 20 ) );
+frame(); out( 'addGeometry' );
