@@ -125,7 +125,7 @@ class SkinnedMesh extends Mesh {
 		this.boundingBox.makeEmpty();
 
 		// 3rs: the whole mesh in one wasm call
-		if ( skinnedBounds( this, 0, _stock.getVertexPosition, _stock.applyBoneTransform ) ) return;
+		if ( kernelBounds( this, 0 ) ) return;
 
 		const positionAttribute = geometry.getAttribute( 'position' );
 
@@ -157,7 +157,7 @@ class SkinnedMesh extends Mesh {
 		this.boundingSphere.makeEmpty();
 
 		// 3rs: the whole mesh in one wasm call
-		if ( skinnedBounds( this, 1, _stock.getVertexPosition, _stock.applyBoneTransform ) ) return;
+		if ( kernelBounds( this, 1 ) ) return;
 
 		const positionAttribute = geometry.getAttribute( 'position' );
 
@@ -385,8 +385,17 @@ class SkinnedMesh extends Mesh {
 const _stock = /*@__PURE__*/ ( () => {
 
 	const { getVertexPosition, applyBoneTransform } = SkinnedMesh.prototype;
-	return { getVertexPosition, applyBoneTransform };
+	return { getVertexPosition, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
 
 } )();
+
+// 3rs: the kernel's answer, while everything stock's loop below would call is three's own. mode: 0 box, 1 sphere
+function kernelBounds( mesh, mode ) {
+
+	return own.mesh.proto.getVertexPosition === own.mesh.getVertexPosition && Vector3.prototype.fromBufferAttribute === _stock.read &&
+		( mode === 0 ? mesh.boundingBox.expandByPoint === _stock.box : mesh.boundingSphere.expandByPoint === _stock.sphere ) &&
+		skinnedBounds( mesh, mode, _stock.getVertexPosition, _stock.applyBoneTransform );
+
+}
 
 export { SkinnedMesh };

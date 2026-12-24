@@ -812,4 +812,102 @@ export function run( ctx ) {
 
 	}
 
+	// ---- what no case above could see (3rs/tools/picking-mutants.py, release 2) ----
+
+	const strip = () => { // triangles, segments and points along x, all near the plane z = 0
+
+		const at = Array.from( { length: 60 }, ( _, i ) => [ i * 3 - 1, - 1, 0, i * 3 + 1, - 1, 0, i * 3, 1, 0 ] ).flat();
+		return at;
+
+	};
+
+	const kinds = ( Type, make = g => g ) => [ T.Line, T.LineSegments, T.LineLoop, T.Points, T.Mesh ].map( K => {
+
+		const o = new K( make( odd( Type, strip(), null ) ), new T.MeshBasicMaterial( { side: T.DoubleSide } ) );
+		o.updateMatrixWorld();
+		return o;
+
+	} );
+
+	// the organ is asked at all: its answers are three's, so nothing else here would say that it is not
+	if ( ctx.side === 'B' ) for ( const o of kinds( Int16Array ) ) {
+
+		const before = ctx.slab.slab.crossings;
+		o.raycast( down( 30 ), [] );
+		if ( ctx.slab.slab.crossings === before ) throw new Error( o.type + '.raycast did not reach the picking organ' );
+
+	}
+
+	// an attribute whose getZ alone is the user's own, and a ray that meets other things by it
+	for ( const Type of [ Float32Array, Int16Array ] ) for ( const o of kinds( Type, g => {
+
+		g.attributes.position.getZ = function ( i ) { return Math.floor( i / 3 ) * 2; };
+		return g;
+
+	} ) ) shoot( 'own getZ ' + o.type, o, new T.Raycaster( new T.Vector3( - 9, 0, - 6 ), new T.Vector3( 3, 0, 2 ).normalize() ) );
+
+	// a ray whose origin is an accessor: each hit reads it, and brings a later vertex into the ray
+	for ( const Type of [ Float32Array, Int16Array ] ) for ( const o of kinds( Type ) ) {
+
+		const c = down( 30 ), q = c.ray.origin, a = o.geometry.attributes.position.array;
+		let reads = 0;
+		Object.defineProperty( c.ray, 'origin', { configurable: true, get: () => {
+
+			if ( ++ reads > 3 ) for ( let v = 120; v < 126; v ++ ) a[ 3 * v ] = 29 + v % 3;
+			return q;
+
+		} } );
+		shoot( 'origin read ' + o.type, o, c );
+
+	}
+
+	// a direction that is no number: three still reads the vertices, and here one is missing
+	{
+
+		const past = Uint16Array.from( { length: 60 }, ( _, i ) => i === 59 ? 70 : i ), g = odd( Float32Array, Array( 180 ).fill( 1 ), new T.BufferAttribute( past, 1 ) );
+		g.setAttribute( 'skinIndex', new T.BufferAttribute( new Uint16Array( 240 ), 4 ) ); g.setAttribute( 'skinWeight', new T.BufferAttribute( new Float32Array( 240 ).fill( 1 ), 4 ) );
+		const o = new T.SkinnedMesh( g, new T.MeshBasicMaterial() );
+		o.bind( new T.Skeleton( [ new T.Bone() ] ) ); o.boundingSphere = g.boundingSphere;
+		shoot( 'direction NaN', o, new T.Raycaster( new T.Vector3(), new T.Vector3( NaN, 0, 0 ) ) );
+
+	}
+
+	// Mesh.prototype.getVertexPosition replaced: SkinnedMesh's own calls it
+	{
+
+		const g = odd( Float32Array, strip(), null ), n = g.attributes.position.count, stock = T.Mesh.prototype.getVertexPosition;
+		g.setAttribute( 'skinIndex', new T.BufferAttribute( new Uint16Array( 4 * n ), 4 ) ); g.setAttribute( 'skinWeight', new T.BufferAttribute( new Float32Array( 4 * n ).fill( 0.25 ), 4 ) );
+		const o = new T.SkinnedMesh( g, new T.MeshBasicMaterial() ), b = new T.Bone();
+		o.add( b ); o.bind( new T.Skeleton( [ b ] ) ); o.boundingSphere = g.boundingSphere;
+		const bounds = label => {
+
+			o.boundingSphere = null; o.computeBoundingSphere(); ball( label + ' sphere', o.boundingSphere );
+			o.boundingBox = null; o.computeBoundingBox(); box( label + ' box', o.boundingBox );
+
+		};
+
+		const swap = ( proto, key, f, then ) => {
+
+			const was = proto[ key ];
+			proto[ key ] = f;
+			try { then(); } finally { proto[ key ] = was; }
+
+		};
+
+		swap( T.Mesh.prototype, 'getVertexPosition', function ( i, v ) { stock.call( this, i, v ); v.x += 9; return v; }, () => {
+
+			shoot( 'skinned, Mesh patched', o, down( 9 ) );
+			shoot( 'skinned, Mesh patched', o, down( 0 ) );
+			bounds( 'skinned, Mesh patched' );
+			box( 'skinned precise, Mesh patched', new T.Box3().setFromObject( o, true ) );
+
+		} );
+
+		const { expandByPoint: grow } = T.Box3.prototype, { expandByPoint: swell } = T.Sphere.prototype, { fromBufferAttribute: read } = T.Vector3.prototype;
+		swap( T.Box3.prototype, 'expandByPoint', function ( p ) { return grow.call( this, p.clone().multiplyScalar( 2 ) ); }, () => bounds( 'skinned, Box3 patched' ) );
+		swap( T.Sphere.prototype, 'expandByPoint', function ( p ) { return swell.call( this, p.clone().multiplyScalar( 2 ) ); }, () => bounds( 'skinned, Sphere patched' ) );
+		swap( T.Vector3.prototype, 'fromBufferAttribute', function ( a, i ) { read.call( this, a, i ); this.y += 3; return this; }, () => bounds( 'skinned, Vector3 patched' ) );
+		bounds( 'skinned, nothing patched' );
+	}
+
 }

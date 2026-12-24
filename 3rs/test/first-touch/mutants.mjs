@@ -20,7 +20,7 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 		[ 'if ( isBarrier( a, a.parent ) ) return;', 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );' ], [ '', 'refreshList( late, 0, late.m.length );' ] ],
 	[ 'matrix', 'half of it: listExposed does not stop at an object driven from JS', S, 'if ( isBarrier( a, a.parent ) ) return;', '', 'refreshLate() leaves these alone, nothing can differ' ],
 	[ 'matrix', 'a world matrix of an object the pass has gone by is refreshed (B8)', S, 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );', 'refreshList( late, 0, late.m.length );' ],
-	[ 'matrix', 'a matrix handed out after the order was built is not listed', S, 'if ( c !== undefined && c.version === allOrders ) listMirror(', 'if ( false ) listMirror(' ],
+	[ 'matrix', 'a matrix handed out after the order was built is not listed', S, '{ listMirror( c.late, o, h, world, - 1 ); if ( doubt ) c.late.doubt = true; }', '{}' ],
 	[ 'matrix', 'matrixAutoUpdate / matrixWorldAutoUpdate changed after a quiet frame', S, 'U8[ f ] = n; U8[ ANY ] = 1;', 'U8[ f ] = n;' ],
 	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;\n\ttreeChanged( o );', 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;' ],
 	[ 'matrix', 'a write into a handed-out local matrix after a quiet frame', S, 'U8[ f ] = fl | D_LX; U8[ ANY ] = 1;', 'U8[ f ] = fl | D_LX;' ],
@@ -59,20 +59,20 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'binding', 'the buffer under an interleaved attribute replaced', D, 'return r.il === null || holdsData( r.il, a );', 'return true;' ],
 	[ 'binding', 'geometry or material disposed: the record stays', D, 'if ( i !== - 1 ) r.list.splice( i, 1 );', '' ],
 	[ 'binding', 'the index disposed with another geometry that shares it', 'src/renderers/webgl/WebGLAttributes.js', 'data.version = - 1;', '' ],
-	[ 'binding', 'a geometry changed by an upload callback inside the setup', D, 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }', '' ],
-	[ 'binding', 'an attribute only a custom shader reads', D, 'if ( plain === false ) return;', '' ],
+	[ 'binding', 'a geometry changed by an upload callback inside the setup', D, 'if ( quiet === false ) return;', '' ],
+	[ 'binding', 'an attribute only a custom shader reads', D, 'keep = plain === undefined ? plainProgram( program ) : plain;', 'if ( plain === undefined ) plainProgram( program );' ],
 	[ 'renderer', 'the context lost and restored (B20)', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3rs', '// 3rs' ],
 	[ 'submit', 'a listed mesh given another geometry (B21)', M, 'if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) {', 'if ( false ) {' ],
 	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ],
 	[ 'submit', 'a camera\'s new layers in a list planned too often (B23)', 'src/wasm/submit.js', 'if ( o.layers.test( camera.layers ) ) { renderObject(', 'if ( o.layers.test( cl ) ) { renderObject(' ],
-	[ 'binding', 'the record of another geometry of the same id (B24)', 'src/wasm/bind.js', 'if ( keep === false ) { if ( state.b !== null ) clear( state.b ); return; }', 'if ( keep === false ) return;' ],
+	[ 'binding', 'the record of another geometry of the same id (B24)', 'src/wasm/bind.js', 'if ( state.b !== null ) clear( state.b );\n\tif ( quiet === false ) return;', 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }' ],
 	[ 'shadow', 'skeleton.update of the user\'s in the shadow walk (B26)', 'src/renderers/webgl/WebGLObjects.js', 'if ( skeleton.update[ kStock ] !== true ) userCode();', 'if ( false ) userCode();' ],
 	[ 'shadow', 'a frustum test that runs user code comes before the queued casters are drawn (B32)', 'src/renderers/webgl/WebGLShadowMap.js', 'if ( _queued > 0 && testActs( object ) === true ) {', 'if ( false ) {' ],
 	[ 'shadow', 'a sphere is computed ahead of the queued casters (B35)', C, 'return s !== undefined && s !== null && s.boundingSphere === null;\n\n}\n\n// rows', 'return ownBounds( o );\n\n}\n\n// rows' ],
 	[ 'shadow', 'an exception with casters still in the queue (B27)', 'src/renderers/webgl/WebGLShadowMap.js', 'if ( _resume === null ) throw e;', 'throw e;' ],
 	[ 'submit', 'wireframe switched on while the index is uploaded (B28)', 'src/wasm/submit.js', 'if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) drawLive(', 'if ( false ) drawLive(' ],
 	[ 'animation', 'the original value of a track without a node (B29)', 'src/wasm/anim.js', 'tmp[ o + k ] = before[ o + k ];', '' ],
-	[ 'batched', 'instances added by the geometry\'s own computeBoundingSphere (B30)', 'src/wasm/batched.js', 'const array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\n\tconst base', 'count = mesh.count;\n\tconst array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\n\tconst base' ]
+	[ 'batched', 'instances added by the geometry\'s own computeBoundingSphere (B30)', 'src/wasm/batched.js', 'const array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\tconst gs', 'count = mesh.count;\n\tconst array = instanceMatrices( mesh, count );\n\tif ( array === null ) return null;\n\tconst gs' ]
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );
