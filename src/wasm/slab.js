@@ -1553,13 +1553,14 @@ export function goForeign( o ) {
 
 	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
 	h.mw = null;
-	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = xb | X_L | X_W; o[ kForeign ] = true; return; } // pending: its matrices are three's already
+	if ( o[ kForeign ] === null ) { U8[ f + 1 ] = xb | X_L | X_W; o[ kForeign ] = true; ownFields( o ); return; } // pending: its matrices are three's already
 	if ( ( xb & X_W ) === 0 ) out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 	if ( ( xb & X_L ) === 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
 	U8[ f + 1 ] = xb | X_L | X_W;
 	if ( h.t !== null && h.t.p !== null ) h.t.lm = o[ kMatrix ];
 	o[ kForeign ] = true;
 	treeChanged( o );
+	ownFields( o ); // class fields: nothing looks at them later
 
 }
 
@@ -1759,6 +1760,14 @@ export function copyMatrices( o, source ) {
 
 }
 
+// foreign or pending: three's code keeps the matrix (pending: read without handing it out)
+function threesWorld( o, h ) {
+
+	if ( o[ kForeign ] === null && h.wv === - 1 && hasOwn.call( o, 'matrixWorld' ) ) pendingFields( o );
+	return o[ kForeign ] === true ? o.matrixWorld : o[ kMatrixWorld ];
+
+}
+
 /**
  * World / local matrix of any Object3D for code that only READS it and does not keep the reference.
  * Unlike `obj.matrixWorld` this does not hand the matrix out, so the object costs nothing in later passes.
@@ -1768,14 +1777,19 @@ export function worldOf( o ) {
 	const h = o[ kSlot ]; // the only load from the object itself on the usual path (see allocSlot)
 	if ( h === undefined ) return o.matrixWorld;
 	const m = h.mw;
-	if ( m === null ) return o[ kMatrixWorld ]; // foreign or pending: three's code keeps it
+	if ( m === null ) return threesWorld( o, h );
 
 	const f = h.f;
 
 	if ( ( U8[ f + 1 ] & X_W ) === 0 ) { // a handed-out matrix is kept current, and may hold what user code just wrote
 
 		const v = U32[ ( f - 8 ) >>> 2 ];
-		if ( v !== h.wv ) { out16( m.elements, h.x + XF_WORLD ); h.wv = v; }
+		if ( v !== h.wv ) {
+
+			if ( h.wv === - 1 && hasOwn.call( o, 'matrixWorld' ) && ownFields( o ) === false ) return o.matrixWorld; // read before any update
+			out16( m.elements, h.x + XF_WORLD ); h.wv = v;
+
+		}
 
 	}
 
@@ -1795,14 +1809,19 @@ export function worldOfDraw( o ) {
 	const h = o[ kSlot ];
 	if ( h === undefined ) return o.matrixWorld;
 	const m = h.mw;
-	if ( m === null ) return o[ kMatrixWorld ];
+	if ( m === null ) return threesWorld( o, h );
 
 	const f = h.f;
 
 	if ( ( U8[ f + 1 ] & X_W ) === 0 ) {
 
 		const v = U32[ ( f - 8 ) >>> 2 ];
-		if ( v !== h.wv ) { out16( m.elements, h.x + XF_WORLD ); h.wv = v; }
+		if ( v !== h.wv ) {
+
+			if ( h.wv === - 1 && hasOwn.call( o, 'matrixWorld' ) && ownFields( o ) === false ) return o.matrixWorld; // read before any update
+			out16( m.elements, h.x + XF_WORLD ); h.wv = v;
+
+		}
 
 	}
 
@@ -1978,7 +1997,7 @@ function ownFields( o ) {
 		( hasOwn.call( o, 'matrixWorldNeedsUpdate' ) && ( typeof o.matrixWorldNeedsUpdate !== 'boolean' || adoptField( o, 'matrixWorldNeedsUpdate' ) === false ) ) ||
 		( hasOwn.call( o, 'pivot' ) && adoptField( o, 'pivot' ) === false ) ||
 		( hasOwn.call( o, 'matrix' ) && adoptField( o, 'matrix' ) === false ) || // the setter: goes foreign, with the user's Matrix4
-		( hasOwn.call( o, 'matrixWorld' ) && adoptField( o, 'matrixWorld' ) === false ) ) goForeign( o );
+		( hasOwn.call( o, 'matrixWorld' ) && adoptField( o, 'matrixWorld' ) === false ) ) { if ( o[ kForeign ] !== true ) goForeign( o ); }
 
 	// (kids.js; what cannot be given back is followed there, more slowly)
 	if ( hasOwn.call( o, 'children' ) ) adoptField( o, 'children', kChildren );

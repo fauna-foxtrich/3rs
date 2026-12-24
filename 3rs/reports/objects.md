@@ -33,7 +33,10 @@ release for the rest of the second-copy cases. `mutants.mjs` takes each fix out 
 
 ## State
 
-integ/fixes is merged. Quick gate on Thor passed on f9bef8a, before that merge; the combined set is gated by the maintainer.
+integ/set2 (43fac88) is merged. A quick gate on Thor passed on f9bef8a, before the merges. After them: children, identity, retain, objects,
+unit, oracle and 1,500 first-touch programs on 36489a6; the class-field fixes made after that had the objects cases, unit and 1,500
+`--fields` programs (7 differ, all own properties put on a skinned mesh after `bind()`, see TEST-DEVIATIONS.md).
+Not tested on the last version: trace, coverage, bundle, churn, pixels, speed.
 
 ## Speed (Mac, 6 pages, 31dfc10 against fcbfa41)
 
@@ -42,4 +45,4 @@ integ/fixes is merged. Quick gate on Thor passed on f9bef8a, before that merge; 
 | moving:10000 | 3.449 | 3.424 | 0.993 [0.934-1.033] |
 | unique-moving:10000 | 25.632 | 25.301 | 0.987 [0.982-1.018] |
 
-No measurable change. 31dfc10 lacks the check for class accessors (one WeakMap lookup when an object joins a tree, none per frame); that was not timed.
+No measurable change. Everything after 31dfc10, the merges included, was not timed.

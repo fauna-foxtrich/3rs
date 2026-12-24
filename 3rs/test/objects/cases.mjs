@@ -279,6 +279,16 @@ for ( const early of [ true, false ] ) for ( const auto of [ 'from the start', '
 
 } );
 
+test( 'class field matrixWorld: a ray before any update; another matrix given before the first render', () => {
+
+	const { frame } = stage(), s = new T.Scene(), c = cam(), g = new T.BoxGeometry(), m = new T.MeshBasicMaterial();
+	class F extends T.Mesh { matrixWorld = new T.Matrix4().makeTranslation( 3, 0, 0 ); }
+	const p = new T.Group(), a = new F( g, m ), b = new F( g, m ), ray = new T.Raycaster(); p.position.y = 1; s.add( p ); p.add( a, b );
+	const hits = () => { for ( const x of [ 0, 3, - 2 ] ) { ray.set( new T.Vector3( x, 0.1, 9 ), new T.Vector3( 0, 0, - 1 ) ); say( ray.intersectObject( s ).map( h => [ [ p, a, b ].indexOf( h.object ), h.distance, h.point.toArray() ] ) ); } };
+	b.matrix = new T.Matrix4(); b.position.x = - 2; hits(); frame( s, c ); say( facts( a ) ); say( facts( b ) ); hits(); a.position.x = 1; frame( s, c ); say( facts( a ) ); hits();
+
+} );
+
 test( 'one matrixWorld: shared first, put into the tree later', () => {
 
 	const { frame } = stage(), s = new T.Scene(), c = cam(), a = crowd( s, 50 ), p = new T.Group(), k = new T.Mesh( a[ 0 ].geometry, a[ 0 ].material ), l = k.clone();
