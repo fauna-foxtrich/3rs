@@ -1103,7 +1103,7 @@ class Float32BufferAttribute extends BufferAttribute {
 // accessors, read here before user code can patch them, on the first construction.
 Object.defineProperty( BufferAttribute.prototype, kGeom, { value: geomHooks, enumerable: false, writable: false, configurable: true } );
 const _stock = /*@__PURE__*/ ( () => methods( BufferAttribute, ACCESS ) )();
-const _stockHalf = /*@__PURE__*/ ( () => methods( Float16BufferAttribute, ACCESS ) )();
+const _stockHalf = /*@__PURE__*/ ( () => ( { ..._stock, ...methods( Float16BufferAttribute, ACCESS ) } ) )();
 let _geomBound = false;
 
 export {

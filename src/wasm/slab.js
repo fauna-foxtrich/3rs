@@ -19,7 +19,7 @@
 //         writers: JS (parent, flags, exposed), kernel (versions, flags). readers: kernel, organs (parent, flags).
 // Organs add their own columns with slab.addColumn( name, ArrayType, width ); see the `slab` export.
 
-// KERNEL_WASM: a base64 string (instantiated now) or, in async bundles, a function returning the .wasm URL (3rs/build.sh).
+// KERNEL_WASM: a hex string (instantiated now) or, in async bundles, a function returning the .wasm URL (3rs/build.sh).
 // KERNEL_MAP: the fetched form's memory map (seam addresses, read from that very module by 3rs/build.sh); null when embedded.
 import { KERNEL_WASM, KERNEL_MAP } from './kernel.wasm.js';
 import { disposeRegister } from './dispose.js';
@@ -135,7 +135,7 @@ const growListeners = [];
 
 // ---- loading the kernel ------------------------------------------------------------------------
 // The memory is created synchronously when this module loads, always. The kernel module comes one of two ways:
-//   embedded (KERNEL_WASM is base64: src/ as it stands, the gate, the oracle, Node): instantiated here, now.
+//   embedded (KERNEL_WASM is hex: src/ as it stands, the gate, the oracle, Node): instantiated here, now.
 //   fetched  (KERNEL_WASM is a function returning a URL: bundles built with 3rs/build/wasm-async.mjs): compiled
 //            in the background. Until it arrives `ex` is null and every Object3D is born *pending*: slab-backed
 //            for its TRS, flags and organ columns, but with kForeign === null, so three's own code drives its
@@ -150,6 +150,7 @@ const growListeners = [];
 // `live`: the real kernel is installed. slab.kernel is null until then; slab.whenReady() resolves then.
 
 const DEFER = CFG.deferKernel === true && KERNEL_MAP !== null; // only with the fetched form
+const HOLD = DEFER || CFG.holdOrgans === true; // the same for the organ modules, also under an embedded kernel (3rs/test/fetched)
 let live = false, _kernelLive = null;
 const kernelListeners = [];
 let _readyResolve = null, _readyPromise = null;
@@ -167,10 +168,11 @@ function holdBack( name, src ) {
 
 }
 
-function base64Bytes( b64 ) {
+function hexBytes( hex ) {
 
-	if ( typeof Uint8Array.fromBase64 === 'function' ) return Uint8Array.fromBase64( b64 );
-	return Uint8Array.from( atob( b64 ), c => c.charCodeAt( 0 ) );
+	if ( typeof Uint8Array.fromHex === 'function' ) return Uint8Array.fromHex( hex );
+	const digit = i => { const c = hex.charCodeAt( i ); return c < 58 ? c - 48 : c - 87; }; // lower case only, as build.sh writes it
+	return Uint8Array.from( { length: hex.length / 2 }, ( _, i ) => digit( 2 * i ) << 4 | digit( 2 * i + 1 ) );
 
 }
 
@@ -185,23 +187,21 @@ function syncBytes( src ) {
 
 }
 
+// A fetched-form source -> Promise of the compiled module, with one request. async: src() throws where a bundler left no
+// import.meta.url. A server without application/wasm, and one that answers with a web page: compile from the bytes, or fail.
+async function compileLater( src ) {
+
+	const url = src(), r = await fetch( url );
+	if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status );
+	return typeof WebAssembly.compileStreaming === 'function' && r.headers.get( 'content-type' ) === 'application/wasm' ? WebAssembly.compileStreaming( r ) : WebAssembly.compile( await r.arrayBuffer() );
+
+}
+
 // A source -> instance exports, synchronously, or null if the source must be fetched.
 function instantiateNow( src ) {
 
 	const mod = compileNow( src );
 	return mod === null ? null : new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
-
-}
-
-// A fetched-form source -> Promise of instance exports.
-function instantiateLater( src ) {
-
-	const url = src(), imports = { env: { memory, ...HOST_MATH } };
-	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.instantiate( b, imports ) );
-	const p = typeof WebAssembly.instantiateStreaming === 'function'
-		? WebAssembly.instantiateStreaming( fetch( url ), imports ).catch( slow ) // a server without application/wasm: compile from bytes
-		: slow();
-	return p.then( r => r.instance.exports );
 
 }
 
@@ -220,9 +220,18 @@ function install( k ) {
 
 }
 
+// A module that does not come is no error: three's own code does its work. One message a page, whatever is missing.
+let _told = false;
+function lost( name, e ) {
+
+	if ( _told === false ) console.warn( '3rs: ' + name + '.wasm did not load, three.js runs its own code instead. ' + e );
+	_told = true;
+
+}
+
 function kernelLost( e ) {
 
-	console.warn( '3rs: wasm kernel unavailable, staying on the stock three.js code paths. ' + e );
+	lost( 'kernel', e );
 	_pendingObjs.length = 0; // they stay pending: driven by three's own code for good
 	kernelGone = true; // and objects born from now on are stock (matrixOff)
 	if ( _readyResolve !== null ) _readyResolve( false );
@@ -266,7 +275,7 @@ try {
 		_map = KERNEL_MAP;
 		_readyPromise = new Promise( r => { _readyResolve = r; } );
 		if ( DEFER ) holdBack( 'kernel', KERNEL_WASM );
-		else instantiateLater( KERNEL_WASM ).then( install ).catch( kernelLost );
+		else compileLater( KERNEL_WASM ).then( m => install( new WebAssembly.Instance( m, { env: { memory, ...HOST_MATH } } ).exports ) ).catch( kernelLost );
 
 	}
 
@@ -287,17 +296,8 @@ const _modules = new Map(); // organ name -> compiled WebAssembly.Module, or nul
 // A source -> compiled module, synchronously, or null if the source must be fetched.
 function compileNow( src ) {
 
-	const bin = typeof src === 'string' ? base64Bytes( src ) : syncBytes( src );
+	const bin = typeof src === 'string' ? hexBytes( src ) : syncBytes( src );
 	return bin === null ? null : new WebAssembly.Module( bin );
-
-}
-
-// A fetched-form source -> Promise of the compiled module.
-function compileLater( src ) {
-
-	const url = src();
-	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.compile( b ) );
-	return typeof WebAssembly.compileStreaming === 'function' ? WebAssembly.compileStreaming( fetch( url ) ).catch( slow ) : slow();
 
 }
 
@@ -305,7 +305,7 @@ function compileLater( src ) {
  * An off-frame organ's own wasm module (src/wasm/<organ>.wasm.js, or .wasm.url.js in async bundles), instantiated
  * against the slab's memory: returns a fresh instance's exports, or null if the module is not there yet. The
  * organ's glue calls it the first time it needs the kernel and keeps a non-null result, so a page that never uses
- * the organ never fetches or compiles it. An embedded module (base64) is compiled at once and never gives null. A
+ * the organ never fetches or compiles it. An embedded module (hex) is compiled at once and never gives null. A
  * fetched one gives null on the first call, which starts the fetch, and on every call until it has been compiled:
  * the glue then does that piece of work on the stock path. The module shares the memory, the column directory and
  * the host Math imports with the core; it has its own stack and statics (3rs/build.sh). Calling again gives a new
@@ -323,11 +323,13 @@ function loadOrgan( name, src ) {
 /**
  * Can the organ's module be instantiated now (loadOrgan would not give null)? An embedded module always can and
  * is not compiled by this question; a fetched one is asked for here if it has not been yet. Glue asks this where it
- * commits to the kernel path, before it changes anything, and takes the stock path on false.
+ * commits to the kernel path, before it changes anything, and takes the stock path on false. `much` = false: the work is
+ * too small to start a download for (it is done by the kernel all the same if the module is there).
  */
-function organReady( name, src ) {
+function organReady( name, src, much = true ) {
 
-	if ( typeof src === 'string' && DEFER === false ) return memory !== null;
+	if ( typeof src === 'string' && HOLD === false ) return memory !== null;
+	if ( much === false && _modules.has( name ) === false ) return false;
 	return moduleOf( name, src ) !== null;
 
 }
@@ -339,13 +341,14 @@ function moduleOf( name, src ) {
 
 	if ( mod === undefined ) {
 
-		mod = DEFER ? null : compileNow( src );
-		_modules.set( name, mod );
+		mod = null;
+		_modules.set( name, null );
+		if ( HOLD === false ) try { _modules.set( name, mod = compileNow( src ) ); } catch ( e ) { lost( name, e ); return null; }
 
 		if ( mod === null ) {
 
-			if ( DEFER ) holdBack( name, src );
-			else compileLater( src ).then( m => { _modules.set( name, m ); } ).catch( e => console.warn( '3rs: organ module ' + name + ' unavailable, its work stays on the stock path. ' + e ) );
+			if ( HOLD ) holdBack( name, src );
+			else _aheadPending.push( compileLater( src ).then( m => { _modules.set( name, m ); } ).catch( e => lost( name, e ) ) );
 
 		}
 

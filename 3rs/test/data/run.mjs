@@ -1,13 +1,12 @@
 // Organ `data` when things go wrong or come late: a scratch request that fails (each one of every operation in turn, then a
 // memory that is really full), who calls the module in, and a prototype patched before the module has arrived.
 //   node 3rs/test/data/run.mjs        exits 1 on a failure
-// (Bit-exactness: 3rs/diff/scenarios/data-ops.js. Arrival at every moment of a program and a frame: 3rs/test/door/run.mjs.)
+// (Bit-exactness: 3rs/diff/scenarios/data-ops.js. Arrival at every moment of a program and a frame: 3rs/test/fetched/run.mjs.)
 import { fork } from 'node:child_process';
 import { register } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const src = new URL( '../../../src/', import.meta.url ).href;
-const settle = () => new Promise( r => setTimeout( r, 300 ) );
 const N = 241;
 
 // every operation on made input: [ name, () => what it produced ]
@@ -26,7 +25,6 @@ async function operations( T, n = N ) {
 		[ 'apply', () => norm( 3 ).applyMatrix4( m ).array ],
 		[ 'apply, lane', () => lane( 3 ).applyMatrix4( m ).data.array ],
 		[ 'box', () => { const b = new T.Box3().setFromBufferAttribute( norm( 3 ) ); return [ ...b.min, ...b.max ]; } ],
-		[ 'box of an array', () => { const b = new T.Box3().setFromArray( values( Int16Array, n * 3 ) ); return [ ...b.min, ...b.max ]; } ],
 		[ 'sphere', () => { const g = geometry(); g.morphAttributes.position = [ lane( 3 ), norm( 3 ) ]; g.computeBoundingSphere(); return [ ...g.boundingSphere.center, g.boundingSphere.radius ]; } ],
 		[ 'normals', () => { const g = geometry(); g.computeVertexNormals(); return g.attributes.normal.array; } ],
 		[ 'normals into integers', () => { const g = geometry(); g.setAttribute( 'normal', norm( 3 ) ); g.computeVertexNormals(); return g.attributes.normal.array; } ],
@@ -47,9 +45,9 @@ const same = ( a, b ) => a.length === b.length && a.constructor === b.constructo
 
 const CASES = {
 
-	async 'failed allocation'( T, door ) {
+	async 'failed allocation'( T, S, organs ) {
 
-		await door.doorsOpen();
+		await organs();
 		const { coverage } = await import( src + 'wasm/data.js' ), g = globalThis.__3RSguard, wrong = [];
 		let failures = 0;
 		for ( const [ name, op ] of await operations( T ) ) {
@@ -78,14 +76,14 @@ const CASES = {
 		return wrong.join( '\n' );
 
 	},
-	async 'full memory'( T, door ) { // everything is reserved up front (1 MB): 300,000 vertices do not fit, 241 do
+	async 'full memory'( T, S, organs ) { // everything is reserved up front (1 MB): 300,000 vertices do not fit, 241 do
 
-		await door.doorsOpen();
+		await organs();
 		const { coverage } = await import( src + 'wasm/data.js' ), small = await operations( T ), wrong = [];
 		for ( const [ i, [ name, op ] ] of ( await operations( T, 300000 ) ).entries() ) {
 
 			globalThis.__3RS.off = true; const stock = op(), stock2 = small[ i ][ 1 ](); globalThis.__3RS.off = [];
-			if ( same( op(), stock ) === false ) wrong.push( name + ': differs' ); if ( process.env.V ) console.log( name, coverage );
+			if ( same( op(), stock ) === false ) wrong.push( name + ': differs' );
 			const handled = coverage.handled;
 			if ( same( small[ i ][ 1 ](), stock2 ) === false || coverage.handled === handled ) wrong.push( name + ': the small one after it' );
 
@@ -96,26 +94,16 @@ const CASES = {
 		return wrong.join( '\n' );
 
 	},
-	async quiet( T, door, here ) { // plain Float32 geometry of any size, and small geometry of any kind, leave the module where it is
+	async quiet( T, S ) { // plain Float32 geometry of any size, and small geometry of any kind, leave the module where it is
 
 		for ( const [ , op ] of await operations( T ) ) op();
 		const g = new T.SphereGeometry( 1, 100, 100 ); g.computeTangents(); g.computeVertexNormals(); g.computeBoundingBox(); g.applyMatrix4( new T.Matrix4() ); g.toNonIndexed();
-		new T.Box3().setFromArray( Array.from( { length: 9000 }, () => 1 ) );
-		await settle();
-		return here() ? 'the module was loaded' : '';
+		return S.slab.loaded.includes( 'data' ) ? 'the module was loaded' : '';
 
 	},
-	async large( T, door, here ) {
-
-		const a = new T.BufferAttribute( new Int16Array( 6000 ), 3, true );
-		a.applyMatrix4( new T.Matrix4() );
-		if ( here() ) return 'there inside the call';
-		await settle();
-		return here() ? '' : 'a large normalized attribute did not load the module';
-
-	},
-	async off( T, door, here ) { globalThis.__3RS.off = [ 'data' ]; new T.BufferAttribute( new Int16Array( 6000 ), 3, true ).applyMatrix4( new T.Matrix4() ); await settle(); globalThis.__3RS.off = []; return here() ? 'loaded although switched off' : ''; },
-	async patched( T, door ) { // user code patches a prototype after three has loaded and before the module has
+	async large( T, S ) { new T.BufferAttribute( new Int16Array( 6000 ), 3, true ).applyMatrix4( new T.Matrix4() ); return S.slab.loaded.includes( 'data' ) ? '' : 'a large normalized attribute did not load the module'; },
+	async off( T, S ) { globalThis.__3RS.off = [ 'data' ]; new T.BufferAttribute( new Int16Array( 6000 ), 3, true ).applyMatrix4( new T.Matrix4() ); globalThis.__3RS.off = []; return S.slab.loaded.includes( 'data' ) ? 'loaded although switched off' : ''; },
+	async patched( T, S, organs ) { // user code patches a prototype after three has loaded and before the module has
 
 		const wrong = [], make = await operations( T ), was = [];
 		let calls = 0;
@@ -126,7 +114,7 @@ const CASES = {
 
 		}
 
-		await door.doorsOpen();
+		await organs();
 		const { coverage } = await import( src + 'wasm/data.js' );
 		for ( const [ name, op ] of make ) {
 
@@ -151,9 +139,8 @@ if ( process.argv[ 2 ] === '--case' ) {
 	globalThis.__3RS = { off: [], alwaysWasm: name !== 'quiet' && name !== 'large', ...( name === 'full memory' ? { growth: 'fixed', maxNodes: 4096, organHeapMB: 1 } : {} ) };
 	if ( name === 'failed allocation' ) register( new URL( './guard.mjs', import.meta.url ) );
 	register( 'data:text/javascript,' + encodeURIComponent( `export async function resolve( s, c, n ) { return s === 'three' ? { url: '${src}Three.js', shortCircuit: true } : n( s, c ); }` ) );
-	const T = await import( src + 'Three.js' ), door = await import( src + 'wasm/door.js' ), { data } = await import( src + 'wasm/datadoor.js' ), { stockBox3 } = await import( src + 'math/Box3.js' );
-	const here = () => data( 'box', 0, new T.BufferAttribute( new Int16Array( 6000 ), 3, true ), new T.Box3(), stockBox3 ); // does the module do a box?
-	const why = await CASES[ name ]( T, door, here ).catch( e => e.stack );
+	const T = await import( src + 'Three.js' ), S = await import( src + 'wasm/slab.js' ), { organsHere } = await import( '../../gate/pages/organs.js' );
+	const why = await CASES[ name ]( T, S, () => organsHere( new URL( '../', src ).href ) ).catch( e => e.stack );
 	process.send( why, () => process.exit() );
 	await new Promise( () => {} ); // not on to the part below, which would fork again
 

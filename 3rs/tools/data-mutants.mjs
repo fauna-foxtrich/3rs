@@ -1,6 +1,6 @@
 // Mutants for the organ `data` and the module `image`: a fixed random sample of one-token changes in the glue, the kernel
 // and the hooks, each run against scenarios/data-ops.js in Node (one seed). Run it in a throwaway copy of the tree:
-//   node 3rs/tools/data-mutants.mjs [count] [seed] [file:line,file:line,..]      with a list, only the sample's mutants on those lines
+//   WASM_OPT=... node 3rs/tools/data-mutants.mjs [count] [seed] [file:line,file:line,..]      with a list, only the sample's mutants on those lines
 // Prints one line per mutant and the survivors at the end. Every file is put back afterwards.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -32,8 +32,9 @@ for ( const file of FILES ) {
 const chosen = [];
 while ( chosen.length < count && all.length > 0 ) chosen.push( all.splice( Math.floor( rnd() * all.length ), 1 )[ 0 ] );
 console.log( `${chosen.length} of ${all.length + chosen.length} possible mutants` );
-const run = ( cmd, args, timeout ) => spawnSync( cmd, args, { encoding: 'utf8', timeout, env: { ...process.env, CFG: '{"alwaysWasm":true}' } } );
-const test = () => run( process.execPath, [ '3rs/diff/data-node.mjs', 'data-ops.js', '1' ], 2e5 );
+const run = ( cmd, args, timeout ) => spawnSync( cmd, args, { encoding: 'utf8', timeout, env: { ...process.env, CFG: '{"alwaysWasm":true}', GUARD: '1' } } );
+// the differential with canaries around every scratch block (3rs/test/data/guard.mjs), then failed allocations, arrival and patches
+const test = () => { const r = run( process.execPath, [ '3rs/diff/data-node.mjs', 'data-ops.js', '1' ], 2e5 ); return r.status !== 0 ? r : run( process.execPath, [ '3rs/test/data/run.mjs' ], 2e5 ); };
 
 // control: the untouched tree must build and pass here, or every verdict below would read 'caught'
 const build = run( 'sh', [ '3rs/build.sh' ], 3e5 ), control = test();

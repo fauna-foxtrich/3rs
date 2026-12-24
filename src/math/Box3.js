@@ -1,7 +1,6 @@
 import { Vector3 } from './Vector3.js';
 import { geomOn, geomBox } from '../wasm/geom.js';
 import { dataBox } from '../wasm/data.js';
-import { methods } from '../wasm/getters.js';
 import { worldOf } from '../wasm/slab.js';
 import { kidsOf } from '../wasm/kids.js';
 
@@ -91,7 +90,7 @@ class Box3 {
 	setFromBufferAttribute( attribute ) {
 
 		if ( geomOn() && geomBox( this, attribute ) ) return this;
-		if ( dataBox( attribute, this, stockBox3 ) ) return this; // 3RS-HOOK: data
+		if ( dataBox( attribute, this ) ) return this; // 3RS-HOOK: data
 
 		this.makeEmpty();
 
@@ -814,8 +813,5 @@ function satForAxes( axes, v0, v1, v2, extents ) {
 	return true;
 
 }
-
-/** 3rs data: Box3's own methods, before user code can patch them. */
-export const stockBox3 = /*@__PURE__*/ ( () => methods( Box3 ) )();
 
 export { Box3 };

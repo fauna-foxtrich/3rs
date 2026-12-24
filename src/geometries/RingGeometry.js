@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildRing } from '../wasm/solids.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
 
@@ -52,6 +53,8 @@ class RingGeometry extends BufferGeometry {
 
 		thetaSegments = Math.max( 3, thetaSegments );
 		phiSegments = Math.max( 1, phiSegments );
+
+		if ( buildRing( this, innerRadius, outerRadius, thetaSegments, phiSegments, thetaStart, thetaLength ) ) return; // 3RS-HOOK: solids
 
 		// buffers
 

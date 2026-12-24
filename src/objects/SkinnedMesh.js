@@ -8,6 +8,7 @@ import { Ray } from '../math/Ray.js';
 import { AttachedBindMode, DetachedBindMode } from '../constants.js';
 import { warn } from '../utils.js';
 import { skinnedBounds } from '../wasm/anim.js';
+import { normalizeWeights } from '../wasm/clips.js';
 import { worldOf } from '../wasm/slab.js';
 
 const _baseVector = /*@__PURE__*/ new Vector4();
@@ -272,6 +273,8 @@ class SkinnedMesh extends Mesh {
 		const vector = new Vector4();
 
 		const skinWeight = this.geometry.attributes.skinWeight;
+
+		if ( normalizeWeights( skinWeight ) ) return; // 3rs
 
 		for ( let i = 0, l = skinWeight.count; i < l; i ++ ) {
 

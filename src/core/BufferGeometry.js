@@ -1,6 +1,6 @@
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
-import { Box3, stockBox3 } from '../math/Box3.js';
+import { Box3 } from '../math/Box3.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { BufferAttribute, Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from './BufferAttribute.js';
 import { Sphere } from '../math/Sphere.js';
@@ -12,7 +12,8 @@ import { arrayNeedsUint32, warn, error } from '../utils.js';
 import { raycastRelease } from '../wasm/raycast.js';
 import { spaceDispose } from '../wasm/dispose.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
-import { dataSphere, dataNormals, dataNormalize, dataTangents, dataPick } from '../wasm/data.js';
+import { own } from '../wasm/getters.js';
+import { dataSphere, dataNormals, dataApply, dataTangents, dataPick } from '../wasm/data.js';
 
 let _id = 0;
 
@@ -57,6 +58,8 @@ class BufferGeometry extends EventDispatcher {
 	constructor() {
 
 		super();
+
+		if ( own.geometry === null ) own.geometry = _own; // 3rs
 
 		/**
 		 * This flag can be used for type testing.
@@ -742,8 +745,8 @@ class BufferGeometry extends EventDispatcher {
 
 		if ( position ) {
 
-			if ( ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) ||
-				dataSphere( position, this.boundingSphere, morphAttributesPosition, this.morphTargetsRelative, _box, stockBox3 ) ) { // 3RS-HOOK: data
+			if ( ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative, boxStock ) ) ||
+				dataSphere( position, this.boundingSphere, morphAttributesPosition, this.morphTargetsRelative, boxStock ) ) { // 3RS-HOOK: data
 
 				if ( isNaN( this.boundingSphere.radius ) ) {
 
@@ -1037,7 +1040,7 @@ class BufferGeometry extends EventDispatcher {
 			}
 
 			// the kernel also runs normalizeNormals(), unless that method has been overridden
-			const fused = this.normalizeNormals === _stockNormalizeNormals;
+			const fused = this.normalizeNormals === _own.normalizeNormals;
 
 			if ( ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) ||
 				dataNormals( positionAttribute, index, normalAttribute, fused ) ) { // 3RS-HOOK: data
@@ -1136,7 +1139,7 @@ class BufferGeometry extends EventDispatcher {
 		const normals = this.attributes.normal;
 
 		if ( geomOn() && geomNormalize( normals ) ) return;
-		if ( dataNormalize( normals ) ) return; // 3RS-HOOK: data
+		if ( dataApply( normals, 4 ) ) return; // 3RS-HOOK: data
 
 		for ( let i = 0, il = normals.count; i < il; i ++ ) {
 
@@ -1531,6 +1534,21 @@ class BufferGeometry extends EventDispatcher {
 
 }
 
-const _stockNormalizeNormals = /*@__PURE__*/ ( () => BufferGeometry.prototype.normalizeNormals )(); // 3rs: before user code can patch it
+// 3rs: methods the geom organ stands in for, taken before user code can patch them (src/wasm/getters.js, geom.js)
+const _own = /*@__PURE__*/ ( () => {
+
+	const { setIndex, getAttribute, normalizeNormals } = BufferGeometry.prototype;
+	const { setFromBufferAttribute, makeEmpty, expandByPoint, getCenter, isEmpty } = Box3.prototype;
+	return { setIndex, getAttribute, normalizeNormals, box: { p: Box3.prototype, setFromBufferAttribute, makeEmpty, expandByPoint, getCenter, isEmpty } };
+
+} )();
+const _ownBox = /*@__PURE__*/ ( () => _own.box )();
+
+function boxStock() {
+
+	const s = _ownBox, p = s.p;
+	return p.setFromBufferAttribute === s.setFromBufferAttribute && p.makeEmpty === s.makeEmpty && p.expandByPoint === s.expandByPoint && p.getCenter === s.getCenter && p.isEmpty === s.isEmpty;
+
+}
 
 export { BufferGeometry };

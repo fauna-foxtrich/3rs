@@ -10,6 +10,7 @@ export async function run( t, modules ) {
 
 	const T = await import( t + 'src/Three.js' );
 	const errors = [];
+	await ( await import( '/@gate/organs.js' ) ).organsHere( new URL( t, location.href ).href ); // fetched organs: measured from the first geometry on
 	let seed = 12345;
 	const rnd = () => ( ( seed = ( seed * 1103515245 + 12345 ) >>> 0 ) / 4294967296 );
 	const step = async ( name, fn ) => { try { await fn(); } catch ( e ) { errors.push( name + ': ' + ( e && e.message || e ) ); } };

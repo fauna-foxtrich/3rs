@@ -123,7 +123,7 @@ impl El for Half {
     }
 }
 
-/// Runs `$body` with the type `$T` for a kind code. The codes are data.js's TYPE.
+/// Runs `$body` with the type `$T` for a type code (see `kind`).
 macro_rules! with_type {
     ($ty:expr, $T:ident => $body:expr) => {
         match $ty {
@@ -163,6 +163,24 @@ struct Args {
 
 const SIZE: [u8; 10] = [4, 8, 1, 1, 1, 2, 2, 4, 4, 2];
 
+/// The type code of a lane, from what data.js gives: ten times the length of the typed array's name plus its element size;
+/// twice that for the bits of half floats in a Uint16Array.
+fn kind(x: f64) -> Result<usize, ()> {
+    Ok(match int(x)? {
+        124 => 0, // Float32Array
+        128 => 1, // Float64Array
+        91 => 2,  // Int8Array
+        101 => 3, // Uint8Array
+        171 => 4, // Uint8ClampedArray
+        102 => 5, // Int16Array
+        112 => 6, // Uint16Array
+        104 => 7, // Int32Array
+        114 => 8, // Uint32Array
+        224 => 9, // Uint16Array of a Float16BufferAttribute
+        _ => return Err(()),
+    })
+}
+
 /// A non-negative integer below 2^31.
 #[inline(always)]
 fn int(x: f64) -> Result<usize, ()> {
@@ -185,8 +203,11 @@ impl Args {
             return Err(());
         }
         let p = self.at.add(i * 7);
-        let (ty, stride, offset, count, scale) = (int(*p.add(1))?, int(*p.add(2))?, int(*p.add(3))?, int(*p.add(4))?, *p.add(5));
-        if ty > 9 || stride < nc || !(scale == 0.0 || (scale > 0.0 && ty >= 2)) {
+        let (ty, stride, offset, count, mut scale) = (kind(*p.add(1))?, int(*p.add(2))?, int(*p.add(3))?, int(*p.add(4))?, *p.add(5));
+        if ty == 0 && scale == -1.0 {
+            scale = 0.0; // a normalized Float32Array: three has no scale for it and returns the value
+        }
+        if stride < nc || !(scale == 0.0 || (scale > 0.0 && ty >= 2)) {
             return Err(());
         }
         if count > 0 && offset as f64 + (count - 1) as f64 * stride as f64 + nc as f64 > *p.add(6) {
@@ -272,14 +293,16 @@ unsafe fn dispatch(op: u32, a: Args, out: *mut f64) -> Result<(), ()> {
             }
             let idx = out.add(nv * 14 + 1) as *mut u32;
             let ni = a.index(4, idx)?;
-            for g in 0..a.ne / 2 {
+            let whole = [0.0, ni as f64];
+            let (groups, ng) = if a.ne == 0 { (whole.as_ptr(), 1) } else { (at_extra(&a), a.ne / 2) };
+            for g in 0..ng {
                 // three reads past the index otherwise
-                let (start, count) = (int(a.extra(g * 2))?, int(a.extra(g * 2 + 1))?);
+                let (start, count) = (int(*groups.add(g * 2))?, int(*groups.add(g * 2 + 1))?);
                 if start + (count + 2) / 3 * 3 > ni {
                     return Err(());
                 }
             }
-            done(data_tangents(d.as_ptr(), idx, ni, at_extra(&a), a.ne / 2, out, idx.add(ni) as *mut u8))
+            done(data_tangents(d.as_ptr(), idx, ni, groups, ng, out, idx.add(ni) as *mut u8))
         }
         9 => {
             let d = a.lane(0, 3)?;

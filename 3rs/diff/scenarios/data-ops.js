@@ -247,15 +247,6 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
-		// ---- Box3.setFromArray ----
-		for ( const T of [ ...TYPES, Array ] ) for ( const special of [ false, true ] ) for ( const n of [ 0, 3, 900, 901 ] ) {
-
-			const a = T === Array ? Array.from( fill( Float64Array, n, special ) ) : fill( T, n, special );
-			const box = on( T === Array || n % 3 ? 'stock' : 'wasm', `setFromArray ${T.name} ${n}`, () => new THREE.Box3( new V3(), new V3() ).setFromArray( a ) );
-			record( 'box', [ box.min, box.max ] );
-
-		}
-
 		// ---- interleaved clone ----
 		for ( const T of TYPES ) for ( const k of [ 1, 2, 3, 4, 5 ] ) {
 
@@ -438,7 +429,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			const a = new C( fill( Int16Array, 270, false ), 3, true );
 			on( who, `override ${C.name}`, () => a.applyMatrix4( m4 ) ); put( C.name, a );
 			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', a );
-			on( C === Counting ? 'wasm' : who, `override-box ${C.name}`, () => g.computeBoundingBox() ); record( 'box', [ g.boundingBox.min, g.boundingBox.max ] );
+			on( who, `override-box ${C.name}`, () => g.computeBoundingBox() ); record( 'box', [ g.boundingBox.min, g.boundingBox.max ] );
 
 		}
 
@@ -561,7 +552,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			const sphere = ! /empty|NaN/.test( odd );
 			on( odd === 'override' ? 'stock' : 'any', 'whole-bounds ' + odd, () => { g.computeBoundingBox(); g.computeBoundingSphere(); } );
 			record( odd, [ g.boundingBox.min, g.boundingBox.max, g.boundingSphere.center, g.boundingSphere.radius ] );
-			if ( sphere ) { on( 'stock', 'whole-normals ' + odd, () => g.computeVertexNormals() ); if ( g.attributes.normal ) put( odd, g.attributes.normal ); }
+			if ( sphere ) { on( odd === 'interleaved index' ? 'wasm' : 'stock', 'whole-normals ' + odd, () => g.computeVertexNormals() ); if ( g.attributes.normal ) put( odd, g.attributes.normal ); }
 			g.setIndex( null );
 
 			for ( const L of [ THREE.Line, THREE.LineSegments ] ) {
@@ -641,7 +632,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		record( 'console', messages.join( '\n' ) );
 
 		if ( side === 'B' ) for ( const op of [ 'applyMatrix4', 'applyNormalMatrix', 'transformDirection', 'applyMatrix3', 'computeBoundingBox', 'computeBoundingSphere', 'computeLineDistances',
-			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'setFromArray', 'clone', 'wireframe', 'morphtargets', 'fromCubeTexture',
+			'computeVertexNormals', 'computeVertexNormals-reuse', 'normalizeNormals', 'computeTangents', 'computeTangents-lanes', 'toNonIndexed-lanes', 'clone', 'wireframe', 'morphtargets', 'fromCubeTexture',
 			'HDRLoader', 'interleaveAttributes', 'deinterleaveAttribute', 'mergeAttributes' ] ) if ( ! seen.has( op ) && ! ( op === 'toNonIndexed-lanes' && THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ].on() === false ) ) throw new Error( 'data-ops: the kernel never ran ' + op );
 
 	} finally {

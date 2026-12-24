@@ -6,9 +6,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const OPS = [ 'apply4-i16n', 'apply4-f32i', 'apply4-i16', 'apply4-f64', 'apply4-u8', 'apply4-half', 'applyN-i8n', 'applyN-i16n', 'applyN-f32i', 'dir-i8ni', 'dir-f64', 'apply3-u8n', 'apply3-f64',
-	'box-i16n', 'box-f32i', 'box-i16', 'box-u8', 'box-f64', 'box-half', 'boxarray-f32', 'boxarray-i16', 'boxarray-f64', 'sphere-i16n', 'sphere-f32i', 'sphere-i16', 'sphere-f64', 'sphere-half',
+	'box-i16n', 'box-f32i', 'box-i16', 'box-u8', 'box-f64', 'box-half', 'sphere-i16n', 'sphere-f32i', 'sphere-i16', 'sphere-f64', 'sphere-half',
 	'normals-i16n', 'normals-f32i', 'normals-i16', 'normals-f64', 'normals-half', 'normals-into-i8n', 'normalize-i8n', 'normalize-i16n', 'normalize-f32i', 'normalize-f64', 'normalize-half', 'tangents-i16n', 'tangents-f32', 'tangents-f64',
-	'skinw-u8n', 'skinw-u16n', 'line-f32', 'line-i16', 'line-f64', 'segments-f32', 'segments-i16', 'nonindexed-f32i', 'clone-i16i', 'wire-u16', 'wire-u32', 'wire-none', 'morph-f32', 'morph-i16n', 'morph-i16', 'morph-half', 'srgb-u8',
+	'line-f32', 'line-i16', 'line-f64', 'segments-f32', 'segments-i16', 'nonindexed-f32i', 'clone-i16i', 'wire-u16', 'wire-u32', 'wire-none', 'morph-f32', 'morph-i16n', 'morph-i16', 'morph-half',
 	'rgbe-half', 'rgbe-float', 'gain-half', 'gain-float', 'probe-u8', 'probe-half', 'probe-f32', 'interleave-f32', 'interleave-i16n', 'deinterleave-i16n', 'deinterleave-f32', 'merge-i16n', 'merge-f32',
 	'apply4-i16i', 'apply4-i32', 'apply4-i32i', 'apply4-i32nm', 'applyN-i32', 'normalize-i32', 'normalize-i32nm', 'apply4-f32m', 'applyN-f32m', 'box-f32m', 'sphere-f32m', 'normals-f32m', 'normalize-f32m', 'tangents-f32m', 'line-f32m', 'nonindexed-f32m', 'deinterleave-f32m', 'morph-f32m', 'box-f32w', 'normals-f32w', 'tangents-f32w', 'clone-i16w' ];
 const DEFAULT = [ 32, 1000, 100000 ];
@@ -43,13 +43,12 @@ if ( process.argv[ 2 ] !== '--child' ) {
 
 }
 
-globalThis.__3RS = { off: [] };
+globalThis.__3RS = { off: [], alwaysWasm: process.env.MIN0 !== undefined };
 const { register } = await import( 'node:module' );
 const three = new URL( '../../../src/Three.js', import.meta.url ).href;
 register( 'data:text/javascript,' + encodeURIComponent( `export async function resolve( s, c, n ) { return s === 'three' ? { url: '${three}', shortCircuit: true } : n( s, c ); }` ) );
 const THREE = await import( three );
-const { DATA_MIN } = await import( '../../../src/wasm/data.js' );
-if ( process.env.MIN0 ) { for ( const k in DATA_MIN ) DATA_MIN[ k ] = 0; globalThis.__3RS.alwaysWasm = true; } // the image module reads its switch on every call
+await ( await import( '../../gate/pages/organs.js' ) ).organsHere( new URL( '../../../', import.meta.url ).href );
 
 const [ , , , op, sizes ] = process.argv, [ what, kind = '' ] = op.split( /-(?!into)/ );
 const wide = kind.endsWith( 'w' ) ? 32 : ( kind.endsWith( 'm' ) ? 12 : 8 ), inter = wide !== 8 || kind.endsWith( 'i' ), norm = kind.includes( 'n' );
@@ -72,13 +71,11 @@ const make = {
 	dir: n => { const a = attr( 3, n ); return () => a.transformDirection( m4 ); },
 	apply3: n => { const a = attr( 3, n ); return () => a.applyMatrix3( m3 ); },
 	box: n => { const a = attr( 3, n ), b = new THREE.Box3(); return () => b.setFromBufferAttribute( a ); },
-	boxarray: n => { const a = values( T, n * 3 ), b = new THREE.Box3(); return () => b.setFromArray( a ); },
 	sphere: n => { const g = geo( n ); g.computeBoundingSphere(); return () => g.computeBoundingSphere(); },
 	normals: n => { const g = geo( n, { index: true } ); return () => g.computeVertexNormals(); },
 	'normals-into': n => { const g = geo( n, { index: true } ); g.setAttribute( 'normal', new THREE.BufferAttribute( new Int8Array( n * 3 ), 3, true ) ); return () => g.computeVertexNormals(); },
 	normalize: n => { const g = geo( n ); g.setAttribute( 'normal', attr( 3, n ) ); return () => g.normalizeNormals(); },
 	tangents: n => { const g = geo( n, { index: true } ); g.setAttribute( 'normal', attr( 3, n ) ); g.setAttribute( 'uv', attr( 2, n ) ); return () => g.computeTangents(); },
-	skinw: n => { const g = new THREE.BufferGeometry(); g.setAttribute( 'skinWeight', attr( 4, n ) ); const m = new THREE.SkinnedMesh( g ); return () => m.normalizeSkinWeights(); },
 	line: n => { const l = new THREE.Line( geo( n ) ); return () => l.computeLineDistances(); },
 	segments: n => { const l = new THREE.LineSegments( geo( n ) ); return () => l.computeLineDistances(); },
 	nonindexed: n => { const g = geo( n, { index: true } ); return () => g.toNonIndexed(); },
@@ -102,7 +99,6 @@ const make = {
 		return () => new WebGLMorphtargets( {}, { maxTextureSize: 16384 }, {} ).update( info, g, program );
 
 	},
-	srgb: n => { new THREE.BufferAttribute( new Float32Array( 3 ), 3 ); const image = { data: kind === 'u8' ? values( Uint8Array, n * 4 ) : values( Float32Array, n * 4 ).map( Math.abs ), width: n, height: 1 }; return () => THREE.ImageUtils.sRGBToLinear( image ); },
 	rgbe: async n => {
 
 		const { HDRLoader } = await import( '../../../examples/jsm/loaders/HDRLoader.js' ), head = [ ...new TextEncoder().encode( `#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ${n} +X 1\n` ) ];

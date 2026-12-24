@@ -5,7 +5,7 @@
 // own that never grows: pixels go through it in chunks. Entry points return null / false when three's JS must run, which
 // then writes every value again. Columns: none; nothing is kept between calls but the instance.
 
-import { IMAGE_WASM_BASE64 } from './image.wasm.js';
+import { IMAGE_WASM } from './image.wasm.js';
 
 /** Escape-hatch coverage (3rs/gate/README.md): images or cube faces done here / handed to stock. */
 export const coverage = { handled: 0, declined: 0 };
@@ -36,15 +36,14 @@ function boot() {
 
 		let bin;
 
-		if ( typeof Uint8Array.fromBase64 === 'function' ) {
+		if ( typeof Uint8Array.fromHex === 'function' ) {
 
-			bin = Uint8Array.fromBase64( IMAGE_WASM_BASE64 );
+			bin = Uint8Array.fromHex( IMAGE_WASM );
 
 		} else {
 
-			const s = atob( IMAGE_WASM_BASE64 );
-			bin = new Uint8Array( s.length );
-			for ( let i = 0; i < s.length; i ++ ) bin[ i ] = s.charCodeAt( i );
+			bin = new Uint8Array( IMAGE_WASM.length / 2 );
+			for ( let i = 0; i < bin.length; i ++ ) bin[ i ] = parseInt( IMAGE_WASM.slice( 2 * i, 2 * i + 2 ), 16 );
 
 		}
 

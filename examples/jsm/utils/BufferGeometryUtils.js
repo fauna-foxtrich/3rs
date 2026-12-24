@@ -23,11 +23,11 @@ const _geom = BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];
 function _convert( src, dst, start, nc, component ) {
 
 	const D = _geom !== undefined ? _geom.data : undefined;
-	if ( D === undefined || D.big( src.count, 1024 ) === false ) return false;
-	const s = D.read( src ), d = D.read( dst, Infinity );
+	if ( D === undefined || D.big( src.count, 4096 ) === false ) return false;
+	const s = D.read( src ), d = D.read( dst );
 	if ( s === null || d === null || ( component && ( src.isFloat16BufferAttribute || dst.isFloat16BufferAttribute ) ) ) return false; // getComponent reads a half float's bits
 	const [ type, stride, offset, , scale ] = d.d, first = offset + start * stride; // only the part of dst that is written goes through scratch
-	if ( ! Number.isInteger( first ) || stride * dst.array.BYTES_PER_ELEMENT > 48 ) return false;
+	if ( ! Number.isInteger( first ) ) return false;
 	return D.once( () => D.run( 13, [ s, D.lane( ( dst.data || dst ).array.subarray( first, first + ( src.count - 1 ) * stride + nc ), type, stride, 0, src.count, scale ) ], 1, [ nc ] ), false, D.tally )();
 
 }
@@ -320,7 +320,7 @@ function mergeGeometries( geometries, useGroups = false ) {
 		let indexOffset = 0;
 		const mergedIndex = [];
 
-		const merged = ( _geom !== undefined && _geom.on() ) ? _geom.mergeIndex( geometries ) : null;
+		const merged = ( _geom !== undefined && _geom.on() ) ? _geom.mergeIndex( geometries, mergedGeometry ) : null;
 
 		if ( merged !== null ) {
 
@@ -884,7 +884,7 @@ function toTrianglesDrawMode( geometry, drawMode ) {
 
 			const position = geometry.getAttribute( 'position' );
 
-			const fast = ( organ && position !== undefined ) ? _geom.triMode( null, position.count, drawMode === TriangleFanDrawMode ) : null;
+			const fast = ( organ && position !== undefined ) ? _geom.triMode( null, position.count, drawMode === TriangleFanDrawMode, geometry, BufferAttribute.prototype ) : null;
 
 			if ( fast !== null ) {
 
@@ -918,7 +918,7 @@ function toTrianglesDrawMode( geometry, drawMode ) {
 
 		//
 
-		const fast = organ ? _geom.triMode( index, index.count, drawMode === TriangleFanDrawMode ) : null;
+		const fast = organ ? _geom.triMode( index, index.count, drawMode === TriangleFanDrawMode, geometry ) : null;
 
 		if ( fast !== null ) {
 

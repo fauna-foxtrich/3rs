@@ -9,17 +9,17 @@
 // Everything here returns false when three's own loop must run; nothing that loop does not overwrite has then been changed.
 // What a caller gets is an ordinary array. Nothing is kept between calls.
 //
-// User code: every method of the attribute that begins with get, set or _, and every method of Vector2, Vector3 and (for
-// bounds) Box3 must be the one three loaded with; a subclass override, a method set on the instance and a patched
+// User code: every method of the attribute that begins with get, set or _, every method of Vector2 and Vector3, and for
+// bounds those of Box3 that three's loop uses must be the one three loaded with; a subclass override, a method set on the instance and a patched
 // prototype all mean stock. Operations of geom and of this organ exclude each other (geom.js, once): what user code
 // starts from inside one is three's.
 //
 // Switches: __3RS.off = true | [ 'data', ... ] (read at call time); __3RS.alwaysWasm = true (read at load: no minimum sizes).
 
 import { slab, organOff } from './slab.js';
-import { DATA_WASM } from './data.wasm.js';
-import { once, begin, end, talloc, stage, unstage, failed, fresh, geomStats } from './geom.js';
-import { methods, own, same } from './getters.js';
+import { DATA_WASM } from './data.wasm.url.js'; // fetched, never embedded: geom.js, "loading"
+import { once, begin, end, talloc, stage, stageOut, unstage, failed, fresh, geomStats } from './geom.js';
+import { methods, own, same, stockBox } from './getters.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Vector3 } from '../math/Vector3.js';
 
@@ -33,13 +33,14 @@ function tally( r ) { if ( r === false ) coverage.declined ++; else coverage.han
 const V2 = /*@__PURE__*/ ( () => methods( Vector2 ) )(), V3 = /*@__PURE__*/ ( () => methods( Vector3 ) )();
 const vectors = () => same( Vector2.prototype, V2 ) && same( Vector3.prototype, V3 );
 
-// data_run's operations; 0 .. 3 are geom.js's APPLY_*
-const NORMALIZE = 4, BOX = 5, SPHERE = 6, NORMALS = 7, TANGENTS = 8, LINE = 9, PICK = 10, MORPH = 11, WIRE = 12;
+// data_run's operations; 0 .. 3 are geom.js's APPLY_*, 4 normalizeNormals
+const BOX = 5, SPHERE = 6, NORMALS = 7, TANGENTS = 8, LINE = 9, PICK = 10, MORPH = 11, WIRE = 12;
 
-const TYPES = /*@__PURE__*/ 'Float32Array Float64Array Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array'.split( ' ' );
+// What the kernel knows a typed array's kind by (data.rs, kind): the length of its name and its element size. NaN: no typed array.
+function kind( array ) { return ( array[ Symbol.toStringTag ] || '' ).length * 10 + array.BYTES_PER_ELEMENT; }
 
-/** An array and how to read it: type, stride, offset, count, scale (of a normalized attribute), as the kernel wants them. */
-function lane( array, type = TYPES.indexOf( array[ Symbol.toStringTag ] ), stride = 1, offset = 0, count = array.length, scale = 0 ) {
+/** An array and how to read it: kind, stride, offset, count, scale (of a normalized attribute), as the kernel wants them. */
+function lane( array, type = kind( array ), stride = 1, offset = 0, count = array.length, scale = 0 ) {
 
 	return { array, d: [ type, stride, offset, count, scale, array.length ] };
 
@@ -51,38 +52,43 @@ function read( a, row = 48 ) {
 
 	if ( ! a ) return null;
 	const half = a.isFloat16BufferAttribute === true, data = a.isInterleavedBufferAttribute === true ? a.data : null, array = data !== null ? data.array : a.array;
-	const type = array ? TYPES.indexOf( array[ Symbol.toStringTag ] ) : - 1;
-	if ( type < 0 || ! ( array.byteLength <= a.count * ( ALWAYS ? Infinity : row ) ) || same( a, data !== null ? own.interleaved : own.plain, half ? own.half : null ) === false ) return null;
-	return lane( array, half ? ( type === 6 ? 9 : - 1 ) : type, data !== null ? data.stride : a.itemSize, data !== null ? a.offset : 0, a.count, a.normalized ? ( half ? 65535 : a._normalizationScale || ( type > 0 ? NaN : 0 ) ) : 0 );
+	if ( ! array || ! ( array.byteLength <= a.count * ( ALWAYS ? Infinity : row ) ) || same( a, data !== null ? own.interleaved : ( half ? own.half : own.plain ) ) === false ) return null;
+	return lane( array, kind( array ) * ( half ? 2 : 1 ), data !== null ? data.stride : a.itemSize, data !== null ? a.offset : 0, a.count, a.normalized ? ( half ? 65535 : a._normalizationScale || - 1 ) : 0 );
 
 }
 
 function big( n, min ) { return n >= ( ALWAYS ? 0 : min ); }
 
-// A plain Float32 attribute is geom's, or three's.
-function odd( a, min ) { return big( a.count, min ) && ( a.isInterleavedBufferAttribute === true || a.normalized || ! ( a.array instanceof Float32Array ) ) && vectors(); }
+// An operation on attribute `a` and whatever else, from `min` elements on. A plain Float32 one is geom's, or three's, and is
+// turned away here, before anything that costs: most calls are of that kind and small.
+function odd( min, fn ) {
+
+	const op = once( fn, false, tally );
+	return ( a, b, c, d, e, f ) => big( a.count, min ) && ( a.isInterleavedBufferAttribute === true || a.normalized || ! ( a.array instanceof Float32Array ) ) && vectors() && op( a, b, c, d, e, f );
+
+}
 
 // Runs `op` over the lanes of `list`, of which number `w` is written in place (-1: none), with the numbers `extra` and
 // `bytes` of scratch. true, or with `Ctor` what the kernel left in that scratch.
 function run( op, list, w, extra, bytes = 0, Ctor ) {
 
-	if ( list.includes( null ) || organOff( 'data' ) || ( _k === null && big( list[ 0 ].d[ 3 ], ASK ) === false ) || slab.organReady( 'data', DATA_WASM ) === false ) return false;
+	if ( list.includes( null ) || organOff( 'data' ) || slab.organReady( 'data', DATA_WASM, big( list[ 0 ].d[ 3 ], ASK ) ) === false ) return false;
 	const W = list[ w ];
-	if ( W !== undefined && list.some( l => l.array !== W.array && l.array.buffer === W.array.buffer ) ) return false; // they may share bytes
+	if ( W !== undefined && list.some( ( { array } ) => array !== W.array && array.buffer === W.array.buffer ) ) return false; // they may share bytes
 
 	begin();
 	const at = talloc( list.length * 56 + extra.length * 8 ), out = talloc( bytes );
-	const p = list.map( l => l.array ).map( ( a, i, all ) => all.indexOf( a ) < i ? 0 : stage( a ) );
+	const arrays = list.map( l => l.array ), p = arrays.map( ( a, i ) => arrays.indexOf( a ) < i ? 0 : ( op === WIRE && i === 0 ? stageOut : stage )( a ) ); // an array in two lanes: once
 	let r = false;
 
 	if ( failed === false ) {
 
-		list.forEach( ( l, i ) => slab.F64.set( [ p[ list.findIndex( m => m.array === l.array ) ], ...l.d ], at / 8 + i * 7 ) );
+		list.forEach( ( l, i ) => slab.F64.set( [ p[ arrays.indexOf( l.array ) ], ...l.d ], at / 8 + i * 7 ) );
 		slab.F64.set( extra, at / 8 + list.length * 7 );
 		if ( _k === null ) _k = slab.loadOrgan( 'data', DATA_WASM );
 		geomStats.crossings ++; slab.crossings ++;
 		r = _k.data_run( op, at, list.length, extra.length, out ) === 0;
-		if ( r && W !== undefined ) unstage( W.array, p[ list.findIndex( m => m.array === W.array ) ] );
+		if ( r && W !== undefined ) unstage( W.array, p[ arrays.indexOf( W.array ) ] );
 		if ( r && Ctor !== undefined ) r = new Ctor( slab.buffer.slice( out, out + bytes ) );
 
 	}
@@ -94,48 +100,45 @@ function run( op, list, w, extra, bytes = 0, Ctor ) {
 
 let _k = null;
 
-/** applyMatrix4 / applyMatrix3 / applyNormalMatrix / transformDirection, `op` as geom.js's APPLY_*. */
-export const dataApply = /*@__PURE__*/ once( ( a, op, m ) => odd( a, 512 ) && ( op !== 1 || a.itemSize === 3 ) && run( op, [ read( a, 32 ) ], 0, m.elements ), false, tally );
+/** applyMatrix4 / applyMatrix3 / applyNormalMatrix / transformDirection, `op` as geom.js's APPLY_*; normalizeNormals, `op` 4 */
+export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => // numbers that need no conversion: a gain from 4096 on
+	( a.normalized || a.isFloat16BufferAttribute || big( a.count, 4096 ) ) && ( op !== 1 || a.itemSize === 3 ) && run( op, [ read( a, 32 ) ], 0, m ? m.elements : [] ) );
 
-/** BufferGeometry.normalizeNormals */
-export const dataNormalize = /*@__PURE__*/ once( a => odd( a, 4096 ) && run( NORMALIZE, [ read( a, 32 ) ], 0, [] ), false, tally );
-
-/** Box3.setFromBufferAttribute. `kit`: Box3's methods as loaded. */
-export const dataBox = /*@__PURE__*/ once( ( a, box, kit ) => {
+/** Box3.setFromBufferAttribute */
+export const dataBox = /*@__PURE__*/ odd( 256, ( a, box ) => {
 
 	const { min, max } = box;
-	const r = odd( a, 256 ) && same( box, kit ) && same( min, V3 ) && same( max, V3 ) && run( BOX, [ read( a ) ], - 1, [], 48, Float64Array );
+	const r = own.geometry !== null && stockBox( box, V3.min, V3.max ) && run( BOX, [ read( a ) ], - 1, [], 48, Float64Array );
 	if ( r === false ) return false;
 	min.x = r[ 0 ]; min.y = r[ 1 ]; min.z = r[ 2 ]; max.x = r[ 3 ]; max.y = r[ 4 ]; max.z = r[ 5 ];
 	return true;
 
-}, false, tally );
+} );
 
-/** BufferGeometry.computeBoundingSphere: centre and radius, morph targets included. `box`: one of three's, to see its methods. */
-export const dataSphere = /*@__PURE__*/ once( ( a, sphere, morphs, relative, box, kit ) => {
+/** BufferGeometry.computeBoundingSphere: centre and radius, morph targets included. boxStock(): are Box3's methods three's own? */
+export const dataSphere = /*@__PURE__*/ odd( 256, ( a, sphere, morphs, relative, boxStock ) => {
 
 	const c = sphere.center;
-	const r = odd( a, 256 ) && same( box, kit ) && same( c, V3 ) && run( SPHERE, [ a, ...( morphs || [] ) ].map( m => read( m ) ), - 1, [ relative ? 1 : 0 ], 32, Float64Array );
+	const r = boxStock() && same( c, V3 ) && run( SPHERE, [ a, ...( morphs || [] ) ].map( m => read( m ) ), - 1, [ relative ? 1 : 0 ], 32, Float64Array );
 	if ( r === false ) return false;
 	c.x = r[ 0 ]; c.y = r[ 1 ]; c.z = r[ 2 ];
 	sphere.radius = r[ 3 ];
 	return true;
 
-}, false, tally );
+} );
 
 /** BufferGeometry.computeVertexNormals; with `normalize`, normalizeNormals() too. */
-export const dataNormals = /*@__PURE__*/ once( ( a, index, normal, normalize ) => {
+export const dataNormals = /*@__PURE__*/ odd( 64, ( a, index, normal, normalize ) => {
 
-	if ( odd( a, 64 ) === false ) return false;
 	const list = [ read( a, 144 ), read( normal, 144 ) ];
 	if ( index ) list.push( read( index ) );
 	return run( NORMALS, list, 1, [ normalize ? 1 : 0 ], a.count * 24 + 8 + ( index ? index.count * 4 : 0 ) );
 
-}, false, tally );
+} );
 
-/** BufferGeometry.computeTangents: both loops. */
-export const dataTangents = /*@__PURE__*/ once( ( a, index, normal, uv, tangent, groups ) => odd( a, 64 ) &&
-	run( TANGENTS, [ ...[ a, normal, uv, tangent ].map( b => read( b, 144 ) ), read( index ) ], 3, groups.length === 0 ? [ 0, index.count ] : groups.flatMap( g => [ g.start, g.count ] ), a.count * 113 + 8 + index.count * 4 ), false, tally );
+/** BufferGeometry.computeTangents: both loops. No groups: the whole index. */
+export const dataTangents = /*@__PURE__*/ odd( 64, ( a, index, normal, uv, tangent, groups ) =>
+	run( TANGENTS, [ ...[ a, normal, uv, tangent ].map( b => read( b, 144 ) ), read( index ) ], 3, groups.flatMap( g => [ g.start, g.count ] ), a.count * 113 + 8 + index.count * 4 ) );
 
 /** computeLineDistances of Line, or of LineSegments: the distances as a new Float32Array. */
 export const dataLine = /*@__PURE__*/ once( ( a, segments ) => {

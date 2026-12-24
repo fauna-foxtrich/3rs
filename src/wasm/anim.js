@@ -58,6 +58,7 @@ takeViews();
 slab.onGrow( takeViews );
 
 export { organOff };
+export { K as animKernel, attributeSource, _src, lazyEulerOk }; // for clips.js, whose Rust is in the same module
 
 /**
  * Escape-hatch coverage (3rs/gate/README.md). Units: one skeleton update, one skinned-bounds computation, one
@@ -373,7 +374,9 @@ function copyIn( array, offset, length, to ) {
 // caller must run the stock per-vertex loop. `getVertexPosition` / `applyBoneTransform` are SkinnedMesh's own.
 export function skinnedBounds( mesh, mode, getVertexPosition, applyBoneTransform ) {
 
-	if ( skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform ) === true ) { coverage.handled ++; return true; }
+	const done = skinnedBounds_( mesh, mode, getVertexPosition, applyBoneTransform );
+	_src.array = null; // keeps nothing of the user's alive
+	if ( done === true ) { coverage.handled ++; return true; }
 	decline( 'skinned-bounds', 1 );
 	return false;
 

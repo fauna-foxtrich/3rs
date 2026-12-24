@@ -8,6 +8,7 @@ const TO = `
 const _g = globalThis.__3RSguard = { blocks: 0, broken: [], n: 0, failAt: 0, failed: 0 }, _held = [];
 function talloc( asked ) {
 
+	asked = Math.ceil( asked ); // an attribute whose count is no integer: the kernel will decline it
 	_g.blocks ++;
 	if ( ++ _g.n === _g.failAt ) { _g.failed ++; failed = true; return 0; }
 	const p = talloc_( asked + 16 );
@@ -34,7 +35,7 @@ export async function load( url, context, next ) {
 	const r = await next( url, context );
 	if ( ! url.endsWith( '/src/wasm/geom.js' ) ) return r;
 	let s = once( String( r.source ), FROM, TO );
-	s = once( s, 'function begin() {\n', 'function begin() {\n\n	_g.n = 0;\n' );
+	s = once( s, 'function open() {', 'function open() {\n\n	_g.n = 0;\n' );
 	s = once( s, 'function end() {\n', 'function end() {\n\n	_check( 0 );\n' );
 	s = once( s, 'function rewind( n ) {\n', 'function rewind( n ) {\n\n	_check( _mark );\n' );
 	s = once( s, 'function mark() {\n', 'let _mark = 0;\nfunction mark() {\n\n	_mark = _held.length;\n' );
