@@ -140,7 +140,7 @@ let scratchUsed = 0;
 // returns a byte offset into memory.buffer, or 0 when the request cannot be met
 function scratchAlloc( bytes ) {
 
-	if ( ex === null ) boot();
+	if ( ex === null ) try { boot(); } catch ( e ) { return 0; } // no WebAssembly or no SIMD here, or a content security policy against it: three's own parser
 	if ( ! ( scratchUsed + bytes <= SCRATCH_LIMIT ) ) return 0;
 	scratchUsed += bytes;
 	parseStats.crossings ++;

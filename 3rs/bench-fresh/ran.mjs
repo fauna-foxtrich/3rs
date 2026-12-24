@@ -15,7 +15,7 @@ for ( const s of new Set( rows.map( r => r.scene ) ) ) {
 	const none = needs( s ).filter( k => ! ( min( k, 0 ) > 0 ) );
 	if ( none.length ) bad ++;
 	const calls = new Set( rows.filter( r => r.scene === s ).map( r => r.calls ) );
-	console.log( s.padEnd( 28 ), Object.keys( R[ 0 ].ran ).map( k => `${k} ${+ min( k, 0 ).toFixed( 1 )}/${+ max( k, 1 ).toFixed( 1 )}` + ( min( k, 2 ) ? ` fast ${+ min( k, 2 ).toFixed( 0 )}` : '' ) ).join( ', ' ), none.length ? 'DID NOT RUN: ' + none : 'ok', calls.size > 1 ? 'DRAW CALLS DIFFER ' + [ ...calls ] : '' );
+	console.log( s.padEnd( 28 ), Object.keys( R[ 0 ].ran ).map( k => `${k} ${+ min( k, 0 ).toFixed( 1 )}/${+ max( k, 1 ).toFixed( 1 )}` + ( min( k, 2 ) ? ` ${k === 'cull' ? 'by three' : 'fast'} ${+ min( k, 2 ).toFixed( 0 )}` : '' ) ).join( ', ' ), none.length ? 'DID NOT RUN: ' + none : 'ok', calls.size > 1 ? 'DRAW CALLS DIFFER ' + [ ...calls ] : '' );
 
 }
 process.exit( bad ? 1 : 0 );

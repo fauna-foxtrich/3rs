@@ -357,19 +357,23 @@ export async function build( THREE, kind, N, opts = {} ) {
 
 	} else throw new Error( 'unknown scene ' + kind );
 
-	if ( opts.read === true ) {
+	if ( opts.read === true || opts.readall === true ) {
 
-		// `:read`: after the first frame the app reads every mesh's matrixWorld once ( for a sound, a label, a physics body )
+		// `:read`: after the first frame the app reads every mesh's matrixWorld once ( for a sound, a label, a physics body ); `:readall`: in every frame
 		const inner = mutate;
 		let sum = 0;
 		mutate = f => {
 
-			if ( f === 1 ) { for ( const m of meshes ) sum += m.matrixWorld.elements[ 12 ]; if ( Number.isNaN( sum ) ) throw new Error( 'matrixWorld' ); }
+			if ( f === 1 || ( f > 1 && opts.readall === true ) ) { for ( const m of meshes ) sum += m.matrixWorld.elements[ 12 ]; if ( Number.isNaN( sum ) ) throw new Error( 'matrixWorld' ); }
 			if ( inner !== null ) inner( f );
 
 		};
 
 	}
+
+	// `:own`: 7 meshes of 10 have their own renderOrder accessor ( as InstancedMesh2's LOD levels ): cull gives each to three's
+	// own code ( from 3 of 4 on it leaves the whole list to three, and nothing of ours runs per object )
+	if ( opts.own === true ) for ( const m of meshes.filter( ( _, i ) => i % 10 < 7 ) ) Object.defineProperty( m, 'renderOrder', { configurable: true, enumerable: true, get: () => 0, set() {} } );
 
 	// `:sort`: the app's own opaque sort, an ordinary compare function ( front to back, ties by id )
 	if ( opts.sort === true ) renderer.setOpaqueSort( ( a, b ) => a.z - b.z || a.id - b.id );

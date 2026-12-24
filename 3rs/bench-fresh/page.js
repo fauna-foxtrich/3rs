@@ -5,10 +5,10 @@ import { build } from '/@survey/scenes.js';
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const median = a => { const s = Float64Array.from( a ).sort(); return s.length ? ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2 : NaN; };
 
-window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, sort, WARM, CPU, IV, CAP } ) {
+window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, readall, sort, own, WARM, CPU, IV, CAP } ) {
 
 	const THREE = await import( prefix + 'src/Three.js' );
-	const opts = { shadow, read, sort, prefix, tag };
+	const opts = { shadow, read, readall, sort, own, prefix, tag };
 	if ( kind === 'gltf' ) {
 
 		const [ a, b, c ] = await Promise.all( [ 'loaders/GLTFLoader.js', 'loaders/DRACOLoader.js', 'objects/Sky.js' ].map( p => import( prefix + 'examples/jsm/' + p ) ) );
@@ -17,9 +17,9 @@ window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, so
 	}
 
 	// what our kernels did in the measured frames: the counters every tree of ours keeps anyway, read outside the timing
-	// (same module instances as Three.js uses). Per organ: handled, declined, draws replayed from a plan.
+	// (same module instances as Three.js uses). Per organ: handled, declined, draws replayed from a plan ( cull: objects given to three's own projectObject ).
 	const mods = {}; for ( const [ name, file ] of Object.entries( organs || {} ) ) mods[ name ] = await import( prefix + file );
-	const count = () => { const c = {}; for ( const k in mods ) { const m = mods[ k ], s = m.submitStats || m.shadowStats; c[ k ] = [ m.coverage.handled, m.coverage.declined, s ? s.fast : 0 ]; } return c; };
+	const count = () => { const c = {}; for ( const k in mods ) { const m = mods[ k ], s = m.submitStats || m.shadowStats; c[ k ] = [ m.coverage.handled, m.coverage.declined, s ? s.fast : m.cullStats ? m.cullStats.escapes : 0 ]; } return c; };
 
 	await raf();
 	const t0 = performance.now();

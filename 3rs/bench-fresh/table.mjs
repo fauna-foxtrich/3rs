@@ -25,7 +25,7 @@ for ( const m of metrics ) {
 
 			const r = med( v[ t ] ) / med( v[ base ] ), bs = [];
 			for ( let i = 0; i < 4000; i ++ ) bs.push( med( pick( v[ t ] ) ) / med( pick( v[ base ] ) ) );
-			if ( ! /read$|sort$/.test( s ) ) { // beside the mean, not in it: the 15 scenes stay comparable between releases
+			if ( ! /(read|readall|sort|own)$/.test( s ) ) { // beside the mean, not in it: the 15 scenes stay comparable between releases
 
 				( logs[ t ] = logs[ t ] || [] ).push( Math.log( r ) ); ( boots[ t ] = boots[ t ] || [] ).push( bs );
 
@@ -38,11 +38,14 @@ for ( const m of metrics ) {
 
 	}
 
-	for ( const t of Object.keys( logs ) ) {
+	const names = scenes.filter( s => ! /(read|readall|sort|own)$/.test( s ) && trees.every( t => rows.some( r => r.scene === s && r.tree === t ) ) );
+	for ( const t of Object.keys( logs ) ) for ( const gltf of names.some( s => /^gltf/.test( s ) ) && names.length > 1 ? [ true, false ] : [ true ] ) { // gltf: frames of 0.7 ms, mostly noise
 
-		const g = Math.exp( logs[ t ].reduce( ( a, b ) => a + b, 0 ) / logs[ t ].length ), gs = [];
-		for ( let i = 0; i < 4000; i ++ ) gs.push( Math.exp( boots[ t ].reduce( ( a, b ) => a + Math.log( b[ i ] ), 0 ) / boots[ t ].length ) );
-		console.log( `\ngeometric mean ${t}/${base}, ${logs[ t ].length} scenes: ${g.toFixed( 4 )} [${q( gs, 0.025 ).toFixed( 4 )}-${q( gs, 0.975 ).toFixed( 4 )}]` );
+		const keep = ( _, i ) => gltf || ! /^gltf/.test( names[ i ] ), L = logs[ t ].filter( keep ), B = boots[ t ].filter( keep );
+
+		const g = Math.exp( L.reduce( ( a, b ) => a + b, 0 ) / L.length ), gs = [];
+		for ( let i = 0; i < 4000; i ++ ) gs.push( Math.exp( B.reduce( ( a, b ) => a + Math.log( b[ i ] ), 0 ) / B.length ) );
+		console.log( `\ngeometric mean ${t}/${base}, ${L.length} scenes${gltf ? '' : ', without gltf'}: ${g.toFixed( 4 )} [${q( gs, 0.025 ).toFixed( 4 )}-${q( gs, 0.975 ).toFixed( 4 )}]` );
 
 	}
 

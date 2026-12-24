@@ -44,9 +44,9 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 Yes: about 1.5 times as fast over our scenes, most where materials are shared, least where every mesh has its own.
 
-**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 4 of 2026-12-23 against pristine three.js r187 in its own process; time as a fraction of stock's, so lower is faster ([`release4-mac.md`](3rs/reports/release4-mac.md)):
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 7 of 2026-12-24 against pristine three.js r187 in its own process; time as a fraction of stock's, so lower is faster ([`release7-mac.md`](3rs/reports/release7-mac.md)):
 
-- **Geometric mean: 0.65 of r187 (×1.55) over 14 scenes; 0.68 (×1.46) with the 15th**, a glTF example whose frame of 0.7 ms is too short to time well: it read slower in this run, and running it again alone found no difference from the release before. No other scene is slower than r187. Against r188, last measured on release 2: 0.68 (×1.48).
+- **Geometric mean over 15 scenes: 0.67 of r187 (×1.50); 0.65 (×1.55) without the glTF example**, whose frame of 0.7 ms is too short to time well. No scene is measurably slower than r187. Against r188, last measured on release 2: 0.68 (×1.48).
 - **Shared materials: 0.45–0.57 (×1.8–2.2)**, shadowed scenes included.
 - **Every mesh with its own material: 0.80–0.92.**
 - **Mixed scenes: 0.70–0.78. Many geometries with shared materials: 0.87.**
