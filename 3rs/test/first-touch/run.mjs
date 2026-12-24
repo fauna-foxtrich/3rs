@@ -58,7 +58,12 @@ if ( jobs === 1 && ! has( 'block' ) && ! has( 'one' ) && ! has( 'program' ) && (
 	let worst = 0;
 	for ( let left = end > 0 ? Infinity : Number( opt( 'cases' ) ), at = first; left > 0 && ( end === 0 || Date.now() < end ); left -= BLOCK, at += BLOCK ) {
 
-		const c = await new Promise( done => spawn( process.execPath, [ ...process.execArgv, fileURLToPath( import.meta.url ), ...rest, '--block', '--cases', String( Math.min( left, BLOCK ) ), '--seed', String( at ), ...( at > first ? [ '--nocases' ] : [] ) ], { stdio: 'inherit' } ).on( 'close', done ) );
+		const c = await new Promise( done => spawn( process.execPath, [ ...process.execArgv, fileURLToPath( import.meta.url ), ...rest, '--block', '--cases', String( Math.min( left, BLOCK ) ), '--seed', String( at ), ...( at > first ? [ '--nocases' ] : [] ) ], { stdio: 'inherit' } ).on( 'close', ( code, signal ) => {
+
+			if ( code === null || code > 1 ) console.log( `first-touch: seeds ${at}..${at + Math.min( left, BLOCK ) - 1}: NO RESULT, the process ended with ${signal || code}` );
+			done( code );
+
+		} ) );
 		if ( c !== 0 ) worst = 1;
 
 	}

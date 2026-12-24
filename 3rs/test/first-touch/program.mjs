@@ -126,7 +126,7 @@ function generateAny( seed ) {
 
 		[ 3, () => ( { op: 'setgeo', on: one( 'tmesh' ), geo: one( 'geo' ) } ) ],
 		[ 2, () => ( { op: 'newattr', on: one( 'geo' ), v: [ r3( 0.5 + rng() ) ] } ) ],
-		[ 2, () => ( { op: 'pokeattr', on: one( 'geo' ), attr: pick( [ 'position', 'position', 'normal', 'uv' ] ), k: int( 24 ), v: vec( 2 ), range: coin( 0.3 ) } ) ],
+		[ 2, () => ( { op: 'pokeattr', on: one( 'geo' ), attr: pick( [ 'position', 'position', 'normal', 'uv' ] ), k: int( 24 ), v: vec( 2 ), range: coin( 0.3 ), quiet: coin( 0.25 ) } ) ],
 		[ 1, () => ( { op: 'delattr', on: one( 'geo' ), attr: pick( [ 'normal', 'uv' ] ) } ) ],
 		[ 1, () => ( { op: 'color', on: one( 'geo' ) } ) ],
 		[ 2, () => ( { op: 'index', on: one( 'geo' ), how: pick( [ 'null', 'new', 'poke' ] ), k: int( 30 ) } ) ],
@@ -152,7 +152,7 @@ function generateAny( seed ) {
 		[ 1, () => ( { op: 'fog', on: pick( ids.scene ), v: coin() ? null : 20 } ) ],
 
 		[ 4, () => ( { op: 'inst', on: one( 'inst' ), how: pick( [ 'set', 'set', 'count', 'color', 'sphere', 'nosphere', 'array', 'get' ] ), k: int( 12 ), v: vec( 3 ), needs: coin( 0.7 ) } ) ],
-		[ 5, () => ( { op: 'batch', on: one( 'batch' ), how: pick( [ 'set', 'set', 'visible', 'add', 'del', 'geo', 'color', 'sort', 'cull', 'usersort', 'sphere', 'nosphere', 'optimize', 'get' ] ), k: int( 12 ), v: vec( 3 ), needs: coin() } ) ],
+		[ 5, () => ( { op: 'batch', on: one( 'batch' ), how: pick( [ 'set', 'set', 'visible', 'add', 'del', 'geo', 'color', 'sort', 'cull', 'usersort', 'sphere', 'nosphere', 'optimize', 'get', 'newgeo', 'setgeo', 'setgeo', 'delgeo', 'extent' ] ), k: int( 12 ), v: vec( 3 ), needs: coin() } ) ],
 		[ 4, () => ( { op: 'skel', on: one( 'skin' ), how: pick( [ 'pose', 'inverses', 'update', 'rebind', 'new', 'mode', 'sphere', 'nosphere', 'inverse', 'bone' ] ), k: int( 3 ), v: vec( 2 ), to: one( 'o' ) } ) ],
 		[ 3, () => ( { op: 'lod', on: one( 'lod' ), how: pick( [ 'auto', 'update', 'dist', 'level', 'del' ] ), k: int( 3 ), v: vec( 3 ), needs: coin(), cam: pick( ids.cam ), child: one( 'mesh' ) } ) ],
 		[ 1, () => ( { op: 'shadow', on: 'renderer', how: pick( [ 'auto', 'needs', 'enabled', 'type' ] ), v: coin( 0.6 ) } ) ],

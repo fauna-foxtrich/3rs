@@ -433,7 +433,7 @@ export const OPS = {
 	// ---- geometry
 	setgeo( W, op, t ) { const g = W.get( op.geo ); if ( g && t.geometry ) t.geometry = g; },
 	newattr( W, op, t ) { const a = t.attributes.position; if ( a === undefined ) return; const n = a.clone(); for ( let i = 0; i < n.count; i ++ ) n.setX( i, n.getX( i ) * op.v[ 0 ] ); t.setAttribute( 'position', n ); },
-	pokeattr( W, op, t ) { const a = t.attributes[ op.attr ]; if ( a === undefined ) return; a.setX( op.k % a.count, op.v[ 0 ] ); if ( op.range ) a.addUpdateRange( 0, 3 ); a.needsUpdate = true; },
+	pokeattr( W, op, t ) { const a = t.attributes[ op.attr ]; if ( a === undefined ) return; a.setX( op.k % a.count, op.v[ 0 ] ); if ( op.range ) a.addUpdateRange( 0, 3 ); if ( ! op.quiet ) a.needsUpdate = true; }, // (quiet: a raycast sees the write, WebGL does not)
 	delattr( W, op, t ) { t.deleteAttribute( op.attr ); },
 	color( W, op, t ) { const n = t.attributes.position.count; t.setAttribute( 'color', new W.T.Float32BufferAttribute( new Float32Array( n * 3 ).fill( 0.5 ), 3 ) ); },
 	index( W, op, t ) {
@@ -492,6 +492,9 @@ export const OPS = {
 		else if ( op.how === 'usersort' ) t.setCustomSort( list => { W.rec( 'call', op.on, 'customSort', list.length ); list.sort( ( a, b ) => b.z - a.z ); } );
 		else if ( op.how === 'sphere' ) t.computeBoundingSphere(); else if ( op.how === 'nosphere' ) t.boundingSphere = null;
 		else if ( op.how === 'optimize' ) t.optimize();
+		else if ( op.how === 'newgeo' ) t.setGeometryIdAt( k, t.addGeometry( new W.T.PlaneGeometry( 1, 1 + k ) ) ); else if ( op.how === 'delgeo' ) t.deleteGeometry( op.k & 1 );
+		else if ( op.how === 'setgeo' ) t.setGeometryAt( op.k & 1, new W.T.PlaneGeometry( 2 + k, 0.5, 1 + ( k & 1 ) ).translate( op.v[ 0 ], 0, 0 ) ); // (fits in what is reserved for either)
+		else if ( op.how === 'extent' ) W.rec( 'extent', op.on, t.getGeometryRangeAt( op.k & 1 ).count, t.getBoundingSphereAt( op.k & 1, new W.T.Sphere() ).radius );
 		else { t.getMatrixAt( k, m ); W.rec( 'batch', op.on, num( t.getVisibleAt( k ) ), t.getGeometryIdAt( k ), ...m.elements ); }
 
 	},

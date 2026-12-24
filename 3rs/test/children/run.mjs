@@ -112,19 +112,19 @@ for ( const [ name, f ] of Object.entries( EDITS ) ) for ( const at of [ 3, 40 ]
 } );
 
 // ---- parent set by hand (a child that is still in its parent's array): this froze the page once
-for ( const to of [ 'null', 'group', 'own', 'below' ] ) for ( const then of [ 'nothing', 'update', 'world', 'splice', 'filter' ] ) test( `parent = ${to}, then ${then}`, T => {
+for ( const to of [ 'null', 'group', 'a later sibling', 'not in a tree, moving', 'undefined', 'plain object', 'own', 'below' ] ) for ( const then of [ 'nothing', 'update', 'world', 'splice', 'filter' ] ) test( `parent = ${to}, then ${then}`, T => {
 
 	const w = scene( T, { n: 20 } ), o = w.os[ 5 ], out = [ w.frame(), w.frame() ], v = new T.Vector3(), h = new T.Group();
 	h.position.x = 1; o.add( h );
 	const free = new T.Group(); free.position.x = 2; free.updateMatrixWorld();
-	o.parent = to === 'null' ? null : to === 'group' ? free : to === 'own' ? o : h;
-	const t = f => { try { const r = f(); if ( typeof r === 'number' ) out.push( fx( r ) ); } catch ( e ) { out.push( e.constructor.name ); } };
+	o.parent = { 'null': null, 'group': free, 'a later sibling': w.os[ 9 ], 'not in a tree, moving': free, 'undefined': undefined, 'plain object': { matrixWorld: new T.Matrix4().makeTranslation( 4, 0, 0 ) }, 'own': o, 'below': h }[ to ];
+	const t = f => { try { const r = f(); if ( typeof r === 'number' ) out.push( fx( r ) ); } catch ( e ) { out.push( e.constructor.name ); } }; // (undefined: the text names another property)
 	if ( then === 'splice' ) w.gr.children.splice( 5, 1 );
 	if ( then === 'filter' ) w.gr.children = w.gr.children.filter( q => q !== o );
 	if ( then === 'update' || then === 'splice' ) t( () => o.updateMatrixWorld() );
 	if ( then === 'world' || then === 'filter' ) t( () => o.getWorldPosition( v ).x );
 	w.os[ 0 ].position.x = 3;
-	for ( let i = 0; i < 3; i ++ ) t( () => { out.push( w.frame() ); } );
+	for ( let i = 0; i < 3; i ++ ) { if ( to.endsWith( 'moving' ) ) { free.position.x ++; if ( i !== 1 ) free.updateMatrixWorld(); } w.os[ 9 ].position.y += .5; t( () => { out.push( w.frame() ); } ); }
 	out.push( fx( o.matrixWorld.elements[ 12 ] ), fx( h.matrixWorld.elements[ 12 ] ) );
 	o.parent = w.gr; if ( ! w.gr.children.includes( o ) ) w.gr.children.push( o ); // and back
 	for ( let i = 0; i < 2; i ++ ) { o.position.y += .1; t( () => { out.push( w.frame() ); } ); }
