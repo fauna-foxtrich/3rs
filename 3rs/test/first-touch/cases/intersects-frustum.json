@@ -1,5 +1,5 @@
 {
-"about": "F2, known. intersectsFrustum assigned after the first render is not called.",
+"about": "intersectsFrustum assigned after the first render: it has to be called.",
 "cfg": {"shadows":3,"sort":true,"clip":false,"decline":true},
 "ops": [
 {"op":"obj","id":"s0","kind":"scene"},

@@ -51,6 +51,8 @@ for ( const [ label, mine, theirs, which ] of rounds ) {
 
 	if ( part === '' ) for ( const k of label === 'alone' ? [ 'seam', 'cull', 'submit' ] : [ 'seam', 'cull' ] ) if ( ! ( b.kernel[ k ] > 0 ) ) { bad ++; console.log( `FAIL ${label}: the kernel did not run: no call to ${k}` ); }
 
+	if ( part === '' && label === 'alone' ) for ( const [ k, yes, no ] of b.kernel.plain || [ [ 'nothing', 0, 0 ] ] ) if ( ! ( yes > 0 && no === 0 ) ) { bad ++; console.log( `FAIL ${label}: an ordinary lit scene with shadows is not all the kernel's: ${k} handled ${yes}, declined ${no}` ); }
+
 	for ( let j = 0; j < Math.max( a.rows.length, b.rows.length ); j ++ ) {
 
 		const [ name, x ] = a.rows[ j ] || [ 'nothing', [] ], [ other, y ] = b.rows[ j ] || [ 'nothing', [] ];

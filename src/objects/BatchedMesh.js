@@ -12,7 +12,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { Color } from '../math/Color.js';
 import { FrustumArray } from '../math/FrustumArray.js';
 import { kBatched, batchedInit, batchedNewInfo, plainInstanceInfo, batchedUpdate, batchedComputeBoundingBox, batchedComputeBoundingSphere, batchedRaycastCandidates, worldOf } from '../wasm/batched.js';
-import { batchedWasm } from '../wasm/batched.js';
+import { batchedWasm, batchedLetGo } from '../wasm/batched.js';
 import { BATCHED_WASM } from '../wasm/batched.wasm.js';
 import { shadowRegisterBatched } from '../wasm/shadow.js';
 
@@ -1309,7 +1309,7 @@ class BatchedMesh extends Mesh {
 		availableInstanceIds.sort( ascIdSort );
 		while ( availableInstanceIds[ availableInstanceIds.length - 1 ] === instanceInfo.length - 1 ) {
 
-			instanceInfo.pop();
+			batchedLetGo( instanceInfo.pop() ); // 3rs: a view into the mesh's memory
 			availableInstanceIds.pop();
 
 		}

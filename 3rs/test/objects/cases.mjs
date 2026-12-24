@@ -1,6 +1,8 @@
 // The cases of run.mjs. Each writes down what a page would see (every GL call, matrices, thrown errors); run.mjs plays them
 // on pristine r187 and on this tree and compares line by line. `U` cases put objects of a second copy of three.js into the
 // scene of the first, or the other way round.
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { T, U, renderer } from './setup.mjs';
 
 const part = process.argv[ 4 ] || '';
@@ -493,6 +495,200 @@ for ( const field of [ 'matrixWorld', 'matrix', 'position', 'pivot', 'accessor' 
 
 } );
 
+// ---- the second hunt (3rs/reports/hunt2.md) -------------------------------------------------------
+
+function hall( { n = 40, shadows = false } = {} ) { // a lit crowd, some with a second material of the same kind
+
+	const st = stage(), s = new T.Scene(), c = cam(), sun = new T.DirectionalLight( 0xffffff, 1 ), g = new T.BoxGeometry(), m = new T.MeshLambertMaterial(), m2 = m.clone();
+	sun.position.set( 3, 6, 9 ); s.add( sun );
+	if ( shadows ) st.r.shadowMap.enabled = sun.castShadow = true;
+	const a = []; for ( let i = 0; i < n; i ++ ) { const o = new T.Mesh( g, i % 2 ? m2 : m ); o.position.set( i % 8 - 4, ( i / 8 | 0 ) - 2, - ( i % 3 ) ); o.castShadow = o.receiveShadow = shadows; s.add( o ); a.push( o ); }
+	return { st, r: st.r, s, c, sun, g, m, m2, a, frame: ( label = '' ) => st.frame( s, c, label ) };
+
+}
+
+let moves = 0; const memoryGrow = WebAssembly.Memory.prototype.grow;
+WebAssembly.Memory.prototype.grow = function ( n ) { moves ++; return memoryGrow.call( this, n ); };
+const grow = kept => { const was = moves; for ( let k = 0; k < ( moves === was && Object.hasOwn( T.Object3D.prototype, 'matrix' ) ? 400000 : 1000 ); k ++ ) kept.push( new T.Object3D() ); }; // the memory moves, however large the cases before have made it
+
+for ( const v of [ 1, 2, 'x', 0, '', null, true ] ) test( 'flags: material.visible is ' + JSON.stringify( v ) + ', with shadows', () => { const h = hall( { shadows: true } ); h.frame(); h.m2.visible = v; h.frame( 1 ); h.frame( 2 ); } );
+test( 'flags: a number track on material.visible', () => {
+
+	const h = hall( { shadows: true } ), mixer = new T.AnimationMixer( h.a[ 1 ] );
+	mixer.clipAction( new T.AnimationClip( 'blink', 2, [ new T.NumberKeyframeTrack( '.material.visible', [ 0, 1, 2 ], [ 1, 0, 1 ], T.InterpolateDiscrete ) ] ) ).play();
+	for ( let i = 0; i < 4; i ++ ) { mixer.update( .7 ); say( h.m2.visible ); h.frame( i ); }
+
+} );
+for ( const v of [ 1, 'x', 0, true ] ) for ( const who of [ 'scene', 'camera', 'group' ] ) test( `flags: matrixWorldAutoUpdate of the ${who} is ${JSON.stringify( v )}`, () => {
+
+	const h = hall(), top = new T.Group(); h.s.add( top ); top.add( ...h.a.slice( 0, 10 ) );
+	const o = { scene: h.s, camera: h.c, group: top }[ who ]; h.frame(); o.matrixWorldAutoUpdate = v; o.position.x += 1; h.a[ 3 ].position.x += 1; h.frame( 1 ); say( mat( h.a[ 3 ].matrixWorld ) ); o.updateWorldMatrix( false, true ); say( mat( h.a[ 3 ].matrixWorld ) );
+
+} );
+
+for ( const name of [ 'updateMatrixWorld', 'updateMatrix', 'updateWorldMatrix' ] ) for ( const target of [ 'mesh', 'group' ] ) for ( const first of [ false, true ] ) test( `late: ${name} of a ${target} patched${first ? ' before the first render' : ''}, put back, patched again`, () => {
+
+	const h = hall( { n: 20 } ), top = new T.Group(); h.s.add( top ); top.add( ...h.a.slice( 0, 10 ) );
+	const o = target === 'mesh' ? h.a[ 3 ] : top, was = o[ name ], patch = x => function ( ...q ) { this.position.x = x; was.apply( this, q ); };
+	if ( first === false ) h.frame();
+	o[ name ] = patch( 1 ); h.frame( 1 ); o[ name ] = was; h.frame( 2 ); h.frame( 3 ); o[ name ] = patch( 7 ); h.frame( 4 );
+	say( mat( h.a[ 3 ].matrixWorld ), Object.hasOwn( o, name ), Object.keys( o ).includes( name ) );
+	const kid = Object.create( o ); kid[ name ] = patch( 9 ); h.frame( 5 ); say( o[ name ] === kid[ name ], mat( h.a[ 3 ].matrixWorld ) );
+
+} );
+const far = () => new T.Sphere( new T.Vector3( 1e4, 0, 0 ), 1 ), LATE = {
+	'boundingSphere': [ o => { o.boundingSphere = far(); }, o => { o.boundingSphere = undefined; }, o => { o.boundingSphere = far(); }, o => { delete o.boundingSphere; } ],
+	'boundingSphere null': [ o => { o.boundingSphere = null; }, o => { o.boundingSphere = undefined; } ],
+	'intersectsFrustum': [ o => { o.intersectsFrustum = () => { say( 'asked' ); return false; }; }, ( o, was ) => { o.intersectsFrustum = was; }, ( o, was, h ) => { h.s.add( new T.Object3D() ); }, o => { o.intersectsFrustum = () => false; }, o => { delete o.intersectsFrustum; } ],
+	'intersectsFrustum of the class': [ ( o, was ) => { Object.getPrototypeOf( o ).intersectsFrustum = function ( f ) { say( 'asked' ); return this === o ? false : was.call( this, f ); }; }, ( o, was ) => { Object.getPrototypeOf( o ).intersectsFrustum = was; } ]
+};
+for ( const how in LATE ) for ( const kind of [ 'Mesh', 'LineSegments', 'Points', 'Sprite' ] ) for ( const from of [ 'after the first render', 'before it' ] ) if ( kind !== 'Sprite' || how.startsWith( 'inter' ) ) test( `late: ${how} of a ${kind}, ${from}`, () => {
+
+	const h = hall( { shadows: true } ), o = kind === 'Sprite' ? new T.Sprite() : new T[ kind ]( h.g, new T[ { Mesh: 'MeshBasicMaterial', LineSegments: 'LineBasicMaterial', Points: 'PointsMaterial' }[ kind ] ]() ), was = o.intersectsFrustum;
+	o.castShadow = true; h.s.add( o ); if ( from !== 'before it' ) { h.frame(); h.frame( 1 ); }
+	LATE[ how ].forEach( ( f, i ) => { f( o, was, h ); say( Object.hasOwn( o, 'boundingSphere' ), o.boundingSphere === undefined ); h.frame( 'a' + i ); h.frame( 'b' + i ); } );
+
+} );
+test( 'late: a frustum test of the user\'s that changes a material, a draw range and a sphere', () => {
+
+	for ( const what of [ h => { h.m.visible = false; }, h => { h.g.setDrawRange( 0, 6 ); }, h => { h.g.boundingSphere = far(); } ] ) for ( const odd of [ false, true ] ) { // odd: three's own walks
+
+		const h = hall( { shadows: true } ); if ( odd ) { const o = new T.Object3D(); o.renderOrder = 'x'; h.s.add( o ); }
+		let on = 0; h.a[ 5 ].intersectsFrustum = () => { say( 'asked', h.st.log.length ); if ( -- on === 0 ) what( h ); return true; };
+		h.frame(); on = 1; h.frame( 1 ); h.m.visible = true; h.g.setDrawRange( 0, 36 ); h.g.boundingSphere = null; on = 2; h.frame( 2 );
+
+	}
+
+} );
+test( 'late: the user\'s code in the part of the walk that three\'s own code takes over', () => { // a sphere the kernel computes (the BatchedMesh's) ends ours
+
+	for ( const by of [ 'frustum test', 'computeBoundingSphere', 'LOD.update' ] ) {
+
+		const h = hall( { shadows: true } ), g = new T.BoxGeometry(), o = by === 'LOD.update' ? new T.LOD() : new T.Mesh( g, h.m );
+		const bm = new T.BatchedMesh( 4, 100, 100, h.m ), id = bm.addGeometry( new T.BoxGeometry() ); bm.castShadow = true; bm.addInstance( id );
+		h.s.add( bm, o ); h.s.children.splice( 1, 0, ...h.s.children.splice( - 2 ) ); // before the crowd
+		let on = false; const what = () => { say( 'asked', by === 'LOD.update' ? '' : h.st.log.length ); if ( on ) { on = false; h.g.boundingSphere = far(); } };
+		if ( by === 'frustum test' ) o.intersectsFrustum = () => { what(); return true; };
+		else if ( by === 'LOD.update' ) o.update = what;
+		else { const was = g.computeBoundingSphere; g.computeBoundingSphere = function () { what(); was.call( this ); }; }
+		h.frame(); h.frame( 1 );
+		for ( let i = 2; i < 5; i ++ ) { on = i === 3; bm.boundingSphere = null; g.boundingSphere = null; h.frame( i ); }
+
+	}
+
+} );
+test( 'late: copy and clone of an object with its matrices as class fields', () => {
+
+	class Rock extends T.Mesh { matrix = new T.Matrix4().setPosition( 1, .5, 0 ); }
+	class Moon extends T.Object3D { matrixWorld = new T.Matrix4().setPosition( 2, 0, 1 ); matrixAutoUpdate = false; }
+	const both = o => say( mat( o.matrix ), mat( o.matrixWorld ) );
+	for ( const F of [ Rock, Moon ] ) for ( const first of [ 'nothing', 'an update', 'a write' ] ) for ( const how of [ 'clone', 'from it', 'to it' ] ) {
+
+		const s = new T.Scene(), o = new F(), plain = new T.Mesh(); s.add( o, new T.Mesh() ); plain.position.x = 7; plain.updateMatrixWorld();
+		if ( first === 'an update' ) s.updateMatrixWorld();
+		if ( first === 'a write' ) { o.matrix.setPosition( 4, 4, 4 ); o.matrixWorld.setPosition( 5, 5, 5 ); }
+		const c = how === 'clone' ? o.clone() : how === 'from it' ? plain.copy( o ) : new F().copy( plain );
+		say( c.matrix === o.matrix ); s.add( c ); c.position.y = 3; s.updateMatrixWorld(); say( mat( c.matrixWorld ), mat( o.matrixWorld ) ); both( c );
+		const d = how === 'to it' ? new F().copy( plain ) : c.clone(); say( mat( d.matrix ), mat( d.matrixWorld ) );
+
+	}
+
+} );
+test( 'late: for-in over a mesh', () => { for ( const o of [ new T.Mesh(), new T.Line(), new T.Points(), new T.Group() ] ) { const a = []; for ( const k in o ) if ( T.EventDispatcher.prototype[ k ] === undefined && typeof o[ k ] !== 'function' ) a.push( k ); say( a.sort().filter( k => k !== 'isQuaternion' ) ); } } );
+
+test( 'memory: a sort function that puts more items into the list', () => {
+
+	const h = hall( { n: 60 } ), warm = new T.Scene(); crowd( warm, 10 ); h.st.frame( warm, h.c ); h.st.frame( warm, h.c ); h.frame();
+	const bm = new T.BatchedMesh( 200, 1000, 1000, new T.MeshBasicMaterial() ); // its memory follows the list's
+	const id = bm.addGeometry( new T.BoxGeometry() ); for ( let i = 0; i < 4; i ++ ) bm.addInstance( id );
+	bm.computeBoundingBox(); let more = true;
+	h.r.setOpaqueSort( ( a, b ) => { if ( more ) { more = false; const l = h.r.renderLists.get( h.s, 0 ).opaque; for ( let i = 0; i < 400; i ++ ) l.push( l[ 5 ] ); } return a.id - b.id; } );
+	h.frame( 1 ); bm.computeBoundingBox(); say( bm.boundingBox ); h.frame( 2 );
+
+} );
+test( 'memory: an instance info kept while the BatchedMesh gets smaller', () => {
+
+	const bm = new T.BatchedMesh( 100, 1000, 1000, new T.MeshBasicMaterial() ), id = bm.addGeometry( new T.BoxGeometry() ); for ( let i = 0; i < 60; i ++ ) bm.addInstance( id );
+	const kept = [ 8, 12, 40 ].map( i => bm._instanceInfo[ i ] ); for ( let i = 4; i < 60; i ++ ) bm.deleteInstance( i );
+	bm.setInstanceCount( 4 ); bm.computeBoundingBox();
+	for ( const k of kept ) { say( k.visible, k.active, k.geometryIndex ); k.visible = k.active = true; k.geometryIndex = 77; say( k.visible, k.active, k.geometryIndex ); }
+	say( bm._instanceInfo.map( i => [ i.visible, i.active, i.geometryIndex ] ) ); bm.setInstanceCount( 50 ); for ( let i = 0; i < 40; i ++ ) bm.addInstance( id );
+	kept[ 0 ].visible = false; kept[ 1 ].geometryIndex = 5; say( bm._instanceInfo.map( i => [ i.visible, i.active, i.geometryIndex ] ) );
+
+} );
+test( 'memory: a LOD.update that has the tree ordered anew', () => {
+
+	const h = hall( { n: 10 } ), lod = [ new T.LOD(), new T.LOD() ], hidden = new T.Group(); hidden.visible = false;
+	for ( const l of lod ) l.addLevel( new T.Mesh( h.g, h.m ), 0 );
+	h.s.add( lod[ 0 ] ); hidden.add( lod[ 1 ] ); h.s.add( hidden ); let done = false, n = 0;
+	lod[ 0 ].update = () => { if ( done ) return; done = true; for ( let i = 0; i < 40; i ++ ) h.s.add( new T.Object3D() ); h.s.updateMatrixWorld(); const d = new T.Group(); for ( let i = 0; i < 16; i ++ ) d.add( new T.Object3D() ); d.updateMatrixWorld(); };
+	lod[ 1 ].update = () => { n ++; }; h.frame(); h.frame( 1 ); say( n );
+
+} );
+test( 'memory: a material getter that has the tree ordered anew', () => { // (three asks it later, so that one frame may differ: what is drawn has to go together, and the next frame has to be right)
+
+	const h = hall( { n: 10 } ), m = h.m.clone(); h.a[ 2 ].material = m; h.frame(); let done = false;
+	Object.defineProperty( m, 'visible', { configurable: true, get() { if ( done === false ) { done = true; const g = new T.Group(); for ( let i = 0; i < 6; i ++ ) g.add( new T.Mesh( new T.SphereGeometry(), new T.MeshBasicMaterial() ) ); h.s.children.unshift( g ); g.parent = h.s; h.s.updateMatrixWorld(); } return true; } } );
+	h.r.render( h.s, h.c ); say( h.r.renderLists.get( h.s, 0 ).opaque.filter( i => i.material !== i.object.material || i.geometry !== i.object.geometry ).length ); for ( const k of h.s.children ) mat( k.matrixWorld ); h.r.info.reset(); h.r.render( h.s, h.c ); say( h.r.info.render.calls );
+
+} );
+test( 'memory: a second renderer drawing shadows between two casters of the first', () => {
+
+	const h = hall( { n: 10, shadows: true } ), h2 = hall( { n: 6, shadows: true } ), odd = () => { const o = new T.Object3D(); o.renderOrder = 'x'; return o; }; h.frame(); h.frame( 1 ); h.s.add( odd() ); h2.s.add( odd() ); // odd: three's own walk
+	h2.a.forEach( ( o, i ) => o.position.set( i * .3, 1, 0 ) ); let done = false;
+	Object.defineProperty( h.a[ 1 ], 'customDepthMaterial', { configurable: true, get() { if ( done === false ) { done = true; h2.frame( 'inner' ); } return undefined; } } );
+	for ( const o of h.a ) o.position.x += 1; h.frame( 2 );
+
+} );
+test( 'memory: a render inside intersectsFrustum', () => {
+
+	const h = hall( { n: 20 } ), h2 = hall( { n: 12 } ), own = f => function ( q ) { f(); return T.Mesh.prototype.intersectsFrustum.call( this, q ); }; let arm = false;
+	h2.a.slice( 0, 8 ).forEach( o => { o.intersectsFrustum = own( () => {} ); } ); h.a[ 1 ].intersectsFrustum = own( () => {} ); h.a[ 4 ].intersectsFrustum = own( () => { if ( arm ) { arm = false; h.r.render( h2.s, h.c ); } } );
+	h.frame(); h.frame( 1 ); arm = true; h.frame( 2 ); h.frame( 3 );
+
+} );
+test( 'memory: a ray at a geometry with a fractional index.count', () => {
+
+	const u = new Uint16Array( [ 0x4120, 0xc000, 0x41a0, 0xc000, 0x4120, 0x3f80, 0x41a0, 0x4000, 0x4120, 0xc000, 0x4120, 0x3f80, 0x4120, 0x3f80, 0x41a0, 0x4000, 0x4120, 0x3f80 ] ), g = new T.BufferGeometry(), i = new T.BufferAttribute( Uint16Array.from( { length: 64 }, ( _, k ) => k % 3 ), 1 );
+	i.count = 60.5; g.setAttribute( 'position', new T.BufferAttribute( new Float32Array( u.buffer ), 3 ) ); g.setIndex( i ); g.setDrawRange( 0, 60 );
+	const o = new T.Mesh( g, new T.MeshBasicMaterial( { side: T.DoubleSide } ) ); say( new T.Raycaster( new T.Vector3( 0, 0, 5 ), new T.Vector3( 0, 0, - 1 ) ).intersectObject( o ).map( k => [ k.distance, k.faceIndex ] ) );
+
+} );
+test( 'memory: it moves inside a valueOf()', () => {
+
+	const h = hall( { n: 10 } ), kept = [], v = x => ( { valueOf() { grow( kept ); return x; } } ), o = h.a[ 0 ], l = h.a[ 2 ].layers;
+	o.position.x = v( 4 ); o.position.y = v( 5 ); o.scale.z = v( 2 ); o.quaternion._z = v( .5 ); o.updateMatrixWorld( true ); say( mat( o.matrixWorld ) ); l.mask = 0; l.mask = v( 1 ); h.frame(); say( Number( l.mask ) );
+
+} );
+test( 'memory: it moves inside getters', () => {
+
+	const h = hall( { n: 10 } ), kept = [], once = ( o, name, x, n = 1 ) => { let k = 0; Object.defineProperty( o, name, { configurable: true, get() { if ( ++ k === n ) grow( kept ); return x; }, set() {} } ); };
+	const [ p, q ] = h.a, e = p.matrix.elements; p.add( q ); p.matrixAutoUpdate = false; p.updateMatrixWorld( true ); once( e, 0, 7, 2 ); p.updateMatrixWorld( true ); say( mat( q.matrixWorld ) );
+	const bm = new T.BatchedMesh( 20, 1000, 1000, new T.MeshBasicMaterial() ), id = bm.addGeometry( new T.BoxGeometry() ); for ( let i = 0; i < 10; i ++ ) bm.addInstance( id );
+	h.s.add( bm ); h.frame(); for ( let i = 0; i < 5; i ++ ) bm.addInstance( id ); once( h.c, 'coordinateSystem', h.c.coordinateSystem ); h.frame( 1 ); say( bm._multiDrawCount );
+
+} );
+test( 'memory: it moves each time the draw range is read again', () => {
+
+	const h = hall( { n: 10 } ), kept = [], g = new T.BoxGeometry(); h.a[ 0 ].onBeforeRender = () => {}; h.a.forEach( ( o, i ) => { o.material = h.m; if ( i ) o.geometry = g; } ); h.frame(); h.frame( 1 );
+	let on = false, n = 0; h.a[ 0 ].onBeforeRender = () => { on = true; }; Object.defineProperty( g.drawRange, 'count', { configurable: true, get() { if ( on && n ++ < 2 ) grow( kept ); return on ? 18 : 36; } } ); h.frame( 2 );
+
+} );
+test( 'memory: a sort function that disposes of its BatchedMesh', () => {
+
+	const h = hall( { n: 2 } ), bm = new T.BatchedMesh( 20, 1000, 1000, new T.MeshBasicMaterial() ), id = bm.addGeometry( new T.BoxGeometry() ); for ( let i = 0; i < 5; i ++ ) bm.addInstance( id );
+	h.s.add( bm ); let done = false; bm.setCustomSort( () => { if ( done === false ) { done = true; bm.dispose(); } } ); h.frame();
+
+} );
+for ( const indexed of [ false, true ] ) test( `memory: computeVertexNormals leaves what follows the normals alone${indexed ? ', with an index' : ''}`, () => {
+
+	new T.BoxGeometry( 2, 3, 4, 20, 20, 20 ).computeVertexNormals(); // something in the scratch memory
+	const n = 1200, g = new T.BufferGeometry(), a = Float32Array.from( { length: n * 3 + 30 }, ( _, i ) => 123.5 + i ), normal = new T.BufferAttribute( a, 3 ); normal.count = n;
+	g.setAttribute( 'position', new T.BufferAttribute( Float32Array.from( { length: n * 3 }, ( _, i ) => Math.sin( i * i ) ), 3 ) ); g.setAttribute( 'normal', normal ); if ( indexed ) g.setIndex( Array.from( { length: n }, ( _, i ) => n - 1 - i ) );
+	g.computeVertexNormals(); say( Array.from( a.subarray( 0, 30 ) ), Array.from( a.subarray( n * 3 - 3 ) ) );
+
+} );
+
 for ( const [ name, f ] of all ) {
 
 	if ( name.includes( part ) === false ) continue;
@@ -501,4 +697,12 @@ for ( const [ name, f ] of all ) {
 	process.stdout.write( JSON.stringify( [ name, out ] ) + '\n' );
 
 }
-process.stdout.write( 'kernel ' + JSON.stringify( globalThis.__kernelCalls.take() ) + '\n' );
+const kernel = globalThis.__kernelCalls.take();
+if ( part === '' && Object.hasOwn( T.Object3D.prototype, 'matrix' ) ) { // the comparison cannot see it if an ordinary scene is left to three's own code: [ handled, declined ] of four frames after two
+
+	const mods = [ 'cull', 'shadow', 'submit' ], cov = await Promise.all( mods.map( m => import( pathToFileURL( path.join( process.argv[ 2 ], 'src/wasm', m + '.js' ) ).href ) ) ), h = hall( { n: 80, shadows: true } );
+	h.r.render( h.s, h.c ); h.r.render( h.s, h.c ); const was = cov.map( c => ( { ...c.coverage } ) ); for ( let i = 0; i < 4; i ++ ) h.r.render( h.s, h.c );
+	kernel.plain = cov.map( ( c, i ) => [ mods[ i ], c.coverage.handled - was[ i ].handled, c.coverage.declined - was[ i ].declined ] );
+
+}
+process.stdout.write( 'kernel ' + JSON.stringify( kernel ) + '\n' );

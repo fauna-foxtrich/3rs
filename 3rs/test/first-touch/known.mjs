@@ -8,7 +8,6 @@ const hasChildren = ( p, id ) => id[ 0 ] === 's' || ( function f( ops ) { return
 const some = ( ops, f ) => ops.some( o => f( o ) || o.body && some( o.body, f ) );
 const isLevel = ( p, id ) => some( p.ops, o => o.op === 'lod' && o.child === id || o.id === id && some( p.ops, q => q.id === o.parent && q.kind === 'lod' ) );
 export const KNOWN = [
-	{ name: 'intersects-frustum', avoid: op => { if ( op.sub && op.sub.includes( 'intersectsFrustum' ) ) delete op.sub; return hook( op, 'intersectsFrustum' ); } },
 	// (a SkinnedMesh and its bones have been updated as a tree by the time bind() returns, and most lights call updateMatrix() when made)
 	{ name: 'own-transform-late', avoid: ( op, p, inside ) => op.op === 'own' && ( inside !== null || op.on.includes( 'b' ) || /^l\d/.test( op.on ) || some( p.ops, o => o.id === op.on && o.kind === 'skinned' ) || p.ops.indexOf( op ) > p.ops.findIndex( o => [ 'render', 'compose', 'applym', 'update', 'updatew', 'ask', 'ray' ].includes( o.op ) ) ) },
 	{ name: 'lod-update', avoid: op => op.op === 'hook' && op.point === 'update' && /^o\d+$/.test( op.on ) },
