@@ -69,13 +69,13 @@ These are load-time and edit-time operations. Nothing here runs in an ordinary f
 
 ## Size
 
-min+gzip against trunk: WebGLRenderer app +13,549 B (205,090 to 218,639, 6.6 %), Scene+Mesh+Box +12,985, +Raycaster +13,296, Object3D only and +AnimationMixer 0. Declared in BUNDLE-CHANGES.md. geom.wasm grows from 24.3 to 41.7 KB raw. The image module (about 4 KB gzip with its glue) is outside the core bundle.
+min+gzip against trunk: WebGLRenderer app +13,590 B (205,090 to 218,680, 6.6 %), Scene+Mesh+Box +13,029, +Raycaster +13,337, Object3D only and +AnimationMixer 0. Declared in BUNDLE-CHANGES.md. geom.wasm grows from 24.3 to 41.7 KB raw. The image module (about 4 KB gzip with its glue) is outside the core bundle.
 This is the branch's real cost: a program that uses only plain Float32 geometry pays 13 KB for little (line distances, wireframes, morph textures). If that is too much, the way out is to load the attribute part on demand, as the image module is; that needs a decision about the first call, since these functions are synchronous.
 
 ## Checks
 
 - Differential `data-ops.js`, in Chrome and in Node, on Intel and on Thor: bit-exact, about 14 million numbers a seed. It also asserts which side did the work.
-- Gate parts on hearth at 8088107 (the last commit that touches shipped code): deviations, unit (+0 -0), oracle (4985 cases x 3, bit-exact), diff (17 scenarios, 0 mismatches), bundle, coverage (no organ's share fell): PASS.
+- Gate parts on hearth at 1353d63 (the last commit that touches shipped code): deviations, unit (+0 -0), oracle (4985 cases x 3, bit-exact), diff (17 scenarios, 0 mismatches), bundle, coverage (no organ's share fell): PASS.
 - Mutants: MUTANTS
 - Not run: GL trace, pixels, churn, speed. They are the maintainer's.
 

@@ -1,6 +1,6 @@
 // Mutants for the organ `data` and the module `image`: a fixed random sample of one-token changes in the glue, the kernel
 // and the hooks, each run against scenarios/data-ops.js in Node (one seed). Run it in a throwaway copy of the tree:
-//   node 3rs/tools/data-mutants.mjs [count] [seed]
+//   node 3rs/tools/data-mutants.mjs [count] [seed] [file:line,file:line,..]      with a list, only the sample's mutants on those lines
 // Prints one line per mutant and the survivors at the end. Every file is put back afterwards.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -38,11 +38,13 @@ const test = () => run( process.execPath, [ '3rs/diff/data-node.mjs', 'data-ops.
 // control: the untouched tree must build and pass here, or every verdict below would read 'caught'
 const build = run( 'sh', [ '3rs/build.sh' ], 3e5 ), control = test();
 if ( build.status !== 0 || control.status !== 0 ) { console.log( 'CONTROL FAILED, no verdicts\n' + ( build.stderr || '' ).slice( - 1500 ) + control.stdout.slice( - 1500 ) + control.stderr.slice( - 1500 ) ); process.exit( 1 ); }
+const lines = process.argv[ 4 ] ? process.argv[ 4 ].split( ',' ) : null;
 const survivors = [];
 let caught = 0, invalid = 0;
 
 for ( const m of chosen ) {
 
+	if ( lines !== null && ! lines.some( l => `${m.file}:${m.k + 1}`.endsWith( l ) ) ) continue;
 	const before = fs.readFileSync( m.file, 'utf8' ), lines = before.split( '\n' ), old = lines[ m.k ];
 	lines[ m.k ] = old.slice( 0, m.at ) + m.to + old.slice( m.at + m.len );
 	const label = `${m.file}:${m.k + 1}: ${lines[ m.k ].trim().slice( 0, 170 )}`;

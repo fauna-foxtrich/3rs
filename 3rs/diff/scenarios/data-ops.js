@@ -212,7 +212,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			}
 
 			const label = `${tag( v )} ${special} ${indexType && indexType.name}`;
-			on( 'any', 'computeVertexNormals ' + label, () => g.computeVertexNormals() );
+			on( special || layout === 'half' || indexType === Uint8Array || ( T === Float32Array && layout === 'plain' ) ? 'any' : 'wasm', 'computeVertexNormals ' + label, () => g.computeVertexNormals() );
 			put( 'normal', g.attributes.normal );
 
 			const v2 = pick( variants );
@@ -536,7 +536,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			on( 'any', 'lane-clone ' + label, () => { put( 'clone', a.clone() ); } );
 			on( 'any', 'lane-apply ' + label, () => a.applyMatrix4( m4 ) ); record( label, ib.array );
 			on( 'any', 'lane-deinterleave ' + label, () => { put( 'deinterleaved', BGU.deinterleaveAttribute( a ) ); } );
-			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', a ); g.setAttribute( 'normal', new THREE.InterleavedBufferAttribute( ib, 3, 1, true ) );
+			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', a ); g.setAttribute( 'normal', new THREE.InterleavedBufferAttribute( ib, 3, 0, true ) );
 			on( 'any', 'lane-normals ' + label, () => g.computeVertexNormals() ); record( label, ib.array );
 			g.setIndex( Array.from( { length: 60 }, () => int( 60 ) ) );
 			on( 'any', 'lane-nonindexed ' + label, () => { const h = g.toNonIndexed(); for ( const key in h.attributes ) put( key, h.attributes[ key ] ); } );
@@ -552,7 +552,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 		}
 
 		// computeTangents: arrays shared between the tangent and what it is made from, odd groups, an overridden normal, a longer one
-		for ( const odd of [ 'position', 'normal', 'uv', 'index', 'group -3', 'group 1.5', 'group past the end', 'group count 0', 'group count NaN', 'group count -3', 'override', 'longer', 'shorter' ] ) {
+		for ( const odd of [ 'position', 'normal', 'uv', 'index', 'group -3', 'group 1.5', 'group past the end', 'group count 0', 'group count NaN', 'group count -3', 'group count 28.5', 'override', 'longer', 'shorter' ] ) {
 
 			const g = new THREE.BufferGeometry(), n = 90, b = new ArrayBuffer( n * 8 + 600 ), shared = ( T, k, at ) => new THREE.BufferAttribute( new T( b, at, n * k ), k, true );
 			new Uint8Array( b ).set( fill( Uint8Array, b.byteLength, false ) );
@@ -562,7 +562,7 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			if ( odd === 'override' ) g.attributes.normal.getX = function ( i ) { calls.push( i ); return 0.5; };
 			g.setAttribute( 'tangent', shared( Int16Array, 4, 0 ) );
 			if ( odd === 'index' ) { const ix = new Uint16Array( b, 300, 120 ).map( () => int( n ) ); new Uint16Array( b, 300, 120 ).set( ix ); g.setIndex( new THREE.BufferAttribute( new Uint16Array( b, 300, 120 ), 1 ) ); } else g.setIndex( Array.from( { length: 120 }, () => int( n ) ) );
-			const group = { 'group -3': [ - 3, 30 ], 'group 1.5': [ 1.5, 30 ], 'group past the end': [ 90, 60 ], 'group count 0': [ 30, 0 ], 'group count NaN': [ 0, NaN ], 'group count -3': [ 6, - 3 ] }[ odd ];
+			const group = { 'group -3': [ - 3, 30 ], 'group 1.5': [ 1.5, 30 ], 'group past the end': [ 90, 60 ], 'group count 0': [ 30, 0 ], 'group count NaN': [ 0, NaN ], 'group count -3': [ 6, - 3 ], 'group count 28.5': [ 0, 28.5 ] }[ odd ];
 			if ( group ) { g.addGroup( 0, 30, 0 ); g.addGroup( group[ 0 ], group[ 1 ], 1 ); }
 			on( 'any', 'tangents-odd ' + odd, () => g.computeTangents() );
 			record( 'shared bytes ' + odd, new Uint8Array( b ) );
@@ -572,6 +572,44 @@ export async function run( { THREE, rng, record, int, pick, side } ) {
 			if ( odd === 'index' ) { const ix = new Uint16Array( b, 300, 120 ); ix.set( ix.map( () => int( n ) ) ); h.setIndex( new THREE.BufferAttribute( ix, 1 ) ); }
 			on( 'any', 'normals-odd ' + odd, () => h.computeVertexNormals() );
 			record( 'shared bytes ' + odd, new Uint8Array( b ) ); put( 'normals-odd', h.attributes.normal );
+
+		}
+
+		// what the loops over whole geometries must leave to three
+		for ( const odd of [ 'override', 'instance setter', 'normalised index', 'float index', 'interleaved index', 'no index, 91', 'one empty axis', 'all NaN' ] ) {
+
+			const n = odd === 'no index, 91' ? 91 : 90, g = new THREE.BufferGeometry(), position = odd === 'override' ? new Doubling( fill( Int16Array, 270, false ), 3, true ) : ( odd === 'one empty axis' || odd === 'all NaN' ? attribute( Float64Array, 'inter', false, 3, n ) : Q( n ) );
+			if ( odd === 'one empty axis' || odd === 'all NaN' ) for ( let i = 0; i < n; i ++ ) { position.setY( i, NaN ); if ( odd === 'all NaN' ) { position.setX( i, NaN ); position.setZ( i, NaN ); } }
+			g.setAttribute( 'position', position );
+			if ( odd === 'instance setter' ) { const normal = Q( n ); normal.setXYZ = function ( i ) { calls.push( i ); return this; }; g.setAttribute( 'normal', normal ); }
+			if ( odd === 'normalised index' ) g.setIndex( new THREE.BufferAttribute( new Uint16Array( 60 ).map( () => pick( [ 0, 65535 ] ) ), 1, true ) );
+			if ( odd === 'float index' ) g.setIndex( new THREE.BufferAttribute( new Float32Array( 60 ).map( () => int( 90 ) + pick( [ 0, 0, 0.5 ] ) ), 1 ) );
+			if ( odd === 'interleaved index' ) g.setIndex( new THREE.InterleavedBufferAttribute( new THREE.InterleavedBuffer( new Uint16Array( 120 ).map( () => int( 90 ) ), 2 ), 1, 1 ) );
+			const sphere = ! /empty|NaN/.test( odd );
+			on( odd === 'override' ? 'stock' : 'any', 'whole-bounds ' + odd, () => { g.computeBoundingBox(); g.computeBoundingSphere(); } );
+			record( odd, [ g.boundingBox.min, g.boundingBox.max, g.boundingSphere.center, g.boundingSphere.radius ] );
+			if ( sphere ) { on( 'stock', 'whole-normals ' + odd, () => g.computeVertexNormals() ); if ( g.attributes.normal ) put( odd, g.attributes.normal ); }
+			g.setIndex( null );
+
+			for ( const L of [ THREE.Line, THREE.LineSegments ] ) {
+
+				on( odd === 'override' || ( n % 2 && L === THREE.LineSegments ) ? 'stock' : 'wasm', 'whole-line ' + odd, () => new L( g ).computeLineDistances() );
+				if ( g.attributes.lineDistance ) put( odd, g.attributes.lineDistance );
+
+			}
+
+		}
+
+		for ( const key of [ 'distanceTo', 'distanceToSquared' ] ) { // Vector3 patched, under lines and spheres
+
+			const was = V3.prototype[ key ], g = new THREE.BufferGeometry(); g.setAttribute( 'position', Q() ); g.boundingBox = null;
+			V3.prototype[ key ] = function ( v ) { calls.push( 1 ); return was.call( this, v ) + 1; };
+			try {
+
+				on( key === 'distanceTo' ? 'stock' : 'any', 'patched-line ' + key, () => new THREE.Line( g ).computeLineDistances() ); put( 'line', g.attributes.lineDistance );
+				on( 'any', 'patched-sphere ' + key, () => g.computeBoundingSphere() ); record( 'sphere', [ g.boundingSphere.center, g.boundingSphere.radius ] );
+
+			} finally { V3.prototype[ key ] = was; }
 
 		}
 
