@@ -14,7 +14,6 @@ import { Frustum } from '../../math/Frustum.js';
 import { DepthTexture } from '../../textures/DepthTexture.js';
 import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 
-import { userTest } from '../../wasm/cull.js';
 import { shadowBegin, shadowWalk } from '../../wasm/shadow.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
@@ -26,7 +25,7 @@ import { Object3D } from '../../core/Object3D.js';
 import { Camera } from '../../cameras/Camera.js';
 import { LightShadow } from '../../lights/LightShadow.js';
 import { SpotLightShadow } from '../../lights/SpotLightShadow.js';
-import { mvOff, mvPatched, mvShadowPlain, mvShadowFlush, mvPublishShadow, mvEpoch, mvStats, MV_SHADOW_CAP, MV_SHADOW_MIN, mvW } from '../../wasm/mv.js';
+import { mvW } from '../../wasm/mv.js';
 
 const _cubeDirections = [
 	/*@__PURE__*/ new Vector3( 1, 0, 0 ), /*@__PURE__*/ new Vector3( - 1, 0, 0 ), /*@__PURE__*/ new Vector3( 0, 1, 0 ),
@@ -388,7 +387,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 				// 3rs: walk and cull in the kernel, one call per (light, viewport); false = not taken
 				if ( shadowWalk( culled, scene, camera, shadowCamera, light, layers, this.type, _frustum, _3rs ) === false ) {
 
-					renderCasters( scene, camera, shadowCamera, light, layers, this.type ); // 3rs organ/mv (stock: renderObject)
+					renderObject( scene, camera, shadowCamera, light, layers, this.type );
 
 				}
 
@@ -547,239 +546,6 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		}
 
 		return result;
-
-	}
-
-	// ---- 3rs organ/mv ---------------------------------------------------------------------------
-	// One traversal, fast path: collectCasters() walks the tree exactly as renderObject() below does, but
-	// instead of multiplying and drawing each plain caster it queues it; flushCasters() then computes
-	// every queued modelView matrix in one kernel call and draws the queue in order, publishing each
-	// matrix into its object as that caster's turn comes. A caster with its own
-	// onBeforeShadow / onAfterShadow (or a foreign world matrix) flushes the queue and takes the stock
-	// per-object path, so its hooks run at the same point of the sequence as in stock.
-	// If three calls user code from inside a queued caster's draw (mvEpoch changes), everything decided
-	// ahead of that caster is thrown away and the traversal is taken up again right after it
-	// (resumeCasters), re-testing every later object as stock would.
-
-	const _queue = [];
-	let _queued = 0, _resume = null;
-
-	// The loops over children arrays the traversal has begun: array, length then, the loop it is inside of and the place in
-	// that one ( - 1: the root). _up and _i say where the object being visited is, _qUp and _qI where each queued one was: an
-	// object in an array need not have that array's owner for a parent, and may be in it twice.
-	const _loopKids = [], _loopEnd = [], _loopUp = [], _loopAt = [], _qUp = [], _qI = [];
-	let _loops = 0, _up = - 1, _i = 0, _upResume = - 1, _iResume = 0;
-
-	function renderCasters( scene, camera, shadowCamera, light, layers, type ) {
-
-		if ( mvOff( 'mv-shadow' ) === true || mvPatched( renderer ) === true ) {
-
-			renderObject( scene, camera, shadowCamera, light, layers, type );
-			return;
-
-		}
-
-		const loops = _loops, up = _up, at = _i; // (a render inside a caster's draw comes here too)
-		_queued = 0; _resume = null; _up = - 1; _i = 0;
-
-		try {
-
-			collectCasters( scene, camera, shadowCamera, light, layers, type );
-			if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
-
-			for ( let tries = 0; _resume !== null; tries ++ ) {
-
-				// after a few interruptions, finish the traversal with the stock function
-				resumeCasters( tries < 4 ? collectCasters : renderObject, camera, shadowCamera, light, layers, type );
-				if ( _resume === null ) flushCasters( camera, shadowCamera, light, type );
-
-			}
-
-		} catch ( e ) {
-
-			flushCasters( camera, shadowCamera, light, type ); // stock has drawn these by the time its walk throws
-			if ( _resume === null ) throw e;
-			resumeCasters( renderObject, camera, shadowCamera, light, layers, type ); // user code in one of those draws: the rest anew, up to where it throws, if it still does
-
-		} finally {
-
-			while ( _loops > loops ) _loopKids[ -- _loops ] = null; // hold no objects between passes
-			_up = up; _i = at;
-
-		}
-
-	}
-
-	function collectCasters( object, camera, shadowCamera, light, layers, type ) {
-
-		if ( object.visible === false ) return;
-
-		const up = _up, at = _i;
-		const visible = object.layers.test( layers );
-
-		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
-
-			// 3rs: a test that runs the user's code comes after the draws before it, as in stock
-			if ( _queued > 0 && userTest( object ) === true ) {
-
-				flushCasters( camera, shadowCamera, light, type );
-				if ( _resume !== null ) return;
-
-			}
-
-			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
-
-				if ( mvShadowPlain( object ) === true ) {
-
-					if ( _queued === MV_SHADOW_CAP ) {
-
-						flushCasters( camera, shadowCamera, light, type );
-						if ( _resume !== null ) return;
-
-					}
-
-					_qUp[ _queued ] = up; _qI[ _queued ] = at;
-					_queue[ _queued ++ ] = object;
-
-				} else {
-
-					flushCasters( camera, shadowCamera, light, type );
-					if ( _resume !== null ) return;
-
-					mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: not handed out (mv.js)
-					drawCaster( object, camera, shadowCamera, light, type );
-
-				}
-
-			}
-
-		}
-
-		const children = kidsOf( object );
-		visitCasters( children, up, at, collectCasters, camera, shadowCamera, light, layers, type );
-
-	}
-
-	function flushCasters( camera, shadowCamera, light, type ) {
-
-		const count = _queued;
-		_queued = 0;
-
-		if ( count === 0 ) return;
-
-		const batched = count >= MV_SHADOW_MIN;
-		if ( batched === true ) mvShadowFlush( _queue, count, shadowCamera );
-
-		const epoch = mvEpoch;
-
-		for ( let k = 0; k < count; k ++ ) {
-
-			const object = _queue[ k ], upK = _qUp[ k ], iK = _qI[ k ]; // (a render inside the draw fills the queue anew)
-			_queue[ k ] = null; // hold no objects between passes
-
-			if ( batched === true ) mvPublishShadow( object ); // computed ahead by the kernel, published at the stock moment
-			else mvW( object ).multiplyMatrices( shadowCamera.matrixWorldInverse, worldOf( object ) ); // 3rs S4: not handed out (mv.js)
-
-			drawCaster( object, camera, shadowCamera, light, type );
-
-			if ( epoch !== mvEpoch ) {
-
-				// user code ran inside that draw: nothing decided ahead of it stands
-				for ( let j = k + 1; j < count; j ++ ) _queue[ j ] = null;
-				_resume = object; _upResume = upK; _iResume = iK;
-				return;
-
-			}
-
-		}
-
-	}
-
-	// continue the traversal just after `_resume`: its children, then the later siblings of it and of each ancestor, in the
-	// arrays and to the lengths their loops began with
-	function resumeCasters( visit, camera, shadowCamera, light, layers, type ) {
-
-		const children = kidsOf( _resume );
-		let up = _upResume, i = _iResume;
-		_resume = null; _queued = 0;
-		mvStats.resumes ++;
-
-		if ( visitCasters( children, up, i, visit, camera, shadowCamera, light, layers, type ) === false ) return;
-
-		for ( ; up !== - 1; i = _loopAt[ up ], up = _loopUp[ up ] ) {
-
-			for ( let k = i + 1, l = _loopEnd[ up ], siblings = _loopKids[ up ]; k < l; k ++ ) {
-
-				_up = up; _i = k; // each time: the visit before has gone below
-				visit( siblings[ k ], camera, shadowCamera, light, layers, type );
-				if ( _resume !== null ) return;
-
-			}
-
-		}
-
-	}
-
-	// one loop over a children array, on record for resumeCasters(); false: interrupted
-	function visitCasters( children, up, at, visit, camera, shadowCamera, light, layers, type ) {
-
-		const l = children.length;
-		if ( l === 0 ) return true;
-		const loop = _loops ++;
-		_loopKids[ loop ] = children; _loopEnd[ loop ] = l; _loopUp[ loop ] = up; _loopAt[ loop ] = at;
-
-		for ( let k = 0; k < l; k ++ ) {
-
-			_up = loop; _i = k;
-			visit( children[ k ], camera, shadowCamera, light, layers, type );
-			if ( _resume !== null ) return false;
-
-		}
-
-		return true;
-
-	}
-
-	// the part of renderObject() below that follows the modelViewMatrix multiply, verbatim
-	function drawCaster( object, camera, shadowCamera, light, type ) {
-
-		const geometry = objects.update( object );
-		const material = object.material;
-
-		if ( Array.isArray( material ) ) {
-
-			const groups = geometry.groups;
-
-			for ( let k = 0, kl = groups.length; k < kl; k ++ ) {
-
-				const group = groups[ k ];
-				const groupMaterial = material[ group.materialIndex ];
-
-				if ( groupMaterial && groupMaterial.visible ) {
-
-					const depthMaterial = getDepthMaterial( object, groupMaterial, light, type );
-
-					object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
-
-					renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, group );
-
-					object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, group );
-
-				}
-
-			}
-
-		} else if ( material.visible ) {
-
-			const depthMaterial = getDepthMaterial( object, material, light, type );
-
-			object.onBeforeShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
-
-			renderer.renderBufferDirect( shadowCamera, null, geometry, depthMaterial, object, null );
-
-			object.onAfterShadow( renderer, object, camera, shadowCamera, geometry, depthMaterial, null );
-
-		}
 
 	}
 

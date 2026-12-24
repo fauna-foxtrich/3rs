@@ -204,12 +204,12 @@ function resyncRows( t, list, base, from, n ) {
 		if ( gs !== pg && gs !== 0 ) {
 
 			pg = gs;
-			const g = list[ i ].geometry, f = geometryFacts( g, MEM_F64, G.DRAW.at( gs ) );
+			const g = list[ i ].geometry, f = geometryFacts( g, G.DRAW.at( gs ) );
 			MEM_U32[ G.FLAGS.at( gs ) ] = f;
 			const s = g.boundingSphere;
 			if ( s !== null && s !== undefined ) {
 
-				const c = s.center, x = c.x, y = c.y, z = c.z, r = s.radius, p = G.SPHERE.at( gs );
+				const c = s.center, x = + c.x, y = + c.y, z = + c.z, r = + s.radius, p = G.SPHERE.at( gs );
 				MEM_F64[ p ] = x; MEM_F64[ p + 1 ] = y; MEM_F64[ p + 2 ] = z; MEM_F64[ p + 3 ] = r; MEM_U32[ G.STAMP.at( gs ) ] = stamp;
 
 			}
@@ -226,11 +226,8 @@ function resyncRows( t, list, base, from, n ) {
 function resync( t, l, list, base, from, n ) {
 
 	// The facts are user-reachable properties: a getter may allocate and grow the memory, after which writes through
-	// arrays fetched before it are lost. Values are read into locals before the (live) array they go to is named, and
-	// the rows are read again if the memory grew meanwhile (rare: the same reads again, so the same values).
-	const gen = slab.generation;
+	// arrays fetched before it are lost. Values are read into locals before the (live) array they go to is named.
 	resyncRows( t, list, base, from, n );
-	if ( slab.generation !== gen ) resyncRows( t, list, base, from, n );
 
 	// valid for this list's rows only (cull's whole-table sync is t.factsAt): another list of the table re-reads its own
 	t.fAt[ l ] = t.stamp; t.fEp[ l ] = userEpoch; t.fSh[ l ] = shadowEpoch;

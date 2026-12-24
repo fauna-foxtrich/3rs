@@ -2,7 +2,9 @@ import { Vector3 } from '../math/Vector3.js';
 import { BufferAttribute } from './BufferAttribute.js';
 import { denormalize, normalize, getNormalizationScale } from '../math/MathUtils.js';
 import { log } from '../utils.js';
-import { own } from '../wasm/getters.js';
+import { ACCESS, methods, own } from '../wasm/getters.js';
+import { APPLY_M4, APPLY_NORMAL, APPLY_DIR } from '../wasm/geom.js';
+import { dataApply, dataPick } from '../wasm/data.js';
 
 const _vector = /*@__PURE__*/ new Vector3();
 
@@ -125,6 +127,8 @@ class InterleavedBufferAttribute {
 	 */
 	applyMatrix4( m ) {
 
+		if ( dataApply( this, APPLY_M4, m ) ) return this; // 3RS-HOOK: data
+
 		for ( let i = 0, l = this.data.count; i < l; i ++ ) {
 
 			_vector.fromBufferAttribute( this, i );
@@ -148,6 +152,8 @@ class InterleavedBufferAttribute {
 	 */
 	applyNormalMatrix( m ) {
 
+		if ( dataApply( this, APPLY_NORMAL, m ) ) return this; // 3RS-HOOK: data
+
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
 			_vector.fromBufferAttribute( this, i );
@@ -170,6 +176,8 @@ class InterleavedBufferAttribute {
 	 * @return {InterleavedBufferAttribute} A reference to this instance.
 	 */
 	transformDirection( m ) {
+
+		if ( dataApply( this, APPLY_DIR, m ) ) return this; // 3RS-HOOK: data
 
 		for ( let i = 0, l = this.count; i < l; i ++ ) {
 
@@ -453,6 +461,9 @@ class InterleavedBufferAttribute {
 
 			log( 'InterleavedBufferAttribute.clone(): Cloning an interleaved buffer attribute will de-interleave buffer data.' );
 
+			const copy = dataPick( this, null ); // 3RS-HOOK: data
+			if ( copy !== false ) return new BufferAttribute( copy, this.itemSize, this.normalized );
+
 			const array = [];
 
 			for ( let i = 0; i < this.count; i ++ ) {
@@ -584,11 +595,6 @@ class InterleavedBufferAttribute {
 
 
 // 3rs: the accessors before user code can patch them (src/wasm/getters.js)
-const _stock = /*@__PURE__*/ ( () => {
-
-	const { getX, getY, getZ, getW } = InterleavedBufferAttribute.prototype;
-	return { getX, getY, getZ, getW };
-
-} )();
+const _stock = /*@__PURE__*/ ( () => methods( InterleavedBufferAttribute, ACCESS ) )();
 
 export { InterleavedBufferAttribute };

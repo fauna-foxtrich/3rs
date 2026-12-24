@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, updateTree, updateOne, registerObject3D, pendingFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
@@ -72,6 +72,20 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 // - assigning matrix / matrixWorld (helpers alias matrix to another object's matrixWorld) drops the object
 //   to the JS path, as does a pivot
 
+// `o.updateMatrixWorld = v`. An accessor again: the next assignment (stock's method put back, patched once more) has to be seen too.
+function _ownMethod( o, name, v ) {
+
+	Object.defineProperty( o, name, {
+		configurable: true, enumerable: true,
+		get() { return v; },
+		set( w ) { if ( this === o ) { v = w; _methodChanged( o ); } else _ownMethod( this, name, w ); } // (this: an object made with Object.create( o ))
+	} );
+	_methodChanged( o );
+
+}
+
+function _methodChanged( o ) { if ( o[ kI ] === undefined ) bumpTopology(); else treeChanged( o ); } // without a slot: a class patched late, whose objects are in any order
+
 let _slabInstalled = false;
 let _organsBound = false;
 
@@ -81,17 +95,19 @@ function _installSlabAccessors() {
 
 	// An instance (or subclass prototype) that is assigned its own updateMatrixWorld / updateWorldMatrix must be
 	// driven from JS from then on. Assignment cannot be observed on a plain method, so these two become accessors
-	// that hand out the same functions; assigning defines an ordinary data property, as it would in stock.
+	// that hand out the same functions; assigning defines an own property, as it would in stock (_ownMethod).
 	for ( const name of [ 'updateMatrixWorld', 'updateWorldMatrix', 'updateMatrix' ] ) {
 
 		const method = Object3D.prototype[ name ];
 		Object.defineProperty( Object3D.prototype, name, {
 			configurable: true,
 			get() { return method; },
-			set( v ) { Object.defineProperty( this, name, { value: v, writable: true, enumerable: true, configurable: true } ); if ( this[ kI ] === undefined ) bumpTopology(); else treeChanged( this ); } // without a slot: a class patched late, whose objects are in any order
+			set( v ) { _ownMethod( this, name, v ); }
 		} );
 
 	}
+
+	for ( const name of [ 'visible', 'layers', 'castShadow', 'receiveShadow', 'frustumCulled', 'renderOrder' ] ) Object.defineProperty( Object3D.prototype, name, { enumerable: true } ); // for-in still lists them
 
 	Object.defineProperties( Object3D.prototype, {
 		matrix: {
@@ -112,7 +128,7 @@ function _installSlabAccessors() {
 		matrixWorldAutoUpdate: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { return ( FLAG_BYTES[ this[ kF ] ] & F_WAUTO ) !== 0; },
-			set( v ) { setFlag( this, F_WAUTO, v ); }
+			set( v ) { setFlag( this, F_WAUTO, v === true ); } // three asks for `=== true`
 		},
 		matrixWorldNeedsUpdate: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -202,6 +218,7 @@ function _kernelDriven( object, below ) {
 	if ( object[ kForeign ] === null ) pendingFields( object );
 	if ( object[ kForeign ] !== false || object.updateMatrix !== _organStock.updateMatrix || ( ( below !== true || object[ kOrder ] === undefined ) && ownsTransform( object ) === false ) || object[ kPivot ] !== null ) return false;
 	const parent = object.parent;
+	if ( parent !== null ) parentFields( parent ); // it may never have been updated itself
 	return ( parent === null || parent[ kForeign ] === false ) && lent( object ) === false;
 
 }
@@ -1877,6 +1894,9 @@ class Object3D extends EventDispatcher {
 		this.scale.copy( source.scale );
 
 		this.pivot = ( source.pivot !== null ) ? source.pivot.clone() : null;
+
+		matrixFields( this ); // 3rs: class fields, before anything of them is copied
+		matrixFields( source );
 
 		if ( this[ kForeign ] === false ) {
 

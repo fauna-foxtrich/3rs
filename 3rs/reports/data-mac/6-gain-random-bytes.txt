@@ -1,0 +1,28 @@
+operation                  n    trunk us     rust us  rust/trunk
+gain-half                700      226.31      226.21        1.00
+gain-half               2500      813.83      813.54        1.00
+gain-half               4096     1440.08      204.04        0.14
+gain-half               8000     2791.67      247.54        0.09
+gain-half              30000     9747.25      514.58        0.05
+gain-float               700      216.46      216.71        1.00
+gain-float              2500      792.08      792.17        1.00
+gain-float              4096     1301.50      192.29        0.15
+gain-float              8000     2474.79      236.31        0.10
+gain-float             30000     9268.12      456.46        0.05
+skinw-u8n                700       16.63        6.34        0.38
+skinw-u8n               2500       59.52       21.39        0.36
+skinw-u8n               4096       98.26       34.76        0.35
+skinw-u8n               8000      192.01       67.94        0.35
+skinw-u8n              30000      717.92      254.73        0.35
+box-u8                   700        4.19        1.56        0.37
+box-u8                  2500       14.66        4.39        0.30
+box-u8                  4096       24.33        6.92        0.28
+box-u8                  8000       47.12       13.09        0.28
+box-u8                 30000      176.76       49.35        0.28
+operation                  n    trunk us     rust us  rust/trunk
+gain-half               1024      1642.2      1072.2        0.65
+gain-half               4096      4426.0      1116.9        0.25
+gain-half              16384     10843.4      1394.6        0.13
+gain-float              1024      1270.0      1063.7        0.84
+gain-float              4096      3856.8      1115.1        0.29
+gain-float             16384      9690.1      1279.8        0.13

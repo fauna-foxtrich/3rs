@@ -43,7 +43,7 @@ const MUTANTS = [
 	[ 'clip: no clipping-field check on a material switch', ' || d.clippingPlanes !== cp || d.clipShadows !== cs || d.clipIntersection !== ci ) break;', ' ) break;' ],
 	[ 'clip: clipShadows not compared', ' || d.clipShadows !== cs ||', ' ||' ],
 	[ 'clip: clipIntersection not compared', ' || d.clipIntersection !== ci ) break;', ' ) break;' ],
-	[ 'facts: synced once, never refreshed', { file: 'cull.js' }, 'U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;', 'if ( gfacts === false ) U32[ geomFl[ j ] ] = 0; else if ( ( U32[ geomFl[ j ] ] & 1 ) === 0 ) U32[ geomFl[ j ] ] = geometryFacts( g, F64, geomDr[ j ] );' ],
+	[ 'facts: synced once, never refreshed', { file: 'cull.js' }, 'U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, geomDr[ j ] ) : 0;', 'if ( gfacts === false ) U32[ geomFl[ j ] ] = 0; else if ( ( U32[ geomFl[ j ] ] & 1 ) === 0 ) U32[ geomFl[ j ] ] = geometryFacts( g, geomDr[ j ] );' ],
 	// S7c (on the S7c scenes only: { scenes: S7C })
 	[ 'groups: depth material identity not compared', { scenes: S7C }, 'if ( depthMaterial === gd && depthMaterial.side === gSide', 'if ( gd !== null && depthMaterial.side === gSide' ],
 	[ 'groups: side not compared', { scenes: S7C }, 'depthMaterial === gd && depthMaterial.side === gSide && ', 'depthMaterial === gd && ' ],

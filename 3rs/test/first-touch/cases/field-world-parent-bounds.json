@@ -1,0 +1,9 @@
+{
+"about": "A sprite measured under a parent that was never updated and whose class declares `matrixWorld = ...`: placed by that matrix (B34).",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"o9","kind":"mesh","parent":"s0","fields":{"matrixWorld":[0,0.5,1],"matrixWorldAutoUpdate":true}},
+{"op":"mat","id":"m20","type":"sprite","c":0.424,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o19","kind":"sprite","parent":"o9","mat":["m20"]},
+{"op":"precise","on":"o19","exact":true}
+]}

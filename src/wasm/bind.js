@@ -109,7 +109,8 @@ export function bindFind( program, geometry, index ) {
 export function bindKeep( state, object, material, program, geometry, index, attributes, quiet ) {
 
 	// What the state's record said is over, whoever's it was: three finds its states by geometry.id, and two copies of three.js
-	// count their geometries alike, so this draw's geometry may not be the one the record was made for.
+	// count their geometries alike, so this draw's geometry may not be the one the record was made for. (A Proxy, an
+	// Object.create( geometry ) have the id of their source too, and get no record themselves.)
 	if ( state.b !== null ) clear( state.b );
 	if ( quiet === false ) return;
 
@@ -119,8 +120,7 @@ export function bindKeep( state, object, material, program, geometry, index, att
 		( h = sp.handles.of( geometry ) ) !== undefined && h.slot !== 0;
 	if ( keep ) { const plain = program[ kPlain ]; keep = plain === undefined ? plainProgram( program ) : plain; }
 	if ( keep && index !== null ) { ib = attributes.get( index ); keep = ib !== undefined; }
-	// the state may have a record of another geometry: a Proxy, an Object.create( geometry ) have the id of their source, by which three finds states
-	if ( keep === false ) { if ( state.b !== null ) clear( state.b ); return; }
+	if ( keep === false ) return;
 
 	let r = state.b;
 

@@ -2,4 +2,4 @@
 // every organ's phase): see scenarios/growth-stress.js
 import { gateRun } from './gate.mjs';
 export const name = 'growth';
-export const run = ( page, env ) => gateRun( page, env, { scenarios: [ 'growth-stress.js' ], seeds: 1, entry: 'src/Three.js', cfg: { mvMain: true, alwaysWasm: true, raycastMinTriangles: 0 } } );
+export const run = ( page, env ) => gateRun( page, env, { scenarios: [ 'growth-stress.js' ], seeds: 1, entry: 'src/Three.js', cfg: { alwaysWasm: true, raycastMinTriangles: 0 } } );

@@ -10,6 +10,7 @@ globalThis.__3RS = { off: true, ...( process.env.CFG ? JSON.parse( process.env.C
 const baseCfg = { ...globalThis.__3RS }; delete baseCfg.off;
 const THREE = await import( '../../src/Three.Core.js' );
 const slab = await import( '../../src/wasm/slab.js' );
+await ( await import( '../gate/pages/organs.js' ) ).organsHere( new URL( '../../', import.meta.url ).href );
 const file = process.argv[ 2 ];
 const mod = await import( pathToFileURL( path.resolve( file.includes( '/' ) ? file : path.join( here, 'scenarios', file ) ) ) );
 const seeds = Number( process.argv[ 3 ] || 2 );

@@ -1,0 +1,10 @@
+{
+"about": "clone() of an object whose class declares `matrix = ...`, before any update: the clone has the values three gives it (B33).",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.95,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o19","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0","fields":{"matrix":[1,0.5,0]}},
+{"op":"clone","on":"o19","id":"o23","deep":false,"parent":"s0"},
+{"op":"dump"}
+]}

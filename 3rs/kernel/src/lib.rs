@@ -271,7 +271,7 @@ pub struct Dir {
 //   0x000000  core: stack (64 kB), then its statics                  (3rs/build.sh checks it ends below SHARED)
 //   0x020000  SHARED: the column directory, then `Globals`           (zero in a fresh memory; never in a data segment)
 //   0x070000  organ windows, 0x40000 each: stack (64 kB), then the organ's statics. Window k is linked with
-//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 parse (own memory), 5 shape, 6 free, 7 solids
+//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 parse (own memory), 5 shape, 6 data, 7 solids
 //   0x270000  HEAP_BASE: everything slab.js hands out (columns, slab.alloc, slab.malloc)
 pub const SHARED: usize = 0x02_0000;
 pub const HEAP_BASE: usize = 0x27_0000;
@@ -696,3 +696,11 @@ mod clips;
 
 #[cfg(feature = "raycast")]
 mod pick; // organ/picking: rays, in the raycast module
+
+// port/data, below parse for the same reason
+#[cfg(feature = "data")]
+mod data; // the array loops geom leaves (typed, normalized, interleaved attributes; textures): a module of its own, loaded on demand
+#[cfg(feature = "image")]
+mod image; // pixel loops of the HDR, Ultra HDR and light probe addons; instantiated on its own memory, as parse is
+#[cfg(any(feature = "data", feature = "image"))]
+mod num;

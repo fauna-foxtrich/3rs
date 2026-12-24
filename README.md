@@ -25,6 +25,8 @@ The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock thr
 - Differential scenarios that run seeded scenes through stock and Rust side by side: 438,711,428 values compared on the current trunk, zero mismatches.
 - **GL call-trace equality**: every WebGL call, with its arguments, recorded for stock and for 3rs across 20 scenes and examples, and required to be identical. If the GPU receives the same instructions, the pixels are the same on any hardware, and this runs without a GPU.
 
+Apart from the gate, 25 popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 26 scenes on r187 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
+
 What it does not yet check: pixels and speed on a real GPU (the `--full` mode exists and needs a quiet machine), Firefox and Safari (only Chrome and Node have been tested), and the WebGPU renderer (untouched).
 
 ### Known problems (2026-12-23)
@@ -38,15 +40,16 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 ## Is it fast?
 
-Yes, where materials are shared; level with stock where every mesh has its own material.
+Yes: about 1.5 times as fast over our scenes, most where materials are shared, least where every mesh has its own.
 
-**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, against pristine three.js r187 in its own page; time as a fraction of stock's, so lower is faster ([`s5-mac-wholeframe.md`](3rs/reports/s5-mac-wholeframe.md), [`s5-decline.md`](3rs/reports/s5-decline.md)):
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 2 of 2026-12-23 against pristine three.js in its own process; time as a fraction of stock's, so lower is faster ([`release2-mac.md`](3rs/reports/release2-mac.md)):
 
-- **Geometric mean over 15 scenes: 0.74 of stock (×1.36).** Measured just before the last fix to declining, which only changed the unique-material rows below (from 1.04 to 0.98–1.00 of stock).
-- **Shared materials: 0.44–0.65 (×1.5–2.3)**, shadowed scenes included (static 10k 0.54, moving 10k 0.47, static 10k with shadow 0.65). The per-draw submit loop replays runs of draws that share a material from a plan made in wasm.
-- **Every mesh with its own material: 0.98–1.00, parity.** Nothing to batch, so the organ declines and three's own loop draws, at what stock costs.
-- Mixed scenes: 0.87–0.89. A GPU-bound glTF example: 0.99.
-- **multi 10k (many geometries, shared materials): about 0.90 of stock.** An earlier version of this page blamed the rest on `uniformMatrix4fv` being 2.7 times slower from wasm memory on Metal. That was wrong: every upload form costs the same there, and the old profile was measuring calls waiting on a full command buffer. The real cost was V8 repeatedly discarding its compiled draw loop, now fixed. Frame time on the Mac hardly moved (0.99 of the previous build), because Chrome's GPU process is the limit in this scene ([`wasm-uploads.md`](3rs/reports/wasm-uploads.md)).
+- **Geometric mean over 15 scenes: 0.66 of r187 (×1.51) and 0.68 of r188 (×1.48).** No scene is measurably slower than either; the glTF example, a frame of 0.7 ms, is too noisy to decide.
+- **Shared materials: 0.45–0.57 (×1.8–2.2)**, shadowed scenes included.
+- **Every mesh with its own material: 0.82–0.90.**
+- **Mixed scenes: 0.73–0.78. Many geometries with shared materials: 0.87.**
+
+**What these scenes do not show:** code that reads `mesh.matrixWorld`, even once, takes that mesh off the fastest drawing path for good, and most of the gain on shared materials is lost (still no slower than stock in a first measurement). `three-mesh-bvh`, Rapier's React wrapper and `camera-controls` do this, as does much ordinary code. A fix is being built. The same libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
 
 **Each organ at its own work**, against pristine stock r187 run in its own page and process, on hearth (i3-10100F) unless marked. These numbers were audited on 2026-12-20, because some reports had measured against the tree's own stock switch, which runs slower than real stock ([`speed-audit-2026-12-20.md`](3rs/reports/speed-audit-2026-12-20.md)):
 
@@ -57,14 +60,14 @@ Yes, where materials are shared; level with stock where every mesh has its own m
 | BatchedMesh / InstancedMesh per-frame work | 2–16x (Mac: 4.5–21x) | building and some setters are slower than stock |
 | Raycasting against meshes (Rust BVH) | 12–22x by default, up to 6,700x opt-in | mouse picking over many meshes, about 2x |
 | Geometry processing (normals, tangents, merging, bounds, built-in shapes) | 2.3–10x | |
-| Skeleton and animation mixing | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x |
+| Skeleton and animation mixing | 2.1–4.1x per frame | `Skeleton.update` alone 1.3–2.7x; the Horse example, animated by morph targets, takes 1.34 times as long as stock |
 | Mesh file parsing (STL, PLY, OBJ) | 2.3–8.7x at 100k elements | binary STL of 1M triangles: parity |
 | Shapes, extrusion, tubes, text, curves | 1.2–9x (extrude 5.4x, tube 8–9x, text 4.6x, earcut 1.2–1.5x) | |
 | Shadow-caster pass | about 2.5x for point lights, with draws left out | with real draws: parity (0.95–1.01x) |
 
 Building and walking a tree costs more than in stock, since `children` and `parent` are accessors that notice direct edits: `new Object3D` 2.2 against 1.4 µs, `traverse` 38–43 against 27–29 ns per object, your own loop over `children` 39 against 12, a walk up `parent` 38 against 9 (Mac, Node; [`children.md`](3rs/reports/children.md)).
 
-Size, the largest cost today (min+gzip, wasm embedded): an app with `WebGLRenderer` ships about 202 KB against stock's 135 KB (1.49x); smaller entries grow more in proportion (`Object3D` alone 45 KB against 15 KB, with `Raycaster` 96 KB against 34 KB). A [study](3rs/reports/size-study.md) puts the renderer app at about 179 KB with changes that cost no frame time; those are being built.
+Size, the largest cost today (min+gzip, core wasm embedded): an app with `WebGLRenderer` ships about 194 KB against stock's 135 KB (1.44x); smaller entries grow more in proportion (`Object3D` alone 45 KB against 15 KB, with `Raycaster` 90 KB against 34 KB). The Rust for geometry, shapes and unusual data layouts is fetched as separate files when an app needs it; until it arrives, or if it never does, three's own code does the work. Plain Rollup and esbuild do not copy those files, so there it always does.
 
 The committed `build/` folder still holds stock three.js r187. To run this port, import from `src/Three.js` or build it yourself.
 

@@ -3,6 +3,7 @@
 // memory first, so every later address is above it (addresses past 2^31), in either mode.
 globalThis.__3RS = Object.assign( { alwaysWasm: true }, process.env.GEOM_ARENA_MB ? { geomArena: true, growth: 'fixed', organHeapMB: Number( process.env.GEOM_ARENA_MB ) } : {} );
 const THREE = await import( '../../src/Three.js' );
+await ( await import( '../gate/pages/organs.js' ) ).organsHere( new URL( '../../', import.meta.url ).href );
 const BGU = await import( '../../examples/jsm/utils/BufferGeometryUtils.js' );
 const { runAll } = await import( './diff.js' );
 globalThis.__geomTest = THREE.BufferAttribute.prototype[ Symbol.for( '3rs.geom' ) ];

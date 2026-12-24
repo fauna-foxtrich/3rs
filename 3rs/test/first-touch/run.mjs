@@ -60,9 +60,13 @@ const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => 
 const generate = ( seed, avoid, pose ) => {
 
 	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid, pose ) );
-	// a pass may have put a first use of the object in front of what the filter had let through
-	const late = KNOWN.find( k => k.name === 'own-transform-late' ).avoid;
-	if ( l.length > 0 && avoid.includes( late ) ) p.ops = p.ops.filter( o => ! late( o, p, null ) );
+	// a pass may have put a first use of the object in front of what the filter had let through, or moved a level of a LOD
+	const again = KNOWN.filter( k => k.name === 'own-transform-late' || k.name === 'lod-level-elsewhere' ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
+	if ( l.length > 0 ) ( function clean( ops, inside ) {
+
+		for ( let i = ops.length - 1; i >= 0; i -- ) if ( again.some( f => f( ops[ i ], p, inside ) ) ) ops.splice( i, 1 ); else if ( ops[ i ].body ) clean( ops[ i ].body, ops[ i ] );
+
+	} )( p.ops, null );
 	return p;
 
 };
@@ -103,6 +107,7 @@ globalThis.__3RS = { alwaysWasm: ! has( 'default' ) };
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
+await ( await import( '../../gate/pages/organs.js' ) ).organsHere( pathToFileURL( path.resolve( subject ) ).href + '/' ); // fetched organs: bulk geometry goes to the kernel from the first case on
 if ( A === B || A.REVISION !== '187' ) throw new Error( 'pristine r187 did not load' );
 
 // a case that never ends (an endless loop in one of the copies) is a finding too: a second thread names it and stops the run
@@ -110,8 +115,10 @@ const beat = new Int32Array( new SharedArrayBuffer( 8 ) );
 new Worker( `const { workerData: b } = require( 'worker_threads' ); let last = - 1, same = 0; setInterval( () => { const now = Atomics.load( b, 0 ); same = now === last ? same + 1 : 0; last = now; if ( same >= 30 ) { require( 'fs' ).writeSync( 1, ( Atomics.load( b, 1 ) < 0 ? 'first-touch: cases/ file ' + - Atomics.load( b, 1 ) : 'first-touch: seed ' + Atomics.load( b, 1 ) ) + ' does not end\\n' ); process.kill( process.pid, 'SIGKILL' ); } }, 1000 );`, { eval: true, workerData: beat } ).unref();
 const tick = seed => { if ( seed !== undefined ) beat[ 1 ] = seed; Atomics.add( beat, 0, 1 ); };
 
-let short = 0;
-function compare( p, trace ) {
+// known, nested-throw: a render that throws inside intersectsFrustum leaves r187 filling its list. Up to that throw all is compared.
+const cutBroken = ! has( 'all' ) && ! has( 'program' ) && opt( 'behind', '' ) !== 'nested-throw';
+let short = 0, broken = 0;
+function compare( p, trace, whole = ! cutBroken ) {
 
 	globalThis.__3RS.submitDecline = p.cfg.decline ? undefined : false;
 	tick();
@@ -120,6 +127,7 @@ function compare( p, trace ) {
 	// What comes after the first such frame is not compared.
 	const no = a.findIndex( e => e[ 0 ] === 'threw' && String( e[ 3 ] ).startsWith( "'get' on proxy" ) );
 	if ( no >= 0 ) { let k = no; while ( k > 0 && a[ k ][ 0 ] !== 'render' ) k --; a.length = k; b.length = Math.min( b.length, k ); short ++; }
+	if ( whole === false && a.broken < a.length ) { a.length = a.broken; b.length = Math.min( b.length, a.broken ); broken ++; }
 	const i = differ( a, b );
 	return { a, b, i };
 
@@ -163,7 +171,7 @@ files.forEach( ( file, i ) => {
 
 	tick( - i - 1 );
 	const name = file.replace( '.json', '' ), known = KNOWN.some( k => k.name === name );
-	const r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ) );
+	const r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ), undefined, true );
 	if ( r.i < 0 === known ) { failed ++; console.log( known ? `case ${name}: the same as r187 now: take it out of known.mjs` : `case ${name}: DIFFERENT at record ${r.i}\n  r187 ${line( r.a[ r.i ] )}\n  3rs  ${line( r.b[ r.i ] )}` ); }
 
 } );
@@ -197,7 +205,7 @@ const cov = {};
 for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched', 'clips', 'pickrays' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
 { const { bindStats: b } = await import( pathToFileURL( path.join( subject, 'src/wasm/bind.js' ) ).href ).catch( () => ( {} ) ), { submitStats: h } = await import( pathToFileURL( path.join( subject, 'src/wasm/submit.js' ) ).href ); if ( b ) cov.bindings = b.found + '/' + ( b.found + b.kept ); if ( h.heads !== undefined ) cov.heads = h.heads; if ( h.mats !== undefined ) cov.switches = h.mats; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
-console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
+console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}${broken > 0 ? `, ${broken} up to a render that threw while culling ( nested-throw )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
 const idle = n < 100 ? '' : globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit', 'shadow' ] );
 if ( idle !== '' ) console.log( 'first-touch: ' + idle );
 process.exit( bad + failed > 0 || idle !== '' ? 1 : 0 );

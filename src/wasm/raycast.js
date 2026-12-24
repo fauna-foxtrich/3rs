@@ -354,7 +354,7 @@ function plan( c, geometry, multi ) {
 		if ( index.isBufferAttribute !== true || index.normalized === true || index.itemSize !== 1 ) return false;
 		const ia = index.array;
 		if ( ! ( ia instanceof Uint16Array || ia instanceof Uint32Array || ia instanceof Uint8Array ) ) return false;
-		if ( ! ( index.count <= ia.length ) ) return false;
+		if ( ! Number.isInteger( index.count ) || ! ( index.count <= ia.length ) ) return false;
 
 	}
 

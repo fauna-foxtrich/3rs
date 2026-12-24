@@ -65,6 +65,11 @@ function inEvaluate( w, fn ) {
 
 export const cases = {
 
+	// held from before the first update (scenarios/keyframes-held.js has the random ones)
+	'an array the caller built, passed to the track and kept': { before: w => { w.vals = new Float32Array( w.v( 15 ) ); w.tracks[ 0 ] = new w.THREE.VectorKeyframeTrack( 'o0.position', [ 0, 0.5, 1, 1.5, 2 ], w.vals ); }, change: w => { w.vals[ 4 ] += 2; } },
+	'track.values, reference taken before the first update': { init: w => { w.vals = w.tracks[ 0 ].values; }, change: w => { w.vals[ 4 ] += 2; } },
+
+
 	// ---- an interpolant of a running action
 	'evaluate on an interpolant': { change: w => { const ip = w.a._interpolants[ 0 ]; ip.evaluate = shifted( ip.evaluate ); } },
 	'evaluate, reference taken before the first update': { init: w => { w.ip = w.a._interpolants[ 0 ]; }, change: w => { w.ip.evaluate = shifted( w.ip.evaluate ); } },
@@ -215,8 +220,6 @@ export const cases = {
 // run; `node 3rs/tools/anim-patch-cases.mjs documented` shows them, so that the list stays true.
 export const documented = {
 
-	'an array the caller built, passed to the track and kept': { before: w => { w.vals = new Float32Array( w.v( 15 ) ); w.tracks[ 0 ] = new w.THREE.VectorKeyframeTrack( 'o0.position', [ 0, 0.5, 1, 1.5, 2 ], w.vals ); }, change: w => { w.vals[ 4 ] += 2; } },
-	'track.values, reference taken before the first update': { init: w => { w.vals = w.tracks[ 0 ].values; }, change: w => { w.vals[ 4 ] += 2; } },
 	'fromArray on one vector': { change: w => { const p = w.o[ 0 ].position, f = p.fromArray; p.fromArray = function ( a, i ) { f.call( this, a, i ); this.x += 1; return this; }; } },
 	'quaternion._onChangeCallback assigned directly': { change: w => { const q = w.o[ 0 ].quaternion; q._onChangeCallback = () => { w.log.push( q.x ); }; } },
 	'an accessor defined over position.x': { change: w => { const p = w.o[ 0 ].position; let x = p.x; Object.defineProperty( p, 'x', { get: () => x, set: v => { x = v; w.log.push( v ); }, configurable: true, enumerable: true } ); } },

@@ -57,7 +57,7 @@
 // same render, reads the same verdict (render seam S3: no handover object).
 
 import { kidsOf } from './kids.js';
-import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField } from './slab.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
@@ -217,7 +217,7 @@ SlabLayers.prototype = Object.create( Layers.prototype, {
 	constructor: { value: Layers, writable: true, configurable: true },
 	mask: {
 		get() { return this[ kMask ]; },
-		set( v ) { this[ kMask ] = v; MEM_I32[ this[ kP ] ] = v; writes ++; }, // the store is ToInt32, as `&` in Layers.test
+		set( v ) { this[ kMask ] = v; const m = v | 0; MEM_I32[ this[ kP ] ] = m; writes ++; }, // ToInt32, as `&` in Layers.test (a valueOf() may grow the memory: before the array is named)
 		enumerable: true
 	},
 	toJSON: { value: function toJSON() { return { mask: this[ kMask ], ...this }; }, writable: true, configurable: true } // `mask` is an own property in stock
@@ -334,7 +334,34 @@ export function bindMaterial( o, m ) {
 export function markStockFrustumTest( fn, proto ) {
 
 	fn[ kStock ] = true;
-	if ( proto !== undefined ) for ( const name of DRAWN ) Object.getOwnPropertyDescriptor( proto, name ).get[ kStock ] = true;
+
+	for ( const name of DRAWN ) {
+
+		const d = Object.getOwnPropertyDescriptor( proto, name );
+		if ( d !== undefined && d.get !== undefined ) { d.get[ kStock ] = true; Object.defineProperty( proto, name, { enumerable: true } ); } // for-in still lists them
+
+	}
+
+	// Given to a mesh that has been classified, either makes it another kind. The first assignment comes by here and leaves the
+	// property stock would have; with one of its own, an object is asked for it at every render (classify).
+	for ( const name of [ 'boundingSphere', 'intersectsFrustum' ] ) {
+
+		const was = proto[ name ];
+		Object.defineProperty( proto, name, { configurable: true, enumerable: false, get() { return was; }, set( v ) { own( this, name, v ); reclassify( this ); } } );
+
+	}
+
+}
+
+// what decides an object's kind changed, after it may have been looked at. Without a slot: a class, whose objects are anywhere
+function reclassify( o ) {
+
+	const p = o[ kC ];
+	if ( p !== undefined ) { if ( ( U8[ p + R_CF ] & CF_KINDED ) !== 0 ) { U8[ p + R_CF ] &= ~ CF_KINDED; writes ++; treeChanged( o ); } return; }
+	if ( COL === null || o.uuid !== undefined ) return; // (an object made with the matrix organ off)
+	for ( let i = 0, n = slabStats().next; i < n; i ++ ) U8[ COL.ptr( i ) + R_CF ] &= ~ CF_KINDED;
+	writes ++;
+	bumpTopology();
 
 }
 
@@ -441,16 +468,16 @@ function classify( o, p ) {
 	else if ( o.isLight ) { kind = K_ESC; rec = CF2_LIGHT; } else if ( o.isSprite ) {
 
 		kind = K_ESC;
-		if ( o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true && plain( o, 'center' ) && plain( o, 'geometry' ) && plain( o, 'material' ) ) rec = CF2_SPRITE;
+		if ( o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true && hasOwn.call( o, 'intersectsFrustum' ) === false && plain( o, 'center' ) && plain( o, 'geometry' ) && plain( o, 'material' ) ) rec = CF2_SPRITE;
 
 	} else if ( o.isMesh || o.isLine || o.isPoints ) {
 
 		kind = K_ESC;
 
-		if ( ( ok & 4 ) !== 0 && o[ kGeometry ] !== undefined && o[ kMaterial ] !== undefined && o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true &&
+		if ( ( ok & 4 ) !== 0 && o[ kGeometry ] !== undefined && o[ kMaterial ] !== undefined && o[ kForeign ] === false && o.intersectsFrustum[ kStock ] === true && hasOwn.call( o, 'intersectsFrustum' ) === false &&
 			hasOwn.call( o, 'geometry' ) === false && hasOwn.call( o, 'material' ) === false ) {
 
-			if ( o.boundingSphere !== undefined ) { if ( plain( o, 'boundingSphere' ) ) rec = CF2_OWN; } else if ( o.isInstancedMesh !== true && o.isSkinnedMesh !== true ) kind = K_FAST;
+			if ( hasOwn.call( o, 'boundingSphere' ) || o.boundingSphere !== undefined ) { if ( o.boundingSphere !== undefined && plain( o, 'boundingSphere' ) ) rec = CF2_OWN; } else if ( o.isInstancedMesh !== true && o.isSkinnedMesh !== true ) kind = K_FAST;
 
 		}
 
@@ -832,7 +859,7 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 	for ( let j = 0, l = geoms.length; j < l; j ++ ) {
 
 		const g = geoms[ j ];
-		U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, F64, geomDr[ j ] ) : 0;
+		U32[ geomFl[ j ] ] = gfacts ? geometryFacts( g, geomDr[ j ] ) : 0;
 		const s = g.boundingSphere;
 		if ( s === null || s === undefined ) continue; // stays stale: stock computes it for the first object that needs it
 
@@ -965,10 +992,10 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 
 	if ( c.lods !== null ) {
 
-		const stamp0 = ord.stamp;
-		updateLods( c, ord, camera );
+		ord.busy ++; // a user's LOD.update() may change the tree and have it updated: this record stays as it is
+		try { updateLods( c, ord, camera ); } finally { ord.busy --; }
 
-		if ( _lodDone !== null && orderOf( scene ).stamp !== stamp0 ) {
+		if ( _lodDone !== null && ( orderOf( scene ) !== ord || c.ordStamp !== ord.stamp ) ) {
 
 			// a user's LOD.update changed the tree: three's walk makes this list, without calling those again
 			t.drop(); userCode();
@@ -981,7 +1008,15 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	}
 
 	const kinds = c.kinds;
-	if ( kinds.n > 0 && kindsSync( kinds, scene, geometryRecord, materialRecord ) === false ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	if ( kinds.n > 0 ) {
+
+		let ok = false;
+		ord.busy ++;
+		try { ok = kindsSync( kinds, scene, geometryRecord, materialRecord ); } catch ( e ) { /* see syncInputs below */ } finally { ord.busy --; }
+		if ( ok === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) { t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
+
+	}
 
 	const cfg = globalThis.__3RS;
 	const prof = cfg !== undefined && cfg !== null && cfg.prof === true; // __3RS.prof: split the phase time into cullStats.ms*
@@ -1053,24 +1088,28 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// camera's layers): a getter there may allocate and grow the memory, after which the rest of the writes would go
 	// to dead arrays and the kernel would read the last render's values. They are made again with fresh arrays if the
 	// memory moved under them (the same reads again, so the same values); moved twice: this render is stock's.
-	let g0 = slab.generation;
 
 	// It reads the geometry and material of every object, hidden ones too, which stock does not: if a getter there throws, this
 	// render is stock's, and it is stock that throws, if it gets there.
-	try { syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp ); } catch ( e ) {
+	// The same if one changes the tree and has it updated, or renders this scene: the order and what is kept by its positions
+	// (c) would then be of two different trees.
+	let good = false;
+	ord.busy ++;
 
-		renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0;
+	try {
 
-	}
+		for ( let pass = 0; pass < 2 && good === false; pass ++ ) {
 
-	if ( slab.generation !== g0 ) {
+			const g0 = slab.generation;
+			if ( pass > 0 ) cullStats.regrows ++;
+			syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp );
+			good = slab.generation === g0;
 
-		cullStats.regrows ++;
-		g0 = slab.generation;
-		syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, customSort, stamp );
-		if ( slab.generation !== g0 ) { renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
+		}
 
-	}
+	} catch ( e ) { good = false; } finally { ord.busy --; }
+
+	if ( good === false || scene[ kOrder ] !== ord || c.ordStamp !== ord.stamp ) { renderUnsync( depth ); t.drop(); cullStats.stock ++; coverage.declined ++; return 0; }
 
 	const byRust = sortObjects === true && customSort === false;
 
@@ -1201,9 +1240,14 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 
 		} else if ( object.isLOD ) {
 
-			if ( object.autoUpdate === true && ( _lodDone === null || _lodDone.has( object ) === false ) ) object.update( camera );
+			if ( object.autoUpdate === true && ( _lodDone === null || _lodDone.has( object ) === false ) ) { if ( object.update[ kStock ] !== true ) userCode(); object.update( camera ); }
 
-		} else projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
+		} else {
+
+			if ( ownTest( object ) || ownBounds( object ) || ( object.isSkinnedMesh === true && object.skeleton?.update?.[ kStock ] !== true ) ) userCode(); // as in fill: the shadow pass cannot go by what was read before
+			projectStock( object, camera, groupOrder, sortObjects, list, state, objects, frustum, projScreenMatrix );
+
+		}
 
 	}
 
@@ -1279,7 +1323,9 @@ let _before = new Uint32Array( 256 );
 const _stockN = [ 0, 0, 0 ]; // stock items given rows so far, per list
 const _lists = [ null, null, null ];
 
-function account( t, list, opos, b0, b1, b2 ) {
+function account( t, list, opos, b0, b1, b2, runs0 ) {
+
+	if ( _runs !== runs0 ) return false; // user code had another scene culled meanwhile: _before and _stockN are that one's
 
 	const lists = _lists;
 	lists[ 0 ] = list.opaque; lists[ 1 ] = list.transmissive; lists[ 2 ] = list.transparent;
@@ -1460,7 +1506,8 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 	// items already in the lists (pushed before this pass: XR's depth-sensing mesh) get the first stock rows
 	_stockN[ 0 ] = _stockN[ 1 ] = _stockN[ 2 ] = 0;
-	let ok = account( t, list, NO_SLOT, 0, 0, 0 );
+	const runs0 = _runs;
+	let ok = account( t, list, NO_SLOT, 0, 0, 0, runs0 );
 	if ( t.block !== blk ) { OPOS = t.OPOS; LF = t.LF; GO = t.GO; RO = t.RO; Z = t.Z; OID = t.OID; blk = t.block; }
 
 	// one pass in traversal order, exactly the pushes stock makes: render items are created while
@@ -1471,7 +1518,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 	// userEpoch moves when an upload callback of the user's is about to run in there.
 
-	const w0 = writes, a0 = U8[ bANY ], runs0 = _runs, ep0 = userEpoch;
+	const w0 = writes, a0 = U8[ bANY ], ep0 = userEpoch;
 	let x0 = slab.crossings;
 
 	for ( let e = 0; e < nvis; e ++ ) {
@@ -1483,9 +1530,9 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 			cullStats.escapes ++;
 			const o = objs[ k ];
 			const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
-			const bounds = ownBounds( o ); // before the call: it computes them
+			const bounds = ownTest( o ) || ownBounds( o ); // before the call: it computes them
 			projectStock( o, camera, F64[ GO + e ], sortObjects, list, state, objects, frustum, projScreenMatrix );
-			if ( ok ) ok = account( t, list, k, b0, b1, b2 );
+			if ( ok ) ok = account( t, list, k, b0, b1, b2, runs0 );
 			const user = bounds || ( o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true ); // see below
 
 			if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {
@@ -1493,7 +1540,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 				if ( ok ) noItems( t, e + 1, nvis );
 				const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
 				const r = resume( ord, runs0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
-				if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
+				if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2, runs0 );
 				return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 
 			}
@@ -1520,10 +1567,10 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 					const b0 = opaque.length, b1 = transmissive.length, b2 = transparent.length;
 					if ( ( lf & FL_SPRITE ) !== 0 ) finishSprite( o, geometry, camera, slab.F64[ t.GO + e ], slab.F64[ t.Z + e ], list );
 					else finishStock( o, geometry, camera, slab.F64[ t.GO + e ], sortObjects, list, projScreenMatrix );
-					if ( ok ) ok = account( t, list, k, b0, b1, b2 );
+					if ( ok ) ok = account( t, list, k, b0, b1, b2, runs0 );
 					const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
 					const r = resume( ord, runs0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
-					if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
+					if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2, runs0 );
 					return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 
 				}
@@ -1595,6 +1642,9 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 // three's own is the topmost definition in the prototype chain (BufferGeometry's; that of InstancedMesh, SkinnedMesh, BatchedMesh).
 const boundsOK = new WeakMap();
 
+// a frustum test of the user's: it may change a sphere, a material or a draw range without a trace
+function ownTest( o ) { return ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) && !! o.frustumCulled && o.intersectsFrustum[ kStock ] !== true; }
+
 function ownBounds( o ) {
 
 	const s = o.boundingSphere !== undefined ? o : o.geometry;
@@ -1616,9 +1666,6 @@ function ownBounds( o ) {
 	return own;
 
 }
-
-/** Would the frustum test of a Mesh, Line or Points call code of the user's? */
-export function userTest( o ) { const f = o.intersectsFrustum; return ( f !== undefined && f[ kStock ] !== true ) || ownBounds( o ); }
 
 // rows [ from, to ) of the kernel's stop being items: user code ran, the rest of the traversal is stock's
 function noItems( t, from, to ) {

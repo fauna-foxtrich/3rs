@@ -1,0 +1,11 @@
+{
+"about": "copy() into an object whose class declares `matrix = ...`: that matrix gets the source's value at once (B33).",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m4","type":"basic","c":0.936,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o17","kind":"mesh","geo":"g0","mat":["m4"],"parent":"s0","fields":{"matrix":[1,0.5,0]}},
+{"op":"obj","id":"o19","kind":"mesh","geo":"g0","mat":["m4"],"parent":"s0"},
+{"op":"copy","on":"o17","from":"o19"},
+{"op":"dump"}
+]}

@@ -471,6 +471,7 @@ const GP_CUBIC2 = /*@__PURE__*/ ( () => CubicBezierCurve.prototype.getPoint )();
 const GP_CUBIC3 = /*@__PURE__*/ ( () => CubicBezierCurve3.prototype.getPoint )();
 const GP_SPLINE2 = /*@__PURE__*/ ( () => SplineCurve.prototype.getPoint )();
 const GP_CATMULL3 = /*@__PURE__*/ ( () => CatmullRomCurve3.prototype.getPoint )();
+const V3_distanceToSquared = /*@__PURE__*/ ( () => Vector3.prototype.distanceToSquared )();
 const GP_ELLIPSE = /*@__PURE__*/ ( () => EllipseCurve.prototype.getPoint )();
 const L2_getPointAt = /*@__PURE__*/ ( () => LineCurve.prototype.getPointAt )();
 const L3_getPointAt = /*@__PURE__*/ ( () => LineCurve3.prototype.getPointAt )();
@@ -715,7 +716,7 @@ function stageCurve( curve, kind, res ) {
 			for ( let i = 0; i < l; i ++ ) {
 
 				const p = points[ i ];
-				if ( ! isNum3( p ) ) {
+				if ( ! isNum3( p ) || ( ! uniform && p.distanceToSquared !== V3_distanceToSquared ) ) {
 
 					ok = false; break;
 

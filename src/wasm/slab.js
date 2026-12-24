@@ -150,6 +150,7 @@ const growListeners = [];
 // `live`: the real kernel is installed. slab.kernel is null until then; slab.whenReady() resolves then.
 
 const DEFER = CFG.deferKernel === true && KERNEL_MAP !== null; // only with the fetched form
+const HOLD = DEFER || CFG.holdOrgans === true; // the same for the organ modules, also under an embedded kernel (3rs/test/fetched)
 let live = false, _kernelLive = null;
 const kernelListeners = [];
 let _readyResolve = null, _readyPromise = null;
@@ -186,23 +187,21 @@ function syncBytes( src ) {
 
 }
 
+// A fetched-form source -> Promise of the compiled module, with one request. async: src() throws where a bundler left no
+// import.meta.url. A server without application/wasm, and one that answers with a web page: compile from the bytes, or fail.
+async function compileLater( src ) {
+
+	const url = src(), r = await fetch( url );
+	if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status );
+	return typeof WebAssembly.compileStreaming === 'function' && r.headers.get( 'content-type' ) === 'application/wasm' ? WebAssembly.compileStreaming( r ) : WebAssembly.compile( await r.arrayBuffer() );
+
+}
+
 // A source -> instance exports, synchronously, or null if the source must be fetched.
 function instantiateNow( src ) {
 
 	const mod = compileNow( src );
 	return mod === null ? null : new WebAssembly.Instance( mod, { env: { memory, ...HOST_MATH } } ).exports;
-
-}
-
-// A fetched-form source -> Promise of instance exports.
-function instantiateLater( src ) {
-
-	const url = src(), imports = { env: { memory, ...HOST_MATH } };
-	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.instantiate( b, imports ) );
-	const p = typeof WebAssembly.instantiateStreaming === 'function'
-		? WebAssembly.instantiateStreaming( fetch( url ), imports ).catch( slow ) // a server without application/wasm: compile from bytes
-		: slow();
-	return p.then( r => r.instance.exports );
 
 }
 
@@ -221,9 +220,18 @@ function install( k ) {
 
 }
 
+// A module that does not come is no error: three's own code does its work. One message a page, whatever is missing.
+let _told = false;
+function lost( name, e ) {
+
+	if ( _told === false ) console.warn( '3rs: ' + name + '.wasm did not load, three.js runs its own code instead. ' + e );
+	_told = true;
+
+}
+
 function kernelLost( e ) {
 
-	console.warn( '3rs: wasm kernel unavailable, staying on the stock three.js code paths. ' + e );
+	lost( 'kernel', e );
 	_pendingObjs.length = 0; // they stay pending: driven by three's own code for good
 	kernelGone = true; // and objects born from now on are stock (matrixOff)
 	if ( _readyResolve !== null ) _readyResolve( false );
@@ -267,7 +275,7 @@ try {
 		_map = KERNEL_MAP;
 		_readyPromise = new Promise( r => { _readyResolve = r; } );
 		if ( DEFER ) holdBack( 'kernel', KERNEL_WASM );
-		else instantiateLater( KERNEL_WASM ).then( install ).catch( kernelLost );
+		else compileLater( KERNEL_WASM ).then( m => install( new WebAssembly.Instance( m, { env: { memory, ...HOST_MATH } } ).exports ) ).catch( kernelLost );
 
 	}
 
@@ -293,15 +301,6 @@ function compileNow( src ) {
 
 }
 
-// A fetched-form source -> Promise of the compiled module.
-function compileLater( src ) {
-
-	const url = src();
-	const slow = () => fetch( url ).then( r => { if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status ); return r.arrayBuffer(); } ).then( b => WebAssembly.compile( b ) );
-	return typeof WebAssembly.compileStreaming === 'function' ? WebAssembly.compileStreaming( fetch( url ) ).catch( slow ) : slow();
-
-}
-
 /**
  * An off-frame organ's own wasm module (src/wasm/<organ>.wasm.js, or .wasm.url.js in async bundles), instantiated
  * against the slab's memory: returns a fresh instance's exports, or null if the module is not there yet. The
@@ -324,11 +323,13 @@ function loadOrgan( name, src ) {
 /**
  * Can the organ's module be instantiated now (loadOrgan would not give null)? An embedded module always can and
  * is not compiled by this question; a fetched one is asked for here if it has not been yet. Glue asks this where it
- * commits to the kernel path, before it changes anything, and takes the stock path on false.
+ * commits to the kernel path, before it changes anything, and takes the stock path on false. `much` = false: the work is
+ * too small to start a download for (it is done by the kernel all the same if the module is there).
  */
-function organReady( name, src ) {
+function organReady( name, src, much = true ) {
 
-	if ( typeof src === 'string' && DEFER === false ) return memory !== null;
+	if ( typeof src === 'string' && HOLD === false ) return memory !== null;
+	if ( much === false && _modules.has( name ) === false ) return false;
 	return moduleOf( name, src ) !== null;
 
 }
@@ -340,13 +341,14 @@ function moduleOf( name, src ) {
 
 	if ( mod === undefined ) {
 
-		mod = DEFER ? null : compileNow( src );
-		_modules.set( name, mod );
+		mod = null;
+		_modules.set( name, null );
+		if ( HOLD === false ) try { _modules.set( name, mod = compileNow( src ) ); } catch ( e ) { lost( name, e ); return null; }
 
 		if ( mod === null ) {
 
-			if ( DEFER ) holdBack( name, src );
-			else compileLater( src ).then( m => { _modules.set( name, m ); } ).catch( e => console.warn( '3rs: organ module ' + name + ' unavailable, its work stays on the stock path. ' + e ) );
+			if ( HOLD ) holdBack( name, src );
+			else _aheadPending.push( compileLater( src ).then( m => { _modules.set( name, m ); } ).catch( e => lost( name, e ) ) );
 
 		}
 
@@ -1125,7 +1127,8 @@ export function slabStats() {
 
 // ---- views ----------------------------------------------------------------------------------
 
-// A write to position / quaternion / scale marks the slot: its local matrix is stale.
+// A write to position / quaternion / scale marks the slot: its local matrix is stale. ( v = + v first: `F64[ o ] = v` takes
+// the array before a valueOf() of the user's runs, which may grow the memory and so replace the array. )
 // (The second store only happens on the first write since the kernel last looked.)
 
 // position and scale carry x / y / z as own enumerable accessors, where stock has own data properties:
@@ -1133,17 +1136,17 @@ export function slabStats() {
 const _xyz = {
 	x: {
 		get() { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; return o === DETACHED_POS ? t.px : t.sx; } return F64[ o ]; },
-		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.px = v; else t.sx = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.px = v; else t.sx = v; return; } v = + v; F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	},
 	y: {
 		get() { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; return o === DETACHED_POS ? t.py : t.sy; } return F64[ o + 1 ]; },
-		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.py = v; else t.sy = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.py = v; else t.sy = v; return; } v = + v; F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	},
 	z: {
 		get() { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; return o === DETACHED_POS ? t.pz : t.sz; } return F64[ o + 2 ]; },
-		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.pz = v; else t.sz = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
+		set( v ) { const o = this[ kO ]; if ( o < 0 ) { const t = this[ kH ].t; if ( o === DETACHED_POS ) t.pz = v; else t.sz = v; return; } v = + v; F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } },
 		enumerable: true, configurable: true
 	}
 };
@@ -1267,10 +1270,10 @@ SlabQuaternion.prototype = Object.create( Quaternion.prototype, {
 
 	}, writable: true, configurable: true },
 	setFromEuler: { value: function setFromEuler( euler, update = true ) { if ( update !== true ) settleEuler( this ); return Quaternion.prototype.setFromEuler.call( this, euler, update ); }, writable: true, configurable: true },
-	_x: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qx : F64[ o ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qx = v; return; } F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_y: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qy : F64[ o + 1 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qy = v; return; } F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_z: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qz : F64[ o + 2 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qz = v; return; } F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
-	_w: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qw : F64[ o + 3 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qw = v; return; } F64[ o + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
+	_x: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qx : F64[ o ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qx = v; return; } v = + v; F64[ o ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_y: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qy : F64[ o + 1 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qy = v; return; } v = + v; F64[ o + 1 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_z: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qz : F64[ o + 2 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qz = v; return; } v = + v; F64[ o + 2 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } },
+	_w: { get() { const o = this[ kO ]; return o < 0 ? this[ kH ].t.qw : F64[ o + 3 ]; }, set( v ) { const o = this[ kO ]; if ( o < 0 ) { this[ kH ].t.qw = v; return; } v = + v; F64[ o + 3 ] = v; const f = this[ kF ]; if ( ( U8[ f ] & D_TRS ) === 0 ) { U8[ f ] |= D_TRS; U8[ ANY ] = 1; } } }
 } );
 
 export function positionView( h ) { return new SlabVector3( h.x + XF_POS, h ); }
@@ -1319,12 +1322,14 @@ function out16( e, b ) { // slab -> Matrix4.elements
 
 }
 
-function in16( e, b ) { // Matrix4.elements -> slab
+function in16( e, b ) { // Matrix4.elements -> slab (all read first: an accessor among them may grow the memory, which replaces F64)
 
-	F64[ b ] = e[ 0 ]; F64[ b + 1 ] = e[ 1 ]; F64[ b + 2 ] = e[ 2 ]; F64[ b + 3 ] = e[ 3 ];
-	F64[ b + 4 ] = e[ 4 ]; F64[ b + 5 ] = e[ 5 ]; F64[ b + 6 ] = e[ 6 ]; F64[ b + 7 ] = e[ 7 ];
-	F64[ b + 8 ] = e[ 8 ]; F64[ b + 9 ] = e[ 9 ]; F64[ b + 10 ] = e[ 10 ]; F64[ b + 11 ] = e[ 11 ];
-	F64[ b + 12 ] = e[ 12 ]; F64[ b + 13 ] = e[ 13 ]; F64[ b + 14 ] = e[ 14 ]; F64[ b + 15 ] = e[ 15 ];
+	const a0 = + e[ 0 ], a1 = + e[ 1 ], a2 = + e[ 2 ], a3 = + e[ 3 ], a4 = + e[ 4 ], a5 = + e[ 5 ], a6 = + e[ 6 ], a7 = + e[ 7 ];
+	const a8 = + e[ 8 ], a9 = + e[ 9 ], a10 = + e[ 10 ], a11 = + e[ 11 ], a12 = + e[ 12 ], a13 = + e[ 13 ], a14 = + e[ 14 ], a15 = + e[ 15 ];
+	F64[ b ] = a0; F64[ b + 1 ] = a1; F64[ b + 2 ] = a2; F64[ b + 3 ] = a3;
+	F64[ b + 4 ] = a4; F64[ b + 5 ] = a5; F64[ b + 6 ] = a6; F64[ b + 7 ] = a7;
+	F64[ b + 8 ] = a8; F64[ b + 9 ] = a9; F64[ b + 10 ] = a10; F64[ b + 11 ] = a11;
+	F64[ b + 12 ] = a12; F64[ b + 13 ] = a13; F64[ b + 14 ] = a14; F64[ b + 15 ] = a15;
 
 }
 
@@ -2013,6 +2018,21 @@ export function pendingFields( o ) {
 
 	const h = o[ kSlot ];
 	if ( h.wv === - 1 ) { h.wv = 0; ownFields( o ); }
+
+}
+
+/** For code that reads or writes the matrices of `o` outside an update: are they class fields of the user's, not looked at yet? */
+export function matrixFields( o ) {
+
+	if ( o[ kSlot ] !== undefined && o[ kForeign ] !== true && ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) ) ownFields( o );
+
+}
+
+/** The same for the parent of an object that is updated alone: once ( h.wv = - 2: looked at, its world never read; a version is >= 0 ). */
+export function parentFields( o ) {
+
+	const h = o[ kSlot ];
+	if ( h !== undefined && h.wv === - 1 && o[ kForeign ] === false ) { h.wv = - 2; matrixFields( o ); }
 
 }
 

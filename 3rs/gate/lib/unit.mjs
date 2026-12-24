@@ -3,14 +3,14 @@
 // puppeteer.unit.js prints failures and a count, the gate needs every test's name and status.
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, serve, baseTree, cacheGet, cacheSet, slug, portAt } from './common.mjs';
+import { GATE_DIR, launch, serve, baseTree, cacheGet, cacheSet, slug, portAt } from './common.mjs';
 
 const PAGES = [ [ 'core', 'UnitTests.html' ], [ 'addons', 'UnitTestsAddons.html' ] ];
 
 async function runPage( ctx, root, pageName, port ) {
 
 	const t0 = Date.now();
-	const srv = await serve( [ [ '/', root ] ], port );
+	const srv = await serve( [ [ '/', root ], [ '/@gate/', path.join( GATE_DIR, 'pages' ) ] ], port );
 	const browser = await launch( ctx, 'software' );
 	try {
 
@@ -20,8 +20,11 @@ async function runPage( ctx, root, pageName, port ) {
 		await page.evaluateOnNewDocument( () => {
 
 			window.__gateTests = [];
+			// fetched organs (src/wasm/geom.js, "loading"; the base has none): the tests run with them from the first one on
+			const eager = () => { window.QUnit.config.autostart = false; window.addEventListener( 'load', () => import( '/@gate/organs.js' ).then( m => m.organsHere( location.origin + '/' ) ).catch( () => {} ).then( () => window.QUnit.start() ) ); };
 			const install = () => window.QUnit.on( 'testEnd', t => window.__gateTests.push( [ t.fullName.join( ' > ' ), t.status, t.status === 'failed' ? t.errors.map( e => String( e.message ) ).join( ' | ' ).slice( 0, 400 ) : '' ] ) );
-			if ( window.QUnit ) install(); else { const i = setInterval( () => { if ( window.QUnit ) { clearInterval( i ); install(); } }, 1 ); }
+			const both = () => { eager(); install(); };
+			if ( window.QUnit ) both(); else { const i = setInterval( () => { if ( window.QUnit ) { clearInterval( i ); both(); } }, 1 ); }
 
 		} );
 		await page.goto( `${srv.url}/test/unit/${pageName}`, { waitUntil: 'networkidle0', timeout: 5 * 60000 } );
