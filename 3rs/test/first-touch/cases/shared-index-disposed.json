@@ -1,0 +1,20 @@
+{
+"about": "Two geometries share an index, one of them is disposed: the other one's index buffer is gone too and has to be made again.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,10]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":2,"map":false},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"attr","on":"g1","from":"g0","attr":"position","how":"shareindex"},
+{"op":"obj","id":"o0","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[0,0,0]},
+{"op":"obj","id":"o1","kind":"mesh","geo":"g1","mat":["m0"],"parent":"s0","p":[1,0,0]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"remove","on":"o0"},
+{"op":"dispose","on":"g0"},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

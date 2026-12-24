@@ -31,14 +31,14 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'cull', 'layers replaced after the first render', C, 'U8[ p + R_CF ] |= CF_LAYERS;\n\ttreeChanged( o );', '' ],
 	[ 'cull', 'renderOrder written after the first render reaches the kernel once only', C, '\tif ( typeof v === \'number\' ) {\n\n\t\tMEM_F64[ p >>> 3 ] = v;', '\tif ( typeof v === \'number\' ) {\n\n\t\tif ( MEM_F64[ p >>> 3 ] === 0 ) MEM_F64[ p >>> 3 ] = v;' ],
 	[ 'submit', 'a render inside a draw hook leaves its parameters behind (F8)', M, 'U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp;', 'if ( from === 0 ) { U32[ Q ] = t.h; U32[ Q + 1 ] = l; U32[ Q + 2 ] = base; U32[ Q + 3 ] = n; U32[ Q + 5 ] = t.stamp; }' ],
-	[ 'submit', 'facts not read again after a draw hook', M, 'if ( hooked ) factsStale( t );', '' ],
-	[ 'uniforms', 'a material changed by a hook inside a run of draws', M, 'if ( hooked || userEpoch !== epoch0 ) {', 'if ( false ) {' ],
+	[ 'submit', 'facts not read again after a draw hook', M, 'if ( hooked || planSeq !== seq ) factsStale( t );', 'if ( planSeq !== seq ) factsStale( t );' ],
+	[ 'uniforms', 'a material changed by a hook inside a run of draws', M, 'if ( hooked || userEpoch !== epoch0 || planSeq !== seq ) {', 'if ( false ) {' ],
 	[ 'uniforms', 'three\'s own write of a modelViewMatrix is hidden by the kernel\'s older one', V, 'if ( ( s & S_CMV ) !== 0 ) MEM_U8[ f + 3 ] = s & ~ S_CMV;\n\treturn o[ kMV ] || newMV( o );', 'return o[ kMV ] || newMV( o );' ],
 	[ 'uploads', 'an onUploadCallback is not counted as user code', N, 'if ( f !== _stock.AUC && f !== _stock.IUC ) userCode();', '' ],
 	[ 'shadow', 'user code in a shadow hook does not end the facts of the render', H, '\tuserCode();\n\n\tconst renderObject = ctx.renderObject;', '\tconst renderObject = ctx.renderObject;' ],
 	[ 'shadow', 'renderBufferDirect patched after the first render', H, 'ord.partial === true || ( mvPatched( renderer ) && renderer.renderBufferDirect.__3rsObserver !== true ) ? - 1 :', 'ord.partial === true ? - 1 :' ],
 	[ 'shadow', 'castShadow turned off after it was on', H, 'else MEM_U8[ p + R_SF ] &= ~ SF_CAST;', '' ],
-	[ 'animation', 'an action started or stopped between two updates', A, 'mixer[ kMS ].applyDirty = true;', '' ],
+	[ 'animation', 'an action started or stopped between two updates', A, 'const ms = mixer[ kMS ];\n\tms.applyDirty = true;', 'const ms = mixer[ kMS ];' ],
 	[ 'animation', 'rotation read after the mixer wrote the quaternion', A, '\tU8[ e[ kEStale ] ] = 0;\n\te.setFromQuaternion( e[ kEQuat ], undefined, false );', '\tU8[ e[ kEStale ] ] = 0;' ],
 	[ 'animation', 'setFromEuler( e, false ) while the angles are stale', S, 'if ( update !== true ) settleEuler( this );', '' ],
 	[ 'animation', 'an onChange callback set while the angles are stale', S, 'settleEuler( this );\n\t\t\tif ( _rebindHook', 'if ( _rebindHook' ],
@@ -58,7 +58,13 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'binding', 'an attribute only a custom shader reads', D, 'if ( plain === false ) return;', '' ],
 	[ 'renderer', 'the context lost and restored (B20)', 'src/renderers/WebGLRenderer.js', '_submit = null; // 3rs', '// 3rs' ],
 	[ 'submit', 'a listed mesh given another geometry (B21)', M, 'if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) {', 'if ( false ) {' ],
-	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ]
+	[ 'submit', 'user code inside setProgram of a planned first draw', M, 'if ( userEpoch !== epoch0 || planSeq !== seq ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive', 'if ( false ) {\n\n\t\t\t\t\tif ( planSeq !== seq ) factsStale( t );\n\t\t\t\t\theadLive' ],
+	[ 'submit', 'a camera\'s new layers in a list planned too often (B23)', 'src/wasm/submit.js', 'if ( o.layers.test( camera.layers ) ) { renderObject(', 'if ( o.layers.test( cl ) ) { renderObject(' ],
+	[ 'binding', 'the record of another geometry of the same id (B24)', 'src/wasm/bind.js', 'if ( keep === false ) { if ( state.b !== null ) clear( state.b ); return; }', 'if ( keep === false ) return;' ],
+	[ 'shadow', 'skeleton.update of the user\'s in the shadow walk (B26)', 'src/renderers/webgl/WebGLObjects.js', 'if ( skeleton.update[ kStock ] !== true ) userCode();', 'if ( false ) userCode();' ],
+	[ 'shadow', 'an exception with casters still in the queue (B27)', 'src/renderers/webgl/WebGLShadowMap.js', 'if ( _resume === null ) throw e;', 'throw e;' ],
+	[ 'submit', 'wireframe switched on while the index is uploaded (B28)', 'src/wasm/submit.js', 'if ( ( bits & B_GEO ) !== 0 && userEpoch !== epoch0 ) drawLive(', 'if ( false ) drawLive(' ],
+	[ 'animation', 'the original value of a track without a node (B29)', 'src/wasm/anim.js', 'tmp[ o + k ] = before[ o + k ];', '' ]
 ];
 
 os.setPriority( Math.max( os.getPriority(), 15 ) );
