@@ -51,7 +51,7 @@ class Mesh extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Mesh.prototype ); } // 3rs cull
 
 		/**
 		 * This flag can be used for type testing.
@@ -305,7 +305,7 @@ class Mesh extends Object3D {
 	_computeIntersections( raycaster, intersects, rayLocalSpace ) {
 
 		// 3rs organ "raycast": Rust picks the triangles, checkGeometryIntersection still builds each hit
-		if ( this.getVertexPosition === Mesh.prototype.getVertexPosition && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
+		if ( this.getVertexPosition === _stockGetVertexPosition && rayLocalSpace.intersectTriangle === _stockIntersectTriangle && _vA.fromBufferAttribute === _stockFromBufferAttribute && raycastMesh( this, raycaster, intersects, rayLocalSpace, checkGeometryIntersection ) === true ) return;
 
 		let intersection;
 
@@ -533,5 +533,8 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 // so that a bundle without Mesh does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Mesh.prototype.intersectsFrustum )();
 let _stockMarked = false;
+const _stockGetVertexPosition = /*@__PURE__*/ ( () => Mesh.prototype.getVertexPosition )(); // 3rs raycast: likewise
+const _stockIntersectTriangle = /*@__PURE__*/ ( () => Ray.prototype.intersectTriangle )();
+const _stockFromBufferAttribute = /*@__PURE__*/ ( () => Vector3.prototype.fromBufferAttribute )();
 
 export { Mesh };

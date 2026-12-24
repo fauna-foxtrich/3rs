@@ -121,7 +121,7 @@ class SkinnedMesh extends Mesh {
 		this.boundingBox.makeEmpty();
 
 		// 3rs: the whole mesh in one wasm call
-		if ( skinnedBounds( this, 0, SkinnedMesh.prototype.getVertexPosition, SkinnedMesh.prototype.applyBoneTransform ) ) return;
+		if ( skinnedBounds( this, 0, _stock.getVertexPosition, _stock.applyBoneTransform ) ) return;
 
 		const positionAttribute = geometry.getAttribute( 'position' );
 
@@ -153,7 +153,7 @@ class SkinnedMesh extends Mesh {
 		this.boundingSphere.makeEmpty();
 
 		// 3rs: the whole mesh in one wasm call
-		if ( skinnedBounds( this, 1, SkinnedMesh.prototype.getVertexPosition, SkinnedMesh.prototype.applyBoneTransform ) ) return;
+		if ( skinnedBounds( this, 1, _stock.getVertexPosition, _stock.applyBoneTransform ) ) return;
 
 		const positionAttribute = geometry.getAttribute( 'position' );
 
@@ -374,5 +374,13 @@ class SkinnedMesh extends Mesh {
 	}
 
 }
+
+// 3rs: the methods the kernel stands in for, before user code can patch them
+const _stock = /*@__PURE__*/ ( () => {
+
+	const { getVertexPosition, applyBoneTransform } = SkinnedMesh.prototype;
+	return { getVertexPosition, applyBoneTransform };
+
+} )();
 
 export { SkinnedMesh };

@@ -3,6 +3,7 @@
 // and leaves, in one scene or between the two. The generator's own random numbers are not touched, so seed N without --kids
 // stays what it was.
 import { rngOf } from './program.mjs';
+import { toRaw } from './own.mjs';
 
 const some = ( ops, f ) => ops.some( o => f( o ) || o.body && some( o.body, f ) );
 const HOW = [ 'empty', 'cut', 'new', 'filter', 'splice', 'splice', 'push', 'push', 'push', 'adopt', 'adopt', 'adopt', 'put', 'put', 'putadopt', 'flip', 'swap', 'swap', 'twice', 'copy', 'set', 'same', 'hold', 'held', 'held', 'parent', 'orphan', 'share', 'both', 'null' ];
@@ -44,13 +45,13 @@ export function addKids( p ) {
 // is `b` below `a` ( or a itself ), by the arrays? three's own traverse: it does not count as reading them
 // (two objects made to share one array are one place in the tree, or a push into it could close a circle)
 const sharing = new WeakMap();
-export function reaches( a, b ) { let r = false; const s = sharing.get( b ) || []; try { a.traverse( o => { if ( o === b || s.includes( o ) ) r = true; } ); } catch ( e ) { return true; } return r; }
-function above( a, b ) { for ( let n = b; n; n = n.parent ) if ( n === a ) return true; return false; }
+export function reaches( a, b ) { b = toRaw( b ); let r = false; const s = sharing.get( b ) || []; try { a.traverse( o => { o = toRaw( o ); if ( o === b || s.includes( o ) ) r = true; } ); } catch ( e ) { return true; } return r; }
+function above( a, b ) { a = toRaw( a ); for ( let n = b; n; n = n.parent ) if ( toRaw( n ) === a ) return true; return false; }
 
 /** The op, for world.mjs. Arrays are read only by the op that edits them: the read is part of what is tested. */
 export function kids( W, op, t ) {
 
-	const c = W.get( op.child ), d = W.get( op.other ), may = x => x && x.isObject3D && x !== t && ! x.isScene && ! reaches( x, t );
+	const c = W.get( op.child ), d = W.get( op.other ), may = x => x && x.isObject3D && toRaw( x ) !== toRaw( t ) && ! x.isScene && ! reaches( x, t );
 	const a = W.kidsHeld || ( W.kidsHeld = [] );
 
 	switch ( op.how ) {
@@ -72,9 +73,9 @@ export function kids( W, op, t ) {
 		case 'same': { const l = t.children; if ( l.length > 0 ) l[ op.k % l.length ] = l[ op.k % l.length ]; break; }
 		case 'hold': a.push( t.children ); break;
 		case 'held': if ( a.length > 0 ) { const l = a[ op.k % a.length ]; if ( op.n === 1 ) l.pop(); else if ( op.n === 2 ) l.shift(); else l.reverse(); } break; // an array read long ago, perhaps no longer anybody's
-		case 'parent': if ( c && c !== t && ! above( t, c ) ) t.parent = c; break;
+		case 'parent': if ( c && toRaw( c ) !== toRaw( t ) && ! above( t, c ) ) t.parent = c; break;
 		case 'orphan': t.parent = null; break;
-		case 'share': if ( may( c ) && ! t.children.some( o => o && reaches( o, c ) ) ) { const s = [ c, t, ...sharing.get( c ) || [], ...sharing.get( t ) || [] ]; c.children = t.children; for ( const o of s ) sharing.set( o, s ); } break;
+		case 'share': if ( may( c ) && ! t.children.some( o => o && reaches( o, c ) ) ) { const s = [ toRaw( c ), toRaw( t ), ...sharing.get( toRaw( c ) ) || [], ...sharing.get( toRaw( t ) ) || [] ]; c.children = t.children; for ( const o of s ) sharing.set( o, s ); } break;
 		case 'both': if ( may( c ) ) for ( const s of [ 's0', 's1' ] ) if ( ! reaches( c, W.get( s ) ) ) W.get( s ).children.push( c ); break; // (a cycle ends where the stack does)
 		case 'null': t.children.splice( op.k, 0, op.n === 1 ? undefined : null ); break;
 		case 'compact': t.children = t.children.filter( Boolean ); break;

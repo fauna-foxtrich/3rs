@@ -11,6 +11,7 @@ Branch `fix/objects`, from integ/touch fcbfa41. The kernel source is unchanged.
 | 1/f02, f07, f08, f10, f11, f12, 2/f02, f04, f06 | fixed |
 | 1/f05 patched `modelViewMatrix.multiplyMatrices`, 1/f06 a shared `elements` array | not fixed, listed |
 | `child.matrixWorld = parent.matrixWorld`: later siblings placed by the wrong world | fixed (`shareWorld` in slab.js) |
+| `o.matrix = light.matrixWorld` with `o.matrixAutoUpdate` true (first-touch seed 120000313) | fixed (`checkGiven`); three's helpers, which set the flag to false, leave their light in the kernel |
 | g5/f04 shadow draw after an upload callback that grows the memory | fixed (not asked for; one line in shadow.js) |
 
 ## Worth knowing

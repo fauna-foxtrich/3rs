@@ -113,16 +113,14 @@ export function bindKeep( state, object, material, program, geometry, index, att
 	if ( state.b !== null ) clear( state.b );
 	if ( quiet === false ) return;
 
+	let h, ib = null;
 	const sp = G.space;
-	if ( sp === null || object.isInstancedMesh === true || material.isRawShaderMaterial === true || ( index !== null && index.isInterleavedBufferAttribute === true ) ) return;
-	const h = sp.handles.of( geometry );
-	if ( h === undefined || h.slot === 0 ) return;
-	let plain = program[ kPlain ];
-	if ( plain === undefined ) plain = plainProgram( program );
-	if ( plain === false ) return;
-
-	const ib = index === null ? null : attributes.get( index );
-	if ( ib === undefined ) return;
+	let keep = sp !== null && object.isInstancedMesh !== true && material.isRawShaderMaterial !== true && ( index === null || index.isInterleavedBufferAttribute !== true ) &&
+		( h = sp.handles.of( geometry ) ) !== undefined && h.slot !== 0;
+	if ( keep ) { const plain = program[ kPlain ]; keep = plain === undefined ? plainProgram( program ) : plain; }
+	if ( keep && index !== null ) { ib = attributes.get( index ); keep = ib !== undefined; }
+	// the state may have a record of another geometry: a Proxy, an Object.create( geometry ) have the id of their source, by which three finds states
+	if ( keep === false ) { if ( state.b !== null ) clear( state.b ); return; }
 
 	let r = state.b;
 

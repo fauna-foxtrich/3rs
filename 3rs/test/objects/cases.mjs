@@ -262,6 +262,23 @@ for ( const early of [ true, false ] ) for ( const who of [ 'parent', 'parent, b
 
 } );
 
+for ( const early of [ true, false ] ) for ( const auto of [ 'from the start', 'later', 'never' ] ) for ( const who of [ 'grandparent', 'root', 'brother', 'below a pivot', 'stranger' ] ) test( `a matrix that is the matrixWorld of another (${ who }), matrixAutoUpdate ${ auto }, ${ early ? 'before' : 'after' } the first update`, () => {
+
+	const { frame, r } = stage(), s = new T.Scene(), c = cam(), m = new T.MeshStandardMaterial(), g = new T.BoxGeometry(), M = x => { const o = new T.Mesh( g, m ); o.position.x = x; o.rotation.z = 0.1 * x; o.castShadow = true; return o; };
+	r.shadowMap.enabled = true; crowd( s, 50, T, m, g ); s.position.y = 0.5;
+	const l = new T.DirectionalLight(), p = M( 1 ), o = M( 2 ), a = M( 3 ), aa = M( 4 ), b = M( 5 ), bb = M( 6 ), far = M( 7 );
+	l.castShadow = true; l.position.set( 1, 2, 5 ); s.add( far, l ); l.add( p, b ); p.add( o, a ); a.add( aa ); b.add( bb );
+	if ( who === 'below a pivot' ) p.pivot = new T.Vector3( 1, 0, 0 );
+	const list = [ s, l, p, o, a, aa, b, bb, far ], owner = { grandparent: l, root: s, brother: a, 'below a pivot': l, stranger: far }[ who ];
+	const look = () => { list.forEach( x => { if ( x !== owner ) x.position.y += 0.1; } ); frame( s, c ); for ( const x of list ) say( facts( x ) ); };
+	if ( early === false ) { frame( s, c ); look(); }
+	o.matrix = owner.matrixWorld; if ( auto !== 'from the start' ) o.matrixAutoUpdate = false;
+	look(); look(); if ( auto === 'later' ) o.matrixAutoUpdate = true;
+	look(); owner.position.z += 1; look(); look();
+	o.matrixAutoUpdate = false; look(); look(); o.matrix = new T.Matrix4(); o.matrixAutoUpdate = true; look(); owner.position.x += 1; look();
+
+} );
+
 test( 'one matrixWorld: shared first, put into the tree later', () => {
 
 	const { frame } = stage(), s = new T.Scene(), c = cam(), a = crowd( s, 50 ), p = new T.Group(), k = new T.Mesh( a[ 0 ].geometry, a[ 0 ].material ), l = k.clone();

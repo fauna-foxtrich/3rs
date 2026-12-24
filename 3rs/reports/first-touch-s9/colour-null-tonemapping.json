@@ -1,0 +1,19 @@
+{
+"cfg": {"shadows":0,"sort":false,"clip":false,"decline":false},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"obj","id":"c1","kind":"camera","parent":"s0"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.223,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m12","type":"phong","c":0.112,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o13","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o27","kind":"mesh","geo":"g0","mat":["m12"],"parent":"s0"},
+{"op":"obj","id":"o28","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0"},
+{"op":"obj","id":"o30","kind":"mesh","geo":"g0","mat":["m12"],"parent":"s0","s":[1.326,0.885,1.169]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"hook","nth":1,"when":"post","on":"m12","point":"onBeforeRender","body":[{"op":"output","on":"renderer","prop":"toneMapping","v":3},{"op":"matval","on":"m12","key":"color","how":"null","v":0.041}]},
+{"op":"render","on":"s0","cam":"c1"}
+]
+}

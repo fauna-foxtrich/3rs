@@ -2010,6 +2010,21 @@ export function shareWorld( o, v ) {
 
 }
 
+// `o.matrix = other.matrixWorld`, as three's light helpers do it: harmless, and the other stays with the kernel, as long as
+// o.matrixAutoUpdate is false. If it is not, the update of `o` writes over the other's world in the same way.
+let _given = null, _again = false;
+
+/** `v` is assigned as the matrix of some object. */
+export function giveMatrix( v ) { if ( v !== null && typeof v === 'object' ) ( _given || ( _given = new WeakSet() ) ).add( v ); }
+
+function checkGiven( o ) {
+
+	if ( o[ kForeign ] !== true || ( U8[ o[ kF ] ] & F_AUTO ) === 0 || _given.has( o[ kMatrix ] ) === false || ( _shared !== null && _shared.has( o[ kMatrix ] ) ) ) return;
+	( _shared || ( _shared = new WeakSet() ) ).add( o[ kMatrix ] );
+	_again = true; // the owner may be listed already
+
+}
+
 function checkShared( o ) {
 
 	if ( o[ kForeign ] === false && ( U8[ o[ kF ] + 1 ] & X_W ) !== 0 && _shared.has( o[ kMatrixWorld ] ) ) goForeign( o );
@@ -2043,6 +2058,7 @@ function walk( o, parentPos, isNew ) {
 		const fresh = isNew || ( child[ kForeign ] === false && ( child[ kSlot ].t !== null || I32[ ( child[ kF ] - 12 ) >>> 2 ] !== i ) );
 		if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true );
 		if ( _shared !== null ) checkShared( child );
+		if ( _given !== null && child[ kI ] !== undefined ) checkGiven( child );
 
 		if ( isBarrier( child, o ) ) {
 
@@ -2079,7 +2095,7 @@ function walkListed( o, parentPos, isNew ) {
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
-		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child[ kParent ] === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true ); walkListed( child, k, fresh ); } else _partial = true;
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child[ kParent ] === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true ); if ( _given !== null ) checkGiven( child ); walkListed( child, k, fresh ); } else _partial = true;
 
 	}
 
@@ -2229,8 +2245,6 @@ function buildOrder( root, c ) {
 
 	}
 
-	if ( _shared !== null ) checkShared( root );
-
 	// A getter or a Proxy of the user's may run in the walk, and update another tree: that build has these variables for
 	// itself and gives them back. Whatever happens they are let go of: they hold the scene.
 	const n0 = _n, b0 = _barriers, bat0 = _bat, bend0 = _bend, bup0 = _bup, ex0 = _ex, objs0 = _objs, p0 = _partial, k0 = _kids, d0 = _odd, s0 = _scratch;
@@ -2252,9 +2266,11 @@ function buildOrder( root, c ) {
 
 function buildInto( root, c, isNew ) {
 
-	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false; _kids = c.kids = kidList(); _odd = false;
+	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false; _kids = c.kids = kidList(); _odd = _again = false;
+	if ( _shared !== null ) checkShared( root );
 
 	walk( root, 0, isNew );
+	if ( _again === true ) return buildInto( root, c, true ); // once for each such matrix
 
 	const count = _n, nb = _barriers.length;
 	c.objs.length = count;

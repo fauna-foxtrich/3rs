@@ -1146,13 +1146,13 @@ class WebGLRenderer {
 			const shadowMapType = shadowMap.type;
 
 			initGLContext();
+			_submit = null; // 3rs: it holds the state, properties and bindings of the lost context
 
 			info.autoReset = infoAutoReset;
 			shadowMap.enabled = shadowMapEnabled;
 			shadowMap.autoUpdate = shadowMapAutoUpdate;
 			shadowMap.needsUpdate = shadowMapNeedsUpdate;
 			shadowMap.type = shadowMapType;
-			_submit = null; // 3RS-HOOK: submit (the renderer's internals were made again)
 
 		}
 

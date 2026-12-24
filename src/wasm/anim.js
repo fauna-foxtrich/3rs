@@ -134,6 +134,14 @@ class SkeletonState {
 
 const NO_BONE = 0xFFFFFFFF;
 
+/** Skeleton.dispose: the bones of the table are not kept past it. */
+export function skeletonDispose( skeleton ) {
+
+	const st = skeleton[ kSkel ];
+	if ( st !== undefined ) { st.n = - 1; st.bones = []; }
+
+}
+
 function buildSkeleton( skeleton, st ) {
 
 	const bones = skeleton.bones;
@@ -1594,6 +1602,13 @@ function buildApply( ms ) {
 
 			}
 
+			// and so may a setter or a callback of the user's: it must find what stock would have applied by then
+			if ( storesOnly( b ) === false ) {
+
+				conflict = true; break;
+
+			}
+
 			const target = b.targetObject;
 			const written = target && target[ kI ] !== undefined ? slots.get( target[ kI ] ) : undefined;
 			if ( written !== undefined && commutes( b, target, written ) === false ) {
@@ -1618,6 +1633,71 @@ function ownSetter( b ) {
 
 	for ( const setters of PropertyBindingPrototype.SetterByBindingTypeAndVersioning ) if ( setters.includes( b.setValue ) ) return true;
 	return b.setValue === PropertyBindingPrototype._setValue_unavailable;
+
+}
+
+// Whether applying a binding with one of PropertyBinding's own setters only stores numbers: no accessor on the way but
+// three's own, no fromArray or change callback of the user's.
+function storesOnly( b ) {
+
+	const table = PropertyBindingPrototype.SetterByBindingTypeAndVersioning, setter = b.setValue;
+	const type = table.findIndex( row => row.includes( setter ) );
+	if ( type === - 1 ) return true; // unbound or unavailable: does nothing, or binds first (and then the tables are built again)
+
+	const target = b.targetObject, rp = b.resolvedProperty, versioning = table[ type ].indexOf( setter );
+
+	if ( versioning === 2 ) {
+
+		const d = findDescriptor( target, 'matrixWorldNeedsUpdate' );
+		if ( d !== undefined && d.set !== undefined && d.set !== needsUpdateSetter() ) return false;
+
+	} else if ( versioning === 1 ) { // Material.needsUpdate: the one on Material.prototype, which also has onBeforeCompile
+
+		for ( let o = target; o !== null; o = Object.getPrototypeOf( o ) ) if ( Object.hasOwn( o, 'needsUpdate' ) ) { if ( ! Object.hasOwn( o, 'onBeforeCompile' ) ) return false; break; }
+
+	}
+
+	if ( type === 0 ) {
+
+		const d = findDescriptor( target, b.propertyName );
+		return d === undefined || 'value' in d || ( b.propertyName === 'visible' && d.set === stockVisibleSetter() );
+
+	}
+
+	if ( Array.isArray( rp ) || ArrayBuffer.isView( rp ) ) return true;
+	if ( type === 1 ) return false;
+
+	if ( type === 3 ) {
+
+		if ( rp.isVector3 === true ? rp.fromArray !== stockVector3FromArray : rp.isQuaternion === true ? rp.fromArray !== stockQuaternionFromArray : rootMethod( rp, 'fromArray' ) === false ) return false;
+
+	}
+
+	if ( rp.isQuaternion === true || rp.isEuler === true ) { // written through a change callback
+
+		const cb = rp._onChangeCallback;
+		return rp === target.quaternion ? cb === target[ kQuatChange ] : rp === target.rotation ? cb === rp[ kEOwn ] : false;
+
+	}
+
+	return ( type === 2 ? [ b.propertyIndex ] : COMPONENTS ).every( i => {
+
+		const d = findDescriptor( rp, i );
+		if ( d === undefined || 'value' in d ) return true;
+		const other = rp[ kH ] !== undefined ? Object.getOwnPropertyDescriptor( rp === target.position ? target.scale : target.position, i ) : undefined;
+		return other !== undefined && other.set === d.set; // the seam's (both views of the object share it)
+
+	} );
+
+}
+
+const COMPONENTS = [ 'x', 'y', 'z', 'w', 'r', 'g', 'b' ];
+
+// a method that comes from the class at the root of the chain (three's Color, Vector2, Matrix4 ..), not from the object or a subclass
+function rootMethod( o, name ) {
+
+	for ( let p = Object.getPrototypeOf( o ); p !== null; p = Object.getPrototypeOf( p ) ) if ( Object.hasOwn( p, name ) ) return Object.hasOwn( o, name ) === false && Object.getPrototypeOf( p ) === Object.prototype;
+	return false;
 
 }
 
@@ -1723,6 +1803,15 @@ export function mixerEnd( ms, accuIndex ) {
 
 	}
 
+	current = ms.prev;
+	ms.prev = null;
+
+}
+
+// User code threw out of an update: stock has evaluated and accumulated the tracks before that point, and applied nothing.
+export function mixerThrew( ms ) {
+
+	if ( nCmd > 0 ) flush();
 	current = ms.prev;
 	ms.prev = null;
 
