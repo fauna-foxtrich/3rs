@@ -1,4 +1,4 @@
-# Clips: animation work outside the mixer (branch port/clips, off cce2c49)
+# Clips: animation work outside the mixer (branch port/clips, off cce2c49, trunk 378ab0e merged)
 
 Keyframe tracks, AnimationUtils, `Skeleton.pose` and skin weights. Lab notes: `3rs/LAB_NOTES-clips.md`. Already in Rust on
 trunk: `Skeleton.update`, skinned bounds, the mixer's evaluation. Bit-exact with r187, no listed deviation.
@@ -52,24 +52,37 @@ Mac, Node 22, branch / trunk (`clips-mac.log`; below 1 is faster).
 | makeClipAdditive, quaternion (1,000, 30,000) | | 0.34 | 0.27 |
 | skin weights f32 (1,000, 50,000) | | 1.00 | 0.78 |
 | skin weights u8 (128, 50,000) | 0.45 | | 0.29 |
-| pose (bones 8, 20, 300; final code, `clips-mac-pose.log`) | 1.03 | 0.61 | 0.51 |
+| pose (bones 8, 20, 300; final code, `clips-mac-small.log`) | 0.92 | 0.60 | 0.50 |
 
-**Not met at the smallest sizes:** deciding to decline costs a constant per call. Up to about 35 ns for makeClipAdditive on
-quaternions (1.17x at 8 keys), about 27 ns for f32 weights (1.38x at 16 vertices), 2 to 10 ns for validate, 2 for shift and
-scale, 12 to 50 for pose under 10 bones (1.03 to 1.10x in the last run, 0.97 to 0.99 in the one before). All are load-time calls. The bench also shows calculateInverses 1.45x slower; its code is unchanged and swapping the
-trees moves the difference to the other tree (`clips-mac-swapped.log`).
+**Below the minimum sizes** the call pays one comparison, made before anything else (it used to come after other work and cost up to
+50 ns). Mac, both orders (`clips-mac-small.log`; `3rs/bench/clips-small.mjs`): f32 weights at 16 vertices 0.99 to 1.01 (was up to 1.38);
+quaternion makeClipAdditive at 8 keys 1.05 to 1.09, about 10 to 17 ns (was 1.17), at 32 keys 1.01 to 1.02; sorting 8 keys 1.00; pose of one
+bone 1.09, 11 ns. u8 weights at 16 vertices were too noisy to read. The table above is from before the merge, but for pose.
 
-Size: anim.wasm 13,316 -> 20,934 B raw, 5,434 -> 9,051 gzip; +5,460 B on the +AnimationMixer bundle entry, +0 on the other
-four. Declared in BUNDLE-CHANGES.md.
+Size: anim.wasm 13,312 -> 20,930 B raw, 5,434 -> 9,051 gzip; +5,470 B on the +AnimationMixer bundle entry against trunk 378ab0e. Declared in BUNDLE-CHANGES.md.
 
 ## Checks
 
-- Differential on the final code: `clips.js` 8 seeds in Node and 8 in Chrome; anim-skeleton, anim-patch, anim-mixer 8 each in Chrome.
-- Gate parts deviations, unit (+0 -0), oracle (4,985 x 3), bundle: PASS. Not run: the full gate (the maintainer's), so also
-  pixels, trace, churn and coverage.
-- Mutants (`3rs/tools/clips-mutants.py`): 59 of 59 caught (`clips-mutants.log`), after controls that must pass. The first full run
-  caught 50 of 60. The survivors gave six new cases, removed two checks that did nothing, and left two that cannot show here; those and
-  two more dropped earlier are explained in the script.
+- Differential in Chrome, 8 seeds each: `clips.js`, `clips-async.js`, anim-skeleton, anim-patch, anim-mixer.
+- **The wasm arriving late** (`3rs/diff/scenarios/clips-async.js`, in `async.scenario.mjs`): rigs, clips and weights made before the arrival and
+  used on both sides of it; matrices never asked for, or first read, kept, written or replaced before or after; new bones in old skeletons;
+  parents outside the skeleton; two bones with one matrix. Five arrival plans, 6 seeds; the whole async scenario passes too.
+- **First touch**: the plain programs reach `pose` about once in 350, so `run.mjs --pose` makes it common; 3,000 such programs (3,039 poses by
+  the kernel) and 3,000 plain ones, 0 different. 200 of them are in the gate entry.
+- Retention: two new cases (clips; pose and weights), nothing kept longer than in r187.
+- Gate parts deviations, unit (+0 -0), oracle (4,985 x 3), bundle against trunk 378ab0e: PASS. Not run: the full gate, so also pixels, trace, churn
+  and coverage.
+- Mutants (`3rs/tools/clips-mutants.py`, `clips-mutants.log`): 63 of 63 caught, after three controls that must pass. Those that cannot show are
+  explained in the script.
+
+## Found on trunk, not fixed here (slab.js)
+
+One world matrix shared by a child and its parent, default settings:
+
+    root > parent > ( child, sibling );  child.matrixWorld = parent.matrixWorld;  root.updateMatrixWorld()
+
+In r187 the child's update writes the shared matrix, and the sibling, updated next, is placed under that. In 3rs the sibling is placed under
+the parent's own matrix. Not from this branch: it is there on plain 378ab0e, and with every organ of this branch off.
 
 ## State
 
@@ -80,5 +93,4 @@ None is kept. Each call takes a block of wasm memory, copies in, runs, copies ou
 
 ## Known gaps
 
-- `posable()`'s test for an object born before the kernel arrived (async bundles) is not exercised by any test here.
 - Stock's optimize and interpolants never return on a fractional value size; the scenario skips those calls.

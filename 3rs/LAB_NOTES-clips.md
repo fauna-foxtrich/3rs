@@ -12,3 +12,5 @@
 - 16:36 Skeleton.update's remaining stock loop measured too (bench/clips-update.mjs): 30.5 ns per bone, 49.5 with matrices read in. Declined.
 - Bundle gate failed at +5,460 B, passed once declared.
 - Mutants: controls added; 50 of 60 at first, then six cases added, two dead checks removed; 59 of 59. Held matrices with own steps or f32 numbers now go to stock.
+- Merged trunk 378ab0e. Size check moved first (sizes.none, read at import like geom and shape). clips-async.js + late: mutants; first-touch --pose; two retain cases.
+- Shared child/parent matrixWorld differs from r187 on trunk itself (slab.js): found by clips-async, minimal case in reports/clips.md.

@@ -2,12 +2,13 @@
 // at a random moment (3rs/reports/first-touch.md), played on pristine three.js r187 and on this tree in one Node
 // process, and compared call for call. No browser and no GPU: gl.mjs stands in for WebGL.
 //
-//   node 3rs/test/first-touch/run.mjs [--cases 1500] [--seed 1] [--random] [--minutes N] [--jobs N] [--default]
+//   node 3rs/test/first-touch/run.mjs [--cases 1500] [--seed 1] [--random] [--minutes N] [--jobs N] [--default] [--pose]
 //        [--one SEED [--shrink] [--log]] [--program file.json] [--keep N]
 //
 //   --cases N     cases from --seed on (the gate runs a fixed block); --random starts at a seed from the clock
 //   --minutes N   go on for that long instead; --jobs N: that many processes, each its own seeds
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
+//   --pose        skinned meshes and Skeleton.pose far more often (other programs than the same seeds without it)
 //   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
 //   --tree DIR    another checkout of 3rs in place of this one
 //   --keep N      stop after N different signatures (default 40); every signature is shrunk and printed once
@@ -115,7 +116,7 @@ function cut( p, budget ) { const sig = signature( compare( p ) ); return shrink
 
 if ( has( 'one' ) || has( 'program' ) ) {
 
-	let p = has( 'one' ) ? generate( Number( opt( 'one' ) ), avoid ) : JSON.parse( fs.readFileSync( opt( 'program' ), 'utf8' ) );
+	let p = has( 'one' ) ? generate( Number( opt( 'one' ) ), avoid, has( 'pose' ) ) : JSON.parse( fs.readFileSync( opt( 'program' ), 'utf8' ) );
 	let r = compare( p );
 	if ( r.i >= 0 && has( 'shrink' ) ) { p = cut( p, 6000 ); r = compare( p ); }
 	console.log( print( p ) );
@@ -150,7 +151,7 @@ const t0 = Date.now();
 for ( ; n < cases; n ++ ) {
 
 	const seed = first + n; tick( seed );
-	const p = generate( seed, avoid ), r = compare( p );
+	const p = generate( seed, avoid, has( 'pose' ) ), r = compare( p );
 	records += r.a.length;
 	if ( r.a.some( e => e[ 0 ] === 'threw' ) ) threw ++;
 	if ( ( n & 15 ) === 0 ) await new Promise( f => setImmediate( f ) ); // collections' callbacks run here: slots are reused
@@ -167,7 +168,7 @@ for ( ; n < cases; n ++ ) {
 }
 
 const cov = {};
-for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
+for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched', 'clips' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
 console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
 process.exit( bad + failed > 0 ? 1 : 0 );

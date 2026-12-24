@@ -8,15 +8,16 @@ const DRAW_HOOKS = [ 'onBeforeRender', 'onBeforeRender', 'onAfterRender', 'onBef
 
 // Differences found by this test and not yet fixed (known.mjs has the minimal cases): programs that contain one of
 // these are not generated, so that the rest can be seen. `without( op )` is asked for every op with everything in it.
-export function generate( seed, avoid = [] ) {
+// `pose`: skinned meshes and their pose() everywhere (src/wasm/clips.js), which the plain mixture reaches about once in 350 programs.
+export function generate( seed, avoid = [], pose = false ) {
 
-	const p = generateAny( seed );
+	const p = generateAny( seed, pose );
 	( function clean( ops, inside ) { for ( let i = ops.length - 1; i >= 0; i -- ) { if ( avoid.some( f => f( ops[ i ], p, inside ) ) ) ops.splice( i, 1 ); else if ( ops[ i ].body ) clean( ops[ i ].body, ops[ i ] ); } } )( p.ops, null );
 	return p;
 
 }
 
-function generateAny( seed ) {
+function generateAny( seed, pose ) {
 
 	const rng = rngOf( seed ), int = n => Math.floor( rng() * n ), coin = ( p = 0.5 ) => rng() < p, pick = a => a[ int( a.length ) ];
 	const r3 = v => Math.round( v * 1000 ) / 1000, val = s => r3( ( rng() - 0.5 ) * 2 * s );
@@ -37,7 +38,7 @@ function generateAny( seed ) {
 	function newObject( into ) { // ops that make one object
 
 		const out = into, id = 'o' + next ++;
-		const kind = pick( [ 'mesh', 'mesh', 'mesh', 'mesh', 'mesh', 'mesh', 'object', 'group', 'group', 'line', 'points', 'sprite', 'lod', 'instanced', 'batched', 'skinned' ] );
+		const kind = pose && coin( 0.4 ) ? 'skinned' : pick( [ 'mesh', 'mesh', 'mesh', 'mesh', 'mesh', 'mesh', 'object', 'group', 'group', 'line', 'points', 'sprite', 'lod', 'instanced', 'batched', 'skinned' ] );
 		const op = { op: 'obj', id, kind, parent: coin( 0.5 ) ? pick( ids.scene ) : one( 'o' ) || pick( ids.scene ), p: vec( 3 ), r: coin() ? vec( 2 ) : undefined, s: coin( 0.4 ) ? size() : undefined, cast: coin( 0.7 ) };
 		const m = type => { const x = newMat( type ); out.push( x ); return [ x.id ]; };
 		if ( kind === 'mesh' || kind === 'instanced' ) { op.geo = one( 'geo' ); op.mat = coin( 0.12 ) ? [ one( 'mat' ), one( 'mat' ) ] : [ one( 'mat' ) ]; }
@@ -153,7 +154,7 @@ function generateAny( seed ) {
 
 		[ 4, () => ( { op: 'inst', on: one( 'inst' ), how: pick( [ 'set', 'set', 'count', 'color', 'sphere', 'nosphere', 'array', 'get' ] ), k: int( 12 ), v: vec( 3 ), needs: coin( 0.7 ) } ) ],
 		[ 5, () => ( { op: 'batch', on: one( 'batch' ), how: pick( [ 'set', 'set', 'visible', 'add', 'del', 'geo', 'color', 'sort', 'cull', 'usersort', 'sphere', 'nosphere', 'optimize', 'get', 'newgeo', 'setgeo', 'setgeo', 'delgeo', 'extent' ] ), k: int( 12 ), v: vec( 3 ), needs: coin() } ) ],
-		[ 4, () => ( { op: 'skel', on: one( 'skin' ), how: pick( [ 'pose', 'inverses', 'update', 'rebind', 'new', 'mode', 'sphere', 'nosphere', 'inverse', 'bone' ] ), k: int( 3 ), v: vec( 2 ), to: one( 'o' ) } ) ],
+		[ pose ? 60 : 4, () => ( { op: 'skel', on: one( 'skin' ), how: pose && coin( 0.7 ) ? 'pose' : pick( [ 'pose', 'inverses', 'update', 'rebind', 'new', 'mode', 'sphere', 'nosphere', 'inverse', 'bone' ] ), k: int( 3 ), v: vec( 2 ), to: one( 'o' ) } ) ],
 		[ 3, () => ( { op: 'lod', on: one( 'lod' ), how: pick( [ 'auto', 'update', 'dist', 'level', 'del' ] ), k: int( 3 ), v: vec( 3 ), needs: coin(), cam: pick( ids.cam ), child: one( 'mesh' ) } ) ],
 		[ 1, () => ( { op: 'shadow', on: 'renderer', how: pick( [ 'auto', 'needs', 'enabled', 'type' ] ), v: coin( 0.6 ) } ) ],
 		[ 1, () => ( { op: 'lightshadow', on: one( 'shadow' ), how: pick( [ 'auto', 'needs', 'bias', 'far' ] ), v: coin() } ) ],
