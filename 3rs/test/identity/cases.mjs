@@ -121,6 +121,26 @@ cases[ 'shadow assign: drawn after the source died' ] = () => drawn( async e => 
 } );
 cases[ 'skeleton assign' ] = () => { const b = [ new T.Bone(), new T.Bone() ]; b[ 0 ].add( b[ 1 ] ); b[ 1 ].position.x = 1; b[ 0 ].updateMatrixWorld(); const s = new T.Skeleton( b ); s.update(); const c = Object.assign( new T.Skeleton( [] ), s ); c.boneMatrices = new Float32Array( 32 ); c.bones = [ b[ 1 ], b[ 0 ] ]; b[ 0 ].position.y = 2; b[ 0 ].updateMatrixWorld(); c.update(); s.update(); return [ [ ...s.boneMatrices ], [ ...c.boneMatrices ] ]; };
 
+// a subclass that answers `material` or `geometry` itself, as troika-three-text's Text does: with a value the class derives
+// (three's setter never runs), or with another one than the setter was given; replaced later too
+for ( const Base of [ T.Mesh, T.Line, T.Points ] ) for ( const field of [ 'material', 'geometry' ] ) for ( const how of [ 'derived', 'swapped' ] ) {
+
+	cases[ `${Base.name} subclass, ${field} ${how} in a getter` ] = () => drawn( e => {
+
+		const isM = field === 'material', make = () => isM ? new ( Base === T.Line ? T.LineBasicMaterial : Base === T.Points ? T.PointsMaterial : T.MeshStandardMaterial )() : new T.SphereGeometry( 1, 5, 4 );
+		const own = make(), three = Object.getOwnPropertyDescriptor( Base.prototype, field ); // undefined in r187: a plain field there
+		let shown = own;
+		class Label extends Base {}
+		Object.defineProperty( Label.prototype, field, { configurable: true, get() { return shown; }, set( v ) { if ( how === 'swapped' && three !== undefined ) three.set.call( this, v ); } } );
+		for ( let i = 0; i < 5; i ++ ) { const o = new Label( e.g, isM ? e.m : make0( Base ) ); o.position.set( i - 2, 3, 0 ); o.castShadow = true; e.scene.add( o ); }
+		e.r.render( e.scene, e.camera );
+		shown = make(); if ( isM ) shown.visible = how === 'derived';
+
+	} );
+
+}
+function make0( Base ) { return new ( Base === T.Line ? T.LineBasicMaterial : Base === T.Points ? T.PointsMaterial : T.MeshStandardMaterial )(); }
+
 for ( const name in cases ) {
 
 	let out;
