@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, updateTree, updateOne, registerObject3D, pendingFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, ownMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, updateTree, updateOne, registerObject3D, pendingFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
@@ -1893,6 +1893,8 @@ class Object3D extends EventDispatcher {
 		this.scale.copy( source.scale );
 
 		this.pivot = ( source.pivot !== null ) ? source.pivot.clone() : null;
+
+		ownMatrices( this ); ownMatrices( source );
 
 		if ( this[ kForeign ] === false ) {
 

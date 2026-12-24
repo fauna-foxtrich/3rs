@@ -577,6 +577,23 @@ test( 'late: the user\'s code in the part of the walk that three\'s own code tak
 	}
 
 } );
+test( 'late: copy and clone of an object with its matrices as class fields', () => {
+
+	class Rock extends T.Mesh { matrix = new T.Matrix4().setPosition( 1, .5, 0 ); }
+	class Moon extends T.Object3D { matrixWorld = new T.Matrix4().setPosition( 2, 0, 1 ); matrixAutoUpdate = false; }
+	const both = o => say( mat( o.matrix ), mat( o.matrixWorld ) );
+	for ( const F of [ Rock, Moon ] ) for ( const first of [ 'nothing', 'an update', 'a write' ] ) for ( const how of [ 'clone', 'from it', 'to it' ] ) {
+
+		const s = new T.Scene(), o = new F(), plain = new T.Mesh(); s.add( o, new T.Mesh() ); plain.position.x = 7; plain.updateMatrixWorld();
+		if ( first === 'an update' ) s.updateMatrixWorld();
+		if ( first === 'a write' ) { o.matrix.setPosition( 4, 4, 4 ); o.matrixWorld.setPosition( 5, 5, 5 ); }
+		const c = how === 'clone' ? o.clone() : how === 'from it' ? plain.copy( o ) : new F().copy( plain );
+		say( c.matrix === o.matrix ); s.add( c ); c.position.y = 3; s.updateMatrixWorld(); say( mat( c.matrixWorld ), mat( o.matrixWorld ) ); both( c );
+		const d = how === 'to it' ? new F().copy( plain ) : c.clone(); say( mat( d.matrix ), mat( d.matrixWorld ) );
+
+	}
+
+} );
 test( 'late: for-in over a mesh', () => { for ( const o of [ new T.Mesh(), new T.Line(), new T.Points(), new T.Group() ] ) { const a = []; for ( const k in o ) if ( T.EventDispatcher.prototype[ k ] === undefined && typeof o[ k ] !== 'function' ) a.push( k ); say( a.sort().filter( k => k !== 'isQuaternion' ) ); } } );
 
 test( 'memory: a sort function that puts more items into the list', () => {

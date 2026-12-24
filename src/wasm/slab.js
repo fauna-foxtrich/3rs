@@ -2011,6 +2011,14 @@ function ownFields( o ) {
 
 }
 
+/** Before the matrices of `o` are copied, from or to: a field that is one of them counts from its birth. */
+export function ownMatrices( o ) {
+
+	const f = o[ kForeign ];
+	if ( ( f === false || f === null ) && ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) ) ownFields( o );
+
+}
+
 /** The same for an object born before the kernel arrived, the first time three's own code updates it (h.wv, unused until then, says so). */
 export function pendingFields( o ) {
 

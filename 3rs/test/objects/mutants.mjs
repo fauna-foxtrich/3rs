@@ -60,6 +60,7 @@ const MUTANTS = [ // what is broken, file, from, to (from and to: one text or se
 	[ 'a frustum test that changes a material', C, 'const bounds = ownTest( o ) || ownBounds( o );', 'const bounds = ownBounds( o );', 'late: a frustum test' ],
 	[ 'a frustum test in the queued shadow walk', W, '_queued > 0 && userTest( object ) === true', 'false', 'late: a frustum test' ],
 	[ 'user code in the part of the walk that is three\'s own', C, 'if ( ownTest( object ) || ownBounds( object ) ||', 'if ( false && ownBounds( object ) ||', 'late: the user' ],
+	[ 'matrix fields before a copy', O, 'ownMatrices( this ); ownMatrices( source );', '', 'late: copy' ],
 	[ 'more items than the table holds', R, 'if ( opaque.length + transmissive.length + transparent.length > this.cap ) { this.drop(); return false; }', '', 'memory: a sort function that puts' ],
 	[ 'instance infos cut off', P, 'batchedLetGo( instanceInfo.pop() )', 'instanceInfo.pop()', 'memory: an instance info' ],
 	[ 'the order during a LOD.update', C, 'try { updateLods( c, ord, camera ); } finally { ord.busy --; }', 'ord.busy --; updateLods( c, ord, camera );', 'memory: a LOD' ],
