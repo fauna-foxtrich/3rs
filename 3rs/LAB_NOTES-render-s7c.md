@@ -25,3 +25,34 @@ medians, profile phases by analyze.mjs. Spotlight 0-10 at every page start (afte
 - 15:38 ceiling B: batchfirst 9.83/9.93/9.94 against batchlast 8.88/8.68/8.96 ms: a BatchedMesh (three's own
   onBeforeShadow) before the meshes hands the rest of the walk to stock: **0.89**. Build (run three's BatchedMesh hook in
   place when it is the prototype's, keep the walk).
+- 15:45 coordinator: agreed; BatchedMesh hook only when three's own, unpatched, on an unpatched prototype; merge S8 e09a938
+  now (done: 87418c3, same resolution as the scratch tree); read first-touch 2797463 / addb4d5 / 3d55503 / da19baa (they
+  touch WebGLShadowMap.render's caster queue, walk's renderCurrent guard, WebGLRenderer's shadowMap.render wrap: not the
+  lines this stage edits); run first-touch's random test before the final gate.
+- 15:50 built (1a2a85f): groupDraw for material-array groups (same depth material and fields as the previous group's
+  draw, plain Mesh, after a draw that bound the geometry); stockOneHooked for BatchedMesh's own hook (batchedOwn: exact
+  prototype, its methods as _stock captured them, no own overrides, no customSort, no material array).
+  Found while writing shadownested: a getter in getDepthMaterial that renders (inside a run's material switch) broke the
+  run (DIFFERENT, with or without a guard against nested walks): renderBegin at depth > 0 now bumps the user epoch, and
+  cont checks it after getDepthMaterial (draws that caster stock's way, then resumeAfter). Walks inside a walk decline.
+- 15:58 hearth: S7c scenes IDENTICAL (shadowgroups 17,810 group draws; shadowbatched 4 hooks run in place, 1,124 FAST
+  after them; shadownested 13 nested walks declined).
+- 16:01 Mac c7 (1a2a85f) against b7 (87418c3), 6 pages: matarr 3000 + shadow 14.34 -> 12.32 ms **0.859** [0.851-0.870];
+  batchfirst 10k + shadow 9.88 -> 8.39 **0.848** [0.835-0.866]. 3 pages: static 10k + shadow 0.983 [0.973-0.994],
+  mateach 10k + shadow 1.008 [0.998-1.015], skin 50 0.998. Spotlight 0-9.
+- 16:05 Thor: full differential 25/25 IDENTICAL on 1a2a85f; mutants running.
+- 16:09 first-touch random (`--cases 3000 --keep 40`, stopped at 498 cases on its signature limit): branch and base (the
+  scratch s7c + S8 tree) give the same 160 signatures, the same 132 differing cases: all pre-existing (first-touch's own
+  fixes are not in this tree). Reran both with --keep 100000 for the full 3000 (3 jobs each on hearth: too many; the
+  coordinator reniced them at 16:30, new compute rules: nice -n 15, at most 2 processes per agent on hearth, long runs
+  on Thor with 1 slot). Not starting more like that.
+- 16:45 review bug (coordinator, from the reviewer's f04 repro): cont() held F across setupCall; an index
+  onUploadCallback that allocates grew the memory, drawElements( 4, undefined, 5123, NaN ). Reproduced on 1a2a85f, fixed
+  in 2a8f50e (views re-read after setup). Audit of the other views shadow.js holds across calls that can run user code:
+  cont: getDepthMaterial (re-read since growth-hazards), setupCall (now), property reads of the row's object (slot read
+  first, then break), material.visible (continue: re-read at the loop top), mvPublishShadowAt (JS heap only). walk: every
+  user-code call (stockOne, stockOneHooked with BatchedMesh's hook and the batched organ, objects.update,
+  getDepthMaterial, renderBufferDirect) is followed by the loop top's re-read before the next view read; `b`, OSLOT,
+  OPOS, LF are offsets; the group loop reads no views; walkInputs retries; flush reads slab.F64. Why growth-hazards missed
+  it: all its sites are getters an organ reads, none a callback that three's code fires inside an organ's call; S7's
+  upload-callback mutant did not allocate. New site contSetup + mutant shadow-cont-setup-refresh: BIT-EXACT / DIFFERS.
