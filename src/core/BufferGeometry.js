@@ -12,6 +12,7 @@ import { arrayNeedsUint32, warn, error } from '../utils.js';
 import { raycastRelease } from '../wasm/raycast.js';
 import { spaceDispose } from '../wasm/dispose.js';
 import { geomOn, geomSphere, geomNormals, geomNormalize, geomTangents, geomTyped, geomGatherBegin, geomGather, geomGatherEnd } from '../wasm/geom.js';
+import { own } from '../wasm/getters.js';
 
 let _id = 0;
 
@@ -56,6 +57,8 @@ class BufferGeometry extends EventDispatcher {
 	constructor() {
 
 		super();
+
+		if ( own.geometry === null ) own.geometry = _own; // 3rs
 
 		/**
 		 * This flag can be used for type testing.
@@ -741,7 +744,7 @@ class BufferGeometry extends EventDispatcher {
 
 		if ( position ) {
 
-			if ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative ) ) {
+			if ( geomOn() && geomSphere( this.boundingSphere, position, morphAttributesPosition, this.morphTargetsRelative, boxStock ) ) {
 
 				if ( isNaN( this.boundingSphere.radius ) ) {
 
@@ -1034,9 +1037,9 @@ class BufferGeometry extends EventDispatcher {
 			}
 
 			// the kernel also runs normalizeNormals(), unless that method has been overridden
-			const fused = this.normalizeNormals === STOCK.normalizeNormals;
+			const fused = this.normalizeNormals === _own.normalizeNormals;
 
-			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused, normalsStock ) ) {
+			if ( geomOn() && geomNormals( index, positionAttribute, normalAttribute, fused ) ) {
 
 				if ( fused === false ) this.normalizeNormals();
 
@@ -1131,7 +1134,7 @@ class BufferGeometry extends EventDispatcher {
 
 		const normals = this.attributes.normal;
 
-		if ( geomOn() && geomNormalize( normals, normalsStock ) ) return;
+		if ( geomOn() && geomNormalize( normals ) ) return;
 
 		for ( let i = 0, il = normals.count; i < il; i ++ ) {
 
@@ -1523,25 +1526,20 @@ class BufferGeometry extends EventDispatcher {
 
 }
 
-// 3rs: what the loops of computeVertexNormals() and normalizeNormals() call, taken before user code can patch any of it
-// (the attributes' accessors: getters.js, by way of the organ)
-const STOCK = /*@__PURE__*/ ( () => {
+// 3rs: methods the geom organ stands in for, taken before user code can patch them (src/wasm/getters.js, geom.js)
+const _own = /*@__PURE__*/ ( () => {
 
-	const { fromBufferAttribute, subVectors, cross, crossVectors, add, normalize, divideScalar, multiplyScalar, length } = Vector3.prototype;
-	return {
-		v: Vector3.prototype, // here and not looked up in normalsStock(): measured, about 10 ns a call
-		fromBufferAttribute, subVectors, cross, crossVectors, add, normalize, divideScalar, multiplyScalar, length,
-		sqrt: Math.sqrt, normalizeNormals: BufferGeometry.prototype.normalizeNormals
-	};
+	const { setIndex, getAttribute, normalizeNormals } = BufferGeometry.prototype;
+	const { setFromBufferAttribute, makeEmpty, expandByPoint, getCenter, isEmpty } = Box3.prototype;
+	return { setIndex, getAttribute, normalizeNormals, box: { p: Box3.prototype, setFromBufferAttribute, makeEmpty, expandByPoint, getCenter, isEmpty } };
 
 } )();
+const _ownBox = /*@__PURE__*/ ( () => _own.box )();
 
-function normalsStock() {
+function boxStock() {
 
-	const s = STOCK, v = s.v;
-	return v.fromBufferAttribute === s.fromBufferAttribute && v.subVectors === s.subVectors && v.cross === s.cross && v.crossVectors === s.crossVectors &&
-		v.add === s.add && v.normalize === s.normalize && v.divideScalar === s.divideScalar && v.multiplyScalar === s.multiplyScalar && v.length === s.length &&
-		Math.sqrt === s.sqrt;
+	const s = _ownBox, p = s.p;
+	return p.setFromBufferAttribute === s.setFromBufferAttribute && p.makeEmpty === s.makeEmpty && p.expandByPoint === s.expandByPoint && p.getCenter === s.getCenter && p.isEmpty === s.isEmpty;
 
 }
 

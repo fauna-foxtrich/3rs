@@ -52,12 +52,15 @@ Trunk's curve sampling already works this way.
 1. **Fixed here.** A user getter on a control point that itself samples a curve or builds a shape corrupted the outer call
    (shape.js keeps its half-read input in module variables): wrong points from getPoints, getSpacedPoints, getLengths, frames, ShapeGeometry and
    ExtrudeGeometry, silently. Such a nested call now goes to stock. `solids-paths.js` tests it.
-2. **Fixed, in a commit of its own.** `computeVertexNormals` and `normalizeNormals` ignored a patched `Vector3` method, `Math.sqrt`,
-   `BufferAttribute.prototype` getX / getY / getZ / setXYZ and `BufferGeometry.prototype.normalizeNormals`, where stock honours them.
-   They now compare with the functions taken at load, as solids does (`normalsStock` in BufferGeometry.js). `geom-patched.js` fails without
-   it and is bit-exact with it; `solids-ops.js` no longer leaves polyhedron normals out. Cost, 12 to 300 vertices, both load orders,
-   3 runs each (M1 Max, Node 22): -0.6% to +0.7%, noise. The other bulk operations of geom (applyMatrix4, bounds, tangents, ...)
-   look at no patched prototype either and are not changed: `f32Attribute` compares with the live prototype.
+2. **Fixed, in commits of their own.** geom's bulk operations ignored patched methods that stock's loops call. All of them now compare with the
+   functions taken at load and leave a patched one to stock: normals, tangents, bounding box and sphere, applyMatrix3 / applyMatrix4 /
+   applyNormalMatrix / transformDirection (Vector3, Vector2, Box3 and Math methods, and a box, corner or centre with a method of its own); the
+   Plane, Box and Sphere builders and the index work of BufferGeometryUtils (an overridden `setIndex` gets stock's Array, `Math.trunc`,
+   `getAttribute`). A subclass of BoxGeometry sees `addGroup` before the index is set, as in stock. The accessors are area4's `getters.js`.
+   `geom-patched.js` fails without it; `3rs/geom-test/mutants-patched.mjs` 71 of 71. Cost at 12 to 300 vertices (`bench-guard.mjs`, 15 operations,
+   7 sizes, both load orders, 3 runs each, M1 Max, Node 22): at most +2.4% (computeBoundingSphere at 64, 7 ns), next +2.2 and +1.6% (the same
+   at 96 and 150), the rest within noise. (`geometry.applyMatrix4` below 96 vertices is stock's own loop; there whichever tree loads second
+   can come out x2.3, the unchanged one too. That is the JIT.)
 3. **Documentation.** build.sh and lib.rs say each module's stack is in its own window. All modules' stack pointers really
    start at 0x10000 (the global section of every .wasm says so): they share the core's stack area. Harmless while no module calls
    another, since the host functions they import are only Math. build.sh's window check now allows a module with no static data.
@@ -121,6 +124,5 @@ After the merge of trunk 378ab0e and the geom fix (b8295c2df, Thor, against 378a
 - Growth: `solids-growth.js`, a page of its own (builders started with the memory full, getters that grow it): 0 mismatches, and a planted stale view
   is caught. growth-stress itself only gains the check that solids ran. A solids growth inside it used up its 192 MB cap
   and failed its own self-check (no growth left for `getter`), so I took that out. Both run in Chrome on hearth: 0 mismatches.
-- The geom guard: each of its 14 comparisons, the two calls and the `normalizeNormals` test removed one at a time, 17 of 17 caught.
 
 Not run: the gate's trace, coverage, churn, pixels and speed parts.

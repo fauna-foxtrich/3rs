@@ -306,7 +306,7 @@ function mergeGeometries( geometries, useGroups = false ) {
 		let indexOffset = 0;
 		const mergedIndex = [];
 
-		const merged = ( _geom !== undefined && _geom.on() ) ? _geom.mergeIndex( geometries ) : null;
+		const merged = ( _geom !== undefined && _geom.on() ) ? _geom.mergeIndex( geometries, mergedGeometry ) : null;
 
 		if ( merged !== null ) {
 
@@ -870,7 +870,7 @@ function toTrianglesDrawMode( geometry, drawMode ) {
 
 			const position = geometry.getAttribute( 'position' );
 
-			const fast = ( organ && position !== undefined ) ? _geom.triMode( null, position.count, drawMode === TriangleFanDrawMode ) : null;
+			const fast = ( organ && position !== undefined ) ? _geom.triMode( null, position.count, drawMode === TriangleFanDrawMode, geometry, BufferAttribute.prototype ) : null;
 
 			if ( fast !== null ) {
 
@@ -904,7 +904,7 @@ function toTrianglesDrawMode( geometry, drawMode ) {
 
 		//
 
-		const fast = organ ? _geom.triMode( index, index.count, drawMode === TriangleFanDrawMode ) : null;
+		const fast = organ ? _geom.triMode( index, index.count, drawMode === TriangleFanDrawMode, geometry ) : null;
 
 		if ( fast !== null ) {
 

@@ -57,7 +57,7 @@ class SphereGeometry extends BufferGeometry {
 
 		const thetaEnd = Math.min( thetaStart + thetaLength, Math.PI );
 
-		const built = geomOn() ? geomSphereBuffers( radius, widthSegments, heightSegments, phiStart, phiLength, thetaStart, thetaLength ) : null;
+		const built = geomOn() ? geomSphereBuffers( this, radius, widthSegments, heightSegments, phiStart, phiLength, thetaStart, thetaLength, thetaEnd ) : null;
 
 		if ( built !== null ) {
 

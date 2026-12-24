@@ -15,3 +15,4 @@ Result and numbers: `reports/port-shapes.md`. Entries without a clock time were 
 - 2026-12-23 17:41 PST geom guard, first form: about 15 ns (x1.06 at 12 vertices, but two identical trees gave up to x1.035). Prototypes held in constants: free.
 - 2026-12-23 17:41 PST First shape in Chrome 1.82 against 1.34 ms. The 1.3 to 2.4 against 0.55 of before was mostly Node 22 decoding base64 (1.3 ms).
 - 2026-12-23 evening Thor b8295c2df: all pass but growth-stress, whose cap my added growth used up. Moved to solids-growth.js.
+- 2026-12-23 18:20 to 18:40 PST The same guard for geom's other bulk operations. computeBoundingSphere at 64 vertices was +3.4%; with Box3's prototype in a constant +2.4%.
