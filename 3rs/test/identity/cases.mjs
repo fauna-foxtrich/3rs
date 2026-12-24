@@ -10,9 +10,9 @@ console.warn = () => {};
 const T = await import( pathToFileURL( path.resolve( process.argv[ 2 ], 'src/Three.js' ) ).href );
 const num = v => + v.toPrecision( 6 );
 
-// a scene of 24 meshes over two shadow maps, drawn twice; then `edit` ( gets everything ); then three frames, every draw recorded
-// with its program and matrices
-function drawn( edit ) {
+// a scene of 24 meshes over two shadow maps, drawn twice; then `edit` ( gets everything, may return a second scene to
+// draw in turn ); then three frames, every draw recorded with its program and matrices
+async function drawn( edit ) {
 
 	const log = [], gl = fakeGL( ( n, a ) => {
 
@@ -26,9 +26,9 @@ function drawn( edit ) {
 	sun.position.set( 2, 5, 9 ); sun.castShadow = true; scene.add( sun );
 	for ( let i = 0; i < 24; i ++ ) { const o = new T.Mesh( g, m ); o.position.set( i % 6 - 3, ( i / 6 | 0 ) - 2, 0 ); o.castShadow = true; scene.add( o ); meshes.push( o ); }
 	r.render( scene, camera ); r.render( scene, camera );
-	edit( { r, scene, camera, sun, g, m, meshes, a: meshes[ 3 ], b: meshes[ 9 ] } );
+	const second = await edit( { r, scene, camera, sun, g, m, meshes, a: meshes[ 3 ], b: meshes[ 9 ] } );
 	const frames = [];
-	for ( let f = 0; f < 3; f ++ ) { log.length = 0; r.render( scene, camera ); frames.push( log.filter( l => l.startsWith( 'draw' ) ).length, log.reduce( ( h, l ) => { for ( let i = 0; i < l.length; i ++ ) h = Math.imul( h, 31 ) + l.charCodeAt( i ) | 0; return h; }, 7 ) ); }
+	for ( let f = 0; f < 3; f ++ ) { log.length = 0; if ( second ) r.render( second, camera ); r.render( scene, camera ); frames.push( log.filter( l => l.startsWith( 'draw' ) ).length, log.reduce( ( h, l ) => { for ( let i = 0; i < l.length; i ++ ) h = Math.imul( h, 31 ) + l.charCodeAt( i ) | 0; return h; }, 7 ) ); }
 	return frames;
 
 }
@@ -74,23 +74,51 @@ cases[ 'mesh create: the source is unchanged' ] = () => {
 
 };
 cases[ 'mesh in a Proxy' ] = () => drawn( e => { const c = new Proxy( e.a, {} ); c.visible = false; e.b.visible = false; new Proxy( e.b, {} ).visible = true; c.material = new Proxy( new T.MeshBasicMaterial(), {} ); e.scene.add( new Proxy( new T.Mesh( e.g, e.m ), {} ) ); } );
-cases[ 'scene create: own children' ] = () => drawn( e => { const s = Object.create( e.scene ); s.children = e.scene.children.slice( 0, 9 ); e.r.render( s, e.camera ); } );
+cases[ 'scene create: own children' ] = () => drawn( e => { const s = Object.create( e.scene ); s.children = e.scene.children.slice( 0, 9 ); return s; } );
+cases[ 'scene create: the root of a matrix pass' ] = () => drawn( e => { const s = Object.create( e.scene ); s.children = [ e.a ]; s.matrixWorldNeedsUpdate = true; e.a.position.y = 3; e.b.position.y = 3; s.updateMatrixWorld(); const l = [ e.a, e.b ].map( o => o.matrixWorld.elements[ 13 ] ); e.b.position.y = - l[ 1 ]; } );
+// each of these is the child's first write
+const first = { layers: () => { const l = new T.Layers(); l.set( 3 ); return l; }, matrix: () => new T.Matrix4().makeTranslation( 1, 2, 3 ), matrixWorld: () => new T.Matrix4().makeTranslation( 4, 5, 6 ), pivot: () => new T.Vector3( 1, 1, 1 ), matrixAutoUpdate: () => false, matrixWorldAutoUpdate: () => false, visible: () => false, castShadow: () => true, receiveShadow: () => true, frustumCulled: () => false, renderOrder: () => 2 };
+for ( const k in first ) cases[ `mesh create: only ${k}` ] = () => {
+
+	const p = new T.Group(), o = new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ), c = Object.create( o ); p.position.x = 1; p.add( o ); p.updateMatrixWorld();
+	const seen = () => [ o, c ].map( x => [ x.layers.mask, x.matrix.elements, x.matrixWorld.elements, x.pivot && x.pivot.x, x.matrixAutoUpdate, x.matrixWorldAutoUpdate, x.visible, x.castShadow, x.receiveShadow, x.frustumCulled, x.renderOrder ].flat() );
+	c[ k ] = first[ k ](); const was = seen(); o.position.set( 1, 2, 3 ); p.updateMatrixWorld(); return [ was, seen() ];
+
+};
+for ( const k in first ) cases[ `mesh create: only ${k}, the source is drawn` ] = child( ( c, e ) => { c[ k ] = first[ k ](); e.a.position.x += 0.5; } );
+cases[ 'mesh create: another parent, updated by hand' ] = () => {
+
+	const p = new T.Group(), q = new T.Group(), o = new T.Mesh( new T.BoxGeometry(), new T.MeshBasicMaterial() ); p.position.x = 1; q.position.x = 5; p.add( o ); p.updateMatrixWorld(); q.updateMatrixWorld();
+	const c = Object.create( o ), l = []; c.parent = q; c.position.y = 2;
+	for ( const f of [ () => c.updateMatrixWorld( true ), () => o.updateMatrixWorld( true ), () => c.updateWorldMatrix( true, false ), () => p.updateMatrixWorld( true ) ] ) { f(); l.push( [ ...o.matrixWorld.elements ], [ ...c.matrixWorld.elements ] ); }
+	return l;
+
+};
 for ( const n of [ 'Mesh', 'InstancedMesh', 'SkinnedMesh', 'Sprite', 'LOD', 'Bone', 'DirectionalLight', 'PerspectiveCamera', 'Scene' ] ) cases[ `${n} assign` ] = () => { try { Object.assign( new T[ n ](), new T[ n ]() ); return 'done'; } catch ( e ) { return e.message; } };
 
 // ---- the copy outlives the source, whose memory goes to others
-const ray = o => { const l = []; o.raycast( new T.Raycaster( new T.Vector3( 0.1, 0.2, 9 ), new T.Vector3( 0, 0, - 1 ) ), l ); return l.map( h => [ num( h.distance ), h.faceIndex ] ); };
+const ray = ( o, trust ) => { const l = [], c = new T.Raycaster( new T.Vector3( 0.1, 0.2, 9 ), new T.Vector3( 0, 0, - 1 ) ); if ( trust ) c.params.Mesh.trustVersion = trust; o.raycast( c, l ); return l.map( h => [ num( h.distance ), h.faceIndex ] ); };
 const gone = async ref => { for ( let i = 0; i < 60 && ref.deref() !== undefined; i ++ ) { await new Promise( r => setTimeout( r, 2 ) ); globalThis.gc(); } await new Promise( r => setTimeout( r, 5 ) ); return ref.deref() === undefined; };
-cases[ 'geometry assign: raycast after the source died' ] = async () => {
+for ( const trust of [ false, true ] ) cases[ `geometry assign: raycast after the source died${trust ? ', trustVersion' : ''}` ] = async () => {
 
 	const material = new T.MeshBasicMaterial();
-	const [ copy, ref ] = ( () => { const g = new T.SphereGeometry( 1, 24, 16 ); ray( new T.Mesh( g, material ) ); ray( new T.Mesh( g, material ) ); return [ Object.assign( new T.BufferGeometry(), g ), new WeakRef( g ) ]; } )();
-	const died = await gone( ref ), out = [];
-	for ( let i = 0; i < 4; i ++ ) { new T.SphereGeometry( 1 + i, 24, 16 ); out.push( ray( new T.Mesh( new T.SphereGeometry( 2 + i, 24, 16 ), material ) ), ray( new T.Mesh( copy, material ) ) ); }
+	const [ copy, ref ] = ( () => { const g = new T.SphereGeometry( 1, 24, 16 ); ray( new T.Mesh( g, material ), trust ); ray( new T.Mesh( g, material ), trust ); return [ Object.assign( new T.BufferGeometry(), g ), new WeakRef( g ) ]; } )();
+	const died = await gone( ref ), out = [], kept = [];
+	for ( let i = 0; i < 4; i ++ ) { const o = new T.Mesh( new T.SphereGeometry( 2 + i, 24, 16 ), material ); kept.push( o ); out.push( ray( o, trust ), ray( o, trust ), ray( o, trust ), ray( new T.Mesh( copy, material ), trust ) ); } // (built on a later raycast)
 	return [ died, out ];
 
 };
 cases[ 'frozen geometry: raycast' ] = () => { const g = new T.SphereGeometry( 1, 24, 16 ); g.computeBoundingSphere(); return ray( new T.Mesh( Object.freeze( g ), new T.MeshBasicMaterial() ) ); };
 cases[ 'shadow assign' ] = () => drawn( e => { const l = new T.DirectionalLight(); l.position.set( - 3, 4, 8 ); l.castShadow = true; const s = Object.assign( new e.sun.shadow.constructor(), e.sun.shadow ); s.map = null; s.camera = e.sun.shadow.camera.clone(); s.matrix = new T.Matrix4(); l.shadow = s; e.scene.add( l ); } );
+cases[ 'shadow assign: drawn after the source died' ] = () => drawn( async e => {
+
+	const add = shadow => { const l = new T.DirectionalLight(); l.position.set( - 3, 4, 8 ); l.castShadow = true; if ( shadow ) l.shadow = shadow; e.scene.add( l ); return l; };
+	const ref = ( () => { const l = add(); e.r.render( e.scene, e.camera ); const s = Object.assign( new l.shadow.constructor(), l.shadow ); l.shadow.map = null; e.scene.remove( l ); add( s ); return new WeakRef( l.shadow ); } )();
+	e.r.render( e.scene, e.camera ); e.r.render( new T.Scene(), e.camera );
+	if ( process.env.SAY ) console.error( 'shadow died', await gone( ref ) ); else await gone( ref );
+	for ( let i = 0; i < 3; i ++ ) { add(); e.r.render( e.scene, e.camera ); } // tables of their own, in the memory given back
+
+} );
 cases[ 'skeleton assign' ] = () => { const b = [ new T.Bone(), new T.Bone() ]; b[ 0 ].add( b[ 1 ] ); b[ 1 ].position.x = 1; b[ 0 ].updateMatrixWorld(); const s = new T.Skeleton( b ); s.update(); const c = Object.assign( new T.Skeleton( [] ), s ); c.boneMatrices = new Float32Array( 32 ); c.bones = [ b[ 1 ], b[ 0 ] ]; b[ 0 ].position.y = 2; b[ 0 ].updateMatrixWorld(); c.update(); s.update(); return [ [ ...s.boneMatrices ], [ ...c.boneMatrices ] ]; };
 
 for ( const name in cases ) {
