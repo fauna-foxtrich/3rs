@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildTorus } from '../wasm/solids.js';
 import { Vector3 } from '../math/Vector3.js';
 
 /**
@@ -53,6 +54,8 @@ class TorusGeometry extends BufferGeometry {
 
 		radialSegments = Math.floor( radialSegments );
 		tubularSegments = Math.floor( tubularSegments );
+
+		if ( buildTorus( this, radius, tube, radialSegments, tubularSegments, arc, thetaStart, thetaLength ) ) return; // 3RS-HOOK: solids
 
 		// buffers
 

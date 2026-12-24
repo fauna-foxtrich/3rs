@@ -19,7 +19,7 @@
 
 // One source tree, several wasm modules (3rs/build.sh builds each with one feature):
 //   core     the seam and the organs that run every frame; instantiated when three loads
-//   anim, batched, geom, raycast, shape   one module each (parse too, in its own memory: SEAM.md), instantiated by its glue on first use (slab.loadOrgan)
+//   anim, batched, geom, raycast, shape, solids   one module each (parse too, in its own memory: SEAM.md), instantiated by its glue on first use (slab.loadOrgan)
 // All of them import the same memory. Everything below that is not behind `feature = "core"` is the part every
 // module shares: the inline accessors, which find the slab through fixed addresses (see "memory map").
 // A new render-path organ is `#[cfg(feature = "core")] mod name;`; an off-frame one gets a feature of its own, a
@@ -42,6 +42,8 @@ mod submit; // render seam S5: the main passes' draw loop, planned here, replaye
 mod mv; // organ/mv: modelView + normal matrices of a render run (render path: core module)
 #[cfg(feature = "shape")]
 mod shape; // off-frame: its own module, src/wasm/shape.wasm.js
+#[cfg(feature = "solids")]
+mod solids; // off-frame: its own module, src/wasm/solids.wasm.js (shape builders, edge extractors)
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -268,7 +270,7 @@ pub struct Dir {
 //   0x000000  core: stack (64 kB), then its statics                  (3rs/build.sh checks it ends below SHARED)
 //   0x020000  SHARED: the column directory, then `Globals`           (zero in a fresh memory; never in a data segment)
 //   0x070000  organ windows, 0x40000 each: stack (64 kB), then the organ's statics. Window k is linked with
-//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 parse (own memory), 5 shape, 6..7 free
+//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 parse (own memory), 5 shape, 6 free, 7 solids
 //   0x270000  HEAP_BASE: everything slab.js hands out (columns, slab.alloc, slab.malloc)
 pub const SHARED: usize = 0x02_0000;
 pub const HEAP_BASE: usize = 0x27_0000;

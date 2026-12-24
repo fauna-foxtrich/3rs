@@ -30,7 +30,7 @@ module() {
 		const env = { memory: new WebAssembly.Memory( { initial: 256, maximum: 65536 } ) };
 		for ( const i of WebAssembly.Module.imports( mod ) ) if ( i.kind === "function" ) env[ i.name ] = () => 0;
 		const top = new WebAssembly.Instance( mod, { env } ).exports.__heap_base.value;
-		if ( top <= lo || top > hi ) { console.error( file + ": stack and statics end at 0x" + top.toString( 16 ) + ", outside its window 0x" + lo.toString( 16 ) + " .. 0x" + hi.toString( 16 ) ); process.exit( 1 ); }
+		if ( top < lo || top > hi ) { console.error( file + ": stack and statics end at 0x" + top.toString( 16 ) + ", outside its window 0x" + lo.toString( 16 ) + " .. 0x" + hi.toString( 16 ) ); process.exit( 1 ); }
 	' "$W" "$4" "$5"
 	out="../../${7:-src/wasm}/$2"
 	name=${3%_BASE64}
@@ -58,3 +58,4 @@ module geom    geom    GEOM_WASM_BASE64    0x0f0000 0x130000 3
 module raycast raycast RAYCAST_WASM_BASE64 0x130000 0x170000 3
 module parse   parse   PARSE_WASM_BASE64   0x170000 0x1b0000 3 examples/jsm/wasm
 module shape   shape   SHAPE_WASM_BASE64   0x1b0000 0x1f0000 3
+module solids  solids  SOLIDS_WASM_BASE64  0x230000 0x270000 s
