@@ -93,11 +93,16 @@ const beat = new Int32Array( new SharedArrayBuffer( 8 ) );
 new Worker( `const { workerData: b } = require( 'worker_threads' ); let last = - 1, same = 0; setInterval( () => { const now = Atomics.load( b, 0 ); same = now === last ? same + 1 : 0; last = now; if ( same >= 30 ) { require( 'fs' ).writeSync( 1, ( Atomics.load( b, 1 ) < 0 ? 'first-touch: cases/ file ' + - Atomics.load( b, 1 ) : 'first-touch: seed ' + Atomics.load( b, 1 ) ) + ' does not end\\n' ); process.kill( process.pid, 'SIGKILL' ); } }, 1000 );`, { eval: true, workerData: beat } ).unref();
 const tick = seed => { if ( seed !== undefined ) beat[ 1 ] = seed; Atomics.add( beat, 0, 1 ); };
 
+let short = 0;
 function compare( p, trace ) {
 
 	globalThis.__3RS.submitDecline = p.cfg.decline ? undefined : false;
 	tick();
 	const a = play( A, p, trace && trace( 'stock' ) ), b = play( B, p, trace && trace( '3rs' ) );
+	// r187 cannot draw an object held in Vue's reactive(): its modelViewMatrix is read-only, which no such proxy may answer for. 3rs can.
+	// What comes after the first such frame is not compared.
+	const no = a.findIndex( e => e[ 0 ] === 'threw' && String( e[ 3 ] ).startsWith( "'get' on proxy" ) );
+	if ( no >= 0 ) { let k = no; while ( k > 0 && a[ k ][ 0 ] !== 'render' ) k --; a.length = k; b.length = Math.min( b.length, k ); short ++; }
 	const i = differ( a, b );
 	return { a, b, i };
 
@@ -175,5 +180,5 @@ const cov = {};
 for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
 { const { bindStats: b } = await import( pathToFileURL( path.join( subject, 'src/wasm/bind.js' ) ).href ).catch( () => ( {} ) ), { submitStats: h } = await import( pathToFileURL( path.join( subject, 'src/wasm/submit.js' ) ).href ); if ( b ) cov.bindings = b.found + '/' + ( b.found + b.kept ); if ( h.heads !== undefined ) cov.heads = h.heads; if ( h.mats !== undefined ) cov.switches = h.mats; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
-console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
+console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
 process.exit( bad + failed > 0 ? 1 : 0 );

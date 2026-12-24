@@ -139,8 +139,9 @@ export class World {
 	dump() {
 
 		const r = this.rec.bind( this );
-		for ( const [ id, o ] of this.things ) {
+		for ( let [ id, o ] of this.things ) {
 
+			o = toRaw( o );
 			if ( o === null || typeof o !== 'object' ) continue;
 			if ( o.isObject3D ) {
 

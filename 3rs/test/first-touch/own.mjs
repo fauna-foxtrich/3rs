@@ -27,8 +27,10 @@ export function addCopies( p ) {
 		if ( kind === 'mat' ) for ( let k = 1 + int( 3 ); k > 0; k -- ) l.push( { op: 'setmat', on: pick( meshes ), mat: [ id ] } );
 		if ( kind === 'mesh' && coin( 0.6 ) ) l.push( pick( [ { op: 'move', on: id, v: [ int( 5 ) - 2, 1, 0 ] }, { op: 'flag', on: id, prop: 'visible', v: coin( 0.5 ) }, { op: 'flag', on: id, prop: 'castShadow', v: false }, { op: 'setmat', on: id, mat: [ pick( made.mat ) ] }, { op: 'setgeo', on: id, geo: pick( made.geo ) }, { op: 'newmatrix', on: id, prop: 'matrixWorld', v: [ 1, 0, 0 ] } ] ) );
 		if ( coin( 0.3 ) ) l.push( { op: 'dispose', on } );
-		if ( coin( 0.5 ) ) l.push( { op: 'render', on: 's0', cam: 'c0' } );
+		if ( coin( 0.5 ) && at > first ) l.push( { op: 'render', on: 's0', cam: 'c0' } );
 		p.ops.splice( at, 0, ...l );
+		// ( r187's child follows its source's matrixAutoUpdate and pivot until it is given its own; here it keeps those of its making )
+		if ( kind === 'mesh' ) ( function f( ops ) { for ( let i = ops.length - 1; i >= 0; i -- ) { const o = ops[ i ]; if ( o.on === on && ( o.op === 'pivot' || /^matrix/.test( o.prop ) && o.op === 'flag' ) ) ops.splice( i, 1 ); else if ( o.body ) f( o.body ); } } )( p.ops );
 
 	}
 
@@ -112,17 +114,17 @@ export function addProxies( p ) {
 	const { int, coin, pick } = tools( p, 0x9e0c1e5 );
 	const ids = { obj: [], geo: [], mat: [], top: [] }, first = p.ops.findIndex( o => o.op === 'render' );
 	if ( first < 0 ) return p;
-	for ( const o of p.ops ) if ( o.op === 'geo' || o.op === 'mat' ) ids[ o.op ].push( o.id ); else if ( o.op === 'obj' ) ( /scene|camera|ortho/.test( o.kind ) ? ids.top : ids.obj ).push( o.id );
+	for ( const o of p.ops ) if ( o.op === 'geo' || o.op === 'mat' ) ids[ o.op ].push( o.id ); else if ( o.op === 'obj' && ( o.kind !== 'scene' || coin( 0.05 ) ) ) ( /scene|camera|ortho/.test( o.kind ) ? ids.top : ids.obj ).push( o.id );
 
 	for ( let i = 1 + int( 5 ); i > 0; i -- ) {
 
 		const on = pick( ids[ pick( [ 'obj', 'obj', 'geo', 'mat', 'mat', 'top' ] ) ].concat( ids.mat[ 0 ] ) ), object = ids.obj.includes( on );
 		const at = Math.max( p.ops.findIndex( o => o.id === on ) + 1, coin( 0.4 ) ? 0 : first + 1 + int( Math.max( 1, p.ops.length - first - 2 ) ) );
-		const l = [ { op: 'proxy', on, how: object ? pick( [ 'hold', 'tree', 'both', 'raw' ] ) : pick( [ 'hold', 'hold', 'hold', 'raw' ] ) } ];
+		const l = [ { op: 'proxy', on, how: object ? coin( 0.1 ) ? pick( [ 'tree', 'both' ] ) : pick( [ 'hold', 'hold', 'raw' ] ) : pick( [ 'hold', 'hold', 'hold', 'raw' ] ) } ];
 		const users = p.ops.slice( 0, at ).filter( o => o.op === 'obj' && ( o.geo === on || o.mat && o.mat[ 0 ] === on ) );
 		// put to use at once where the raw one was: one renderer record becomes two
 		if ( users.length > 0 && coin( 0.7 ) ) for ( let k = 1 + int( 3 ); k > 0; k -- ) { const u = pick( users ); l.push( u.geo === on ? { op: 'setgeo', on: u.id, geo: on } : { op: 'setmat', on: u.id, mat: [ on ] } ); }
-		if ( coin( 0.5 ) ) l.push( { op: 'render', on: 's0', cam: 'c0' } );
+		if ( coin( 0.5 ) && at > first ) l.push( { op: 'render', on: 's0', cam: 'c0' } );
 		p.ops.splice( at, 0, ...l );
 
 	}
