@@ -4,6 +4,7 @@
 //   earcut            Earcut.triangulate / ShapeUtils.triangulateShape: one call per polygon
 //   toShapes          ShapePath.toShapes hole/solid classification: one call per ShapePath
 //   curve sampling    Curve.getPoints / getSpacedPoints / getLengths: one call per curve per request
+//   path sampling     CurvePath.getPoints / getSpacedPoints: one call per path per request
 //   frenet frames     Curve.computeFrenetFrames: two calls (the angles between need the host's acos)
 //   shape / extrude   ShapeGeometry / ExtrudeGeometry: one call per shape
 //   tube              TubeGeometry: frames as above + one call for the buffers
@@ -1080,6 +1081,85 @@ function pathPoints_( path, divisions ) {
 }
 
 
+// CurvePath.getPoint( u ) is a search over the curves' lengths, then the curve's own getPointAt.
+const PATH_getPoint = /*@__PURE__*/ ( () => CurvePath.prototype.getPoint )();
+const PATH_getLength = /*@__PURE__*/ ( () => CurvePath.prototype.getLength )();
+const PATH_getCurveLengths = /*@__PURE__*/ ( () => CurvePath.prototype.getCurveLengths )();
+const C_getLength = /*@__PURE__*/ ( () => Curve.prototype.getLength )();
+
+/** CurvePath.prototype.getSpacedPoints. Array of Vector2 / Vector3 or null for stock. */
+function pathSpaced_( path, divisions ) {
+
+	if ( path.getPoint !== PATH_getPoint || path.getLength !== PATH_getLength || path.getCurveLengths !== PATH_getCurveLengths ) return null;
+	const curves = path.curves;
+	if ( Array.isArray( curves ) === false ) return null;
+	const nc = curves.length;
+	if ( nc === 0 ) return null;
+
+	const kinds = new Array( nc );
+
+	for ( let i = 0; i < nc; i ++ ) {
+
+		const c = curves[ i ];
+		if ( c === null || c === undefined || c.getLength !== C_getLength || c.getLengths !== C_getLengths ) return null;
+		const kind = kinds[ i ] = kindOf( c );
+		if ( kind === 0 || spacedMode( c, kind ) === 0 || ( kind < 10 ) !== ( kinds[ 0 ] < 10 ) ) return null;
+
+	}
+
+	busy = false;
+	const ends = path.getCurveLengths(); // as getPoint does; fills the caches
+	busy = true;
+	if ( Array.isArray( ends ) === false || ends.length !== nc ) return null;
+	for ( let i = 0; i < nc; i ++ ) if ( Number.isFinite( ends[ i ] ) === false ) return null;
+	if ( ends[ nc - 1 ] < 0 ) return null;
+
+	sn = 0;
+	_offs.length = 0;
+	const tables = new Array( nc );
+
+	for ( let i = 0; i < nc; i ++ ) {
+
+		// stock measures a curve only when a point falls on it: one whose table is stale is left to it
+		const c = curves[ i ], t = c.cacheArcLengths;
+		if ( ! t || t.length !== c.arcLengthDivisions + 1 || c.needsUpdate ) return null;
+		tables[ i ] = t;
+		_offs.push( sn );
+		if ( stageCurve( c, kinds[ i ], - 1 ) === false ) return null;
+
+	}
+
+	const base = alloc( 0 );
+
+	try {
+
+		const desc = commitStage(), table = alloc( nc * 12 ), cum = alloc( nc * 8 );
+
+		for ( let i = 0; i < nc; i ++ ) {
+
+			const lp = commitLengths( tables[ i ] );
+			if ( lp < 0 ) return null;
+			const o = ( table >>> 2 ) + i * 3;
+			U32[ o ] = desc + _offs[ i ] * 8; U32[ o + 1 ] = lp; U32[ o + 2 ] = _il;
+			F64[ ( cum >>> 3 ) + i ] = ends[ i ];
+
+		}
+
+		const out = alloc( ( divisions + 1 ) * 24 );
+		shapeStats.crossings ++; slab.crossings ++;
+		if ( K().shape_path_spaced( table, nc, cum, divisions, out ) === 0 ) return null;
+		const points = readPoints( out, divisions + 1, kinds[ 0 ] < 10 );
+		if ( path.autoClose ) points.push( points[ 0 ] );
+		return points;
+
+	} finally {
+
+		free( base );
+
+	}
+
+}
+
 // Appends a shape's program [ nrings, contour ring, hole rings... ] (= shape.extractPoints(
 // divisions )). Returns the point bound or - 1; _nh = number of holes.
 let _nh = 0;
@@ -1645,6 +1725,7 @@ const curveLengths = /*@__PURE__*/ door( curveLengths_ );
 const curveSpaced = /*@__PURE__*/ door( curveSpaced_ );
 const curveFrames = /*@__PURE__*/ door( curveFrames_ );
 const pathPoints = /*@__PURE__*/ door( pathPoints_ );
+const pathSpaced = /*@__PURE__*/ door( pathSpaced_ );
 
 // The hooks Curve.js and CurvePath.js call. Every size and kind check that can decline comes before
 // shapeOn() and the door, so that a declined call costs stock only these comparisons.
@@ -1680,6 +1761,10 @@ const curveLengthsHook = ( c, d ) => curveWorth( c, d, MIN_LENGTHS, MIN_LENGTHS_
 const curveSpacedHook = ( c, d ) => curveWorth( c, d, MIN_SPACED, MIN_SPACED_K ) ? ( shapeOn() ? curveSpaced( c, d ) : null ) : declined();
 const pathPointsHook = ( p, d ) => pathWorth( p, d ) ? ( shapeOn() ? pathPoints( p, d ) : null ) : declined();
 
+// A call copies every curve's arc-length table: with 4 curves the kernel wins from about 18 points (Mac), and each curve
+// more costs it about 4.
+const pathSpacedHook = ( p, d ) => validDiv( d ) && ( ALWAYS || ( Array.isArray( p.curves ) && d >= 12 + 6 * p.curves.length ) ) ? ( shapeOn() ? pathSpaced( p, d ) : null ) : declined();
+
 // Curve.js cannot import this module (it imports the curve classes), so the curve samplers are handed to it
 // through its `_3rs` slots: on the first call through any door of this organ, never on import (SEAM.md bundle
 // rules). Until then a lone curve samples on stock JS; results are the same either way, only the clock differs.
@@ -1691,5 +1776,6 @@ function hookCurves() {
 	_3rs.getSpacedPoints = curveSpacedHook;
 	_3rs.frames = curveFrames;
 	_3rs.pathPoints = pathPointsHook;
+	_3rs.pathSpaced = pathSpacedHook;
 
 }

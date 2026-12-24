@@ -60,14 +60,9 @@ class BoxGeometry extends BufferGeometry {
 		heightSegments = Math.floor( heightSegments );
 		depthSegments = Math.floor( depthSegments );
 
-		const built = geomOn() ? geomBoxBuffers( width, height, depth, widthSegments, heightSegments, depthSegments ) : null;
+		const built = geomOn() ? geomBoxBuffers( this, width, height, depth, widthSegments, heightSegments, depthSegments ) : null;
 
 		if ( built !== null ) {
-
-			this.setIndex( new ( built.index.constructor === Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute )( built.index, 1 ) );
-			this.setAttribute( 'position', new Float32BufferAttribute( built.position, 3 ) );
-			this.setAttribute( 'normal', new Float32BufferAttribute( built.normal, 3 ) );
-			this.setAttribute( 'uv', new Float32BufferAttribute( built.uv, 2 ) );
 
 			// the groups buildPlane() adds, one per side
 
@@ -79,6 +74,11 @@ class BoxGeometry extends BufferGeometry {
 				start += counts[ i ] * 6;
 
 			}
+
+			this.setIndex( new ( built.index.constructor === Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute )( built.index, 1 ) );
+			this.setAttribute( 'position', new Float32BufferAttribute( built.position, 3 ) );
+			this.setAttribute( 'normal', new Float32BufferAttribute( built.normal, 3 ) );
+			this.setAttribute( 'uv', new Float32BufferAttribute( built.uv, 2 ) );
 
 			return;
 

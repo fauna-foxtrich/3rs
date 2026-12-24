@@ -162,6 +162,17 @@ cases[ 'mixer kept, root uncached' ] = () => { const a = animated(); const mixer
 cases[ 'mixer listener throws' ] = () => { const a = animated(); a.mixer.addEventListener( 'loop', fail ); quiet( () => a.mixer.update( 1 ) ); return { watch: a }; };
 cases[ 'mixer listener throws, another mixer goes on' ] = () => { const a = animated(), b = animated(); a.mixer.addEventListener( 'loop', fail ); quiet( () => a.mixer.update( 1 ) ); b.mixer.update( 0.1 ); return { watch: a, keep: b }; };
 
+// ---- shape builders (organ solids): what they read, and what a getter or a subclass that throws leaves behind
+cases[ 'shape builders: points, curves, source geometry' ] = () => {
+
+	const points = Array.from( { length: 12 }, ( _, i ) => new T.Vector2( 1 + i % 3, i ) ), path = new T.Path( points ), source = new T.CylinderGeometry( 1, 1, 1, 32 );
+	const lathe = new T.LatheGeometry( points, 16 ), edges = new T.EdgesGeometry( source ), wire = new T.WireframeGeometry( source ), spaced = path.getSpacedPoints( 200 );
+	return { watch: { points, point: points[ 3 ], path, source, lathe, edges, wire, spaced } };
+
+};
+cases[ 'shape builders: a point throws' ] = () => { const points = Array.from( { length: 12 }, ( _, i ) => new T.Vector2( 1, i ) ); Object.defineProperty( points[ 7 ], 'x', { get: fail } ); quiet( () => new T.LatheGeometry( points, 16 ) ); quiet( () => new T.Path( points ).getSpacedPoints( 200 ) ); return { watch: { points, point: points[ 7 ] } }; };
+cases[ 'shape builders: a subclass throws' ] = () => { let made; class C extends T.CylinderGeometry { addGroup() { made = this; fail(); } } quiet( () => new C( 1, 1, 1, 32 ) ); return { watch: { made } }; };
+
 // ---- shared by a clone
 cases[ 'BatchedMesh dropped, its clone kept' ] = () => { const k = KINDS.batched(); const clone = k.object.clone(); return { watch: { object: k.object }, keep: clone }; };
 cases[ 'InstancedMesh dropped, its clone kept' ] = () => { const k = KINDS.instanced(); const clone = k.object.clone(); return { watch: { object: k.object }, keep: clone }; };

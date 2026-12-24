@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildCylinder } from '../wasm/solids.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
 
@@ -59,6 +60,8 @@ class CylinderGeometry extends BufferGeometry {
 
 		radialSegments = Math.floor( radialSegments );
 		heightSegments = Math.floor( heightSegments );
+
+		if ( buildCylinder( this, radiusTop, radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength ) ) return; // 3RS-HOOK: solids
 
 		// buffers
 

@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildCircle } from '../wasm/solids.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
 
@@ -53,6 +54,8 @@ class CircleGeometry extends BufferGeometry {
 		};
 
 		segments = Math.max( 3, segments );
+
+		if ( buildCircle( this, radius, segments, thetaStart, thetaLength ) ) return; // 3RS-HOOK: solids
 
 		// buffers
 

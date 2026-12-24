@@ -1,5 +1,6 @@
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { Float32BufferAttribute } from '../core/BufferAttribute.js';
+import { buildPolyhedron } from '../wasm/solids.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector2 } from '../math/Vector2.js';
 
@@ -39,6 +40,13 @@ class PolyhedronGeometry extends BufferGeometry {
 			radius: radius,
 			detail: detail
 		};
+
+		if ( buildPolyhedron( this, vertices, indices, radius, detail ) ) { // 3RS-HOOK: solids
+
+			if ( detail === 0 ) this.computeVertexNormals(); else this.normalizeNormals(); // as below
+			return;
+
+		}
 
 		// default buffer data
 
