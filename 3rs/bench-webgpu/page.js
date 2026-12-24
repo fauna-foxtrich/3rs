@@ -79,7 +79,7 @@ window.setup = async function ( { prefix, kind, n, opts, device, width = 1280, h
 	const T = await import( prefix + 'src/Three.WebGPU.js' );
 	const canvas = document.createElement( 'canvas' );
 	document.body.appendChild( canvas );
-	let par = { canvas, antialias: false }, stub = null;
+	let par = { canvas, antialias: false, trackTimestamp: opts.ts === true }, stub = null;
 	if ( device === 'stub' || device === 'record' ) { stub = makeStub( device === 'record' ? 'record' : 'noop' ); stub.context.canvas = canvas; par = { ...par, device: stub.device, context: stub.context }; }
 	if ( device === 'soft' ) {
 
@@ -127,6 +127,60 @@ window.warm = async k => { for ( let i = 0; i < k; i ++ ) { await raf(); W.frame
 
 // frames without a clock, for counters read from outside; draw = false: the application's own writes only
 window.loop = async function ( frames, draw ) { for ( let i = 0; i < frames; i ++ ) { await raf(); W.mutate( W.f ++ ); if ( draw ) { W.renderer.render( W.S, W.camera ); await W.queue.onSubmittedWorkDone(); } } };
+
+// Frames back to back from rAF, nothing awaited (run with the frame limit off): iv = rAF to rAF, js = mutate + render(),
+// frame = time between frames as the queue finishes them, over the second half of the run. iv can be far below frame: Chrome lets a page submit
+// faster than the GPU process works. spin ms of busy loop are
+// put before each frame: if the page's JavaScript sets the pace, frame grows by spin; if Dawn, the GPU process or the GPU does, it does not.
+window.pace = async function ( { frames, spin = 0, draw = () => { W.mutate( W.f ++ ); W.renderer.render( W.S, W.camera ); } } ) {
+
+	const iv = [], js = [], done = [], q = ( a, p ) => Float64Array.from( a ).sort()[ Math.min( a.length - 1, Math.floor( a.length * p ) ) ]; let last = 0;
+	await new Promise( end => { let i = - 20; const f = () => {
+
+		const a = performance.now(); if ( i > 0 ) iv.push( a - last ); last = a;
+		if ( i ++ >= frames ) return end();
+		while ( performance.now() - a < spin );
+		const b = performance.now(); draw(); if ( i > 0 ) js.push( performance.now() - b ); W.queue.onSubmittedWorkDone().then( () => done.push( performance.now() ) );
+		requestAnimationFrame( f );
+
+	}; requestAnimationFrame( f ); } );
+	await W.queue.onSubmittedWorkDone();
+	const k = done.length >> 1, frame = ( done[ done.length - 1 ] - done[ k ] ) / ( done.length - 1 - k );
+	return { spin, frame, iv: q( iv, 0.5 ), iv20: q( iv, 0.2 ), iv80: q( iv, 0.8 ), ivMean: iv.reduce( ( x, y ) => x + y, 0 ) / iv.length, js: q( js, 0.5 ), js20: q( js, 0.2 ), js80: q( js, 0.8 ) };
+
+};
+
+// The floor: one frame's WebGPU calls, recorded, then replayed without three. js is then the cost of the calls alone, and frame what Dawn, the GPU
+// process and the GPU need for this command stream. merge: the many small writeBuffer calls of a moving scene become one write of as many bytes.
+window.replay = async function ( { frames, merge = false } ) {
+
+	const G = window, log = [], made = new Map(), undo = [];
+	const enc = v => made.has( v ) ? { ref: made.get( v ) } : Array.isArray( v ) ? v.map( enc ) : Object.prototype.toString.call( v ) === '[object Object]' ? Object.fromEntries( Object.entries( v ).map( ( [ k, x ] ) => [ k, enc( x ) ] ) ) : v;
+	const tap = ( C, names, makes ) => { for ( const n of names ) { const f = C.prototype[ n ]; undo.push( () => C.prototype[ n ] = f ); C.prototype[ n ] = function ( ...a ) { const r = f.apply( this, a ), e = { o: enc( this ), n, a: a.map( enc ), id: - 1 }; if ( makes && r !== undefined && r !== null ) { e.id = made.size; made.set( r, e.id ); } log.push( e ); return r; }; } };
+	const own = C => Object.getOwnPropertyNames( C.prototype ).filter( n => { const d = Object.getOwnPropertyDescriptor( C.prototype, n ); return n !== 'constructor' && typeof d.value === 'function'; } );
+	tap( G.GPUCanvasContext, [ 'getCurrentTexture' ], true ); tap( G.GPUTexture, [ 'createView' ], true ); tap( G.GPUDevice, [ 'createCommandEncoder' ], true );
+	tap( G.GPUCommandEncoder, own( G.GPUCommandEncoder ), true ); tap( G.GPURenderPassEncoder, own( G.GPURenderPassEncoder ), false ); tap( G.GPUQueue, [ 'writeBuffer', 'submit' ], false );
+	await raf(); W.frame(); for ( const u of undo ) u();
+	const ref = v => v !== null && typeof v === 'object' && v.ref !== undefined && Object.getPrototypeOf( v ) === Object.prototype;
+	const has = v => ref( v ) || ( Array.isArray( v ) ? v.some( has ) : v !== null && typeof v === 'object' && Object.getPrototypeOf( v ) === Object.prototype && Object.values( v ).some( has ) );
+	let bytes = 0; const small = e => merge && e.n === 'writeBuffer' && e.a[ 2 ].byteLength < 1024;
+	const list = log.filter( e => { if ( small( e ) ) { bytes += 256; return false; } return true; } ), writes = log.length - list.length;
+	const objs = [], dec = v => ref( v ) ? objs[ v.ref ] : Array.isArray( v ) ? v.map( dec ) : v !== null && typeof v === 'object' && Object.getPrototypeOf( v ) === Object.prototype ? Object.fromEntries( Object.entries( v ).map( ( [ k, x ] ) => [ k, dec( x ) ] ) ) : v;
+	for ( const e of list ) e.dyn = e.a.map( has );
+	const big = bytes ? W.renderer.backend.device.createBuffer( { size: bytes, usage: 0x40 | 0x8 } ) : null, data = new Uint8Array( bytes );
+	const draw = () => {
+
+		if ( big ) W.queue.writeBuffer( big, 0, data );
+		for ( let i = 0; i < list.length; i ++ ) { const e = list[ i ], o = ref( e.o ) ? objs[ e.o.ref ] : e.o; let a = e.a; if ( e.dyn.includes( true ) ) a = a.map( dec ); const r = a.length === 0 ? o[ e.n ]() : a.length === 1 ? o[ e.n ]( a[ 0 ] ) : o[ e.n ]( ...a ); if ( e.id >= 0 ) objs[ e.id ] = r; }
+
+	};
+
+	return { calls: list.length, writes, errors: W.errors.length, ...await window.pace( { frames, draw } ) };
+
+};
+
+// the GPU's own time for the frame's render passes, ms (scenes with :ts)
+window.gpuTime = async function ( frames ) { const v = []; for ( let i = 0; i < frames; i ++ ) { await raf(); W.frame(); await W.renderer.resolveTimestampsAsync( 'render' ); v.push( W.renderer.info.render.timestamp ); } return median( v ); };
 
 window.measure = async function ( { frames, split } ) {
 
