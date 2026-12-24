@@ -57,7 +57,7 @@
 // same render, reads the same verdict (render seam S3: no handover object).
 
 import { kI, kF, kSlot, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, slab, organOff, worldOf, orderOf, treeChanged, setLocalSphere, clearLocalSphere, SPACE_SLOTS } from './slab.js';
-import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
+import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
@@ -218,13 +218,21 @@ SlabLayers.prototype = Object.create( Layers.prototype, {
 
 export function layersView( o ) { return new SlabLayers( o ); }
 
-// object.layers = something else: the record no longer tracks it, the scene takes the stock path
+// object.layers = something else: the record no longer tracks it, the scene takes the stock path. A render under way
+// may already have listed the object: its row becomes one that three's own code draws (and tests), and the Layers it
+// had, which user code may still hold, writes its mask elsewhere from now on.
+let bLOST = 0;
 export function setLayers( o, v ) {
 
 	const p = o[ kC ];
 	if ( p === undefined ) { own( o, 'layers', v ); return; }
+	const old = o[ kLayers ];
+	if ( old === v ) return;
+	if ( old[ kP ] === ( p + R_LAY ) >>> 2 ) { if ( bLOST === 0 ) bLOST = slab.malloc( 8 ); old[ kP ] = bLOST >>> 2; }
 	o[ kLayers ] = v;
 	writes ++;
+	MEM_I32[ ( p + R_LAY ) >>> 2 ] = - 1;
+	if ( U8[ p + R_KIND ] === K_FAST ) U8[ p + R_KIND ] = K_ESC;
 	U8[ p + R_CF ] |= CF_LAYERS;
 	treeChanged( o );
 
@@ -327,7 +335,7 @@ export function markStockLodUpdate( fn ) { fn[ kStock ] = true; }
 // the shadow organ's (the SF byte): one shadowed makes only that object's shadow-pass test stock's.
 const SHADOWABLE = [ 'visible', 'frustumCulled', 'renderOrder', 'layers', 'castShadow', 'receiveShadow' ];
 let accessors = null;
-const protoOK = new Map();
+const protoOK = new WeakMap();
 
 export function cullRegisterObject3D( proto ) {
 
@@ -1151,8 +1159,11 @@ function projectRec( object, camera, groupOrder, sortObjects, list, state, objec
 // order meanwhile (it reached orderOf on the scene), positions mean nothing any more: the path is the parent
 // chain, lengths are read live and groupOrder is worked out from the ancestors as they are now.
 // Returns 1: the list is in traversal order, the caller sorts.
-function resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
+function resume( ord, stamp0, user, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix ) {
 
+	// what was synced for submit was read before what brought us here. If that is known to be the user's code, the shadow
+	// pass cannot go by it either (a wasm call alone may be three's own: a bounding sphere computed by the geom organ)
+	if ( user ) userCode(); else shadowCode();
 	cullStats.resumes ++;
 
 	const kids = o.children;
@@ -1422,7 +1433,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 
 				if ( ok ) noItems( t, e + 1, nvis );
 				const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
-				const r = resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+				const r = resume( ord, stamp0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
 				if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
 				return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 
@@ -1452,7 +1463,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, fru
 					else finishStock( o, geometry, camera, slab.F64[ t.GO + e ], sortObjects, list, projScreenMatrix );
 					if ( ok ) ok = account( t, list, k, b0, b1, b2 );
 					const c0 = opaque.length, c1 = transmissive.length, c2 = transparent.length;
-					const r = resume( ord, stamp0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
+					const r = resume( ord, stamp0, user || writes !== w0 || U8[ bANY ] !== a0, k, o, camera, sortObjects, list, state, objects, frustum, projScreenMatrix );
 					if ( ok ) ok = account( t, list, NO_SLOT, c0, c1, c2 );
 					return finishTable( t, ok, r, list, sortObjects, stamp, depth );
 

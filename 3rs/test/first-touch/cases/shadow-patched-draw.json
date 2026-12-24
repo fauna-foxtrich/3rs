@@ -1,0 +1,17 @@
+{
+"about": "B1. renderer.renderBufferDirect patched by the user: what it does in the shadow pass counts for the next caster.",
+"cfg": {"shadows":3,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera"},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m3","type":"basic","c":0.297,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l0","kind":"dir","cast":true,"parent":"s0"},
+{"op":"obj","id":"o12","kind":"mesh","geo":"g1","mat":["m3"],"parent":"s0","cast":true},
+{"op":"obj","id":"o13","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0","p":[2.659,-0.158,-2.037],"cast":true},
+{"op":"obj","id":"o14","kind":"mesh","geo":"g0","mat":["m3"],"parent":"s0","p":[-0.904,-2.833,-0.397],"cast":true},
+{"op":"hook","nth":1,"when":"pre","on":"renderer","point":"renderBufferDirect","body":[{"op":"remove","on":"l0"}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}
