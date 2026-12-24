@@ -44,7 +44,7 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 ## Is it fast?
 
-With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost; the break-even is between 5 and 20 meshes in a call.
+With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost, and every object some bookkeeping. In a plain test scene the break-even is between 5 and 20 meshes in a call; in two real apps, scenes of 50 to 60 varied objects were still slower than in three.
 
 **Real apps.** We put 3rs in place of r188 in six open-source games and viewers (20 to 120 draws a frame). All six behave the same, over 4.7 million WebGL calls. None is clearly faster: the page's JavaScript per frame, against r188, is about 1.2 in cuberun (many small post-processing passes), 1.1 in three-gltf-viewer, 1.04 in minecraft-threejs, 1.0 in three-fps; the other two are too small to judge. These are first timings, one to three runs each, on an M1 Max. Whole frames, GPU included, are within about 3% in the five where that can be judged. Making small scenes at least as fast as three is what we work on now.
 
