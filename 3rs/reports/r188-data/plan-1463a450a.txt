@@ -1,0 +1,2 @@
+Release 7, fixed before the run 2026-12-24 00:53:10: slower = 95% interval of the frame ratio to prev (3647ead) wholly above 1; every such scene is run again alone, 24 new pairs, signed-rank |z| > 2 confirms. Pages with Spotlight >= 20% or load >= 8: also computed without.
+After the main run: no scene meets the rule. More pairs anyway for: moving:10000:readall (app bimodal), moving:10000:read (all 6 pairs slower, +0.6%), static:10000:shadow (+1.7 (0.7)); trees prev, trunk; 24 new rounds; |z|>2 on frame confirms. gltf again, 4 trees, 24 rounds, only quiet pages.
