@@ -666,8 +666,14 @@ export function batchedUpdate( mesh, camera, geometry, material, drawFormat ) {
 	const st = mesh[ kBatched ];
 	if ( st.inStock === true ) return false; // the stock body below, run by stockOnCopies
 	const r = tally( batchedUpdate_( mesh, camera, geometry, material, drawFormat ) );
-	if ( r === false && userCodeInStock( mesh, st ) ) { stockOnCopies( mesh, st, camera, geometry, material, drawFormat ); return true; }
-	return r;
+	if ( r === true ) return true;
+
+	// stock's body clears _visibilityChanged, the sign of a changed geometry, and the kernel's table has not seen the change
+	if ( mesh._visibilityChanged ) st.geoSynced = false;
+	if ( userCodeInStock( mesh, st ) === false ) return false;
+	stockOnCopies( mesh, st, camera, geometry, material, drawFormat );
+	st.geoSynced = false; // the user's code in there may have picked (which syncs) and changed a geometry after that
+	return true;
 
 }
 
