@@ -8,6 +8,10 @@ each vertex where getVertexPosition does, once, and decides with stock's arithme
 Stock's own per-hit function then builds each record from the live data, in stock's order. Ties therefore sort as in stock (same input order, stable sort).
 If user code could run between two hits (accessor on the caster or ray, replaced attribute getter, own `push`), stock's loop runs instead.
 
+Since r188 (`3rs/UPSTREAM.md`) a skinned vertex goes through boneInverse and then the bone's matrixWorld, not their product, in the kernel too, and mesh vertices are
+three's getVertexAttribute, not getVertexPosition. Mac, r188, three / kernel, us a ray: skinned, 40 bones, 3,000 triangles 1,620 / 75; morphed 584 / 31. The minimum sizes stay: at 16
+triangles the kernel takes 0.28 of three's time with 4 bones and 0.5 with 60.
+
 ## Moved
 
 Stock lines are r187 code lines without blanks and comments; for a loop inside a function, the whole function is counted.

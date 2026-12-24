@@ -24,8 +24,8 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 
 | organ | r188's change | ours now | the suite that shows it |
 |---|---|---|---|
-| picking | Mesh.getVertexPosition goes through getVertexAttribute; uv, uv1 and normal of a hit are interpolated through morphs and skinning | pickrays takes a mesh only when getVertexAttribute is Mesh's own | test/picking, random-render |
-| picking | SkinnedMesh.applyBoneTransform: boneInverse, then the bone's world, applied to the vector (not their product); normals and tangents skinned as directions | skinned meshes are three's (`SKIN_R188`, pickrays.js) | test/picking |
+| picking | Mesh.getVertexPosition goes through getVertexAttribute; uv, uv1 and normal of a hit are interpolated through morphs and skinning | followed: the kernel finds the triangles, r188's own code builds each hit, morphed uv and normals included. Three's: an overridden getVertexAttribute (on the mesh, its class or Mesh). An overridden getVertexPosition no longer counts, as in r188 | test/picking/stock.mjs, random-render |
+| picking | SkinnedMesh.applyBoneTransform: boneInverse, then the bone's world, applied to the vector (not their product); normals and tangents skinned as directions | followed, bit for bit (`pick_skin`); an overridden applyBoneTransform is three's | test/picking/stock.mjs ("through vertices") |
 | anim | the same order in skinned bounds | SkinnedMesh.computeBoundingBox and computeBoundingSphere are three's (`SKIN_R188`, SkinnedMesh.js) | test/anim |
 | clips | makeClipAdditive multiplies every quaternion of a cubic-spline key, tangents included | quaternion tracks with a value size other than 4 are three's (AnimationUtils.js) | test/anim |
 | anim | the mixer keeps Maps; AnimationAction resets `_cachedIndex` when endings change; setTime resets `_loopCount`; PropertyBinding refuses unsafe keys | merged into three's files. The ending reset reads `this._interpolants`, whose getter hands the interpolants out: the kernel writes its cache back first, so it is right, but that action stays three's from then on (follow-up: reset the kernel's cachedIndex instead) | test/anim |
@@ -41,7 +41,7 @@ Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8,
 
 **Followed by the merge alone:**
 - the Line and Points threshold (computed in three's file and passed to the kernel);
-- BatchedMesh's sphere-first raycast and its min-heap ids;
+- BatchedMesh's sphere-first raycast and its min-heap ids (this and the thresholds: test/picking/stock.mjs, "thresholds, batches");
 - r188's WebGLRenderer changes (viewport rounding, READ_FRAMEBUFFER, output resize; none in what submit mirrors);
 - the NodeMaterialObserver rewrite (ours and r188's did the same thing; see reports/to-r188.md).
 

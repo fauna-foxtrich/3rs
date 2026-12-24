@@ -405,8 +405,8 @@ class SkinnedMesh extends Mesh {
 // 3rs: the methods the kernel stands in for, before user code can patch them
 const _stock = /*@__PURE__*/ ( () => {
 
-	const { getVertexPosition, applyBoneTransform, updateMatrixWorld } = SkinnedMesh.prototype;
-	return { updateMatrixWorld, getVertexPosition, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
+	const { getVertexPosition, getVertexAttribute, applyBoneTransform, updateMatrixWorld } = SkinnedMesh.prototype;
+	return { updateMatrixWorld, getVertexPosition, getVertexAttribute, applyBoneTransform, box: Box3.prototype.expandByPoint, sphere: Sphere.prototype.expandByPoint, read: Vector3.prototype.fromBufferAttribute };
 
 } )();
 let _marked = false;
