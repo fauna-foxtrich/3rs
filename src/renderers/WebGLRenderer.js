@@ -57,7 +57,7 @@ import { WebGLUniformsGroups } from './webgl/WebGLUniformsGroups.js';
 import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
-import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvSync, kNM } from '../wasm/mv.js';
+import { mvRun, mvComputed, mvPublish, mvEpoch, mvOff, mvDisable, mvRegisterRenderer, mvBoth, mvSync, nmOf } from '../wasm/mv.js';
 import { renderBegin, hookProgram, userCode } from '../wasm/render.js';
 import { submitList } from '../wasm/submit.js';
 import { shadowRegisterRenderer } from '../wasm/shadow.js';
@@ -2234,7 +2234,7 @@ class WebGLRenderer {
 
 				const modelViewMatrix = mvBoth( object ); // 3rs S4: the two matrices without handing them out (mv.js)
 				modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOfDraw( object ) );
-				object[ kNM ].getNormalMatrix( modelViewMatrix );
+				nmOf( object ).getNormalMatrix( modelViewMatrix );
 
 			}
 
@@ -2903,7 +2903,7 @@ class WebGLRenderer {
 			if ( head === true ) return program;
 			const _nmU = p_uniforms.map.normalMatrix; // 3rs: one lookup serves mvSync's question and the upload (WebGLUniforms.setValue's body)
 			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object, _nmU !== undefined ) ); // 3rs S4: up to date, not handed out; the normal matrix only where uploaded (mv.js)
-			if ( _nmU !== undefined ) _nmU.setValue( _gl, object[ kNM ] );
+			if ( _nmU !== undefined ) _nmU.setValue( _gl, nmOf( object ) );
 			p_uniforms.setValue( _gl, 'modelMatrix', worldOfDraw( object ) );
 
 			// UBOs

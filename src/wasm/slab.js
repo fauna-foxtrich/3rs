@@ -1087,7 +1087,7 @@ function takeOver( k ) {
 
 	for ( let j = 0, n = _pendingObjs.length; j < n; j ++ ) {
 
-		const o = _pendingObjs[ j ], h = o[ kSlot ], f = h.f;
+		const o = _pendingObjs[ j ], h = o[ kSlot ], f = h.f, seen = h.wv !== - 1; // pendingFields
 		F64.set( o[ kMatrix ].elements, h.x + XF_LOCAL );
 		F64.set( o[ kMatrixWorld ].elements, h.x + XF_WORLD );
 		if ( o[ kForeign ] !== null ) continue; // went foreign meanwhile: stays with three's code
@@ -1095,6 +1095,7 @@ function takeOver( k ) {
 		h.wv = U32[ ( f - 8 ) >>> 2 ];
 		o[ kForeign ] = false;
 		h.mw = o[ kMatrixWorld ];
+		if ( seen === false ) ownFields( o );
 
 	}
 
@@ -1177,7 +1178,14 @@ function detachTRS( o, h ) {
 	t.sx = F64[ x + 7 ]; t.sy = F64[ x + 8 ]; t.sz = F64[ x + 9 ];
 	t.p = p; t.q = q; t.s = s;
 	if ( ( U8[ h.f + 1 ] & X_L ) !== 0 ) t.lm = o[ kMatrix ];
-	p[ kO ] = DETACHED_POS; q[ kO ] = DETACHED_QUAT; s[ kO ] = DETACHED_SCALE;
+
+	try { p[ kO ] = DETACHED_POS; q[ kO ] = DETACHED_QUAT; s[ kO ] = DETACHED_SCALE; } catch ( e ) { // one of them is frozen: all stay
+
+		Reflect.set( p, kO, x ); Reflect.set( q, kO, x + XF_QUAT ); Reflect.set( s, kO, x + XF_SCALE );
+		return h.t = null;
+
+	}
+
 	return t;
 
 }
@@ -1191,6 +1199,7 @@ export function settleTRS( h ) {
 
 	const t = h.t, x = h.x;
 	h.t = null;
+	if ( t.p !== null && ( Object.isFrozen( t.p ) || Object.isFrozen( t.q ) || Object.isFrozen( t.s ) ) ) { h.t = t; return; } // a frozen view cannot be told: the object is three's code's (ownsTransform), and stays detached
 	if ( t.p === null ) return; // FRESH, also through a Proxy (an object held in Vue's reactive state), where identity fails
 	F64[ x ] = t.px; F64[ x + 1 ] = t.py; F64[ x + 2 ] = t.pz;
 	F64[ x + 3 ] = t.qx; F64[ x + 4 ] = t.qy; F64[ x + 5 ] = t.qz; F64[ x + 6 ] = t.qw;
@@ -1360,13 +1369,13 @@ function absorbLocal( o, h ) {
 }
 
 // A list of handed-out matrices: parallel arrays, so that a pass touches nothing but the elements themselves.
-//   e  Matrix4.elements      b  Float64 index of the matrix in the slab      f  byte address of the slot's flags
+//   m  Matrix4 (its elements are read at each use: user code may put another array there)      b  Float64 index of the matrix in the slab      f  byte address of the slot's flags
 //   w  1 world, 0 local      s  version of the slab matrix last copied out   pos  position in the traversal order
-function mirrorList() { return { e: [], b: [], f: [], w: [], s: [], pos: [] }; }
+function mirrorList() { return { m: [], b: [], f: [], w: [], s: [], pos: [] }; }
 
 function listMirror( list, o, h, world, pos ) {
 
-	list.e.push( ( world ? o[ kMatrixWorld ] : o[ kMatrix ] ).elements );
+	list.m.push( world ? o[ kMatrixWorld ] : o[ kMatrix ] );
 	list.b.push( h.x + ( world ? XF_WORLD : XF_LOCAL ) );
 	list.f.push( h.f );
 	list.w.push( world ? 1 : 0 );
@@ -1380,7 +1389,7 @@ function listMirror( list, o, h, world, pos ) {
 // stock on every pass whatever they hold, so those are not even looked at here (see refreshList).
 function absorbList( list, a, z ) {
 
-	const E = list.e, B = list.b, FA = list.f, W = list.w;
+	const M = list.m, B = list.b, FA = list.f, W = list.w;
 
 	for ( let j = a; j < z; j ++ ) {
 
@@ -1390,14 +1399,14 @@ function absorbList( list, a, z ) {
 
 			if ( ( fl & 5 ) !== 5 ) {
 
-				const e = E[ j ], b = B[ j ];
+				const e = M[ j ].elements, b = B[ j ];
 				if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_WX; U32[ ( f - 8 ) >>> 2 ] ++; U8[ ANY ] = 1; }
 
 			}
 
 		} else if ( ( fl & 1 ) === 0 ) {
 
-			const e = E[ j ], b = B[ j ];
+			const e = M[ j ].elements, b = B[ j ];
 			if ( same16( e, b ) === false ) { in16( e, b ); U8[ f ] = fl | D_LX; U8[ ANY ] = 1; }
 
 		}
@@ -1407,10 +1416,11 @@ function absorbList( list, a, z ) {
 }
 
 // After a kernel pass (or instead of one, when nothing was touched): hand the results out. The matrices stock
-// overwrites on every pass are copied every time, which also undoes anything user code wrote into them.
+// overwrites on every pass are copied every time, which also undoes anything user code wrote into them. The others are
+// written only where they differ: stock does not touch a matrix that user code keeps (it may be frozen).
 function refreshList( list, a, z ) {
 
-	const E = list.e, B = list.b, FA = list.f, W = list.w, S = list.s;
+	const M = list.m, B = list.b, FA = list.f, W = list.w, S = list.s;
 
 	for ( let j = a; j < z; j ++ ) {
 
@@ -1418,11 +1428,11 @@ function refreshList( list, a, z ) {
 
 		if ( W[ j ] === 1 ) {
 
-			if ( ( fl & 5 ) === 5 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
-			else { const v = U32[ ( f - 8 ) >>> 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
+			if ( ( fl & 5 ) === 5 && ALWAYS_COPY === 1 ) out16( M[ j ].elements, B[ j ] );
+			else { const v = U32[ ( f - 8 ) >>> 2 ]; if ( v !== S[ j ] ) { const e = M[ j ].elements; if ( same16( e, B[ j ] ) === false ) out16( e, B[ j ] ); S[ j ] = v; } }
 
-		} else if ( ( fl & 1 ) !== 0 && ALWAYS_COPY === 1 ) out16( E[ j ], B[ j ] );
-		else { const v = U8[ f + 2 ]; if ( v !== S[ j ] ) { out16( E[ j ], B[ j ] ); S[ j ] = v; } }
+		} else if ( ( fl & 1 ) !== 0 && ALWAYS_COPY === 1 ) out16( M[ j ].elements, B[ j ] );
+		else { const v = U8[ f + 2 ]; if ( v !== S[ j ] ) { const e = M[ j ].elements; if ( same16( e, B[ j ] ) === false ) out16( e, B[ j ] ); S[ j ] = v; } }
 
 	}
 
@@ -1457,8 +1467,22 @@ function absorbOne( o, h, xb ) {
 
 function refreshOne( o, h, xb ) {
 
-	if ( ( xb & X_W ) !== 0 ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); h.wv = U32[ ( h.f - 8 ) >>> 2 ]; }
-	if ( ( xb & X_L ) !== 0 ) out16( o[ kMatrix ].elements, h.x + XF_LOCAL );
+	const fl = U8[ h.f ];
+
+	if ( ( xb & X_W ) !== 0 ) {
+
+		const e = o[ kMatrixWorld ].elements, b = h.x + XF_WORLD;
+		if ( ( fl & 5 ) === 5 || same16( e, b ) === false ) out16( e, b );
+		h.wv = U32[ ( h.f - 8 ) >>> 2 ];
+
+	}
+
+	if ( ( xb & X_L ) !== 0 ) {
+
+		const e = o[ kMatrix ].elements, b = h.x + XF_LOCAL;
+		if ( ( fl & 1 ) !== 0 || same16( e, b ) === false ) out16( e, b );
+
+	}
 
 }
 
@@ -1587,6 +1611,7 @@ export function composeLocal( o ) {
 	if ( t === null || t.p === null ) { // a detached one was looked at when it went: a scratch object pays nothing more per call
 
 		if ( ownsTransform( o ) === false ) return false;
+		if ( o[ kPivot ] !== null ) return false; // a class field of that name, seen just now
 		if ( t !== null ) t = detachTRS( o, h );
 
 	}
@@ -1823,11 +1848,12 @@ const OUT_U = wasmBroken ? 0 : _map.outU >>> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 3 << 11 );
-let _n, _barriers, _bat, _bend, _bup, _ex, _objs, _partial;
+let _n = 0, _barriers = null, _bat = null, _bend = null, _bup = null, _ex = null, _objs = null, _partial = false;
+let _base3D = null;
 let _baseUMW, _baseUWM, _baseUM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
 
 /** Called once by Object3D.js. */
-export function registerObject3D( proto ) { _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; _baseUM = proto.updateMatrix; }
+export function registerObject3D( proto, base ) { _base3D = base; _baseUMW = proto.updateMatrixWorld; _baseUWM = proto.updateWorldMatrix; _baseUM = proto.updateMatrix; }
 
 function enter( o, parentPos ) {
 
@@ -1846,13 +1872,61 @@ function enter( o, parentPos ) {
  * shares a vector between objects. Such an object goes foreign: three's code composes it from what is there. Looked at where a
  * single object is updated, in the first order of a tree, and when an object is new in it (three loads more per object: not
  * per pass, not per rebuild). Replaced later than that, it is not noticed (3rs/TEST-DEVIATIONS.md).
+ * With `attached` (new in an order), or as long as nothing has reached the object, its class fields are looked at too.
  */
-export function ownsTransform( o ) {
+export function ownsTransform( o, attached ) {
 
-	const h = o[ kSlot ];
-	if ( o.position[ kH ] === h && o.quaternion[ kH ] === h && o.scale[ kH ] === h ) return true;
+	const h = o[ kSlot ], t = h.t;
+	if ( ( attached === true || t !== null ) && ownFields( o ) === false ) return false;
+	if ( o.position[ kH ] === h && o.quaternion[ kH ] === h && o.scale[ kH ] === h &&
+		( t === null || t.p === null || ( Object.isFrozen( t.p ) || Object.isFrozen( t.q ) || Object.isFrozen( t.s ) ) === false ) ) return true;
 	goForeign( o );
 	return false;
+
+}
+
+const hasOwn = Object.prototype.hasOwnProperty;
+
+/**
+ * `class Rock extends Mesh { matrixAutoUpdate = false }`: a class field (TypeScript and the build tools emit them) does not
+ * assign, it defines a data property on the object, over the accessor of the same name. Such a property is taken off again and
+ * its value given to the accessor (`o[ name ] = value`), after which the object is like any other. False if that cannot be
+ * done exactly: it is an accessor itself, read-only, fixed, or a class of the user's has put something else in between.
+ * `key` is the symbol the accessor keeps its value under, if it has one: how it is told from another.
+ */
+export function adoptField( o, name, key ) {
+
+	const d = Object.getOwnPropertyDescriptor( o, name );
+	if ( d === undefined || d.writable !== true || d.configurable !== true ) return false;
+	let p = Object.getPrototypeOf( o ), q;
+	while ( p !== null && ( q = Object.getOwnPropertyDescriptor( p, name ) ) === undefined ) p = Object.getPrototypeOf( p );
+	if ( p === null || q.get === undefined || q.set === undefined ) return false;
+	if ( key === undefined ? p !== _base3D : q.get.call( o ) !== o[ key ] ) return false;
+	if ( Reflect.deleteProperty( o, name ) === false ) return false;
+	o[ name ] = d.value;
+	return true;
+
+}
+
+// The fields the matrix kernel goes by. False: `o` is three's own code's from now on, which reads the public properties.
+function ownFields( o ) {
+
+	if ( ( hasOwn.call( o, 'matrixAutoUpdate' ) && ( typeof o.matrixAutoUpdate !== 'boolean' || adoptField( o, 'matrixAutoUpdate' ) === false ) ) ||
+		( hasOwn.call( o, 'matrixWorldAutoUpdate' ) && ( typeof o.matrixWorldAutoUpdate !== 'boolean' || adoptField( o, 'matrixWorldAutoUpdate' ) === false ) ) ||
+		( hasOwn.call( o, 'matrixWorldNeedsUpdate' ) && ( typeof o.matrixWorldNeedsUpdate !== 'boolean' || adoptField( o, 'matrixWorldNeedsUpdate' ) === false ) ) ||
+		( hasOwn.call( o, 'pivot' ) && adoptField( o, 'pivot' ) === false ) ||
+		( hasOwn.call( o, 'matrix' ) && adoptField( o, 'matrix' ) === false ) || // the setter: goes foreign, with the user's Matrix4
+		( hasOwn.call( o, 'matrixWorld' ) && adoptField( o, 'matrixWorld' ) === false ) ) goForeign( o );
+
+	return o[ kForeign ] === false;
+
+}
+
+/** The same for an object born before the kernel arrived, the first time three's own code updates it (h.wv, unused until then, says so). */
+export function pendingFields( o ) {
+
+	const h = o[ kSlot ];
+	if ( h.wv === - 1 ) { h.wv = 0; ownFields( o ); }
 
 }
 
@@ -1876,7 +1950,7 @@ function walk( o, parentPos, isNew ) {
 
 		const child = children[ c ];
 		const fresh = isNew || ( child[ kForeign ] === false && ( child[ kSlot ].t !== null || I32[ ( child[ kF ] - 12 ) >>> 2 ] !== i ) );
-		if ( fresh && child[ kForeign ] === false ) ownsTransform( child );
+		if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true );
 
 		if ( isBarrier( child, o ) ) {
 
@@ -1912,7 +1986,7 @@ function walkListed( o, parentPos, isNew ) {
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
-		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child ); walkListed( child, k, fresh ); } else _partial = true;
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child.parent === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true ); walkListed( child, k, fresh ); } else _partial = true;
 
 	}
 
@@ -1928,20 +2002,33 @@ function buildOrder( root, c ) {
 
 		c = root[ kOrder ] = { version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
 		segRegistry.register( c, c.seg );
+		if ( root[ kForeign ] === false ) ownsTransform( root, true );
 
 	}
 
-	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false;
+	// A getter or a Proxy of the user's may run in the walk, and update another tree: that build has these variables for
+	// itself and gives them back. Whatever happens they are let go of: they hold the scene.
+	const n0 = _n, b0 = _barriers, bat0 = _bat, bend0 = _bend, bup0 = _bup, ex0 = _ex, objs0 = _objs, p0 = _partial, s0 = _scratch;
+	if ( objs0 !== null ) _scratch = new Uint32Array( 3 << 11 );
 
 	try {
 
-		walk( root, 0, isNew );
+		return buildInto( root, c, isNew );
 
 	} finally {
 
-		_objs = null;
+		_n = n0; _barriers = b0; _bat = bat0; _bend = bend0; _bup = bup0; _ex = ex0; _objs = objs0; _partial = p0;
+		if ( objs0 !== null ) _scratch = s0;
 
 	}
+
+}
+
+function buildInto( root, c, isNew ) {
+
+	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false;
+
+	walk( root, 0, isNew );
 
 	const count = _n, nb = _barriers.length;
 	c.objs.length = count;
@@ -1963,7 +2050,6 @@ function buildOrder( root, c ) {
 	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
 	c.quietEpoch = - 1;
-	_barriers = null; _bat = null; _bend = null; _bup = null; _ex = null;
 	return c;
 
 }
@@ -2085,16 +2171,16 @@ export function updateTree( root, force, viaUWM ) {
 	}
 
 	let c = root[ kOrder ];
-	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.e.length > 0 ) ) c = buildOrder( root, c );
+	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || ( c.barriers !== null && c.late.m.length > 0 ) ) c = buildOrder( root, c );
 
 	const count = c.count, p = c.seg.ptr;
 	coverage.handled += c.covered;
 	const exl = c.ex, late = c.late, barriers = c.barriers;
-	const nex = exl.e.length;
+	const nex = exl.m.length;
 
 	if ( barriers === null ) {
 
-		const nlate = late.e.length;
+		const nlate = late.m.length;
 		if ( nex > 0 ) absorbList( exl, 0, nex );
 		if ( nlate > 0 ) absorbList( late, 0, nlate );
 		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
@@ -2128,7 +2214,7 @@ export function updateTree( root, force, viaUWM ) {
 		let end = cur;
 		while ( end < nex && epos[ end ] < at ) end ++;
 		if ( end > cur ) absorbList( exl, cur, end );
-		if ( late.e.length > 0 ) absorbList( late, 0, late.e.length ); // handed out by a child's code during this pass
+		if ( late.m.length > 0 ) absorbList( late, 0, late.m.length ); // handed out by a child's code during this pass
 
 		if ( quiet === true && ( U8[ ANY ] !== 0 || epoch !== e0 ) ) {
 
@@ -2153,7 +2239,7 @@ export function updateTree( root, force, viaUWM ) {
 		}
 
 		if ( end > cur ) refreshList( exl, cur, end );
-		if ( late.e.length > 0 ) refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );
+		if ( late.m.length > 0 ) refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );
 
 		cur = end;
 		if ( j === nb ) break;

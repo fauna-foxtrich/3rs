@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, worldOf, treeChanged, bumpTopology, updateTree, updateOne, registerObject3D, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, worldOf, treeChanged, bumpTopology, updateTree, updateOne, registerObject3D, pendingFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
@@ -168,7 +168,8 @@ function _pendingWorld( object ) {
 // ( with `below`, and an order of its own already: that has looked at the transform )
 function _kernelDriven( object, below ) {
 
-	if ( object[ kForeign ] !== false || object[ kPivot ] !== null || object.updateMatrix !== _organStock.updateMatrix || ( ( below !== true || object[ kOrder ] === undefined ) && ownsTransform( object ) === false ) ) return false;
+	if ( object[ kForeign ] === null ) pendingFields( object );
+	if ( object[ kForeign ] !== false || object.updateMatrix !== _organStock.updateMatrix || ( ( below !== true || object[ kOrder ] === undefined ) && ownsTransform( object ) === false ) || object[ kPivot ] !== null ) return false;
 	const parent = object.parent;
 	return parent === null || parent[ kForeign ] === false;
 
@@ -1959,7 +1960,7 @@ const _organStock = /*@__PURE__*/ ( () => {
 function _bindOrgans() {
 
 	_organsBound = true;
-	registerObject3D( _organStock );
+	registerObject3D( _organStock, Object3D.prototype );
 	cullRegisterObject3D( _organStock );
 	animRegisterObject3D( Object3D.prototype );
 	shadowRegister( _organStock );
