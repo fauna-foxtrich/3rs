@@ -3,7 +3,8 @@
 // differential run of the S7, S7b and S7c scenes (run.mjs --only shadowruns, shadowvsm, shadowpoint, shadowclip,
 // shadowunique, shadowgroups, shadowgroupedge, shadowbatched, shadownested; GL stream against pristine r187) must come out DIFFERENT. The file is patched in place and restored in
 // `finally`. Exit 0 when the scenes are IDENTICAL unmutated and every mutant is killed.
-// A mutant is [ name, ...text pairs ] on shadow.js, or [ name, { file, scenes }, ...pairs ]: on another file of src/wasm,
+// A mutant is [ name, ...text pairs ] on shadow.js, or [ name, { file, page, scenes }, ...pairs ]: on another file of src/wasm
+// (page: true, on this folder's page.html),
 // and / or run on those scenes only (S7c's mutants run on the S7c scenes; the unmutated run covers all eight).
 //   node 3rs/test/render/submit/mutants-s7.mjs        env: PORT (default 8566), STOCK_TREE (as run.mjs), ONLY (a regular
 //   expression on the mutants' names: those, and no unmutated run)
@@ -17,6 +18,8 @@ const tree = path.resolve( here, '../../../..' );
 const file = path.join( tree, 'src/wasm/shadow.js' );
 const S7C = 'shadowgroups:800,shadowgroupedge:300,shadowbatched:600,shadownested:400';
 const MUTANTS = [
+	// the test itself: the page's shadowMap.render counter unmarked (every walk then stock's): run.mjs's minimums must fail
+	[ 'page: shadowMap.render counter unmarked', { page: true, scenes: 'shadowruns:3000' }, '\tsm.render.__3rsObserver = true;', '' ],
 	[ 'no version check (alphaTest bump)', 'd.side !== side || d.version !== ver || d.wireframe', 'd.side !== side || d.wireframe' ],
 	[ 'no side check', 'd !== dm || d.side !== side ||', 'd !== dm ||' ],
 	[ 'no wireframe check on a material switch', ' || d.wireframe !== false || d.clippingPlanes', ' || d.clippingPlanes' ],
@@ -67,10 +70,10 @@ const MUTANTS = [
 const ALL = 'shadowruns:3000,shadowvsm:1500,shadowpoint:1500,shadowclip:1500,shadowunique:1200,' + S7C;
 const scenes = ( only = ALL ) => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', only ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8566' }, encoding: 'utf8' } );
-const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|Error/.test( s ) ).map( s => s.slice( 0, 40 ) ).slice( 0, 2 ).join( ' / ' );
+const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|BELOW|Error/.test( s ) ).map( s => s.slice( 0, 40 ) ).slice( 0, 2 ).join( ' / ' );
 const killed = r => /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0;
 
-const files = [ file, path.join( tree, 'src/wasm/cull.js' ), path.join( tree, 'src/wasm/render.js' ) ];
+const files = [ file, path.join( tree, 'src/wasm/cull.js' ), path.join( tree, 'src/wasm/render.js' ), path.join( here, 'page.html' ) ];
 const origs = files.map( f => fs.readFileSync( f, 'utf8' ) );
 const restore = () => files.forEach( ( f, i ) => fs.writeFileSync( f, origs[ i ] ) );
 let ok = true;
@@ -86,7 +89,7 @@ try {
 		if ( only !== null && only.test( name ) === false ) continue;
 
 		const meta = typeof rest[ 0 ] === 'object' ? rest.shift() : {};
-		const target = meta.file !== undefined ? path.join( tree, 'src/wasm', meta.file ) : file;
+		const target = meta.page === true ? path.join( here, 'page.html' ) : meta.file !== undefined ? path.join( tree, 'src/wasm', meta.file ) : file;
 		const pairs = rest, orig = origs[ files.indexOf( target ) ];
 		let m = orig, there = true;
 		for ( let j = 0; j < pairs.length; j += 2 ) { if ( m.split( pairs[ j ] ).length !== 2 ) there = false; else m = m.replace( pairs[ j ], pairs[ j + 1 ] ); }
