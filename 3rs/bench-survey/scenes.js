@@ -262,6 +262,23 @@ export async function build( THREE, kind, N, opts = {} ) {
 		camera.position.set( 1, 2 + side * 0.4, - 5 - side * 1.1 ); camera.lookAt( 0, 1, 0 );
 		mutate = () => { for ( let i = 0; i < mixers.length; i ++ ) mixers[ i ].update( 1 / 60 ); };
 
+	} else if ( kind === 'lod' ) {
+
+		// N LODs of three levels, the camera moving in and out over them, so that levels change in every frame
+		const side = Math.ceil( Math.sqrt( N ) );
+		baseLights( side );
+		const geos = [ new THREE.SphereGeometry( 0.5, 16, 12 ), new THREE.SphereGeometry( 0.5, 8, 6 ), new THREE.SphereGeometry( 0.5, 4, 3 ) ];
+		for ( let i = 0; i < N; i ++ ) {
+
+			const o = new THREE.LOD(); geos.forEach( ( g, l ) => o.addLevel( new THREE.Mesh( g, sharedMat ), l * side * 0.6 ) );
+			gridPos( i, side, 2, o.position ); scene.add( o ); meshes.push( o );
+
+		}
+
+		fitCamera( side, 2 );
+		const z0 = camera.position.z;
+		mutate = f => { camera.position.z = z0 * ( 0.75 + 0.35 * Math.sin( f * 0.02 ) ); camera.position.x = Math.sin( f * 0.013 ) * side * 0.2; camera.lookAt( 0, 0, 0 ); };
+
 	} else if ( kind === 'mixers' ) {
 
 		// many small mixers: N boxes, each with an AnimationMixer of its own playing one clip shared by all ( position,

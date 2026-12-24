@@ -15,3 +15,10 @@ Number 2, is anything slower than release 8: a scene of set 1 or 2 is a suspect 
   Every suspect is run again alone, 24 new pairs, with stock r187 and stock r188 beside them. It is slower when the
   new pairs alone give signed-rank |z| > 2 in the same direction; else it is reported as not confirmed. If stock r188 is slower than
   stock r187 by as much there, the reason is three's own.
+
+Added after sets 1 and 2, before the pages it speaks of (2026-12-24):
+Confirming round, 24 new pairs: mixers:5000, mixers:5000:onekey (app suspects) and gltf:1 (cpu, 1.08 and 1.10 in the two sets; no suspect
+  by the frame rule, looked at because both sets agree). Builds r187, r188, rel8, our188 = 9cb02e27, rel9 = 78506123.
+Release 9, 78506123 against 9cb02e27, 12 pairs: static:10000, moving:10000, unique:10000, mixed:10000, moving:10000:shadow,
+  unique-moving:10000:shadow, unique:10000:shadow+sort, lod:10000 (new), skin:50, static:10000:own. Same rule as above:
+  suspect when the 95 % interval of the frame ratio rel9 / our188 lies wholly above 1, confirmed by 24 new pairs, |z| > 2.
