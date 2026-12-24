@@ -357,6 +357,23 @@ export async function build( THREE, kind, N, opts = {} ) {
 
 	} else throw new Error( 'unknown scene ' + kind );
 
+	if ( opts.read === true ) {
+
+		// `:read`: after the first frame the app reads every mesh's matrixWorld once ( for a sound, a label, a physics body )
+		const inner = mutate;
+		let sum = 0;
+		mutate = f => {
+
+			if ( f === 1 ) { for ( const m of meshes ) sum += m.matrixWorld.elements[ 12 ]; if ( Number.isNaN( sum ) ) throw new Error( 'matrixWorld' ); }
+			if ( inner !== null ) inner( f );
+
+		};
+
+	}
+
+	// `:sort`: the app's own opaque sort, an ordinary compare function ( front to back, ties by id )
+	if ( opts.sort === true ) renderer.setOpaqueSort( ( a, b ) => a.z - b.z || a.id - b.id );
+
 	const draw = draw0 || ( () => renderer.render( scene, camera ) );
 	const dispose = () => {
 
