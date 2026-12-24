@@ -519,7 +519,7 @@ class Pipelines extends DataMap {
 	 */
 	_needsRenderUpdate( renderObject, data ) {
 
-		return data.pipeline === undefined || this.backend.needsRenderUpdate( renderObject );
+		return this.backend.needsRenderUpdate( renderObject ) || data.pipeline === undefined;
 
 	}
 

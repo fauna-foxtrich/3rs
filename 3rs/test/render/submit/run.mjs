@@ -4,12 +4,13 @@
 //   node 3rs/test/render/submit/run.mjs [--only flat:1000,hooks:5000] [--dump-last] [--nodecline]
 // --dump-last: the dump only after the last frame (earlier frames then keep the mirrors' column path: nothing has
 // handed the matrices out); --nodecline: the organ never declines a list (__3RS.submitDecline = false), so the
-// hook-heavy scenes stay planned.   env: STOCK_TREE (default /home/giblfiz/hearth/3rs-three-r187), PORT (8564)
+// hook-heavy scenes stay planned.   env: STOCK_TREE (default: the release 3rs/stock.mjs names), PORT (8564)
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pristine } from '../../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
@@ -69,7 +70,7 @@ const EXPECT = {
 	'ownaccessor:1500': { fast: 2985, heads: 14, sfast: 2248 }
 };
 const COUNTERS = [ 'fast', 'heads', 'held', 'hlive', 'restale', 'sfast', 'sgroups', 'sbatched', 'snested' ];
-const STOCK = process.env.STOCK_TREE || '/home/giblfiz/hearth/3rs-three-r187';
+const STOCK = pristine( { full: true } ); // STOCK_TREE, else the release 3rs/stock.mjs names
 const roots = { '/stock/': STOCK, '/s5/': tree, '/mvt/': path.join( tree, '3rs/test/mv' ), '/t/': here };
 const args = process.argv.slice( 2 );
 const opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };

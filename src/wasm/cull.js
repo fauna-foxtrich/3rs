@@ -859,7 +859,7 @@ function updateLods( c, ord, camera ) {
 		if ( lod.autoUpdate !== true ) continue;
 
 		const levels = lod.levels, l = levels.length, f = lodFlags[ j ], at = j * LOD_LEVELS;
-		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0;
+		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0 && lod.transition !== true; // r188's transition: update()'s (3rs/UPSTREAM.md)
 
 		for ( let i = 0; i < l && own; i ++ ) {
 
@@ -897,6 +897,7 @@ function updateLods( c, ord, camera ) {
 		}
 
 		if ( lod._currentLevel !== i - 1 ) { _lodLog.push( lodPos[ j ], lod, lod._currentLevel ); lod._currentLevel = i - 1; }
+		if ( lod._transitionProgress !== 0 ) lod._transitionProgress = 0; // r188: update() sets it so, out of transition
 
 		for ( let q = 0; q < l; q ++ ) {
 

@@ -61,7 +61,7 @@ class ExtrudeGeometry extends BufferGeometry {
 		// 3rs: every shape (sampling, bevels, triangulation, faces, world UVs) in one wasm call;
 		// null = a custom curve or option the kernel does not mirror, the JS below runs instead
 
-		if ( options !== null && options !== undefined && options.UVGenerator === undefined && ShapeUtils.triangulateShape === _stockTriangulate && ShapeUtils.isClockWise === _stockIsClockWise && shapeOn() ) {
+		if ( options !== null && options !== undefined && options.UVGenerator === undefined && ShapeUtils.triangulateShape === _stockTriangulate && ShapeUtils.isClockWise === _stockIsClockWise && shapeOn() && shapes.every( _noHoles ) ) {
 
 			const fast = extrudeBuffers( shapes, options );
 
@@ -176,17 +176,17 @@ class ExtrudeGeometry extends BufferGeometry {
 
 				vertices = vertices.reverse();
 
-				// Maybe we should also check if holes are in the opposite direction, just to be safe ...
+			}
 
-				for ( let h = 0, hl = holes.length; h < hl; h ++ ) {
+			// Holes must wind opposite to the shape, whatever direction the shape was drawn in
 
-					const ahole = holes[ h ];
+			for ( let h = 0, hl = holes.length; h < hl; h ++ ) {
 
-					if ( ShapeUtils.isClockWise( ahole ) ) {
+				const ahole = holes[ h ];
 
-						holes[ h ] = ahole.reverse();
+				if ( ShapeUtils.isClockWise( ahole ) ) {
 
-					}
+					holes[ h ] = ahole.reverse();
 
 				}
 
@@ -927,7 +927,8 @@ function toJSON( shapes, options, data ) {
  * @property {number} [steps=1] - Number of points used for subdividing segments along the depth of the extruded spline.
  * @property {number} [depth=1] - Depth to extrude the shape.
  * @property {boolean} [bevelEnabled=true] - Whether to beveling to the shape or not.
- * @property {number} [bevelThickness=0.2] - How deep into the original shape the bevel goes.
+ * @property {number} [bevelThickness=0.2] - How far the bevel extends along the extrusion axis, below `z = 0`
+ * and beyond `depth`. With bevels enabled, the total thickness is `depth + 2 * bevelThickness`.
  * @property {number} [bevelSize=bevelThickness-0.1] - Distance from the shape outline that the bevel extends.
  * @property {number} [bevelOffset=0] - Distance from the shape outline that the bevel starts.
  * @property {number} [bevelSegments=3] - Number of bevel layers.
@@ -938,5 +939,7 @@ function toJSON( shapes, options, data ) {
 // 3rs: the steps the kernel stands in for, before user code can patch them
 const _stockTriangulate = /*@__PURE__*/ ( () => ShapeUtils.triangulateShape )();
 const _stockIsClockWise = /*@__PURE__*/ ( () => ShapeUtils.isClockWise )();
+// 3rs: r188 rewinds a clockwise hole whatever the outline's direction; the kernel still does it only for a reversed outline (3rs/UPSTREAM.md)
+const _noHoles = shape => ! ( shape.holes && shape.holes.length > 0 );
 
 export { ExtrudeGeometry };

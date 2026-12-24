@@ -1,6 +1,6 @@
 import { LinearFilter, LinearMipmapLinearFilter, LinearMipmapNearestFilter, NearestFilter, NearestMipmapLinearFilter, NearestMipmapNearestFilter, RGBAFormat, DepthFormat, DepthStencilFormat, UnsignedIntType, FloatType, MirroredRepeatWrapping, ClampToEdgeWrapping, RepeatWrapping, UnsignedByteType, NoColorSpace, LinearSRGBColorSpace, NeverCompare, AlwaysCompare, LessCompare, LessEqualCompare, EqualCompare, GreaterEqualCompare, GreaterCompare, NotEqualCompare, SRGBTransfer, LinearTransfer, UnsignedShortType, UnsignedInt248Type } from '../../constants.js';
 import { hookTexture } from '../../wasm/render.js';
-import { createElementNS, warn, error } from '../../utils.js';
+import { createElementNS, warn, warnOnce, error } from '../../utils.js';
 import { ColorManagement } from '../../math/ColorManagement.js';
 import { Vector2 } from '../../math/Vector2.js';
 import { getByteLength } from '../../extras/TextureUtils.js';
@@ -110,6 +110,12 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 	}
 
 	function textureNeedsGenerateMipmaps( texture ) {
+
+		if ( texture.type === FloatType && ( extensions.has( 'OES_texture_float_linear' ) === false || extensions.has( 'EXT_color_buffer_float' ) === false ) ) {
+
+			return false;
+
+		}
 
 		return texture.generateMipmaps;
 
@@ -725,11 +731,19 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 	function setTextureParameters( textureType, texture ) {
 
-		if ( texture.type === FloatType && extensions.has( 'OES_texture_float_linear' ) === false &&
-			( texture.magFilter === LinearFilter || texture.magFilter === LinearMipmapNearestFilter || texture.magFilter === NearestMipmapLinearFilter || texture.magFilter === LinearMipmapLinearFilter ||
-			texture.minFilter === LinearFilter || texture.minFilter === LinearMipmapNearestFilter || texture.minFilter === NearestMipmapLinearFilter || texture.minFilter === LinearMipmapLinearFilter ) ) {
+		let magFilter = texture.magFilter;
+		let minFilter = texture.minFilter;
 
-			warn( 'WebGLRenderer: Unable to use linear filtering with floating point textures. OES_texture_float_linear not supported on this device.' );
+		if ( texture.type === FloatType && texture.format !== DepthFormat && texture.format !== DepthStencilFormat && extensions.has( 'OES_texture_float_linear' ) === false ) {
+
+			if ( magFilter !== NearestFilter || ( minFilter !== NearestFilter && minFilter !== NearestMipmapNearestFilter ) ) {
+
+				warnOnce( 'WebGLRenderer: Unable to use linear filtering with floating point textures. OES_texture_float_linear not supported on this device. Falling back to nearest filtering.' );
+
+			}
+
+			magFilter = NearestFilter;
+			minFilter = ( minFilter !== NearestFilter && minFilter !== LinearFilter && texture.mipmaps.length > 0 ) ? NearestMipmapNearestFilter : NearestFilter;
 
 		}
 
@@ -742,8 +756,8 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 		}
 
-		_gl.texParameteri( textureType, _gl.TEXTURE_MAG_FILTER, filterToGL[ texture.magFilter ] );
-		_gl.texParameteri( textureType, _gl.TEXTURE_MIN_FILTER, filterToGL[ texture.minFilter ] );
+		_gl.texParameteri( textureType, _gl.TEXTURE_MAG_FILTER, filterToGL[ magFilter ] );
+		_gl.texParameteri( textureType, _gl.TEXTURE_MIN_FILTER, filterToGL[ minFilter ] );
 
 		if ( texture.compareFunction ) {
 
@@ -1321,16 +1335,13 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 			} else if ( texture.isHTMLTexture ) {
 
-				if ( 'texElementImage2D' in _gl ) {
+				if ( typeof _gl.texElementSubImage2D === 'function' ) {
 
 					const canvas = _gl.canvas;
 
-					// Ensure the canvas supports HTML-in-Canvas and the element is a child.
-					if ( ! canvas.hasAttribute( 'layoutsubtree' ) ) {
-
-						canvas.setAttribute( 'layoutsubtree', 'true' );
-
-					}
+					// Ensure the canvas supports HTML-in-Canvas and the element is a drawable child.
+					if ( canvas.getAttribute( 'content' ) !== 'drawable' ) canvas.setAttribute( 'content', 'drawable' );
+					if ( ! image.hasAttribute( 'drawable' ) ) image.setAttribute( 'drawable', '' );
 
 					if ( image.parentNode !== canvas ) {
 
@@ -1360,24 +1371,41 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 					}
 
-					if ( _gl.texElementImage2D.length === 3 ) {
+					// The snapshot is copied into existing storage, sized to the element snapshot.
 
-						// Chrome 150+
+					let size;
 
-						_gl.texElementImage2D( _gl.TEXTURE_2D, _gl.RGBA8, image );
+					try {
 
-					} else {
+						size = canvas.getElementImageDefaultSize( image );
 
-						// Chrome 138 - 149
+					} catch ( e ) {
 
-						const level = 0;
-						const internalFormat = _gl.RGBA;
-						const srcFormat = _gl.RGBA;
-						const srcType = _gl.UNSIGNED_BYTE;
+						if ( e.name !== 'InvalidStateError' ) throw e;
 
-						_gl.texElementImage2D( _gl.TEXTURE_2D, level, internalFormat, srcFormat, srcType, image );
+						// No paint record yet. The texture stays marked for upload and is retried next frame.
+						canvas.requestPaint();
+						return;
 
 					}
+
+					// Default sizes are fractional, whereas the copy is rounded up.
+					const width = Math.ceil( size.width );
+					const height = Math.ceil( size.height );
+
+					if ( width === 0 || height === 0 ) return;
+
+					// Allocate only on first upload or when the size changes; re-allocating resets the contents.
+					if ( allocateMemory || textureProperties.__width !== width || textureProperties.__height !== height ) {
+
+						state.texImage2D( _gl.TEXTURE_2D, 0, _gl.RGBA8, width, height, 0, _gl.RGBA, _gl.UNSIGNED_BYTE, null );
+						textureProperties.__width = width;
+						textureProperties.__height = height;
+
+					}
+
+					// The destination size makes the copy fill the texture regardless of the canvas size.
+					_gl.texElementSubImage2D( _gl.TEXTURE_2D, 0, 0, 0, image, { width, height } );
 
 					_gl.texParameteri( _gl.TEXTURE_2D, _gl.TEXTURE_MIN_FILTER, _gl.LINEAR );
 					_gl.texParameteri( _gl.TEXTURE_2D, _gl.TEXTURE_WRAP_S, _gl.CLAMP_TO_EDGE );

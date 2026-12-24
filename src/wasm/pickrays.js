@@ -251,17 +251,22 @@ function points( object, raycaster, intersects, ray, limit, matrixWorld, test, p
 
 }
 
+const SKIN_R188 = false;
+
 /** Mesh._computeIntersections. `check`: Mesh.js's checkGeometryIntersection. */
 function mesh( object, raycaster, intersects, ray, check ) {
 
 	const three = own.mesh.getVertexPosition, f = object.getVertexPosition;
 	if ( ray.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read ) return false;
+	if ( object.getVertexAttribute !== own.mesh.getVertexAttribute || own.mesh.proto.getVertexAttribute !== own.mesh.getVertexAttribute ) return tally( false ); // r188: getVertexPosition goes through getVertexAttribute (SkinnedMesh's skins)
 	if ( f === three && raycastMesh( object, raycaster, intersects, ray, check ) ) return true;
 
 	// what the BVH declined (morphed, skinned, integer positions ...): every triangle in one call
 	const drawn = object.geometry.index || object.geometry.attributes.position;
 	if ( drawn === undefined || ! ( drawn.count >= 3 * MIN.deformed ) ) return tally( false ); // the least of the minimums, first
-	const skin = own.skin !== null && f === own.skin.getVertexPosition && object.applyBoneTransform === own.skin.applyBoneTransform && own.mesh.proto.getVertexPosition === three;
+	// r188: SkinnedMesh applies boneInverse, then the bone's world, to the vector; pick_skin multiplies the matrices first (r187).
+	// Skinned meshes are stock's until picking follows (3rs/UPSTREAM.md), and they arrive here only through getVertexAttribute's check above
+	const skin = SKIN_R188 && own.skin !== null && f === own.skin.getVertexPosition && object.applyBoneTransform === own.skin.applyBoneTransform && own.mesh.proto.getVertexPosition === three;
 	const done = tally( ( f === three || skin ) && triangles( object, raycaster, intersects, ray, check, skin, drawn ) );
 	if ( done === false ) raycastSlow( object.geometry );
 	return done;

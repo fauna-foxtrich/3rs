@@ -1,0 +1,50 @@
+# Following a new three.js release
+
+3rs follows one stock release at a time. `3rs/stock.mjs` names it: `STOCK_REF` is our commit of the release's tree, and `STOCK_REVISION` is its REVISION. Every differential harness takes its pristine tree from there, so changing the stock release is a one-line change:
+- first-touch, children, objects, identity, retain, random-render, webgpu-reads
+- the GL comparison (test/render/submit)
+- mv and ecosystem
+
+The gate is maintainer-only. It still has its own default (`3rs/gate/lib/speed.mjs`, `STOCK_REF`). Until it imports 3rs/stock.mjs, pass `--stock <STOCK_REF>` to it.
+
+Stock releases are commits in our history: r187 is 7e89746, and r188 is ec2c9f8, whose parent is 7e89746. So a release step is an ordinary three-way merge with the right base. Upstream's r187 → r188 changes are applied to our tree, and examples/, test/, build/ and docs come over as upstream has them. After the step, `git diff <STOCK_REF> HEAD` is only our work.
+
+## Recipe
+
+1. Make a worktree from trunk, link node_modules, and run `sh 3rs/upstream.sh r189`. The script:
+   - builds the release's tree from a clone that has the tag (a shallow clone is enough);
+   - commits it with the current `STOCK_REF` as parent;
+   - starts `git merge --no-commit` of it;
+   - lists the conflicts.
+2. Resolve the conflicts. Keep each of our hooks and take upstream's code around it. For a file upstream rewrote or removed, take theirs: here that was LightProbeGenerator (removed) and mergeVertices (rewritten). Then decline our fast path where it no longer mirrors the new code. `.github/` stays deleted.
+3. Map what the release changed that we reproduce. This means every src/ file both sides changed, plus files we do not edit but copy in Rust or in `src/wasm` (math, interpolants, curves, the WebGL render lists, objects, the shadow map, the binding states). Use a code-only diff (`git diff -U0 PREV STOCK -- f | grep -vE '^[+-]\s*(\*|//)'`): most of a release is comments. For each behaviour change, either follow it, or make the organ decline that case to three's code, and list it below.
+4. Set `STOCK_REF` and `STOCK_REVISION` in 3rs/stock.mjs. Run three's unit tests (`PUPPETEER_EXECUTABLE_PATH=/opt/google/chrome/chrome PORT=… npm run test-unit`), the gate with `--stock`, and the differential suites. Then commit the merge.
+
+## r188 (2026-12-24): what is still three's code, until the organ follows
+
+| organ | r188's change | ours now | the suite that shows it |
+|---|---|---|---|
+| picking | Mesh.getVertexPosition goes through getVertexAttribute; uv, uv1 and normal of a hit are interpolated through morphs and skinning | pickrays takes a mesh only when getVertexAttribute is Mesh's own | test/picking, random-render |
+| picking | SkinnedMesh.applyBoneTransform: boneInverse, then the bone's world, applied to the vector (not their product); normals and tangents skinned as directions | skinned meshes are three's (`SKIN_R188`, pickrays.js) | test/picking |
+| anim | the same order in skinned bounds | SkinnedMesh.computeBoundingBox and computeBoundingSphere are three's (`SKIN_R188`, SkinnedMesh.js) | test/anim |
+| clips | makeClipAdditive multiplies every quaternion of a cubic-spline key, tangents included | quaternion tracks with a value size other than 4 are three's (AnimationUtils.js) | test/anim |
+| anim | the mixer keeps Maps; AnimationAction resets `_cachedIndex` when endings change; setTime resets `_loopCount`; PropertyBinding refuses unsafe keys | merged into three's files; nothing declined. Still to check: whether the kernel's interpolant cache sees the reset | test/anim |
+| data | Float16BufferAttribute holds a Float16Array, not half-float bits | data.js declines every Float16 attribute (`read`, `dataApply`) | test/data |
+| geom, data | computeTangents clamps groups to the index and gives a degenerate tangent a direction | both kernels skipped (`TANGENTS_R188`, BufferGeometry.js) | test/data, unit |
+| solids | CapsuleGeometry turned the sign of the caps' uOffset | buildCapsule declines (`CAPSULE_R188`) | unit, test/data |
+| shape | ExtrudeGeometry rewinds a clockwise hole whatever the outline's direction | shapes with holes are three's (ExtrudeGeometry.js `_noHoles`) | test/data |
+| geom | mergeVertices rewritten (typed arrays, a hash table, NaN as 0.5) | our fast path is gone; r188's runs (BufferGeometryUtils.js) | test/data |
+| image | LightProbeGenerator removed | r188's stub; `imageProbe` is unused | — |
+| batched | `_updateDrawParameters( …, indirectTexture )` for nested WebGPU renders | batchedUpdate only for the object's own indirect texture | test/render (shadowbatched) |
+| cull | LOD `transition` | a LOD in transition is updated by three's update(); `_transitionProgress` is reset as update() does | test/cull, children |
+| matrix | updateWorldMatrix returns whether it computed this world matrix, and a parent's true forces the child | followed: the kernel path returns stock's value (Object3D.js) | children, first-touch, unit |
+
+**Followed by the merge alone:**
+- the Line and Points threshold (computed in three's file and passed to the kernel);
+- BatchedMesh's sphere-first raycast and its min-heap ids;
+- r188's WebGLRenderer changes (viewport rounding, READ_FRAMEBUFFER, output resize; none in what submit mirrors);
+- the NodeMaterialObserver rewrite (ours and r188's did the same thing; see reports/to-r188.md).
+
+## See also
+- 3rs/stock.mjs, 3rs/upstream.sh
+- reports/to-r188.md

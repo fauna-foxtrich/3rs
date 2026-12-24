@@ -263,7 +263,10 @@ export function buildTorusKnot( geometry, radius, tube, tubularSegments, radialS
 }
 
 /** Every parameter but `radius` already clamped by the caller. */
+const CAPSULE_R188 = false;
 export function buildCapsule( geometry, radius, height, capSegments, radialSegments, heightSegments ) {
+
+	if ( CAPSULE_R188 === false ) return declined(); // r188 turned the sign of the caps' uOffset; the kernel's is r187's (3rs/UPSTREAM.md)
 
 	if ( ! finite( radius ) || ! finite( height ) || ! count( capSegments ) || ! count( radialSegments ) || ! count( heightSegments ) ) return declined();
 	const rows = capSegments * 2 + heightSegments;

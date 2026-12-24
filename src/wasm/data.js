@@ -68,7 +68,7 @@ function blocks( list, fn ) {
 // element (whole rows go through scratch, and copying a wide one costs more than the loop saves).
 function read( a, row = 48 ) {
 
-	if ( ! a ) return null;
+	if ( ! a || a.isFloat16BufferAttribute === true ) return null; // r188: a Float16Array now, not half-float bits; stock's until this organ follows (3rs/UPSTREAM.md)
 	const half = a.isFloat16BufferAttribute === true, data = a.isInterleavedBufferAttribute === true ? a.data : null, array = data !== null ? data.array : a.array;
 	if ( ! array || ! ( array.byteLength <= a.count * ( ALWAYS ? Infinity : row ) ) || same( a, data !== null ? own.interleaved : ( half ? own.half : own.plain ) ) === false ) return null;
 	return lane( array, kind( array ) * ( half ? 2 : 1 ), data !== null ? data.stride : a.itemSize, data !== null ? a.offset : 0, a.count, a.normalized ? ( half ? 65535 : a._normalizationScale || - 1 ) : 0 );
@@ -126,6 +126,7 @@ const as = C => ( b, p, n ) => new C( b.slice( p, p + n ) );
  */
 export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => {
 
+	if ( a.isFloat16BufferAttribute === true ) return false; // r188: stock's (see read)
 	const half = a.isFloat16BufferAttribute, l = [ read( a, 32 ) ], e = m ? m.elements : [], go = l => run( op, l, 0, e );
 	if ( ! ( a.normalized || half || big( a.count, op !== 4 && /^F/.test( a.array[ Symbol.toStringTag ] ) ? 20000 : Infinity ) ) || ( op === 1 && a.itemSize !== 3 ) ) return false;
 	return half ? go( l ) : blocks( l, go ); // a half float can turn out to be three's half-way

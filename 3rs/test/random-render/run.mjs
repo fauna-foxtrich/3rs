@@ -1,17 +1,18 @@
-// Random renders and the "doors" by which user code gets into one, on pristine r187 and on this tree, compared call for call. No browser.
+// Random renders and the "doors" by which user code gets into one, on pristine stock three and on this tree, compared call for call. No browser.
 //   node 3rs/test/random-render/run.mjs [--seeds 1-60] [--tree DIR] [--doors | --scenes] [--one SEED --mode N] [--jobs 1]
 // Scenes go in blocks of 10 seeds. One that takes longer than LIMIT on both trees (an object below itself, walked for ever) is left out and named;
 // on one tree only it is a difference.
 // scenes.mjs  whole random scenes: found that a hook's change to a mesh drawn earlier was missed when glass has the opaque list drawn twice
 // doors.mjs   each place where three runs user code during a render, times each thing it may change for the draws after it
-// Pristine r187 is STOCK_TREE, or taken from git into the temp directory. Exit 1 on a difference that KNOWN does not name.
+// Pristine stock three (3rs/stock.mjs) is STOCK_TREE, or taken from git into the temp directory. Exit 1 on a difference that KNOWN does not name.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
-const here = path.dirname( fileURLToPath( import.meta.url ) ), own = path.resolve( here, '../../..' ), R187 = '7e89746a687b';
+const here = path.dirname( fileURLToPath( import.meta.url ) ), own = path.resolve( here, '../../..' );
 const args = process.argv.slice( 2 ), has = k => args.includes( '--' + k ), opt = ( k, d ) => has( k ) ? args[ args.indexOf( '--' + k ) + 1 ] : d;
 const tree = path.resolve( opt( 'tree', own ) ), MODES = [ {}, { FORCE: 1, MANY: 1 }, { THROW: 1, FORCE: 1, MANY: 1 }, { OWN: 1, FORCE: 1, MANY: 1 }, { FORCE: 1, MANY: 1, NO: 'hooks,kinds' } ];
 os.setPriority( Math.max( os.getPriority(), 15 ) );
@@ -23,10 +24,10 @@ const KNOWN = [ /^\w+ \| (background\.updateMatrix|map\.updateMatrix|info\.reset
 function pristine() {
 
 	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + R187 + '-' + os.userInfo().uid );
+	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
 	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
 	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', own, 'archive', R187, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
+	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', own, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
 	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
 	fs.renameSync( tmp, dir );
 	return dir;

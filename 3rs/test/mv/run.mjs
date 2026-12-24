@@ -10,10 +10,11 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { SCENES } from './scenes.js';
+import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../..' );
-const STOCK = process.env.STOCK_BUILD || '/home/giblfiz/hearth/3rs-three-r187/build';
+const STOCK = process.env.STOCK_BUILD || path.join( pristine( { full: true } ), 'build' ); // the release 3rs/stock.mjs names
 const roots = { '/stock/': STOCK, '/mv/': process.env.MV_BUILD || path.join( tree, '3rs/bench/.out/mv' ), '/t/': here };
 const args = process.argv.slice( 2 );
 const opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };

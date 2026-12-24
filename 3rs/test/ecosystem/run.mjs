@@ -11,7 +11,7 @@ import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os'
 import { fileURLToPath } from 'node:url';
 
 const here = fileURLToPath( new URL( '.', import.meta.url ) ), tree = process.env.ECO_TREE || path.resolve( here, '../../..' ); // ECO_TREE: another 3rs tree to test
-const STOCK = process.env.STOCK_TREE || '/home/giblfiz/hearth/3rs-three-r187', LIBS = process.env.ECO_LIBS;
+const STOCK = pristine( { full: true } ), LIBS = process.env.ECO_LIBS;
 if ( ! LIBS ) throw new Error( 'set ECO_LIBS to the folder install.sh made' );
 const OUT = process.env.ECO_OUT || fs.mkdtempSync( path.join( os.tmpdir(), 'eco-' ) );
 const libs = createRequire( path.join( LIBS, 'package.json' ) );
@@ -27,6 +27,7 @@ const picked = argv.length ? all.filter( f => argv.some( a => path.basename( f )
 const COUNTERS = `
 import * as slab from './src/wasm/slab.js'; import * as cull from './src/wasm/cull.js'; import * as submit from './src/wasm/submit.js'; import * as shadow from './src/wasm/shadow.js';
 import * as anim from './src/wasm/anim.js'; import * as raycast from './src/wasm/raycast.js'; import * as geom from './src/wasm/geom.js'; import * as shape from './src/wasm/shape.js'; import * as batched from './src/wasm/batched.js';
+import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 export const arrive = async () => { if ( slab.slab._compiled ) { await slab.slab._compiled(); slab.slab.arrive(); } };
 export const held = scene => { let n = 0, h = 0; scene.traverse( o => { if ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) { n ++; if ( slab.isHandedOut( o ) & 2 ) h ++; } } ); return h + ' of ' + n; };
 export const read = () => Object.fromEntries( Object.entries( { matrix: slab, cull, submit, shadow, anim, raycast, geom, shape, batched } ).map( ( [ k, m ] ) => [ k, [ m.coverage.handled, m.coverage.declined ] ] ) );`;
