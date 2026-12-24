@@ -29,9 +29,10 @@ const SCENARIOS = [
 	[ 'raycast-rays.js', CORE, { raycastMinTriangles: 0 }, 'raycast' ],
 	[ 'geom-ops.js', FULL, { alwaysWasm: true }, 'geom', 'heavy' ],
 	[ 'shape-ops.js', FULL, { alwaysWasm: true }, 'shape', 'heavy' ],
+	[ 'solids-ops.js', CORE, { alwaysWasm: true }, 'solids', 'heavy' ],
 	[ 'batched.js', CORE, {}, 'batched', 'heavy' ]
 ];
-const ORGANS = [ 'anim', 'batched', 'geom', 'raycast', 'shape' ];
+const ORGANS = [ 'anim', 'batched', 'geom', 'raycast', 'shape', 'solids' ];
 const SEED = 0x3A5;
 
 let runs = 0;

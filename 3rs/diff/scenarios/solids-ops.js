@@ -15,6 +15,9 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 	// geom organ, and that one does not look at those (as on trunk; see 3rs/reports/port-shapes.md).
 	let normals = true;
 
+	// not where this runs with the organ off, or with modules that arrive while it does (async.scenario.mjs)
+	const cfg = globalThis.__3RS, mustRun = cfg.deferKernel !== true && ! ( Array.isArray( cfg.off ) && cfg.off.includes( 'solids' ) );
+
 	const geo = ( label, g ) => {
 
 		const names = Object.keys( g.attributes );
@@ -43,7 +46,7 @@ export function run( { THREE, rng, record, int, pick, side } ) {
 
 		}
 
-		if ( sure && side === 'B' && ! ( Array.isArray( globalThis.__3RS.off ) && globalThis.__3RS.off.includes( 'solids' ) ) && coverage.handled === h ) throw new Error( label + ': the kernel did not build it' );
+		if ( sure && side === 'B' && mustRun && coverage.handled === h ) throw new Error( label + ': the kernel did not build it' );
 		geo( label, g );
 		return g;
 

@@ -1083,7 +1083,6 @@ const PATH_getPoint = /*@__PURE__*/ ( () => CurvePath.prototype.getPoint )();
 const PATH_getLength = /*@__PURE__*/ ( () => CurvePath.prototype.getLength )();
 const PATH_getCurveLengths = /*@__PURE__*/ ( () => CurvePath.prototype.getCurveLengths )();
 const C_getLength = /*@__PURE__*/ ( () => Curve.prototype.getLength )();
-const MIN_PATH_SPACED = ALWAYS ? 0 : 0;
 
 /** CurvePath.prototype.getSpacedPoints. Array of Vector2 / Vector3 or null for stock. */
 function pathSpaced_( path, divisions ) {
@@ -1733,7 +1732,9 @@ const curveLengthsHook = ( c, d ) => curveWorth( c, d, MIN_LENGTHS, MIN_LENGTHS_
 const curveSpacedHook = ( c, d ) => curveWorth( c, d, MIN_SPACED, MIN_SPACED_K ) ? ( shapeOn() ? curveSpaced( c, d ) : null ) : declined();
 const pathPointsHook = ( p, d ) => pathWorth( p, d ) ? ( shapeOn() ? pathPoints( p, d ) : null ) : declined();
 
-const pathSpacedHook = ( p, d ) => validDiv( d ) && d >= MIN_PATH_SPACED ? ( shapeOn() ? pathSpaced( p, d ) : null ) : declined();
+// A call copies every curve's arc-length table: with 4 curves the kernel wins from about 18 points (Mac), and each curve
+// more costs it about 4.
+const pathSpacedHook = ( p, d ) => validDiv( d ) && ( ALWAYS || ( Array.isArray( p.curves ) && d >= 12 + 6 * p.curves.length ) ) ? ( shapeOn() ? pathSpaced( p, d ) : null ) : declined();
 
 // Curve.js cannot import this module (it imports the curve classes), so the curve samplers are handed to it
 // through its `_3rs` slots: on the first call through any door of this organ, never on import (SEAM.md bundle

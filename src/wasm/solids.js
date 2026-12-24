@@ -27,9 +27,9 @@ import { Vector3 } from '../math/Vector3.js';
 
 const ALWAYS = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )();
 
-// Below these sizes stock runs (measured, 3rs/reports/port-shapes.md): vertices of a shape, corners of a mesh.
-const MIN_VERTICES = ALWAYS ? 0 : 0;
-const MIN_CORNERS = ALWAYS ? 0 : 0;
+// Below this many vertices a shape is stock's (measured, 3rs/reports/port-shapes.md: a circle of 3 segments x0.97, of 8
+// x1.11). The edge extractors have no such size: x1.5 for a single triangle.
+const MIN_VERTICES = ALWAYS ? 0 : 10;
 
 /** Escape-hatch coverage: shapes built by the kernel, and shapes handed back to stock. */
 export const coverage = { handled: 0, declined: 0 };
@@ -409,7 +409,7 @@ function buildEdgeList( geometry, position, index, n, groups, threshold ) {
 
 export function buildEdges( geometry, index, position, indexCount, thresholdDot ) {
 
-	if ( ! ( indexCount >= MIN_CORNERS ) || ! Number.isInteger( indexCount / 3 ) || index === undefined ) return declined();
+	if ( ! ( indexCount >= 0 ) || ! Number.isInteger( indexCount / 3 ) || index === undefined ) return declined();
 	return buildEdgeList( geometry, position, index, indexCount, null, thresholdDot );
 
 }
@@ -446,7 +446,6 @@ export function buildWireframe( geometry, source ) {
 
 	}
 
-	if ( n < MIN_CORNERS ) return declined();
 	return buildEdgeList( geometry, position, index, n, list, 0 );
 
 }
