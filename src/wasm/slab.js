@@ -1624,14 +1624,15 @@ export function lent( o ) {
 	do source = Object.getPrototypeOf( source ); while ( _hasOwn.call( source, kI ) === false );
 
 	shareWorld( source, source.matrixWorld );
-	const mv = new Matrix4(), nm = new Matrix3(), hidden = value => ( { value } );
-	const plain = name => ( { value: source[ name ], writable: true, enumerable: true, configurable: true } );
+	const mv = _hasOwn.call( o, 'modelViewMatrix' ) ? o.modelViewMatrix : new Matrix4(), nm = _hasOwn.call( o, 'normalMatrix' ) ? o.normalMatrix : new Matrix3(), hidden = value => ( { value } );
+	const plain = name => Object.getOwnPropertyDescriptor( o, name ) || { value: source[ name ], writable: true, enumerable: true, configurable: true }; // ( Object.create( mesh, { ... } ) )
 	Object.defineProperties( o, {
 		matrix: plain( 'matrix' ), matrixWorld: plain( 'matrixWorld' ), pivot: plain( 'pivot' ),
 		matrixAutoUpdate: plain( 'matrixAutoUpdate' ), matrixWorldAutoUpdate: plain( 'matrixWorldAutoUpdate' ), matrixWorldNeedsUpdate: plain( 'matrixWorldNeedsUpdate' ),
 		modelViewMatrix: hidden( mv ), normalMatrix: hidden( nm ), [ kMV ]: hidden( mv ), [ kNM ]: hidden( nm ),
 		[ kI ]: hidden( undefined ), [ kF ]: hidden( undefined ), [ kC ]: hidden( undefined ), [ kSlot ]: hidden( undefined ),
-		[ kOrder ]: hidden( undefined ), [ kForeign ]: hidden( undefined ), [ kPivot ]: hidden( undefined )
+		[ kOrder ]: hidden( undefined ), [ kForeign ]: hidden( undefined ), [ kPivot ]: hidden( undefined ),
+		[ kMatrix ]: hidden( undefined ), [ kMatrixWorld ]: hidden( undefined ) // (localOf: `matrix` is what counts, the source's kept value is not it once either has another)
 	} );
 	return true;
 
@@ -2094,6 +2095,7 @@ function checkClass( proto ) {
 // The fields the matrix kernel goes by. False: `o` is three's own code's from now on, which reads the public properties.
 function ownFields( o ) {
 
+	if ( hasOwn.call( o, kI ) === false && lent( o ) ) return false; // Object.create( mesh, { ... } ): its fields are not the mesh's
 	const proto = Object.getPrototypeOf( o ), ok = plainClass.get( proto );
 	if ( ( ok === undefined ? checkClass( proto ) : ok ) === false ||
 		( hasOwn.call( o, 'matrixAutoUpdate' ) && ( typeof o.matrixAutoUpdate !== 'boolean' || adoptField( o, 'matrixAutoUpdate' ) === false ) ) ||
@@ -2122,7 +2124,16 @@ export function pendingFields( o ) {
 /** For code that reads or writes the matrices of `o` outside an update: are they class fields of the user's, not looked at yet? */
 export function matrixFields( o ) {
 
-	if ( o[ kSlot ] !== undefined && o[ kForeign ] !== true && ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) ) ownFields( o );
+	if ( o[ kSlot ] === undefined ) return;
+
+	while ( hasOwn.call( o, kI ) === false ) { // Object.create( mesh ): matrices of its own, or those of the mesh, which it inherits
+
+		if ( ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) && lent( o ) ) return;
+		o = Object.getPrototypeOf( o );
+
+	}
+
+	if ( o[ kForeign ] !== true && ( hasOwn.call( o, 'matrix' ) || hasOwn.call( o, 'matrixWorld' ) ) ) ownFields( o );
 
 }
 

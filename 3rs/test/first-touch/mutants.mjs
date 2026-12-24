@@ -136,7 +136,7 @@ const play = ( copy, ...flags ) => new Promise( done => {
 
 		const bySeed = out.match( /^seed \d+: .*$/m ) || out.match( /^first-touch: .*does not end$/m ), byCase = out.match( /^case [\w-]+: DIFFERENT/mg );
 		const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
-		done( { ok: code === 0, what: what || out.trim().split( '\n' )[ 0 ] } );
+		done( { ok: code === 0, ran: code === 0 || what !== '', what: what || `exit ${code}: ${( out.match( /^.*Error.*$/m ) || [ out.trim().split( '\n' )[ 0 ] ] )[ 0 ]}` } ); // ran false: no program differed, the run itself failed
 
 	} );
 
@@ -162,8 +162,8 @@ async function worker() {
 		const r = await attack( copy, kind );
 		fs.writeFileSync( f, src );
 		n ++;
-		if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
-		console.log( `${organ}: ${what}: ${r.ok ? 'MISSED' + ( missed ? ' (known: ' + missed + ')' : '' ) : 'caught by ' + r.what}` );
+		if ( ! r.ran ) bad ++; else if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
+		console.log( `${organ}: ${what}: ${! r.ran ? 'NO RESULT, ' + r.what : r.ok ? 'MISSED' + ( missed ? ' (known: ' + missed + ')' : '' ) : 'caught by ' + r.what}` );
 
 	}
 
@@ -173,8 +173,7 @@ try {
 
 	const copy = newCopy(), l = await Promise.all( [ attack( copy, '' ), programs( copy, '--ports' ), programs( copy, '--news' ) ] );
 	for ( const r of l ) if ( ! r.ok ) { bad ++; console.log( 'unchanged: FAILS ' + r.what ); }
-	if ( bad === 0 ) console.log( 'unchanged: passes' );
-	await Promise.all( Array.from( { length: jobs }, worker ) );
+	if ( bad === 0 ) { console.log( 'unchanged: passes' ); await Promise.all( Array.from( { length: jobs }, worker ) ); } else console.log( 'no mutant was tried' ); // each would look caught
 
 } finally { for ( const c of copies ) fs.rmSync( c, { recursive: true, force: true } ); }
 

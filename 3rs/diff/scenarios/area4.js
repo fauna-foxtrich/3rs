@@ -144,6 +144,7 @@ function raycasts( env, buildAfter ) {
 	cast( 'attribute class with getX', s );
 
 	patched( THREE.Mesh.prototype, 'getVertexPosition', f => function ( i, t ) { f.call( this, i, t ); t.x += far; return t; }, () => cast( 'Mesh.prototype.getVertexPosition', mesh() ) );
+	patched( THREE.Mesh.prototype, 'getVertexAttribute', f => function ( name, i, t ) { f.call( this, name, i, t ); t.x += far; return t; }, () => cast( 'Mesh.prototype.getVertexAttribute', mesh() ) );
 
 	// the layout of an interleaved attribute, changed between rays
 	const l = mesh( { interleaved: true } ), p = l.geometry.attributes.position;
@@ -442,6 +443,9 @@ function small( { THREE, record, side } ) {
 	const mesh = new THREE.Mesh( sphereOf( THREE ), new THREE.MeshBasicMaterial() );
 	for ( const o of [ im, bm, mesh ] ) o.updateMatrixWorld();
 	const hits = ( label, o ) => record( label, ray().intersectObject( o ).flatMap( h => [ h.distance, h.faceIndex, h.instanceId, h.batchId ] ) );
+
+	const was = raycastConfig( { buildAfter: 0 } ); // the mesh has its BVH from here on
+	try { hits( 'with a BVH', mesh ); } finally { raycastConfig( { buildAfter: was.buildAfter } ); }
 
 	for ( const [ proto, k ] of [ [ THREE.Ray.prototype, 'intersectTriangle' ], [ THREE.Ray.prototype, 'intersectSphere' ], [ THREE.Vector3.prototype, 'fromBufferAttribute' ] ] ) for ( const o of [ im, bm, mesh ] ) {
 

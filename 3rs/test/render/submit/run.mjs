@@ -105,12 +105,14 @@ try {
 			page.on( 'pageerror', e => console.error( 'PAGEERROR', scene, name, e.message ) );
 			await page.goto( `http://127.0.0.1:${ PORT }/t/page.html?lib=${ lib }&scene=${ scene }&n=${ n }${ extra }`, { waitUntil: 'load' } );
 			await page.waitForFunction( () => window.ready === true, { timeout: 120000 } );
-			res[ name ] = await page.evaluate( () => window.runDiff() );
+			// ( what this tree's page throws and stock's does not is a difference; what stock's throws ends the run )
+			res[ name ] = await page.evaluate( () => window.runDiff() ).catch( e => { if ( name === 'stock' ) throw e; return { threw: e.message.split( '\n' )[ 0 ] }; } );
 			await page.close();
 
 		}
 
 		const a = res.stock, b = res.s5;
+		if ( b.threw !== undefined ) { bad ++; console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } DIFFERENT  threw ${ b.threw }` ); continue; }
 		const ok = a.hash === b.hash && a.calls === b.calls && a.triangles === b.triangles && b.errors.length === a.errors.length;
 		if ( ! ok ) bad ++;
 		const want = EXPECT[ scene + ':' + n ] || ( Object.keys( EXPECT ).find( k => k.startsWith( scene + ':' ) ) ? Object.fromEntries( Object.entries( EXPECT[ Object.keys( EXPECT ).find( k => k.startsWith( scene + ':' ) ) ] ).map( ( [ c ] ) => [ c, 1 ] ) ) : null );
