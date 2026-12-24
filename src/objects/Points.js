@@ -7,7 +7,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { PointsMaterial } from '../materials/PointsMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
 import { worldOf } from '../wasm/slab.js';
-import { raysFor } from '../wasm/pick.js';
+import { raysFor, stockRays, RAY_POINTS } from '../wasm/pick.js';
 
 const _inverseMatrix = /*@__PURE__*/ new Matrix4();
 const _ray = /*@__PURE__*/ new Ray();
@@ -31,7 +31,7 @@ class Points extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Points.prototype ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Points.prototype ); stockRays.set( _stockRaycast, RAY_POINTS ); } // 3rs cull, raywalk
 
 		/**
 		 * This flag can be used for type testing.
@@ -281,6 +281,7 @@ function testPoint( point, index, localThresholdSq, matrixWorld, raycaster, inte
 // 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
 // so that a bundle without Points does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Points.prototype.intersectsFrustum )();
+const _stockRaycast = /*@__PURE__*/ ( () => Points.prototype.raycast )();
 let _stockMarked = false;
 
 export { Points };

@@ -2484,6 +2484,9 @@ export function orderOf( root ) {
 
 }
 
+/** Is `c`, a record orderOf() gave, still what it would give? For code that asks between two calls of user code. */
+export function orderHolds( c ) { return c.version === allOrders && VERIFY_TOPOLOGY === false && kidsMoved( c ) === false; }
+
 // ---- world-space bounding spheres: see world_sphere in 3rs/kernel/src/lib.rs ----------------------
 
 let COL_SPHERE = null;
