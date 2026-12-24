@@ -1499,8 +1499,8 @@ class BatchedMesh extends Mesh {
 		}
 
 		// 3rs: one wasm call finds the instances that pass Mesh.raycast's bounding sphere gate;
-		// null means test every instance, as stock does
-		const candidates = batchedRaycastCandidates( this, raycaster, _mesh );
+		// null means test every instance, as stock does (also when a raycast that threw left hits behind: the first instance gets them)
+		const candidates = _batchIntersects.length === 0 ? batchedRaycastCandidates( this, raycaster, _mesh ) : null;
 
 		for ( let k = 0, l = candidates !== null ? candidates.length : instanceInfo.length; k < l; k ++ ) {
 

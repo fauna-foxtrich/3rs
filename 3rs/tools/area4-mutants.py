@@ -50,6 +50,7 @@ m('f08: held from the start', J, '	held = true;\n\n	try {', '	try {')
 m('f08: released after an error', J, '		if ( ! done ) parseRelease();', '')
 # second reading
 B, Q, N, X = 'src/wasm/batched.js', 'src/wasm/geom.js', 'src/objects/Mesh.js', 'src/animation/AnimationMixer.js'
+P = 'src/wasm/pickrays.js'
 m('g4/f08: fresh views', B, ' || ( held[ k ] === views[ k ] && held[ k ].length === js[ k ].length )', '')
 m('g4/f08: another size', B, ' && held[ k ].length === js[ k ].length )', ' )')
 m('g4/f08: another texture', B, 'mesh._mergedDrawInstanceCounts, mesh._indirectTexture.image.data ]', 'mesh._mergedDrawInstanceCounts, image.data ]')
@@ -61,8 +62,8 @@ m('g5/f12: table from 0', H, ' || F64[ o ] !== 0 )', ' )')
 m('g4/f17: busy', Q, '		if ( busy === true ) { coverage.declined ++; return no; }\n', '')
 for f in ('ShapeGeometry', 'ExtrudeGeometry'):
     for k, c in (('triangulateShape', '_stockTriangulate'), ('isClockWise', '_stockIsClockWise')): m(f'g4/f10: {f} {k}', f'src/geometries/{f}.js', f'ShapeUtils.{k} === {c} && ', '')
-m('g4/f13: intersectTriangle', N, 'rayLocalSpace.intersectTriangle === _stockIntersectTriangle && ', '')
-m('g4/f13: fromBufferAttribute', N, '_vA.fromBufferAttribute === _stockFromBufferAttribute && ', '')
+m('g4/f13: intersectTriangle', P, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( ')
+# (fromBufferAttribute replaced: zeros-vertex-read-bvh in picking-mutants.py)
 m('g4/f13: intersectSphere, batched', B, 'st === null || probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ||', 'st === null || probe.raycast !== meshRaycast ||')
 m('g4/f13: intersectSphere, instanced', B, '	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;', '	if ( probe.raycast !== meshRaycast ) return null;')
 m('5/m05: transferred array', C, ' || pa.length === 0 ) return false;', ' ) return false;')
@@ -71,7 +72,7 @@ m('g5/f08: dispose', 'src/objects/Skeleton.js', 'skeletonDispose( this );', '')
 def run(name):
     d = tempfile.mkdtemp(prefix='area4-')
     try:
-        shutil.copytree(f'{R}/src', f'{d}/src'); shutil.copytree(f'{R}/3rs/diff', f'{d}/3rs/diff'); shutil.copy(f'{R}/package.json', d)
+        shutil.copytree(f'{R}/src', f'{d}/src'); shutil.copytree(f'{R}/3rs/diff', f'{d}/3rs/diff'); shutil.copytree(f'{R}/3rs/gate/pages', f'{d}/3rs/gate/pages'); shutil.copy(f'{R}/package.json', d)
         os.makedirs(f'{d}/examples/jsm/loaders'); shutil.copytree(f'{R}/examples/jsm/wasm', f'{d}/examples/jsm/wasm'); shutil.copy(f'{R}/examples/jsm/loaders/OBJLoader.js', f'{d}/examples/jsm/loaders')
         if name != 'none':
             f, a, b = M[name]

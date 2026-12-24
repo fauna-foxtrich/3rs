@@ -996,6 +996,14 @@ export function run( ctx ) {
 
 		} );
 
+		const attribute = T.Mesh.prototype.getVertexAttribute; // since r188 SkinnedMesh's asks this one
+		swap( T.Mesh.prototype, 'getVertexAttribute', function ( name, i, v ) { attribute.call( this, name, i, v ); v.x += 9; return v; }, () => {
+
+			shoot( 'skinned, attribute patched', o, down( 9 ) );
+			bounds( 'skinned, attribute patched' );
+
+		} );
+
 		const { expandByPoint: grow } = T.Box3.prototype, { expandByPoint: swell } = T.Sphere.prototype, { fromBufferAttribute: read } = T.Vector3.prototype;
 		swap( T.Box3.prototype, 'expandByPoint', function ( p ) { return grow.call( this, p.clone().multiplyScalar( 2 ) ); }, () => bounds( 'skinned, Box3 patched' ) );
 		swap( T.Sphere.prototype, 'expandByPoint', function ( p ) { return swell.call( this, p.clone().multiplyScalar( 2 ) ); }, () => bounds( 'skinned, Sphere patched' ) );

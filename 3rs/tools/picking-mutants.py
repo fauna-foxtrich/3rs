@@ -1,7 +1,7 @@
 # python3 3rs/tools/picking-mutants.py [name ...]
 # Each mutant breaks one decision of the picking organ; scenarios/picking.js (Node harness, no minimum sizes) must then
 # fail: records that differ, or a crash. The kernel's ray functions may offer too many candidates (stock's code checks each
-# again), so only mutants that lose one can show. Rust mutants rebuild the modules. Files are restored after each run.
+# again), so only mutants that lose one can show. Those named zeros-... are for 3rs/test/picking/zeros.mjs instead (rays that can hit nothing). Rust mutants rebuild the modules. Files are restored after each run.
 import subprocess, sys, os, time
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
 RS, JS, GET, HOOK = '3rs/kernel/src/pick.rs', 'src/wasm/pickrays.js', 'src/wasm/getters.js', 'src/wasm/pick.js'
@@ -10,7 +10,7 @@ M = {
  'morph-absolute': (RS, 'if relative != 0 { x } else { x - *base.add(i) }', 'x'),
  'skin-weight-zero': (RS, 'if w != 0.0 {', 'if w > 0.5 {'),
  'skin-bone-check': (RS, 'if bone as f64 != f || bone >= n_bones {\n                    return 1;', 'if bone as f64 != f || bone >= n_bones {\n                    continue;'),
- 'skin-bind': (RS, 'm[c] * x + m[c + 4] * y + m[c + 8] * z + m[c + 12];', 'm[c] * x + m[c + 4] * y + m[c + 8] * z;'),
+ 'skin-bind': (RS, 'e[c + 8] * v[2] + e[c + 12] * v[3]', 'e[c + 8] * v[2]'),
  'skin-inverse-w': (RS, '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z + inv[c + 12]) * w;', '(inv[c] * x + inv[c + 4] * y + inv[c + 8] * z) * w;'),
  'vertex-beyond': (RS, 'if v < n { Some(*p.add(v)) } else { None }', 'Some(*p.add(if v < n { v } else { 0 }))'),
  # kernel: rays
@@ -43,28 +43,61 @@ M = {
  'ray-getters': (JS, "isData( raycaster.ray, 'origin', 'direction' )", 'true'),
  'patched-push': (JS, 'intersects.push === _stock.push', 'true'),
  'skin-subclass': (JS, ' && object.applyBoneTransform === own.skin.applyBoneTransform', ''),
- 'skin-prototype': (JS, ' && own.mesh.proto.getVertexPosition === three', ''),
+ 'skin-prototype': (JS, 'if ( own.mesh.proto.getVertexAttribute !== three ) return tally( false );', ''),
  'mesh-subclass': (JS, 'if ( f === three && raycastMesh', 'if ( raycastMesh'),
  'accessor-check': (JS, 'if ( stockReads( a ) === false ) throw new TypeError();', ''),
  'accessor-z': (GET, ' && a.getZ === p.getZ', ''),
  'segment-patched': (JS, ' && ray.distanceSqToSegment === _stock.segment', ''),
  'point-patched': (JS, ' && ray.distanceSqToPoint === _stock.point', ''),
  'triangle-patched': (JS, 'if ( ray.intersectTriangle !== _stock.triangle || ', 'if ( '),
- 'read-patched': (JS, " || Vector3.prototype.fromBufferAttribute !== _stock.read ) return null;", ' ) return null;'),
+ 'read-patched': (JS, ' || Vector3.prototype.fromBufferAttribute !== _stock.read || Vector4', ' || Vector4'),
  'geom-box-subclass': (GET, 'box.expandByPoint === b.expandByPoint && ', ''),
- 'skin-bounds-prototype': ('src/objects/SkinnedMesh.js', 'own.mesh.proto.getVertexPosition === own.mesh.getVertexPosition && ', ''),
+ 'skin-bounds-prototype': ('src/objects/SkinnedMesh.js', 'own.mesh.proto.getVertexAttribute === own.mesh.getVertexAttribute && ', ''),
  'skin-bounds-read': ('src/objects/SkinnedMesh.js', 'Vector3.prototype.fromBufferAttribute === _stock.read &&', ''),
  'instances-sphere': ('src/wasm/batched.js', 'if ( geometry.boundingSphere === null ) return null;', 'if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();'),
  'hook-kind': (HOOK, 'a.count >= rays.min[ kind ] ? rays : null', 'a.count >= rays.min[ kind ] ? null : rays'),
+ # rays that can hit nothing, and few triangles
+ 'zeros-radius': (JS, '	if ( r < 0 ) return MISSED;\n', ''),
+ 'zeros-inside': (JS, 'if ( vv <= rr ) return REACHED;', ''),
+ 'zeros-scale': (JS, 'e8 * e8 + e9 * e9 + e10 * e10 ) );', '0 ) );'),
+ 'zeros-w': (JS, 'const w = 1 / ( e[ b + 3 ] * x + e[ b + 7 ] * y + e[ b + 11 ] * z + e[ b + 15 ] );', 'const w = 1;'),
+ 'zeros-behind': (JS, '	if ( t1 < 0 ) return MISSED;\n', ''),
+ 'zeros-far': (JS, '> ( far - near ) ** 2 ? MISSED', '> far ** 2 ? MISSED'),
+ 'zeros-near': (JS, 'ox = o.x + dx * near, oy', 'ox = o.x, oy'),
+ 'zeros-exit': (JS, 'const s = t0 < 0 ? t1 : t0,', 'const s = t0,'),
+ 'zeros-held': (JS, ' && ( MEM_U8[ h.f + 1 ] & HANDED_WORLD ) === 0 ) b =', ' ) b ='),
+ 'zeros-not-looked-at': (JS, ' && h.wv !== - 1 && ( MEM_U8', ' && ( MEM_U8'),
+ 'zeros-direction': (JS, 'Number.isFinite( dx + dy + dz + e[ b + 3 ]', 'Number.isFinite( e[ b + 3 ]'),
+ 'zeros-matrix': (JS, 'e[ b + 11 ] + e[ b + 12 ] + e[ b + 13 ] + e[ b + 14 ] + e[ b + 15 ] ) )', '0 ) )'),
+ 'zeros-not-all': (JS, 'e0 === 0 && e5 === 0 && e10 === 0 && e1', 'e1'),
+ 'zeros-vertex-method': (JS, 'object.getVertexAttribute !== own.mesh.getVertexAttribute || object._comp', 'object._comp'),
+ 'zeros-computes': (JS, 'object._computeIntersections !== own.mesh._computeIntersections || ', ''),
+ 'zeros-triangle': (JS, 'Ray.prototype.intersectTriangle !== _stock.triangle || Vector3', 'Vector3'),
+ 'zeros-vertex-read': (JS, 'if ( Ray.prototype.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read || ', 'if ( Ray.prototype.intersectTriangle !== _stock.triangle || '),
+ 'zeros-vertex-read-bvh': (JS, 'if ( ray.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read )', 'if ( ray.intersectTriangle !== _stock.triangle )'),
+ 'zeros-reads': (JS, 'stockReads( position ) === false || ( index', '( index'),
+ 'zeros-reads-index': (JS, '( index !== null && stockReads( index ) === false ) || filled', 'filled'),
+ 'zeros-no-array': (JS, ' || filled( position ) === false', ''),
+ 'zeros-no-index-array': (JS, ' || ( index !== null && filled( index ) === false ) ) return false;', ' ) return false;'),
+ 'zeros-morph': (JS, "if ( ! m || stockReads( m ) === false || filled( m ) === false ) return false;", ';'),
+ 'zeros-side': (JS, "return d !== undefined && 'value' in d;\n\n}\n\n/** Mesh._comp", "return m != null;\n\n}\n\n/** Mesh._comp"),
+ 'zeros-no-material': (JS, 'return sided( material );', 'return true;'),
+ 'zeros-groups': (JS, 'if ( sided( material[ g.materialIndex ] ) === false ) return false;', ';'),
+ 'zeros-finite-ray': (JS, 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return tally( false );\n	if ( f', 'if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return tally( true );\n	if ( f'),
+ 'zeros-left-behind': ('src/objects/InstancedMesh.js', '_instanceIntersects.length === 0 ? ', 'true ? '),
 }
 # cannot change a result, and why
 KNOWN = {
+ 'zeros-exit': 'from outside the sphere both roots have one sign (half^2 - t^2 = r^2 - |v|^2 < 0), whatever the direction\'s length: only rounding could tell',
  'not-finite': 'raycast() normalizes the local direction, so it is finite or all NaN; the kernel does stock\'s arithmetic on that, and declines where a vertex is missing',
  'tri-ragged-range': 'load() is given the end of the longest range as `end`, and returns null for an end beyond the count: stock, as here',
 }
 BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
+def tests(name): return ['3rs/test/picking/zeros.mjs'] if name.startswith('zeros-') else ['3rs/diff/node-run.mjs', 'picking.js', '8']
 alive = bad = 0
+for test in {tuple(tests(n)) for n in sys.argv[1:] or M}:
+    if subprocess.run(['node', *test], cwd=R, capture_output=True, env=env).returncode != 0: sys.exit(' '.join(test) + ' fails without a mutant')
 for name in sys.argv[1:] or list(M):
     f, a, b = M[name]
     orig = open(R + f).read()
@@ -81,9 +114,9 @@ for name in sys.argv[1:] or list(M):
             if all(open(R + p, 'rb').read() == built[p] for p in BUILT):
                 print(name, 'SAME BINARY', flush=True); bad += 1; continue
         try:
-            r = subprocess.run(['node', '3rs/diff/node-run.mjs', 'picking.js', '8'], cwd=R, capture_output=True, text=True, env=env, timeout=600)
+            r = subprocess.run(['node'] + tests(name), cwd=R, capture_output=True, text=True, env=env, timeout=600)
             out = r.stdout; killed = r.returncode != 0
-            how = 'differs in %d of 8 seeds' % out.count('DIFFERS') if 'DIFFERS' in out else (r.stderr.strip().split('\n') or [''])[0][:80]
+            how = 'differs in %d of 8 seeds' % out.count('DIFFERS') if 'DIFFERS' in out else 'fails' if 'FAIL' in out else (r.stderr.strip().split('\n') or [''])[0][:80]
         except subprocess.TimeoutExpired:
             killed = True; how = 'does not end'
     finally:

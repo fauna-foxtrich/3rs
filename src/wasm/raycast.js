@@ -9,12 +9,12 @@
 // Columns (per BufferGeometry, not per Object3D; none are added to the slab):
 //   caches.of( geometry )  JS object   written here on first raycast   read here (a note of its own: stamp.js)
 //     -> two blocks in the shared slab arena ( slab.malloc ), read by 3rs/kernel/src/raycast.rs:
-//        c.ptr       header    64 bytes     kernel `Geom`
+//        block.ptr   header    64 bytes     kernel `Geom`
 //                    ranges    u32 x 3 per material range (start, triangle count, ordinal base)
 //                    index     u32 per index (absent when non-indexed)
 //                    position  f32 x 3 per vertex
 //                    prims     u32 per triangle (BVH leaf order, then the always-tested slivers)
-//        c.nodesPtr  nodes     32 bytes per BVH node
+//        block.nodesPtr  nodes     32 bytes per BVH node
 //   plus module-wide blocks: ray (48 bytes), per-range side modes, hit ordinals, and one scratch block
 //   (the live buffers on their way to being compared with the copies). A build's workspace, 92 bytes a triangle, is given back when it ends.
 //
@@ -55,7 +55,7 @@ const caches = /*@__PURE__*/ stamps();
 const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
 
 // Below this many triangles stock's loop is cheaper than a crossing.
-let minTriangles = /*@__PURE__*/ ( () => CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 12 )();
+export let minTriangles = /*@__PURE__*/ ( () => CFG.raycastMinTriangles !== undefined ? CFG.raycastMinTriangles : 12 )();
 const defaultTrust = /*@__PURE__*/ ( () => CFG.raycastTrust )();
 
 // What building costs per triangle, and what a ray costs besides its triangles, in triangles tested by pick_tris (measured: 3rs/reports/pick-cost.md).
@@ -68,6 +68,8 @@ const RAY_MAX = 1e50, DIR_MIN = 1e-50; // no intermediate of intersectTriangle c
 const W_SAFE = 2 ** - 45; // BVH triangles must be wider than this times ( |origin| + |mesh| )
 const SAMPLES = 16;
 const VERIFY_JS_MAX = 96; // elements: below this a JS loop beats copy + crossing
+
+const FEW = 72, SKIP = 16; // vertices drawn: with so few, rays go to three's loop unasked for a while when the last look was in vain
 
 const READY = 1, UNSUPPORTED = 2, WAITING = 3;
 
@@ -119,21 +121,22 @@ function dropScratch() {
 
 }
 
-function freeBlock( c ) {
+function freeBlock( b ) {
 
-	if ( c.ptr !== 0 ) {
+	if ( b.ptr !== 0 ) {
 
-		slab.free( c.nodesPtr ); slab.free( c.ptr ); // in this order: at the top of the heap both come off it
-		stats.liveBytes -= c.size;
+		slab.free( b.nodesPtr ); slab.free( b.ptr ); // in this order: at the top of the heap both come off it
+		stats.liveBytes -= b.size;
 		stats.geometries --;
-		c.ptr = 0; c.nodesPtr = 0;
+		b.ptr = 0; b.nodesPtr = 0;
 
 	}
 
 }
 
 // Not slab.mallocFor: its finalizer frees the address it was given, and a block freed here on rebuild may by
-// then belong to another geometry. This registry frees whatever the record holds when its geometry dies.
+// then belong to another geometry. This registry frees whatever the record's `block` holds when its geometry
+// dies. It holds only that: the record itself names the attributes, one of which may lead back to the geometry.
 const registry = typeof FinalizationRegistry !== 'undefined' ? /*@__PURE__*/ new FinalizationRegistry( freeBlock ) : null;
 
 // The microtask checkpoint is the earliest moment code outside the current synchronous run can execute.
@@ -189,12 +192,12 @@ function current( c, geometry, multi ) {
 
 	const index = geometry.index, position = geometry.attributes.position, dr = geometry.drawRange;
 
-	if ( ! same( c.index, index ) || ! same( c.position, position ) || c.multi !== multi ) return false;
+	if ( c.index !== index || c.position !== position || c.multi !== multi ) return false;
 	if ( c.drStart !== dr.start || c.drCount !== dr.count ) return false;
 	if ( position === undefined ) return false;
-	if ( c.posVersion !== attrVersion( position ) || ! same( c.posArray, attrArray( position ) ) || c.posCount !== position.count ) return false;
+	if ( c.posVersion !== attrVersion( position ) || c.posArray !== attrArray( position ) || c.posCount !== position.count ) return false;
 	if ( c.stride !== attrStride( position ) || c.offset !== attrOffset( position ) ) return false;
-	if ( index !== null && ( c.indexVersion !== index.version || ! same( c.indexArray, index.array ) || c.indexCount !== index.count ) ) return false;
+	if ( index !== null && ( c.indexVersion !== index.version || c.indexArray !== index.array || c.indexCount !== index.count ) ) return false;
 
 	if ( multi === true ) {
 
@@ -220,7 +223,7 @@ function untouched( c, geometry ) {
 	const s = geometry.boundingSphere;
 	if ( s !== null && ( s.radius !== c.sr || s.center.x !== c.sx || s.center.y !== c.sy || s.center.z !== c.sz ) ) return false;
 
-	const pa = c.posArray.deref(), ps = c.posSamples, stride = c.stride, offset = c.offset;
+	const pa = c.posArray, ps = c.posSamples, stride = c.stride, offset = c.offset;
 
 	for ( let k = 0; k < ps.length; k += 4 ) {
 
@@ -229,7 +232,7 @@ function untouched( c, geometry ) {
 
 	}
 
-	const ia = c.indexArray === null ? null : c.indexArray.deref(), is = c.indexSamples;
+	const ia = c.indexArray, is = c.indexSamples;
 
 	if ( ia !== null ) {
 
@@ -241,16 +244,11 @@ function untouched( c, geometry ) {
 
 }
 
-// The record is this file's registry's held value and outlives a replaced attribute, so what it compares with is held weakly:
-// an attribute that leads back to its geometry (an onUpload closure) would otherwise keep it alive for good.
-function weak( w, o ) { return o === null || o === undefined ? null : ( w !== null && w.deref() === o ? w : new WeakRef( o ) ); }
-function same( w, o ) { return w === null ? o === null || o === undefined : w.deref() === o; }
-
 // Full comparison of the live index and position data with the copies. true when identical.
 function identical( c ) {
 
-	const ia = c.indexArray === null ? null : c.indexArray.deref(), pa = c.posArray.deref(), ni = ia !== null ? c.indexCount : 0, nv = c.verts;
-	const idx = c.ptr + 64 + c.rangeTris.length * 12, pos = idx + ni * 4;
+	const ia = c.indexArray, pa = c.posArray, ni = ia !== null ? c.indexCount : 0, nv = c.verts;
+	const idx = c.block.ptr + 64 + c.rangeTris.length * 12, pos = idx + ni * 4;
 	stats.verifies ++;
 
 	if ( ni > 0 ) {
@@ -303,15 +301,15 @@ function snapshot( c, geometry, multi ) {
 
 	const index = geometry.index, position = geometry.attributes.position, dr = geometry.drawRange;
 
-	c.index = weak( c.index, index ); c.position = weak( c.position, position ); c.multi = multi;
+	c.index = index; c.position = position; c.multi = multi;
 	c.drStart = dr.start; c.drCount = dr.count;
 	c.posVersion = position !== undefined ? attrVersion( position ) : - 1;
-	c.posArray = weak( c.posArray, position !== undefined ? attrArray( position ) : null );
+	c.posArray = position !== undefined ? attrArray( position ) : null;
 	c.posCount = position !== undefined ? position.count : - 1;
 	c.stride = position !== undefined ? attrStride( position ) : 0;
 	c.offset = position !== undefined ? attrOffset( position ) : 0;
 	c.indexVersion = index !== null ? index.version : - 1;
-	c.indexArray = weak( c.indexArray, index !== null ? index.array : null );
+	c.indexArray = index !== null ? index.array : null;
 	c.indexCount = index !== null ? index.count : - 1;
 	c.groupSig = null;
 
@@ -446,7 +444,7 @@ function build( c, geometry ) {
 
 	if ( index !== null ) U32.set( index.array.subarray( 0, ni ), idx >>> 2 );
 
-	const pa = c.posArray.deref(), stride = c.stride, offset = c.offset;
+	const pa = c.posArray, stride = c.stride, offset = c.offset;
 
 	if ( stride === 3 && offset === 0 ) {
 
@@ -485,7 +483,8 @@ function build( c, geometry ) {
 	slab.shrink( work, nodesBytes );
 	U32 = slab.U32;
 
-	c.ptr = ptr; c.nodesPtr = nodesPtr; c.size = size + nodesBytes;
+	const b = c.block;
+	b.ptr = ptr; b.nodesPtr = nodesPtr; b.size = size + nodesBytes;
 	const F64 = slab.F64;
 	c.maxAbs = F64[ ( ptr + 48 ) >>> 3 ];
 	c.wMin = F64[ ( ptr + 56 ) >>> 3 ];
@@ -519,7 +518,7 @@ function build( c, geometry ) {
 
 	stamp( c );
 	stats.builds ++; stats.buildMs += performance.now() - t0;
-	stats.liveBytes += c.size; stats.geometries ++;
+	stats.liveBytes += b.size; stats.geometries ++;
 	return true;
 
 }
@@ -530,7 +529,7 @@ function retire( c ) {
 	c.wait = c.queries * ( c.tris + RAY_COST ) >= buildCost * c.tris ? 1 : Math.min( MAX_WAIT, 2 * c.wait );
 	c.strikes = c.asked && c.queries < 4 ? c.strikes + 1 : 0;
 	c.state = 0;
-	freeBlock( c );
+	freeBlock( c.block );
 
 }
 
@@ -563,6 +562,8 @@ let busy = false;
 export function raycastMesh( object, raycaster, intersects, ray, check ) {
 
 	if ( busy === true ) { stats.stock ++; stats.reentered ++; coverage.declined ++; declineReasons.reentered = ( declineReasons.reentered || 0 ) + 1; return false; }
+	const known = caches.of( object.geometry );
+	if ( known !== undefined && known.skip > 0 ) { known.skip --; stats.stock ++; coverage.declined ++; declineReasons.small = ( declineReasons.small || 0 ) + 1; return false; }
 	busy = true;
 	let done;
 	try {
@@ -600,13 +601,26 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	why = 'accessor';
 	if ( ( position !== undefined && stockReads( position ) === false ) || ( index !== null && stockReads( index ) === false ) ) return false;
 
+	// the ray: finite, and small enough that no product inside intersectTriangle overflows.
+	// Asked before anything is compared or counted: an instance whose matrix is all zeros brings such a ray, and there may be thousands
+	const o = ray.origin, d = ray.direction;
+	const ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
+	const om = Math.max( Math.abs( ox ), Math.abs( oy ), Math.abs( oz ) );
+	const dm = Math.max( Math.abs( dx ), Math.abs( dy ), Math.abs( dz ) );
+	why = 'ray';
+	if ( ! ( om <= RAY_MAX ) || ! ( dm <= RAY_MAX ) || ! ( dm >= DIR_MIN || dm === 0 ) ) { // (Math.max gives NaN if any is)
+
+		stats.stock ++; return false;
+
+	}
+
 	const multi = Array.isArray( material );
 	let c = caches.of( geometry );
 
 	if ( c === undefined ) {
 
 		c = {
-			state: 0, ptr: 0, nodesPtr: 0, size: 0, epoch: 0, queries: 0, asked: false, strikes: 0, spent: 0, wait: 1,
+			state: 0, block: { ptr: 0, nodesPtr: 0, size: 0 }, epoch: 0, queries: 0, asked: false, strikes: 0, spent: 0, wait: 1, skip: 0,
 			index: null, position: null, multi: false, drStart: 0, drCount: 0,
 			posVersion: 0, posArray: null, posCount: 0, indexVersion: 0, indexArray: null, indexCount: 0, groupSig: null,
 			rangeGroup: null, rangeStart: null, rangeTris: null, rangeBase: null, tris: 0,
@@ -614,7 +628,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 			posSamples: null, indexSamples: null, sr: NaN, sx: 0, sy: 0, sz: 0
 		};
 		if ( caches.put( geometry, c ) === false ) { why = 'frozen'; return false; }
-		if ( registry !== null ) registry.register( geometry, c );
+		if ( registry !== null ) registry.register( geometry, c.block );
 
 	}
 
@@ -650,10 +664,14 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 
 	if ( fresh === false ) {
 
+		const again = c.state !== 0 && c.queries < SKIP;
 		if ( c.state === READY ) retire( c );
-		c.spent = 0;
+		c.spent = c.queries = 0;
 		snapshot( c, geometry, multi );
 		c.state = plan( c, geometry, multi ) === false || c.tris < minTriangles ? UNSUPPORTED : WAITING; // (small: testing them all is quicker)
+
+		// changed again before the copies were of use, or none to be had: with few triangles, looking costs more than three's loop
+		if ( ( again || c.state === UNSUPPORTED ) && buildCost > 0 && Math.min( ( index || position ).count, geometry.drawRange.count ) < FEW ) { c.skip = SKIP; if ( c.state === UNSUPPORTED ) c.state = 0; }
 
 	}
 
@@ -675,24 +693,6 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	if ( c.state !== READY ) {
 
 		why = c.state === WAITING ? 'waiting' : ( c.tris < minTriangles ? 'small' : 'unsupported' );
-		stats.stock ++; return false;
-
-	}
-
-	// the ray: finite, and small enough that no product inside intersectTriangle overflows
-	const o = ray.origin, d = ray.direction;
-	const ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
-	const om = Math.max( Math.abs( ox ), Math.abs( oy ), Math.abs( oz ) );
-	const dm = Math.max( Math.abs( dx ), Math.abs( dy ), Math.abs( dz ) );
-	why = 'ray';
-	if ( ! ( om <= RAY_MAX ) || ! ( dm <= RAY_MAX ) || ! ( dm >= DIR_MIN || dm === 0 ) ) {
-
-		stats.stock ++; return false;
-
-	}
-
-	if ( dx !== dx || dy !== dy || dz !== dz || ox !== ox || oy !== oy || oz !== oz ) {
-
 		stats.stock ++; return false;
 
 	}
@@ -757,7 +757,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 	F64[ r8 ] = ox; F64[ r8 + 1 ] = oy; F64[ r8 + 2 ] = oz; F64[ r8 + 3 ] = dx; F64[ r8 + 4 ] = dy; F64[ r8 + 5 ] = dz;
 
 	c.queries ++; stats.queries ++; stats.crossings ++; slab.crossings ++;
-	let n = K().raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
+	let n = K().raycast_query( c.block.ptr, rayPtr, modesPtr, outPtr, outCap );
 
 	if ( n === 0 ) return true;
 
@@ -778,7 +778,7 @@ function raycastMesh_( object, raycaster, intersects, ray, check ) {
 		slab.free( outPtr );
 		outCap = n * 2; outPtr = p;
 		stats.crossings ++; slab.crossings ++;
-		n = K().raycast_query( c.ptr, rayPtr, modesPtr, outPtr, outCap );
+		n = K().raycast_query( c.block.ptr, rayPtr, modesPtr, outPtr, outCap );
 
 	}
 
@@ -853,7 +853,7 @@ export function raycastInfo( geometry ) {
 
 	const c = caches.of( geometry );
 	if ( c === undefined ) return null;
-	return { state: c.state, triangles: c.tris, bytes: c.size, nodes: c.nodes, thin: c.thin, ranges: c.rangeTris ? c.rangeTris.length : 0, wMin: c.wMin, maxAbs: c.maxAbs };
+	return { state: c.state, triangles: c.tris, bytes: c.block.size, nodes: c.nodes, thin: c.thin, ranges: c.rangeTris ? c.rangeTris.length : 0, wMin: c.wMin, maxAbs: c.maxAbs };
 
 }
 

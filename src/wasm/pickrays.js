@@ -15,13 +15,14 @@
 // Switches: __3RS.off with 'picking', or 'raycast' (the BVH too).
 //           __3RS.alwaysWasm = true (read at load): no minimum sizes (tests)
 
-import { slab, organOff, worldOf } from './slab.js';
+import { slab, organOff, worldOf, kSlot, XF_WORLD, MEM_F64, MEM_U8, HANDED_WORLD } from './slab.js';
 import { own, stockReads } from './getters.js';
-import { raycastKernel, raycastMesh, raycastRelease, raycastSlow, raycastWasm } from './raycast.js';
+import { raycastKernel, raycastMesh, raycastRelease, raycastSlow, raycastWasm, minTriangles } from './raycast.js';
 import { RAYCAST_WASM } from './raycast.wasm.js';
 import { pick } from './pick.js';
 import { BackSide, FrontSide } from '../constants.js';
 import { Ray } from '../math/Ray.js';
+import { Sphere } from '../math/Sphere.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -40,7 +41,8 @@ function tally( done ) {
 
 // three's own methods, as they are when this module loads. (Those of the classes that can be hit, and of the attributes,
 // come from the classes themselves: getters.js.)
-const _stock = /*@__PURE__*/ ( ( r = Ray.prototype ) => ( {
+const _stock = /*@__PURE__*/ ( ( r = Ray.prototype, s = Sphere.prototype ) => ( {
+	sphere: r.intersectSphere, move: s.applyMatrix4, inside: s.containsPoint,
 	triangle: r.intersectTriangle, segment: r.distanceSqToSegment, point: r.distanceSqToPoint, read: Vector3.prototype.fromBufferAttribute, read4: Vector4.prototype.fromBufferAttribute, push: Array.prototype.push
 } ) )();
 
@@ -222,6 +224,7 @@ function lines( object, raycaster, intersects, ray, limit, check ) {
 
 	const geometry = object.geometry, index = geometry.index, dr = geometry.drawRange, o = ray.origin, d = ray.direction;
 	const start = Math.max( 0, dr.start ), end = Math.min( ( index || geometry.attributes.position ).count, dr.start + dr.count );
+	if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return tally( false ); // every segment would be a candidate, and three's code would look at each again
 	const k = end - start >= MIN.segments && ray.distanceSqToSegment === _stock.segment ? load( geometry, start, end, null, false ) : null;
 	const list = k !== null ? result( k.pick_lines( P, N, IDX, M, o.x, o.y, o.z, d.x, d.y, d.z, limit, OUT, object.isLineSegments ? 2 : 1, object.isLineLoop ? 1 : 0 ) ) : null;
 	if ( list === null || ( list.length > 0 && plain( raycaster, intersects, geometry ) === false ) ) return tally( false );
@@ -258,17 +261,96 @@ function points( object, raycaster, intersects, ray, limit, matrixWorld, test, p
 
 }
 
+const UNKNOWN = 0, MISSED = 1, REACHED = 2;
+
+/**
+ * The first half of Mesh.raycast: does the ray reach the mesh's bounding sphere? With three's arithmetic, operation for
+ * operation, on the world matrix where the kernel left it, without filling the object's Matrix4. UNKNOWN when that is not to be
+ * known here: three's own code then looks.
+ * MISSED also for a matrix of zeros (an instance never placed) when three's code would only find out that nothing can be hit:
+ * the sphere passes as NaN there, and every triangle is tried.
+ */
+function reach( object, raycaster ) {
+
+	const geometry = object.geometry, sphere = geometry.boundingSphere;
+	if ( sphere === null || object.material === undefined || Ray.prototype.intersectSphere !== _stock.sphere || Sphere.prototype.applyMatrix4 !== _stock.move || Sphere.prototype.containsPoint !== _stock.inside ) return UNKNOWN;
+
+	const h = object[ kSlot ];
+	let e = MEM_F64, b = 0;
+	if ( h !== undefined && h.mw !== null && h.wv !== - 1 && ( MEM_U8[ h.f + 1 ] & HANDED_WORLD ) === 0 ) b = h.x + XF_WORLD;
+	else e = worldOf( object ).elements; // three keeps it, user code holds it, or it has not been looked at yet
+
+	const e0 = e[ b ], e1 = e[ b + 1 ], e2 = e[ b + 2 ], e4 = e[ b + 4 ], e5 = e[ b + 5 ], e6 = e[ b + 6 ], e8 = e[ b + 8 ], e9 = e[ b + 9 ], e10 = e[ b + 10 ];
+
+	const { near, far, ray } = raycaster, o = ray.origin, d = ray.direction, c = sphere.center, x = c.x, y = c.y, z = c.z;
+
+	// Sphere.applyMatrix4
+	const w = 1 / ( e[ b + 3 ] * x + e[ b + 7 ] * y + e[ b + 11 ] * z + e[ b + 15 ] );
+	const cx = ( e0 * x + e4 * y + e8 * z + e[ b + 12 ] ) * w, cy = ( e1 * x + e5 * y + e9 * z + e[ b + 13 ] ) * w, cz = ( e2 * x + e6 * y + e10 * z + e[ b + 14 ] ) * w;
+	const r = sphere.radius * Math.sqrt( Math.max( e0 * e0 + e1 * e1 + e2 * e2, e4 * e4 + e5 * e5 + e6 * e6, e8 * e8 + e9 * e9 + e10 * e10 ) );
+
+	// Ray.recast, Sphere.containsPoint, Ray.intersectSphere
+	const dx = d.x, dy = d.y, dz = d.z, ox = o.x + dx * near, oy = o.y + dy * near, oz = o.z + dz * near;
+	const vx = cx - ox, vy = cy - oy, vz = cz - oz, vv = vx * vx + vy * vy + vz * vz, rr = r * r;
+	if ( r < 0 ) return MISSED;
+
+	if ( ! ( rr > 0 ) && e0 === 0 && e5 === 0 && e10 === 0 && e1 === 0 && e2 === 0 && e4 === 0 && e6 === 0 && e8 === 0 && e9 === 0 && vv !== vv &&
+		Number.isFinite( dx + dy + dz + e[ b + 3 ] + e[ b + 7 ] + e[ b + 11 ] + e[ b + 12 ] + e[ b + 13 ] + e[ b + 14 ] + e[ b + 15 ] ) ) return nothing( object, geometry ) ? MISSED : UNKNOWN;
+
+	if ( vv <= rr ) return REACHED;
+	const t = vx * dx + vy * dy + vz * dz, d2 = vv - t * t;
+	if ( d2 > rr ) return MISSED;
+	const half = Math.sqrt( rr - d2 ), t0 = t - half, t1 = t + half;
+	if ( t1 < 0 ) return MISSED;
+	const s = t0 < 0 ? t1 : t0, px = ox - ( ox + dx * s ), py = oy - ( oy + dy * s ), pz = oz - ( oz + dz * s );
+	return px * px + py * py + pz * pz > ( far - near ) ** 2 ? MISSED : REACHED;
+
+}
+
+// The inverse of a matrix whose upper 3 x 3 is all zeros is all zeros, and the ray it gives has no direction: intersectTriangle
+// says null, whatever the origin. (A direction of NaN it lets through: every triangle is then a hit.) True when three's loop would do nothing but find that out: everything it calls on the way
+// is three's, and nothing it reads is missing, so that it would throw.
+function nothing( object, geometry ) {
+
+	const proto = own.mesh.proto, index = geometry.index, position = geometry.attributes.position, morphs = geometry.morphAttributes.position, material = object.material;
+	if ( object.getVertexAttribute !== own.mesh.getVertexAttribute || object._computeIntersections !== own.mesh._computeIntersections || proto.getVertexAttribute !== own.mesh.getVertexAttribute ) return false;
+	if ( Ray.prototype.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read || organOff( 'picking' ) || organOff( 'raycast' ) ) return false;
+	if ( position === undefined || stockReads( position ) === false || ( index !== null && stockReads( index ) === false ) || filled( position ) === false || ( index !== null && filled( index ) === false ) ) return false;
+	if ( morphs && object.morphTargetInfluences ) for ( const m of morphs ) if ( ! m || stockReads( m ) === false || filled( m ) === false ) return false;
+	if ( Array.isArray( material ) === false ) return sided( material );
+	for ( const g of geometry.groups ) if ( sided( material[ g.materialIndex ] ) === false ) return false;
+	return true;
+
+}
+
+// reading it cannot throw
+function filled( a ) { return ( a.isInterleavedBufferAttribute === true ? a.data.array : a.array ) != null; }
+
+// a material whose side is a value, not user code
+function sided( m ) {
+
+	const d = m ? Object.getOwnPropertyDescriptor( m, 'side' ) : undefined;
+	return d !== undefined && 'value' in d;
+
+}
+
 /** Mesh._computeIntersections. `check`: Mesh.js's checkGeometryIntersection. */
 function mesh( object, raycaster, intersects, ray, check ) {
+
+	const geometry = object.geometry, drawn = geometry.index || geometry.attributes.position;
+	if ( drawn === undefined || ! ( Math.min( drawn.count, geometry.drawRange.count ) >= 3 * Math.min( minTriangles, MIN.deformed ) ) ) return tally( false ); // too few triangles for either kernel, the usual case first
 
 	const three = own.mesh.getVertexAttribute, f = object.getVertexAttribute; // (three's loop does not ask getVertexPosition since r188)
 	if ( ray.intersectTriangle !== _stock.triangle || Vector3.prototype.fromBufferAttribute !== _stock.read ) return false;
 	if ( own.mesh.proto.getVertexAttribute !== three ) return tally( false ); // SkinnedMesh's calls it
+
+	// a ray that is not finite (a flat mesh gives one) goes to three's loop before anything is copied or compared
+	const o = ray.origin, d = ray.direction;
+	if ( ! Number.isFinite( o.x + o.y + o.z + d.x + d.y + d.z ) ) return tally( false );
 	if ( f === three && raycastMesh( object, raycaster, intersects, ray, check ) ) return true;
 
 	// what the BVH declined (morphed, skinned, integer positions ...): every triangle in one call
-	const drawn = object.geometry.index || object.geometry.attributes.position;
-	if ( drawn === undefined || ! ( drawn.count >= 3 * MIN.deformed ) ) return tally( false ); // the least of the minimums, first
+	if ( ! ( drawn.count >= 3 * MIN.deformed ) ) return tally( false ); // the least of the minimums, first
 	const skin = own.skin !== null && f === own.skin.getVertexAttribute && object.applyBoneTransform === own.skin.applyBoneTransform;
 	const done = tally( ( f === three || skin ) && triangles( object, raycaster, intersects, ray, check, skin, drawn ) );
 	if ( done === false ) raycastSlow( object.geometry );
@@ -330,7 +412,7 @@ function triangles( object, raycaster, intersects, ray, check, skin, drawn ) {
 
 }
 
-const rays = { min: MIN, mesh, lines, points, release: raycastRelease };
+const rays = { min: MIN, reach, mesh, lines, points, release: raycastRelease };
 
 /** Called by Raycaster's constructor: from here on the hooks of the classes find the organs, and those their module. */
 export function bindRays() {
