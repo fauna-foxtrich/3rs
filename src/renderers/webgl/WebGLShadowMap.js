@@ -14,6 +14,7 @@ import { Frustum } from '../../math/Frustum.js';
 import { DepthTexture } from '../../textures/DepthTexture.js';
 import { CubeDepthTexture } from '../../textures/CubeDepthTexture.js';
 
+import { userTest } from '../../wasm/cull.js';
 import { shadowBegin, shadowWalk } from '../../wasm/shadow.js';
 import * as vsm from '../shaders/ShaderLib/vsm.glsl.js';
 import { warn } from '../../utils.js';
@@ -617,6 +618,14 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		const visible = object.layers.test( layers );
 
 		if ( visible && ( object.isMesh || object.isLine || object.isPoints ) ) {
+
+			// 3rs: a test that runs the user's code comes after the draws before it, as in stock
+			if ( _queued > 0 && userTest( object ) === true ) {
+
+				flushCasters( camera, shadowCamera, light, type );
+				if ( _resume !== null ) return;
+
+			}
 
 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
 
