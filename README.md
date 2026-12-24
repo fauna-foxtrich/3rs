@@ -44,14 +44,14 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 Yes: about 1.5 times as fast over our scenes, most where materials are shared, least where every mesh has its own.
 
-**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 2 of 2026-12-23 against pristine three.js in its own process; time as a fraction of stock's, so lower is faster ([`release2-mac.md`](3rs/reports/release2-mac.md)):
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 4 of 2026-12-23 against pristine three.js r187 in its own process; time as a fraction of stock's, so lower is faster ([`release4-mac.md`](3rs/reports/release4-mac.md)):
 
-- **Geometric mean over 15 scenes: 0.66 of r187 (×1.51) and 0.68 of r188 (×1.48).** No scene is measurably slower than either; the glTF example, a frame of 0.7 ms, is too noisy to decide.
+- **Geometric mean: 0.65 of r187 (×1.55) over 14 scenes; 0.68 (×1.46) with the 15th**, a glTF example whose frame of 0.7 ms is too short to time well: it read slower in this run and even when run again alone. No other scene is slower than r187. Against r188, last measured on release 2: 0.68 (×1.48).
 - **Shared materials: 0.45–0.57 (×1.8–2.2)**, shadowed scenes included.
-- **Every mesh with its own material: 0.82–0.90.**
-- **Mixed scenes: 0.73–0.78. Many geometries with shared materials: 0.87.**
+- **Every mesh with its own material: 0.80–0.92.**
+- **Mixed scenes: 0.70–0.78. Many geometries with shared materials: 0.87.**
 
-**Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: 10,000 meshes, each read once, take 3.5 ms of CPU per frame, against 5.7 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
+**Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: with 10,000 meshes, each read once, the whole frame takes 0.57 of r187's time, against 0.85 to 0.87 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). An opaque sort function of your own over 10,000 different geometries and materials costs some of the gain: 0.85, and 0.81 before release 4. A `LOD` with an `update()` of its own costs more: such a scene is culled, shadowed and drawn by three's code. The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
 
 **Each organ at its own work**, against pristine stock r187 run in its own page and process, on hearth (i3-10100F) unless marked. These numbers were audited on 2026-12-20, because some reports had measured against the tree's own stock switch, which runs slower than real stock ([`speed-audit-2026-12-20.md`](3rs/reports/speed-audit-2026-12-20.md)):
 
