@@ -1,0 +1,17 @@
+{
+"about": "The context is lost and restored in an object's intersectsFrustum (random seed 1600020141, --mix): the objects after it are uploaded to the new one.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"ortho"},
+{"op":"geo","id":"g1","shape":"box"},
+{"op":"mat","id":"m4","type":"basic","c":0.768,"transparent":false,"side":0,"map":false},
+{"op":"mat","id":"m5","type":"basic","c":0.388,"transparent":false,"side":0,"map":false},
+{"op":"geo","id":"g7","shape":"skin"},
+{"op":"obj","id":"o6","kind":"skinned","parent":"s0","geo":"g7","mat":["m5"]},
+{"op":"obj","id":"o10","kind":"mesh","parent":"s0","geo":"g1","mat":["m4"]},
+{"op":"obj","id":"o14","kind":"mesh","parent":"s0","geo":"g7","mat":["m4","m5"]},
+{"op":"hook","nth":1,"when":"pre","on":"o10","point":"intersectsFrustum","body":[{"op":"ctx","on":"renderer","how":"lose"},{"op":"ctx","on":"renderer","how":"restore"}]},
+{"op":"render","on":"s0","cam":"c0"}
+]
+}

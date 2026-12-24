@@ -1,5 +1,6 @@
 import { Uint16BufferAttribute, Uint32BufferAttribute } from '../../core/BufferAttribute.js';
 import { dataWire } from '../../wasm/data.js';
+import { unseen } from '../../wasm/render.js';
 
 function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
@@ -32,6 +33,7 @@ function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
 		delete geometries[ geometry.id ];
 		registry.unregister( geometry );
+		unseen( geometry ); // 3RS-HOOK: render seam
 
 		const attribute = wireframeAttributes.get( geometry );
 

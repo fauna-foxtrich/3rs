@@ -403,6 +403,17 @@ export function geometrySpace() {
 
 }
 
+/**
+ * 3RS-HOOK: WebGLGeometries, a geometry's buffers were deleted. Its next user calls objects.update again, later in the
+ * same render too (a sort function of the user's disposed it: the shadow pass comes after), which registers it anew.
+ */
+export function unseen( g ) {
+
+	const h = G.space === null ? undefined : G.space.handles.of( g );
+	if ( h !== undefined && h.slot !== 0 ) MEM_U32[ G.SEEN.at( h.slot ) ] = 0;
+
+}
+
 export function materialSpace() {
 
 	if ( M.space === null ) {

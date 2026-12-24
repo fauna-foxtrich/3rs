@@ -677,6 +677,15 @@ const TINY = 4;
 let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();
 
+// The renderer's WebGLObjects now. three's walk names the renderer's variable at every object: where user code on the way
+// has had the context restored, the objects after it are the new one's.
+function current( objects ) {
+
+	while ( objects.next !== null ) objects = objects.next;
+	return objects;
+
+}
+
 // three's projectObject for one object that has already passed the visible and layers tests
 // (WebGLRenderer.js r187, verbatim apart from the names of the renderer's internals and worldOf( object )
 // for object.matrixWorld, which reads the same Matrix4 without handing it out)
@@ -703,7 +712,7 @@ function projectStock( object, camera, groupOrder, sortObjects, list, state, obj
 
 			}
 
-			const geometry = objects.update( object );
+			const geometry = current( objects ).update( object );
 			const material = object.material;
 
 			if ( material.visible ) {
@@ -718,7 +727,7 @@ function projectStock( object, camera, groupOrder, sortObjects, list, state, obj
 
 		if ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) {
 
-			const geometry = objects.update( object );
+			const geometry = current( objects ).update( object );
 			const material = object.material;
 
 			if ( sortObjects ) {
@@ -1666,6 +1675,7 @@ export function cullUnshifted( opaque, transmissive, transparent ) {
 // SCAFFOLD: remove when the draw organ lands (render items exist because renderObjects is still JS)
 function fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth ) {
 
+	objects = current( objects );
 	const objs = ord.objs;
 	const opaque = list.opaque, transmissive = list.transmissive, transparent = list.transparent;
 	const nvis = t.n; // the kernel's rows
