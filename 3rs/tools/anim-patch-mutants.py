@@ -80,15 +80,27 @@ m('decide: mixing (tracks)', A, 'pm.accumulateAdditive === stockPM.accumulateAdd
 m('order: patched apply conflicts', A, 'js[ i ].apply !== stockPM.apply || ', '')
 m('order: patched setter conflicts', A, ' || ( b.setValue !== stockSetValue && b.setValue !== stockUnbound && ownSetter( b ) === false )', '')
 
+# these are for the part `uncaching` of 3rs/test/anim/stock-diff.mjs
+m('uncaching: a hole in the list', A, 'bindings[ i ] === undefined || bindings[ i ]._cacheIndex !== i ||', 'bindings[ i ] !== undefined &&')
+m('uncaching: a binding twice in the list', A, 'bindings[ i ]._cacheIndex !== i || ', '')
+m('uncaching: a binding nobody has bound', A, ' || bindings[ i ].binding.setValue === stockUnbound ) {', ' ) {')
+m('uncaching: evicted while its action was not listed', A, '=== pm.buffer[ kPMAt ] ) interpolants[ j ].resultBuffer = pm.buffer;', '=== pm.buffer[ kPMAt ] ) ;')
+m('uncaching: the table of an action bound again', A, '		if ( at.live ) writeBack( action, at );\n		action[ kAGen ] = undefined;', '		action[ kAGen ] = undefined;')
+m('uncaching: holes, bindings decided again', A, 'for ( const pm of ms.mixer[ kBindings ] ) if ( pm ) again( pm );', 'for ( const pm of ms.mixer[ kBindings ] ) again( pm );')
+
 def run(name):
     d = tempfile.mkdtemp(prefix='animpatch-')
     try:
-        shutil.copytree(f'{R}/src', f'{d}/src'); shutil.copytree(f'{R}/3rs/diff', f'{d}/3rs/diff'); shutil.copy(f'{R}/package.json', d)
+        shutil.copytree(f'{R}/src', f'{d}/src'); shutil.copytree(f'{R}/3rs/diff', f'{d}/3rs/diff'); shutil.copytree(f'{R}/3rs/gate/pages', f'{d}/3rs/gate/pages'); shutil.copy(f'{R}/package.json', d)
         if name != 'none':
             f, a, b = M[name]
             s = open(f'{d}/{f}').read()
             if s.count(a) != 1 or a == b: return name, None, f'PATTERN x{s.count(a)}'
             open(f'{d}/{f}', 'w').write(s.replace(a, b))
+        if name.startswith('uncaching'):
+            ref = re.search(r"STOCK_REF = '(\w+)'", open(f'{R}/3rs/stock.mjs').read()).group(1)
+            r = subprocess.run(['node', f'{R}/3rs/test/anim/stock-diff.mjs', '--tree', d, '--stock', ref], cwd=R, capture_output=True, text=True)
+            return name, r.returncode != 0, ' / '.join(l for l in (r.stdout + r.stderr).split('\n') if 'FAIL ' in l or 'Error' in l)[:200]
         for scenario in ['anim-patch.js', 'keyframes-held.js', 'morph-apply.js']:
             r = subprocess.run(['node', '3rs/diff/node-run.mjs', scenario, os.environ.get('SEEDS', '1')], cwd=d, capture_output=True, text=True)
             if r.returncode != 0: break

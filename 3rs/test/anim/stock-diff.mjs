@@ -1,5 +1,5 @@
 // The animation organs against the stock release itself, in Node, both trees in one process and driven alike:
-// mixers, endings that change, setTime, uncaching, unsafe and missing properties, skinned bounds, additive clips. (The page modules
+// mixers, endings that change, setTime, uncaching, uncached actions that are played again, unsafe and missing properties, skinned bounds, additive clips. (The page modules
 // beside this file compare the kernel with this tree's own JS, which a bad merge would change too.) Every part also counts what
 // the kernel did, and fails when that is not what it should be: a kernel that hands work to JS stays right, and only gets slow (be11ccc
 // did, and release 7 went out with it). The gate runs this (lib/anim-stock.mjs).
@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mixerWorld, SUITES } from './mixer-world.js';
 import { rigFor } from './rig-core.js';
 import { mulberry32 } from './util.js';
+import { GRID, gridCase, walk } from './uncache-world.js';
 
 const given = {}, numbers = [], argv = process.argv.slice( 2 );
 while ( argv.length > 0 ) { const a = argv.shift(); if ( a === '--tree' || a === '--stock' ) given[ a.slice( 2 ) ] = argv.shift(); else if ( /^\d+$/.test( a ) ) numbers.push( Number( a ) ); else throw new Error( 'not understood: ' + a ); }
@@ -119,6 +120,23 @@ SUITES.forEach( ( suite, si ) => {
 	report( 'mixer, ' + suite.name, r );
 
 } );
+
+// ---- uncaching: every combination of uncache-world.js, then its steps in any order. The seeds in RARE each found something few others do.
+// Stock's own exceptions are among the values, message and all, and the programs go on after them.
+
+{
+
+	const RARE = [ 5239, 8999, 24401, 30840, 35787, 40967, 42142, 44819, 50771 ];
+	const r = { numbers: 0 }, h0 = anim.coverage.handled;
+	let threw = 0, programs = 0;
+	const both = ( f, where ) => { const [ a, b ] = [ S, O ].map( T => { const out = f( T ); return [ ...out, ...said() ]; } ); programs ++; if ( a.some( v => /^\w+Error: /.test( v ) ) ) threw ++; compare( r, a, b, where ); };
+	for ( const v of GRID ) both( T => gridCase( T, v ), JSON.stringify( v ) );
+	for ( const again of [ true, false ] ) for ( const s of [ ...RARE, ...Array.from( { length: seeds * 50 }, ( _, i ) => seed0 + i ) ] ) both( T => walk( T, s, again ), `walk ${ s }, ${ again }` );
+	r.kernel = `${ programs } programs, stock throws in ${ threw }; tracks and bindings done by the kernel ${ anim.coverage.handled - h0 }`;
+	r.ok = anim.coverage.handled > h0 && threw < programs * .6;
+	report( 'uncaching', r );
+
+}
 
 // ---- endings that change (r188 finds the interval, and with it the tangents, anew), and the action stays the kernel's
 
