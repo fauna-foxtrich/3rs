@@ -83,7 +83,16 @@ object. The draw-path loads are the walk's own, plus `object.isMesh` / `isSkinne
     - `shadownested:400`: renders of a second shadowed scene from onBeforeShadow, from an index's onUploadCallback,
       from a texture's onUpdate, from a getter inside a run's material switch; and a render of the same scene from
       onBeforeShadow.
-- **Mutants** (`mutants-s7.mjs`; the S7c ones run on the S7c scenes): @@MUT@@
+- **Mutants** (`mutants-s7.mjs`; the S7c ones run on the S7c scenes): on 8d6113b (Thor) the list has 43 mutants. The run was stopped on purpose after 5 (the coordinator, release trains:
+  all mutants run once on the release). Those 5 were killed: the page's counter unmarked (by the minimums), no version
+  check, no side check, no wireframe check, no front-face flip. **Not yet run on the final tree:** the other 38: the
+  rest of S7 / S7b (cache flush, setup, customDepth / customDistance, FL_SFAST, first users, draw range, point, clip,
+  facts) and all of S7c's (groups x10, batched x5, nested x3).
+  - Earlier: on 1a2a85f (Thor, before the merges), 35 run: 29 killed and 6 survived. The 6 were a recorder gap
+    (multi_draw) and missing scene cases. On hearth on ea58015, the 5 group ones and the batched one were killed;
+    morph was dropped as equivalent. The 3 nested mutants have not run on any tree. 'walks inside a walk not
+    declined' may survive: in a direct test it showed no difference, and the guard is kept as a defence.
+  - growth-hazards' contSetup mutant DIFFERS (killed) on ea58015 and 64531a8.
 - **first-touch random test** (`3rs/test/first-touch/run.mjs --tree . --cases 3000`, Thor): 0 different on ea58015 and on 64531a8, as on trunk (shadow organ 15,286 of 17,461 records on the branch, 13,982 of 17,478 on trunk).
 - **growth-hazards**: new site `contSetup` (an index onUploadCallback that allocates, inside cont's setup) + mutant `shadow-cont-setup-refresh`: BIT-EXACT with the fix, DIFFERS without (2a8f50e; again on 64531a8).
 - **Gate** (`3rs/gate/run.mjs --quick --base 7e89746`, Thor, ea58015): PASS (oracle, size, bundle +458 B WebGLRenderer, unit, diff 18 scenarios 0 mismatches, trace 25/25, coverage shadow 100 %, churn). No second gate after integ/fixes: the coordinator gates the combined set.
@@ -104,4 +113,10 @@ The last three are level; nothing is claimed for them. The scenes are in the sur
 
 ## State
 
-@@STATE@@
+- Merged-ready: yes. Accepted by the coordinator into integ/set2. Contains trunk 378ab0e and integ/fixes 86d757f.
+- Final commit: this report's commit. Its source equals 8d6113b.
+- Quick gate: PASS on ea58015 (trunk merged, before integ/fixes). On 8d6113b only unit and oracle were run, both PASS.
+- Differential: 27/27 IDENTICAL, every counter at its minimum. first-touch 3000: 0 different.
+- Speed: matarr 3000 + shadow 0.859; batchfirst 10k + shadow 0.848; static, mateach and skin level (Mac, above).
+- Open: the 38 mutants listed above run with the release. The read-only-hook candidate and the batched organ's
+  per-instance work are for the optimisation step.
