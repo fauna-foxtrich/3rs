@@ -15,3 +15,10 @@ All times 2026-12-23, Pacific. Commits in order: 500c7f0, 9dd2e7e, d3cf232, 7380
 - Second run: a mutant that inverts Ultra HDR's gamma test survived. The scenario's "random" Uint8ClampedArray bytes were all 255 (large integers, clamped). Fixed there and in the benchmark; the gain-map rows were timed again (data-mac/6). Also added: arrays shared by tangents and their inputs, odd groups, malformed lanes, a projective matrix with every term, NaN pixels, the switches. No difference to three turned up in any of them.
 - Third run, 240 mutants: 193 caught. Ten more after cases for overrides under whole-geometry loops, odd indices, wrapped lanes; three more by hand after cases for a normal lane at offset 0 and a long relative morph. The kernel was right in every added case; the tests were not looking.
 - 1353d63: a patched Box3 method (expandByPoint, setFromBufferAttribute, getCenter) was not noticed under bounding spheres of the new layouts. Fixed, with a case that fails without the fix. Gate parts rerun on that commit.
+- Size round. Split of the 13,590 B measured by taking out one group at a time (report). Skin weights, sRGB and setFromArray dropped.
+- First try: glue behind a dynamic import. Abandoned together with lazy-geom's; now static minimal glue and a fetched data.wasm. All layout checks in Rust.
+- The canary found a real overrun at once: tangents and normals of an odd vertex count, 8 bytes past the block.
+- 3rs/test/data/run.mjs forked itself without end (process.send returns at once, the parent loop ran in the child). Fixed, and the child branch refuses to fork.
+- Wireframe outputs of 28 to 72 kB were 1.5 to 2.5x slower: the empty output array was copied in. stageOut fixes it.
+- 19:26 Type codes come from the length of the array's name and its element size, decoded in Rust: 38 B less than a table in the glue. Renderer app +1,505.
+- A build without WASM_OPT stops with the old wasm in place and a message on stderr: the scenario then fails on "expected wasm, was stock".

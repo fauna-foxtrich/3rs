@@ -18,7 +18,7 @@ function talloc( asked ) {
 }
 function _check( from ) {
 
-	for ( const [ p, asked ] of _held.splice( from ) ) for ( let i = 0; i < 16; i ++ ) if ( slab.U8[ p + asked + i ] !== 0xA5 ) { _g.broken.push( asked + ' bytes, at +' + i + ' ' + ( new Error().stack.match( /data[A-Z]\\w+|geom[A-Z]\\w+/g ) || [] ).filter( x => x !== 'geomDone' )[ 0 ] ); break; }
+	for ( const [ p, asked ] of _held.splice( from ) ) for ( let i = 0; i < 16; i ++ ) if ( slab.U8[ p + asked + i ] !== 0xA5 ) { _g.broken.push( asked + ' bytes, at +' + i ); break; }
 
 }
 function talloc_( size ) {`;

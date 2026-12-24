@@ -9,6 +9,13 @@ globalThis.__3RS = { off: true, ...( process.env.CFG ? JSON.parse( process.env.C
 const baseCfg = { ...globalThis.__3RS }; delete baseCfg.off;
 import { register } from 'node:module';
 if ( process.env.GUARD ) register( new URL( '../test/data/guard.mjs', import.meta.url ) ); // canaries round every scratch block
+if ( process.env.GUARD ) process.on( 'exit', () => { // also after a crash: an overrun may well be the cause of it
+
+	const g = globalThis.__3RSguard;
+	console.log( `guard: ${g.blocks} scratch blocks, ${g.broken.length} overrun ${g.broken.slice( 0, 3 ).join( '; ' )}` );
+	if ( g.blocks < 1000 || g.broken.length > 0 ) process.exitCode = 1;
+
+} );
 register( 'data:text/javascript,' + encodeURIComponent( `export async function resolve( s, c, n ) { return s === 'three' ? { url: '${new URL( '../../src/Three.js', import.meta.url ).href}', shortCircuit: true } : n( s, c ); }` ) );
 const THREE = await import( '../../src/Three.js' );
 const slab = await import( '../../src/wasm/slab.js' );
@@ -61,14 +68,6 @@ for ( let s = 0; s < seeds; s ++ ) {
 
 	if ( bad ) failed ++;
 	console.log( `${mod.name} seed ${seed}: ${a.length} records, ${nums} numbers, ${bad ? 'DIFFERS in ' + bad + '; first: ' + first : 'BIT-EXACT'}` );
-
-}
-
-if ( process.env.GUARD ) {
-
-	const g = globalThis.__3RSguard;
-	console.log( `guard: ${g.blocks} scratch blocks, ${g.broken.length} overrun ${g.broken.slice( 0, 3 ).join( '; ' )}` );
-	if ( g.blocks < 1000 || g.broken.length > 0 ) failed ++;
 
 }
 

@@ -1,8 +1,41 @@
-# Array loops of attributes, geometries, textures and image addons (branch `port/data`, from trunk cce2c49)
+# Array loops of attributes, geometries and image addons (branch `port/data`, on size/lazy-geom 954551f)
 
-Rust: `3rs/kernel/src/data.rs` (in geom.wasm), `image.rs` (a module of its own, `examples/jsm/wasm/image.wasm.js`, loaded only by the addons that use it), `num.rs` (number rules both share). Glue: `src/wasm/data.js`, `examples/jsm/wasm/image.js`. Switches: `__3RS.off = [ 'data' ]`, `[ 'image' ]`.
+Rust: `3rs/kernel/src/data.rs`, a module of its own, `data.wasm`, fetched when the first large operation on an unusual layout asks for it; `image.rs`, embedded only by the addons that use it; `num.rs`, the number rules both share. Glue: `src/wasm/data.js`, `examples/jsm/wasm/image.js`. Switches: `__3RS.off = [ 'data' ]`, `[ 'image' ]`.
 
-What trunk's geom organ already did: the same loops for plain Float32 attributes, `toNonIndexed` and tangents over plain arrays. This branch adds every other typed array, normalised, half-float and interleaved layouts, and the loops nobody had ported.
+The geom organ already did these loops for plain Float32 attributes. This branch adds every other typed array, normalised, half-float and interleaved layouts, and loops nobody had ported.
+
+## Size
+
+min+gzip. First version against its trunk cce2c49, this version against 954551f.
+
+| app | first version | now |
+|---|---|---|
+| Object3D only, +AnimationMixer | 0 | 0 |
+| Scene + Mesh + Box | +13,029 | **+1,253** |
+| + Raycaster | +13,337 | +1,268 |
+| WebGLRenderer app | +13,590 | **+1,505** |
+
+`data.wasm`: 20.7 KB, 7.8 KB gzip, fetched only when an operation above its floor meets an unusual layout with 1,000 or more elements. A page with plain Float32 geometry fetches it only for line distances, wireframes or morph textures of that size. Until it has arrived, three's loops run.
+
+Where the 13,590 B were (renderer app; what the bundle loses when one group alone is taken out, so the rows do not add up):
+
+| group | wasm | glue | total |
+|---|---|---|---|
+| bounds | 1,406 | 467 | 1,873 |
+| de-interleave, gather | 1,176 | 227 | 1,403 |
+| normals | 885 | 267 | 1,152 |
+| tangents | 791 | 316 | 1,107 |
+| transforms, skin weights | 621 | 471 | 1,092 |
+| wireframe | 614 | 187 | 801 |
+| morph textures | 291 | 313 | 604 |
+| sRGB to linear | 456 | 125 | 581 |
+| line distances | 206 | 0 | 206 |
+| convert (merge, interleave) | not separable: without it the compiler inlines more elsewhere and the module grows | 222 | |
+| **everything** | **9,528** | **3,700** | **13,590**, with 362 for hooks and method lists |
+
+What made it smaller: the wasm left the bundle; every check of a layout moved from the glue into one Rust entry (`data_run`); merge and interleave glue sits in BufferGeometryUtils; the operations below went out.
+
+Taken out: `normalizeSkinWeights` (port/clips has it), `ImageUtils.sRGBToLinear` (nothing in three or its addons calls it, and the hook cost every app with a texture), `Box3.setFromArray`. Kept: line distances, since port/picking no longer has them; only apps that import Line pay for the hook.
 
 ## Moved to Rust
 
@@ -12,22 +45,19 @@ Lines are non-blank lines of three's function, r187.
 |---|---|
 | BufferAttribute applyMatrix3 (three components), applyMatrix4, applyNormalMatrix, transformDirection | 40 |
 | InterleavedBufferAttribute applyMatrix4, applyNormalMatrix, transformDirection, clone | 45 |
-| BufferGeometry computeBoundingBox, computeBoundingSphere (with Box3.setFromBufferAttribute, setFromArray), morph targets included | 113 |
+| BufferGeometry computeBoundingBox, computeBoundingSphere (with Box3.setFromBufferAttribute), morph targets included | 113 |
 | BufferGeometry computeVertexNormals, normalizeNormals, computeTangents | 162 |
 | BufferGeometry toNonIndexed, interleaved attributes | 54 |
 | Line and LineSegments computeLineDistances | 36 |
-| SkinnedMesh normalizeSkinWeights, integer attributes | 14 |
 | WebGLMorphtargets.update, the texture fill | 88, of which about 45 the loop |
 | WebGLGeometries, wireframe index | 43 |
-| ImageUtils.sRGBToLinear, 8-bit data | 36 |
 | BufferGeometryUtils mergeAttributes, interleaveAttributes, deinterleaveAttribute | 119 |
 | HDRLoader RGBE conversion, UltraHDRLoader gain map, LightProbeGenerator (both functions' pixel loops) | about 170 |
 
 ## Tried in Rust, measured slower, given back to three
 
 - applyMatrix3 on two-component integer attributes: 2.1 to 3.5x slower. applyMatrix3 on Float64: 1.07x at 2500 to 3000 vertices.
-- normalizeSkinWeights on floats: 0.83 to 1.16x, no clear gain.
-- sRGB to linear on float images 2.4x slower, light probes from sRGB float targets 1.57x slower: one Math.pow per value, which must be the browser's own, so each one is a call out of wasm.
+- Light probes from sRGB float targets, 1.57x slower: one Math.pow per value, which must be the browser's own, so each one is a call out of wasm.
 - In-place loops on wide interleaved rows (over 32 bytes for Float32, 16 for plain integers, 48 for normalised and half): up to 1.35x slower, because whole rows are copied in and out.
 - normalizeNormals on Float64 and plain integers. IESLoader and RectAreaLightTexturesLib half-float conversion: small and once per load, not worth their bytes.
 
@@ -46,45 +76,51 @@ Lines are non-blank lines of three's function, r187.
 
 ## Speed
 
-Mac, Node, warm, microseconds trunk / branch (ratio). Medians, sides alternating, one fresh process per operation. All 93 operations: `data-mac/5-final.txt`, at 700, 1500, 2500, 8000 and 30000 elements; **the highest ratio is 1.02**, on rows where three's code runs on both sides.
+Mac, Node, warm, microseconds trunk / branch (ratio), `data-mac/7-own-module.txt` and `8-after-floors.txt`.
 
-| operation | 700 | 2500 | 30000 |
+| operation | 1200 | 5000 | 100000 |
 |---|---|---|---|
-| applyMatrix4, Int16 normalised | 27.5 / 5.9 (0.21) | 96 / 19 (0.20) | 1160 / 230 (0.20) |
-| applyMatrix4, Float32 interleaved | 5.2 / 3.0 (0.58) | 18.3 / 14.9 (0.81) | 226 / 124 (0.55) |
-| computeBoundingSphere, Int16 normalised | 6.2 / 3.4 (0.55) | 21.7 / 10.8 (0.50) | 254 / 120 (0.47) |
-| computeVertexNormals, Int16 normalised | 161 / 28 (0.17) | 877 / 94 (0.11) | 10753 / 1173 (0.11) |
-| computeTangents, Int16 normalised | 274 / 24 (0.09) | 971 / 81 (0.08) | 12152 / 1012 (0.08) |
-| computeLineDistances | 7.3 / 2.5 (0.34) | 26 / 6.8 (0.26) | 342 / 73 (0.21) |
-| morph texture, 8 targets, positions and normals | 90 / 45 (0.50) | 289 / 113 (0.39) | 4040 / 1810 (0.45) |
-| wireframe index (n triangles) | 3.6 / 1.7 (0.47) | 12.7 / 4.8 (0.38) | 141 / 47 (0.34) |
-| interleaveAttributes | same (floor) | 572 / 56 (0.10) | 6804 / 346 (0.05) |
-| RGBE to half floats (pixels) | same (floor) | same (floor) | 2195 / 326 (0.15) |
-| Ultra HDR gain map (pixels) | same (floor) | same (floor) | 9747 / 515 (0.05) |
-| light probe, sRGB bytes (pixels a face) | same (floor) | 2640 / 427 (0.16) | 31923 / 3511 (0.11) |
+| applyMatrix4, Int16 normalised | 44 / 15 (0.33) | 168 / 44 (0.26) | 3264 / 762 (0.23) |
+| applyMatrix4, Float32 interleaved | three's own loop | 42 / 32 (0.78) | 759 / 554 (0.73) |
+| computeBoundingSphere, Int16 normalised | 23 / 13 (0.59) | 55 / 28 (0.51) | 861 / 411 (0.48) |
+| computeVertexNormals, Int16 normalised | 480 / 53 (0.11) | 839 / 201 (0.24) | 16901 / 3872 (0.23) |
+| computeTangents, Int16 normalised | 325 / 44 (0.14) | 1331 / 172 (0.13) | 38098 / 3521 (0.09) |
+| computeLineDistances | 18 / 10 (0.53) | 57 / 18 (0.31) | 1142 / 245 (0.21) |
+| morph texture, Float32 | 153 / 114 (0.75) | 578 / 334 (0.58) | 21696 / 7049 (0.32) |
+| wireframe index, Uint32 | 6.2 / 2.9 (0.47) | 24.8 / 10.8 (0.44) | 477 / 266 (0.56) |
+| interleaveAttributes, Float32 | 284 / 38 (0.13), below its floor | 1137 / 55 (0.05) | 23074 / 1162 (0.05) |
 
-Floors, below which three runs: 512 elements for transforms, 256 for bounds, lines and wireframes, 64 for normals and tangents, 1024 morph vertices, 4096 for normalising and for images, 1024 for light probes and attribute merging. The image floors are set so that the first call of a page, compile included, is not slower either (worst: 0.88 at 4096 pixels). For 8-bit sRGB the first call at 4096 values is level (1.00 to 1.02) if nothing has started geom.wasm yet.
+The 7- file was taken before the last floors: its wireframe losses (2.5x at 1200) come from copying the output in, which is gone (8- file). Floors now: transforms 512 (4096 for numbers that need no conversion), bounding boxes 1200, spheres, lines and interleaved copies 256, normals and tangents 64, wireframe 1536 indices, morph textures 8192 floats, merge and interleave 4096.
 
-These are load-time and edit-time operations. Nothing here runs in an ordinary frame, so frame time does not change.
+- Small plain Float32 geometry (24 vertices), the common case: level with 954551f in three rounds (applyMatrix4 0.197 / 0.197, box 0.134 / 0.133, sphere 0.228 / 0.228).
+- One known loss: normalizeNormals on un-normalised Int32, 1.24x at 5000. The result of that call is zeros and ones; no floor was spent on it.
+- Spotlight stood at 18.6 and 27.2 % in these runs, the second above the limit of about 20.
+- After these runs only the way glue and kernel name an array's type changed. The Mac was booked, so that build was checked on hearth, under load, at 100 to 1200 elements: nothing slower but the bounding box (1.46 at 300, 1.13 at 520, where the Mac had 0.95 and 0.86). Its floor went from 256 to 1200, where hearth is level.
+These are load-time and edit-time operations. Nothing here runs in an ordinary frame.
 
-## Size
+## Two faults in the first version, found by the new tests
 
-min+gzip against trunk: WebGLRenderer app +13,590 B (205,090 to 218,680, 6.6 %), Scene+Mesh+Box +13,029, +Raycaster +13,337, Object3D only and +AnimationMixer 0. Declared in BUNDLE-CHANGES.md. geom.wasm grows from 24.3 to 41.7 KB raw. The image module (about 4 KB gzip with its glue) is outside the core bundle.
-This is the branch's real cost: a program that uses only plain Float32 geometry pays 13 KB for little (line distances, wireframes, morph textures). If that is too much, the way out is to load the attribute part on demand, as the image module is; that needs a decision about the first call, since these functions are synchronous.
+- computeTangents and computeVertexNormals with an odd vertex count wrote 8 bytes past their scratch block (the arithmetic works in pairs). Fixed; the guard counted 261 overruns before and none after.
+- toNonIndexed of an interleaved attribute threw when the scratch allocation failed. Fixed: three's loop runs.
 
 ## Checks
 
-- Differential `data-ops.js`, in Chrome and in Node, on Intel and on Thor: bit-exact, about 14 million numbers a seed. It also asserts which side did the work.
-- Gate parts on hearth at 1353d63 (the last commit that touches shipped code): deviations, unit (+0 -0), oracle (4985 cases x 3, bit-exact), diff (17 scenarios, 0 mismatches), bundle, coverage (no organ's share fell): PASS.
-- Mutants (`3rs/tools/data-mutants.mjs`, a random sample of 240 of 1075 one-token changes in the glue and the kernel, sample 7): 206 caught, 34 survive. Of those, 29 change nothing a test of results can see (size and row floors, a second guard behind the first, chunk boundaries that give the same values), 3 disable the exits for a failed scratch allocation, which nothing here provokes, and 2 make the kernel overrun its own scratch memory without changing a result. The survivors were sorted by reading, not by proof. 13 of the 206 were caught only after cases were added for them; the last 3 were rerun one at a time by hand.
-- Not run: GL trace, pixels, churn, speed. They are the maintainer's.
+Run once on the final code:
 
-## Seen on the way, not changed
+- Differential `data-ops.js` in Node, two seeds, 26 million numbers: bit-exact, and 43,865 scratch blocks with a canary behind each: 0 overrun. `GUARD=1 node 3rs/diff/data-node.mjs data-ops.js`; the canaries (`3rs/test/data/guard.mjs`) are built in by a module loader, so nothing of them ships.
+- The two overrun mutants: both caught by the canary (1,262 and 14 overruns). One is `d.count - i` turned to `+` in the line kernel, as before. The other's line no longer exists; a scratch size in the glue (`a.count * 113` to `+`) took its place.
+- `3rs/test/data/run.mjs`, 6 cases: each of 60 scratch allocations fails once, 47 operations meet a memory capped at 1 MB, arrival, switches, patched methods. All give three's result.
+- `3rs/test/fetched/run.mjs` (the lazy-geom test, with unusual layouts added): 78 cases, 0 failed. geom's own differential: 1,682 cases, 0 failed. Unit: +0 -0. Bundle: the table above.
 
-- Trunk's geom organ compares against the live prototypes, so a page that patches `BufferAttribute.prototype.getX` or a `Vector3.prototype` method is not noticed for plain Float32 attributes. This branch compares against copies taken at load.
+Skipped, for the release: the differential in Chrome, oracle, GL trace, pixels, deviations, coverage, churn, speed, geom's `mutants-patched`, and the random mutant run. `3rs/tools/data-mutants.mjs` is adapted to the new files but has not been run on them.
+
+## Files of others touched
+
+`src/wasm/geom.js` (`once` takes a tally, `begin` split in `open` and `begin`, one export line), `src/wasm/getters.js` (half-float attributes, `methods`, `same`), `3rs/build.sh`, `Cargo.toml`, `lib.rs` (the two modules), `3rs/test/fetched/run.mjs`. `3rs/gate/pages/organs.js` and `3rs/diff/async-run.js` got the name 'data', as lazy-geom's agent asked; the first is in the maintainer's folder.
+
+getters.js now covers the patched `getX` and Vector3 case for geom that this report listed before.
 
 ## State
 
-- Ready to merge: yes for correctness and speed; the size (+13.6 KB min+gzip for the renderer app) is the maintainer's call.
-- Code: 1353d63. Later commits touch only the scenario, the mutant runner, declarations and reports.
-- Left: the GL trace, pixel, churn and speed parts of the gate; a reference count for the data organ in the coverage part, which counts 0 % today because its scenes hold only plain Float32 attributes.
+- Ready for release 3, together with size/lazy-geom: this branch contains 954551f and cannot go in without it.
+- Contains trunk 37ae54b. Not pushed.

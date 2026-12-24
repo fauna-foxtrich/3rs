@@ -105,7 +105,7 @@ export const dataApply = /*@__PURE__*/ odd( 512, ( a, op, m ) => // numbers that
 	( a.normalized || a.isFloat16BufferAttribute || big( a.count, 4096 ) ) && ( op !== 1 || a.itemSize === 3 ) && run( op, [ read( a, 32 ) ], 0, m ? m.elements : [] ) );
 
 /** Box3.setFromBufferAttribute */
-export const dataBox = /*@__PURE__*/ odd( 256, ( a, box ) => {
+export const dataBox = /*@__PURE__*/ odd( 1200, ( a, box ) => {
 
 	const { min, max } = box;
 	const r = own.geometry !== null && stockBox( box, V3.min, V3.max ) && run( BOX, [ read( a ) ], - 1, [], 48, Float64Array );
