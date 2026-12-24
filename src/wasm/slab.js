@@ -1802,6 +1802,19 @@ export function treeChanged( o ) {
 
 }
 
+// Objects whose parent, set by hand, is the object itself or something below it. Three then multiplies the object by a
+// matrix that depends on its own last result, so it moves on with every pass although nobody touches it.
+let _loops = null;
+
+/** `o.parent` was set by hand. */
+export function noteLoop( o ) {
+
+	let n = 0, a = o[ kParent ];
+	while ( a !== null && a !== undefined && a !== o && ++ n < 1000 ) a = a.parent;
+	if ( a === o ) ( _loops ??= new WeakSet() ).add( o ); else if ( _loops !== null ) _loops.delete( o );
+
+}
+
 // An order that is not rebuilt would hold what was removed from the tree for as long as its root lives. Once the code
 // that changed the tree has returned (never inside a render or a pass, whose arrays these are), the orders nothing has
 // rebuilt let go of their objects, and a visibility cache that no render has renewed of its own (cull.js lapse).
@@ -2209,6 +2222,7 @@ export function updateTree( root, force, viaUWM ) {
 
 	const pm = ( rf - 12 ) >>> 2;
 	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; U8[ ANY ] = 1; } // new parent: world is stale
+	if ( _loops !== null && _loops.has( root ) && root.matrixAutoUpdate ) { U8[ rf ] |= D_W; U8[ ANY ] = 1; }
 	const f = force ? 1 : 0;
 
 	if ( kidsOf( root ).length === 0 ) {
@@ -2381,7 +2395,7 @@ export function updateOne( o, force ) {
 	}
 
 	const pm = ( rf - 12 ) >>> 2;
-	if ( I32[ pm ] !== ps ) { I32[ pm ] = ps; U8[ rf ] |= D_W; }
+	if ( I32[ pm ] !== ps || ( _loops !== null && _loops.has( o ) && o.matrixAutoUpdate ) ) { I32[ pm ] = ps; U8[ rf ] |= D_W; }
 	U8[ ANY ] = 1; // a single-node update can leave children behind their parent: no tree may call itself quiet
 	coverage.handled ++;
 	return ( updateLeaf( o, h, force ? 1 : 0 ) & 1 ) !== 0;
