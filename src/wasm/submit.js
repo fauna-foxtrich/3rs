@@ -403,7 +403,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 				for ( let i = from, il = list.length; i < il; i ++ ) {
 
 					const it = list[ i ], o = it.object;
-					if ( o.layers.test( cl ) ) { renderObject( o, scene, camera, it.geometry, it.material, it.group ); nStock ++; }
+					if ( o.layers.test( camera.layers ) ) { renderObject( o, scene, camera, it.geometry, it.material, it.group ); nStock ++; }
 
 				}
 
