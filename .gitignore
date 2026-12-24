@@ -26,3 +26,5 @@ node_modules
 3rs/kernel/target
 3rs/oracle/node_modules
 .puppeteer_profile_parse
+build-package
+build-release

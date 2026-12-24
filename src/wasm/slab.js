@@ -221,10 +221,12 @@ function install( k ) {
 }
 
 // A module that does not come is no error: three's own code does its work. One message a page, whatever is missing.
+// Vite up to 7 bundles packages into node_modules/.vite/deps/ in development and leaves the .wasm files behind; the published package
+// looks for them in the folder next to that (3rs/build/wasm-async.mjs, home), which in a hoisted monorepo is not where three is.
 let _told = false;
 function lost( name, e ) {
 
-	if ( _told === false ) console.warn( '3rs: ' + name + '.wasm did not load, three.js runs its own code instead. ' + e );
+	if ( _told === false ) console.warn( '3rs: ' + name + '.wasm did not load, three.js runs its own code instead. ' + e + ( /\/\.vite\/deps\//.test( new Error().stack ) ? "\nIn vite.config.js, optimizeDeps: { exclude: [ 'three' ] } gets the files served." : '' ) );
 	_told = true;
 
 }
