@@ -12,7 +12,7 @@ propose changes in your report, do not edit it on a branch.
 ## How an organ is shaped
 4. **An organ is a whole per-frame phase**, not a class or a small function (a wasm call per `Vector3.add` is slower than JS). One wasm call per phase per frame: crossings are O(1) in object count. Count them (`slab.crossings`) and report the number.
 5. **State lives in wasm linear memory; JS objects are views onto it.** Never copy per node per frame (measured: copying TRS of 100k objects out of JS costs 5 ms, 65% of stock's whole matrix update). Every Object3D has a slot index (`obj[kSlot]`), stable for its life; columns are struct-of-arrays indexed by slot. See `src/wasm/slab.js`.
-6. **Escape hatch, not heroics.** Anything the Rust path cannot honour exactly (an overridden method, a reassigned matrix, a user callback) drops that object to the stock JS path. Correct first; widen the fast path later.
+6. **Escape hatch, not heroics.** Anything the Rust path cannot honour exactly (an overridden method, a reassigned matrix, a user callback) drops that object to the stock JS path. Correct first; widen the fast path later. A replaced `renderer.renderBufferDirect` or `shadowMap.render` is user code too and sends the shadow pass to stock, unless the function says that it changes nothing (a timer, a recorder): `fn.__3rsObserver = true`.
 7. **Results are bit-exact with stock** in f64 unless the report states a tolerance and why. Rust on wasm32 emits no FMA and does not reorder; keep three's operation order.
 
 ## Where code goes

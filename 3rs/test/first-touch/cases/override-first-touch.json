@@ -1,0 +1,15 @@
+{
+"about": "The bug of 3rs/reports/override-first-touch.md: an override is the first to read the matrixWorld it writes.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c0","kind":"camera","p":[0,0,6]},
+{"op":"geo","id":"g0","shape":"box"},
+{"op":"mat","id":"m0","type":"basic","c":0.5,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"o1","kind":"mesh","geo":"g0","mat":["m0"],"parent":"s0","p":[0,0,0]},
+{"op":"obj","id":"o2","kind":"mesh","geo":"g0","mat":["m0"],"parent":"o1","p":[1,0,0]},
+{"op":"hook","nth":1,"when":"post","on":"o1","point":"updateMatrixWorld","body":[{"op":"setmatrix","on":"o1","prop":"matrixWorld","v":[2,1,-1],"needs":false},{"op":"setmatrix","on":"o2","prop":"matrixWorld","v":[-2,1,-1],"needs":false}]},
+{"op":"render","on":"s0","cam":"c0"},
+{"op":"dump"}
+]
+}

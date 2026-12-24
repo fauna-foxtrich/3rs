@@ -371,7 +371,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 	const gl = R.gl, state = R.state, bindingStates = R.bindingStates, properties = R.properties, attributes = R.attributes;
 	const renderObject = R.renderObject, info = R.info.render;
 	const n = list.length;
-	const cl = camera.layers;
+	let cl = camera.layers;
 
 	let U32 = MEM_U32;
 	U32[ Q + 12 ] = 0; openCtx = null; // (left by a setup that threw)
@@ -413,6 +413,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 			// the view block: stock reads camera.matrixWorldInverse at every draw, and a hook may move the camera
 			// (the camera's properties first: a getter there may allocate and grow the memory)
+			cl = camera.layers; // a hook may have given it another one
 			const ce = camera.matrixWorldInverse.elements, mask = cl.mask | 0, F64 = MEM_F64;
 			for ( let j = 0; j < 16; j ++ ) F64[ P + j ] = ce[ j ];
 			U32 = MEM_U32;

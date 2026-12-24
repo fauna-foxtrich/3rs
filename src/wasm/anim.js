@@ -21,7 +21,7 @@
 // Nothing that user code can hold is a view onto wasm memory, with one exception: PropertyMixer.buffer (used
 // internally by three) is an accessor that hands out a fresh view whenever the memory has grown.
 
-import { slab, onQuaternionRebind, settleTRS, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
+import { slab, onQuaternionRebind, settleTRS, ownsTransform, kEu, organOff, kI, kF, kO, kH, kSlot, kForeign, kMatrixWorld, topologyVersion, XF_WORLD } from './slab.js';
 import { ANIM_WASM } from './anim.wasm.js';
 import { Euler } from '../math/Euler.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -1080,6 +1080,7 @@ function kernelBinding( pm, ms ) {
 
 		const handle = rp[ kH ];
 		if ( handle === undefined || handle.i !== node[ kI ] ) break decide; // not this object's slab view
+		if ( node[ kForeign ] === false ) ownsTransform( node ); // a shared position beside this binding's quaternion
 		if ( handle.t !== null ) settleTRS( handle ); // the kernel writes there from now on
 
 		let size, quat = false;
