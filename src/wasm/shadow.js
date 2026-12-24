@@ -76,7 +76,7 @@ const internals = new WeakMap(); // WebGLRenderer -> () => { gl, state, bindingS
 const T16 = new Float32Array( 16 ); // the upload's value, as setValueM4's mat4array
 // the open run (module state: one walk at a time; a nested render inside user code finds every run flushed)
 let run = false, pending = false, rDm = null, rSrc = null, rSide = 0, rVer = 0, rMp = null, rProg = null, rCtx = null, rCP = null, rCS = false, rCI = false;
-let rGeo = null, rIdx = false, rType = 0, rBpe = 0, rCw = false, prevB = 0, lastObj = null;
+let rGeo = null, rIdx = false, rType = 0, rBpe = 0, rCw = false, prevB = 0, startB = 0, lastObj = null;
 
 /** WebGLRenderer, at construction: how the shadow walk reaches the renderer's internals (render seam S7). */
 export function shadowRegisterRenderer( renderer, get ) {
@@ -397,7 +397,7 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 	// S7c: a render made inside a walk (from user code in a hook, an upload callback or a texture's onUpdate, as a mirror
 	// does) gets stock's walks: the run state and WK are this module's, and the walk under way reads them again after
 	// that code returns (cont's flush, its hand-over to stock)
-	let r = false;
+	let r;
 	if ( walking === true ) { shadowStats.nested ++; r = false; } else {
 
 		const ord = ok === true ? orderOf( scene ) : null;
@@ -408,6 +408,10 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 			walking = false;
 			if ( ord !== null ) ord.busy --;
 			const w = WK;
+			// it threw (r not set): within a run the matrix caches are behind what was uploaded
+			if ( r === undefined && pending === true ) { lastObj = w.objs[ slab.U32[ w.OPOS + ( prevB - w.mvAt ) / w.stride ] ]; flush(); }
+			if ( r === undefined && startB !== prevB ) { rCtx.mvU.cache.length = 0; if ( rCtx.mmU !== null ) rCtx.mmU.cache.length = 0; } // in an upload
+			startB = prevB = 0;
 			if ( w.I !== null ) w.I = w.ord = w.objs = w.camera = w.shadowCamera = w.light = w.layers = w.ctx = null;
 			run = pending = false;
 			rDm = rSrc = rMp = rProg = rCtx = rCP = rGeo = lastObj = null;
@@ -700,7 +704,7 @@ function startRun( dm, material, geometry, lf, b, object, I, point ) {
 	run = true; pending = false;
 	rDm = dm; rSrc = material; rSide = dm.side; rVer = dm.version; rMp = mp; rProg = program; rCtx = c;
 	rCP = dm.clippingPlanes; rCS = dm.clipShadows; rCI = dm.clipIntersection;
-	rGeo = geometry; rCw = ( lf & FL_CW ) !== 0; prevB = b; lastObj = object;
+	rGeo = geometry; rCw = ( lf & FL_CW ) !== 0; prevB = startB = b; lastObj = object;
 	const index = geometry.index;
 	rIdx = index !== null;
 	if ( rIdx === true ) { const a = I.attributes.get( index ); rType = a.type; rBpe = a.bytesPerElement; }
@@ -769,6 +773,7 @@ function cont( r, n ) {
 		mvPublishShadowAt( object, b );
 
 		// setProgram: the modelViewMatrix where arraysEqual fails against the cache (the previous draw's value)
+		startB = b;
 		let j = 0;
 		while ( j < 16 && F[ b + j ] === F[ prev + j ] ) j ++;
 		if ( j < 16 ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + i ]; gl.uniformMatrix4fv( loc, false, T16 ); }
@@ -780,10 +785,12 @@ function cont( r, n ) {
 			if ( q < 16 ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + 18 + i ]; gl.uniformMatrix4fv( mmLoc, false, T16 ); }
 
 		}
+		prevB = b; pending = true; // for shadowWalk, should something below throw
 		// setMaterial: only the front face can change within a run
 		const cw = ( lf & FL_CW ) !== 0;
 		if ( cw !== cw0 ) { I.state.setFlipSided( ( side === BackSide ) !== cw ); cw0 = cw; }
 		const geometry = object[ kGeometry ];
+		const ds = F[ b + 16 ], dc = F[ b + 17 ]; // before setup: an upload callback in there may grow the memory under F
 		let setup = false;
 		if ( geometry !== geo0 ) {
 
@@ -797,7 +804,6 @@ function cont( r, n ) {
 
 		}
 
-		const ds = F[ b + 16 ], dc = F[ b + 17 ];
 		if ( idx === true ) gl.drawElements( 4, dc, ty, ds * bpe ); else gl.drawArrays( 4, ds, dc );
 		info.calls ++;
 		info.triangles += dc / 3;

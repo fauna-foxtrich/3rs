@@ -17,9 +17,9 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	// The bug of override-first-touch.md. Since refreshLate() either half of its fix is enough by itself, so both are taken out;
 	// the next one, half of it, has to pass.
 	[ 'matrix', 'the old override bug: a world matrix first read inside an override is thrown away', S,
-		[ 'if ( isBarrier( a, a.parent ) ) return;', 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );' ], [ '', 'refreshList( late, 0, late.e.length );' ] ],
+		[ 'if ( isBarrier( a, a.parent ) ) return;', 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );' ], [ '', 'refreshList( late, 0, late.m.length );' ] ],
 	[ 'matrix', 'half of it: listExposed does not stop at an object driven from JS', S, 'if ( isBarrier( a, a.parent ) ) return;', '', 'refreshLate() leaves these alone, nothing can differ' ],
-	[ 'matrix', 'a world matrix of an object the pass has gone by is refreshed (B8)', S, 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );', 'refreshList( late, 0, late.e.length );' ],
+	[ 'matrix', 'a world matrix of an object the pass has gone by is refreshed (B8)', S, 'refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );', 'refreshList( late, 0, late.m.length );' ],
 	[ 'matrix', 'a matrix handed out after the order was built is not listed', S, 'if ( c !== undefined && c.version === allOrders ) listMirror(', 'if ( false ) listMirror(' ],
 	[ 'matrix', 'matrixAutoUpdate / matrixWorldAutoUpdate changed after a quiet frame', S, 'U8[ f ] = n; U8[ ANY ] = 1;', 'U8[ f ] = n;' ],
 	[ 'matrix', 'matrix or matrixWorld replaced after the order was built', S, 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;\n\ttreeChanged( o );', 'h.t.lm = o[ kMatrix ];\n\to[ kForeign ] = true;' ],

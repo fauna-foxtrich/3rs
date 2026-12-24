@@ -127,6 +127,7 @@ function syncCaches( ctx, k ) {
 
 	const F64 = MEM_F64, b = PUB + k * W;
 	let c;
+	runCtx = null;
 	if ( ctx.mvU !== null ) { c = ctx.mvU.cache; for ( let j = 0; j < 16; j ++ ) c[ j ] = F64[ b + j ]; }
 	if ( ctx.nmU !== null ) { c = ctx.nmU.cache; for ( let j = 0; j < 9; j ++ ) c[ j ] = F64[ b + 16 + j ]; }
 	if ( ctx.mmU !== null ) { c = ctx.mmU.cache; for ( let j = 0; j < 16; j ++ ) c[ j ] = F64[ b + 25 + j ]; }
@@ -335,7 +336,8 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 	if ( bP === 0 && init() === false ) return declineList( n, t );
 
-	const fast = replay( R, t, l, base, list, scene, camera, organOff( 'submithead' ) === false );
+	let fast;
+	try { fast = replay( R, t, l, base, list, scene, camera, organOff( 'submithead' ) === false ); } catch ( e ) { flushThrown(); throw e; }
 	coverage.handled += fast + lastHeads;
 	coverage.declined += n - fast - lastHeads;
 	submitStats.fast += fast; submitStats.heads += lastHeads; submitStats.stock += lastStock;
@@ -367,11 +369,27 @@ export function submitList( R, list, lists, scene, camera, gated ) {
 
 // A render started from user code inside a replay (a mirror's onBeforeRender, an upload callback) plans its own lists with the
 // same parameter block, command words and payload. So nothing the outer replay reads from them may be read after user code ran:
-// planSeq says that a plan was made since this replay's own; and the one place where user code can run while the matrix caches
-// are behind (three's setup inside a run) leaves ctx and draw number here, for userCode() to bring the caches up to date first.
-let planSeq = 0, openCtx = null, openK = 0;
+// planSeq says that a plan was made since this replay's own; and while the matrix caches are behind (inside a run,
+// where user code can still run in three's setup), ctx and draw number are here, for userCode() to bring them up to date first.
+let planSeq = 0;
 
-function flushOpen() { if ( openCtx !== null ) { const c = openCtx; openCtx = null; syncCaches( c, openK ); } }
+// The caches are behind: they belong to runCtx, whose draw runK is under way, and upK is the last draw whose matrices are all
+// uploaded. null whenever they are current (syncCaches).
+let runCtx = null, runK = 0, upK = 0;
+
+function flushOpen() { if ( runCtx !== null ) syncCaches( runCtx, runK ); }
+
+// Something threw in the middle of a replay (a GL wrapper that checks, a broken attribute): whoever goes on rendering must find
+// in the caches what GL has. Done here, outside replay(), whose loop a try would cost.
+function flushThrown() {
+
+	const c = runCtx;
+	if ( c === null ) return;
+	syncCaches( c, runK );
+	// one of the uploads themselves: what GL has is not known, so each matrix is uploaded again (an empty cache equals no value)
+	if ( upK !== runK ) for ( const u of [ c.mvU, c.nmU, c.mmU ] ) if ( u !== null ) u.cache.length = 0;
+
+}
 
 // plans and replays the segment; returns the number of FAST draws ( lastHeads: of HEAD draws, lastStock: of three's )
 let lastHeads = 0, lastStock = 0;
@@ -384,7 +402,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 	let cl = camera.layers;
 
 	let U32 = MEM_U32;
-	U32[ Q + 12 ] = 0; openCtx = null; // (left by a setup that threw)
+	U32[ Q + 12 ] = 0;
 
 	let from = 0, replans = 0, nFast = 0, nStock = 0, nHead = 0;
 	// the run being replayed: what B_RUN0 / B_GEO / B_DRAW looked up
@@ -513,9 +531,12 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 
 			}
 
+			if ( head === false ) { if ( pending === false ) runCtx = ctx; runK = k; } // from here on the caches are behind
+
 			if ( ( bits & B_MV ) !== 0 && ctx.mv !== null ) gl.uniformMatrix4fv( ctx.mv, false, MEM_F32, pay, 16 );
 			if ( ( bits & B_NM ) !== 0 && ctx.nm !== null ) gl.uniformMatrix3fv( ctx.nm, false, MEM_F32, pay + 16, 9 );
 			if ( ( bits & B_MM ) !== 0 && ctx.mm !== null ) gl.uniformMatrix4fv( ctx.mm, false, MEM_F32, pay + 25, 16 );
+			upK = k;
 
 			// setMaterial: only the front face can change within a run
 			if ( ( bits & B_FLIPCHG ) !== 0 ) state.setFlipSided( ( bits & B_FLIP ) !== 0 );
@@ -524,9 +545,8 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 			if ( ( bits & B_GEO ) !== 0 ) {
 
 				geometry = it.geometry; index = geometry.index; // three reads the index once, before setup
-				if ( head === false ) { openCtx = ctx; openK = k; } // an upload callback in there finds the caches current ( flushOpen )
+				// an upload callback in there finds the caches current ( flushOpen )
 				bind = setupCall( bindingStates.setup, o, material, program, geometry, index ).b;
-				openCtx = null;
 
 			}
 
