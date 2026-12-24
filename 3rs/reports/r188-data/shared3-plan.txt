@@ -1,0 +1,8 @@
+Fixed before measuring, 2026-12-23: scenes static:10000:shadow and static:50000, 8 interleaved pairs per step, statistic = mean paired log ratio
+(frame and cpu) with its standard error. Loss present/absent decided at the midpoint (2%). The deciding step gets 8 new pairs.
+Change after job 1: static:50000 dropped (se 1.5% at 8 pairs); static:10000:shadow alone, 16 pairs, all milestones in one job; every frame recorded.
+Before job 3: rows with Spotlight >=20% CPU or load >=8 are dropped from now on (job 2 reanalysed the same way). Split in two:
+ 'warm' = median cpu of frames 60-120, 'late' = frames 120-180, 'frame' = frame time after 185. Warm loss (about 5% at r2) present if > 2.5%.
+ Job 3: fixes, pick, set2, objects, r2, 11 pairs; deciding step repeated with 11 new pairs.
+Before job 5: fix = pieces of 256 rows in cont(), on integ/r3 c102307. Compare base r3=c102307, fix, and s7=8ca6c19; 20 pairs. Fix works if warm (fix/r3) < 0 by > 2 se. Then the 4 scenes of the release 2 report.
+Job 6 (before): moving:10000:shadow and static:10000 (no shadow: the fix cannot act there, is anything left against S7?), rel3=bd666a7, fix=7a6ebbd06d00c599afe8ff7bd683b912fc3eef07, s7; 12 pairs.

@@ -25,7 +25,12 @@ for ( const m of metrics ) {
 
 			const r = med( v[ t ] ) / med( v[ base ] ), bs = [];
 			for ( let i = 0; i < 4000; i ++ ) bs.push( med( pick( v[ t ] ) ) / med( pick( v[ base ] ) ) );
-			( logs[ t ] = logs[ t ] || [] ).push( Math.log( r ) ); ( boots[ t ] = boots[ t ] || [] ).push( bs );
+			if ( ! /read$|sort$/.test( s ) ) { // beside the mean, not in it: the 15 scenes stay comparable between releases
+
+				( logs[ t ] = logs[ t ] || [] ).push( Math.log( r ) ); ( boots[ t ] = boots[ t ] || [] ).push( bs );
+
+			}
+
 			return `${r.toFixed( 3 )} [${q( bs, 0.025 ).toFixed( 3 )}-${q( bs, 0.975 ).toFixed( 3 )}]`;
 
 		} );
