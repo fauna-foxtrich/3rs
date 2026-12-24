@@ -78,3 +78,6 @@ medians, profile phases by analyze.mjs. Spotlight 0-10 at every page start (afte
   stopped as superseded by the integ/fixes merge.
 - 18:12 merged integ/fixes d7c8840 (64531a8): conflict only in shadowWalk (ord.busy, walk( ok, ord )), kept inside the
   nested guard. Thor (1 slot): differential, first-touch, growth-hazard mutant, mutants-s7.
+- 18:40 merged integ/fixes 86d757f (8d6113b; no conflicts; f8448db fixes shadowuser). Thor: differential 27/27
+  IDENTICAL, every counter at its minimum; first-touch 3000 cases 0 different; unit and oracle PASS. mutants-s7 running.
+  The 64531a8 run was stopped before its mutant step had printed anything.
