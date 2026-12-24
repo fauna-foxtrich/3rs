@@ -2586,6 +2586,7 @@ export function updateTree( root, force, viaUWM ) {
 		c.busy ++; // (left up if the child throws: the next build then takes a new record, no harm)
 		if ( viaUWM === true ) barriers[ j ].updateWorldMatrix( false, true, forced ); else barriers[ j ].updateMatrixWorld( forced );
 		c.busy --;
+		if ( nex > 0 || late.m.length > 0 ) absorbAbove( c, c.bup[ 2 * j ] );
 		bu[ j ] = uj; // (a pass over this same order inside that call writes its own)
 		if ( on !== null ) bq.on = on;
 
@@ -2613,6 +2614,21 @@ export function updateTree( root, force, viaUWM ) {
 	} else if ( quiet === false || epoch !== e1 || U8[ ANY ] !== 0 ) {
 
 		c.quietEpoch = - 1;
+
+	}
+
+}
+
+// A JS-driven child may have written the world matrix of an object above it ( q: its parent's position ), by whatever name it
+// has the Matrix4. Those have had their turn, and three multiplies the children that still follow by what stands there now.
+function absorbAbove( c, q ) {
+
+	for ( ; ; ) {
+
+		const o = c.objs[ q ], h = o[ kSlot ];
+		if ( o[ kForeign ] === false && ( U8[ h.f + 1 ] & X_W ) !== 0 ) absorbWorld( o, h );
+		if ( q === 0 ) return;
+		q = U32[ ( c.ptr >>> 2 ) + 3 * q + 2 ];
 
 	}
 

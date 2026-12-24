@@ -1,0 +1,186 @@
+{
+ "about": "An override writes a matrixWorld kept from earlier, two levels up, in the third frame; the frames after it are as if nothing had been.",
+ "cfg": {
+  "shadows": 0,
+  "sort": true,
+  "clip": false,
+  "decline": true
+ },
+ "ops": [
+  {
+   "op": "obj",
+   "id": "s0",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "s1",
+   "kind": "scene"
+  },
+  {
+   "op": "obj",
+   "id": "c0",
+   "kind": "camera",
+   "p": [
+    0,
+    0,
+    9
+   ]
+  },
+  {
+   "op": "geo",
+   "id": "g0",
+   "shape": "box"
+  },
+  {
+   "op": "mat",
+   "id": "m0",
+   "type": "basic",
+   "c": 0.5,
+   "transparent": false,
+   "side": 0,
+   "map": false
+  },
+  {
+   "op": "obj",
+   "id": "o1",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    -1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o2",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "o1",
+   "p": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o3",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "o2",
+   "p": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o4",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "o2",
+   "p": [
+    2,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o5",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "o1",
+   "p": [
+    -2,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "obj",
+   "id": "o6",
+   "kind": "mesh",
+   "geo": "g0",
+   "mat": [
+    "m0"
+   ],
+   "parent": "s0",
+   "p": [
+    -1,
+    0,
+    0
+   ]
+  },
+  {
+   "op": "read",
+   "on": "o1",
+   "what": "matrixWorld",
+   "keep": "r1"
+  },
+  {
+   "op": "hook",
+   "nth": 3,
+   "when": "post",
+   "on": "o3",
+   "point": "updateMatrixWorld",
+   "body": [
+    {
+     "op": "poke",
+     "ref": "r1",
+     "k": 0,
+     "v": [
+      2,
+      -3,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "dump"
+  },
+  {
+   "op": "render",
+   "on": "s0",
+   "cam": "c0"
+  },
+  {
+   "op": "dump"
+  }
+ ]
+}
