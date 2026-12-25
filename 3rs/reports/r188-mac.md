@@ -1,4 +1,104 @@
-# r188 on the Mac, whole frame: ours against stock, against release 8, and release 9
+# r188 on the Mac, whole frame: ours against stock, against release 8, release 9, 10 and 11
+
+The newest first; below it the r188 report of 2026-12-24, and release 10 at the end.
+
+## Release 11 (integ/r11s 31d574a4) against stock r188 and release 10 (2c235675), Chrome
+
+2026-12-25, 09:01 to 10:26 UTC (01:01 to 02:26 in the house). M1 Max, Chrome 159.0.8154.113, headless, muted. A browser process a page, builds in turns, their order rotated, frame = rAF to rAF, back to back.
+934 pages kept, all quiet; busy ones were repeated. The rules were written before the run: `r188-data/31d574a4-plan.txt` (they refer to `1a0fe94a-plan.txt`).
+
+| whole frame, geometric mean | release 11 / stock | release 11 / release 10 | release 10 / itself |
+|---|---|---|---|
+| 15 scenes | **0.655** [0.647-0.662] | **0.973** [0.964-0.984] | 0.994 [0.986-1.001] |
+| 14 scenes, without gltf | 0.636 [0.633-0.640] | 0.973 [0.967-0.981] | 0.997 [0.991-1.004] |
+
+- **Better than release 10:** the two mixed scenes, by 18 and 10 %. They make the whole difference in the mean; the other 13 scenes are the same.
+- **Worse than release 10: glass:4000, by 12 %, when frames run back to back** (next heading), and groups:2000 by 1.1 % (0.08 ms).
+- **Worse than stock: bloom:1**, 0.145 against 0.130 ms, as in release 10. Every other scene is better than stock or the same.
+
+### glass:4000: 12 % slower back to back, 35 % less work when paced
+
+The scene is 4,000 small objects, every tenth of them a transparent, double-sided window. Release 11 remembers the programs of such materials (`src/wasm/programs.js`) and so needs a third less time
+in render(). Without a display limit that makes the frame longer, not shorter:
+
+| glass:4000, ms | stock | release 10 | release 11 | 11 / 10 |
+|---|---:|---:|---:|---|
+| frame, back to back (the table below) | 13.21 | 10.52 | 11.83 | **1.124** [1.105-1.147] |
+| render(), frames paced by the display | 13.05 | 10.31 | 6.73 | **0.653** [0.642-0.665] |
+
+**The reason: the page gets ahead of Chrome's GPU process and then has to wait for it, and the GPU process itself takes longer once that happens.** Release 11 starts at 9.6 ms a frame, faster than release 10, and
+in one step at about frame 63 goes to 11.7 and stays there. Release 10 stays at 10.5 throughout. What shows it (the first line is by the author of fix/glass-arrays, 3 pages a build; the others 3 to 6 pages; all of 1a0fe94a
+or 8e699845, not repeated on 31d574a4, whose loss is the same):
+
+- CPU a frame, release 10 / 1a0fe94a: the page's process 11.0 / 7.6 ms, the GPU process 10.6 / 12.9. In the profile the page stands still inside uniformMatrix4fv, uniformMatrix3fv, drawElements and bindVertexArray.
+- With 36 frames instead of 340 the candidate is the faster one: 9.87 against 11.02 ms. A longer warm-up does not move the step, so it does not come from the bench's phases.
+- With the programs' memory off (`__3RS.off = [ 'programs' ]`) there is no step and no gain: 10.4 to 10.7 ms.
+- Not known: why the GPU process needs more for the same GL calls once the page is ahead.
+
+What it means: with vsync on, as pages normally run, the page has about 3.6 ms a frame more for itself; all three builds held 60 frames a second here. A page that draws this scene as fast as it can, without a limit, gets
+fewer frames than with release 10, and still more than with stock. Any scene whose frame is about as long as the GPU process's part can do the same.
+
+### Table
+
+ms a frame, median of the pages. better / worse: the 95 % interval lies wholly on one side of 1.
+
+| scene | stock | release 10 | release 11 | 11 / stock | | 11 / 10 | | 10 / 10 | pages |
+|---|---:|---:|---:|---|---|---|---|---|---:|
+| static:10000 | 6.51 | 3.58 | 3.51 | 0.538 [0.521-0.573] | better | 0.980 [0.938-1.042] | same | 0.982 [0.941-1.023] | 6 |
+| static:50000 | 37.38 | 16.94 | 16.49 | 0.441 [0.430-0.459] | better | 0.973 [0.951-1.029] | same | 0.981 [0.956-1.027] | 6 |
+| moving:10000 | 7.44 | 3.65 | 3.57 | 0.479 [0.467-0.488] | better | 0.977 [0.952-1.028] | same | 0.975 [0.952-1.028] | 6 |
+| moving:50000 | 44.42 | 20.39 | 20.17 | 0.454 [0.439-0.460] | better | 0.989 [0.959-1.036] | same | 0.973 [0.952-1.027] | 6 |
+| unique:10000 | 29.14 | 24.25 | 24.45 | 0.839 [0.826-0.851] | better | 1.008 [0.978-1.029] | same | 1.004 [0.976-1.022] | 6 |
+| unique-moving:10000 | 29.75 | 24.06 | 23.86 | 0.802 [0.797-0.822] | better | 0.992 [0.976-1.017] | same | 1.021 [0.995-1.045] | 6 |
+| unique-moving:50000 | 164.00 | 149.77 | 151.19 | 0.922 [0.906-0.939] | better | 1.009 [0.994-1.028] | same | 1.005 [0.993-1.018] | 6 |
+| static:10000:shadow | 13.15 | 7.15 | 7.15 | 0.544 [0.541-0.551] | better | 1.000 [0.995-1.010] | same | 0.999 [0.993-1.006] | 6 |
+| moving:10000:shadow | 14.09 | 7.57 | 7.52 | 0.534 [0.528-0.547] | better | 0.993 [0.983-1.016] | same | 0.999 [0.987-1.006] | 6 |
+| moving:50000:shadow | 77.50 | 42.57 | 43.07 | 0.556 [0.547-0.562] | better | 1.012 [0.990-1.030] | same | 0.998 [0.979-1.014] | 6 |
+| unique-moving:10000:shadow | 47.19 | 43.44 | 43.48 | 0.921 [0.914-0.931] | better | 1.001 [0.983-1.011] | same | 1.010 [0.991-1.017] | 6 |
+| multi:10000 | 20.01 | 17.53 | 17.33 | 0.866 [0.845-0.877] | better | 0.988 [0.965-1.006] | same | 0.999 [0.971-1.016] | 6 |
+| mixed:10000 | 8.05 | 5.91 | 4.83 | 0.600 [0.590-0.603] | better | 0.816 [0.808-0.823] | better | 0.997 [0.980-1.002] | 6 |
+| mixed:50000 | 86.08 | 69.03 | 62.07 | 0.721 [0.708-0.733] | better | 0.899 [0.888-0.914] | better | 1.013 [1.000-1.022] | 6 |
+| gltf:1 | 0.67 | 0.68 | 0.66 | 0.985 [0.833-1.113] | same | 0.974 [0.872-1.098] | same | 0.956 [0.876-1.030] | 24 |
+
+Beside the mean:
+
+| scene | stock | release 10 | release 11 | 11 / stock | | 11 / 10 | | 10 / 10 | pages |
+|---|---:|---:|---:|---|---|---|---|---|---:|
+| glass:4000 | 13.21 | 10.52 | 11.83 | 0.895 [0.893-0.903] | better | 1.124 [1.105-1.147] | **worse** | 1.001 [0.973-1.027] | 6 |
+| groups:2000 | 6.00 | 5.83 | 5.92 | 0.987 [0.982-1.001] | same | 1.016 [1.005-1.025] | **worse, rerun: +1.1 %, z 3.2** | 1.000 [0.990-1.007] | 6 |
+| groups:4000 | 12.95 | 12.88 | 12.84 | 0.992 [0.977-1.001] | same | 0.997 [0.987-1.009] | same | 1.000 [0.992-1.009] | 6 |
+| groups-shared:4000:shadow | 8.58 | 7.71 | 7.70 | 0.897 [0.881-0.909] | better | 0.998 [0.986-1.017] | same | 0.993 [0.984-1.027] | 6 |
+| bloom:1 | 0.13 | 0.14 | 0.14 | 1.115 [1.094-1.115] | **worse** | 1.000 [1.000-1.036] | same | 1.000 [0.966-1.018] | 24 |
+
+- gltf:1 is noise as a frame (0.7 ms). Its CPU time is not: 0.27 ms, 0.36 in release 10, 0.39 in stock; 0.749 [0.732-0.764] and 0.703 [0.690-0.717].
+- bloom:1 has 24 nodes or fewer and now goes to three (TINY 24). That took its CPU time from 0.100 to 0.085 ms, stock has 0.070; the frame did not move.
+- groups:2000 was called worse by less than 5 %, so it was run again, 24 new pairs: frame +1.1 % (z 3.2), render() -1.0 % (z -2.3). So the loss is outside render(). Not looked into.
+
+### render() with frames paced by the display
+
+vsync on, mutate + render() in ms, 4 pages a build. Added after the glass result was known; not in the verdicts or the means. Pages wait between frames here, so times are not comparable with the table above.
+
+| scene | stock | release 10 | release 11 | 11 / stock | 11 / 10 |
+|---|---:|---:|---:|---|---|
+| glass:4000 | 13.05 | 10.31 | 6.73 | 0.516 [0.510-0.524] | 0.653 [0.642-0.665] |
+| groups:4000 | 9.91 | 7.55 | 7.20 | 0.727 [0.713-0.751] | 0.954 [0.937-0.986] |
+| unique:10000 | 28.99 | 23.99 | 24.38 | 0.841 [0.818-0.853] | 1.016 [0.976-1.037] |
+| static:10000 | 7.20 | 3.97 | 4.02 | 0.558 [0.547-0.564] | 1.012 [0.999-1.021] |
+| moving:10000 | 7.92 | 4.88 | 4.94 | 0.624 [0.619-0.627] | 1.013 [1.002-1.034] |
+| mixed:10000 | 12.16 | 9.66 | 8.29 | 0.682 [0.677-0.687] | 0.858 [0.853-0.863] |
+
+groups:4000 is a second scene of the kind: back to back it gains nothing on stock (0.992), paced 27 %. moving:10000 is 0.06 ms above release 10 here, 4 pages a side, not run again.
+
+### The change to slab.js (depth counter and try / finally around updateTree)
+
+31d574a4 against 1a0fe94a, which has not got it, 12 pairs a scene, frame: static:10000 1.003 [0.978-1.029], static:50000 1.031 [0.988-1.065], moving:10000 0.994 [0.966-1.014], moving:50000 0.997 [0.974-1.013].
+**No difference found.** static:50000 leaned slower (+2.1 %, z 1.9), so it got new pairs of its own: +0.6 % (standard error 1.0, z 0.5), 23 of 24 pairs, the Mac was busy at every try of the other. A cost under about 2 % would not show.
+1a0fe94a's own table (`1a0fe94a.jsonl`, 6 pages) agrees with the one above: 0.636 of stock over the 14 scenes, glass 1.116 of release 10, mixed 0.810 and 0.888.
+
+Not done at the time of writing: Safari and Firefox. Commands: `run.mjs` as before, with the new options `--paced` and `--series` and a tree `name@off-programs=DIR`; `release.mjs` makes the table; `ran.mjs`: our kernels ran in every page.
+Rows in `r188-data/`: `31d574a4{,-small,-again,-since,-since-again,-paced}.jsonl`, `glass-*.jsonl` (every frame of the glass runs; r11 = 1a0fe94a, r12 = 8e699845; in rounds 3 to 5 of `glass-len-*` Spotlight was busy, with the same result).
+
+## Our r188 against stock r188 and release 8
 
 2026-12-24, 11:34 to 13:33 UTC. M1 Max, Chrome 159.0.8154.113, Metal, muted, WebGL. One page per browser process, builds interleaved.
 Stock r188 is ec2c9f81 (`src` and `examples/jsm` compared with the upstream tag: identical), ours is r188/oracle 9cb02e27, release 8 is 1204cdfd, release 7 is 1463a45,

@@ -1,6 +1,7 @@
 // The scenes in the browser the machine already has open, Safari first of all: one tab a session, in it every tree and scene once, in an iframe
 // of its own ( order rotated by session ). Nothing drives the browser: the page fetches its list, posts its rows and closes its tab.
-//   node safari.mjs out.jsonl --trees stock=DIR,after=DIR --scenes static:10000,unique:10000 --sessions 16 [--budget 230] [--open "open -a Safari"]
+//   node safari.mjs out.jsonl --trees stock=DIR,after=DIR --scenes static:10000,unique:10000 --sessions 16 [--budget 230] [--open "open -a Safari"] [--end]
+// --end: the browser is one of ours, started for the session ( --open "exec firefox .." ): its process, and no other, is ended after it.
 // A session already in the file is skipped; exit code 3: sessions are still missing. The timing is that of 3rs/test/browsers/speed.html ( 60 frames
 // first, then 60 for the main thread and 60 with the picture waited for ), and the same again when the engine has settled.
 import http from 'node:http';
@@ -43,8 +44,9 @@ for ( let r = 0; r < Number( opt( 'sessions', 16 ) ); r ++ ) {
 	const S = r % 2 ? scenes.toReversed() : scenes;
 	for ( const scene of S ) for ( let k = 0; k < names.length; k ++ ) cells.push( { scene, tree: names[ ( k + r ) % names.length ], order: k } );
 	const over = new Promise( f => { finish = f; } );
-	spawn( 'sh', [ '-c', `${ opt( 'open', 'open -a Safari' ) } 'http://localhost:${ port }/@bench/safari.html'` ], { stdio: 'inherit' } );
+	const child = spawn( 'sh', [ '-c', `${ opt( 'open', 'open -a Safari' ) } 'http://localhost:${ port }/@bench/safari.html'` ], { stdio: 'inherit' } );
 	const ok = await Promise.race( [ over.then( () => true ), new Promise( f => setTimeout( () => f( false ), 180000 ) ) ] );
+	if ( args.includes( '--end' ) ) { child.kill(); await new Promise( f => child.exitCode !== null || child.signalCode !== null ? f() : child.on( 'exit', f ) ); }
 	if ( ! ok || rows.length !== cells.length || rows.some( x => x.error ) ) { missing ++; console.log( 'FAILED session', r, rows.length, rows.find( x => x.error )?.error ); break; }
 	for ( const x of rows ) fs.appendFileSync( out, JSON.stringify( { at: new Date().toISOString(), round: r, agent, host: os.hostname(), ...x } ) + '\n' );
 	console.log( r, rows.map( x => `${ x.scene } ${ x.tree } ${ x.cpu.toFixed( 2 ) } settled ${ x.cpu2.toFixed( 2 ) }` ).join( ', ' ) );
