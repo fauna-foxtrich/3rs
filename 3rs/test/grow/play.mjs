@@ -1,7 +1,14 @@
 // Scenes that grow and shrink across the size tests of the organs (cull's TINY, submit's MIN_ITEMS, the childless root), between
 // renders and in the middle of one, played on a stand-in for WebGL that records every call. run.mjs plays this on pristine three
-// and on this tree and compares frame by frame. argv: the tree.
+// and on this tree and compares frame by frame. argv: the tree, the mode.
+// Mode wasm (the default): every play, with __3RS.alwaysWasm, so cull's TINY is 4 and these small scenes go through the organ.
+// Mode shipped: TINY as shipped (24), only the plays across it (edge ...), where a scene that leaves the organ and comes back
+// could find a stale record. Either way the organ's crossings go to stderr as CROSSINGS n (none on pristine three): run.mjs
+// holds them to a floor, so that a play which no longer reaches the organ fails rather than comparing stock with stock.
+const MODE = process.argv[ 3 ] || 'wasm';
+if ( MODE === 'wasm' ) globalThis.__3RS = { alwaysWasm: true };
 const T = await import( process.argv[ 2 ] + '/src/Three.js' );
+const CS = await import( process.argv[ 2 ] + '/src/wasm/cull.js' ).then( m => m.cullStats, () => null );
 const { makeGL } = await import( '../first-touch/gl.mjs' );
 globalThis.self ??= globalThis;
 console.warn = () => {};
@@ -28,7 +35,7 @@ function world( shadows = false ) {
 }
 
 const out = [];
-const play = ( name, f ) => { try { f( ( ...a ) => out.push( name + ' ' + a.join( ' ' ) ) ); } catch ( e ) { out.push( name + ' threw ' + e.message ); } };
+const play = ( name, f ) => { if ( MODE === 'shipped' && ! name.startsWith( 'edge' ) ) return; try { f( ( ...a ) => out.push( name + ' ' + a.join( ' ' ) ) ); } catch ( e ) { out.push( name + ' threw ' + e.message ); } };
 
 // 1. between renders: 0 to 9 children and back, a mesh at a time
 play( 'steps', say => { const w = world(), s = new T.Scene(), kids = [];
@@ -124,4 +131,34 @@ play( 'lod levels', say => { const w = world(), s = new T.Scene(), lods = [];
 	for ( const z of [ 40, 5 ] ) { w.cam.position.z = z; say( 'own update', z, w.frame( s ), vis() ); }
 	w.cam.position.z = 20; say( 'end', w.frame.last( s ), vis() ); } );
 
+// 10. across the shipped TINY ( 24 nodes: the scene and its descendants ), in shipped mode. While a scene is at 24 or under, three's
+// walk draws it and cull keeps its records from the last crossing; whatever changes then must be seen when it comes back at 25.
+play( 'edge steps', say => { const w = world(), s = new T.Scene(), kids = [];
+	const to = n => { while ( kids.length + 1 < n ) { const o = w.mesh(); kids.push( o ); s.add( o ); } while ( kids.length + 1 > n ) s.remove( kids.pop() ); };
+	for ( const n of [ 22, 23, 24, 25, 26, 27, 26, 25, 24, 23, 25, 21, 27 ] ) { to( n ); say( n, w.frame( s ) ); }
+	const arr = [ w.M[ 0 ], w.M[ 1 ] ], gg = new T.BoxGeometry(); gg.clearGroups(); gg.addGroup( 0, 18, 0 ); gg.addGroup( 18, 18, 1 ); kids[ 13 ].geometry = gg; kids[ 13 ].material = arr; say( 'array', w.frame( s ) );
+	to( 24 ); say( 'away', w.frame( s ) ); // in stock's hands: changes cull has not seen
+	arr[ 0 ] = w.M[ 2 ]; gg.groups[ 1 ].materialIndex = 0;
+	kids[ 0 ].material = w.M[ 2 ]; kids[ 5 ].visible = false; kids[ 7 ].position.y = 4; kids[ 9 ].geometry = w.G[ 1 ]; kids[ 11 ].material = [ w.M[ 1 ], w.M[ 0 ] ]; kids[ 11 ].geometry = new T.BoxGeometry(); kids[ 11 ].geometry.clearGroups(); kids[ 11 ].geometry.addGroup( 0, 18, 0 ); kids[ 11 ].geometry.addGroup( 18, 18, 1 );
+	w.M[ 1 ].transparent = true; w.M[ 1 ].needsUpdate = true; kids[ 3 ].renderOrder = 2;
+	say( 'away', 'changed', w.frame( s ) ); to( 25 ); say( 'back', w.frame( s ) ); say( 'back', 'again', w.frame( s ) );
+	kids[ 5 ].visible = true; to( 24 ); kids[ 0 ].material = w.M[ 0 ]; to( 26 ); say( 'back twice', w.frame( s ) ); w.M[ 1 ].transparent = false; w.M[ 1 ].needsUpdate = true; say( 'end', w.frame.last( s ) ); } );
+play( 'edge mid', say => { const w = world(), s = new T.Scene(), first = w.mesh(); let turn = 0; s.add( first ); while ( s.children.length < 22 ) s.add( w.mesh() ); // 23 nodes
+	first.onBeforeRender = () => { const n = turn ++ % 4; if ( n === 0 ) while ( s.children.length < 25 ) s.add( w.mesh() ); else if ( n === 2 ) while ( s.children.length > 22 ) s.remove( s.children.at( - 1 ) ); };
+	for ( let i = 0; i < 8; i ++ ) say( i, s.children.length, w.frame( s ) ); } );
+play( 'edge deep', say => { const w = world(), s = new T.Scene(), g = new T.Group(), h = new T.Group(); s.add( g ); g.add( h ); // a group's grandchildren tip it
+	for ( let i = 0; i < 19; i ++ ) h.add( w.mesh() ); for ( let i = 0; i < 2; i ++ ) s.add( w.mesh() ); // 1 + 2 + 19 + 2 = 24
+	for ( const k of [ 0, 1, 2, 1, 0, 3, 0 ] ) { while ( g.children.length - 1 < k ) g.add( w.mesh() ); while ( g.children.length - 1 > k ) g.remove( g.children.at( - 1 ) ); g.rotation.z += 0.1; say( k, w.frame( s ) ); }
+	h.visible = false; g.add( w.mesh() ); say( 'hidden', w.frame( s ) ); g.remove( g.children.at( - 1 ) ); h.visible = true; h.position.x = 1; say( 'shown', w.frame( s ) ); g.add( w.mesh() ); say( 'end', w.frame.last( s ) ); } );
+play( 'edge shadows', say => { const w = world( true ), s = new T.Scene(), l = new T.DirectionalLight(); l.castShadow = true; l.shadow.mapSize.set( 16, 16 ); l.position.set( 2, 5, 9 ); s.add( l );
+	while ( s.children.length < 23 ) s.add( w.mesh() ); // 24 nodes
+	for ( const k of [ 0, 1, 2, 0, 1 ] ) { while ( s.children.length < 23 + k ) s.add( w.mesh() ); while ( s.children.length > 23 + k ) s.remove( s.children.at( - 1 ) ); s.children[ 4 ].castShadow = k % 2 === 1; say( k, w.frame( s ) ); }
+	s.remove( s.children.at( - 1 ) ); l.position.x = - 3; s.children[ 6 ].position.z = 1; say( 'away', w.frame( s ) ); s.add( w.mesh() ); s.add( w.mesh() ); say( 'end', w.frame.last( s ) ); } );
+play( 'edge nested', say => { const w = world(), big = new T.Scene(), small = new T.Scene(), rt = new T.WebGLRenderTarget( 8, 8 ); let k = 0;
+	for ( let i = 0; i < 30; i ++ ) big.add( w.mesh() ); while ( small.children.length < 23 ) small.add( w.mesh() ); // 31 and 24 nodes
+	big.children[ 2 ].onBeforeRender = r => { const t = r.getRenderTarget(); r.setRenderTarget( rt ); r.render( small, w.cam ); r.setRenderTarget( t ); if ( k ++ % 2 === 0 ) small.add( w.mesh() ); else small.remove( small.children.at( - 1 ) ); small.children[ 1 ].position.x = k * 0.1; };
+	for ( let i = 0; i < 6; i ++ ) say( i, w.frame( big ) );
+	while ( big.children.length > 24 ) big.remove( big.children.at( - 1 ) ); say( 'big at 25', w.frame( big ) ); big.remove( big.children.at( - 1 ) ); say( 'big at 24', w.frame( big ) ); big.add( w.mesh() ); say( 'end', w.frame.last( big ) ); } );
+
 console.log( out.join( '\n' ) );
+if ( CS !== null ) console.error( 'CROSSINGS ' + CS.crossings );
