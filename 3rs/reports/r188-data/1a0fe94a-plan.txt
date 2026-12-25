@@ -10,3 +10,11 @@ Verdict, against stock and against r10: better when the 95 % bootstrap interval 
 Numbers: geometric mean of the 15 scenes, r11 / stock and r11 / r10, with and without gltf:1.
 Last, if time allows: static:10000 and unique:10000 in Safari and Firefox, stock / r10 / r11 in one tab a session, main thread; geometric mean of the ratios within a session.
 The overnight timing of the apps ( timing.mjs --go ) has priority: when it is there, the round in hand is finished and the rest waits until it has ended.
+
+Added 2026-12-24 22:55, after the six rounds of 1a0fe94a and the glass runs (glass slower than r10 back to back, faster when paced):
+r12 = integ/r11s 8e699845, asked for by the coordinator as the build for the final table. Runs, all after the apps' overnight timing:
+1. r12-extra: stock, r10, r10b, r12; glass:4000, groups:2000, groups:4000, groups-shared:4000:shadow, 6 rounds; these replace 1a0fe94a's rows for these scenes.
+2. r12-small: the same builds; gltf:1, bloom:1, 24 rounds; these replace 1a0fe94a's rows for these scenes.
+3. r12-carry: r10, r11 (1a0fe94a), r12; static:10000, unique:10000, mixed:10000, moving:10000:shadow, 12 rounds: do 1a0fe94a's figures hold for 8e699845? They do if the 95 % interval of r12/r11 holds 1 or lies within 2 % of it.
+4. paced (vsync on, cpu = mutate + render() only): stock, r10, r12; glass:4000, groups:4000, unique:10000, static:10000, mixed:10000, 4 rounds. Beside the table, not in the verdicts or the mean.
+The verdicts keep the rules above, on frame.
