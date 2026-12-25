@@ -1,0 +1,13 @@
+Plan for release 11, final table, written before any timed page of it (2026-12-25, 01:00).
+r11 = integ/r11s 31d574a4, the commit meant to ship; asked for by the coordinator instead of 8e699845, of which no table page was run. stock, r10, r10b, the machine, the
+harness, the quiet-page rule, the verdicts and the 15 scenes as in 1a0fe94a-plan.txt. 1a0fe94a's rows are a cross-check only, none is carried over.
+1. 31d574a4: stock, r10, r10b, r11; the 15 scenes, glass:4000, groups:2000, groups:4000, groups-shared:4000:shadow, bloom:1; 6 rounds.
+2. 31d574a4-small: the same builds, gltf:1 and bloom:1, 24 rounds; these are the rows of the table for the two.
+3. 31d574a4-again: r10, r11, 24 rounds, the scenes the rule asks for ( better or worse than r10 by less than 5 % ).
+4. 31d574a4-since: 1a0fe94a, r11; static:10000, static:50000, moving:10000, moving:50000, 12 rounds: did the changes to slab.js ( a depth counter and try / finally around
+   updateTree ) cost anything? They differ if the 95 % interval of the ratio excludes 1.
+5. 31d574a4-paced: stock, r10, r11; vsync on, cpu = mutate + render() only; glass:4000, groups:4000, unique:10000, static:10000, moving:10000, mixed:10000; 4 rounds. Beside the
+   table, not in verdicts or means.
+Known before this run: glass:4000 is slower than r10 back to back and faster when paced ( 1a0fe94a, 8e699845 ).
+6. If there is time before 8:00: Safari, then Firefox; stock, r10, r11; static:10000 and unique:10000, each scene in tabs of its own; geometric mean within a session.
+The apps' timing goes first.
