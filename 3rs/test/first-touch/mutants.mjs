@@ -136,8 +136,8 @@ const play = ( copy, ...flags ) => new Promise( done => {
 	c.stdout.on( 'data', d => out += d ); c.stderr.on( 'data', d => out += d );
 	c.on( 'close', code => {
 
-		const bySeed = out.match( /^seed \d+: .*$/m ) || out.match( /^first-touch: .*does not end$/m ), byCase = out.match( /^case [\w-]+: DIFFERENT/mg );
-		const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
+		const bySeed = out.match( /^seed \d+: .*$/m ) || out.match( /^first-touch: .*does not end$/m ), byCase = out.match( /^case [\w-]+: DIFFERENT/mg ), byShare = out.match( /LOW \w+ \d+%/ );
+		const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ), byShare && 'the share of ' + byShare[ 0 ].slice( 4 ) ].filter( Boolean ).join( '; ' );
 		done( { ok: code === 0, ran: code === 0 || what !== '', what: what || `exit ${code}: ${( out.match( /^.*Error.*$/m ) || [ out.trim().split( '\n' )[ 0 ] ] )[ 0 ]}` } ); // ran false: no program differed, the run itself failed
 
 	} );

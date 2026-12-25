@@ -193,18 +193,40 @@ if ( has( 'one' ) || has( 'program' ) ) {
 
 }
 
-// the fixed programs, every time: one per bug found so far. Those named in known.mjs must still differ.
+// Stock's own code stands behind every organ: a threshold raised over the size of these programs ( TINY in cull.js, 2026-12-24 ) hands nearly
+// all of them to it, and everything passes. So with alwaysWasm cull, submit and shadow must do at least FLOOR of their usual share: the
+// percentage of renders, draw items and shadow walks they did themselves at 758f674a, 3 x 300 programs a kind. Passes together multiply.
+const FLOOR = 0.6, USUAL = { cases: [ 60, 51, 64 ], plain: [ 85, 46, 77 ], mix: [ 57, 24, 54 ], pose: [ 91, 45, 81 ], kids: [ 52, 28, 52 ], copies: [ 60, 29, 57 ], fields: [ 53, 21, 47 ],
+	proxies: [ 80, 43, 74 ], depth: [ 55, 27, 40 ], news: [ 76, 41, 77 ], panes: [ 88, 29, 77 ] }; // ( ports, muted: as plain )
+const WATCHED = []; for ( const o of [ 'cull', 'submit', 'shadow' ] ) WATCHED.push( [ o, ( await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ) ).coverage ] );
+let before = WATCHED.map( () => ( { handled: 0, declined: 0 } ) );
+function shares( what, usual ) { // since the last call; true if one is under its floor
+
+	const l = WATCHED.map( ( [ o, c ], i ) => { const y = c.handled - before[ i ].handled, n = y + c.declined - before[ i ].declined, p = 100 * y / Math.max( n, 1 ), min = Math.round( FLOOR * usual[ i ] ); return { low: p < min, text: `${o} ${p.toFixed( 0 )}% of ${n} ( at least ${min}% )` }; } );
+	before = WATCHED.map( ( [ , c ] ) => ( { ...c } ) );
+	if ( has( 'default' ) ) return false;
+	const low = l.some( x => x.low );
+	console.log( `first-touch: ${low ? 'TOO LITTLE of 3rs took part, stock was compared with stock' : 'share done by 3rs'}, ${what}: ${l.map( x => ( x.low ? 'LOW ' : '' ) + x.text ).join( ', ' )}` );
+	return low;
+
+}
+
+// the fixed programs, every time: one per bug found so far. Those named in known.mjs must still differ, unless ( --default ) three's own walk did
+// all of the program's renders: too small for ours as shipped.
+let asleep = 0;
 let failed = 0;
 const files = has( 'nocases' ) ? [] : fs.readdirSync( path.join( here, 'cases' ) ).sort();
 files.forEach( ( file, i ) => {
 
 	tick( - i - 1 );
 	const name = file.replace( '.json', '' ), known = KNOWN.some( k => k.name === name );
-	const r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ), undefined, true );
+	const culled = WATCHED[ 0 ][ 1 ].handled, r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ), undefined, true );
+	if ( known && r.i < 0 && has( 'default' ) && WATCHED[ 0 ][ 1 ].handled === culled ) { asleep ++; return; }
 	if ( r.i < 0 === known ) { failed ++; console.log( known ? `case ${name}: the same as r187 now: take it out of known.mjs` : `case ${name}: DIFFERENT at record ${r.i}\n  r187 ${line( r.a[ r.i ] )}\n  3rs  ${line( r.b[ r.i ] )}` ); }
 
 } );
-if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${files.filter( f => KNOWN.some( k => k.name + '.json' === f ) ).length} of them known differences, ${failed} not as expected` );
+if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${files.filter( f => KNOWN.some( k => k.name + '.json' === f ) ).length} of them known differences${asleep > 0 ? ` ( ${asleep} too small to show as shipped )` : ''}, ${failed} not as expected` );
+let low = files.length > 0 && shares( 'fixed cases', USUAL.cases );
 
 const cases = Number( opt( 'cases', 1500 ) ), keep = Number( opt( 'keep', 40 ) );
 const kinds = new Map();
@@ -236,6 +258,13 @@ for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batch
 { const { programStats: s } = await import( pathToFileURL( path.join( subject, 'src/wasm/programs.js' ) ).href ).catch( () => ( {} ) ), { shadowStats: g } = await import( pathToFileURL( path.join( subject, 'src/wasm/shadow.js' ) ).href ); if ( s ) cov.programs = `${s.hits}/${s.hits + s.misses + s.declined}`; cov[ 'shadow groups' ] = g.groups; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
 console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}${broken > 0 ? `, ${broken} up to a render that threw while culling ( nested-throw )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
+if ( n >= 100 ) {
+
+	const kinds = has( 'mix' ) ? [ 'mix' ] : Object.keys( USUAL ).filter( k => k !== 'cases' && k !== 'plain' && has( k ) );
+	low = shares( `programs${kinds.map( k => ' --' + k ).join( '' )}`, USUAL.plain.map( ( p, i ) => kinds.reduce( ( x, k ) => x * USUAL[ k ][ i ] / p, p ) ) ) || low;
+
+}
+
 const idle = n < 100 ? '' : globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit', 'shadow' ] );
 if ( idle !== '' ) console.log( 'first-touch: ' + idle );
-process.exit( bad + failed > 0 || idle !== '' ? 1 : 0 );
+process.exit( bad + failed > 0 || low || idle !== '' ? 1 : 0 );
