@@ -19,7 +19,7 @@
 import { orderOf, orderHolds, kidsThen, organOff, slab, kI, kC, kSlot, kOrder, kForeign, XF_WORLD, HANDED_WORLD } from './slab.js';
 import { kGeometry, kLayers, kStockFrustum as kStock, R_LAY, R_GEOM } from './cull.js';
 import { kidsOf, kChildren } from './kids.js';
-import { own, stockReads } from './getters.js';
+import { isValue, own, quietGeometry, quietMaterial, quietMesh } from './getters.js';
 import { stockRays } from './pick.js';
 import { Layers } from '../core/Layers.js';
 import { Object3D } from '../core/Object3D.js';
@@ -38,13 +38,13 @@ export const coverage = { handled: 0, declined: 0 };
 export const walkStats = { digests: 0, passed: 0, called: 0, rests: 0 };
 
 const _three = /*@__PURE__*/ ( ( r = Ray.prototype, s = Sphere.prototype ) => ( {
-	raycast: Object3D.prototype.raycast, test: Layers.prototype.test, hit: r.intersectSphere, touch: r.intersectsSphere, dist: r.distanceSqToPoint, tri: r.intersectTriangle, move: s.applyMatrix4, inside: s.containsPoint
+	raycast: Object3D.prototype.raycast, test: Layers.prototype.test, hit: r.intersectSphere, touch: r.intersectsSphere, box: r.intersectsBox, dist: r.distanceSqToPoint, tri: r.intersectTriangle, move: s.applyMatrix4, inside: s.containsPoint
 } ) )();
 
 function threes() {
 
 	const r = Ray.prototype, s = Sphere.prototype;
-	return Object3D.prototype.raycast === _three.raycast && Layers.prototype.test === _three.test && r.intersectSphere === _three.hit && r.intersectsSphere === _three.touch && r.distanceSqToPoint === _three.dist &&
+	return Object3D.prototype.raycast === _three.raycast && Layers.prototype.test === _three.test && r.intersectSphere === _three.hit && r.intersectsSphere === _three.touch && r.intersectsBox === _three.box && r.distanceSqToPoint === _three.dist &&
 		r.intersectTriangle === _three.tri && s.applyMatrix4 === _three.move && s.containsPoint === _three.inside;
 
 }
@@ -106,7 +106,7 @@ function digest( c ) {
 
 			if ( plain !== OTHER ) {
 
-				if ( id === 0 || o[ kForeign ] !== false || hasOwn.call( o, 'matrixWorld' ) ) kind = ASK; // no geometry, or one that is not three's; a matrix three's code keeps
+				if ( id === 0 || o[ kForeign ] !== false || hasOwn.call( o, 'matrixWorld' ) || ( plain !== MESH && isValue( o.geometry, 'drawRange' ) === false ) ) kind = ASK; // no geometry, or one that is not three's; a matrix three's code keeps; an accessor that is read before the sphere
 				else {
 
 					let j = ids.get( id );
@@ -230,34 +230,24 @@ function reached( d, objs, from, to, raycaster ) {
 
 let _material = null, _geometry = null; // the last ones found to hold nothing of the user's, during one raycast
 
-function isValue( o, name ) {
-
-	const d = Object.getOwnPropertyDescriptor( o, name );
-	return d !== undefined && 'value' in d;
-
-}
-
 // Can raycast() of this object have run code of the user's? ( asked after the call: only of those that the ray reached )
 function tame( object, f, kind ) {
 
 	if ( kind >= ASK || kind === NOTHING ) return false;
 	if ( stockRays.has( f ) === false ) return false;
-	const g = object.geometry, m = object.material, a = own.mesh;
-	if ( kind === MESH && ( object.getVertexAttribute !== a.getVertexAttribute || object.getVertexPosition !== a.getVertexPosition || object._computeIntersections !== a._computeIntersections ) ) return false;
+	const g = object.geometry, m = object.material;
+	if ( kind === MESH && quietMesh( object ) === false ) return false;
 
 	if ( m !== _material ) {
 
-		if ( ! m || typeof m !== 'object' ) return false;
-		if ( Array.isArray( m ) ) { for ( const x of m ) if ( x && isValue( x, 'side' ) === false ) return false; } else if ( isValue( m, 'side' ) === false ) return false;
+		if ( quietMaterial( m ) === false ) return false;
 		_material = m;
 
 	}
 
 	if ( g !== _geometry ) {
 
-		if ( ! g || g.computeBoundingSphere !== own.geometry.computeBoundingSphere ) return false;
-		const { position, uv, uv1, normal } = g.attributes;
-		for ( const a of [ g.index, position, uv, uv1, normal ] ) if ( a && stockReads( a ) === false ) return false;
+		if ( ! g || g.computeBoundingSphere !== own.geometry.computeBoundingSphere || quietGeometry( g ) === false ) return false;
 		_geometry = g;
 
 	}

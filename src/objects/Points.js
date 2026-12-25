@@ -164,6 +164,7 @@ class Points extends Object3D {
 
 		//
 
+		worldOf( this ); // 3rs: as above, for a method or an accessor of the user's that has run since
 		_inverseMatrix.copy( matrixWorld ).invert();
 		_ray.copy( raycaster.ray ).applyMatrix4( _inverseMatrix );
 
@@ -255,6 +256,7 @@ function testPoint( point, index, localThresholdSq, matrixWorld, raycaster, inte
 		const intersectPoint = new Vector3();
 
 		_ray.closestPointToPoint( point, intersectPoint );
+		worldOf( object ); // 3rs: getX() may be the user's, and move the object
 		intersectPoint.applyMatrix4( matrixWorld );
 
 		const distance = raycaster.ray.origin.distanceTo( intersectPoint );

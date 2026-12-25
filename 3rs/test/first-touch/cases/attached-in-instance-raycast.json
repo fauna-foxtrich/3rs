@@ -1,0 +1,16 @@
+{
+"about": "A hook on Mesh.prototype.raycast attaches the instanced mesh elsewhere while its instances are being asked: three goes on with the new world matrix from the next instance on, which differs in the last digits.",
+"cfg": {"shadows":0,"sort":true,"clip":false,"decline":true},
+"ops": [
+{"op":"obj","id":"s0","kind":"scene"},
+{"op":"obj","id":"c1","kind":"camera"},
+{"op":"geo","id":"g2","shape":"box"},
+{"op":"mat","id":"m5","type":"basic","c":0.806,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l0","kind":"mesh","parent":"s0"},
+{"op":"obj","id":"o8","kind":"mesh","parent":"s0","p":[0.089,0.263,-1.376],"r":[-1.382,0.77,1.02],"geo":"g2","mat":["m5"]},
+{"op":"obj","id":"o9","kind":"instanced","parent":"o8","p":[-1.124,1.575,1.449],"geo":"g2","mat":["m5"],"v":[-0.013,1.623,0.009,2.193,-0.09,-1.086]},
+{"op":"classhook","nth":1,"when":"pre","cls":"Mesh","point":"raycast","body":[{"op":"attach","on":"l0","child":"o9"}]},
+{"op":"render","on":"s0","cam":"c1"},
+{"op":"ray","on":"o9","v":[-1.481,0.378,12],"d":[1.262,1.232,-12.638],"cam":"c0","mask":3}
+]
+}
