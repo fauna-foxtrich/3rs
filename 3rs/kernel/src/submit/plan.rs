@@ -23,7 +23,7 @@ use super::gl::Enc;
 use super::*;
 use crate::cull::{rec, K_FAST, CF2_MESH, CF_STALE};
 use crate::render::{
-    space_cols, DrawItems, FL_ESC, FL_TWO_PASS, GF_COLOR4, GF_FACTS, GF_INDEX, GF_INST, GF_MORPH, GF_POS, GF_TANGENT, LF_LIST, MF_BACK,
+    space_cols, DrawItems, GROUP_END, GROUP_ODD, FL_ESC, FL_TWO_PASS, GF_COLOR4, GF_FACTS, GF_INDEX, GF_INST, GF_MORPH, GF_POS, GF_TANGENT, LF_LIST, MF_BACK,
     MF_CLASS_SHIFT, MF_FACTS, MF_HOOK, MF_TANUSE, MF_TRANSMISSIVE, MF_TWO_PASS, MF_UBO, MF_VCOLORS, MF_WIRE,
 };
 
@@ -65,12 +65,19 @@ fn js_min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// renderBufferDirect's draw range for a single-material Mesh, not wireframe (rangeFactor 1, group null):
+/// renderBufferDirect's draw range for a Mesh, not wireframe (rangeFactor 1); `group`: start and count, or None (group null):
 /// Some( (start, count) ) when it is a draw stock makes with integral, non-negative, 32-bit start and count; None
 /// otherwise (no draw, or an odd range: such an item is STOCK).
 #[inline(always)]
-pub(crate) unsafe fn draw_range(d: *const f64, gf: u32) -> Option<(u32, u32)> {
-    let (start, count) = (*d, *d.add(1));
+pub(crate) unsafe fn draw_range(d: *const f64, gf: u32, group: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    let (mut start, mut end) = (*d * 1.0, (*d + *d.add(1)) * 1.0);
+    if let Some((gs, gc)) = group {
+        if gs >= GROUP_ODD || gc == GROUP_ODD {
+            return None;
+        }
+        start = js_max(start, gs as f64);
+        end = js_min(end, if gc == GROUP_END { f64::INFINITY } else { gs as f64 + gc as f64 });
+    }
     let lim = if gf & GF_INDEX != 0 {
         *d.add(2)
     } else if gf & GF_POS != 0 {
@@ -78,8 +85,8 @@ pub(crate) unsafe fn draw_range(d: *const f64, gf: u32) -> Option<(u32, u32)> {
     } else {
         return None;
     };
-    let s = js_max(start * 1.0, 0.0);
-    let e = js_min((start + count) * 1.0, lim);
+    let s = js_max(start, 0.0);
+    let e = js_min(end, lim);
     let c = e - s;
     // stock returns before drawing when `c < 0 || c === Infinity`; a NaN or fractional range is left to stock too
     if !(c >= 0.0 && c < 2147483648.0 && s >= 0.0 && s < 2147483648.0) {
@@ -167,6 +174,7 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
         let mut pb = 0u32;
         let (mut mat, mut geo) = (0u32, 0u32);
         let mut draw = None;
+        let mut grouped = false; // a group of a material array
         let mut cont = false; // the class is one the continuation lemma covers
         let mut slot = 0usize;
         if ok {
@@ -196,7 +204,9 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
                 cont = CLASS_OK >> (mf >> MF_CLASS_SHIFT & 15) & 1 != 0;
                 ok = ok && (cont || (p.heads != 0 && mf >> MF_CLASS_SHIFT & 15 != CLASS_NODE));
                 if ok {
-                    draw = draw_range(sc.g_draw.at(geo as usize) as *const f64, gf);
+                    grouped = *t.group.add(row) >= 0;
+                    let group = if grouped { Some((*t.gs.add(row), *t.gc.add(row))) } else { None };
+                    draw = draw_range(sc.g_draw.at(geo as usize) as *const f64, gf, group);
                     ok = draw.is_some();
                     pb = (mf & MF_VCOLORS != 0 && gf & GF_COLOR4 != 0) as u32 | ((mf & MF_TANUSE != 0 && gf & GF_TANGENT != 0) as u32) << 1;
                     if mf & MF_BACK != 0 {
@@ -251,6 +261,10 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
                 bits |= B_GEO | B_DRAW;
                 d = draw;
             }
+            if grouped || state & PS_GROUP != 0 {
+                bits |= B_DRAW;
+                d = draw;
+            }
             if state & PS_STOCK != 0 {
                 bits |= B_RUN0 | B_DRAW;
                 d = draw;
@@ -291,6 +305,11 @@ pub unsafe extern "C" fn submit_plan(p: *mut Params) -> u32 {
             state |= PS_CW;
         } else {
             state &= !PS_CW;
+        }
+        if grouped {
+            state |= PS_GROUP;
+        } else {
+            state &= !PS_GROUP;
         }
         prev_mat = mat;
         prev_geo = geo;

@@ -14,7 +14,7 @@ import { STOCK_REF } from '../../stock.mjs'; // the stock release compared again
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), own = path.resolve( here, '../../..' );
 const args = process.argv.slice( 2 ), has = k => args.includes( '--' + k ), opt = ( k, d ) => has( k ) ? args[ args.indexOf( '--' + k ) + 1 ] : d;
-const tree = path.resolve( opt( 'tree', own ) ), MODES = [ {}, { FORCE: 1, MANY: 1 }, { THROW: 1, FORCE: 1, MANY: 1 }, { OWN: 1, FORCE: 1, MANY: 1 }, { FORCE: 1, MANY: 1, NO: 'hooks,kinds' } ];
+const tree = path.resolve( opt( 'tree', own ) ), MODES = [ {}, { FORCE: 1, MANY: 1 }, { THROW: 1, FORCE: 1, MANY: 1 }, { OWN: 1, FORCE: 1, MANY: 1 }, { FORCE: 1, MANY: 1, NO: 'hooks,kinds' }, { FORCE: 1, ARRAYS: 1 }, { FORCE: 1, ARRAYS: 1, NO: 'hooks' } ];
 os.setPriority( Math.max( os.getPriority(), 15 ) );
 
 // Doors that nobody is expected to use: three's own methods replaced on an object, to change other meshes from in there. And two things at others.

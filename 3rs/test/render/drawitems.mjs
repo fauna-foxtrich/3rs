@@ -23,7 +23,7 @@ const ok = ( c, msg ) => { checks ++; if ( ! c ) { fails ++; if ( fails < 40 ) c
 const same = ( a, b ) => a === b || ( a !== a && b !== b );
 
 let userHook = null;
-const objects = { update( o ) { if ( userHook !== null ) userHook( o ); return o.geometry; } };
+const objects = { next: null, update( o ) { if ( userHook !== null ) userHook( o ); return o.geometry; } };
 const state = { pushLight() {}, pushShadow() {} };
 const frustum = new T.Frustum(), psm = new T.Matrix4();
 const opaqueSort = ( a, b ) => a.z - b.z || a.id - b.id; // a custom sort: the JS sort path
@@ -55,10 +55,12 @@ function check( t, list, scene, tag ) {
 
 				good = t.side[ r ] === it && I32[ t.GROUP + r ] === ( it.group === null ? - 1 : it.geometry.groups.indexOf( it.group ) );
 
-			} else if ( good ) { // LF 64 (cull's FL_KIND: sprites, material arrays, ...): the row names no geometry slot
+			} else if ( good ) { // LF 64 (cull's FL_KIND: sprites, material arrays, ...): the row names no geometry slot, but for a plain object's group, with the group's range
 
 				good = objs[ U32[ t.OPOS + r ] ] === it.object && U32[ t.OSLOT + r ] === it.object[ kI ] && I32[ t.GROUP + r ] === ( it.group === null ? - 1 : it.geometry.groups.indexOf( it.group ) ) &&
-					U32[ t.GEO + r ] === ( ( U8[ t.LF + r ] & 64 ) !== 0 ? 0 : R.G.space.slotOf( it.geometry ) ) && U32[ t.MAT + r ] === R.M.space.slotOf( it.material );
+					( it.group === null ? U32[ t.GEO + r ] === ( ( U8[ t.LF + r ] & 64 ) !== 0 ? 0 : R.G.space.slotOf( it.geometry ) )
+						: [ 0, R.G.space.slotOf( it.geometry ) ][ + ( it.object.isSkinnedMesh !== true && it.object.isInstancedMesh !== true ) ] === U32[ t.GEO + r ] &&
+							U32[ t.GS + r ] === R.wholeNumber( it.group.start ) && U32[ t.GC + r ] === R.wholeNumber( it.group.count ) ) && U32[ t.MAT + r ] === R.M.space.slotOf( it.material );
 
 			}
 

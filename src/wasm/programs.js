@@ -79,8 +79,7 @@ export function programMemo( renderer, environments, capabilities, clipping, sha
 		if ( object.isSkinnedMesh === true ) kind |= 256;
 		if ( object.isPoints === true && attributes.uv ) kind |= 512;
 		if ( attributes.tangent ) kind |= 1024;
-		if ( normal ) kind |= 2048;
-		if ( normal === undefined ) kind |= 4096;
+		if ( normal ) kind |= 2048; // ( null: three throws before it comes here )
 		if ( color && color.itemSize === 4 ) kind |= 8192;
 		if ( attributes.position !== undefined ) kind |= 16384;
 		if ( morph.position !== undefined ) kind |= 32768;

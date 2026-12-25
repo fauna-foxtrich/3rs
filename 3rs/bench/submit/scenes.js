@@ -208,20 +208,23 @@ export async function build( THREE, kind, N, opts = {} ) {
 
 		};
 
-	} else if ( kind === 'glass' || kind === 'groups' ) {
+	} else if ( kind === 'glass' || kind === 'groups' || kind === 'groups-shared' ) {
 
 		// A building as a viewer builds it (Online3DViewer with an IFC file): each object its own small geometry, 20 materials.
 		// glass: every tenth object is a window, its material transparent and DoubleSide, which three draws twice and asks for
 		// the program anew each time. groups: every mesh has an array of materials ( new Mesh( geometry, [ material ] ) ), every
-		// fourth two of them. The camera goes round.
+		// fourth two of them; groups-shared: the same on 20 geometries. The camera goes round.
 		const side = Math.ceil( Math.sqrt( N ) );
 		baseLights( side );
 		const mats = Array.from( { length: 20 }, () => new THREE.MeshPhongMaterial( { color: new THREE.Color( rnd(), rnd(), rnd() ), side: THREE.DoubleSide } ) );
 		const panes = [ 0.3, 0.5, 0.7 ].map( opacity => new THREE.MeshPhongMaterial( { color: 0x88ccff, opacity, transparent: true, side: THREE.DoubleSide } ) );
+		const few = [];
 		for ( let i = 0; i < N; i ++ ) {
 
-			const g = new THREE.BoxGeometry( 0.5 + rnd(), 0.5 + rnd(), 0.5 + rnd() );
+			const old = kind === 'groups-shared' && few.length === 20 ? few[ i % 20 ] : null;
+			const g = old || new THREE.BoxGeometry( 0.5 + rnd(), 0.5 + rnd(), 0.5 + rnd() );
 			let mat = mats[ Math.floor( rnd() * 20 ) ];
+			if ( old === null && few.length < 20 ) few.push( g );
 			g.clearGroups();
 			if ( kind === 'glass' ) { if ( i % 10 === 0 ) mat = panes[ i / 10 % 3 ]; } else if ( i % 4 === 0 ) { g.addGroup( 0, 18, 0 ); g.addGroup( 18, 18, 1 ); mat = [ mat, mats[ i / 4 % 20 ] ]; } else { g.addGroup( 0, 36, 0 ); mat = [ mat ]; }
 			const m = new THREE.Mesh( g, mat );

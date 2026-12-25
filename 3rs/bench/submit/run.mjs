@@ -23,7 +23,7 @@ const ALL = [
 	[ 'static', 10000, true ], [ 'moving', 10000, true ], [ 'moving', 50000, true ], [ 'unique-moving', 10000, true ],
 	[ 'multi', 10000 ],
 	[ 'mixed', 10000 ], [ 'mixed', 50000 ],
-	[ 'glass', 1000 ], [ 'glass', 4000 ], [ 'groups', 1000 ], [ 'groups', 4000 ],
+	[ 'glass', 1000 ], [ 'glass', 4000 ], [ 'groups', 1000 ], [ 'groups', 4000 ], [ 'groups-shared', 4000 ], [ 'groups-shared', 4000, true ],
 ];
 const scenes = onlyArg ? onlyArg.split( ',' ).map( s => { const [ k, n, sh ] = s.split( ':' ); return [ k, Number( n ), sh === 'shadow' ]; } ) : ALL;
 const mid = rest.includes( '--mid' ); // the fresh-page series (pages.sh): fewer samples per page, more pages

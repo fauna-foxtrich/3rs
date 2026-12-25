@@ -61,7 +61,7 @@
 import { kidsOf } from './kids.js';
 import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, beforeUserCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
-import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
+import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync, kindsFacts } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -963,6 +963,7 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 	if ( facts ) {
 
 		for ( let j = 0, l = mats.length; j < l; j ++ ) { U32[ matFl[ j ] ] = materialFlags( mats[ j ] ); U32[ matSt[ j ] ] = stamp; }
+		if ( c.kinds.ng > 0 ) kindsFacts( c.kinds, stamp );
 		t.factsAt = stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch; // the facts hold while no user code has run since (submit re-syncs otherwise)
 
 	} else {

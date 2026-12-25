@@ -1,5 +1,5 @@
 // Glass, and everything that can change its program, on a stand-in for WebGL that records every call. run.mjs plays it on two trees and compares.
-// argv: the tree, and what to play: each ( every material class times every edit, one at a time ) | mix A B ( random edits, seeds A to B ).
+// argv: the tree, and what to play: each CLASS ( every edit of it, one at a time ) | mix A B ( random edits, seeds A to B ).
 // A line per frame: the GL calls, and as each object was drawn: the material's version, the key of its program, what three noted of it, how
 // often the user's hooks ran; after the frame the programs with their use counts. Last line: how many programs were found by memo ( 0 in stock ).
 const [ , , tree, what, A, B ] = process.argv;
@@ -13,7 +13,7 @@ const R = () => ( s = ( s * 1103515245 + 12345 ) % 2147483648 ) / 2147483648, I 
 const HS = x => { let h = 0; for ( let i = 0; i < x.length; i ++ ) h = ( h * 31 + x.charCodeAt( i ) ) | 0; return h; };
 const VS = 'varying float k; void main() { k = 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }', FS = 'uniform float u; varying float k; void main() { gl_FragColor = vec4( k * u ); }';
 
-const glass = { transparent: true, side: T.DoubleSide, opacity: 0.5 };
+const glass = { transparent: true, side: T.DoubleSide, opacity: 0.5, forceSinglePass: false }; // ( three's shader and sprite materials say true )
 const CLASSES = [ 'MeshBasicMaterial', 'MeshLambertMaterial', 'MeshPhongMaterial', 'MeshStandardMaterial', 'MeshPhysicalMaterial', 'MeshToonMaterial', 'MeshMatcapMaterial', 'MeshNormalMaterial', 'MeshDepthMaterial', 'ShaderMaterial', 'RawShaderMaterial', 'PointsMaterial', 'LineBasicMaterial', 'SpriteMaterial', 'ShadowMaterial' ];
 
 function world( name ) {
@@ -59,6 +59,11 @@ const EDITS = {
 	nothing() {},
 	'needs update'( W ) { W.m.needsUpdate = true; },
 	'fog': W => set( W.scene, 'fog', new T.Fog( 0xff, 1, 50 ) ),
+	'fog that says no exp2': W => set( W.scene, 'fog', Object.assign( new T.Fog( 0xff, 1, 50 ), { isFogExp2: false } ) ),
+	'opaque, then blended'( W ) { W.m.transparent = false; W.m.needsUpdate = true; W.frame(); W.frame(); W.m.blending = T.AdditiveBlending; W.m.needsUpdate = true; return () => { W.m.transparent = true; W.m.blending = T.NormalBlending; }; },
+	'flat, then wires'( W ) { W.m.flatShading = true; W.frame(); W.frame(); W.m.wireframe = true; return () => { W.m.flatShading = W.m.wireframe = false; }; },
+	'depth reversed': W => set( W.r.state.buffers.depth, 'getReversed', () => true ),
+	'diffuse roughness gone, its map stays'( W ) { if ( ! ( 'diffuseRoughness' in W.m ) ) return; W.m.diffuseRoughness = 0.5; W.frame(); W.frame(); W.m.diffuseRoughness = 0; },
 	'fog exp2': W => set( W.scene, 'fog', new T.FogExp2( 0xff, 0.1 ) ),
 	'environment': W => set( W.scene, 'environment', equirect( 16 ) ),
 	'environment, larger': W => set( W.scene, 'environment', equirect( 256 ) ),
@@ -70,7 +75,14 @@ const EDITS = {
 	'light more'( W ) { const l = new T.DirectionalLight(); W.scene.add( l ); return () => { l.removeFromParent(); }; },
 	'light off': W => set( W.spot, 'visible', false ),
 	'rect area light'( W ) { const l = new T.RectAreaLight(); W.scene.add( l ); return () => { l.removeFromParent(); }; },
-	'sun light'( W ) { if ( ! T.SunLight ) return; const l = new T.SunLight(); W.scene.add( l ); return () => { l.removeFromParent(); }; },
+	'sun light': W => sunLight( W ), // ( the addon's: this is what the renderer reads of it )
+	'sun light, shadow'( W ) { sunLight( W ); W.frame(); W.frame(); const l = W.scene.children.at( - 1 ), s = l.shadow; s.getMatrix = () => s.matrix; s._viewportCount = 4; s._viewports = [ 0, 1, 2, 3 ].map( i => new T.Vector4( i % 2, i >> 1, 1, 1 ) ); s._cascadeData = [ 1, 2, 3, 4 ].map( x => new T.Vector4( x, x, x, x ) ); l.castShadow = true; return () => { l.removeFromParent(); }; },
+	'point light more'( W ) { const l = new T.PointLight(); W.scene.add( l ); return () => { l.removeFromParent(); }; },
+	'sky light more'( W ) { const l = new T.HemisphereLight(); W.scene.add( l ); return () => { l.removeFromParent(); }; },
+	'spots: a map here and a shadow there, then both on one'( W ) { const l = new T.SpotLight(); l.shadow.mapSize.set( 16, 16 ); W.scene.add( l ); W.spot.map = W.tex(); l.castShadow = true; W.frame(); W.frame(); l.castShadow = false; W.spot.castShadow = true; return () => { l.removeFromParent(); W.spot.map = null; W.spot.castShadow = false; }; },
+	'fog, then exp2'( W ) { W.scene.fog = new T.Fog( 0xff, 1, 50 ); W.frame(); W.frame(); W.scene.fog = new T.FogExp2( 0xff, 0.1 ); return () => { W.scene.fog = null; }; },
+	'environment grows'( W ) { W.scene.environment = equirect( 16 ); W.frame(); W.frame(); W.scene.environment = equirect( 256 ); return () => { W.scene.environment = null; }; },
+	'environment, prefiltered: more levels, then wider'( W ) { const e = n => { const t = W.tex(); t.mapping = T.CubeUVReflectionMapping; t.isPMREMTexture = true; t.mipmaps = n.map( w => ( { width: w, height: w, data: new Uint8Array( w * w * 4 ) } ) ); return t; }; W.scene.environment = e( [ 4, 2 ] ); W.frame(); W.frame(); W.scene.environment = e( [ 4, 2, 1 ] ); W.frame(); W.frame(); W.scene.environment = e( [ 8, 4, 2 ] ); return () => { W.scene.environment = null; }; },
 	'spot map': W => set( W.spot, 'map', W.tex() ),
 	'spot shadow': W => set( W.spot, 'castShadow', true ),
 	'spot map and shadow'( W ) { const a = set( W.spot, 'castShadow', true ), b = set( W.spot, 'map', W.tex() ); return () => { a(); b(); }; },
@@ -80,6 +92,7 @@ const EDITS = {
 	'shadow type': W => set( W.r.shadowMap, 'type', T.VSMShadowMap ),
 	'shadow type basic': W => set( W.r.shadowMap, 'type', T.BasicShadowMap ),
 	'light probe grid'( W ) { const l = new T.Object3D(); l.isLight = true; l.isLightProbeGrid = true; l.texture = null; l.priority = 0; W.scene.add( l ); return () => { l.removeFromParent(); }; },
+	'light probe grid, baked'( W ) { const l = new T.Object3D(); l.isLight = l.isLightProbeGrid = true; l.texture = null; l.priority = 0; l.boundingBox = new T.Box3( new T.Vector3( - 9, - 9, - 9 ), new T.Vector3( 9, 9, 9 ) ); l.resolution = new T.Vector3( 2, 2, 2 ); l.intensity = 1; W.scene.add( l ); W.frame(); W.frame(); const t = l.texture = new T.Data3DTexture( new Float32Array( 32 ), 2, 2, 2 ); t.type = T.FloatType; t.needsUpdate = true; return () => { l.removeFromParent(); }; },
 	'tone mapping': W => set( W.r, 'toneMapping', T.ACESFilmicToneMapping ),
 	'tone mapping other': W => set( W.r, 'toneMapping', T.ReinhardToneMapping ),
 	'output color space': W => set( W.r, 'outputColorSpace', T.LinearSRGBColorSpace ),
@@ -92,11 +105,15 @@ const EDITS = {
 	'two planes': W => set( W.r, 'clippingPlanes', [ new T.Plane( new T.Vector3( 1, 0, 0 ), 9 ), new T.Plane( new T.Vector3( 0, 1, 0 ), 9 ) ] ),
 	'local clipping'( W ) { const a = set( W.r, 'localClippingEnabled', true ), b = set( W.m, 'clippingPlanes', [ new T.Plane( new T.Vector3( 1, 0, 0 ), 9 ), new T.Plane( new T.Vector3( 0, 1, 0 ), 9 ) ] ); return () => { a(); b(); }; },
 	'local clipping, intersection'( W ) { const a = set( W.r, 'localClippingEnabled', true ), b = set( W.m, 'clippingPlanes', [ new T.Plane( new T.Vector3( 1, 0, 0 ), 9 ) ] ), c = set( W.m, 'clipIntersection', true ); return () => { a(); b(); c(); }; },
+	'clipping: together, then apart'( W ) { const a = set( W.r, 'localClippingEnabled', true ), b = set( W.m, 'clippingPlanes', [ new T.Plane( new T.Vector3( 1, 0, 0 ), 9 ) ] ), c = set( W.m, 'clipIntersection', true ); W.frame(); W.frame(); W.m.clipIntersection = false; return () => { a(); b(); c(); }; },
 	'morphs'( W ) { W.g.morphAttributes.position = [ W.g.attributes.position.clone() ]; W.all.forEach( o => { if ( o.geometry === W.g ) o.updateMorphTargets(); } ); },
 	'morph normals'( W ) { W.g.morphAttributes.position = [ W.g.attributes.position.clone(), W.g.attributes.position.clone() ]; W.g.morphAttributes.normal = W.g.morphAttributes.position; W.g.dispose(); W.all.forEach( o => { if ( o.geometry === W.g ) o.updateMorphTargets(); } ); },
+	'morphs, then their normals too'( W ) { const p = W.g.attributes.position; W.g.morphAttributes.position = [ p.clone() ]; W.g.dispose(); const to = () => W.all.forEach( o => { if ( o.geometry === W.g ) o.updateMorphTargets(); } ); to(); W.frame(); W.frame(); W.g.morphAttributes.normal = [ p.clone() ]; W.g.dispose(); to(); },
+	'matcap': W => 'matcap' in W.m ? set( W.m, 'matcap', W.tex() ) : undefined,
 	'morph colors'( W ) { W.g.morphAttributes.color = [ new T.BufferAttribute( new Float32Array( 96 ), 4 ) ]; W.g.dispose(); W.all.forEach( o => { if ( o.geometry === W.g ) o.updateMorphTargets(); } ); },
 	'no normals'( W ) { const n = W.g.attributes.normal; W.g.deleteAttribute( 'normal' ); return () => { if ( n ) W.g.setAttribute( 'normal', n ); }; },
 	'normals null': W => set( W.g.attributes, 'normal', null ),
+	'no position'( W ) { W.frame(); const n = W.g.attributes.position; W.g.deleteAttribute( 'position' ); return () => { W.g.setAttribute( 'position', n ); }; },
 	'no uv'( W ) { const n = W.g.attributes.uv; W.g.deleteAttribute( 'uv' ); return () => { if ( n ) W.g.setAttribute( 'uv', n ); }; },
 	'tangents'( W ) { W.g.setAttribute( 'tangent', new T.BufferAttribute( new Float32Array( 96 ), 4 ) ); return () => { W.g.deleteAttribute( 'tangent' ); }; },
 	'tangents and normal map'( W ) { W.g.setAttribute( 'tangent', new T.BufferAttribute( new Float32Array( 96 ), 4 ) ); const u = set( W.m, 'normalMap', W.tex() ); return () => { u(); W.g.deleteAttribute( 'tangent' ); }; },
@@ -115,6 +132,8 @@ const EDITS = {
 	'define more'( W ) { W.m.defines = { ...W.m.defines, MINE: 1 }; },
 	'define in place'( W ) { ( W.m.defines ||= {} ).MINE = 2; },
 	'define taken'( W ) { if ( W.m.defines ) delete W.m.defines[ Object.keys( W.m.defines )[ 0 ] ]; },
+	'define, another value'( W ) { W.m.defines = { P: 1 }; W.frame(); W.frame(); W.m.defines.P = 2; },
+	'define, another name'( W ) { W.m.defines = { P: 1 }; W.frame(); W.frame(); W.m.defines = { Q: 1 }; },
 	'define moves'( W ) { W.m.defines = { P: 1, Q: 2 }; W.frame(); W.frame(); W.m.defines = { Q: 2, P: 1 }; },
 	'define, an object'( W ) { const o = { x: 1, toString() { return String( this.x ); } }; W.m.defines = { ...W.m.defines, OBJ: o }; W.frame(); W.frame(); o.x = 2; },
 	'define taken all'( W ) { delete W.m.defines; },
@@ -139,6 +158,7 @@ const EDITS = {
 	'transmission'( W ) { if ( ! ( 'transmission' in W.m ) ) return; const a = set( W.m, 'transmission', 0.5 ), b = set( W.m, 'thicknessMap', W.tex( 1 ) ); return () => { a(); b(); }; },
 	'transmission, opaque'( W ) { if ( ! ( 'transmission' in W.m ) ) return; const a = set( W.m, 'transmission', 0.5 ), b = set( W.m, 'transparent', false ); return () => { a(); b(); }; },
 };
+function sunLight( W ) { const l = new T.DirectionalLight(); l.isDirectionalLight = false; l.isSunLight = true; l.type = 'SunLight'; l.shadow.mapSize.set( 16, 16 ); W.scene.add( l ); return () => { l.removeFromParent(); }; }
 const equirects = new Map();
 function equirect( n ) { if ( ! equirects.has( n ) ) { const t = new T.DataTexture( new Uint8Array( n * n * 8 ).fill( 99 ), n * 2, n ); t.mapping = T.EquirectangularReflectionMapping; t.needsUpdate = true; equirects.set( n, t ); } return equirects.get( n ); }
 function cube() { const t = new T.CubeTexture( Array.from( { length: 6 }, () => { const f = new T.DataTexture( new Uint8Array( 256 ), 8, 8 ); f.needsUpdate = true; return f; } ) ); t.needsUpdate = true; return t; }
@@ -147,16 +167,17 @@ function cube() { const t = new T.CubeTexture( Array.from( { length: 6 }, () => 
 const SKIP = new Set( [ 'uuid', 'name', 'userData', 'uniforms', 'uniformsGroups', 'version', 'blendColor', 'side', 'transparent', 'visible' ] );
 function fields( m ) {
 
-	const l = [], own = [ ...new Set( [ ...Object.keys( m ), '_alphaTest', 'alphaTest', 'anisotropy', 'clearcoat', 'iridescence', 'dispersion', 'retroreflectivity', 'sheen', 'transmission' ] ) ];
+	const l = [], own = [ ...new Set( [ ...Object.keys( m ), '_alphaTest', 'alphaTest', 'anisotropy', 'clearcoat', 'diffuseRoughness', 'iridescence', 'dispersion', 'retroreflectivity', 'sheen', 'transmission' ] ) ];
 	for ( const k of own ) {
 
 		if ( SKIP.has( k ) || k[ 0 ] === '_' || k.startsWith( 'is' ) || ! ( k in m ) ) continue;
 		const v = m[ k ];
-		if ( v === null && /map$/i.test( k ) ) for ( const c of [ 0, 1, 3 ] ) l.push( [ `${k} = texture, channel ${c}`, W => {
+		if ( v === null && /map$/i.test( k ) ) for ( const c of [ 0, 1, 3, 'changes' ] ) l.push( [ `${k} = texture, channel ${c}`, W => {
 
 			// ( with the strength that its feature needs )
 			const base = [ 'anisotropy', 'clearcoat', 'iridescence', 'sheen', 'transmission', 'diffuseRoughness' ].find( b => k !== b && ( k.startsWith( b ) || ( b === 'transmission' && k === 'thicknessMap' ) ) );
-			const a = set( W.m, k, W.tex( c ) ), b = base && base in W.m ? set( W.m, base, 0.5 ) : () => {};
+			const t = W.tex( c === 'changes' ? 0 : c ), a = set( W.m, k, t ), b = base && base in W.m ? set( W.m, base, 0.5 ) : () => {};
+			if ( c === 'changes' ) { W.frame(); W.frame(); t.channel = 2; }
 			return () => { a(); b(); };
 
 		} ] );
@@ -169,8 +190,9 @@ function fields( m ) {
 
 }
 
-if ( what === 'each' ) for ( const name of CLASSES ) {
+if ( what === 'each' ) {
 
+	const name = A;
 	for ( const [ edit, f ] of [ ...Object.entries( EDITS ), ...fields( new T[ name ]() ) ] ) {
 
 		const W = world( name ), l = [ W.frame(), W.frame() ];
@@ -196,4 +218,5 @@ if ( what === 'each' ) for ( const name of CLASSES ) {
 	console.log( seed + ' | ' + name + ' | ' + l.map( process.env.V ? x => '\n' + x : HS ).join( ' ' ) );
 
 }
+
 console.log( 'MEMO ' + JSON.stringify( memo ) );
