@@ -27,6 +27,9 @@ export const KNOWN = [
 	// Mesh.raycast keeps its ray in one variable of the module: a raycast from inside getVertexAttribute leaves there, for the triangles the
 	// outer one has yet to test, the ray of the last mesh or instance it tested itself. 3rs tests fewer of those, so another ray is left.
 	{ name: 'ray-in-vertex', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'getVertexAttribute', 'getVertexPosition', 'applyBoneTransform' ) && op.op === 'ray' },
+	// A tree is read for accessors once. One that is put in the place of an object's raycast later is asked once a ray, as in three, but up to 64
+	// objects early: before three's own code throws at an object in front of it, or calls a method of the user's there. (raywalk.js, reached)
+	{ name: 'raycast-accessor-late', avoid: ( op, p, inside ) => op.op === 'mute' && op.how === 'getter' && ( inside !== null || p.ops.slice( 0, p.ops.indexOf( op ) ).some( o => o.op === 'ray' ) ) },
 	// SkinnedMesh.computeBoundingSphere / computeBoundingBox keep the vertex they are at in one variable of the module: the bounds of another
 	// skinned mesh computed from inside getVertexAttribute leave their last vertex there, which the outer loop then takes for its own (its bounds,
 	// and by them its depth and culling). 3rs has the kernel compute the inner ones: the outer loop keeps its vertex.

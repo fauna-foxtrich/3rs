@@ -1,7 +1,7 @@
 # python3 3rs/tools/picking-mutants.py [name ...]
 # Each mutant breaks one decision of the picking organ; scenarios/picking.js (Node harness, no minimum sizes) must then
 # fail: records that differ, or a crash. The kernel's ray functions may offer too many candidates (stock's code checks each
-# again), so only mutants that lose one can show. Those named zeros-..., tasks-..., life-..., walk-... and moved-... are for zeros.mjs, tasks.mjs, lifetime.mjs, walk.mjs and moved.mjs in 3rs/test/picking instead. Rust mutants rebuild the modules. Files are restored after each run.
+# again), so only mutants that lose one can show. Those named zeros-..., tasks-..., life-..., walk-..., mute-... and moved-... are for zeros.mjs, tasks.mjs, lifetime.mjs, walk.mjs (twice) and moved.mjs in 3rs/test/picking instead. Rust mutants rebuild the modules. Files are restored after each run.
 import subprocess, sys, os, time
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')) + '/'
 RS, JS, GET, HOOK = '3rs/kernel/src/pick.rs', 'src/wasm/pickrays.js', 'src/wasm/getters.js', 'src/wasm/pick.js'
@@ -96,7 +96,7 @@ M = {
  'walk-own-layers': ('src/wasm/raywalk.js', 'kind === ALIEN ? object.layers.test( raycaster.layers ) : ', ''),
  'walk-alien': ('src/wasm/raywalk.js', 'if ( hasOwn.call( l, \'mask\' ) || l.test !== _three.test ) kind = ALIEN;', 'if ( false ) kind = ALIEN;'),
  'walk-method': ('src/wasm/raywalk.js', '( q === MESH ? f !== mesh : stockRays.get( f ) !== q )', 'false'),
- 'walk-group-method': ('src/wasm/raywalk.js', 'if ( q === NOTHING && f === nothing ) continue;', 'if ( q === NOTHING ) continue;'),
+ 'walk-group-method': ('src/wasm/raywalk.js', 'if ( f === nothing || f === empty ) continue;', 'continue;'),
  'walk-geometry': ('src/wasm/raywalk.js', 'q === OTHER || q === NOTHING || U32[ gslot[ k ] ] !== gid[ k ] || (', 'q === OTHER || q === NOTHING || ('),
  'walk-held': ('src/wasm/raywalk.js', 'const held = ( U8[ flags[ k ] ] & HANDED_WORLD ) !== 0,', 'const held = false,'),
  'walk-near': ('src/wasm/raywalk.js', 'nx = ux + dx * near,', 'nx = ux,'),
@@ -105,8 +105,8 @@ M = {
  'walk-early': ('src/wasm/raywalk.js', '> 1.000001 * R * R * ( e0', '> 0.5 * R * R * ( e0'),
  'walk-threshold': ('src/wasm/raywalk.js', 'own ? own.threshold : NaN', '0'),
  'walk-line-behind': ('src/wasm/raywalk.js', 'if ( ! ( t < 0 ) ) {', '{'),
- 'walk-tame-always': ('src/wasm/raywalk.js', '	if ( kind >= ASK || kind === NOTHING ) return false;', '	return true;'),
- 'walk-tame-vertex': ('src/wasm/raywalk.js', 'kind === MESH && quietMesh( object ) === false', 'false'),
+ 'walk-tame-always': ('src/wasm/raywalk.js', '	if ( kind >= ASK || stockRays.has( f ) === false ) return false;', '	return true;'),
+ 'walk-tame-vertex': ('src/wasm/raywalk.js', 'stockRays.get( f ) === MESH && quietMesh( object ) === false', 'false'),
  'walk-tame-side': ('src/wasm/raywalk.js', 'if ( quietMaterial( m ) === false ) return false;', ';'),
  'walk-tame-sphere': ('src/wasm/raywalk.js', 'g.computeBoundingSphere !== own.geometry.computeBoundingSphere', 'false'),
  'walk-tame-reads': ('src/wasm/raywalk.js', ' || quietGeometry( g ) === false', ''),
@@ -126,6 +126,23 @@ M = {
  'walk-says-no': ('src/wasm/raywalk.js', 'next = below ? p + 1 : slab.U32[ ( c.ptr >>> 2 ) + 3 * p + 1 ];', 'next = p + 1;'),
  'walk-next': ('src/wasm/raywalk.js', 'next = below ? p + 1 : ', 'next = below ? _upTo : '),
  'walk-no-geometry': (JS, '	if ( object.material === undefined ) return UNKNOWN; // three\'s code returns, geometry or no\n', ''),
+ 'mute-parameters': ('src/wasm/raywalk.js', r'^(?:\(\s*\)\s*=>', r'^(?:\([^)]*\)\s*=>'),
+ 'mute-parameters-function': ('src/wasm/raywalk.js', r'[\w$]*\s*\(\s*\)\s*\{', r'[\w$]*\s*\([^)]*\)\s*\{'),
+ 'mute-undefined': ('src/wasm/raywalk.js', '|null|', '|null|undefined|'),
+ 'mute-void0': ('src/wasm/raywalk.js', r'void\s+0', r'void\s*0'),
+ 'mute-false': ('src/wasm/raywalk.js', '|null|', '|null|false|'),
+ 'mute-body': ('src/wasm/raywalk.js', r'\s*\{\s*\})$/', r'\s*\{[^]*\})$/'),
+ 'mute-arrow-body': ('src/wasm/raywalk.js', r'(?:\{\s*\}|null', r'(?:\{[^]*\}|null'),
+ 'mute-native': ('src/wasm/raywalk.js', 'EMPTY.test( text )', "( EMPTY.test( text ) || text.includes( 'native code' ) )"),
+ 'mute-its-own-word': ('src/wasm/raywalk.js', '_text( f )', 'String( f )'),
+ 'mute-their-word': ('src/wasm/raywalk.js', 'g => call( f, g, [] )', 'g => call( Function.prototype.toString, g, [] )'),
+ 'mute-type': ('src/wasm/raywalk.js', " || typeof f !== 'function' ) return", ' ) return'),
+ 'mute-layers-first': ('src/wasm/raywalk.js', "		if ( ( U32[ mask[ k ] ] & layers ) === 0 ) continue;\n\n		const object = objs[ k ], f = object.raycast;", "		const object = objs[ k ], f = object.raycast; if ( ( U32[ mask[ k ] ] & layers ) === 0 ) continue;\n"),
+ 'mute-read-on': ('src/wasm/raywalk.js', "			_upTo = k + 1; _user = m - 1; // the user's, since the tree was read\n			return m;", '			_user = m - 1; continue;'),
+ 'mute-read-twice': ('src/wasm/raywalk.js', 'if ( kind >= ASK ) f = object.raycast;', 'f = object.raycast;'),
+ 'mute-tame': ('src/wasm/raywalk.js', 'if ( kind >= ASK || stockRays', 'if ( kind >= ASK || kind === NOTHING || stockRays'),
+ 'mute-throws': ('src/wasm/raywalk.js', "if ( typeof f !== 'function' ) object.raycast( raycaster, intersects ); // throws", ''),
+ 'mute-held': ('src/wasm/raywalk.js', 'if ( _user >= 0 ) { _reads[ _user ] = null; _user = - 1; }', ''),
  'moved-instanced': ('src/objects/InstancedMesh.js', "worldOf( this ); // 3rs: getMatrixAt()", '//'),
  'moved-batched': ('src/objects/BatchedMesh.js', "worldOf( this ); // 3rs: getMatrixAt()", '//'),
  'moved-batched-sphere': ('src/objects/BatchedMesh.js', "worldOf( this ); // 3rs: a method", '//'),
@@ -156,13 +173,15 @@ KNOWN = {
 }
 BUILT = ['src/wasm/%s.wasm%s' % (m, e) for m in ('raycast',) for e in ('', '.js', '.url.js')]
 env = {**os.environ, 'CFG': '{"alwaysWasm":true}', 'PATH': os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']}
-OWN = {'moved': ['3rs/test/picking/moved.mjs', '--always'], 'walk': ['3rs/test/picking/walk.mjs', '--always', '--seeds', '1200'], 'zeros': ['3rs/test/picking/zeros.mjs'], 'tasks': ['3rs/test/picking/tasks.mjs'], 'life': ['--expose-gc', '3rs/test/picking/lifetime.mjs']}
+OWN = {'mute': ['3rs/test/picking/walk.mjs', '--always', '--seeds', '1200'], 'moved': ['3rs/test/picking/moved.mjs', '--always'], 'walk': ['3rs/test/picking/walk.mjs', '--always', '--seeds', '1200'], 'zeros': ['3rs/test/picking/zeros.mjs'], 'tasks': ['3rs/test/picking/tasks.mjs'], 'life': ['--expose-gc', '3rs/test/picking/lifetime.mjs']}
 def tests(name):
+    if name == 'mute-held': return ['3rs/test/retain/run.mjs', 'raycast that']
     if name == 'walk-caster': return ['3rs/diff/node-run.mjs', 'picking.js', '8']
     return OWN[name.split('-')[0]] if name.split('-')[0] in OWN else ['3rs/diff/node-run.mjs', 'picking.js', '8']
 alive = bad = 0
 # the unchanged tree must pass here: else every mutant below would look killed
 def verdict(test, r):  # True: it passed; False: it found a difference; None: neither, the run says nothing
+    if any('/retain/' in t for t in test): return True if 'PASS retain' in r.stdout else False if 'FAIL retain' in r.stdout else None
     if any('/picking/' in t for t in test): return True if r.returncode == 0 and r.stdout.endswith('\nPASS\n') else False if r.stdout.split('\n')[-2:-1] and r.stdout.split('\n')[-2].startswith('FAIL') else None
     if r.returncode == 0: return True if r.stdout.count('BIT-EXACT') == 8 else None
     return False if 'DIFFERS' in r.stdout or 'scenarios/picking.js' in r.stderr else None # (the scenario throws at what it finds itself)

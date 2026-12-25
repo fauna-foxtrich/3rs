@@ -119,6 +119,22 @@ cases[ 'big mesh raycast, its attributes replaced, mesh kept' ] = () => {
 
 };
 
+// functions put in the place of raycast after the tree was read, asked, and taken away again: tree and raycaster kept
+for ( const [ name, make ] of [ [ 'does nothing', () => () => null ], [ 'does nothing, a method', () => ( { raycast() {} } ).raycast ], [ 'does something', () => function ( c, l ) { l.length = 0; } ], [ 'throws', () => () => { throw new Error( 'mine' ); } ] ] ) for ( const early of [ true, false ] ) cases[ `raycast that ${name}, ${early ? 'from the start' : 'later'}` ] = () => {
+
+	const s = new T.Scene(), c = new T.Raycaster( new T.Vector3( 0.1, 0.1, 50 ), new T.Vector3( 0, 0, - 1 ) ), watch = {}, m = lit(), first = box(), g = box(), getX = first.attributes.position.getX;
+	first.attributes.position.getX = function ( i ) { return getX.call( this, i ); }; // code of the user's in three's own raycast(): what was read ahead is read again
+	for ( let i = 0; i < 8; i ++ ) s.add( new T.Mesh( i === 0 ? first : g, m ) );
+	s.updateMatrixWorld();
+	const rays = () => { for ( let i = 0; i < 9; i ++ ) try { c.intersectObject( s ); } catch ( e ) { if ( e.message !== 'mine' ) throw e; } };
+	if ( early === false ) rays();
+	for ( let i = 2; i < 5; i ++ ) s.children[ i ].raycast = watch[ 'raycast ' + i ] = make();
+	rays();
+	for ( let i = 2; i < 5; i ++ ) delete s.children[ i ].raycast;
+	return { watch, keep: [ s, c ] };
+
+};
+
 // ---- the scene is kept, its objects are not
 const kept = ( f, back = 'material.userData' ) => () => { const k = KINDS.mesh(); BACK[ back ]( k ); const w = world( k ); w.scene.children.length > 0 && ( k.object.position.x = 1000 ); /* not drawn: three's own list does not hold it */ return { watch: k, keep: [ w, f( k, w ) ] }; };
 cases[ 'removed after an update' ] = kept( ( k, w ) => { w.scene.updateMatrixWorld(); w.scene.remove( k.object ); } );

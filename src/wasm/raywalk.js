@@ -31,7 +31,8 @@ const CFG = /*@__PURE__*/ ( () => globalThis.__3RS || {} )();
 // objects below which three's walk is as quick; how often a tree must have been walked unchanged before it is worth reading
 const MIN = /*@__PURE__*/ ( () => CFG.alwaysWasm === true ? { objects: 1, seen: 0 } : { objects: 4, seen: 4 } )();
 
-const NOTHING = 0, MESH = 1, LINE = 2, POINTS = 3, OTHER = 4, ASK = 5, ALIEN = 6; // kinds: as in pick.js (LINE and POINTS have a threshold); ASK: the user's, or not known; ALIEN: and so are its layers
+// kinds. NOTHING: a raycast() that does nothing, three's or the user's
+const NOTHING = 0, MESH = 1, LINE = 2, POINTS = 3, OTHER = 4, ASK = 5, ALIEN = 6; // as in pick.js (LINE and POINTS have a threshold); ASK: the user's, or not known; ALIEN: and so are its layers
 
 /** Raycasts of trees answered from the order / left to three's walk; objects passed over, and called. */
 export const coverage = { handled: 0, declined: 0 };
@@ -78,6 +79,25 @@ function classOf( proto ) {
 
 }
 
+// Does this raycast() do nothing at all, by its own text? `raycast={ () => null }` is how react-three-fiber apps take an object out of the
+// picking. It is not called to find out. Only what cannot mean anything else: no parameters ( a default may do work ), and not
+// `() => undefined`, which is whatever an `undefined` of the function's surroundings is. A bound function and a Proxy have the text
+// of native code. Asked of each function once; the platform's toString as it was when this file loaded, if it was the platform's.
+const EMPTY = /^(?:\(\s*\)\s*=>\s*(?:\{\s*\}|null|void\s+0)|(?:function\b)?\s*[\w$]*\s*\(\s*\)\s*\{\s*\})$/;
+const _text = /*@__PURE__*/ ( ( f = Function.prototype.toString, call = Reflect.apply ) => f.name === 'toString' && call( f, f, [] ).includes( '[native code]' ) ? g => call( f, g, [] ) : null )();
+const silent = /*@__PURE__*/ new WeakMap();
+
+function mute( f ) {
+
+	let is = silent.get( f );
+	if ( is !== undefined || typeof f !== 'function' ) return is === true;
+	is = false;
+	if ( _text !== null ) { const text = _text( f ); is = text.length < 100 && EMPTY.test( text ); }
+	silent.set( f, is );
+	return is;
+
+}
+
 function digest( c ) {
 
 	const objs = c.objs, n = c.count, classes = new Map(), ids = new Map();
@@ -94,7 +114,7 @@ function digest( c ) {
 		if ( cl === 0 || h === undefined || p === undefined || ! l || o.layers !== l || hasOwn.call( o, 'layers' ) || hasOwn.call( o, 'children' ) || ( field !== undefined && 'value' in field === false ) ) return d;
 
 		d.mask[ k ] = ( p + R_LAY ) >>> 2; d.gslot[ k ] = ( p + R_GEOM ) >>> 2;
-		const f = o.raycast, plain = f === _three.raycast ? NOTHING : stockRays.get( f );
+		const f = o.raycast, plain = f === _three.raycast || mute( f ) ? NOTHING : stockRays.get( f );
 		let kind = ASK;
 
 		if ( hasOwn.call( l, 'mask' ) || l.test !== _three.test ) kind = ALIEN; // a Layers of the user's, not in the column: is asked itself
@@ -149,7 +169,8 @@ let _epoch = 0;
 // ---- the test -------------------------------------------------------------------------------------------------------------
 
 const _found = /*@__PURE__*/ new Uint32Array( CHUNK );
-let _upTo = 0;
+const _reads = []; // and what raycast is there ( ASK: not read yet ); nothing of the user's stays in it
+let _upTo = 0, _user = - 1; // _user: which of _reads is the user's
 
 // Positions from `from` on whose raycast() has to be called, into _found; how many. Looks as far as _upTo: `to`, or behind the first one
 // that is the user's, whose code may change what comes after it. The arithmetic is that of Mesh.raycast ( Line, Points ) up
@@ -160,17 +181,33 @@ function reached( d, objs, from, to, raycaster ) {
 	const { near, far, ray, params } = raycaster, o = ray.origin, v = ray.direction, layers = raycaster.layers.mask | 0;
 	const dx = v.x, dy = v.y, dz = v.z, ux = o.x, uy = o.y, uz = o.z, nx = ux + dx * near, ny = uy + dy * near, nz = uz + dz * near;
 	const mesh = own.mesh !== null ? own.mesh.raycast : null, nothing = _three.raycast;
-	let m = 0;
+	let m = 0, empty = nothing; // the last muted one: many objects share one
 
 	for ( let k = from; k < to; k ++ ) {
 
-		const q = kind[ k ], object = objs[ k ], f = object.raycast;
-
-		if ( q === NOTHING && f === nothing ) continue;
-		if ( q >= ASK ) { _found[ m ++ ] = k; _upTo = k + 1; return m; }
+		const q = kind[ k ];
+		if ( q >= ASK ) { _found[ m ] = k; _reads[ m ++ ] = null; _upTo = k + 1; return m; }
 		if ( ( U32[ mask[ k ] ] & layers ) === 0 ) continue;
-		if ( U32[ gslot[ k ] ] !== gid[ k ] && q !== OTHER ) d.strays ++; // another geometry than when the tree was read
-		if ( q === OTHER || q === NOTHING || U32[ gslot[ k ] ] !== gid[ k ] || ( q === MESH ? f !== mesh : stockRays.get( f ) !== q ) ) { _found[ m ++ ] = k; continue; }
+
+		const object = objs[ k ], f = object.raycast; // read here as in three: once, and after the layers
+		if ( q === NOTHING ) {
+
+			if ( f === nothing || f === empty ) continue;
+			if ( mute( f ) ) { empty = f; continue; }
+
+		}
+
+		if ( q === OTHER || q === NOTHING || U32[ gslot[ k ] ] !== gid[ k ] || ( q === MESH ? f !== mesh : stockRays.get( f ) !== q ) ) {
+
+			const three = stockRays.has( f );
+			if ( q !== OTHER ) d.strays ++; // another geometry or raycast than when the tree was read
+			if ( three === false && q !== NOTHING && mute( f ) ) continue; // muted since the tree was read
+			_found[ m ] = k; _reads[ m ++ ] = f;
+			if ( three ) continue;
+			_upTo = k + 1; _user = m - 1; // the user's, since the tree was read
+			return m;
+
+		}
 
 		const held = ( U8[ flags[ k ] ] & HANDED_WORLD ) !== 0, e = held ? object[ kSlot ].mw.elements : F64, b = held ? 0 : world[ k ];
 		const j = gno[ k ], i = 4 * j;
@@ -217,7 +254,7 @@ function reached( d, objs, from, to, raycaster ) {
 
 		}
 
-		_found[ m ++ ] = k;
+		_found[ m ] = k; _reads[ m ++ ] = f;
 
 	}
 
@@ -230,13 +267,19 @@ function reached( d, objs, from, to, raycaster ) {
 
 let _material = null, _geometry = null; // the last ones found to hold nothing of the user's, during one raycast
 
+function forget() {
+
+	_material = _geometry = null;
+	if ( _user >= 0 ) { _reads[ _user ] = null; _user = - 1; }
+
+}
+
 // Can raycast() of this object have run code of the user's? ( asked after the call: only of those that the ray reached )
 function tame( object, f, kind ) {
 
-	if ( kind >= ASK || kind === NOTHING ) return false;
-	if ( stockRays.has( f ) === false ) return false;
+	if ( kind >= ASK || stockRays.has( f ) === false ) return false;
 	const g = object.geometry, m = object.material;
-	if ( kind === MESH && quietMesh( object ) === false ) return false;
+	if ( stockRays.get( f ) === MESH && quietMesh( object ) === false ) return false;
 
 	if ( m !== _material ) {
 
@@ -345,11 +388,11 @@ export function cast( root, kids, raycaster, intersects, walk ) {
 	} finally {
 
 		c.busy --;
-		_material = _geometry = null;
+		forget();
 
 	}
 
-	if ( d.strays > d.n ) note.digest = null; // many geometries exchanged: read it again
+	if ( d.strays > d.n ) note.digest = null; // much was exchanged: read it again
 	coverage.handled ++;
 	return true;
 
@@ -386,19 +429,26 @@ function run( root, c, d, kids, raycaster, intersects, walk ) {
 	while ( k < n ) {
 
 		let m = 1;
-		if ( kinds[ k ] >= ASK ) { _found[ 0 ] = k; _upTo = k + 1; } else m = reached( d, objs, k, Math.min( n, k + CHUNK ), raycaster );
+		if ( kinds[ k ] >= ASK ) { _found[ 0 ] = k; _reads[ 0 ] = null; _upTo = k + 1; } else m = reached( d, objs, k, Math.min( n, k + CHUNK ), raycaster );
 		let next = _upTo;
 
 		for ( let j = 0; j < m; j ++ ) {
 
 			const p = _found[ j ];
 			const object = objs[ p ], kind = kinds[ p ];
-			let below = true, f = null;
-			if ( kind === ALIEN ? object.layers.test( raycaster.layers ) : ( slab.U32[ mask[ p ] ] & raycaster.layers.mask ) !== 0 ) { walkStats.called ++; f = object.raycast; below = f.call( object, raycaster, intersects ) !== false; }
-			else if ( kind !== ALIEN ) continue;
+			let below = true, f = _reads[ j ];
+			_reads[ j ] = null;
+			if ( kind === ALIEN ? object.layers.test( raycaster.layers ) : ( slab.U32[ mask[ p ] ] & raycaster.layers.mask ) !== 0 ) {
+
+				walkStats.called ++;
+				if ( kind >= ASK ) f = object.raycast;
+				if ( typeof f !== 'function' ) object.raycast( raycaster, intersects ); // throws
+				below = f.call( object, raycaster, intersects ) !== false;
+
+			} else if ( kind !== ALIEN ) continue;
 
 			if ( tame( object, f, kind ) ) continue; // (three's own never say no)
-			_material = _geometry = null;
+			forget();
 
 			// Something of the user's may have run. Is the tree still the one that was read?
 			const snap = c.kids.snap;
