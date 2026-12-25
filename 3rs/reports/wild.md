@@ -56,8 +56,14 @@ asks for, other renderers, loaders, the Stats panel. (c) the app and its other l
 
 "Apart": every run of one build lies on the same side of every run of the other. Two or three runs are few: read a difference of 3 % as none.
 
-chili3d by what is being done (stock / 3rs): turning, 1,555 draws, 5.42 / 6.47 (**1.19**); nearer, 1,269 draws, 5.01 / 6.02 (1.20); smaller window, 506 draws, 4.44 / 5.13 (1.16);
-moving the pointer, which picks in every frame, 12.23 / 9.32 (**0.76**). The mean of 1.05 hides both.
+chili3d by what is being done (stock / 3rs; `--sum --frames A-B`, chosen by hand inside each part of the session, frames that draw only): turning, 125-415, 1,555 draws,
+5.42 / 6.47 (**1.19**; medians 5.35 / 6.20); moving the pointer, which picks in every frame, 425-520, 12.23 / 9.32 (**0.76**); nearer, 545-740, 1,383 draws, 5.46 / 6.56 (1.20);
+smaller window, 765-890, 615 draws, 5.38 / 6.22 (1.15, runs overlap). The mean of 1.05 hides both directions.
+
+**Turning, repeated** by the agent of `fix/small-scenes` with nine alternating pairs of the same builds and recipe: page JavaScript **1.16**, `render()` 1.075 (medians of the pairs' ratios).
+Pairs: 1.22, 0.77, 1.22, 1.10, 1.23, 1.11, 1.16, 1.17, 1.04; in the second the stock run was disturbed (139 s against 107-114). Geometric mean with it 1.10. Whole session: 1.06.
+A tenth stock run without a partner (6.02 ms) is left out of the pairs; put in place of its neighbour it does not move the median. Mean of all 19 runs: 1.12.
+This rests on more pairs than the 1.19 above and is the figure to quote.
 
 **What 3rs could gain at most, and what it gains.** The most is all of three's own time gone, (a) three and (b):
 
@@ -70,7 +76,7 @@ moving the pointer, which picks in every frame, 12.23 / 9.32 (**0.76**). The mea
 | three-gltf-viewer | 68 %; without EXR decoding and the Stats panel about 30 % | - 4 % |
 | Online3DViewer, small | 51 % | 3 %, within the scatter |
 | Online3DViewer, building | 89 % | 2 %, within the scatter |
-| chili3d, printer | 86 % | - 5 %; turning - 19 %, picking + 24 % |
+| chili3d, printer | 86 % | - 5 %; turning - 16 % (nine pairs), picking + 24 % |
 
 ## How large are real scenes
 
@@ -102,7 +108,7 @@ Named as candidates and not tried, so no count: minecraft-web-client, iTowns, 3D
    A scratch build with four cuts in the organs' entry steps won about half of the loss in the hot loop for one quad (2.18 stock, 2.60 ours, 2.37 cut) and for the empty scene (1.05, 1.44, 1.25), nothing at 5 meshes, and nothing measurable once per display frame.
 2. **Raycast on InstancedMesh** (minecraft): 2.86 / 3.30 ms, the whole loss of that app. r188 itself is slower here than r187 (0.93-0.98 against 1.75 ms for the same rays, its new `getVertexAttribute`); ours 1.7-1.9 in release 8, 2.8 in release 9.
    In work on `fix/raycast-r11`.
-3. **chili3d turning** (1,555 draws, 1.19). In `render()`: `fill` (src/wasm/cull.js) 344 ms of the session, the top line; `syncInputs` 110; `same16` 80 and `sameKids` 61 (src/wasm/slab.js), the comparison of held matrices and of every held `children` array, element by element.
+3. **chili3d turning** (1,555 draws, 1.16). In `render()`: `fill` (src/wasm/cull.js) 344 ms of the session, the top line; `syncInputs` 110; `same16` 80 and `sameKids` 61 (src/wasm/slab.js), the comparison of held matrices and of every held `children` array, element by element.
    The submit organ takes almost no part (27 kernel calls in the session). Presumably because half of the objects are `LineSegments2` with an `onBeforeRender` of their own; not tested with a cut build.
    In the rest of three: `CSS2DRenderer.renderObject` 53 / 242 ms, `traverseVisible` 44 / 95: they walk the whole tree in every frame and read `visible` and `children`, which are accessors with us. This meets any app with a label renderer over a large tree.
 4. **The building** (4,397 draws, no gain). `kindsSync` (src/wasm/cullkinds.js) took 771 ms, about 0.9 ms a frame, on material arrays, and the submit organ declines them.

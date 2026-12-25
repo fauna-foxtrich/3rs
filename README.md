@@ -53,7 +53,7 @@ With many objects, yes: about 1.5 times as fast over our benchmark scenes, most 
 | cuberun (game, many small post-processing passes) | 37 | 1.19 |
 | minecraft-threejs (game) | 23 | 1.11 |
 | Server Survival (game) | 30 | 1.05 |
-| chili3d (CAD, a whole 3D printer) | 1,357 | 1.05: 1.19 while the camera turns, 0.76 while the mouse hovers |
+| chili3d (CAD, a whole 3D printer) | 1,357 | 1.05: 1.16 while the camera turns (nine pairs of runs), 0.76 while the mouse hovers |
 | three-gltf-viewer | 20 | 1.04 |
 | three-fps (game) | 118 | 1.00 |
 | Online3DViewer, a building | 4,397 | 0.98 |
