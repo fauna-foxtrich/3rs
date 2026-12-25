@@ -129,6 +129,7 @@ const EDITS = {
 	'instances'( W ) { const o = new T.InstancedMesh( W.g, W.m, 3 ); W.scene.add( o ); o.onAfterRender = W.all[ 0 ].onAfterRender; W.frame(); W.frame(); o.setColorAt( 0, new T.Color() ); W.frame(); W.frame(); o.morphTexture = new T.DataTexture( new Float32Array( 3 ), 1, 3, T.RedFormat, T.FloatType ); return () => { o.removeFromParent(); }; },
 	'batches'( W ) { const o = new T.BatchedMesh( 3, 99, 99, W.m ); o.addInstance( o.addGeometry( W.plain ) ); W.scene.add( o ); o.onAfterRender = W.all[ 0 ].onAfterRender; W.frame(); W.frame(); o.setColorAt( 0, new T.Color() ); return () => { o.removeFromParent(); }; },
 	'skins'( W ) { const g = new T.BoxGeometry(); g.setAttribute( 'skinIndex', new T.Uint16BufferAttribute( new Uint16Array( 96 ), 4 ) ); g.setAttribute( 'skinWeight', new T.Float32BufferAttribute( new Float32Array( 96 ).fill( 0.25 ), 4 ) ); const b = new T.Bone(), o = new T.SkinnedMesh( g, W.m ); o.add( b ); o.bind( new T.Skeleton( [ b ] ) ); W.scene.add( o ); o.onAfterRender = W.all[ 0 ].onAfterRender; return () => { o.removeFromParent(); }; },
+	'vertex colors, 1 for true': W => set( W.m, 'vertexColors', 1 ),
 	'define more'( W ) { W.m.defines = { ...W.m.defines, MINE: 1 }; },
 	'define in place'( W ) { ( W.m.defines ||= {} ).MINE = 2; },
 	'define taken'( W ) { if ( W.m.defines ) delete W.m.defines[ Object.keys( W.m.defines )[ 0 ] ]; },
