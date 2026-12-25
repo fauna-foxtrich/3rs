@@ -1,0 +1,11 @@
+Plan for release 11, written before any timed page (2026-12-24, evening).
+Builds: stock = three r188 (ec2c9f81), r10 = release 10 (2c235675), r10b = the same files again, from a directory of their own (A/A control), r11 = candidate integ/r11s 0e3cf7a5.
+Mac, Chrome headless and muted, a browser process a page, the four builds one after the other, their order rotated by round. frame = rAF to rAF, as in r188-mac.md.
+Quiet pages only: Spotlight < 20 % CPU, load < 8; others are repeated.
+Scenes: the 15 of the mean, 6 pages a build, gltf:1 24. Beside the mean: glass:4000, groups:2000, groups:4000, groups-shared:4000:shadow, and bloom:1 (the small scene in
+  which ours was slower than stock; release 11 has a change for small scenes that was not timed), 6 pages, bloom:1 24.
+Verdict, against stock and against r10: better when the 95 % bootstrap interval of the frame ratio lies wholly below 1, worse when wholly above 1, else same.
+  With 20 scenes and 6 pages some of these are chance; r10b / r10 shows how many. So every scene that differs from r10 by less than 5 % and is called better or worse is run
+  again alone, 24 new pairs r10 / r11, and keeps its verdict only if they give signed-rank |z| > 2 the same way.
+Numbers: geometric mean of the 15 scenes, r11 / stock and r11 / r10, with and without gltf:1.
+Last, if time allows: static:10000 and unique:10000 in Safari and Firefox, stock / r10 / r11 in one tab a session, main thread; geometric mean of the ratios within a session.
