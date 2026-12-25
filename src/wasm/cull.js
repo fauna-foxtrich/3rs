@@ -682,9 +682,10 @@ function ensureKeys( rows ) {
 //   a shadow light        12: 0.84  20: 0.90
 // so stock's walk is no slower anywhere up to 24, and level there. Above it, nothing moved: mixed ~60, 50 meshes + 4
 // quads, 1500 meshes and the o3dv-like groups scene all within the control.
-// Under __3RS.alwaysWasm (read at load) it stays 4: the tests' scenes are small, and would test three's walk instead of this one.
+// Under __3RS.alwaysWasm, and __3RS.smallScenes ( the other sizes as shipped ), read at load, it stays 4: the tests' scenes are
+// small, and would test three's walk instead of this one.
 const TINY_SHIPPED = 24;
-export const TINY = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )() ? 4 : TINY_SHIPPED;
+export const TINY = /*@__PURE__*/ ( ( c = globalThis.__3RS || {} ) => c.alwaysWasm === true || c.smallScenes === true )() ? 4 : TINY_SHIPPED;
 
 let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();

@@ -28,7 +28,7 @@ function pristine() {
 
 }
 
-globalThis.__3RS = { alwaysWasm: ! process.env.SHIPPED }; // played again at the end with SHIPPED=1, sizes as in a release: small scenes then go to stock's own code
+globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // played again at the end with SHIPPED=1: sizes as in a release, but for TINY ( cull.js ), under which most scenes here would go to stock's own code
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );

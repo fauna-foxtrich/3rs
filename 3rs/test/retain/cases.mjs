@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { fakeGL } from './gl.mjs';
 
 const tree = path.resolve( process.argv[ 2 ] ), only = process.argv[ 3 ] || '', again = JSON.parse( process.argv[ 4 ] || '[]' ); // again: names looked at with more patience
-globalThis.__3RS = { alwaysWasm: ! process.env.SHIPPED }; // run.mjs plays both: as shipped, stock's own code does most scenes this small ( TINY in cull.js )
+globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // run.mjs plays both; as shipped all through, stock's own code would do most scenes this small ( TINY in cull.js )
 const T = await import( pathToFileURL( path.join( tree, 'src/Three.js' ) ).href );
 const N = 2; // of everything: the last one used may be held where the others are not
 
