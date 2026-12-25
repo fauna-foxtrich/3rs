@@ -6,6 +6,7 @@ import { ShaderLib } from '../shaders/ShaderLib.js';
 import { UniformsUtils } from '../shaders/UniformsUtils.js';
 import { ColorManagement } from '../../math/ColorManagement.js';
 import { warn } from '../../utils.js';
+import { programMemo } from '../../wasm/programs.js';
 
 function isPackedRGFormat( format ) {
 
@@ -696,7 +697,8 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 		releaseShaderCache: releaseShaderCache,
 		// Exposed for resource monitoring & error feedback via renderer.info:
 		programs: programs,
-		dispose: dispose
+		dispose: dispose,
+		memo: programMemo( renderer, environments, capabilities, clipping, shaderIDs ) // 3rs (src/wasm/programs.js)
 	};
 
 }

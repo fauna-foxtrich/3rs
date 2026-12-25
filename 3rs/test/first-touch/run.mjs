@@ -11,6 +11,7 @@
 //   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
 //   --depth, --ports     user code between shadow draws; solids, curves, tracks, bounds, attribute types (ports.mjs)
 //   --news        what r188 brought: LODs in transition, getVertexAttribute, endings, half floats, ... (news.mjs)
+//   --panes       glass (transparent, two-sided) and arrays of materials (panes.mjs)
 //   --mix         some of all these, by seed
 //   (release.mjs plays all of them for a set time)
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
@@ -32,6 +33,7 @@ import { addKids } from './kids.mjs';
 import { addCopies, addFields, addProxies } from './own.mjs';
 import { addDepth, addPorts } from './ports.mjs';
 import { addNews } from './news.mjs';
+import { addPanes } from './panes.mjs';
 import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 // Browsers have Float16Array, which r188's Float16BufferAttribute holds; Node 22 has it behind a flag: the same command again, with the flag
@@ -67,7 +69,7 @@ function pristine() {
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
-const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts, news: addNews };
+const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts, news: addNews, panes: addPanes };
 // --mix: each program gets some of them, by its seed
 const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
 const generate = ( seed, avoid, pose ) => {
@@ -229,6 +231,7 @@ for ( ; n < cases; n ++ ) {
 const cov = {};
 for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched', 'clips', 'pickrays' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
 { const { bindStats: b } = await import( pathToFileURL( path.join( subject, 'src/wasm/bind.js' ) ).href ).catch( () => ( {} ) ), { submitStats: h } = await import( pathToFileURL( path.join( subject, 'src/wasm/submit.js' ) ).href ); if ( b ) cov.bindings = b.found + '/' + ( b.found + b.kept ); if ( h.heads !== undefined ) cov.heads = h.heads; if ( h.mats !== undefined ) cov.switches = h.mats; }
+{ const { programStats: s } = await import( pathToFileURL( path.join( subject, 'src/wasm/programs.js' ) ).href ).catch( () => ( {} ) ), { shadowStats: g } = await import( pathToFileURL( path.join( subject, 'src/wasm/shadow.js' ) ).href ); if ( s ) cov.programs = `${s.hits}/${s.hits + s.misses + s.declined}`; cov[ 'shadow groups' ] = g.groups; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
 console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}${broken > 0 ? `, ${broken} up to a render that threw while culling ( nested-throw )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
 const idle = n < 100 ? '' : globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit', 'shadow' ] );

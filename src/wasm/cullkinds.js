@@ -18,11 +18,12 @@
 //           slot, u32 items (material slot, or index of the pair), u32 n, u32 list | materialVariant << 8
 //   x.pptr  8 bytes per distinct (geometry, material array) pair: u32 first entry in the groups block, u32 entries
 //           ( NOT_OK: stock decides the objects with this pair )
-//   x.gptr  8 bytes per visible group of each pair: u32 group index | list << 30, u32
-//           material slot
+//   x.gptr  16 bytes per visible group of each pair: u32 group index | list << 30, u32 material slot, u32 start, u32
+//           count (render.js wholeNumber); x.gmats its material
 //   writes: kindsCollected ( what is constant until the next collect ), kindsSync ( the rest )      reads: kernel (cull_run)
 
 import { slab, MEM_F64, MEM_U32 } from './slab.js';
+import { M, materialFlags, wholeNumber } from './render.js';
 
 const X_OK = 1, X_SPHERE = 2, X_OWN = 4, X_SPRITE = 8, X_GROUPS = 16, X_EACH = 32;
 const EXT_BYTES = 56, NOT_OK = 0xffffffff;
@@ -30,13 +31,13 @@ const EXT_BYTES = 56, NOT_OK = 0xffffffff;
 /** The kinds state of a scene (one per scene cache; no memory until something is added). */
 export function kindsNew() {
 
-	return { n: 0, objs: [], fl: [], mats: [], slots: [], geoms: [], gslots: [], pair: [], live: [], pgeom: [], pmat: [], byArray: null, ptr: 0, cap: 0, pptr: 0, pcap: 0, gptr: 0, gcap: 0, ng: 0, pos: [], vari: [] };
+	return { n: 0, objs: [], fl: [], mats: [], slots: [], geoms: [], gslots: [], pair: [], live: [], pgeom: [], pmat: [], byArray: null, ptr: 0, cap: 0, pptr: 0, pcap: 0, gptr: 0, gcap: 0, ng: 0, gmats: [], pos: [], vari: [] };
 
 }
 
 export function kindsClear( x ) {
 
-	x.n = 0; x.byArray = null; x.live.length = x.pgeom.length = x.pmat.length = 0;
+	x.n = x.ng = x.gmats.length = 0; x.byArray = null; x.live.length = x.pgeom.length = x.pmat.length = 0;
 	x.objs.length = x.fl.length = x.mats.length = x.slots.length = x.geoms.length = x.gslots.length = x.pair.length = x.pos.length = x.vari.length = 0;
 
 }
@@ -125,7 +126,7 @@ function listOf( m ) { return m.transmission > 0.0 ? 1 : ( m.transparent === tru
 // The visible groups of every distinct (geometry, material array), as projectObject walks them. False: memory full.
 function syncGroups( x, owner, materialRecord ) {
 
-	x.ng = 0;
+	x.ng = x.gmats.length = 0;
 
 	for ( let j = 0, l = x.pgeom.length; j < l; j ++ ) {
 
@@ -145,15 +146,16 @@ function syncGroups( x, owner, materialRecord ) {
 
 				if ( x.ng === x.gcap ) {
 
-					const cap = Math.max( 64, x.gcap * 2 ), b = own( owner, cap * 8 );
+					const cap = Math.max( 64, x.gcap * 2 ), b = own( owner, cap * 16 );
 					if ( b === 0 ) return false;
-					if ( x.gptr !== 0 ) { slab.U8.copyWithin( b, x.gptr, x.gptr + x.ng * 8 ); slab.free( x.gptr ); }
+					if ( x.gptr !== 0 ) { slab.U8.copyWithin( b, x.gptr, x.gptr + x.ng * 16 ); slab.free( x.gptr ); }
 					x.gptr = b; x.gcap = cap;
 
 				}
 
-				const q = ( x.gptr >>> 2 ) + 2 * x.ng;
-				MEM_U32[ q ] = ( i | list << 30 ) >>> 0; MEM_U32[ q + 1 ] = slot;
+				const start = wholeNumber( group.start ), count = wholeNumber( group.count ), q = ( x.gptr >>> 2 ) + 4 * x.ng;
+				MEM_U32[ q ] = ( i | list << 30 ) >>> 0; MEM_U32[ q + 1 ] = slot; MEM_U32[ q + 2 ] = start; MEM_U32[ q + 3 ] = count;
+				x.gmats.push( m );
 				x.ng ++;
 
 			}
@@ -235,5 +237,19 @@ export function kindsSync( x, owner, geometryRecord, materialRecord ) {
 	}
 
 	return true;
+
+}
+
+/** The submit organ's facts of the materials in arrays ( cull.js syncInputs has those of the single ones ). */
+export function kindsFacts( x, stamp ) {
+
+	for ( let i = 0, l = x.ng, q = x.gptr >>> 2; i < l; i ++ ) {
+
+		const slot = MEM_U32[ q + 4 * i + 1 ];
+		if ( MEM_U32[ M.STAMP.at( slot ) ] === stamp ) continue; // one met before
+		const f = materialFlags( x.gmats[ i ] );
+		MEM_U32[ M.FLAGS.at( slot ) ] = f; MEM_U32[ M.STAMP.at( slot ) ] = stamp;
+
+	}
 
 }

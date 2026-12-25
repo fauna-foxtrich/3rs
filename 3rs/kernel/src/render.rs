@@ -283,7 +283,13 @@ pub struct DrawItems {
     pub perm: *mut u32,
     pub lf: *mut u8, // list (LF_LIST bits) and FL_* flags
     pub var: *mut u8,
+    pub gs: *mut u32, // rows of a group: its start and count (GROUP_ODD, GROUP_END)
+    pub gc: *mut u32,
 }
+
+/// `gs` / `gc`: not a whole number a draw call can take (three draws the group), and Infinity (count only).
+pub const GROUP_ODD: u32 = 0xffff_fffe;
+pub const GROUP_END: u32 = 0xffff_ffff;
 
 #[allow(dead_code)]
 pub const DI_LIVE: u32 = 1;

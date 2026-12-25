@@ -12,6 +12,7 @@
 //          renderer.info. The object's modelViewMatrix / normalMatrix are published as stock writes them.
 //   HEAD   (S8; a FAST word with B_HEAD) a draw that starts a run, its geometry side proved by the plan: three's setProgram
 //          (without its three matrix uploads) and state.setMaterial, the rest as FAST. Leaves the caches current.
+//   A group of a material array is an item of its own: its draw range (DrawItems GS, GC) goes with each such draw.
 //   SYNC   the last FAST draw's 41 values go into the three matrix uniforms' caches, before three code runs again
 // Why the GL stream is stock's: RENDER-SEAM §6 (order = PERM = the list; caches coherent at every boundary; the
 // continuation lemma).
@@ -44,7 +45,7 @@
 // about 1 MB. Nothing per object, nothing on import.
 
 import { slab, organOff, worldOfDraw, kF, kSlot, HANDED_WORLD, MEM_U8, MEM_U32, MEM_F64, MEM_F32 } from './slab.js';
-import { drawItemsOf, frameStamp, userEpoch, beforeUserCode, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
+import { wholeNumber, drawItemsOf, frameStamp, userEpoch, beforeUserCode, shadowEpoch, G, M, materialFlags, geometryFacts, stockMaterialHook, FL_ESC } from './render.js';
 import { stockBeforeRender, stockAfterRender, mvColumn, mvPublishFast, MV_CURRENT, mvSync, kNM } from './mv.js';
 import { kReceiveShadow } from './shadow.js';
 import { cullHeldRows } from './cull.js';
@@ -173,9 +174,9 @@ function headMatrix( gl, u, n, b, p ) {
 }
 
 // The rest of a HEAD draw whose setProgram ran user code (onBeforeCompile, texture.onUpdate, ...): that code may have changed
-// anything the plan read, so the matrices are the objects' own and the draw is renderBufferDirect's for a Mesh without
-// a group, read live. `cw` is what stock took before setProgram.
-function headLive( R, ctx, o, geometry, material, program, cw ) {
+// anything the plan read, so the matrices are the objects' own and the draw is renderBufferDirect's for a Mesh, read
+// live. `cw` is what stock took before setProgram.
+function headLive( R, ctx, o, geometry, group, material, program, cw ) {
 
 	const gl = R.gl, state = R.state;
 	const mv = mvSync( o, true );
@@ -189,6 +190,7 @@ function headLive( R, ctx, o, geometry, material, program, cw ) {
 	if ( wire ) { index = R.geometries.getWireframeAttribute( geometry ); if ( index === undefined ) return; }
 	const range = geometry.drawRange, position = geometry.attributes.position;
 	let start = range.start * f, end = ( range.start + range.count ) * f;
+	if ( group !== null ) { start = Math.max( start, group.start * f ); end = Math.min( end, ( group.start + group.count ) * f ); }
 	if ( index !== null ) { start = Math.max( start, 0 ); end = Math.min( end, index.count ); }
 	else if ( position !== undefined && position !== null ) { start = Math.max( start, 0 ); end = Math.min( end, position.count ); }
 	const count = end - start;
@@ -212,7 +214,7 @@ function drawLive( R, material, index, start, count ) {
 // resync's reads and writes, one pass
 function resyncRows( t, list, base, from, n ) {
 
-	const stamp = t.stamp, PERM = t.PERM + base, LF = t.LF, GEO = t.GEO, MAT = t.MAT;
+	const stamp = t.stamp, PERM = t.PERM + base, LF = t.LF, GEO = t.GEO, MAT = t.MAT, GS = t.GS, GC = t.GC;
 	let pm = - 1, pg = - 1;
 
 	for ( let i = from; i < n; i ++ ) {
@@ -223,6 +225,8 @@ function resyncRows( t, list, base, from, n ) {
 		// the object has another geometry than the one the list draws: three builds a program from the object's and compares it
 		// with the list's, so such a draw is three's and starts no run
 		if ( gs !== 0 && list[ i ].object.geometry !== list[ i ].geometry ) { MEM_U32[ GEO + row ] = 0; continue; }
+		const group = list[ i ].group;
+		if ( group !== null && gs !== 0 ) { const s = wholeNumber( group.start ), c = wholeNumber( group.count ); MEM_U32[ GS + row ] = s; MEM_U32[ GC + row ] = c; }
 		if ( ms !== pm && ms !== 0 ) { pm = ms; const f = materialFlags( list[ i ].material ); MEM_U32[ M.FLAGS.at( ms ) ] = f; MEM_U32[ M.STAMP.at( ms ) ] = stamp; }
 
 		if ( gs !== pg && gs !== 0 ) {
@@ -279,8 +283,8 @@ function factsStale( t ) {
 // __3RS.submitDecline === false (tests, the threshold bench): never decline a list. Read when a plan comes out low.
 function noDecline() { const c = globalThis.__3RS; return c !== undefined && c !== null && c.submitDecline === false; }
 
-// rows of the segment that may be HEAD draws: the cull kernel wrote them, for a plain object with one material ( GEO 0: sprites,
-// skinned, instanced, batched, material arrays; the plan leaves them to three )
+// rows of the segment that may be HEAD draws: the cull kernel wrote them, for a plain object ( GEO 0: sprites, skinned,
+// instanced, batched; the plan leaves them to three )
 function kernelRows( t, base, n ) {
 
 	if ( organOff( 'submithead' ) ) return 0;
@@ -548,7 +552,7 @@ function replay( R, t, l, base, list, scene, camera, heads ) {
 				if ( userEpoch !== epoch0 || planSeq !== seq || ( hw === true && heldMoved( o, PUB + k * W + 25 ) && ++ submitStats.heldLive > 0 ) ) {
 
 					if ( planSeq !== seq ) factsStale( t );
-					headLive( R, ctx, o, it.geometry, material, program, ( bits & B_FLIP ) !== 0 );
+					headLive( R, ctx, o, it.geometry, it.group, material, program, ( bits & B_FLIP ) !== 0 );
 					o.onAfterRender( R.renderer, scene, camera, it.geometry, material, it.group ); // that code may have given the object one
 					nHead ++; from = pos + 1; replans ++; submitStats.replans ++; MEM_U32[ Q + 12 ] = 0;
 					plan = true; continue;

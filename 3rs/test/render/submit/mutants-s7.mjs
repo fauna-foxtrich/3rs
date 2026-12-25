@@ -23,10 +23,10 @@ const MUTANTS = [
 	[ 'page: shadowMap.render counter unmarked', { page: true, scenes: 'shadowruns:3000' }, '\tsm.render.__3rsObserver = true;', '' ],
 	[ 'no version check (alphaTest bump)', 'd.side !== side || d.version !== ver || d.wireframe', 'd.side !== side || d.wireframe' ],
 	[ 'no side check', 'd !== dm || d.side !== side ||', 'd !== dm ||' ],
-	[ 'no wireframe check on a material switch', ' || d.wireframe !== false || d.clippingPlanes', ' || d.clippingPlanes' ],
+	[ 'no wireframe check on a material switch', ' || d.wireframe !== false || d.clippingPlanes !== cp', ' || d.clippingPlanes !== cp' ],
 	[ 'no front-face flip', 'if ( cw !== cw0 ) {', 'if ( false ) {' ],
 	[ 'no setup on a geometry change', 'if ( geometry !== geo0 ) {', 'if ( false ) {' ],
-	[ 'upload without arraysEqual', 'if ( j < 16 ) {', 'if ( true ) {' ],
+	[ 'upload without arraysEqual', 'if ( j < 16 ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + i ]; gl.uniformMatrix4fv( loc', 'if ( true ) { for ( let i = 0; i < 16; i ++ ) T16[ i ] = F[ b + i ]; gl.uniformMatrix4fv( loc' ],
 	[ 'no cache flush', 'for ( let j = 0; j < 16; j ++ ) c[ j ] = F[ prevB + j ];', '' ],
 	[ 'customDepthMaterial ignored', ' || ( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;', ' ) break;' ],
 	[ 'customDistanceMaterial ignored (point runs check customDepthMaterial)', '( point ? object.customDistanceMaterial : object.customDepthMaterial ) !== undefined ) break;', 'object.customDepthMaterial !== undefined ) break;' ],
@@ -51,7 +51,7 @@ const MUTANTS = [
 	[ 'groups: version not compared', { scenes: S7C }, ' && depthMaterial.version === gVer && depthMaterial.wireframe === false &&', ' && depthMaterial.wireframe === false &&' ],
 	[ 'groups: a wireframe switch continued', { scenes: S7C }, ' && depthMaterial.version === gVer && depthMaterial.wireframe === false &&', ' && depthMaterial.version === gVer &&' ],
 	[ 'groups: clipping fields not compared', { scenes: S7C }, 'depthMaterial.clippingPlanes === gCP && depthMaterial.clipShadows === gCS && depthMaterial.clipIntersection === gCI && epoch === mvEpoch ) {', 'epoch === mvEpoch ) {' ],
-	[ 'groups: user code in a group draw not seen', { scenes: S7C }, 'depthMaterial.clipIntersection === gCI && epoch === mvEpoch ) {', 'depthMaterial.clipIntersection === gCI ) {' ],
+	[ 'groups: user code in a group draw not seen', { scenes: 'arrays:600' }, 'depthMaterial.clipIntersection === gCI && epoch === mvEpoch ) {', 'depthMaterial.clipIntersection === gCI ) {' ],
 	[ 'groups: kept after an empty range (no setup)', { scenes: S7C }, '( c = groupRange( geometry, group ) ) >= 0 && c !== Infinity', 'true' ],
 	// (not a mutant: 'morph meshes taken' is equivalent in the GL stream. Between groups of one mesh morphtargets.update
 	// sends the same influences to the same program, every call cached; the walk keeps morph meshes on stock's path anyway)
