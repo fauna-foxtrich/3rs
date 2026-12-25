@@ -62,6 +62,7 @@ smaller window, 765-890, 615 draws, 5.38 / 6.22 (1.15, runs overlap). The mean o
 
 **Turning, repeated** by the agent of `fix/small-scenes` with nine alternating pairs of the same builds and recipe: page JavaScript **1.16**, `render()` 1.075 (medians of the pairs' ratios).
 Pairs: 1.22, 0.77, 1.22, 1.10, 1.23, 1.11, 1.16, 1.17, 1.04; in the second the stock run was disturbed (139 s against 107-114). Geometric mean with it 1.10. Whole session: 1.06.
+A tenth stock run without a partner (6.02 ms) is left out of the pairs; put in place of its neighbour it does not move the median. Mean of all 19 runs: 1.12.
 This rests on more pairs than the 1.19 above and is the figure to quote.
 
 **What 3rs could gain at most, and what it gains.** The most is all of three's own time gone, (a) three and (b):
