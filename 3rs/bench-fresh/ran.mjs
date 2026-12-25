@@ -4,9 +4,10 @@ import fs from 'node:fs';
 const tree = process.argv[ 3 ] || 'trunk';
 const rows = fs.readFileSync( process.argv[ 2 ], 'utf8' ).trim().split( '\n' ).map( l => JSON.parse( l ) );
 // submit declines lists in which every mesh has its own material (render-s5.md), and skinned and morphed meshes, so nothing is asked of it there
-const needs = s => [ 'matrix', 'cull', ...( /^(unique|skin|morph)/.test( s ) ? [] : [ 'submit' ] ), ...( /shadow|^multi/.test( s ) ? [ 'shadow' ] : [] ), ...( /^(gltf|mixers|skin|bloom|morph)/.test( s ) ? [ 'anim' ] : [] ) ];
+// TINY 24 (cull.js, release 11): scenes of 24 nodes or fewer are three's on purpose; bloom:1 is one
+const needs = s => s === 'bloom:1' && ! /^r10/.test( tree ) ? [ 'matrix', 'anim' ] : [ 'matrix', 'cull', ...( /^(unique|skin|morph)/.test( s ) ? [] : [ 'submit' ] ), ...( /shadow|^multi/.test( s ) ? [ 'shadow' ] : [] ), ...( /^(gltf|mixers|skin|bloom|morph)/.test( s ) ? [ 'anim' ] : [] ) ];
 let bad = 0;
-if ( rows.some( r => /^r18/.test( r.tree ) && Object.keys( r.ran ).length > 0 ) ) { console.log( 'a stock tree has our kernels in it' ); bad ++; }
+if ( rows.some( r => /^(r18|stock)/.test( r.tree ) && Object.keys( r.ran ).length > 0 ) ) { console.log( 'a stock tree has our kernels in it' ); bad ++; }
 console.log( 'kernels per frame: handled (least of the pages) / declined (most), fast: draws replayed from a plan' );
 for ( const s of new Set( rows.map( r => r.scene ) ) ) {
 

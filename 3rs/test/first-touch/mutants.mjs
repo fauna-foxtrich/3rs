@@ -41,6 +41,8 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'a bindMatrixInverse with methods of the user\'s', S, '!== _M.compose ) _ran ++;', '!== _M.compose ) {}' ],
 	[ 'matrix', 'nor by clone(), those of the source (B33)', 'src/core/Object3D.js', 'matrixFields( source );', '' ],
 	[ 'matrix', 'nor those of a parent that was never updated itself (B34)', 'src/core/Object3D.js', 'if ( parent !== null ) parentFields( parent );', '' ],
+	[ 'programs', 'a material\'s programs looked up before customProgramCacheKey is called', 'src/renderers/WebGLRenderer.js',
+		[ 'const memo = materialProperties.programs === undefined', 'let programs = materialProperties.programs; // (' ], [ 'const early = materialProperties.programs, memo = early === undefined', 'let programs = early; // (' ] ],
 	[ 'cull', 'a property changed by an upload callback during culling', C, 'writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {\n\n\t\t\t\t\t// what', 'false ) {\n\n\t\t\t\t\t// what' ],
 	[ 'cull', 'a LOD with an update() of the user\'s: the kernel takes the scene', C, 'if ( c.lods !== null && userLod( c.lods ) ) {', 'if ( false ) {' ],
 	[ 'cull', 'the skeleton of a mesh never bound is asked for', C, 'return s !== undefined && s !== null && s.update !== undefined && s.update[ kStock ] !== true;', 'return s.update[ kStock ] !== true;' ],
@@ -134,9 +136,9 @@ const play = ( copy, ...flags ) => new Promise( done => {
 	c.stdout.on( 'data', d => out += d ); c.stderr.on( 'data', d => out += d );
 	c.on( 'close', code => {
 
-		const bySeed = out.match( /^seed \d+: .*$/m ) || out.match( /^first-touch: .*does not end$/m ), byCase = out.match( /^case [\w-]+: DIFFERENT/mg );
-		const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ) ].filter( Boolean ).join( '; ' );
-		done( { ok: code === 0, what: what || out.trim().split( '\n' )[ 0 ] } );
+		const bySeed = out.match( /^seed \d+: .*$/m ) || out.match( /^first-touch: .*does not end$/m ), byCase = out.match( /^case [\w-]+: DIFFERENT/mg ), byShare = out.match( /LOW \w+ \d+%/ );
+		const what = [ bySeed && bySeed[ 0 ], byCase && byCase.map( c => c.replace( ': DIFFERENT', '' ) ).join( ', ' ), byShare && 'the share of ' + byShare[ 0 ].slice( 4 ) ].filter( Boolean ).join( '; ' );
+		done( { ok: code === 0, ran: code === 0 || what !== '', what: what || `exit ${code}: ${( out.match( /^.*Error.*$/m ) || [ out.trim().split( '\n' )[ 0 ] ] )[ 0 ]}` } ); // ran false: no program differed, the run itself failed
 
 	} );
 
@@ -162,8 +164,8 @@ async function worker() {
 		const r = await attack( copy, kind );
 		fs.writeFileSync( f, src );
 		n ++;
-		if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
-		console.log( `${organ}: ${what}: ${r.ok ? 'MISSED' + ( missed ? ' (known: ' + missed + ')' : '' ) : 'caught by ' + r.what}` );
+		if ( ! r.ran ) bad ++; else if ( ! r.ok ) caught ++; else if ( missed === undefined ) bad ++;
+		console.log( `${organ}: ${what}: ${! r.ran ? 'NO RESULT, ' + r.what : r.ok ? 'MISSED' + ( missed ? ' (known: ' + missed + ')' : '' ) : 'caught by ' + r.what}` );
 
 	}
 
@@ -173,8 +175,7 @@ try {
 
 	const copy = newCopy(), l = await Promise.all( [ attack( copy, '' ), programs( copy, '--ports' ), programs( copy, '--news' ) ] );
 	for ( const r of l ) if ( ! r.ok ) { bad ++; console.log( 'unchanged: FAILS ' + r.what ); }
-	if ( bad === 0 ) console.log( 'unchanged: passes' );
-	await Promise.all( Array.from( { length: jobs }, worker ) );
+	if ( bad === 0 ) { console.log( 'unchanged: passes' ); await Promise.all( Array.from( { length: jobs }, worker ) ); } else console.log( 'no mutant was tried' ); // each would look caught
 
 } finally { for ( const c of copies ) fs.rmSync( c, { recursive: true, force: true } ); }
 

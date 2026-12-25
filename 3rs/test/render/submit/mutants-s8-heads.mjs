@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { control, judge } from './verdict.mjs';
 
 const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
@@ -34,8 +35,6 @@ const MUTANTS = [
 
 const scenes = () => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', 'heads:700,nested:600' ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8567' }, encoding: 'utf8', timeout: 300000 } );
-const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|Error/.test( s ) ).map( s => ( /first differing frame \d+/.exec( s ) || [ s.slice( 0, 60 ) ] )[ 0 ] ).slice( 0, 2 ).join( ' / ' );
-const killed = r => r.error === undefined && /TimeoutError|SyntaxError/.test( r.stdout + r.stderr ) === false && ( /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0 ); // a page that never loads, or never ends, is a broken mutant, not a kill
 
 const wasm = fs.readdirSync( path.join( tree, 'src/wasm' ) ).filter( f => /\.wasm/.test( f ) ).map( f => path.join( tree, 'src/wasm', f ) );
 const addon = path.join( tree, 'examples/jsm/wasm/parse.wasm.js' );
@@ -45,10 +44,7 @@ let ok = true;
 try {
 
 	const only = process.argv[ 2 ]; // part of a mutant's name
-	const r0 = scenes();
-	ok = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
-	console.log( `unmutated: ${ ok ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
-	if ( ok === false ) MUTANTS.length = 0; // no kill means anything then
+	control( scenes() );
 	for ( const [ name, file, from, to ] of MUTANTS ) {
 
 		if ( only !== undefined && name.includes( only ) === false ) continue;
@@ -59,8 +55,7 @@ try {
 		if ( file === K && spawnSync( 'sh', [ path.join( tree, '3rs/build.sh' ) ], { encoding: 'utf8' } ).status !== 0 ) { console.log( `${ name }: does not build` ); ok = false; restore(); continue; }
 		const r = scenes();
 		restore();
-		console.log( `${ name }: ${ killed( r ) ? 'killed (' + why( r ) + ')' : ( r.error ? 'DOES NOT END' : 'SURVIVED' ) }` );
-		if ( ! killed( r ) ) ok = false;
+		if ( judge( name, r ) === false ) ok = false;
 
 	}
 

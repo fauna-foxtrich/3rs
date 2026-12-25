@@ -22,9 +22,19 @@ export const KNOWN = [
 	// to treat a class with one (troika's Text) as user code would hand each frame in which some LOD changes its level to three.
 	// The same for what such a getter writes: LODs, camera and tree have been read. (program.mjs makes no such getters)
 	{ name: 'lod-seen-by-getter', avoid: () => false },
+	// ( an Object.create() copy keeps the matrices, pivot and auto-update flags it was made with, three's follows its source: to follow, lent() in slab.js
+	// would need accessors to the source for each, and no app is known to make such a copy and then give the source others )
 	{ name: 'child-keeps-its-matrices', avoid: () => false }, // own.mjs does not make them
 	{ name: 'child-shares-modelview', avoid: () => false },
 	// Mesh.raycast keeps its ray in one variable of the module: a raycast from inside getVertexAttribute leaves there, for the triangles the
 	// outer one has yet to test, the ray of the last mesh or instance it tested itself. 3rs tests fewer of those, so another ray is left.
-	{ name: 'ray-in-vertex', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'getVertexAttribute', 'getVertexPosition', 'applyBoneTransform' ) && op.op === 'ray' }
+	{ name: 'ray-in-vertex', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'getVertexAttribute', 'getVertexPosition', 'applyBoneTransform' ) && op.op === 'ray' },
+	// A tree is read for accessors once. One that is put in the place of an object's raycast later is asked once a ray, as in three, but up to 64
+	// objects early: before three's own code throws at an object in front of it, or calls a method of the user's there. (raywalk.js, reached)
+	{ name: 'raycast-accessor-late', avoid: ( op, p, inside ) => op.op === 'mute' && op.how === 'getter' && ( inside !== null || p.ops.slice( 0, p.ops.indexOf( op ) ).some( o => o.op === 'ray' ) ) },
+	// SkinnedMesh.computeBoundingSphere / computeBoundingBox keep the vertex they are at in one variable of the module: the bounds of another
+	// skinned mesh computed from inside getVertexAttribute leave their last vertex there, which the outer loop then takes for its own (its bounds,
+	// and by them its depth and culling). 3rs has the kernel compute the inner ones: the outer loop keeps its vertex.
+	// ( a render or a box computes those that are not there yet )
+	{ name: 'skinned-bounds-in-vertex', avoid: ( op, p, inside ) => inside !== null && hook( inside, 'getVertexAttribute', 'getVertexPosition', 'applyBoneTransform' ) && ( op.op === 'skel' && op.how === 'sphere' || op.op === 'precise' || op.op === 'render' ) && some( p.ops, o => o.id === inside.on && o.kind !== undefined && o.kind !== 'skinned' ) === false }
 ];

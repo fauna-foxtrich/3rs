@@ -92,11 +92,14 @@ function nextStamp() {
 /** 3RS-HOOK: first statement of WebGLRenderer.render( scene, camera ); `depth` is renderStateStack.length. */
 export function renderBegin( depth ) {
 
-	const F = frames();
+	// frames() and nextStamp() written out: every render runs this, at a page's pace cold (each call is a function to enter)
+	const F = FRAMES >= 0 ? FRAMES : frames();
 	if ( F === 0 || depth >= MAX_DEPTH ) { latest = - 1; return; }
-	const U32 = slab.U32, f = F + depth * FRAME_U32;
-	U32[ f + F_STAMP ] = nextStamp();
-	U32[ f + F_SYNCED ] = 0;
+	const f = F + depth * FRAME_U32;
+	stampCounter = ( stampCounter + 1 ) >>> 0;
+	if ( stampCounter === 0 ) stampCounter = 1;
+	MEM_U32[ f + F_STAMP ] = stampCounter;
+	MEM_U32[ f + F_SYNCED ] = 0;
 	latest = depth;
 	// S7c: a render inside a render ran from user code of the outer one (a hook, a callback, a getter): for the outer
 	// render's loops that is user code, whatever site it came from (GL state, matrices and lists may all have moved)
@@ -238,6 +241,10 @@ const _stock = /*@__PURE__*/ ( () => ( {
 
 /** three's own Material.prototype.onBeforeRender (as it was when the class was defined). */
 export function stockMaterialHook() { return _stock.MBR; }
+
+/** three's own Material.prototype.onBeforeCompile and customProgramCacheKey, likewise. */
+export function stockCompile() { return _stock.MBC; }
+export function stockCacheKey() { return _stock.MCK; }
 
 /** 3RS-HOOK: WebGLRenderer.getProgram( material, ... ) */
 export function hookProgram( material ) {
@@ -441,8 +448,8 @@ export function materialSpace() {
 //   header  a 96-byte block (address stable for the table's life; this.h):
 //     u32 cap, n (rows written), nk (rows [0, nk) written by the cull kernel), stamp (render stamp the table was
 //     built at; 0 not valid), epoch (user epoch when it was finished), depth, len[3] (items per list = perm
-//     segment lengths), flags (DI_LIVE rows complete, DI_PERM perm is final), then 12 column addresses
-//   columns one SoA block of 54 bytes per row, grown by doubling (copied), shrunk when a 128-render window
+//     segment lengths), flags (DI_LIVE rows complete, DI_PERM perm is final), then 14 column addresses
+//   columns one SoA block of 62 bytes per row, grown by doubling (copied), shrunk when a 128-render window
 //     never used a quarter of it; both blocks belong to the owner (slab.mallocFor: freed when it is collected).
 //
 //   column  type  content                                                     written by
@@ -461,6 +468,7 @@ export function materialSpace() {
 //                 FL_STOCKPOS (kernel entry decided by stock code), FL_UPDATE (kernel: first user of its geometry)
 //                                                                               kernel; glue
 //   VAR     u8    materialVariant                                             same as GO
+//   GS, GC  u32   a group's start and count (wholeNumber), where GROUP >= 0 and GEO is not 0        cull kernel; submit's resync
 //
 // Rows are entries, not draw order: the kernel writes one per entry of its walk (items, and entries that are not
 // items), the glue appends a row for each item stock code built. PERM is the order. SCAFFOLD (§9 item 9): the
@@ -475,8 +483,11 @@ export const kRow = Symbol( '3rs_row' );
 export const kDrawItems = Symbol( '3rs_drawItems' );
 const shadowItems = /*@__PURE__*/ stamps(); // LightShadow -> its tables, by viewport: freed with it, so not for a copy of it (stamp.js)
 
-const H_BYTES = 96, ROW_BYTES = 54, MIN_ROWS = 64, WINDOW = 128;
+const H_BYTES = 96, ROW_BYTES = 62, MIN_ROWS = 64, WINDOW = 128;
 const H_CAP = 0, H_N = 1, H_NK = 2, H_STAMP = 3, H_EPOCH = 4, H_DEPTH = 5, H_LEN = 6, H_FLAGS = 9, H_COLS = 10;
+
+/** A group's start or count as GS and GC hold it: Infinity is 2^32 - 1, what no draw call takes is 2^32 - 2 (three draws such a group). */
+export function wholeNumber( x ) { return x === Infinity ? 0xffffffff : ( x >= 0 && x < 0xfffffffe && Math.floor( x ) === x ? x : 0xfffffffe ); }
 
 export class DrawItems {
 
@@ -501,7 +512,7 @@ export class DrawItems {
 		this.fAt = [ 0, 0, 0 ]; this.fEp = [ 0, 0, 0 ]; this.fSh = [ 0, 0, 0 ]; this.fRow = [ 0, 0, 0 ]; // per list: the replay's own re-reads (resync)
 		// element indices of the columns (F64 for GO, RO, Z; U32 / I32; byte address for LF, VAR)
 		this.GO = 0; this.RO = 0; this.Z = 0; this.OSLOT = 0; this.OPOS = 0; this.GEO = 0; this.MAT = 0; this.GROUP = 0;
-		this.OID = 0; this.PERM = 0; this.LF = 0; this.VAR = 0;
+		this.OID = 0; this.PERM = 0; this.LF = 0; this.VAR = 0; this.GS = 0; this.GC = 0;
 
 	}
 
@@ -559,10 +570,10 @@ export class DrawItems {
 
 		if ( o !== 0 ) {
 
-			// columns of 8, 4 and 1 bytes: f64 x3, u32 x7 (PERM included: unshift may grow a finished table), u8 x2
+			// columns of 8, 4 and 1 bytes: f64 x3, u32 x9 (PERM included: unshift may grow a finished table), u8 x2
 			for ( let c = 0; c < 3; c ++ ) U8.copyWithin( b + c * 8 * cap, o + c * 8 * oc, o + c * 8 * oc + n * 8 );
-			for ( let c = 0; c < 7; c ++ ) U8.copyWithin( b + 24 * cap + c * 4 * cap, o + 24 * oc + c * 4 * oc, o + 24 * oc + c * 4 * oc + n * 4 );
-			for ( let c = 0; c < 2; c ++ ) U8.copyWithin( b + 52 * cap + c * cap, o + 52 * oc + c * oc, o + 52 * oc + c * oc + n );
+			for ( let c = 0; c < 9; c ++ ) U8.copyWithin( b + 24 * cap + c * 4 * cap, o + 24 * oc + c * 4 * oc, o + 24 * oc + c * 4 * oc + n * 4 );
+			for ( let c = 0; c < 2; c ++ ) U8.copyWithin( b + 60 * cap + c * cap, o + 60 * oc + c * oc, o + 60 * oc + c * oc + n );
 			slab.free( o );
 
 		}
@@ -571,14 +582,14 @@ export class DrawItems {
 		this.GO = b >>> 3; this.RO = this.GO + cap; this.Z = this.RO + cap;
 		const u = ( b + 24 * cap ) >>> 2;
 		this.OSLOT = u; this.OPOS = u + cap; this.GEO = u + 2 * cap; this.MAT = u + 3 * cap; this.GROUP = u + 4 * cap;
-		this.OID = u + 5 * cap; this.PERM = u + 6 * cap;
-		this.LF = b + 52 * cap; this.VAR = this.LF + cap;
+		this.OID = u + 5 * cap; this.PERM = u + 6 * cap; this.GS = u + 7 * cap; this.GC = u + 8 * cap;
+		this.LF = b + 60 * cap; this.VAR = this.LF + cap;
 
 		const U32 = slab.U32, h = this.h >>> 2;
 		U32[ h + H_CAP ] = cap;
 		U32[ h + H_COLS ] = b; U32[ h + H_COLS + 1 ] = b + 8 * cap; U32[ h + H_COLS + 2 ] = b + 16 * cap;
 		for ( let c = 0; c < 7; c ++ ) U32[ h + H_COLS + 3 + c ] = b + 24 * cap + c * 4 * cap;
-		U32[ h + H_COLS + 10 ] = this.LF; U32[ h + H_COLS + 11 ] = this.VAR;
+		U32[ h + H_COLS + 10 ] = this.LF; U32[ h + H_COLS + 11 ] = this.VAR; U32[ h + H_COLS + 12 ] = this.GS << 2; U32[ h + H_COLS + 13 ] = this.GC << 2;
 		return true;
 
 	}

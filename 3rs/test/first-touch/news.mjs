@@ -77,6 +77,9 @@ export function addNews( p ) {
 	const total = OPS.reduce( ( s, o ) => s + o[ 0 ], 0 );
 	const one = () => { let x = int( total ), k = 0; while ( ( x -= OPS[ k ][ 0 ] ) >= 0 ) k ++; return OPS[ k ][ 1 ](); };
 
+	// children made with Object.create( mesh ) are written out and copied, some with a matrix of their own (--copies made them, before)
+	for ( let i = p.ops.length - 1; i >= 0; i -- ) { const o = p.ops[ i ]; if ( o.op === 'copyof' && o.how === 'create' && coin() ) { if ( coin() ) o.own = pick( [ { matrix: v() }, { matrixWorld: v() }, { matrixAutoUpdate: false }, { matrixAutoUpdate: false, matrix: v() } ] ); p.ops.splice( i + 1, 0, ...( coin( 0.3 ) ? [ { op: 'newmatrix', on: o.id, prop: 'matrix', v: v() } ] : [] ), pick( [ { op: 'json', on: o.id }, { op: 'json', on: 's0' }, { op: 'clone', on: o.id, id: 'nc' + next ++, deep: false, parent: 's0' } ] ) ); } }
+
 	for ( let i = 8 + int( 16 ), at = first + made.length; i > 0; i -- ) { // in order: later ones use what earlier ones made
 
 		at = Math.min( p.ops.length, at + int( 4 ) );

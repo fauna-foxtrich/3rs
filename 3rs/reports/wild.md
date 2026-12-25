@@ -1,4 +1,45 @@
-# Real apps on 3rs (2026-12-24)
+# Real apps on 3rs
+
+Release 11 first; below it the first study, of release 10 (2026-12-24).
+
+## Release 11 (31d574a4) against stock r188 and release 10
+
+2026-12-25, 02:30 to 06:10 in the house. M1 Max, Chrome, on the GPU, headless, muted; the apps served and played on the Mac itself. Every app plays its recorded session on the three builds in turn, the order rotated.
+Eight rounds were planned; an interruption ended it in the seventh, so there are five whole rounds (chili3d six, Server Survival four). Ratios are the median over the rounds, [least - most].
+
+All seven apps make the same WebGL calls and pictures on release 11 as on stock, without an error (cuberun and Server Survival on the second try: stock varies against itself there).
+
+**Page JavaScript per frame that draws, ms:**
+
+| app | draws | stock | release 10 | release 11 | 10 / stock | **11 / stock** | 11 / 10 |
+|---|---:|---:|---:|---:|---|---|---|
+| Online3DViewer, building | 4,396 | 9.47 | 9.02 | 5.26 | 0.95 [0.95-0.96] | **0.56** [0.55-0.56] | 0.59 |
+| minecraft-threejs | 23 | 3.84 | 4.16 | 2.46 | 1.09 [1.08-1.12] | **0.64** [0.63-0.67] | 0.59 |
+| Server Survival | 30 | 1.05 | 1.16 | 0.95 | 1.11 [0.92-1.14] | **0.92** [0.68-0.95] | 0.81 |
+| Online3DViewer, small models | 8 | 1.67 | 1.54 | 1.57 | 0.91 [0.89-0.96] | **0.94** [0.90-0.95] | 1.00 |
+| chili3d, whole session | 1,359 | 6.40 | 6.60 | 6.23 | 1.03 [1.01-1.08] | **0.98** [0.96-1.01] | 0.94 |
+| - hovering | 1,555 | 11.92 | 8.94 | 8.54 | 0.75 [0.72-0.77] | **0.71** [0.69-0.74] | 0.95 |
+| - turning | 1,555 | 5.46 | 6.16 | 5.67 | 1.12 [1.09-1.19] | **1.04** [1.00-1.10] | 0.92 |
+| three-fps | 118 | 3.42 | 3.53 | 3.39 | 1.03 [1.02-1.06] | **0.99** [0.96-1.02] | 0.96 |
+| three-gltf-viewer | 20 | 1.73 | 1.99 | 1.90 | 1.13 [1.07-1.17] | **1.06** [1.03-1.13] | 0.96 |
+| cuberun | 37 | 2.12 | 2.36 | 2.33 | 1.14 [1.08-1.26] | **1.12** [1.07-1.28] | 0.98 |
+
+Geometric mean over the eight sessions: release 10 1.04, **release 11 0.88**. Two apps make nearly all of it.
+
+- **Clearly faster than stock:** the building and minecraft, and hovering in chili3d. Server Survival and the small models are faster in every round, by little, and Server Survival scatters.
+- **Level:** three-fps, and chili3d over its whole session.
+- **Slower than stock in every round:** cuberun and three-gltf-viewer. Turning in chili3d is slower or level. No app is slower than release 10.
+- **What did it:** the building, material arrays taken by the submit organ and the remembered programs of glass; minecraft, raycasts that skip instances and objects that cannot be hit.
+
+**Inside `render()` alone it is less good,** 11 / stock: building 0.55, Server Survival 0.84, three-fps 0.92, chili3d 0.97, three-gltf-viewer 1.06, cuberun 1.11, small models 1.13, **minecraft 1.33** (0.65 against 0.49 ms; 1.40 of release 10).
+minecraft's we looked into. Dummy work put just before `render()` makes it shorter; that accounts for about 0.12 ms and fits a processor in a lower gear when drawing starts, now that the raycast before it is short. About 0.17 ms stay unexplained: the browser's own calls take longer, though they are the same calls.
+
+**Until the GPU is done,** 11 / stock: building 0.72, minecraft 0.88, Server Survival 0.93, chili3d 0.97 (hovering 0.82), small models 0.98, three-fps 1.00, cuberun 1.02, three-gltf-viewer 1.02.
+
+What it does not show: one machine, one browser, no display of 120 Hz, no phone. Left out: round 1 of Server Survival, where the release 10 run drew one random number more and the game took another course (1,426 frames differ); and frames whose draws are not the same in every run (15 of 2,365 in three-gltf-viewer, 1 of 828 in the building).
+Milliseconds do not compare with the first study's: those apps came over the network. All sums: [`wild-data/31d574a4-sum.txt`](wild-data/31d574a4-sum.txt); again: `node 3rs/test/wild/timing.mjs --go`, `--sum`.
+
+# The first study: release 10 (2026-12-24)
 
 Tree: `integ/r10` db87d3f6, read only. Branch `test/wild`. Harness: `3rs/test/wild/`. Stock is pristine r188.
 

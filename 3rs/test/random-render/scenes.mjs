@@ -1,9 +1,9 @@
 // Random scenes, edits and draw hooks through WebGLRenderer on a stand-in for WebGL that records every call. run.mjs plays it on two trees
 // and compares. argv: the tree. Environment: A, B the seeds; STEPS frames of each; V=1 a line per frame ( V=N: and all GL calls of
-// frame N ); FORCE the submit organ never declines a list; MANY 90 more like meshes; THROW hooks are frequent and some throw;
+// frame N ); FORCE the submit organ never declines a list; MANY 90 more like meshes; ARRAYS 40 meshes with material arrays, and glass; THROW hooks are frequent and some throw;
 // OWN some objects have accessors of their own; NO=hooks,kinds,read leaves those out. The numbers drawn are part of a seed: a new edit goes
 // at the end of the switch and changes what every seed plays.
-if ( process.env.FORCE ) globalThis.__3RS = { submitDecline: false };
+if ( process.env.FORCE ) globalThis.__3RS = { submitDecline: false, alwaysWasm: true };
 const T = await import( process.argv[ 2 ] + '/src/Three.js' );
 const { makeGL } = await import( '../first-touch/gl.mjs' );
 globalThis.self ??= globalThis;
@@ -47,6 +47,10 @@ for ( let seed = A; seed <= B; seed ++ ) {
 	}
 	for ( let i = 0; i < 12; i ++ ) make();
 	if ( process.env.MANY ) for ( let i = 0; i < 90; i ++ ) { const o = add( new T.Mesh( G[ I( 2 ) ], M[ I( 8 ) ? 0 : 1 + I( 4 ) ] ) ); o.position.multiplyScalar( 0.6 ); }
+	if ( process.env.ARRAYS ) { // most meshes have a material array and groups, and glass is common
+		const glass = new T.MeshPhongMaterial( { transparent: true, opacity: 0.4, side: T.DoubleSide } ), few = Array.from( { length: 5 }, () => { const g = pick( G ).clone(); g.clearGroups(); const n = g.index ? g.index.count : g.attributes.position.count; for ( let i = 0; i < 6; i ++ ) g.addGroup( 3 * I( n / 3 ), I( 9 ) ? 3 * I( n / 3 ) : pick( [ Infinity, 0, 4.5 ] ), I( 3 ) ); return g; } );
+		for ( let i = 0; i < 40; i ++ ) { const l = Array.from( { length: 6 }, () => I( 5 ) ? M[ I( 2 ) ] : I( 2 ) ? glass : pick( M ) ), o = add( new T.Mesh( few[ I( 5 ) ], l ) ); o.position.multiplyScalar( 0.6 ); if ( I( 9 ) === 0 ) o.scale.x = - 1; }
+	}
 	const rt = new T.WebGLRenderTarget( 32, 32 );
 	let th = 0, depth = 0, cur = cam, who = 0;
 	const arr = new T.ArrayCamera( [ cam.clone(), cam.clone() ] ); arr.cameras.forEach( ( q, i ) => { q.viewport = new T.Vector4( i * 160, 0, 160, 200 ); q.position.x = i; q.updateMatrixWorld(); } ); arr.position.copy( cam.position ); arr.updateMatrixWorld();

@@ -5,8 +5,9 @@ import { build } from '/@survey/scenes.js';
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const median = a => { const s = Float64Array.from( a ).sort(); return s.length ? ( s[ ( s.length - 1 ) >> 1 ] + s[ s.length >> 1 ] ) / 2 : NaN; };
 
-window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, readall, sort, own, mix, WARM, CPU, IV, CAP } ) {
+window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, readall, sort, own, mix, WARM, CPU, IV, CAP, SERIES } ) {
 
+	if ( tag.startsWith( 'off-' ) ) globalThis.__3RS = { off: tag.slice( 4 ).split( '+' ) }; // a build with organs of ours switched off: r11@off-programs=path
 	const THREE = await import( prefix + 'src/Three.js' );
 	const opts = { shadow, read, readall, sort, own, mix, prefix, tag };
 	if ( kind === 'gltf' ) {
@@ -26,7 +27,7 @@ window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, re
 	const S = await build( THREE, kind, n, opts );
 	const buildMs = performance.now() - t0;
 	let f = 0;
-	const cpus = [], apps = [], ivs = [];
+	const cpus = [], apps = [], ivs = [], series = SERIES ? [] : undefined; // --series: ms of mutate + render() of every frame from the first
 	const step = rec => {
 
 		const a = performance.now();
@@ -34,6 +35,7 @@ window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, re
 		const b = performance.now();
 		S.render(); f ++;
 		const c = performance.now();
+		if ( SERIES ) series.push( + ( c - a ).toFixed( 2 ) );
 		if ( rec ) { cpus.push( c - a ); apps.push( b - a ); }
 
 	};
@@ -47,6 +49,6 @@ window.bench = async function ( { prefix, tag, organs, kind, n, shadow, read, re
 	const c1 = count(), ran = {}; for ( const k in c1 ) ran[ k ] = c1[ k ].map( ( v, i ) => ( v - c0[ k ][ i ] ) / ( f - f0 ) ); // per frame
 	// after the timing: where everything stands. Equal between builds when the pages ran equally many frames ( SMOKE=1 )
 	let where = 0; S.scene.traverse( o => { for ( const v of o.matrixWorld.elements ) where += Math.abs( v ); for ( const v of o.morphTargetInfluences || [] ) where += v; } );
-	return { frames: f, where, ran, cpu: median( cpus ), app: median( apps ), frame: median( ivs ), n: [ cpus.length, ivs.length ], buildMs, calls: S.renderer.info.render.calls };
+	return { series, frames: f, where, ran, cpu: median( cpus ), app: median( apps ), frame: median( ivs ), n: [ cpus.length, ivs.length ], buildMs, calls: S.renderer.info.render.calls };
 
 };

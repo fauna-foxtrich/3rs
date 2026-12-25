@@ -11,6 +11,8 @@
 //   --copies, --fields, --proxies   with copies made by hand, class fields over three's properties, Vue's reactive() (own.mjs)
 //   --depth, --ports     user code between shadow draws; solids, curves, tracks, bounds, attribute types (ports.mjs)
 //   --news        what r188 brought: LODs in transition, getVertexAttribute, endings, half floats, ... (news.mjs)
+//   --panes       glass (transparent, two-sided) and arrays of materials (panes.mjs)
+//   --muted       objects whose raycast() does nothing, or looks so (muted.mjs)
 //   --mix         some of all these, by seed
 //   (release.mjs plays all of them for a set time)
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
@@ -32,6 +34,8 @@ import { addKids } from './kids.mjs';
 import { addCopies, addFields, addProxies } from './own.mjs';
 import { addDepth, addPorts } from './ports.mjs';
 import { addNews } from './news.mjs';
+import { addMuted } from './muted.mjs';
+import { addPanes } from './panes.mjs';
 import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 // Browsers have Float16Array, which r188's Float16BufferAttribute holds; Node 22 has it behind a flag: the same command again, with the flag
@@ -67,14 +71,14 @@ function pristine() {
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
-const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts, news: addNews };
+const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts, news: addNews, panes: addPanes, muted: addMuted };
 // --mix: each program gets some of them, by its seed
 const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
 const generate = ( seed, avoid, pose ) => {
 
 	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid, pose ) );
 	// a pass may have put a first use of the object in front of what the filter had let through, or moved a level of a LOD
-	const again = KNOWN.filter( k => [ 'own-transform-late', 'lod-level-elsewhere', 'ray-in-vertex' ].includes( k.name ) ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
+	const again = KNOWN.filter( k => [ 'own-transform-late', 'lod-level-elsewhere', 'ray-in-vertex', 'raycast-accessor-late', 'skinned-bounds-in-vertex' ].includes( k.name ) ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
 	if ( l.length > 0 ) ( function clean( ops, inside ) {
 
 		for ( let i = ops.length - 1; i >= 0; i -- ) if ( again.some( f => f( ops[ i ], p, inside ) ) ) ops.splice( i, 1 ); else if ( ops[ i ].body ) clean( ops[ i ].body, ops[ i ] );
@@ -140,6 +144,18 @@ function compare( p, trace, whole = ! cutBroken ) {
 	// What comes after the first such frame is not compared.
 	const no = a.findIndex( e => e[ 0 ] === 'threw' && String( e[ 3 ] ).startsWith( "'get' on proxy" ) );
 	if ( no >= 0 ) { let k = no; while ( k > 0 && a[ k ][ 0 ] !== 'render' ) k --; a.length = k; b.length = Math.min( b.length, k ); short ++; }
+	// Nor can it update a LOD held so (its levels are read-only too), and nor can 3rs, which updates LODs before it looks at the first mesh. If
+	// r187 fails in that very render over something it meets earlier, neither has a picture: that render, and what follows, is not compared.
+	const our = b.findIndex( e => e[ 0 ] === 'threw' && e[ 1 ] === 'render' && String( e[ 3 ] ).startsWith( "'get' on proxy: property 'levels'" ) );
+
+	if ( our >= 0 ) {
+
+		let k = our; while ( k > 0 && b[ k ][ 0 ] !== 'render' ) k --;
+		const end = a.findIndex( ( e, i ) => i > k && ( e[ 0 ] === 'render' || e[ 0 ] === 'threw' ) );
+		if ( a[ k ] !== undefined && a[ k ][ 0 ] === 'render' && end > 0 && a[ end ][ 0 ] === 'threw' && a[ end ][ 1 ] === 'render' ) { a.length = b.length = k; short ++; }
+
+	}
+
 	if ( whole === false && a.broken < a.length ) { a.length = a.broken; b.length = Math.min( b.length, a.broken ); broken ++; }
 	const i = differ( a, b );
 	return { a, b, i };
@@ -177,18 +193,40 @@ if ( has( 'one' ) || has( 'program' ) ) {
 
 }
 
-// the fixed programs, every time: one per bug found so far. Those named in known.mjs must still differ.
+// Stock's own code stands behind every organ: a threshold raised over the size of these programs ( TINY in cull.js, 2026-12-24 ) hands nearly
+// all of them to it, and everything passes. So with alwaysWasm cull, submit and shadow must do at least FLOOR of their usual share: the
+// percentage of renders, draw items and shadow walks they did themselves at 758f674a, 3 x 300 programs a kind. Passes together multiply.
+const FLOOR = 0.6, USUAL = { cases: [ 60, 51, 64 ], plain: [ 85, 46, 77 ], mix: [ 57, 24, 54 ], pose: [ 91, 45, 81 ], kids: [ 52, 28, 52 ], copies: [ 60, 29, 57 ], fields: [ 53, 21, 47 ],
+	proxies: [ 80, 43, 74 ], depth: [ 55, 27, 40 ], news: [ 76, 41, 77 ], panes: [ 88, 29, 77 ] }; // ( ports, muted: as plain )
+const WATCHED = []; for ( const o of [ 'cull', 'submit', 'shadow' ] ) WATCHED.push( [ o, ( await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ) ).coverage ] );
+let before = WATCHED.map( () => ( { handled: 0, declined: 0 } ) );
+function shares( what, usual ) { // since the last call; true if one is under its floor
+
+	const l = WATCHED.map( ( [ o, c ], i ) => { const y = c.handled - before[ i ].handled, n = y + c.declined - before[ i ].declined, p = 100 * y / Math.max( n, 1 ), min = Math.round( FLOOR * usual[ i ] ); return { low: p < min, text: `${o} ${p.toFixed( 0 )}% of ${n} ( at least ${min}% )` }; } );
+	before = WATCHED.map( ( [ , c ] ) => ( { ...c } ) );
+	if ( has( 'default' ) ) return false;
+	const low = l.some( x => x.low );
+	console.log( `first-touch: ${low ? 'TOO LITTLE of 3rs took part, stock was compared with stock' : 'share done by 3rs'}, ${what}: ${l.map( x => ( x.low ? 'LOW ' : '' ) + x.text ).join( ', ' )}` );
+	return low;
+
+}
+
+// the fixed programs, every time: one per bug found so far. Those named in known.mjs must still differ, unless ( --default ) three's own walk did
+// all of the program's renders: too small for ours as shipped.
+let asleep = 0;
 let failed = 0;
 const files = has( 'nocases' ) ? [] : fs.readdirSync( path.join( here, 'cases' ) ).sort();
 files.forEach( ( file, i ) => {
 
 	tick( - i - 1 );
 	const name = file.replace( '.json', '' ), known = KNOWN.some( k => k.name === name );
-	const r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ), undefined, true );
+	const culled = WATCHED[ 0 ][ 1 ].handled, r = compare( JSON.parse( fs.readFileSync( path.join( here, 'cases', file ), 'utf8' ) ), undefined, true );
+	if ( known && r.i < 0 && has( 'default' ) && WATCHED[ 0 ][ 1 ].handled === culled ) { asleep ++; return; }
 	if ( r.i < 0 === known ) { failed ++; console.log( known ? `case ${name}: the same as r187 now: take it out of known.mjs` : `case ${name}: DIFFERENT at record ${r.i}\n  r187 ${line( r.a[ r.i ] )}\n  3rs  ${line( r.b[ r.i ] )}` ); }
 
 } );
-if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${files.filter( f => KNOWN.some( k => k.name + '.json' === f ) ).length} of them known differences, ${failed} not as expected` );
+if ( files.length > 0 ) console.log( `first-touch: ${files.length} fixed cases, ${files.filter( f => KNOWN.some( k => k.name + '.json' === f ) ).length} of them known differences${asleep > 0 ? ` ( ${asleep} too small to show as shipped )` : ''}, ${failed} not as expected` );
+let low = files.length > 0 && shares( 'fixed cases', USUAL.cases );
 
 const cases = Number( opt( 'cases', 1500 ) ), keep = Number( opt( 'keep', 40 ) );
 const kinds = new Map();
@@ -217,8 +255,16 @@ for ( ; n < cases; n ++ ) {
 const cov = {};
 for ( const o of [ 'slab', 'cull', 'submit', 'shadow', 'anim', 'raycast', 'batched', 'clips', 'pickrays' ] ) { const m = await import( pathToFileURL( path.join( subject, 'src/wasm/' + o + '.js' ) ).href ); if ( m.coverage ) cov[ o === 'slab' ? 'matrix' : o ] = `${m.coverage.handled}/${m.coverage.handled + m.coverage.declined}`; }
 { const { bindStats: b } = await import( pathToFileURL( path.join( subject, 'src/wasm/bind.js' ) ).href ).catch( () => ( {} ) ), { submitStats: h } = await import( pathToFileURL( path.join( subject, 'src/wasm/submit.js' ) ).href ); if ( b ) cov.bindings = b.found + '/' + ( b.found + b.kept ); if ( h.heads !== undefined ) cov.heads = h.heads; if ( h.mats !== undefined ) cov.switches = h.mats; }
+{ const { programStats: s } = await import( pathToFileURL( path.join( subject, 'src/wasm/programs.js' ) ).href ).catch( () => ( {} ) ), { shadowStats: g } = await import( pathToFileURL( path.join( subject, 'src/wasm/shadow.js' ) ).href ); if ( s ) cov.programs = `${s.hits}/${s.hits + s.misses + s.declined}`; cov[ 'shadow groups' ] = g.groups; }
 if ( kinds.size > 0 ) console.log( '\n' + [ ...kinds ].sort( ( a, b ) => b[ 1 ].n - a[ 1 ].n ).map( ( [ k, v ] ) => `${String( v.n ).padStart( 5 )}  seed ${v.seed}  ${k}` ).join( '\n' ) );
 console.log( `first-touch: seeds ${first}..${first + n - 1}, ${n} cases, ${records} records compared, ${threw} with a thrown error, ${bad} different${short > 0 ? `, ${short} compared up to a frame r187 cannot draw ( an object in a Proxy )` : ''}${broken > 0 ? `, ${broken} up to a render that threw while culling ( nested-throw )` : ''}; ${( ( Date.now() - t0 ) / 1000 ).toFixed( 1 )} s; done by the organs: ${Object.entries( cov ).map( e => e.join( ' ' ) ).join( ', ' )}` );
+if ( n >= 100 ) {
+
+	const kinds = has( 'mix' ) ? [ 'mix' ] : Object.keys( USUAL ).filter( k => k !== 'cases' && k !== 'plain' && has( k ) );
+	low = shares( `programs${kinds.map( k => ' --' + k ).join( '' )}`, USUAL.plain.map( ( p, i ) => kinds.reduce( ( x, k ) => x * USUAL[ k ][ i ] / p, p ) ) ) || low;
+
+}
+
 const idle = n < 100 ? '' : globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit', 'shadow' ] );
 if ( idle !== '' ) console.log( 'first-touch: ' + idle );
-process.exit( bad + failed > 0 || idle !== '' ? 1 : 0 );
+process.exit( bad + failed > 0 || low || idle !== '' ? 1 : 0 );

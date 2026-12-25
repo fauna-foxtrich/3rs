@@ -7,15 +7,17 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { control, judge } from './verdict.mjs';
 
 const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
 const B = path.join( tree, 'src/wasm/bind.js' ), S = path.join( tree, 'src/renderers/webgl/WebGLBindingStates.js' ), A = path.join( tree, 'src/renderers/webgl/WebGLAttributes.js' );
 const MUTANTS = [
-	[ 'index not compared', B, 'r.index !== index || ', '' ],
-	...[ [ 'p', 'position' ], [ 'n', 'normal' ], [ 'u', 'uv' ], [ 'c', 'color' ], [ 't', 'tangent' ], [ 'u1', 'uv1' ] ].map( ( [ f, a ] ) => [ a + ' not compared', B, `r.${ f } !== a.${ a }`, 'false' ] ),
-	[ 'index version not compared', B, 'if ( index !== null && r.ib.version < index.version ) return false;', '' ],
-	[ 'interleaved data not compared', B, 'return r.il === null || holdsData( r.il, a );', 'return true;' ],
+	// the comparison is written out in bindFind (one function less per draw): each mutant makes one equality always hold
+	[ 'index not compared', B, 'r.index === index && ', '' ],
+	...[ [ 'p', 'position' ], [ 'n', 'normal' ], [ 'u', 'uv' ], [ 'c', 'color' ], [ 't', 'tangent' ], [ 'u1', 'uv1' ] ].map( ( [ f, a ] ) => [ a + ' not compared', B, `r.${ f } === a.${ a }`, 'true' ] ),
+	[ 'index version not compared', B, '( index === null || r.ib.version >= index.version ) && ', '' ],
+	[ 'interleaved data not compared', B, '( r.il === null || holdsData( r.il, a ) )', 'true' ],
 	[ 'program not compared', B, 'if ( r.pid === pid ) {', 'if ( true ) {' ],
 	[ 'record written though user code ran in setup', B, 'if ( quiet === false ) return;', '' ],
 	[ 'record never voided', B, "clear( r ); // void: three's setup is about to change what the state was set up from", '', 'if ( state.b !== null ) clear( state.b );', '' ],
@@ -29,17 +31,12 @@ const MUTANTS = [
 
 const scenes = () => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', 'bindings:400' ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8567' }, encoding: 'utf8' } );
-const why = r => ( r.stdout + r.stderr ).split( '\n' ).filter( s => /DIFFERENT|Error/.test( s ) ).map( s => ( /first differing frame \d+/.exec( s ) || [ s.slice( 0, 60 ) ] )[ 0 ] ).slice( 0, 2 ).join( ' / ' );
-const killed = r => /TimeoutError|SyntaxError/.test( r.stdout + r.stderr ) === false && ( /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0 ); // a page that never loads is a broken mutant, not a kill
 
 const orig = new Map( [ B, S, A ].map( f => [ f, fs.readFileSync( f, 'utf8' ) ] ) );
 let ok = true;
 try {
 
-	const r0 = scenes();
-	ok = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
-	console.log( `unmutated: ${ ok ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
-	if ( ok === false ) MUTANTS.length = 0; // no kill means anything then
+	control( scenes() );
 	for ( const [ name, file, ...pairs ] of MUTANTS ) {
 
 		const src = orig.get( file );
@@ -49,8 +46,7 @@ try {
 		fs.writeFileSync( file, m );
 		const r = scenes();
 		fs.writeFileSync( file, src );
-		console.log( `${ name }: ${ killed( r ) ? 'killed (' + why( r ) + ')' : 'SURVIVED' }` );
-		if ( ! killed( r ) ) ok = false;
+		if ( judge( name, r ) === false ) ok = false;
 
 	}
 

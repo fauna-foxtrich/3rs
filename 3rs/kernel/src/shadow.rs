@@ -15,7 +15,7 @@ use super::cull::{rec, sphere_inside, world_sphere_of, CF2_MESH, CF_FRUSTUM, CF_
 use crate::render::{DrawItems, FL_STOCKPOS, FL_UPDATE, GF_FACTS, GF_INST, GF_MORPH, LIST_NONE};
 use crate::submit::plan::{det_affine, draw_range};
 
-/// render seam S7 (row flags of a shadow table, above FL_UPDATE): the row is a plain single-material Mesh whose
+/// render seam S7 (row flags of a shadow table, above FL_UPDATE): the row is a plain Mesh (one material, or an array of them: `mat` 0) whose
 /// geometry's facts were synced at this stamp (no morph, not instanced) and whose draw is a plain range: the glue may
 /// draw it as a continuation of the previous caster's run (src/wasm/shadow.js). Its draw start and count are in the
 /// row's output block after the modelView (f64 16, 17).
@@ -153,13 +153,13 @@ pub unsafe extern "C" fn shadow_run(p: *mut Params) {
                     let out = mv.add(n * stride);
                     crate::mv::mul4(&mvi, w, out);
                     // S7: can the glue continue the previous caster's draw with this one (RENDER-SEAM §6 lemma, shadow form)?
-                    if g != 0 && o.mat != 0 && kind == K_FAST && o.cf2 & CF2_MESH != 0 && *(sc.g_stamp.at(g) as *const u32) == stamp {
+                    if g != 0 && kind == K_FAST && o.cf2 & CF2_MESH != 0 && *(sc.g_stamp.at(g) as *const u32) == stamp {
                         let gf = *(sc.g_flags.at(g) as *const u32);
                         plain += 1;
                         same += (g == prev_g) as u32;
                         prev_g = g;
                         if gf & GF_FACTS != 0 && gf & (GF_MORPH | GF_INST) == 0 {
-                            if let Some((ds, dc)) = draw_range(sc.g_draw.at(g) as *const f64, gf) {
+                            if let Some((ds, dc)) = draw_range(sc.g_draw.at(g) as *const f64, gf, None) {
                                 *out.add(16) = ds as f64;
                                 *out.add(17) = dc as f64;
                                 fl |= FL_SFAST;

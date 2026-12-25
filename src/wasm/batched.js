@@ -46,6 +46,7 @@
 // is copied into gt_* whenever _visibilityChanged is set on entry (every geometry mutation sets it).
 
 import { slab, organOff, worldOf, FLAG_BYTES } from './slab.js';
+import { quietGeometry, quietMaterial, quietMesh } from './getters.js';
 import { Matrix4 } from '../math/Matrix4.js';
 import { Vector3 } from '../math/Vector3.js';
 import { Frustum } from '../math/Frustum.js';
@@ -93,7 +94,11 @@ const noKernel = () => isOff() || slab.organReady( 'batched', _wasm ) === false;
 
 // taken at load through a pure expression, so a bundle without BatchedMesh / InstancedMesh drops it (and Mesh with it)
 const meshRaycast = /*@__PURE__*/ ( () => Mesh.prototype.raycast )();
-const rayIntersectSphere = /*@__PURE__*/ ( () => Ray.prototype.intersectSphere )(); // what the sphere gate of Mesh.raycast calls
+// what Mesh.raycast calls of three's maths: patched, it is code of the user's
+const _gate = /*@__PURE__*/ ( () => ( { hit: Ray.prototype.intersectSphere, box: Ray.prototype.intersectsBox, tri: Ray.prototype.intersectTriangle, move: Sphere.prototype.applyMatrix4, inside: Sphere.prototype.containsPoint } ) )();
+// No code of the user's in the raycasts of the instances that are reached? It may move the mesh or an instance: those that come later are then tested as they are at their turn
+const quiet = probe => quietMesh( probe ) && quietMaterial( probe.material ) && quietGeometry( probe.geometry );
+const gateStock = () => Ray.prototype.intersectSphere === _gate.hit && Ray.prototype.intersectsBox === _gate.box && Ray.prototype.intersectTriangle === _gate.tri && Sphere.prototype.applyMatrix4 === _gate.move && Sphere.prototype.containsPoint === _gate.inside;
 
 // header slots, params slots, flags: keep in step with 3rs/kernel/src/batched.rs
 const H_N = 0, H_OPTS = 1, H_SMUL = 2, H_CMUL = 3, H_MERGED = 4, H_MISSING = 6, H_GCOUNT = 7;
@@ -828,7 +833,7 @@ function batchedBounds( mesh, kind ) {
 
 	const st = mesh[ kBatched ];
 
-	if ( ready( mesh, st ) === false ) {
+	if ( gateStock() === false || ready( mesh, st ) === false ) {
 
 		batchedStats.fallbacks ++;
 		return - 1;
@@ -909,7 +914,7 @@ function batchedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	const st = mesh[ kBatched ];
 
-	if ( st === null || probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere || probe.material === undefined || ready( mesh, st ) === false ) {
+	if ( st === null || probe.raycast !== meshRaycast || gateStock() === false || probe.material === undefined || ready( mesh, st ) === false ) {
 
 		if ( st !== null ) batchedStats.fallbacks ++;
 		return null;
@@ -932,7 +937,7 @@ function batchedRaycastCandidates_( mesh, raycaster, probe ) {
 
 	}
 
-	if ( r < 0 ) {
+	if ( r < 0 || ( r > 0 && quiet( probe ) === false ) ) {
 
 		batchedStats.fallbacks ++;
 		return null;
@@ -992,7 +997,7 @@ function instanceMatrices( mesh, count ) {
 // count, geometry: as three read them before geometry.computeBoundingSphere() / computeBoundingBox(), which may be the user's
 function instancedBounds( mesh, count, kind, geo ) {
 
-	const array = geo ? instanceMatrices( mesh, count ) : null; // (a geometry's own method may make none)
+	const array = geo && gateStock() ? instanceMatrices( mesh, count ) : null; // (a geometry's own method may make none)
 	if ( array === null ) return null;
 
 	const base = scratchReserve( count );
@@ -1052,7 +1057,7 @@ function instancedComputeBoundingSphere_( mesh, geometry, count ) {
 export function instancedRaycastCandidates( mesh, raycaster, probe, count ) { return tally( instancedRaycastCandidates_( mesh, raycaster, probe, count ) ); }
 function instancedRaycastCandidates_( mesh, raycaster, probe, count ) {
 
-	if ( probe.raycast !== meshRaycast || Ray.prototype.intersectSphere !== rayIntersectSphere ) return null;
+	if ( probe.raycast !== meshRaycast || gateStock() === false ) return null;
 	if ( ! ( count > 0 ) ) return new Uint32Array( 0 );
 
 	const geometry = probe.geometry;
@@ -1072,6 +1077,7 @@ function instancedRaycastCandidates_( mesh, raycaster, probe, count ) {
 	slab.F32.set( count * 16 === array.length ? array : array.subarray( 0, count * 16 ), pm >>> 2 );
 	batchedStats.crossings ++; slab.crossings ++;
 	const r = K().batched_im_raycast( pm, count, base, pc );
+	if ( r > 0 && quiet( probe ) === false ) return null;
 	return slab.U32.slice( pc >>> 2, ( pc >>> 2 ) + r );
 
 }

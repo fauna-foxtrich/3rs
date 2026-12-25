@@ -3,7 +3,7 @@
 // process over the fake WebGL of ../first-touch. The random programs are 3rs/test/first-touch/run.mjs --kids.
 //   node 3rs/test/children/run.mjs [--tree DIR] [--only TEXT] [--high MIB] [--verbose]
 // Pristine stock three (3rs/stock.mjs) is taken as in first-touch/run.mjs, or from STOCK_TREE. --high 2304 takes about 2.5 GB of memory.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,7 +28,7 @@ function pristine() {
 
 }
 
-globalThis.__3RS = {}; // thresholds as shipped
+globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // played again at the end with SHIPPED=1: sizes as in a release, but for TINY ( cull.js ), under which most scenes here would go to stock's own code
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
@@ -537,5 +537,12 @@ if ( only === '' ) {
 }
 
 if ( only === '' ) { const idle = globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit' ] ); if ( idle !== '' ) { bad ++; console.log( idle ); } }
-console.log( `children: ${n} cases${high > 0 ? `, blocks above ${high} MiB` : ''}, ${bad} different; ${( slab.memory.buffer.byteLength / 1048576 ).toFixed( 0 )} MiB of slab memory` );
+console.log( `children${process.env.SHIPPED ? ', sizes as shipped' : ''}: ${n} cases${high > 0 ? `, blocks above ${high} MiB` : ''}, ${bad} different; ${( slab.memory.buffer.byteLength / 1048576 ).toFixed( 0 )} MiB of slab memory` );
+if ( ! process.env.SHIPPED && high === 0 ) bad += await new Promise( done => {
+
+	const p = spawn( process.execPath, [ fileURLToPath( import.meta.url ), ...args ], { env: { ...process.env, SHIPPED: '1' } } );
+	p.stdout.on( 'data', d => process.stdout.write( String( d ) ) ); p.stderr.on( 'data', d => process.stdout.write( String( d ) ) );
+	p.on( 'close', code => done( code === 0 ? 0 : 1 ) );
+
+} );
 process.exit( bad > 0 ? 1 : 0 );

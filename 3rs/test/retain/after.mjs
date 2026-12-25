@@ -9,6 +9,7 @@ const trees = [ process.argv[ 3 ], process.argv[ 2 ] ], T = [];
 if ( globalThis.self === undefined ) globalThis.self = globalThis;
 globalThis.requestAnimationFrame = globalThis.requestAnimationFrame || ( () => 0 );
 globalThis.cancelAnimationFrame = globalThis.cancelAnimationFrame || ( () => 0 );
+globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // run.mjs plays both; as shipped all through, stock's own code would do most scenes this small ( TINY in cull.js )
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 for ( const t of trees ) T.push( await import( pathToFileURL( path.resolve( t, 'src/Three.js' ) ).href ) );
 const { fakeGL } = await import( './gl.mjs' );

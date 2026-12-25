@@ -59,9 +59,9 @@
 // pass (cullHeldRecheck) and before each replan of the submit replay (cullHeldRows); F1, 3rs/reports/held-matrix.md.
 
 import { kidsOf } from './kids.js';
-import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, kidsThen, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, kidsThen, pass, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, beforeUserCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
-import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync } from './cullkinds.js';
+import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync, kindsFacts } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
 import { Vector4 } from '../math/Vector4.js';
 
@@ -101,7 +101,8 @@ function init() {
 
 }
 
-const R_LAY = 8, R_OID = 12, R_GEOM = 16, R_MAT = 20, R_CF = 24, R_KIND = 25, R_CF2 = 26;
+export const R_LAY = 8, R_GEOM = 16;
+const R_OID = 12, R_MAT = 20, R_CF = 24, R_KIND = 25, R_CF2 = 26;
 /** Byte of the object column the shadow organ's bits live in (SF_*); `recordOf( o ) + R_SF`. */
 export const R_SF = 27;
 export const SF_CAST = 1, SF_RECEIVE = 2, SF_BLIND = 4;
@@ -673,7 +674,18 @@ function ensureKeys( rows ) {
 // A scene of this many nodes or fewer goes to stock: setting up the crossing costs more than it saves. The full-screen
 // quads of post-processing are such scenes (one node), rendered many times a frame. Mac, bloom:1, whole frame, 10 fresh
 // pages a side: 0.124 ms with the organ, 0.100 without (trunk 0.120).
-const TINY = 4;
+// Raised from 4 to 24 in release 11. Mac, paced, 3rs/test/footprint/ab.mjs (two builds alternating in one page, both
+// orders, an A/A control within about 3%), median render() of TINY 24 against 4, by nodes (the scene, two lights, meshes):
+//   one shared material    5: 0.82   8: 0.81  12: 0.89  16: 0.93  20: 0.94  24: 1.00
+//   a material each        5: 0.80   8: 0.81  12: 0.90  16: 0.93  20: 0.98  24: 1.01
+//   varied, as `mixed`     5: 0.85   8: 0.84  12: 0.87  16: 0.88  20: 0.93  24: 0.94
+//   a shadow light        12: 0.84  20: 0.90
+// so stock's walk is no slower anywhere up to 24, and level there. Above it, nothing moved: mixed ~60, 50 meshes + 4
+// quads, 1500 meshes and the o3dv-like groups scene all within the control.
+// Under __3RS.alwaysWasm, and __3RS.smallScenes ( the other sizes as shipped ), read at load, it stays 4: the tests' scenes are
+// small, and would test three's walk instead of this one.
+const TINY_SHIPPED = 24;
+export const TINY = /*@__PURE__*/ ( ( c = globalThis.__3RS || {} ) => c.alwaysWasm === true || c.smallScenes === true )() ? 4 : TINY_SHIPPED;
 
 let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();
@@ -963,6 +975,7 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 	if ( facts ) {
 
 		for ( let j = 0, l = mats.length; j < l; j ++ ) { U32[ matFl[ j ] ] = materialFlags( mats[ j ] ); U32[ matSt[ j ] ] = stamp; }
+		if ( c.kinds.ng > 0 ) kindsFacts( c.kinds, stamp );
 		t.factsAt = stamp; t.factsEpoch = userEpoch; t.factsShadow = shadowEpoch; // the facts hold while no user code has run since (submit re-syncs otherwise)
 
 	} else {
@@ -1024,11 +1037,28 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
 
-	if ( organOff( 'cull' ) || ex === null ) return 0;
+	// organOff( 'cull' ) only where __3RS is set: without it the organ is off only with no kernel, and then ex is null (one function
+	// less on every render's path)
+	const cfg = globalThis.__3RS;
+	if ( ex === null || ( cfg !== undefined && cfg !== null && organOff( 'cull' ) ) ) return 0;
 
 	cullStats.calls ++;
 
 	if ( scene[ kC ] === undefined ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	// a root without children is one node, under TINY: declined below, but without building it an order first
+	if ( lent( scene ) === false && kidsOf( scene ).length === 0 ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
+
+	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	return cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth, tbl, ord );
+
+}
+
+// cullProject past its declines: kept apart, so that the part every render runs is small (a page's pace runs it cold)
+function cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth, tbl, ord ) {
 
 	let c = scene[ kCull ];
 
@@ -1041,10 +1071,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		};
 
 	}
-
-	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
-
-	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	ord.cache = c; ord.lapse = lapse;
 	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof
@@ -1199,8 +1225,8 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	t.kernelRows();
 	ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
 	let r;
-	_fillAt = - 1;
-	try { r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth ); } catch ( e ) { undoLods( _fillAt ); throw e; } finally { ord.busy --; _lodDone = null; } // (the walk around it, if this was a render inside one, has LODs of its own to do)
+	_fillAt = - 1; pass.depth ++;
+	try { r = fill( c, ord, t, camera, sortObjects, byRust, list, state, objects, frustum, projScreenMatrix, stamp, depth ); } catch ( e ) { undoLods( _fillAt ); throw e; } finally { ord.busy --; if ( -- pass.depth === 0 ) pass.swapped = null; _lodDone = null; } // (the walk around it, if this was a render inside one, has LODs of its own to do)
 	_lodLog.length = 0; // hold no objects
 
 	if ( prof ) { cullStats.msSync += t1 - t0; cullStats.msKernel += t2 - t1; cullStats.msJS += performance.now() - t2; }
@@ -1629,6 +1655,7 @@ function permFromRows( t, list ) {
 
 // The table is complete for this render: PERM from the kernel when the lists are in the kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
 let _pending = false; // the table of _shifted waits for the JS sort of its list (its PERM)
+export { _pending as cullSortPending }; // read by WebGLRenderList.sort: a live binding, no call
 // the last table finished (background may unshift into its list later in the same render). Held weakly: a strong
 // reference kept the last frame's table and opaque list, and with them every object of that frame, alive after the
 // scene had dropped them and the renderer had been disposed (the gate's churn check: a whole burst, 13,940 slots).

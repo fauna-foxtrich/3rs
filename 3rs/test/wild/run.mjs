@@ -1,6 +1,6 @@
 // Plays the apps fetch.mjs built, as shipped, on stock r188 and on 3rs, and compares the last two: every WebGL call of every frame, console and
 // errors, what the app says of itself, pictures at the same moments.
-//   WILD=DIR node 3rs/test/wild/run.mjs APP... [--variants own,stock,stock2,3rs] [--keep A-B: write the calls of those frames] [--headful]
+//   WILD=DIR node 3rs/test/wild/run.mjs APP... [--variants own,stock,stock2,3rs ( or r10, r11 ... )] [--keep A-B: write the calls of those frames] [--headful] [--short 300: ends each session after so many frames]
 // The page gets a browser profile of its own that lasts one run, and nothing but this server: Chrome sends every request here, as to a proxy, whatever
 // its address; what is not the app's (or a file of another host fetched before) is refused and listed. stock2: a second run of stock, which must agree with the first.
 // GATE_PORT (8770)
@@ -9,12 +9,12 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { APPS } from './apps.mjs';
+import { APPS, ours } from './apps.mjs';
 
 const W = path.resolve( process.env.WILD ), here = import.meta.dirname, root = path.resolve( here, '../../..' ), need = createRequire( path.join( root, 'package.json' ) );
 const puppeteer = need( 'puppeteer' ), { PNG } = need( 'pngjs' );
 const argv = process.argv.slice( 2 ), opt = ( k, d ) => { const i = argv.indexOf( '--' + k ); return i < 0 ? d : argv.splice( i, 2 )[ 1 ]; };
-const variants = opt( 'variants', 'own,stock,stock2,3rs' ).split( ',' ), keep = opt( 'keep' ), PORT = Number( process.env.GATE_PORT || 8770 ), ORIGIN = `http://localhost:${ PORT }`;
+const variants = opt( 'variants', 'own,stock,stock2,3rs' ).split( ',' ), keep = opt( 'keep' ), SHORT = Number( opt( 'short', Infinity ) ), PORT = Number( process.env.GATE_PORT || 8770 ), ORIGIN = `http://localhost:${ PORT }`;
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', woff2: 'font/woff2' };
 const OURS = [ 'seam', 'cull', 'render', 'submit', 'shadow', 'mv', 'anim', 'batched', 'raycast', 'pick', 'geom', 'data', 'solids', 'shape', 'parse' ];
 
@@ -23,7 +23,7 @@ const MODELS = path.join( import.meta.dirname, '../../../examples/models/gltf' )
 export function serve( app, dir, build, { port = PORT, origin = ORIGIN, isolate = false } = {} ) { // the app's files under origin, and the few it takes from elsewhere
 
 	const CHROMES = /google\.com|googleapis\.com|gstatic\.com|update\.googleapis/, refused = { set: new Set(), add( l ) { if ( ! CHROMES.test( l ) ) this.set.add( l ); }, [ Symbol.iterator ]() { return this.set[ Symbol.iterator ](); } }, missing = new Set(), out = path.join( dir, 'out', build );
-	const hosts = Object.entries( app.hosts || {} ), here = p => p.startsWith( 'three/' ) ? path.join( W, 'threes', build === '3rs' ? '3rs' : 'stock', p.slice( 6 ) ) : p.startsWith( 'models/' ) ? path.join( MODELS, p.slice( 7 ) ) : path.join( dir, p );
+	const hosts = Object.entries( app.hosts || {} ), here = p => p.startsWith( 'three/' ) ? path.join( W, 'threes', build === 'own' ? 'stock' : build, p.slice( 6 ) ) : p.startsWith( 'models/' ) ? path.join( MODELS, p.slice( 7 ) ) : path.join( dir, p );
 	const file = url => {
 
 		if ( url.startsWith( origin ) ) url = url.slice( origin.length );
@@ -96,7 +96,7 @@ export async function session( name, app, variant, shots, launch = null, timed =
 		let seen = null;
 		const p = {
 			page, variant, call, width, height,
-			tick: async ( n = 1 ) => { for ( let i = n; i > 0; i -= 120 ) await call( 'play', Math.min( i, 120 ) ); frame += n; },
+			tick: async ( n = 1 ) => { for ( let i = n; i > 0; i -= 120 ) await call( 'play', Math.min( i, 120 ) ); frame += n; if ( frame >= SHORT && ! timed ) throw SHORT; },
 			key: async ( code, frames = 1 ) => { await call( 'key', code, true ); await p.tick( frames ); await call( 'key', code, false ); await p.tick( 1 ); },
 			down: code => call( 'key', code, true ), up: code => call( 'key', code, false ),
 			move: ( x, y ) => call( 'move', x, y ), turn: ( x, y ) => call( 'turn', x, y ), press: b => call( 'button', true, b ), release: b => call( 'button', false, b ), wheel: d => call( 'wheel', d ),
@@ -113,7 +113,7 @@ export async function session( name, app, variant, shots, launch = null, timed =
 			shot: async what => { if ( app.sparse && ! timed ) await page.evaluate( () => { __WILD.skip = false; } ); if ( app.redraw ) await page.evaluate( app.redraw ); if ( timed ) return p.tick( 1 ); if ( app.sparse ) { await p.tick( 1 ); await page.evaluate( () => { __WILD.skip = true; } ); } await new Promise( r => setTimeout( r, 150 ) ); const b = await page.screenshot( { type: 'png' } ); r.shots[ what ] = b; fs.writeFileSync( path.join( shots, `${ String( Object.keys( r.shots ).length ).padStart( 2, '0' ) }-${ what }.${ variant }.png` ), b ); r.notes.push( `${ frame } picture ${ what }` ); }
 		};
 		seen = watch && await watch( page );
-		try { await app.play( p ); } catch ( e ) { r.notes.push( `${ frame } THE SESSION BROKE: ${ e.message }` ); await p.shot( 'broken' ).catch( () => {} ); }
+		try { await app.play( p ); } catch ( e ) { if ( e !== SHORT ) r.notes.push( `${ frame } THE SESSION BROKE: ${ e.message }` ); if ( e !== SHORT ) await p.shot( 'broken' ).catch( () => {} ); }
 		if ( seen ) await seen();
 		for ( const [ k, v ] of Object.entries( await take() ) ) r[ k ] = Array.isArray( v ) && r[ k ] ? [ ...r[ k ], ...v ] : v;
 		r.frames = frame; r.draws += r.before || 0;
@@ -158,10 +158,16 @@ if ( process.argv[ 1 ] === import.meta.filename ) {
 			console.log( `${ name } ${ v }: ${ r.frames } frames, ${ r.sums.reduce( ( n, s ) => n + parseInt( s ), 0 ) } GL calls, ${ r.draws } draws, ${ Object.keys( r.shots ).length } pictures, ${ r.out.length } console lines (${ r.out.filter( l => /^(error|rejection|throw|console\.error)/.test( l ) ).length } errors), ${ Math.round( ( Date.now() - t ) / 1000 ) } s; kernels: ${ ran || 'none' }` );
 			if ( r.refused.length ) console.log( '   refused: ' + r.refused.join( ', ' ).slice( 0, 400 ) ); if ( r.missing.length ) console.log( '   not found: ' + r.missing.join( ', ' ).slice( 0, 400 ) );
 			for ( const l of [ ...r.out.filter( l => /^(error|rejection|throw|console\.error)/.test( l ) ).slice( 0, 4 ), ...r.notes.filter( l => /BROKE|pageerror/.test( l ) ) ] ) console.log( '   ' + l.slice( 0, 400 ) );
-			if ( v === '3rs' && ! ( r.ran.seam > 0 && r.ran.cull > 0 ) ) { console.log( '   THE KERNEL DID NOT RUN' ); bad ++; }
+			if ( ours( v ) && ! ( r.ran.seam > 0 && r.ran.cull > 0 ) ) { console.log( '   THE KERNEL DID NOT RUN' ); bad ++; }
 
 		}
-		for ( const v of [ 'stock2', '3rs' ] ) if ( res.stock && res[ v ] ) { const d = compare( res.stock, res[ v ], app.loose ); console.log( d.length ? `${ name }: ${ v } DIFFERS from stock\n` + d.map( l => '   ' + l ).join( '\n' ) : `${ name }: ${ v } same as stock` ); if ( d.length ) bad ++; }
+		for ( const v of variants.filter( v => v === 'stock2' || ours( v ) ) ) if ( res.stock && res[ v ] ) {
+
+			const d = compare( res.stock, res[ v ], app.loose );
+			if ( d.length && ours( v ) && res.stock2 && compare( res.stock2, res[ v ], app.loose ).length === 0 ) { console.log( `${ name }: ${ v } same as stock2, the second run of stock, which is not the same as the first` ); continue; } // something loaded a frame earlier or later in one of them
+			console.log( d.length ? `${ name }: ${ v } DIFFERS from stock\n` + d.map( l => '   ' + l ).join( '\n' ) : `${ name }: ${ v } same as stock` ); if ( d.length && ours( v ) ) bad ++;
+
+		}
 
 	}
 	process.exit( bad ? 1 : 0 );

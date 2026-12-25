@@ -22,6 +22,7 @@ import { speed } from './lib/speed.mjs';
 import { bundle } from './lib/bundle.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { churn } from './lib/churn.mjs';
+import { footprint } from './lib/footprint.mjs';
 import { animStock } from './lib/anim-stock.mjs';
 import { markdown } from './lib/scoreboard.mjs';
 
@@ -34,13 +35,13 @@ if ( flag( 'help' ) || flag( 'h' ) ) {
 
 	process.stdout.write( `node 3rs/gate/run.mjs [--quick|--full] [--base <git-ref>]
 
-  --quick                 unit, oracle, differential, animation against stock, GL trace, deviations, size, bundle, coverage, churn (default; needs no GPU)
+  --quick                 unit, oracle, differential, animation against stock, GL trace, deviations, size, bundle, coverage, footprint, churn (default; needs no GPU)
   --full                  --quick plus pixel A/B and speed, on the real GPU (the authoritative run)
   --base <ref>            what to compare against (default: merge-base of HEAD and trunk)
   --organ-base <ref>      what bundle and coverage compare against (default: merge-base of HEAD and trunk, else --base)
   --bundle-grows          the change declares bundle growth (or add a line to 3rs/BUNDLE-CHANGES.md)
   --tree <dir>            grade another checkout with this copy of the gate (default: the checkout the gate is in)
-  --only a,b              run only these components: unit oracle diff anim-stock trace deviations size bundle coverage churn pixels speed
+  --only a,b              run only these components: unit oracle diff anim-stock trace deviations size bundle coverage footprint churn pixels speed
   --changes-draw-stream   the change declares that it alters the GL call stream (or add a line to 3rs/DRAW-STREAM-CHANGES.md)
   --examples a,b          pixel A/B on these examples only        --trace-examples a,b|none   examples to trace
   --speed-scenes k:n,...  speed on these scenes only              --speed-rounds N
@@ -102,7 +103,7 @@ const chrome = await chromeVersion( ctx );
 ctx.chromeVersion = chrome.version;
 ctx.declared = declarations( ctx, flag( 'changes-draw-stream' ) );
 
-const QUICK = [ 'deviations', 'unit', 'oracle', 'size', 'bundle', 'diff', 'anim-stock', 'trace', 'coverage', 'churn' ], FULL = [ ...QUICK, 'pixels', 'speed' ];
+const QUICK = [ 'deviations', 'unit', 'oracle', 'size', 'bundle', 'diff', 'anim-stock', 'trace', 'coverage', 'footprint', 'churn' ], FULL = [ ...QUICK, 'pixels', 'speed' ];
 const only = list( 'only' );
 const wanted = ( mode === 'full' ? FULL : QUICK ).filter( c => ! only || only.includes( c ) );
 const components = {}, timings = {};
@@ -130,6 +131,7 @@ try {
 	await run( 'anim-stock', animStock );
 	await run( 'trace', c => trace( againstStock( c ) ) );
 	await run( 'coverage', coverage );
+	await run( 'footprint', footprint );
 	await run( 'churn', churn ); // alone: it measures memory
 	if ( mode === 'full' && ( wanted.includes( 'pixels' ) || wanted.includes( 'speed' ) ) ) {
 

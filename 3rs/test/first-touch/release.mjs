@@ -39,6 +39,7 @@ async function block() {
 	const t = table.get( name ) || { n: 0, bad: 0 }; table.set( name, t );
 	if ( m === null ) { failed ++; console.log( `\n${name}: seeds ${seed}..${seed + BLOCK - 1}: NO RESULT ( ${r.code} )\n${r.out.slice( - 1500 )}` ); return; }
 	t.n += Number( m[ 1 ] ); t.bad += Number( m[ 2 ] ); sum += Number( m[ 1 ] );
+	if ( m[ 2 ] === '0' && r.code !== 0 ) { failed ++; console.log( `\n${name}: seeds ${seed}..${seed + BLOCK - 1}: nothing differs, but the run failed ( ${r.code} )\n${( r.out.match( /^first-touch: (?!seeds).*$/mg ) || [ r.out.slice( - 800 ) ] ).join( '\n' )}` ); }
 	if ( m[ 2 ] !== '0' ) { console.log( `\n==== ${name}\n${r.out.replace( /^first-touch: seeds.*$/m, '' ).trim()}` ); found.push( ...r.out.match( /^ +\d+ {2}seed \d+ .*$/mg ).map( l => `${name}: ${l.trim()}` ) ); }
 
 }

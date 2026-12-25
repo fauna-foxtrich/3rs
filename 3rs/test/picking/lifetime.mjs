@@ -133,5 +133,32 @@ for ( const [ name, make ] of Object.entries( cases ) ) {
 
 }
 
+// a big mesh whose geometry gets another index and other positions after a ray, and is never raycast again: the old ones go, and so do the
+// copies made of them in wasm memory; what was only added later goes when it is replaced in turn, and an array written in place keeps its copies
+globalThis.__3RS.off = [];
+const keep = [], refs = [], { raycastStats } = await import( '../../../src/wasm/raycast.js' ), before = raycastStats().liveBytes;
+const step = async f => { f(); for ( let i = 0; i < 6; i ++ ) { await turn(); globalThis.gc(); } return raycastStats().liveBytes - before; };
+const shape = ( n = 32 ) => new T.SphereGeometry( 1, n, 24 ), aim = m => { const c = caster(); return c.intersectObject( m ).length; };
+const watch = g => { for ( const a of [ g.index, g.index.array, g.attributes.position, g.attributes.position.array ] ) refs.push( new WeakRef( a ) ); };
+const gone = n => refs.slice( 0, n ).every( w => w.deref() === undefined ) && refs.slice( n ).every( w => w.deref() !== undefined );
+const steps = [
+	[ 'cast', () => { const m = new T.Mesh( shape() ); keep.push( m ); m.updateMatrixWorld(); watch( m.geometry ); if ( aim( m ) === 0 ) bad ++; }, b => b > 1e4 && gone( 0 ) ],
+	[ 'cast again, a task later', () => { const n = raycastStats().builds; if ( aim( keep[ 0 ] ) === 0 || raycastStats().builds !== n ) bad ++; }, b => b > 1e4 && gone( 0 ) ],
+	[ 'written in place and cast', () => { const g = keep[ 0 ].geometry, n = raycastStats().builds; g.attributes.position.array[ 0 ] += 0.1; if ( aim( keep[ 0 ] ) === 0 || raycastStats().builds !== n + 1 ) bad ++; }, b => b > 1e4 && gone( 0 ) ],
+	[ 'replaced and cast', () => { const g = keep[ 0 ].geometry, s = shape( 33 ); g.setIndex( s.index ); g.setAttribute( 'position', s.attributes.position ); watch( g ); if ( aim( keep[ 0 ] ) === 0 ) bad ++; }, b => b > 1e4 && gone( 4 ) ],
+	[ 'replaced by equal ones and cast', () => { const g = keep[ 0 ].geometry, s = shape( 33 ); g.setIndex( s.index ); g.setAttribute( 'position', s.attributes.position ); watch( g ); if ( aim( keep[ 0 ] ) === 0 ) bad ++; }, () => gone( 8 ) ],
+	[ 'cast again', () => { if ( aim( keep[ 0 ] ) === 0 ) bad ++; }, b => b > 1e4 && gone( 8 ) ],
+	[ 'its positions replaced', () => { keep[ 0 ].geometry.setAttribute( 'position', new T.Float32BufferAttribute( 9, 3 ) ); }, b => b === 0 ],
+	[ 'replaced directly', () => { const g = keep[ 0 ].geometry; g.index = null; g.attributes.position = new T.Float32BufferAttribute( 9, 3 ); }, b => b === 0 && gone( 12 ) ]
+];
+
+for ( const [ name, f, right ] of steps ) {
+
+	const b = await step( f ), ok = right( b );
+	if ( ok === false ) bad ++;
+	console.log( `${ ok ? 'ok  ' : 'FAIL' } big mesh, ${ name }: ${ b } bytes of copies, still there ${ refs.map( w => w.deref() === undefined ? 0 : 1 ).join( '' ) }` );
+
+}
+
 console.log( bad === 0 ? 'PASS' : `FAIL ${ bad }` );
 process.exitCode = bad === 0 ? 0 : 1;

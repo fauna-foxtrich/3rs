@@ -30,10 +30,18 @@ export const EXAMPLES = [ 'webgl_animation_skinning_blending', 'webgl_buffergeom
 // the calls of its one frame. The set-up calls of seam, render and mv happen with everything switched off too, so render
 // and mv are not in here, and the stock variant may call none of the others. A scene or example with no entry needs `cull`.
 const DRAWN = { seam: 3, cull: 3, submit: 3 };
-const KERNEL_SCENES = { static: DRAWN, moving: DRAWN, hierarchy: DRAWN, multi: { ...DRAWN, shadow: 3 }, culled: DRAWN, transparent: DRAWN, churn: DRAWN, mixed: { seam: 3, cull: 3, submit: 1, batched: 1 },
-	unique: { seam: 3, cull: 3 }, lensflare: DRAWN, reflector: DRAWN, hooks: DRAWN };
+// STILL: scenes where nothing moves after the first frame, the camera included. The seam is called in frames 0 and 1 only
+// (seam_update, the scene's pass: its first and the one after; seam_update_one, the camera, in frame 0): from then on the scene's
+// pass finds nothing touched, and the camera is a root without children nobody touched, which updateLeaf ( src/wasm/slab.js )
+// answers without the kernel since small scenes (a), 2026-12-24. Before, the camera's seam_update_one came every frame.
+const STILL = { ...DRAWN, seam: 1 };
+const KERNEL_SCENES = { static: STILL, moving: DRAWN, hierarchy: DRAWN, multi: { ...DRAWN, shadow: 3 }, culled: STILL, transparent: DRAWN, churn: DRAWN, mixed: { seam: 3, cull: 3, submit: 1, batched: 1 },
+	unique: { seam: 3, cull: 3 }, lensflare: DRAWN, reflector: DRAWN, hooks: STILL };
 const KERNEL_EXAMPLES = { webgl_animation_skinning_blending: { cull: 1, shadow: 1 }, webgl_clipping: { cull: 1, shadow: 1 }, webgl_instancing_dynamic: { cull: 1, batched: 1 }, webgl_lights_hemisphere: { cull: 1, shadow: 1, submit: 1 },
 	webgl_camera: { cull: 1, submit: 1 }, webgl_interactive_cubes: { cull: 1, submit: 1 }, webgl_lod: { cull: 1, submit: 1 }, webgl_multiple_views: { cull: 1, submit: 1 }, webgl_sprites: { cull: 1, submit: 1 } };
+// Examples of 24 nodes or fewer: as shipped cull leaves such scenes (or one of theirs) to three's own code ( TINY, src/wasm/cull.js, 2026-12-24 ), and stock would be
+// compared with stock. Their rust side runs without minimum sizes, and submit declines no list.
+const TINY_EXAMPLES = [ 'webgl_camera', 'webgl_clipping', 'webgl_lights_hemisphere', 'webgl_multiple_views', 'webgl_sprites' ];
 const ORGANS = [ 'cull', 'submit', 'shadow', 'batched', 'geom', 'raycast', 'anim', 'shape' ];
 
 function kernelProblems( e ) {
@@ -181,6 +189,7 @@ async function traceExamples( ctx, browser, srv, names ) {
 	const out = [];
 	for ( const name of names ) {
 
+		variants.rust[ 1 ] = TINY_EXAMPLES.includes( name ) ? 'window.__3RS = { alwaysWasm: true, submitDecline: false };' : '';
 		const entry = { example: name, variants: {}, differences: {}, stable: true };
 		if ( ! fs.existsSync( path.join( ctx.tree, 'examples', name + '.html' ) ) ) { entry.missing = true; out.push( entry ); continue; }
 		const loaded = Object.fromEntries( await Promise.all( Object.entries( variants ).map( async ( [ v, [ prefix, pre ] ] ) => [ v, await loadExample( browser, `${srv.url}${prefix}examples/${name}.html`, recorder + '\n' + pre + '\n' + injection, cleanPage ) ] ) ) );

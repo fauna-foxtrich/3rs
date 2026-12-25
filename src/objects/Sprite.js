@@ -10,6 +10,7 @@ import { SpriteMaterial } from '../materials/SpriteMaterial.js';
 import { error } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
 import { markStockFrustumTest } from '../wasm/cull.js';
+import { stockRays, RAY_OTHER } from '../wasm/pick.js';
 
 let _geometry;
 
@@ -57,7 +58,7 @@ class Sprite extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Sprite.prototype ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Sprite.prototype ); stockRays.set( _stockRaycast, RAY_OTHER ); } // 3rs cull, raywalk
 
 		/**
 		 * This flag can be used for type testing.
@@ -273,6 +274,7 @@ function transformVertex( vertexPosition, mvPosition, center, scale, sin, cos ) 
 
 // 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Sprite.prototype.intersectsFrustum )();
+const _stockRaycast = /*@__PURE__*/ ( () => Sprite.prototype.raycast )();
 let _stockMarked = false;
 
 export { Sprite };

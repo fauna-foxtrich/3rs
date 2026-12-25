@@ -301,8 +301,8 @@ class InstancedMesh extends Mesh {
 		// now test each instance
 
 		// 3rs: one wasm call finds the instances that pass Mesh.raycast's bounding sphere gate;
-		// null means test every instance, as stock does
-		const candidates = instancedRaycastCandidates( this, raycaster, _mesh, raycastTimes );
+		// null means test every instance, as stock does (also when a raycast that threw left hits behind: the first instance gets them)
+		const candidates = _instanceIntersects.length === 0 ? instancedRaycastCandidates( this, raycaster, _mesh, raycastTimes ) : null;
 
 		for ( let k = 0, l = candidates !== null ? candidates.length : raycastTimes; k < l; k ++ ) {
 
@@ -312,6 +312,7 @@ class InstancedMesh extends Mesh {
 
 			this.getMatrixAt( instanceId, _instanceLocalMatrix );
 
+			worldOf( this ); // 3rs: getMatrixAt() and the raycast before may have run code of the user's: brings matrixWorld up to date
 			_instanceWorldMatrix.multiplyMatrices( matrixWorld, _instanceLocalMatrix );
 
 			// the mesh represents this single instance
