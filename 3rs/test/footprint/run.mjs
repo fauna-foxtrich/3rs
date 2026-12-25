@@ -18,10 +18,10 @@ const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resol
 // [ scene, full-screen quads drawn after it ]: functions a render of this tree, at most (set 2026-12-24, fix/small-scenes)
 const LIMITS = [
 	[ 'empty', 0, 87 ],
-	[ 'quad', 0, 159 ],
-	[ '5 meshes', 0, 209 ],
-	[ 'mixed', 0, 280 ],
-	[ '50 meshes', 4, 232 ]
+	[ 'quad', 0, 157 ],
+	[ '5 meshes', 0, 207 ],
+	[ 'mixed', 0, 278 ],
+	[ '50 meshes', 4, 230 ]
 ];
 const STOCK = pristine( { full: true } ), PORT = + ( process.env.PORT || 8597 ), N = + ( process.env.N || 20 );
 const roots = { '/stock/': STOCK, '/ours/': tree, '/t/': here };
