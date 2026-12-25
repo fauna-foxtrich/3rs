@@ -621,7 +621,7 @@ test( 'memory: a sort function that puts more items into the list', () => {
 	const bm = new T.BatchedMesh( 200, 1000, 1000, new T.MeshBasicMaterial() ); // its memory follows the list's
 	const id = bm.addGeometry( new T.BoxGeometry() ); for ( let i = 0; i < 4; i ++ ) bm.addInstance( id );
 	bm.computeBoundingBox(); let more = true;
-	h.r.setOpaqueSort( ( a, b ) => { if ( more ) { more = false; const l = h.r.renderLists.get( h.s, 0 ).opaque; for ( let i = 0; i < 400; i ++ ) l.push( l[ 5 ] ); } return a.id - b.id; } );
+	h.r.setOpaqueSort( ( a, b ) => { if ( more ) { more = false; const l = h.r.renderLists.get( h.s, 0 ).opaque; for ( let i = 0; i < 1000; i ++ ) l.push( l[ 5 ] ); } return a.id - b.id; } ); // ( past PERM's 256 rows and what lies behind it in the table's block, two columns and bytes: out of the block )
 	h.frame( 1 ); bm.computeBoundingBox(); say( bm.boundingBox ); h.frame( 2 );
 
 } );

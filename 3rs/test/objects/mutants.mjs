@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), only = process.argv[ 2 ] || '';
 const S = 'src/wasm/slab.js', C = 'src/wasm/cull.js', M = 'src/wasm/submit.js', H = 'src/wasm/shadow.js', A = 'src/wasm/anim.js', V = 'src/wasm/mv.js', B = 'src/wasm/bind.js', O = 'src/core/Object3D.js',
-	W = 'src/renderers/webgl/WebGLShadowMap.js', R = 'src/wasm/render.js', G = 'src/wasm/geom.js', K = 'src/wasm/raycast.js', T = 'src/wasm/batched.js', P = 'src/objects/BatchedMesh.js';
+	W = 'src/renderers/webgl/WebGLShadowMap.js', R = 'src/wasm/render.js', G = 'src/wasm/geom.js', K = 'src/wasm/raycast.js', T = 'src/wasm/batched.js', P = 'src/objects/BatchedMesh.js', L = 'src/renderers/WebGLRenderer.js';
 
 // What a JS-driven child writes into a matrix above it is read again after its turn (heldAbove, slab.js), which covers most of
 // what the two groups marked TWO protect: they lose both.
@@ -17,7 +17,8 @@ const TWO = [ 'if ( _ran !== ran && ( nex > 0 || late.m.length > 0 ) ) {', 'if (
 const MUTANTS = [ // what is broken, file, from, to (from and to: one text or several), the cases that see it, why none does if that is known
 	[ 'second copy: its model-view matrix in the draw', V, '// one load from the object (a draw loop sees many classes); the rest from the handle\n\tif ( h === undefined ) return o[ kMV ] || o.modelViewMatrix;', '\n\tif ( h === undefined ) return o[ kMV ] || newMV( o );', 'copy: mesh' ],
 	[ 'second copy: its model-view matrix in the upload', V, 'const h = o[ kSlot ];\n\tif ( h === undefined ) return o[ kMV ] || o.modelViewMatrix;', 'const h = o[ kSlot ];\n\tif ( h === undefined ) return o[ kMV ] || newMV( o );', 'copy: mesh' ],
-	[ 'second copy: its normal matrix', V, 'return o[ kNM ] || o.normalMatrix;', 'return o[ kNM ];', 'copy: mesh' ],
+	[ 'second copy: its normal matrix in the draw', L, '( object[ kNM ] || object.normalMatrix ).getNormalMatrix(', 'object[ kNM ].getNormalMatrix(', 'copy: mesh' ],
+	[ 'second copy: its normal matrix in the upload', L, '_nmU.setValue( _gl, object[ kNM ] || object.normalMatrix );', '_nmU.setValue( _gl, object[ kNM ] );', 'copy: mesh' ],
 	[ 'second copy: two geometries with one id share a binding state', B, 'if ( state.b !== null ) clear( state.b );\n\tif ( quiet === false ) return;', 'if ( quiet === false ) { if ( state.b !== null ) clear( state.b ); return; }', 'copy: ' ],
 	...[ 'matrixAutoUpdate', 'matrixWorldAutoUpdate', 'pivot', 'matrix', 'matrixWorld' ].map( f => [ 'class field ' + f, S, `( hasOwn.call( o, '${f}' ) &&`, '( false &&', 'field: ' + f ] ),
 	[ 'class field matrixWorldNeedsUpdate', S, '( hasOwn.call( o, \'matrixWorldNeedsUpdate\' ) &&', '( false &&', 'field: an object on' ],
