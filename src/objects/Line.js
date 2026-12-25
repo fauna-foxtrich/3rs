@@ -10,7 +10,7 @@ import { Float32BufferAttribute } from '../core/BufferAttribute.js';
 import { warn } from '../utils.js';
 import { dataLine } from '../wasm/data.js';
 import { worldOf } from '../wasm/slab.js';
-import { raysFor } from '../wasm/pick.js';
+import { raysFor, stockRays, RAY_LINE } from '../wasm/pick.js';
 
 const _vStart = /*@__PURE__*/ new Vector3();
 const _vEnd = /*@__PURE__*/ new Vector3();
@@ -54,7 +54,7 @@ class Line extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Line.prototype ); } // 3rs cull
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Line.prototype ); stockRays.set( _stockRaycast, RAY_LINE ); } // 3rs cull, raywalk
 
 		/**
 		 * This flag can be used for type testing.
@@ -393,6 +393,7 @@ function checkIntersection( object, raycaster, ray, thresholdSq, a, b, i ) {
 // 3rs cull: three's own intersectsFrustum, taken at load (a pure expression) and marked on the first construction,
 // so that a bundle without Line does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Line.prototype.intersectsFrustum )();
+const _stockRaycast = /*@__PURE__*/ ( () => Line.prototype.raycast )();
 let _stockMarked = false;
 
 export { Line };

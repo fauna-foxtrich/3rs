@@ -101,7 +101,8 @@ function init() {
 
 }
 
-const R_LAY = 8, R_OID = 12, R_GEOM = 16, R_MAT = 20, R_CF = 24, R_KIND = 25, R_CF2 = 26;
+export const R_LAY = 8, R_GEOM = 16;
+const R_OID = 12, R_MAT = 20, R_CF = 24, R_KIND = 25, R_CF2 = 26;
 /** Byte of the object column the shadow organ's bits live in (SF_*); `recordOf( o ) + R_SF`. */
 export const R_SF = 27;
 export const SF_CAST = 1, SF_RECEIVE = 2, SF_BLIND = 4;

@@ -10,7 +10,7 @@ import { Triangle } from '../math/Triangle.js';
 import { BackSide, FrontSide } from '../constants.js';
 import { MeshBasicMaterial } from '../materials/MeshBasicMaterial.js';
 import { BufferGeometry } from '../core/BufferGeometry.js';
-import { pick } from '../wasm/pick.js';
+import { pick, stockRays, RAY_MESH } from '../wasm/pick.js';
 import { own } from '../wasm/getters.js';
 import { worldOf } from '../wasm/slab.js';
 
@@ -61,7 +61,7 @@ class Mesh extends Object3D {
 
 		super();
 
-		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Mesh.prototype ); own.mesh = _stock; } // 3rs cull, raycast
+		if ( _stockMarked === false ) { _stockMarked = true; markStockFrustumTest( _stockIntersectsFrustum, Mesh.prototype ); own.mesh = _stock; stockRays.set( _stock.raycast, RAY_MESH ); } // 3rs cull, raycast
 
 		/**
 		 * This flag can be used for type testing.
@@ -591,6 +591,6 @@ function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, n
 // so that a bundle without Mesh does not keep it
 const _stockIntersectsFrustum = /*@__PURE__*/ ( () => Mesh.prototype.intersectsFrustum )();
 let _stockMarked = false;
-const _stock = /*@__PURE__*/ ( ( proto = Mesh.prototype ) => ( { proto, getVertexPosition: proto.getVertexPosition, getVertexAttribute: proto.getVertexAttribute, _computeIntersections: proto._computeIntersections } ) )(); // 3rs raycast: likewise
+const _stock = /*@__PURE__*/ ( ( proto = Mesh.prototype ) => ( { proto, getVertexPosition: proto.getVertexPosition, getVertexAttribute: proto.getVertexAttribute, _computeIntersections: proto._computeIntersections, raycast: proto.raycast } ) )(); // 3rs raycast: likewise
 
 export { Mesh };
