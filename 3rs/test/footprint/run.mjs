@@ -3,7 +3,7 @@
 // cold, and the cost of a small scene follows the number of them more than the work. No quiet machine
 // is needed: the counts are the same on any machine. Both libraries load from src/ into one page (page.html), each renders the
 // same scenes; a function counts if it ran at least once a render.
-//   node 3rs/test/footprint/run.mjs   env: STOCK_TREE (as the other tests), PORT (8597), N (renders counted, 20), LIST (a scene: also name
+//   node 3rs/test/footprint/run.mjs   env: TREE (the checkout to count, default this one), STOCK_TREE (as the other tests), PORT (8597), N (renders counted, 20), LIST (a scene: also name
 //   the functions of ours whose name and file stock has no function a render for)
 // Exit 1 if a row's count for this tree is over its limit in LIMITS: each limit is the count when it was set, so the
 // number can only go down. Lower a limit when a change brings a row below it.
@@ -14,13 +14,13 @@ import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
 import { pristine } from '../../stock.mjs';
 
-const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' );
+const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( process.env.TREE || path.join( here, '../../..' ) );
 // [ scene, full-screen quads drawn after it ]: functions a render of this tree, at most (set 2026-12-24, fix/small-scenes)
 const LIMITS = [
 	[ 'empty', 0, 87 ],
 	[ 'quad', 0, 157 ],
 	[ '5 meshes', 0, 207 ],
-	[ 'mixed', 0, 278 ],
+	[ 'mixed', 0, 275 ],
 	[ '50 meshes', 4, 230 ]
 ];
 const STOCK = pristine( { full: true } ), PORT = + ( process.env.PORT || 8597 ), N = + ( process.env.N || 20 );
