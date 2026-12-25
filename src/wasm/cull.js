@@ -678,7 +678,9 @@ function ensureKeys( rows ) {
 // Mac, paced, ab.mjs (two builds alternating in one page, both orders, 6 rounds x 60 frames), median render() of 24
 // against 4: 5 meshes 0.89 (about 30 us faster); empty, quad, mixed ~60, 50 meshes + 4 quads, bloom-like passes,
 // 1500 meshes and the groups scene all within the A/A control (+-1.5% combined). Only scenes of 5..24 nodes move.
-const TINY = 24;
+// Under __3RS.alwaysWasm (read at load) it stays 4: the tests' scenes are small, and would test three's walk instead of this one.
+const TINY_SHIPPED = 24;
+export const TINY = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )() ? 4 : TINY_SHIPPED;
 
 let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();
