@@ -11,3 +11,5 @@ harness, the quiet-page rule, the verdicts and the 15 scenes as in 1a0fe94a-plan
 Known before this run: glass:4000 is slower than r10 back to back and faster when paced ( 1a0fe94a, 8e699845 ).
 6. If there is time before 8:00: Safari, then Firefox; stock, r10, r11; static:10000 and unique:10000, each scene in tabs of its own; geometric mean within a session.
 The apps' timing goes first.
+
+Added 02:18, after step 4: static:50000 leaned slower ( +2.1 %, z 1.9, interval holds 1 ); 24 new pairs of it alone, 31d574a4-since-again; these decide ( signed-rank |z| > 2 ).
