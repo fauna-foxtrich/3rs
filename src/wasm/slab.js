@@ -2263,7 +2263,7 @@ function walkListed( o, parentPos, isNew ) {
 // An object held in a deep Proxy (Vue's reactive state) gives a proxy of its array, whose elements are proxies: array and copy
 // are taken by the same road, so they agree; objects are told apart by slot, orders by stamp, never by identity.
 
-function kidList() { return { i: [], arr: [], snap: [], pos: [], late: 0, run: 0, next: 0, open: [], ci: [], cp: [] }; }
+function kidList() { return { swaps: _swaps, i: [], arr: [], snap: [], pos: [], late: 0, run: 0, next: 0, open: [], ci: [], cp: [] }; }
 const NO_KIDS = [];
 
 function listKids( list, o, children, pos ) {
@@ -2374,7 +2374,21 @@ function kidsHold( c, from, to, b ) {
 export function kidsThen( c, node ) {
 
 	const j = c.kids.i.indexOf( node[ kI ] );
-	return j === - 1 ? kidsOf( node ) : c.kids.arr[ j ];
+	if ( j !== - 1 ) return c.kids.arr[ j ];
+	for ( const x of _swapped !== null && _swapped.get( node ) || NO_KIDS ) if ( x.at > c.kids.swaps ) { const was = x.ref.deref(); if ( was !== undefined ) return was; }
+	return kidsOf( node );
+
+}
+
+// holdKids() finds the passes under way by way of the parents, and user code may have cut that way before it gave an object
+// another array ( p.removeFromParent(); p.children = []; from inside a child's update ). So each array replaced is noted
+// with the object too. A WeakRef keeps what it names until the running job ends: as long as any pass, and no longer.
+let _swaps = 0, _swapped = null;
+export function swapKids( o ) {
+
+	const old = ( _swapped || ( _swapped = new WeakMap() ) ).get( o ), l = old === undefined ? [] : old.filter( x => x.ref.deref() !== undefined );
+	l.push( { ref: new WeakRef( o[ kChildren ] ), at: ++ _swaps } );
+	_swapped.set( o, l );
 
 }
 
