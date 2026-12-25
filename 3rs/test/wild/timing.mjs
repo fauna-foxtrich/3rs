@@ -3,7 +3,8 @@
 //   WILD=DIR node 3rs/test/wild/timing.mjs --go                does it. 
 //   WILD=DIR node 3rs/test/wild/timing.mjs --stop              ends the run it is in at once, with its Chrome on the Mac, and then the rest ( by the file DIR/STOP: made alone, it stops after
 //                                                              the run it is in, two and a half minutes at most ). To go on: remove DIR/STOP and say --go again
-//   WILD=DIR node 3rs/test/wild/timing.mjs --sum               the table of what is done, at any time
+//   WILD=DIR node 3rs/test/wild/timing.mjs --sum               the table of what is done, at any time ( --commit acaf7399: of an earlier 3rs, whose files are gone )
+//   --there FOLDER   with --go: the built apps are copied to that folder of the Mac first, and served and played from there: the network carries nothing during a run ( --copy: only the copy )
 //   [--builds stock,r10,r11] [--apps chili3d,fps] [--rounds 5] [--more chili3d:9]
 // One run is one session of one build in a new Chrome ( mac.mjs: no window, muted ), and one hold of LOCK, 295 s at most. A round is one run of each build;
 // their order changes from round to round. Round 1 of every app comes before round 2 of any, so what is there at any time is even.
@@ -11,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { APPS } from './apps.mjs';
 
 const W = path.resolve( process.env.WILD ), LOCK = process.env.LOCK || '/home/giblfiz/hearth/.3rs-mac.lock', LIMIT = Number( process.env.LIMIT || 295 );
@@ -19,7 +20,7 @@ const argv = process.argv.slice( 2 ), has = k => argv.includes( '--' + k ), opt 
 const builds = opt( 'builds', 'stock,r10,r11' ).split( ',' ), rounds = Number( opt( 'rounds', 5 ) ), more = Object.fromEntries( opt( 'more', 'chili3d:9' ).split( ',' ).map( s => s.split( ':' ) ) );
 const SECONDS = { 'cuberun': 101, 'minecraft': 78, 'server-survival': 145, 'chili3d': 102, 'gltf-viewer': 52, 'fps': 86, 'o3dv': 62, 'o3dv-building': 44 }, OVER = 4; // a run on the M1 Max, as measured for release 10; and what lies between two
 const PARTS = { 'chili3d': { 'turning': [ 125, 415 ], 'hovering': [ 425, 520 ] } };
-const apps = opt( 'apps', Object.keys( SECONDS ).join() ).split( ',' ), commit = JSON.parse( fs.readFileSync( path.join( W, 'threes', builds.at( - 1 ), 'package.json' ) ) ).gitHead.slice( 0, 8 ), DIR = path.join( W, 'timing', commit );
+const apps = opt( 'apps', Object.keys( SECONDS ).join() ).split( ',' ), commit = opt( 'commit' ) || JSON.parse( fs.readFileSync( path.join( W, 'threes', builds.at( - 1 ), 'package.json' ) ) ).gitHead.slice( 0, 8 ), DIR = path.join( W, 'timing', commit );
 const file = ( app, round, build ) => path.join( DIR, `${ app }.${ round }.${ build }.json` );
 
 const orders = [ [ 0, 1, 2 ], [ 2, 1, 0 ], [ 1, 2, 0 ], [ 0, 2, 1 ], [ 2, 0, 1 ], [ 1, 0, 2 ] ]; // of three builds each is first, second and last equally often in six rounds
@@ -46,18 +47,36 @@ if ( has( 'stop' ) ) {
 
 }
 
+const THERE = opt( 'there' ), LEND = `. ~/3rs/tools/env.sh; cd ${ THERE } && WILD=${ THERE }/work`; // node and puppeteer are the bed's
+const ssh = ( cmd, o = {} ) => spawnSync( 'ssh', [ '-o', 'ConnectTimeout=20', 'mac', cmd ], { encoding: 'utf8', maxBuffer: 1 << 28, ...o } );
+if ( has( 'one' ) && THERE ) { // a run, inside the lock, by the copy there: waits for it and fetches what it wrote
+
+	const [ app, round, build ] = argv.slice( argv.indexOf( '--one' ) + 1 ), name = path.basename( file( app, round, build ) ), at = `${ THERE }/work/timing/${ commit }/${ name }`;
+	if ( fs.existsSync( path.join( W, 'STOP' ) ) ) process.exit( 3 );
+	fs.writeFileSync( PID, String( process.pid ) ); process.on( 'exit', () => fs.rmSync( PID, { force: true } ) );
+	process.on( 'SIGTERM', () => { ssh( `P=$(cat ${ THERE }/work/timing.pid) && case "$(ps -ww -o command= -p $P)" in *timing.mjs*) kill $P;; esac; sleep 3` ); process.exit( 1 ); } );
+	const child = spawn( 'ssh', [ '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', 'mac', `${ LEND } GATE_PORT=${ process.env.GATE_PORT || 8776 } LIMIT=${ LIMIT - 10 } node repo/3rs/test/wild/timing.mjs --host here --builds ${ builds.join() } --one ${ app } ${ round } ${ build }` ], { stdio: [ 'ignore', 'inherit', 'inherit' ] } );
+	const code = await new Promise( r => child.on( 'close', r ) );
+	const got = ssh( `cat ${ at }` ).stdout; let r = null; try { r = JSON.parse( got ); } catch { /* none */ }
+	if ( r === null || r.print !== print( app, build ) ) { console.log( r === null ? `no record from there ( ${ code } )` : `${ app } ${ build } there is not the one here: copy it again` ); process.exit( 1 ); }
+	fs.mkdirSync( DIR, { recursive: true } ); fs.writeFileSync( file( app, round, build ) + '.new', got ); fs.renameSync( file( app, round, build ) + '.new', file( app, round, build ) );
+	process.exit();
+
+}
+
 if ( has( 'one' ) ) { // a run, inside the lock: --one APP ROUND BUILD
 
 	const [ app, round, build ] = argv.slice( argv.indexOf( '--one' ) + 1 );
 	if ( fs.existsSync( path.join( W, 'STOP' ) ) ) process.exit( 3 );
 	fs.writeFileSync( PID, String( process.pid ) ); process.on( 'exit', () => fs.rmSync( PID, { force: true } ) );
+	setTimeout( () => { console.log( 'over the time' ); process.kill( process.pid, 'SIGTERM' ); }, LIMIT * 1000 ).unref(); // whoever waits for it may be cut off
 	const { session } = await import( './run.mjs' ), { chrome, on } = await import( './mac.mjs' );
 	for ( let i = 0; i < 6 && Number( on( 'ps -Ao %cpu,command | awk \'/mdworker|\\/mds|mds_stores/{m+=$1} END{print int(m)}\'' ) ) > 20; i ++ ) await new Promise( r => setTimeout( r, 5000 ) ); // Spotlight at work
 	const load = () => on( 'sysctl -n vm.loadavg' ), before = load(), t = Date.now(), r = await session( app, APPS[ app ], build, null, chrome, true ), seconds = ( Date.now() - t ) / 1000, few = a => a.map( x => + x.toFixed( 3 ) );
 	const broke = r.notes.filter( n => /BROKE|pageerror/.test( n ) );
 	if ( broke.length || ! r.js?.length ) { console.log( `${ app } ${ build }: ${ broke.join( '; ' ) || 'no frames' }` ); process.exit( 1 ); }
 	const f = file( app, round, build ); fs.mkdirSync( DIR, { recursive: true } );
-	fs.writeFileSync( f + '.new', JSON.stringify( { app, round: Number( round ), build, print: print( app, build ), when: new Date().toISOString(), seconds, load: [ before, load() ], js: few( r.js ), render: few( r.render ), done: few( r.done ), calls: r.calls, objects: r.objects } ) ); fs.renameSync( f + '.new', f ); // whole or not at all
+	fs.writeFileSync( f + '.new', JSON.stringify( { app, round: Number( round ), build, print: print( app, build ), when: new Date().toISOString(), seconds, load: [ before, load() ], js: few( r.js ), render: few( r.render ), done: few( r.done ), calls: r.calls, objects: r.objects, missing: r.missing, refused: r.refused.length } ) ); fs.renameSync( f + '.new', f ); // whole or not at all
 	console.log( `${ new Date().toTimeString().slice( 0, 8 ) } ${ app } round ${ round } ${ build }: ${ r.js.length } frames, ${ seconds.toFixed( 0 ) } s, page JavaScript ${ ( r.js.reduce( ( a, b ) => a + b, 0 ) / r.js.length ).toFixed( 3 ) } ms, load ${ before }` );
 	process.exit();
 
@@ -66,7 +85,7 @@ if ( has( 'one' ) ) { // a run, inside the lock: --one APP ROUND BUILD
 const prints = {}, done = ( { app, round, build } ) => { // the run, if it is there and of the files that are there now
 
 	const f = file( app, round, build ); if ( ! fs.existsSync( f ) ) return null;
-	const r = JSON.parse( fs.readFileSync( f ) ); return r.print === ( prints[ app + build ] ??= print( app, build ) ) ? r : null;
+	const r = JSON.parse( fs.readFileSync( f ) ); return opt( 'commit' ) || r.print === ( prints[ app + build ] ??= print( app, build ) ) ? r : null;
 
 };
 const hours = s => `${ Math.floor( s / 3600 ) } h ${ String( Math.round( s % 3600 / 60 ) ).padStart( 2, '0' ) } min`, long = l => l.reduce( ( s, j ) => s + SECONDS[ j.app ] + OVER, 0 );
@@ -107,12 +126,38 @@ if ( has( 'sum' ) ) {
 const rest = jobs.filter( j => done( j ) === null );
 for ( const app of apps ) for ( const b of builds ) prints[ app + b ] ??= print( app, b ); // every build is there
 console.log( `${ builds.join( ' / ' ) }, 3rs ${ commit }: ${ jobs.length } runs, ${ hours( long( jobs ) ) } of the Mac in all; to do: ${ rest.length }, ${ hours( long( rest ) ) }; the longest hold about ${ Math.max( ...apps.map( a => SECONDS[ a ] ) ) + OVER } s, ${ LIMIT } s at most` );
-if ( ! has( 'go' ) ) process.exit();
+if ( ! has( 'go' ) && ! has( 'copy' ) || opt( 'commit' ) ) process.exit();
 if ( fs.existsSync( path.join( W, 'STOP' ) ) ) { console.log( 'DIR/STOP is there: remove it first' ); process.exit( 1 ); }
+
+// A session is a few thousand questions and answers over the network: with a slow one it passes LIMIT. What a frame takes does not depend on it. So: wait, outside the lock
+const address = spawnSync( 'ssh', [ '-G', 'mac' ], { encoding: 'utf8' } ).stdout?.match( /^hostname (.*)$/m )?.[ 1 ], far = () => Number( spawnSync( 'ping', [ '-c', '10', '-i', '0.2', '-q', address ], { encoding: 'utf8' } ).stdout.match( /= [\d.]+\/([\d.]+)/ )?.[ 1 ] ?? Infinity );
+async function near() {
+
+	for ( let i = 0, ms; ( ms = far() ) > 40 && ! fs.existsSync( path.join( W, 'STOP' ) ); i ++ ) { if ( i % 20 === 0 ) console.log( `${ new Date().toTimeString().slice( 0, 8 ) } waiting for the network: ${ ms.toFixed( 0 ) } ms to the Mac and back` ); await new Promise( r => setTimeout( r, 30000 ) ); }
+
+}
+
+if ( THERE ) { // the harness and the builds, no more: only what differs from what is there
+
+	const root = path.resolve( import.meta.dirname, '../../..' ), run = ( ...a ) => { // in holds of the lock like any other work there; what is cut off goes on in the next
+
+		for ( let i = 0; i < 30; i ++ ) if ( spawnSync( 'flock', [ LOCK, 'timeout', '120', 'rsync', '-a', '--delete', '--partial', ...a ], { stdio: [ 'ignore', 'inherit', 'ignore' ] } ).status === 0 ) return;
+		console.log( 'the copy failed: ' + a.at( - 2 ) ); process.exit( 1 );
+
+	};
+	if ( ssh( `. ~/3rs/tools/env.sh; mkdir -p ${ THERE }/work && cd ${ THERE } && mkdir -p repo && echo '{ "type": "module" }' > repo/package.json && ln -sfn ~/3rs/three-r187/node_modules repo/node_modules && node -v`, { stdio: 'ignore' } ).status !== 0 ) { console.log( 'no node there' ); process.exit( 1 ); }
+	run( '-R', ...[ '3rs/test/wild', '3rs/test/ecosystem/shim.js', 'examples/models/gltf' ].map( f => `${ root }/./${ f }` ), `mac:${ THERE }/repo/` );
+	for ( const f of new Set( [ ...apps.flatMap( a => [ ...builds.map( b => path.join( path.relative( W, fs.realpathSync( path.join( W, a, 'out' ) ) ), b ) ), ...( fs.existsSync( path.join( W, a, 'extra' ) ) ? [ `${ a }/extra` ] : [] ), ...( APPS[ a ].like ? [ `${ a }/out` ] : [] ) ] ), ...builds.flatMap( b => [ `threes/${ b }/package.json`, `threes/${ b }/examples/jsm/libs` ] ) ] ) ) run( '-R', `${ W }/./${ f }`, `mac:${ THERE }/work/` );
+	console.log( `copied to the Mac: ${ ssh( `du -sh ${ THERE }` ).stdout.trim() }` );
+
+}
+
+if ( ! has( 'go' ) ) process.exit(); // --copy: no more than that
 
 let failed = 0, broken = [];
 for ( const list of [ rest, broken ] ) for ( const j of list ) { // what failed once is tried again at the end
 
+	if ( address && ! THERE ) await near();
 	if ( fs.existsSync( path.join( W, 'STOP' ) ) ) { console.log( 'stopped: DIR/STOP' ); process.exit( 1 ); } // without a wait for the lock
 	const r = spawnSync( 'flock', [ LOCK, 'timeout', '-k', '20', String( LIMIT ), process.execPath, import.meta.filename, ...argv.filter( a => a !== '--go' ), '--one', j.app, String( j.round ), j.build ], { stdio: 'inherit' } );
 	if ( r.status === 3 ) { console.log( 'stopped: DIR/STOP' ); process.exit( 1 ); }
