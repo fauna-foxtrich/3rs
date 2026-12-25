@@ -36,7 +36,7 @@ minecraft's we looked into. Dummy work put just before `render()` makes it short
 
 **Until the GPU is done,** 11 / stock: building 0.72, minecraft 0.88, Server Survival 0.93, chili3d 0.97 (hovering 0.82), small models 0.98, three-fps 1.00, cuberun 1.02, three-gltf-viewer 1.02.
 
-What it does not show: one machine, one browser, no display of 120 Hz, no phone. Left out: round 1 of Server Survival, where the release 10 run drew one random number more and the game took another course (1,426 frames differ); and frames whose draws are not the same in every run (15 of 2,365 in three-gltf-viewer, 1 of 828 in the building).
+What it does not show: one machine, one browser, no display of 120 Hz, no phone. **The harness sets `globalThis.__3RS = {}` in every page; a real page does not, and there release 11 spends about 3 us more in every `render()`** (found after publishing; measured on an i3-10100F, not on this Mac). cuberun, with about 15 calls a frame, would lose some 2 % more; the others, with one or two, next to nothing. Left out: round 1 of Server Survival, where the release 10 run drew one random number more and the game took another course (1,426 frames differ); and frames whose draws are not the same in every run (15 of 2,365 in three-gltf-viewer, 1 of 828 in the building).
 Milliseconds do not compare with the first study's: those apps came over the network. All sums: [`wild-data/31d574a4-sum.txt`](wild-data/31d574a4-sum.txt); again: `node 3rs/test/wild/timing.mjs --go`, `--sum`.
 
 # The first study: release 10 (2026-12-24)

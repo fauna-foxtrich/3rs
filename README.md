@@ -46,7 +46,7 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost, and every object some bookkeeping. Scenes of up to 24 objects now go to three's own code, and still cost more than in three: measured before that change, an empty scene took 1.36 of its time and five meshes 1.31. A mixed test scene of 60 objects takes 0.78.
 
-**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **Since release 11 two of them get much faster, most change little, and two are slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, so lower is faster; the median of four to six rounds:
+**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **Since release 11 two of them get much faster, most change little, and two are slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, so lower is faster; the median of four to six rounds. Our test harness hides a cost of about 3 µs per `render()` call that a real page pays in release 11, about 2% more for cuberun; the fix is written and comes with the next release:
 
 | app | draws a frame | release 10 | release 11 |
 |---|---|---|---|
