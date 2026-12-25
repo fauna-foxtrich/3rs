@@ -177,7 +177,7 @@ export function nmR( o ) {
 /**
  * The draw loop's JS path (WebGLRenderer.renderObject): both matrices are about to be overwritten whole by three's own
  * math. Clears both column bits with one state read and returns the modelViewMatrix; the normalMatrix is then
- * nmOf( object ) (made with it). No hand-out. Objects without a slot carry their own matrices under kMV / kNM too.
+ * `object[ kNM ] || object.normalMatrix` (made with it). No hand-out. Objects without a slot carry their own matrices under kMV / kNM too.
  * (Measured, s4pair: a module `let` for the second matrix, or the `f === undefined` early return with the own
  * properties, cost the JS path some 7 to 15 % per draw against reading the two properties.)
  */
@@ -193,7 +193,7 @@ export function mvBoth( o ) {
 
 /**
  * setProgram's upload of both: brings the two matrices up to date (from the column where a kernel published the last
- * value) and returns the modelViewMatrix; the normalMatrix is then nmOf( object ). No hand-out. The column copy is
+ * value) and returns the modelViewMatrix; the normalMatrix is then `object[ kNM ] || object.normalMatrix`. No hand-out. The column copy is
  * out of line so that the usual case (nothing published since three's own math, or already synced) stays small.
  * `nm === false`: the program has no normalMatrix uniform (the shadow pass's depth / distance materials), so the
  * normal matrix is left where it is current (render seam S5: after a FAST draw it is the column, and the shadow
@@ -208,9 +208,6 @@ export function mvSync( o, nm ) {
 	return h.mv || newMV( o );
 
 }
-
-/** The normalMatrix that goes with what mvBoth / mvSync returned: `object[ kNM ]`, or the public one of another copy's object. */
-export function nmOf( o ) { return o[ kNM ] || o.normalMatrix; }
 
 function syncSlow( o, f, s, nm ) {
 

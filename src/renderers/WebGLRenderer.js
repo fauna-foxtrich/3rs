@@ -2238,7 +2238,7 @@ class WebGLRenderer {
 
 			const modelViewMatrix = mvBoth( object ); // 3rs S4: the two matrices without handing them out (mv.js)
 			modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, worldOfDraw( object ) );
-			( object[ kNM ] || object.normalMatrix ).getNormalMatrix( modelViewMatrix ); // mv.js nmOf, written out: one function less per draw
+			( object[ kNM ] || object.normalMatrix ).getNormalMatrix( modelViewMatrix ); // the normalMatrix that goes with mvBoth's, read in place: one function less per draw
 
 			material.onBeforeRender( _this, scene, camera, geometry, object, group );
 
@@ -2921,7 +2921,7 @@ class WebGLRenderer {
 			if ( head === true ) return program;
 			const _nmU = p_uniforms.map.normalMatrix; // 3rs: one lookup serves mvSync's question and the upload (WebGLUniforms.setValue's body)
 			p_uniforms.setValue( _gl, 'modelViewMatrix', mvSync( object, _nmU !== undefined ) ); // 3rs S4: up to date, not handed out; the normal matrix only where uploaded (mv.js)
-			if ( _nmU !== undefined ) _nmU.setValue( _gl, object[ kNM ] || object.normalMatrix ); // nmOf, written out
+			if ( _nmU !== undefined ) _nmU.setValue( _gl, object[ kNM ] || object.normalMatrix ); // the normalMatrix that goes with mvSync's
 			p_uniforms.setValue( _gl, 'modelMatrix', worldOfDraw( object ) );
 
 			// UBOs
