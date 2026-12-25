@@ -32,3 +32,8 @@ From a real app: Online3DViewer with a building (3,509 objects, 4,397 draws, 354
 - 22:40 The new plays found a second: three collects the uv channels in use in a set shared by all materials. A getParameters that user code interrupts leaves its channels to the first material the render
   inside asks for, whose key then has a uv too many; three works that out again at the next draw, the memo kept it. The memo now stands aside while channels are left over, and keeps no key if another program
   was asked for meanwhile. The same holds for a getter of a material's that renders, or throws in the render (play.mjs getter).
+- 23:00 glass:4000 slower than release 10 on the Mac (11.88 against 10.65 ms a frame, 1a0fe94a against 2c235675, frames back to back): not the page's JavaScript. The memo answers 800 of 800 in every frame.
+  Mac, 160 frames a mode, 3 pages a build in turn, medians: render() with the GPU let finish before each frame 5.8 against 9.8 ms, without the draws 4.8 against 8.6. Back to back the page's process
+  uses 7.6 ms of CPU in a frame of 11.9 (release 10: 11.0 of 10.7): it stands still for the rest, inside GL calls. The GPU process needs 10.3 to 10.6 ms a frame for either build, which is the floor of a frame;
+  once the page has run ahead of it for some 60 frames it needs 12.7 to 13.1, why is not known. Later in the same pages back to back is 9.6 against 10.4 in render(). Paced by vsync (60 Hz, a5732a's run)
+  6.4 to 6.8 against 10.3 to 10.6, no step in 240 frames. The 7.47 of before was with three builds sharing a page, where the GPU process had time to catch up. No change to the code.
