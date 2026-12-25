@@ -16,7 +16,7 @@
 //
 // Switch: __3RS.off with 'raywalk'.
 
-import { orderOf, orderHolds, kidsThen, organOff, slab, kI, kC, kSlot, kOrder, kForeign, XF_WORLD, HANDED_WORLD } from './slab.js';
+import { orderOf, orderHolds, kidsThen, pass, organOff, slab, kI, kC, kSlot, kOrder, kForeign, XF_WORLD, HANDED_WORLD } from './slab.js';
 import { kGeometry, kLayers, kStockFrustum as kStock, R_LAY, R_GEOM } from './cull.js';
 import { kidsOf, kChildren } from './kids.js';
 import { isValue, own, quietGeometry, quietMaterial, quietMesh } from './getters.js';
@@ -380,6 +380,7 @@ export function cast( root, kids, raycaster, intersects, walk ) {
 	if ( d.odd === true || plainCaster( raycaster ) === false || Array.isArray( intersects ) === false || intersects.push !== Array.prototype.push ) return decline();
 
 	c.busy ++; // (an order made by user code on the way is then another record: slab.js)
+	pass.depth ++;
 
 	try {
 
@@ -387,7 +388,7 @@ export function cast( root, kids, raycaster, intersects, walk ) {
 
 	} finally {
 
-		c.busy --;
+		c.busy --; if ( -- pass.depth === 0 ) pass.swapped = null;
 		forget();
 
 	}

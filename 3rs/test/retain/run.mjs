@@ -57,4 +57,7 @@ for ( shipped of [ '', '1' ] ) { // without minimum sizes, and with those of a r
 
 }
 
+const switches = spawnSync( process.execPath, [ '--expose-gc', here( './switches.mjs' ), tree ], { encoding: 'utf8', timeout: 180000 } ); // here only: does anything grow
+console.log( ( switches.stdout + switches.stderr.slice( - 1500 ) ).trim() );
+if ( switches.status !== 0 ) bad ++;
 process.exitCode = bad === 0 ? 0 : 1;

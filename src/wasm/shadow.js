@@ -37,7 +37,7 @@
 // material slots, CF_STALE).
 // World matrices are read by the kernel from the slab ( crate::world ) and by JS with worldOf( object ).
 
-import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen } from './slab.js';
+import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen, pass } from './slab.js';
 import { kidsOf } from './kids.js';
 import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum, cullHeldRecheck, cullGeometryRecheck } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, beforeUserCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
@@ -460,10 +460,10 @@ export function shadowWalk( ok, scene, camera, shadowCamera, light, layers, type
 
 		const ord = ok !== 0 ? orderOf( scene ) : null;
 		if ( ord !== null ) ord.busy ++; // user code may run in there and have the tree traversed: the record stays as it is (slab.js, buildOrder)
-		walking = true;
+		walking = true; pass.depth ++;
 		try { r = walk( ok, ord, camera, shadowCamera, light, layers, type, frustum, ctx ); } finally { // hold nothing of this scene or renderer until the next walk, whenever that is
 
-			walking = false;
+			walking = false; if ( -- pass.depth === 0 ) pass.swapped = null;
 			if ( ord !== null ) ord.busy --;
 			const w = WK;
 			// it threw (r not set): within a run the matrix caches are behind what was uploaded

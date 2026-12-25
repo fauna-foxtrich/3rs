@@ -20,5 +20,5 @@ export const NEWS_MUTANTS = [
 	[ 'matrix', 'Object.create( mesh, { matrix } ): taken for the mesh\'s', S, 'if ( hasOwn.call( o, kI ) === false && lent( o ) ) return false;', '' ],
 	[ 'matrix', 'Object.create( mesh, { matrixAutoUpdate } ): overwritten when it is added', S, 'Object.getOwnPropertyDescriptor( o, name ) || {', 'null || {' ],
 	[ 'matrix', 'Object.create( mesh ) in a scene held in a proxy: what it hides cannot be read through one', S, 'hidden = value => ( { value, configurable: true } )', 'hidden = value => ( { value } )' ],
-	[ 'matrix', 'children replaced below a link that was cut, inside an update', O, 'if ( this[ kChildren ] ) swapKids( this );', '' ]
+	[ 'matrix', 'children replaced below a link that was cut, inside an update', O, 'if ( pass.depth > 0 && this[ kChildren ] ) swapKids( this );', '' ]
 ];

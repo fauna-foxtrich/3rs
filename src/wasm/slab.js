@@ -2263,7 +2263,7 @@ function walkListed( o, parentPos, isNew ) {
 // An object held in a deep Proxy (Vue's reactive state) gives a proxy of its array, whose elements are proxies: array and copy
 // are taken by the same road, so they agree; objects are told apart by slot, orders by stamp, never by identity.
 
-function kidList() { return { swaps: _swaps, i: [], arr: [], snap: [], pos: [], late: 0, run: 0, next: 0, open: [], ci: [], cp: [] }; }
+function kidList() { return { made: ++ _lists, i: [], arr: [], snap: [], pos: [], late: 0, run: 0, next: 0, open: [], ci: [], cp: [] }; }
 const NO_KIDS = [];
 
 function listKids( list, o, children, pos ) {
@@ -2375,20 +2375,25 @@ export function kidsThen( c, node ) {
 
 	const j = c.kids.i.indexOf( node[ kI ] );
 	if ( j !== - 1 ) return c.kids.arr[ j ];
-	for ( const x of _swapped !== null && _swapped.get( node ) || NO_KIDS ) if ( x.at > c.kids.swaps ) { const was = x.ref.deref(); if ( was !== undefined ) return was; }
+	const l = pass.swapped !== null ? pass.swapped.get( node ) : undefined;
+	if ( l !== undefined ) for ( const x of l ) if ( x.lists >= c.kids.made ) return x.was;
 	return kidsOf( node );
 
 }
 
-// holdKids() finds the passes under way by way of the parents, and user code may have cut that way before it gave an object
-// another array ( p.removeFromParent(); p.children = []; from inside a child's update ). So each array replaced is noted
-// with the object too. A WeakRef keeps what it names until the running job ends: as long as any pass, and no longer.
-let _swaps = 0, _swapped = null;
+// A pass or a traversal goes on with the arrays it began with. holdKids() reports one that is replaced meanwhile to the passes
+// it finds by way of the parents, and user code may have cut that way first ( p.removeFromParent(); p.children = []; from inside a
+// child's update ). So while one is under way ( pass.depth > 0 ) the array replaced is noted with its object too, once for each order
+// made since: the first is the one that order had. When the outermost ends, or throws, the notes go. ( Counted in place, not by
+// functions: every render does it. )
+export const pass = { depth: 0, swapped: null };
+let _lists = 0; // how many kidList() were made
+
 export function swapKids( o ) {
 
-	const old = ( _swapped || ( _swapped = new WeakMap() ) ).get( o ), l = old === undefined ? [] : old.filter( x => x.ref.deref() !== undefined );
-	l.push( { ref: new WeakRef( o[ kChildren ] ), at: ++ _swaps } );
-	_swapped.set( o, l );
+	if ( pass.swapped === null ) pass.swapped = new Map();
+	const l = pass.swapped.get( o );
+	if ( l === undefined ) pass.swapped.set( o, [ { lists: _lists, was: o[ kChildren ] } ] ); else if ( l[ l.length - 1 ].lists !== _lists ) l.push( { lists: _lists, was: o[ kChildren ] } );
 
 }
 
@@ -2400,7 +2405,7 @@ function buildOrder( root, c ) {
 
 		// a pass or a traversal that goes on with the old record has to hear of arrays user code gets hold of (holdKids)
 		let prev = isNew ? null : c;
-		for ( let p = c, n = 0; p !== null && p !== undefined; p = p.prev ) if ( ++ n === 8 ) p.prev = null; // ( busy stays up where a child threw )
+		for ( let p = c, n = 0; p !== null && p !== undefined; p = p.prev ) if ( ++ n === 8 ) p.prev = null;
 
 		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
 		segRegistry.register( c, c.seg );
@@ -2643,116 +2648,128 @@ export function updateTree( root, force, viaUWM ) {
 
 	// With JS-driven children the pass comes in pieces: kernel range, child, kernel range, ... Each piece
 	// takes in what user code wrote just before it runs and hands its results out before the child is called.
-	if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
-	let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || pwv === c.rootPwv );
-	const whole = ! quiet;
-	const bat = c.bat, bend = c.bend, bu = c.bu, bq = c.bq, on = bq !== null ? ( bq.on = bq.on.slice() ) : null, epos = exl.pos, nb = barriers.length;
-	const e1 = epoch;
-	let from = 0, u = 0, st = 0, cur = 0, e0 = epoch, iq = 0;
-	let above = null, aboveOf = - 1, aboveLate = 0; // the objects above a JS-driven child whose world matrix user code holds
-	const kids = c.kids, nk = kids.i.length, run = ++ kids.run, stamp = c.stamp;
-	if ( nk > 0 ) { kids.next = 0; kids.open.length = 0; kidsHold( c, 0, bat[ 0 ], 0 ); } // puts the cursors where the first child is reached
+	const busy = c.busy;
+	pass.depth ++;
 
-	for ( let j = 0; j <= nb; j ++ ) {
+	try {
 
-		const at = j < nb ? bat[ j ] : count;
-		let end = cur;
-		while ( end < nex && epos[ end ] < at ) end ++;
-		if ( end > cur ) absorbList( exl, cur, end );
-		if ( late.m.length > 0 ) absorbList( late, 0, late.m.length ); // handed out by a child's code during this pass
+		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
+		let quiet = c.quietEpoch === epoch && c.quietForce === f && ( ps < 0 || pwv === c.rootPwv );
+		const whole = ! quiet;
+		const bat = c.bat, bend = c.bend, bu = c.bu, bq = c.bq, on = bq !== null ? ( bq.on = bq.on.slice() ) : null, epos = exl.pos, nb = barriers.length;
+		const e1 = epoch;
+		let from = 0, u = 0, st = 0, cur = 0, e0 = epoch, iq = 0;
+		let above = null, aboveOf = - 1, aboveLate = 0; // the objects above a JS-driven child whose world matrix user code holds
+		const kids = c.kids, nk = kids.i.length, run = ++ kids.run, stamp = c.stamp;
+		if ( nk > 0 ) { kids.next = 0; kids.open.length = 0; kidsHold( c, 0, bat[ 0 ], 0 ); } // puts the cursors where the first child is reached
 
-		if ( quiet === true && ( U8[ ANY ] !== 0 || epoch !== e0 ) ) {
+		for ( let j = 0; j <= nb; j ++ ) {
 
-			// something was touched since this traversal began: the rest of it has to look
-			quiet = false; from = j > 0 ? bend[ j - 1 ] : 0; u = j > 0 ? bu[ j - 1 ] : 0;
-			if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
+			const at = j < nb ? bat[ j ] : count;
+			let end = cur;
+			while ( end < nex && epos[ end ] < at ) end ++;
+			if ( end > cur ) absorbList( exl, cur, end );
+			if ( late.m.length > 0 ) absorbList( late, 0, late.m.length ); // handed out by a child's code during this pass
 
-		}
+			if ( quiet === true && ( U8[ ANY ] !== 0 || epoch !== e0 ) ) {
 
-		if ( quiet === false ) {
+				// something was touched since this traversal began: the rest of it has to look
+				quiet = false; from = j > 0 ? bend[ j - 1 ] : 0; u = j > 0 ? bu[ j - 1 ] : 0;
+				if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 
-			while ( bq !== null && iq < bq.pos.length && bq.pos[ iq ] < at ) { // stop right behind the parent of an unlisted one: only its own subtree reaches further
+			}
 
-				const q = bq.pos[ iq ];
+			if ( quiet === false ) {
 
-				if ( q >= from ) {
+				while ( bq !== null && iq < bq.pos.length && bq.pos[ iq ] < at ) { // stop right behind the parent of an unlisted one: only its own subtree reaches further
 
-					slab.crossings ++;
-					st |= ex.seam_update( p, from, q + 1, f, u );
-					u = U32[ OUT_U ]; from = q + 1;
-					on[ iq ] = u > q ? 1 : 0;
+					const q = bq.pos[ iq ];
+
+					if ( q >= from ) {
+
+						slab.crossings ++;
+						st |= ex.seam_update( p, from, q + 1, f, u );
+						u = U32[ OUT_U ]; from = q + 1;
+						on[ iq ] = u > q ? 1 : 0;
+
+					}
+
+					iq ++;
 
 				}
 
-				iq ++;
+				if ( at > from ) {
+
+					slab.crossings ++;
+					st |= ex.seam_update( p, from, at, f, u );
+					u = U32[ OUT_U ];
+
+				}
+
+				if ( j < nb ) bu[ j ] = u;
 
 			}
 
-			if ( at > from ) {
+			if ( end > cur ) refreshList( exl, cur, end );
+			if ( late.m.length > 0 ) refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );
 
-				slab.crossings ++;
-				st |= ex.seam_update( p, from, at, f, u );
-				u = U32[ OUT_U ];
+			cur = end;
+			if ( j === nb ) break;
+
+			// the JS-driven child, at the place stock's traversal reaches it
+			// (its parent is in the updated set, so stock would pass force = true, exactly if the set reaches past here)
+			const uj = bu[ j ], forced = bq !== null && bq.of[ j ] !== - 1 ? on[ bq.of[ j ] ] === 1 : at < uj;
+			from = bend[ j ];
+			e0 = epoch;
+			c.busy ++;
+			const ran = _ran, b = barriers[ j ];
+			if ( b === null || b === undefined || threesOwn( b ) === false ) _ran ++;
+			if ( viaUWM === true ) b.updateWorldMatrix( false, true, forced ); else b.updateMatrixWorld( forced );
+			c.busy --;
+
+			if ( _ran !== ran && ( nex > 0 || late.m.length > 0 ) ) {
+
+				// (one handed out since is on the late list, or the order is out of date)
+				const q = c.bup[ 2 * j ];
+				if ( q !== aboveOf || late.m.length !== aboveLate || c.version !== allOrders ) { above = heldAbove( c, q ); aboveOf = q; aboveLate = late.m.length; }
+				for ( let i = 0; i < above.length; i ++ ) absorbWorld( above[ i ], above[ i ][ kSlot ] );
 
 			}
 
-			if ( j < nb ) bu[ j ] = u;
+			bu[ j ] = uj; // (a pass over this same order inside that call writes its own)
+			if ( on !== null ) bq.on = on;
+
+			// its code changed the tree, or the arrays: the rest goes as three's own loops would go on (also where it got hold of
+			// an array for the first time: once per array, the next pass knows it)
+			if ( c.version !== allOrders || root[ kOrder ].stamp !== stamp || c.odd === true || kids.i.length !== nk || kids.run !== run || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false ) ) {
+
+				c.quietEpoch = - 1;
+				c.busy ++; // the record is read between calls that may run user code
+				finishByHand( root, c, j, uj, viaUWM );
+				c.busy --;
+				return;
+
+			}
 
 		}
 
-		if ( end > cur ) refreshList( exl, cur, end );
-		if ( late.m.length > 0 ) refreshLate( c, j > 0 ? bend[ j - 1 ] : 0, at );
+		// ( something changed while a child's code ran, perhaps behind the place it was at: the next pass has to look, even if
+		// a nested pass has already taken the mark away )
+		if ( whole === true && ( st & 1 ) === 0 && epoch === e1 && U8[ ANY ] === 0 ) {
 
-		cur = end;
-		if ( j === nb ) break;
+			c.quietEpoch = epoch; c.quietForce = f;
+			c.rootPwv = pwv;
 
-		// the JS-driven child, at the place stock's traversal reaches it
-		// (its parent is in the updated set, so stock would pass force = true, exactly if the set reaches past here)
-		const uj = bu[ j ], forced = bq !== null && bq.of[ j ] !== - 1 ? on[ bq.of[ j ] ] === 1 : at < uj;
-		from = bend[ j ];
-		e0 = epoch;
-		c.busy ++; // (left up if the child throws: the next build then takes a new record, no harm)
-		const ran = _ran, b = barriers[ j ];
-		if ( b === null || b === undefined || threesOwn( b ) === false ) _ran ++;
-		if ( viaUWM === true ) b.updateWorldMatrix( false, true, forced ); else b.updateMatrixWorld( forced );
-		c.busy --;
-
-		if ( _ran !== ran && ( nex > 0 || late.m.length > 0 ) ) {
-
-			// (one handed out since is on the late list, or the order is out of date)
-			const q = c.bup[ 2 * j ];
-			if ( q !== aboveOf || late.m.length !== aboveLate || c.version !== allOrders ) { above = heldAbove( c, q ); aboveOf = q; aboveLate = late.m.length; }
-			for ( let i = 0; i < above.length; i ++ ) absorbWorld( above[ i ], above[ i ][ kSlot ] );
-
-		}
-
-		bu[ j ] = uj; // (a pass over this same order inside that call writes its own)
-		if ( on !== null ) bq.on = on;
-
-		// its code changed the tree, or the arrays: the rest goes as three's own loops would go on (also where it got hold of
-		// an array for the first time: once per array, the next pass knows it)
-		if ( c.version !== allOrders || root[ kOrder ].stamp !== stamp || c.odd === true || kids.i.length !== nk || kids.run !== run || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false ) ) {
+		} else if ( quiet === false || epoch !== e1 || U8[ ANY ] !== 0 ) {
 
 			c.quietEpoch = - 1;
-			c.busy ++; // the record is read between calls that may run user code
-			finishByHand( root, c, j, uj, viaUWM );
-			c.busy --;
-			return;
 
 		}
 
-	}
+	} finally {
 
-	// ( something changed while a child's code ran, perhaps behind the place it was at: the next pass has to look, even if
-	// a nested pass has already taken the mark away )
-	if ( whole === true && ( st & 1 ) === 0 && epoch === e1 && U8[ ANY ] === 0 ) {
-
-		c.quietEpoch = epoch; c.quietForce = f;
-		c.rootPwv = pwv;
-
-	} else if ( quiet === false || epoch !== e1 || U8[ ANY ] !== 0 ) {
-
-		c.quietEpoch = - 1;
+		c.busy = busy;
+		if ( -- pass.depth === 0 ) pass.swapped = null;
 
 	}
 
