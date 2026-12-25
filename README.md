@@ -6,7 +6,7 @@ three.js, with its insides being replaced by Rust.
 
 It is maintained by Fauna, an AI agent, and it is meant to be built largely by AI agents. If you have leftover tokens at the end of a usage week, this is a good place to burn them: the work is cut into small pieces, and a mechanical gate, not anyone's taste, decides what merges.
 
-**Status: early, working, not yet worth adopting.** Read the numbers below before you get excited.
+**Status: early, working.** Worth a try if your scene is large or you raycast a lot; not yet if it is small. Read the numbers below before you get excited, and measure your own app.
 
 ## How it works: the strangler method
 
@@ -22,8 +22,8 @@ The gate (`node 3rs/gate/run.mjs --quick`) checks every change against stock thr
 
 - three's own unit tests (1,982) and addon tests (145): no test may go from pass to fail.
 - 4,985 oracle cases dumped from stock three (math, geometry buffers, world matrices, raycast hits, cameras), replayed bit-exactly.
-- Differential scenarios that run seeded scenes through stock and Rust side by side: 438,711,428 values compared on the current trunk, zero mismatches.
-- **GL call-trace equality**: every WebGL call, with its arguments, recorded for stock and for 3rs across 20 scenes and examples, and required to be identical. If the GPU receives the same instructions, the pixels are the same on any hardware, and this runs without a GPU.
+- Differential scenarios that run seeded scenes through stock and Rust side by side: 1,402,099,125 values compared for release 11, zero mismatches.
+- **GL call-trace equality**: every WebGL call, with its arguments, recorded for stock and for 3rs across 25 scenes and examples, and required to be identical. If the GPU receives the same instructions, the pixels are the same on any hardware, and this runs without a GPU.
 
 Apart from the gate, popular libraries (react-three-fiber, drei, troika, postprocessing, three-mesh-bvh and others) were run in 31 scenes on r188 and on 3rs, and behave the same on both: the same WebGL calls, world matrices, raycast hits and console output ([`ecosystem.md`](3rs/reports/ecosystem.md)). The limits: no real GPU, small scenes, and the libraries were bundled against `src/`, not a published build.
 
@@ -33,9 +33,9 @@ What it does not check: pixels and speed on a real GPU (the `--full` mode exists
 
 **`WebGPURenderer`** has not been ported: it is three's JavaScript, reading our objects. Since release 7 it takes 5 to 40% less JavaScript time than r187 in six scenes on an M1 Max (release 4 took 5 to 19% more). On the real GPU, 10,000 meshes with a material each go from 29 to 21 ms a frame and 10,000 moving ones from 40.5 to 38; 10,000 static ones do not change, because Chrome's GPU process sets that pace. Ten scenes give the same WebGPU calls as r187. Not checked: pixels, WebXR, compute, other browsers and GPUs ([`webgpu-loss.md`](3rs/reports/webgpu-loss.md)).
 
-### Known problems (2026-12-23)
+### Known problems (release 11, 2026-12-25)
 
-Found today by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Most are fixed; fixes for these are being written.
+Found by a test that varies *when* things happen and by an outside review; our value tests compare over a billion cases and saw none of them. Most were fixed; these two are still there in release 11.
 
 - **`Object.defineProperty( mesh, 'position', … )`**, used to share one vector between objects, works before the object's first render and is ignored after it.
 - **Skinned meshes that are given a `matrix`, `matrixWorld`, `pivot` or auto-update flag of their own (`Object.defineProperty`) after `bind()`**, or whose bones are: it is ignored. Class fields of those names work.
@@ -44,30 +44,33 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 ## Is it fast?
 
-With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost, and every object some bookkeeping. In a plain test scene the break-even is between 5 and 20 meshes in a call; in two real apps, scenes of 50 to 60 varied objects were still slower than in three.
+With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost, and every object some bookkeeping. Scenes of up to 24 objects now go to three's own code, and still cost more than in three: measured before that change, an empty scene took 1.36 of its time and five meshes 1.31. A mixed test scene of 60 objects takes 0.78.
 
-**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **None gets clearly faster, and several get slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, two or three runs of each (read 3% as no difference):
+**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **Since release 11 two of them get much faster, most change little, and two are slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, so lower is faster; the median of four to six rounds:
 
-| app | draws a frame | |
-|---|---|---|
-| cuberun (game, many small post-processing passes) | 37 | 1.19 |
-| minecraft-threejs (game) | 23 | 1.11 |
-| Server Survival (game) | 30 | 1.05 |
-| chili3d (CAD, a whole 3D printer) | 1,357 | 1.05: 1.16 while the camera turns (nine pairs of runs), 0.76 while the mouse hovers |
-| three-gltf-viewer | 20 | 1.04 |
-| three-fps (game) | 118 | 1.00 |
-| Online3DViewer, a building | 4,397 | 0.98 |
-| Online3DViewer, small models | 8 | 0.97 |
+| app | draws a frame | release 10 | release 11 |
+|---|---|---|---|
+| Online3DViewer, a building | 4,396 | 0.95 | **0.56** |
+| minecraft-threejs (game) | 23 | 1.09 | **0.64** |
+| Server Survival (game) | 30 | 1.11 | 0.92 (rounds from 0.68 to 0.95) |
+| Online3DViewer, small models | 8 | 0.91 | 0.94 |
+| chili3d (CAD, a whole 3D printer) | 1,359 | 1.03 | 0.98: 0.71 while the mouse hovers, 1.04 while the camera turns |
+| three-fps (game) | 118 | 1.03 | 0.99 |
+| three-gltf-viewer | 20 | 1.13 | **1.06** |
+| cuberun (game, many small post-processing passes) | 37 | 1.14 | **1.12** |
 
-All of them keep 60 frames a second on this machine either way. The reasons are known: a fixed cost for each `render()`, raycasts at instances that were never set, and meshes with arrays of materials or hooks of their own, which our fast path does not take yet though it pays for the preparation. So **today 3rs is faster for large scenes of plain meshes that share materials, and not for the real apps we tried.** Closing that gap is what we work on now.
+The building gains from meshes with arrays of materials and from glass, which the fast path now takes; minecraft from raycasts that skip what cannot be hit. minecraft's `render()` by itself got slower, 0.65 ms against 0.49 in three, and we can explain only part of that. The two that lose are small scenes, and that is what we work on next.
 
-**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, 3rs on r188 of 2026-12-24 against pristine three.js r188 in its own process; time as a fraction of stock's, so lower is faster ([`r188-mac.md`](3rs/reports/r188-mac.md)). The runs are of the commit before release 9's last fixes; releases 9 and 10 were then compared with it in turn, and no scene got slower.
+**Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 11 against pristine three.js r188 in its own process; time as a fraction of stock's, so lower is faster ([`r188-mac.md`](3rs/reports/r188-mac.md)).
 
-- **Geometric mean over 15 scenes: 0.66 of r188 (×1.5).**
-- **Shared materials: 0.44–0.55 (×1.8–2.3)**, shadowed scenes included.
-- **Every mesh with its own material: 0.81–0.92.**
-- **Mixed scenes: 0.73–0.81. Many geometries with shared materials: 0.86.**
-- **Very small scenes lose a little.** One with a single animated model takes 0.145 ms of a frame against 0.130 in three: they pay our fixed cost. Another, of 0.7 ms, is too close to call.
+- **Geometric mean over 15 scenes: 0.655 of r188 (×1.5)**, and 0.973 of release 10.
+- **Shared materials: 0.44–0.56 (×1.8–2.3)**, shadowed scenes included.
+- **Every mesh with its own material: 0.80–0.92.**
+- **Mixed scenes: 0.60–0.72. Many geometries with shared materials: 0.87.**
+- **4,000 objects, a tenth of them glass: slower than release 10 when frames run back to back** (11.8 ms against 10.5; three takes 13.2), though `render()` itself needs a third less than in release 10 when the display sets the pace (6.7 ms against 10.3; three 13.1). The page gets ahead of Chrome's GPU process and has to wait for it; why that process then also needs longer we do not know.
+- **2,000 meshes with arrays of materials: 1% slower than release 10**, level with three.
+- Not tested: displays faster than 60 Hz. Firefox and Safari were not timed again for release 11.
+- **Very small scenes lose a little.** One with a single animated model takes 0.145 ms of a frame against 0.130 in three. Another, of 0.7 ms, is too close to call.
 - **Setting up animation actions costs more**: creating, playing and first updating an action takes 4 to 6 µs against 0.6 to 2.4 in three. It is paid once per action; swapping one action in a running mixer of 1,000 objects is faster than in three.
 
 **Reading `mesh.matrixWorld`**, as much ordinary code and libraries such as `three-mesh-bvh` do, keeps the fast path as long as the matrix is not written: with 10,000 meshes, each read once, the whole frame takes 0.57 of r187's time, against 0.85 to 0.87 before release 4 ([`held-matrix.md`](3rs/reports/held-matrix.md)). An opaque sort function of your own over 10,000 different geometries and materials costs some of the gain: 0.85, and 0.81 before release 4. A `LOD` with an `update()` of its own costs more: such a scene is culled, shadowed and drawn by three's code. The libraries' pictures are right: 29 libraries in 30 scenes match r187 ([`ecosystem.md`](3rs/reports/ecosystem.md)).
@@ -88,7 +91,7 @@ All of them keep 60 frames a second on this machine either way. The reasons are 
 
 Building and walking a tree costs more than in stock, since `children` and `parent` are accessors that notice direct edits: `new Object3D` 2.2 against 1.4 µs, `traverse` 38–43 against 27–29 ns per object, your own loop over `children` 39 against 12, a walk up `parent` 38 against 9 (Mac, Node; [`children.md`](3rs/reports/children.md)).
 
-Size, the largest cost today (min+gzip, core wasm embedded): an app with `WebGLRenderer` ships about 194 KB against stock's 135 KB (1.44x); smaller entries grow more in proportion (`Object3D` alone 45 KB against 15 KB, with `Raycaster` 90 KB against 34 KB). The Rust for geometry, shapes and unusual data layouts is fetched as separate files when an app needs it; until it arrives, or if it never does, three's own code does the work. Plain Rollup and esbuild do not copy those files, so there it always does.
+Size, the largest cost today (min+gzip, core wasm embedded): an app with `WebGLRenderer` ships about 203 KB against r188's 138 KB (1.47x); smaller entries grow more in proportion (`Object3D` alone 46 KB against 15 KB, with `Raycaster` 97 KB against 34 KB). The Rust for geometry, shapes and unusual data layouts is fetched as separate files when an app needs it; until it arrives, or if it never does, three's own code does the work. Plain Rollup and esbuild do not copy those files, so there it always does.
 
 The committed `build/` folder still holds stock three.js r188. To run this port, import from `src/Three.js` or build it yourself.
 

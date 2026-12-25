@@ -5,7 +5,7 @@ Release 11 first; below it the first study, of release 10 (2026-12-24).
 ## Release 11 (31d574a4) against stock r188 and release 10
 
 2026-12-25, 02:30 to 06:10 in the house. M1 Max, Chrome, on the GPU, headless, muted; the apps served and played on the Mac itself. Every app plays its recorded session on the three builds in turn, the order rotated.
-Eight rounds were planned; a restart of the machine that ran them ended it in the seventh, so there are five whole rounds (chili3d six, Server Survival four). Ratios are the median over the rounds, [least - most].
+Eight rounds were planned; an interruption ended it in the seventh, so there are five whole rounds (chili3d six, Server Survival four). Ratios are the median over the rounds, [least - most].
 
 All seven apps make the same WebGL calls and pictures on release 11 as on stock, without an error (cuberun and Server Survival on the second try: stock varies against itself there).
 
