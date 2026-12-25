@@ -15,10 +15,12 @@ export const EMPTY = {
 	'made of text': () => new Function()
 };
 
-/** Look like it, or nearly. `f` is code of the user's. */
+/** Look like it, or nearly. `f` is code of the user's. ( three gives raycast() two arguments: only a default of the third one is asked for ) */
 export const LIARS = {
-	'a default that does something': f => ( a = f() ) => {}, // eslint-disable-line no-unused-vars
-	'a default, function': f => function ( a = f() ) {}, // eslint-disable-line no-unused-vars
+	'a default that does something': f => ( c, l, a = f() ) => {}, // eslint-disable-line no-unused-vars
+	'a default, function': f => function ( c, l, a = f() ) {}, // eslint-disable-line no-unused-vars
+	'a default that is read': ( f, by = { get it() { return f(); } } ) => ( c, l, a = by.it ) => {}, // eslint-disable-line no-unused-vars
+	'a default that is read, function': ( f, by = { get it() { return f(); } } ) => function ( c, l, a = by.it ) {}, // eslint-disable-line no-unused-vars
 	'undefined is false here': () => new Function( 'let undefined = false; return () => undefined;' )(),
 	'undefined': () => () => undefined,
 	'false': () => () => false,
