@@ -1,6 +1,6 @@
 // Plays the apps fetch.mjs built, as shipped, on stock r188 and on 3rs, and compares the last two: every WebGL call of every frame, console and
 // errors, what the app says of itself, pictures at the same moments.
-//   WILD=DIR node 3rs/test/wild/run.mjs APP... [--variants own,stock,stock2,3rs ( or r10, r11 ... )] [--keep A-B: write the calls of those frames] [--headful]
+//   WILD=DIR node 3rs/test/wild/run.mjs APP... [--variants own,stock,stock2,3rs ( or r10, r11 ... )] [--keep A-B: write the calls of those frames] [--headful] [--short 300: ends each session after so many frames]
 // The page gets a browser profile of its own that lasts one run, and nothing but this server: Chrome sends every request here, as to a proxy, whatever
 // its address; what is not the app's (or a file of another host fetched before) is refused and listed. stock2: a second run of stock, which must agree with the first.
 // GATE_PORT (8770)
@@ -14,7 +14,7 @@ import { APPS, ours } from './apps.mjs';
 const W = path.resolve( process.env.WILD ), here = import.meta.dirname, root = path.resolve( here, '../../..' ), need = createRequire( path.join( root, 'package.json' ) );
 const puppeteer = need( 'puppeteer' ), { PNG } = need( 'pngjs' );
 const argv = process.argv.slice( 2 ), opt = ( k, d ) => { const i = argv.indexOf( '--' + k ); return i < 0 ? d : argv.splice( i, 2 )[ 1 ]; };
-const variants = opt( 'variants', 'own,stock,stock2,3rs' ).split( ',' ), keep = opt( 'keep' ), PORT = Number( process.env.GATE_PORT || 8770 ), ORIGIN = `http://localhost:${ PORT }`;
+const variants = opt( 'variants', 'own,stock,stock2,3rs' ).split( ',' ), keep = opt( 'keep' ), SHORT = Number( opt( 'short', Infinity ) ), PORT = Number( process.env.GATE_PORT || 8770 ), ORIGIN = `http://localhost:${ PORT }`;
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', woff2: 'font/woff2' };
 const OURS = [ 'seam', 'cull', 'render', 'submit', 'shadow', 'mv', 'anim', 'batched', 'raycast', 'pick', 'geom', 'data', 'solids', 'shape', 'parse' ];
 
@@ -96,7 +96,7 @@ export async function session( name, app, variant, shots, launch = null, timed =
 		let seen = null;
 		const p = {
 			page, variant, call, width, height,
-			tick: async ( n = 1 ) => { for ( let i = n; i > 0; i -= 120 ) await call( 'play', Math.min( i, 120 ) ); frame += n; },
+			tick: async ( n = 1 ) => { for ( let i = n; i > 0; i -= 120 ) await call( 'play', Math.min( i, 120 ) ); frame += n; if ( frame >= SHORT && ! timed ) throw SHORT; },
 			key: async ( code, frames = 1 ) => { await call( 'key', code, true ); await p.tick( frames ); await call( 'key', code, false ); await p.tick( 1 ); },
 			down: code => call( 'key', code, true ), up: code => call( 'key', code, false ),
 			move: ( x, y ) => call( 'move', x, y ), turn: ( x, y ) => call( 'turn', x, y ), press: b => call( 'button', true, b ), release: b => call( 'button', false, b ), wheel: d => call( 'wheel', d ),
@@ -113,7 +113,7 @@ export async function session( name, app, variant, shots, launch = null, timed =
 			shot: async what => { if ( app.sparse && ! timed ) await page.evaluate( () => { __WILD.skip = false; } ); if ( app.redraw ) await page.evaluate( app.redraw ); if ( timed ) return p.tick( 1 ); if ( app.sparse ) { await p.tick( 1 ); await page.evaluate( () => { __WILD.skip = true; } ); } await new Promise( r => setTimeout( r, 150 ) ); const b = await page.screenshot( { type: 'png' } ); r.shots[ what ] = b; fs.writeFileSync( path.join( shots, `${ String( Object.keys( r.shots ).length ).padStart( 2, '0' ) }-${ what }.${ variant }.png` ), b ); r.notes.push( `${ frame } picture ${ what }` ); }
 		};
 		seen = watch && await watch( page );
-		try { await app.play( p ); } catch ( e ) { r.notes.push( `${ frame } THE SESSION BROKE: ${ e.message }` ); await p.shot( 'broken' ).catch( () => {} ); }
+		try { await app.play( p ); } catch ( e ) { if ( e !== SHORT ) r.notes.push( `${ frame } THE SESSION BROKE: ${ e.message }` ); if ( e !== SHORT ) await p.shot( 'broken' ).catch( () => {} ); }
 		if ( seen ) await seen();
 		for ( const [ k, v ] of Object.entries( await take() ) ) r[ k ] = Array.isArray( v ) && r[ k ] ? [ ...r[ k ], ...v ] : v;
 		r.frames = frame; r.draws += r.before || 0;
