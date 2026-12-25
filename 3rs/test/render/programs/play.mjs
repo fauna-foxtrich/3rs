@@ -4,6 +4,7 @@
 // often the user's hooks ran; after the frame the programs with their use counts. Last line: how many programs were found by memo ( 0 in stock ).
 const [ , , tree, what, A, B ] = process.argv;
 globalThis.self ??= globalThis;
+globalThis.__3RS = { alwaysWasm: true }; // the scenes are small: as shipped, stock's own code would do them ( TINY in cull.js )
 const T = await import( tree + '/src/Three.js' );
 const { makeGL, makeCanvas } = await import( '../../first-touch/gl.mjs' );
 const memo = await import( tree + '/src/wasm/programs.js' ).then( m => m.programStats, () => ( { hits: 0, misses: 0, declined: 0 } ) );
@@ -267,4 +268,6 @@ if ( what === 'each' ) {
 
 }
 
-console.log( 'MEMO ' + JSON.stringify( memo ) );
+// which of 3rs's organs took part: with a scene under their minimum sizes stock would be compared with stock
+const ran = {}; for ( const o of [ 'cull', 'shadow' ] ) await import( tree + '/src/wasm/' + o + '.js' ).then( m => { ran[ o ] = m.coverage.handled; }, () => {} );
+console.log( 'MEMO ' + JSON.stringify( { ...memo, ...ran } ) );

@@ -37,7 +37,7 @@ for ( const p of PLAYS ) {
 
 	const [ a, b ] = await Promise.all( [ play( stock, ...p ), play( tree, ...p ) ] ), c = compare( a, b );
 	ref.push( a );
-	say( c.ran && c.diff.length === 0 && ( c.memo.hits > 500 || p[ 0 ] === 'getter' && ! a.lines.join().includes( 'false' ) ), `${p.join( ' ' )}: ${a.lines.length - 1} cases, ${c.diff.length} differ; memo ${JSON.stringify( c.memo )}${c.ran ? '' : ' NO RESULT ' + c.why.slice( 0, 400 )}` );
+	say( c.ran && c.diff.length === 0 && c.memo.cull > 0 && c.memo.shadow > 0 && ( c.memo.hits > 500 || p[ 0 ] === 'getter' && ! a.lines.join().includes( 'false' ) ), `${p.join( ' ' )}: ${a.lines.length - 1} cases, ${c.diff.length} differ; memo ${JSON.stringify( c.memo )}${c.ran ? '' : ' NO RESULT ' + c.why.slice( 0, 400 )}` );
 	for ( const d of c.diff.slice( 0, 12 ) ) console.log( '  ' + d );
 
 }
