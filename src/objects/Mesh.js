@@ -318,6 +318,8 @@ class Mesh extends Object3D {
 
 			}
 
+			worldOf( this ); // 3rs: as above, for a method of the user's in the sphere test
+
 		}
 
 		// convert ray to local space of mesh

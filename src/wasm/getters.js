@@ -42,3 +42,29 @@ export function stockReads( a ) {
 	return p !== null && a.getX === p.getX && a.getY === p.getY && a.getZ === p.getZ && a.getW === p.getW;
 
 }
+
+export function isValue( o, name ) {
+
+	const d = Object.getOwnPropertyDescriptor( o, name );
+	return d !== undefined && 'value' in d;
+
+}
+
+// Nothing of the user's runs when three's own raycast() goes through ... this mesh's vertices,
+export const quietMesh = ( o, m = own.mesh ) => o.getVertexAttribute === m.getVertexAttribute && o.getVertexPosition === m.getVertexPosition && o._computeIntersections === m._computeIntersections;
+
+// ... reads this material (or these),
+export function quietMaterial( m ) {
+
+	if ( ! m || typeof m !== 'object' ) return false;
+	return Array.isArray( m ) ? m.every( x => ! x || isValue( x, 'side' ) ) : isValue( m, 'side' );
+
+}
+
+// ... and this geometry's attributes.
+export function quietGeometry( g ) {
+
+	const a = g.attributes, reads = x => ! x || stockReads( x );
+	return reads( g.index ) && reads( a.position ) && reads( a.uv ) && reads( a.uv1 ) && reads( a.normal ) && isValue( g, 'drawRange' ) && isValue( g, 'boundingBox' );
+
+}

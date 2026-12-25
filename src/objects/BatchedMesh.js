@@ -1475,7 +1475,12 @@ class BatchedMesh extends Mesh {
 
 		// test with bounding sphere first
 
-		if ( this.boundingSphere === null ) this.computeBoundingSphere();
+		if ( this.boundingSphere === null ) {
+
+			this.computeBoundingSphere();
+			worldOf( this ); // 3rs: a method of the user's may have moved the object: brings matrixWorld up to date
+
+		}
 
 		_sphere.copy( this.boundingSphere );
 		_sphere.applyMatrix4( matrixWorld );
@@ -1517,7 +1522,9 @@ class BatchedMesh extends Mesh {
 			_mesh.geometry.setDrawRange( geometryInfo.start, geometryInfo.count );
 
 			// get the intersects
-			this.getMatrixAt( i, _mesh.matrixWorld ).premultiply( matrixWorld );
+			const matrix = this.getMatrixAt( i, _mesh.matrixWorld );
+			worldOf( this ); // 3rs: getMatrixAt() and the raycast before may have run code of the user's: brings matrixWorld up to date
+			matrix.premultiply( matrixWorld );
 			this.getBoundingBoxAt( geometryId, _mesh.geometry.boundingBox );
 			this.getBoundingSphereAt( geometryId, _mesh.geometry.boundingSphere );
 			_mesh.raycast( raycaster, _batchIntersects );
