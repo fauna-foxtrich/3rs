@@ -26,3 +26,9 @@ From a real app: Online3DViewer with a building (3,509 objects, 4,397 draws, 354
   --default: 0 different; random-render 60 seeds in 7 modes and the doors: 0 differ. bench/cull's mutate-kinds has 6 mutants whose text is gone and 4 it misses, the same ones on e1602ff6.
 - 18:00 The app itself (3rs/test/wild, o3dv-building, package built from this tree): 1,111 frames, 9,022,501 GL calls as stock; submit 1,663 kernel calls (10 before). Its page JavaScript, on hearth under
   load with the draw calls left out and three rounds in rotated order, stock / release 10 / this: 17.6 / 15.5 / 10.8 ms a frame, this one the fastest in every round. The Mac was not to be used: its figure is still to come.
+- 21:30 Seed 3500033089 (integ/r11): the memo commit read `materialProperties.programs` before the cache key, three reads it after. A scene rendered from inside customProgramCacheKey at a material's first
+  draw makes that map; the draw around it did not see it and began another, so dispose() released one program of two: the program stayed for good, its vertex array until the geometry's dispose().
+  Neither arrays nor glass matter: any material, its first draw only. Fixed case, mutant, and one program in two of panes.mjs now renders from inside customProgramCacheKey / onBeforeCompile.
+- 22:40 The new plays found a second: three collects the uv channels in use in a set shared by all materials. A getParameters that user code interrupts leaves its channels to the first material the render
+  inside asks for, whose key then has a uv too many; three works that out again at the next draw, the memo kept it. The memo now stands aside while channels are left over, and keeps no key if another program
+  was asked for meanwhile. The same holds for a getter of a material's that renders, or throws in the render (play.mjs getter).

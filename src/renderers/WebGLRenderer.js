@@ -2287,24 +2287,25 @@ class WebGLRenderer {
 
 			const lightsStateVersion = lights.state.version;
 
-			let programs = materialProperties.programs;
-
 			// 3RS-HOOK: programs (src/wasm/programs.js): the key found last for these very inputs, if this material still has its program
-			const memo = programs === undefined ? null : programCache.memo.find( materialProperties.programMemos || ( materialProperties.programMemos = new Map() ), material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray );
+			const memo = materialProperties.programs === undefined ? null : programCache.memo.find( materialProperties.programMemos || ( materialProperties.programMemos = new Map() ), material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray );
 
 			let parameters, programCacheKey;
 
-			if ( memo !== null && memo.key !== null && programs.has( memo.key ) ) {
+			if ( memo !== null && memo.key !== null && materialProperties.programs.has( memo.key ) ) {
 
 				parameters = memo.common; programCacheKey = memo.key; programStats.hits ++;
 
 			} else {
 
+				const turn = programCache.memo.begin();
 				parameters = programCache.getParameters( material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray );
 				programCacheKey = programCache.getProgramCacheKey( parameters );
-				if ( memo !== null ) { programCache.memo.keep( memo, programCacheKey, parameters ); programStats.misses ++; }
+				if ( memo !== null ) programCache.memo.keep( memo, turn, programCacheKey, parameters );
 
 			}
+
+			let programs = materialProperties.programs; // ( only now, as in three: a render inside customProgramCacheKey may have made them )
 
 			// always update environment and fog - changing these trigger an getProgram call, but it's possible that the program doesn't change
 

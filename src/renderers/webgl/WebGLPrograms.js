@@ -698,7 +698,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 		// Exposed for resource monitoring & error feedback via renderer.info:
 		programs: programs,
 		dispose: dispose,
-		memo: programMemo( renderer, environments, capabilities, clipping, shaderIDs ) // 3rs (src/wasm/programs.js)
+		memo: programMemo( renderer, environments, capabilities, clipping, shaderIDs, _activeChannels ) // 3rs (src/wasm/programs.js)
 	};
 
 }

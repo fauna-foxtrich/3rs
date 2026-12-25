@@ -14,6 +14,9 @@
 // What depends on the object ( instancing, its geometry's attributes ... ), on the side and on whether there is a render target chooses
 // the memo ( `kind` ), so objects that share a material do not push each other out.
 //
+// three collects the uv channels in use in a set of its own ( `channels` ), and a getParameters that user code interrupts, or that threw, leaves
+// some to the next one, whatever its material: while there are any, three works every program out itself.
+//
 // Not remembered, three's own path each time: a customProgramCacheKey or an onBeforeCompile.toString that is the user's ( code to be called
 // each time ), a material with a precision of its own ( three asks GL each time ), a define whose value is an object, node materials. Memos lie in the renderer's
 // properties of the material and go with them ( dispose ). Off: __3RS.off = [ 'programs' ].
@@ -45,25 +48,27 @@ class Memo {
 
 }
 
-let v = null, at = 0, same = true;
+// Reading an input may run user code ( a getter, a texture's onUpdate ) that renders, and so comes here again: the inner find() then moves these.
+// The outer one sees that by `turns` and gives up; what it wrote into the inner one's list has voided that memo ( put ).
+let v = null, at = 0, same = true, owner = null, turns = 0;
 
 // an input
 function put( x ) {
 
-	if ( v[ at ] !== x ) { v[ at ] = x; same = false; }
+	if ( v[ at ] !== x ) { v[ at ] = x; same = false; owner.key = null; }
 	at ++;
 
 }
 
 function transferSRGB( texture ) { return texture.isVideoTexture === true && ColorManagement.getTransfer( texture.colorSpace ) === SRGBTransfer; }
 
-export function programMemo( renderer, environments, capabilities, clipping, shaderIDs ) {
+export function programMemo( renderer, environments, capabilities, clipping, shaderIDs, channels ) {
 
 	/** The memo for this draw's inputs: its `key` is the program's cache key, or null if they changed ( they are written down now ). null: not to be remembered. */
 	function find( memos, m, lights, shadows, scene, object, grids ) {
 
 		const compile = m.onBeforeCompile;
-		if ( m.customProgramCacheKey !== stockCacheKey() || compile.toString !== toString || m.precision !== null || m.isNodeMaterial === true || organOff( 'programs' ) ) { programStats.declined ++; return null; }
+		if ( m.customProgramCacheKey !== stockCacheKey() || compile.toString !== toString || m.precision !== null || m.isNodeMaterial === true || channels.size > 0 || organOff( 'programs' ) ) { programStats.declined ++; return null; }
 
 		const fog = scene.fog, geometry = object.geometry, attributes = geometry.attributes, morph = geometry.morphAttributes;
 		const environment = ( m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial ) ? scene.environment : null;
@@ -88,7 +93,8 @@ export function programMemo( renderer, environments, capabilities, clipping, sha
 
 		let memo = memos.get( kind );
 		if ( memo === undefined ) memos.set( kind, memo = new Memo() );
-		v = memo.v; at = 0; same = true;
+		v = memo.v; at = 0; same = true; owner = memo;
+		const turn = ++ turns;
 
 		// ---- the textures there are, and their channels
 
@@ -222,6 +228,7 @@ export function programMemo( renderer, environments, capabilities, clipping, sha
 
 		}
 
+		if ( turn !== turns ) { memo.key = null; programStats.declined ++; return null; }
 		if ( memo.maps !== maps || memo.bits !== bits || v.length !== at ) { memo.maps = maps; memo.bits = bits; v.length = at; same = false; }
 
 		if ( plain === false ) { memo.key = null; programStats.declined ++; return null; }
@@ -230,9 +237,15 @@ export function programMemo( renderer, environments, capabilities, clipping, sha
 
 	}
 
-	/** After a miss: three's key and parameters for the inputs find() wrote down ( before onBeforeCompile gets the parameters ). */
-	function keep( memo, key, p ) {
+	/** Before three works a program out: for keep(). */
+	function begin() { return ++ turns; }
 
+	/** After a miss: three's key and parameters for the inputs find() wrote down ( before onBeforeCompile gets the parameters ). Not if another
+	 * program was asked for meanwhile: that render has changed the list of inputs, or the channels three was collecting. */
+	function keep( memo, turn, key, p ) {
+
+		if ( turn !== turns ) { memo.key = null; return; }
+		programStats.misses ++;
 		memo.key = key;
 		memo.common = {
 			outputColorSpace: p.outputColorSpace, batching: p.batching, batchingColor: p.batchingColor,
@@ -244,6 +257,6 @@ export function programMemo( renderer, environments, capabilities, clipping, sha
 
 	}
 
-	return { find, keep };
+	return { find, begin, keep };
 
 }

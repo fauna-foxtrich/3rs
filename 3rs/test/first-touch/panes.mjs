@@ -42,6 +42,16 @@ export function addPanes( p ) {
 
 	}
 
+	// a render from inside the two functions three calls while it finds a material's program: at its first draw, or when it asks again
+	for ( let i = coin( 0.5 ) ? 1 + int( 2 ) : 0; i > 0; i -- ) {
+
+		const on = pick( mats ), early = coin( 0.6 ), at = early ? at0 : at0 + int( p.ops.length - at0 ), body = [ { op: 'render', on: 's0', cam: 'c0', rt: coin( 0.6 ) ? 1 : undefined } ];
+		if ( coin( 0.3 ) ) body.splice( int( 2 ), 0, op() );
+		p.ops.splice( at, 0, { op: 'hook', on, point: pick( [ 'onBeforeCompile', 'customProgramCacheKey', 'customProgramCacheKey' ] ), nth: early ? 1 : 1 + int( 3 ), when: coin() ? 'pre' : 'post', body } );
+		if ( coin( 0.5 ) ) p.ops.splice( at + 2 + int( p.ops.length - at - 1 ), 0, { op: 'dispose', on } );
+
+	}
+
 	return p;
 
 }

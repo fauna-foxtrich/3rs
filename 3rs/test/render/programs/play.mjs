@@ -1,5 +1,5 @@
 // Glass, and everything that can change its program, on a stand-in for WebGL that records every call. run.mjs plays it on two trees and compares.
-// argv: the tree, and what to play: each CLASS ( every edit of it, one at a time ) | mix A B ( random edits, seeds A to B ).
+// argv: the tree, and what to play: each CLASS ( every edit of it, one at a time ) | getter | mix A B ( random edits, seeds A to B ).
 // A line per frame: the GL calls, and as each object was drawn: the material's version, the key of its program, what three noted of it, how
 // often the user's hooks ran; after the frame the programs with their use counts. Last line: how many programs were found by memo ( 0 in stock ).
 const [ , , tree, what, A, B ] = process.argv;
@@ -152,6 +152,16 @@ const EDITS = {
 	'material hook'( W ) { let n = 0; W.m.onBeforeRender = function () { n ++; this.alphaTest = n % 3 === 0 ? 0.5 : 0; W.scene.fog = n % 4 === 0 ? new T.Fog( 1, 1, 9 ) : null; }; return () => { delete W.m.onBeforeRender; }; },
 	'object hook'( W ) { let n = 0; W.all[ 1 ].onBeforeRender = () => { W.m.map = ++ n % 2 ? W.t ||= W.tex() : null; W.r.toneMapping = n % 3 ? 0 : T.ACESFilmicToneMapping; }; return () => { delete W.all[ 1 ].onBeforeRender; }; },
 	'nested render'( W ) { let n = 0; const rt = new T.WebGLRenderTarget( 8, 8 ), s2 = new T.Scene(); s2.fog = new T.Fog( 1, 1, 9 ); W.s2 = s2; W.all[ 1 ].onBeforeRender = () => { if ( n ++ > 3 || W.deep ) return; W.deep = true; s2.add( W.all[ 0 ].clone() ); W.r.setRenderTarget( rt ); W.r.render( s2, W.cam ); W.r.setRenderTarget( W.rt ); W.deep = false; }; return () => { delete W.all[ 1 ].onBeforeRender; }; },
+	...Object.fromEntries( [ 'customProgramCacheKey', 'onBeforeCompile' ].flatMap( k => [ false, true ].map( glassy => [ `new, ${k} renders${glassy ? '' : ', not glass'}, disposed`, W => {
+
+		const m = W.m.clone(), stock = m[ k ], rt = new T.WebGLRenderTarget( 8, 8 ); let n = 0;
+		if ( ! glassy ) { m.transparent = false; m.side = T.FrontSide; } else if ( 'alphaMap' in m ) m.alphaMap = W.tex( 3 ); // ( three leaves its uv channel to the first material the render inside asks for )
+		m[ k ] = function ( ...a ) { W.keys ++; if ( n ++ === 0 ) { W.r.setRenderTarget( rt ); W.r.render( W.scene, W.cam ); W.r.setRenderTarget( W.rt ); } return stock.apply( this, a ); };
+		for ( const o of W.all ) if ( o.material === W.m ) o.material = m;
+		W.frame(); W.frame(); m.dispose(); // ( what three let go of shows in the list of programs )
+		for ( const o of W.all ) if ( o.material === m ) o.material = W.m;
+
+	} ] ) ) ),
 	'lost and restored'( W ) { const c = W.r.domElement; c.on.get( 'webglcontextlost' )( { preventDefault() {} } ); c.on.get( 'webglcontextrestored' )( {} ); },
 	'compile'( W ) { W.r.compile( W.scene, W.cam ); },
 	'pre-multiplied blending'( W ) { const a = set( W.m, 'blending', T.CustomBlending ), b = set( W.m, 'premultipliedAlpha', true ); return () => { a(); b(); }; },
@@ -203,6 +213,44 @@ if ( what === 'each' ) {
 
 	}
 
+} else if ( what === 'getter' ) {
+
+	// A getter of a material's that renders with fog, at every read or every second one. It is read more often here than in three, so the frames
+	// are not compared; but afterwards the material must have the program a copy of it gets.
+	for ( const every of [ 1, 2, 3 ] ) for ( const k of [ 'dithering', 'map', 'premultipliedAlpha' ] ) {
+
+		const W = world( 'MeshPhongMaterial' ), { m, r, scene, cam } = W, old = m[ k ], fog = new T.Fog( 0xff, 1, 50 ), key = x => r.properties.get( x ).currentProgram.cacheKey;
+		let deep = false, n = 0;
+		m.forceSinglePass = W.other.forceSinglePass = true; W.frame(); W.frame();
+		Object.defineProperty( m, k, { configurable: true, enumerable: true, get() { if ( ! deep && ++ n % every === 0 ) { deep = true; scene.fog = fog; r.render( scene, cam ); scene.fog = null; deep = false; } return old; } } );
+		m.alphaTest = 0.5; m.needsUpdate = true; W.frame();
+		Object.defineProperty( m, k, { configurable: true, enumerable: true, writable: true, value: old } );
+		const l = [];
+		for ( const f of [ fog, null, fog ] ) { scene.fog = f; W.frame(); const c = W.all[ 3 ].material = m.clone(); W.frame(); l.push( key( m ) === key( c ) ); }
+		console.log( `a getter of ${k} that renders at read ${every} | ${l}` );
+
+	}
+
+	// the same, but the render inside throws, while the program of another kind of mesh is asked for
+	for ( const what of [ 'another fog than outside', 'the fog it had' ] ) {
+
+		const W = world( 'MeshPhongMaterial' ), { m, r, cam } = W, exp = new T.FogExp2( 0xff, 0.1 ), fog = new T.Fog( 0xff, 1, 50 ), key = x => r.properties.get( x ).currentProgram.cacheKey;
+		const g2 = new T.BoxGeometry(); g2.setAttribute( 'tangent', new T.BufferAttribute( new Float32Array( 96 ), 4 ) );
+		const s1 = new T.Scene(), s2 = new T.Scene(), o1 = new T.Mesh( W.g, m ), o2 = new T.Mesh( g2, m ); s1.add( o1 ); s2.add( o2 );
+		const has = what === 'the fog it had' ? fog : exp; m.forceSinglePass = true; m.transparent = false; m.side = T.FrontSide;
+		for ( const s of [ s1, s2, s1, s2 ] ) { s.fog = s === s1 ? exp : has; m.needsUpdate = true; r.render( s, cam ); }
+		let deep = 0; const old = m.premultipliedAlpha;
+		s1.fog = fog; m.needsUpdate = true;
+		Object.defineProperty( m, 'premultipliedAlpha', { configurable: true, enumerable: true, get() { if ( deep === 1 ) throw new Error( 'inside' ); if ( deep === 0 ) { deep = 1; m.needsUpdate = true; try { r.render( s2, cam ); } catch { /* it has */ } deep = 2; } return old; } } );
+		try { r.render( s1, cam ); } catch { /* three may */ }
+		const drawn = key( m );
+		Object.defineProperty( m, 'premultipliedAlpha', { configurable: true, enumerable: true, writable: true, value: old } );
+		const l = [];
+		for ( const o of [ o1, o2, o1, o2 ] ) { const s = o === o1 ? s1 : s2, c = m.clone(); s1.fog = s2.fog = fog; m.needsUpdate = true; r.render( s, cam ); o.material = c; r.render( s, cam ); o.material = m; l.push( key( m ) === key( c ) ); if ( l.length === 1 ) l.push( drawn === key( c ) ); }
+		console.log( `a getter whose render throws, ${what} | ${l}` );
+
+	}
+
 } else for ( let seed = + A; seed <= + B; seed ++ ) {
 
 	s = seed * 7919 + 1;
@@ -210,11 +258,11 @@ if ( what === 'each' ) {
 	for ( let i = 0; i < 25; i ++ ) {
 
 		let e = '';
-		for ( let k = 1 + I( 2 ); k --; ) if ( undo.length && I( 3 ) === 0 ) { undo.splice( I( undo.length ), 1 )[ 0 ](); e += ' undo'; } else { const [ n, f ] = pick( list ); e += ' ' + n; try { const u = f( W ); if ( u ) undo.push( u ); } catch ( x ) { e += ' threw ' + x.message.slice( 0, 60 ); } }
+		for ( let k = 1 + I( 2 ); k --; ) if ( undo.length && I( 3 ) === 0 ) { const u = undo.splice( I( undo.length ), 1 )[ 0 ]; e += ' undo'; try { u(); } catch ( x ) { e += ' threw ' + x.message.slice( 0, 60 ); } } else { const [ n, f ] = pick( list ); e += ' ' + n; try { const u = f( W ); if ( u ) undo.push( u ); } catch ( x ) { e += ' threw ' + x.message.slice( 0, 60 ); } }
 		l.push( e + ' ' + W.frame() ); if ( I( 2 ) ) l.push( W.frame() );
 
 	}
-	while ( undo.length ) undo.pop()();
+	while ( undo.length ) try { undo.pop()(); } catch { /* as above */ }
 	console.log( seed + ' | ' + name + ' | ' + l.map( process.env.V ? x => '\n' + x : HS ).join( ' ' ) );
 
 }
