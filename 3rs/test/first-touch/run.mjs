@@ -140,6 +140,18 @@ function compare( p, trace, whole = ! cutBroken ) {
 	// What comes after the first such frame is not compared.
 	const no = a.findIndex( e => e[ 0 ] === 'threw' && String( e[ 3 ] ).startsWith( "'get' on proxy" ) );
 	if ( no >= 0 ) { let k = no; while ( k > 0 && a[ k ][ 0 ] !== 'render' ) k --; a.length = k; b.length = Math.min( b.length, k ); short ++; }
+	// Nor can it update a LOD held so (its levels are read-only too), and nor can 3rs, which updates LODs before it looks at the first mesh. If
+	// r187 fails in that very render over something it meets earlier, neither has a picture: that render, and what follows, is not compared.
+	const our = b.findIndex( e => e[ 0 ] === 'threw' && e[ 1 ] === 'render' && String( e[ 3 ] ).startsWith( "'get' on proxy: property 'levels'" ) );
+
+	if ( our >= 0 ) {
+
+		let k = our; while ( k > 0 && b[ k ][ 0 ] !== 'render' ) k --;
+		const end = a.findIndex( ( e, i ) => i > k && ( e[ 0 ] === 'render' || e[ 0 ] === 'threw' ) );
+		if ( a[ k ] !== undefined && a[ k ][ 0 ] === 'render' && end > 0 && a[ end ][ 0 ] === 'threw' && a[ end ][ 1 ] === 'render' ) { a.length = b.length = k; short ++; }
+
+	}
+
 	if ( whole === false && a.broken < a.length ) { a.length = a.broken; b.length = Math.min( b.length, a.broken ); broken ++; }
 	const i = differ( a, b );
 	return { a, b, i };
