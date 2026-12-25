@@ -30,13 +30,13 @@ const EXT_BYTES = 56, NOT_OK = 0xffffffff;
 /** The kinds state of a scene (one per scene cache; no memory until something is added). */
 export function kindsNew() {
 
-	return { n: 0, objs: [], fl: [], mats: [], slots: [], geoms: [], gslots: [], pair: [], live: [], pgeom: [], pmat: [], byArray: null, ptr: 0, cap: 0, pptr: 0, pcap: 0, gptr: 0, gcap: 0, ng: 0, pos: [], vari: [] };
+	return { n: 0, objs: [], fl: [], mats: [], slots: [], geoms: [], gslots: [], pair: [], live: [], pgeom: [], pmat: [], byArray: null, ptr: 0, cap: 0, pptr: 0, pcap: 0, gptr: 0, gcap: 0, ng: 0, pos: [], vari: [], cm: [], cs: [] };
 
 }
 
 export function kindsClear( x ) {
 
-	x.n = 0; x.byArray = null; x.live.length = x.pgeom.length = x.pmat.length = 0;
+	x.n = 0; x.byArray = null; x.live.length = x.pgeom.length = x.pmat.length = x.cm.length = x.cs.length = 0;
 	x.objs.length = x.fl.length = x.mats.length = x.slots.length = x.geoms.length = x.gslots.length = x.pair.length = x.pos.length = x.vari.length = 0;
 
 }
@@ -126,6 +126,11 @@ function listOf( m ) { return m.transmission > 0.0 ? 1 : ( m.transparent === tru
 function syncGroups( x, owner, materialRecord ) {
 
 	x.ng = 0;
+	// cm / cs: the material last met at each visible group (counted over all pairs, in order) and its slot. A material's
+	// slot is its for life ( slotOf: the handle is never taken from a live owner ), so the same material needs no lookup
+	// (o3dv-building: one a group, every render). A slot of 0 is not kept: materialRecord says 0 for what is not a material
+	const cm = x.cm, cs = x.cs;
+	let k = 0;
 
 	for ( let j = 0, l = x.pgeom.length; j < l; j ++ ) {
 
@@ -140,7 +145,18 @@ function syncGroups( x, owner, materialRecord ) {
 
 			if ( m && m.visible ) {
 
-				const slot = materialRecord( m ), list = listOf( m );
+				let slot = cs[ k ];
+
+				if ( cm[ k ] !== m ) {
+
+					slot = materialRecord( m );
+					cm[ k ] = slot !== 0 ? m : undefined;
+					cs[ k ] = slot;
+
+				}
+
+				k ++;
+				const list = listOf( m );
 				if ( slot === 0 ) { ok = false; break; }
 
 				if ( x.ng === x.gcap ) {
@@ -165,6 +181,7 @@ function syncGroups( x, owner, materialRecord ) {
 
 	}
 
+	if ( cm.length > k ) cm.length = cs.length = k; // no material held past its last group
 	return true;
 
 }

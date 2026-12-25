@@ -62,7 +62,10 @@ const MUTANTS = [
 	[ 'batched: a patched prototype hook taken', { scenes: S7C }, 'bmProto.onBeforeShadow === bmBefore && ', '' ],
 	[ 'batched: an own hook taken', { scenes: S7C }, 'hasOwn.call( object, \'onBeforeShadow\' ) === false && ', '' ],
 	[ 'batched: a subclass taken', { scenes: S7C }, 'Object.getPrototypeOf( object ) === bmProto', 'object instanceof bmProto.constructor' ],
-	[ 'nested: a render inside a render is not user code', { file: 'render.js', scenes: S7C }, '	if ( depth > 0 ) userCode();\n', '' ],
+	// (not a mutant: 'nested: a render inside a render is not user code', render.js renderBegin's `if ( depth > 0 ) userCode();`.
+	// Equivalent, sorted 2026-12-24: a nested render that ends calls userCode() there too (WebGLRenderer.render, after
+	// renderStateStack.pop()). Every scene here that starts one gets there, or runs a hook that signals first; one that throws
+	// part way and is caught (shadownested's frame 6) still came out IDENTICAL without the line. Kept as a guard.)
 	[ 'nested: a render from a getter inside a run not seen', { scenes: S7C }, 'if ( epoch !== mvEpoch ) {\n\n\t\t\t\t// S7c: user code ran inside getDepthMaterial', 'if ( false ) {\n\n\t\t\t\t// S7c: user code ran inside getDepthMaterial' ],
 	[ 'nested: walks inside a walk not declined', { scenes: S7C }, 'if ( walking === true ) {', 'if ( false ) {' ]
 ];

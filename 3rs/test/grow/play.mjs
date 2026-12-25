@@ -96,4 +96,32 @@ play( 'items', say => { const w = world(), s = new T.Scene(), g = new T.BoxGeome
 	const o = s.children[ 0 ];
 	for ( const k of [ 1, 2, 6, 3, 6, 1 ] ) { g.clearGroups(); for ( let i = 0; i < k; i ++ ) g.addGroup( i * 6, 6, i % 3 ); o.material = Array.from( { length: 3 }, ( _, i ) => w.M[ i ] ); say( k, w.frame( s ) ); say( k, 'again', w.frame( s ) ); } } );
 
+// 8b. material arrays changed in place between renders (cull keeps each group's material and its slot from the last render)
+play( 'arrays in place', say => { const w = world(), s = new T.Scene(), arrs = [];
+	for ( let i = 0; i < 6; i ++ ) { const g = new T.BoxGeometry(); g.clearGroups(); g.addGroup( 0, 18, 0 ); g.addGroup( 18, 18, 1 ); const a = [ w.M[ i % 3 ], w.M[ ( i + 1 ) % 3 ] ]; arrs.push( a ); const o = new T.Mesh( g, a ); o.position.x = i - 3; s.add( o ); }
+	say( 'first', w.frame( s ) ); say( 'again', w.frame( s ) );
+	arrs[ 0 ][ 0 ] = w.M[ 2 ]; say( 'swapped', w.frame( s ) ); // the same array, another material at a group
+	s.children[ 1 ].geometry.groups[ 0 ].materialIndex = 1; say( 'index', w.frame( s ) );
+	arrs[ 2 ].reverse(); say( 'reversed', w.frame( s ) );
+	const extra = new T.MeshBasicMaterial(); arrs[ 3 ][ 1 ] = extra; say( 'new material', w.frame( s ) ); extra.visible = false; say( 'new hidden', w.frame( s ) ); extra.visible = true;
+	arrs[ 4 ][ 0 ] = null; say( 'null', w.frame( s ) ); arrs[ 4 ][ 0 ] = w.M[ 1 ]; say( 'back', w.frame( s ) );
+	w.M[ 0 ].visible = false; say( 'shared hidden', w.frame( s ) ); w.M[ 0 ].visible = true; say( 'end', w.frame.last( s ) ); } );
+
+// 9. records cull keeps of its own (src/wasm/cullkinds.js, the LOD walk in cull.js), changed between renders without a word
+play( 'sprite material', say => { const w = world(), s = new T.Scene(), sp = [];
+	const M = [ new T.SpriteMaterial( { transparent: false } ), new T.SpriteMaterial( { transparent: false, color: 0xff0000 } ), new T.SpriteMaterial( { transparent: false, color: 0x00ff00 } ), new T.SpriteMaterial() ];
+	for ( let i = 0; i < 6; i ++ ) { const x = new T.Sprite( M[ i % 3 ] ); x.position.x = i - 3; sp.push( x ); s.add( x ); } // opaque: three sorts them by material.id
+	say( 'first', w.frame( s ) ); sp[ 0 ].material = M[ 2 ]; say( 'swapped', w.frame( s ) ); say( 'again', w.frame( s ) );
+	sp[ 4 ].material = M[ 3 ]; say( 'transparent', w.frame( s ) ); sp[ 4 ].material = M[ 0 ]; say( 'back', w.frame( s ) ); sp[ 0 ].material = M[ 0 ]; say( 'end', w.frame.last( s ) ); } );
+play( 'lod levels', say => { const w = world(), s = new T.Scene(), lods = [];
+	const vis = () => lods.map( l => l.levels.map( v => String( v.object.visible ) ).join( ',' ) + ' ' + l.getCurrentLevel() + ' ' + ( l.calls || 0 ) ).join( ' | ' );
+	for ( let i = 0; i < 3; i ++ ) { const l = new T.LOD(); l.addLevel( w.mesh(), 0 ); l.addLevel( w.mesh(), 15 ); l.addLevel( w.mesh(), 30 ); l.position.x = i * 2 - 2; lods.push( l ); s.add( l ); }
+	for ( let i = 0; i < 3; i ++ ) s.add( w.mesh() );
+	for ( const z of [ 5, 20, 40, 5 ] ) { w.cam.position.z = z; say( z, w.frame( s ), vis() ); } // (a LOD.update of the user's would send the whole scene to stock)
+	lods[ 2 ].levels[ 0 ].object.visible = 1; lods[ 2 ].levels[ 2 ].object.visible = 0; // not booleans, at the level as it is: three's update writes booleans over them
+	for ( const z of [ 5, 20, 40, 20 ] ) { w.cam.position.z = z; say( 'odd', z, w.frame( s ), vis() ); }
+	lods[ 1 ].update = function ( c ) { this.calls = ( this.calls || 0 ) + 1; T.LOD.prototype.update.call( this, c ); }; // the user's own: stock's walk from here
+	for ( const z of [ 40, 5 ] ) { w.cam.position.z = z; say( 'own update', z, w.frame( s ), vis() ); }
+	w.cam.position.z = 20; say( 'end', w.frame.last( s ), vis() ); } );
+
 console.log( out.join( '\n' ) );
