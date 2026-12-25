@@ -19,7 +19,7 @@ const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resol
 const LIMITS = [
 	[ 'empty', 0, 87 ],
 	[ 'quad', 0, 157 ],
-	[ '5 meshes', 0, 207 ],
+	[ '5 meshes', 0, 197 ], // 207 until cull's TINY went from 4 to 24
 	[ 'mixed', 0, 275 ],
 	[ '50 meshes', 4, 230 ]
 ];

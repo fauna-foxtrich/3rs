@@ -64,9 +64,30 @@
 			return s; };
 		const eye2 = new T.PerspectiveCamera( 60, 1, 0.1, 200 ); eye2.position.z = 30;
 		scenes.cad = [ cad( false ), eye2 ]; scenes[ 'cad unique' ] = [ cad( true ), eye2 ];
+		// near cull's TINY: [ a | b | c | d ] N, N nodes as cull counts them ( the scene, two lights, N - 3 meshes ). a: one shared material;
+		// b: each mesh its own material; c: varied as mixed ( three geometries, four materials, one transparent, every fifth an InstancedMesh );
+		// d: as b, the directional light casting a shadow ( a renderer of its own, shadowMap on )
+		let shadowR = null;
+		const near = ( kind, N ) => { const s = new T.Scene(), sun = new T.DirectionalLight(), n = N - 3, shared = new T.MeshStandardMaterial( { color: 0x88aacc } );
+			const geos = [ new T.BoxGeometry(), new T.SphereGeometry( 0.5, 12, 8 ), new T.CylinderGeometry( 0.3, 0.5, 1, 10 ) ];
+			const mats = [ new T.MeshStandardMaterial( { color: 0xff0000 } ), new T.MeshLambertMaterial( { color: 0x00ff00 } ), new T.MeshBasicMaterial( { color: 0x0000ff } ), new T.MeshPhongMaterial( { color: 0xffff00, transparent: true, opacity: 0.6 } ) ];
+			s.add( new T.AmbientLight(), sun ); sun.position.set( 3, 5, 8 );
+			if ( kind === 'd' ) { sun.castShadow = true; sun.shadow.mapSize.set( 256, 256 ); }
+			for ( let i = 0; i < n; i ++ ) { let m;
+				if ( kind === 'a' ) m = new T.Mesh( geos[ 0 ], shared );
+				else if ( kind === 'c' && i % 5 === 4 ) { m = new T.InstancedMesh( geos[ i % 3 ], mats[ i % 4 ], 4 ); const d = new T.Object3D(); for ( let j = 0; j < 4; j ++ ) { d.position.set( j * 0.3, 0, 0 ); d.updateMatrix(); m.setMatrixAt( j, d.matrix ); } }
+				else if ( kind === 'c' ) m = new T.Mesh( geos[ i % 3 ], mats[ i % 4 ] );
+				else m = new T.Mesh( geos[ 0 ], new T.MeshStandardMaterial( { color: i * 999 } ) );
+				m.position.set( i % 6 * 2 - 5, ( i / 6 | 0 ) * 2 - 3, 0 ); m.castShadow = m.receiveShadow = kind === 'd'; s.add( m ); }
+			s.userData.turn = f => { if ( n > 0 ) s.children[ 2 + f % n ].rotation.x += 0.01; };
+			if ( kind === 'd' && shadowR === null ) { shadowR = new T.WebGLRenderer(); shadowR.setSize( 256, 256 ); shadowR.shadowMap.enabled = true; document.body.append( shadowR.domElement ); }
+			return [ s, eye, kind === 'd' ? shadowR : renderer ]; };
+		for ( const kind of 'abc' ) for ( const N of [ 5, 8, 12, 16, 20, 24 ] ) scenes[ kind + ' ' + N ] = near( kind, N );
+		for ( const N of [ 12, 20 ] ) scenes[ 'd ' + N ] = near( 'd', N );
 		const drain = () => gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px );
 		let f = 0;
-		return ( k, quads ) => { const [ scene, camera ] = scenes[ k ]; scene.userData.turn?.( f ++ );
+		return ( k, quads ) => { const [ scene, camera, own ] = scenes[ k ]; scene.userData.turn?.( f ++ );
+			if ( own !== undefined && own !== renderer ) { const s = now(); own.render( scene, camera ); const m = now(); own.getContext().readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px ); return [ m - s, 0 ]; }
 			const s = now(); renderer.setRenderTarget( targets[ 1 ] ); renderer.render( scene, camera ); const m = now();
 			for ( let i = 0; i < quads; i ++ ) { renderer.setRenderTarget( targets[ i & 1 ] ); renderer.render( passes[ i ], flat ); } const e = now(); drain(); return [ m - s, e - m ]; };
 	}
