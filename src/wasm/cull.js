@@ -674,7 +674,11 @@ function ensureKeys( rows ) {
 // A scene of this many nodes or fewer goes to stock: setting up the crossing costs more than it saves. The full-screen
 // quads of post-processing are such scenes (one node), rendered many times a frame. Mac, bloom:1, whole frame, 10 fresh
 // pages a side: 0.124 ms with the organ, 0.100 without (trunk 0.120).
-const TINY = 4;
+// Raised from 4 to 24 in release 11: below ~24 nodes the organ's per-render setup still costs more than the stock walk.
+// Mac, paced, ab.mjs (two builds alternating in one page, both orders, 6 rounds x 60 frames), median render() of 24
+// against 4: 5 meshes 0.89 (about 30 us faster); empty, quad, mixed ~60, 50 meshes + 4 quads, bloom-like passes,
+// 1500 meshes and the groups scene all within the A/A control (+-1.5% combined). Only scenes of 5..24 nodes move.
+const TINY = 24;
 
 let sphereColumn = false;
 const _v4 = /*@__PURE__*/ new Vector4();
