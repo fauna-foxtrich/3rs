@@ -113,6 +113,7 @@ if ( fs.existsSync( path.join( W, 'STOP' ) ) ) { console.log( 'DIR/STOP is there
 let failed = 0, broken = [];
 for ( const list of [ rest, broken ] ) for ( const j of list ) { // what failed once is tried again at the end
 
+	if ( fs.existsSync( path.join( W, 'STOP' ) ) ) { console.log( 'stopped: DIR/STOP' ); process.exit( 1 ); } // without a wait for the lock
 	const r = spawnSync( 'flock', [ LOCK, 'timeout', '-k', '20', String( LIMIT ), process.execPath, import.meta.filename, ...argv.filter( a => a !== '--go' ), '--one', j.app, String( j.round ), j.build ], { stdio: 'inherit' } );
 	if ( r.status === 3 ) { console.log( 'stopped: DIR/STOP' ); process.exit( 1 ); }
 	if ( r.status === 0 ) { failed = 0; continue; }
