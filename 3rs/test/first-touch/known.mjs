@@ -22,6 +22,8 @@ export const KNOWN = [
 	// to treat a class with one (troika's Text) as user code would hand each frame in which some LOD changes its level to three.
 	// The same for what such a getter writes: LODs, camera and tree have been read. (program.mjs makes no such getters)
 	{ name: 'lod-seen-by-getter', avoid: () => false },
+	// ( an Object.create() copy keeps the matrices, pivot and auto-update flags it was made with, three's follows its source: to follow, lent() in slab.js
+	// would need accessors to the source for each, and no app is known to make such a copy and then give the source others )
 	{ name: 'child-keeps-its-matrices', avoid: () => false }, // own.mjs does not make them
 	{ name: 'child-shares-modelview', avoid: () => false },
 	// Mesh.raycast keeps its ray in one variable of the module: a raycast from inside getVertexAttribute leaves there, for the triangles the

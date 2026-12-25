@@ -29,8 +29,9 @@ export function addCopies( p ) {
 		if ( coin( 0.3 ) ) l.push( { op: 'dispose', on } );
 		if ( coin( 0.5 ) && at > first ) l.push( { op: 'render', on: 's0', cam: 'c0' } );
 		p.ops.splice( at, 0, ...l );
-		// ( r187's child follows its source's matrixAutoUpdate, pivot, matrix and matrixWorld when they are replaced, until it is given its own; here it keeps those of its making )
-		if ( kind === 'mesh' ) ( function f( ops ) { for ( let i = ops.length - 1; i >= 0; i -- ) { const o = ops[ i ]; if ( o.on === on && ( [ 'pivot', 'newmatrix', 'alias' ].includes( o.op ) || /^matrix/.test( o.prop ) && o.op === 'flag' ) ) ops.splice( i, 1 ); else if ( o.body ) f( o.body ); } } )( p.ops );
+		// ( r187's child follows its source's matrixAutoUpdate, pivot, matrix and matrixWorld when they are replaced, until it is given its own; here it keeps those of its making:
+		// known, child-keeps-its-matrices. source.copy( another ) replaces the pivot and the flags too: that op, without a pivot, is in cases/copy-onto-create-source )
+		if ( kind === 'mesh' ) ( function f( ops ) { for ( let i = ops.length - 1; i >= 0; i -- ) { const o = ops[ i ]; if ( o.on === on && ( [ 'pivot', 'newmatrix', 'alias', 'copy' ].includes( o.op ) || /^matrix/.test( o.prop ) && o.op === 'flag' ) ) ops.splice( i, 1 ); else if ( o.body ) f( o.body ); } } )( p.ops );
 
 	}
 
