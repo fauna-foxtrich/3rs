@@ -16,17 +16,18 @@ import { session, CHROME } from './run.mjs';
 const { TraceMap, originalPositionFor } = createRequire( path.join( import.meta.dirname, '../../../package.json' ) )( '@jridgewell/trace-mapping' );
 const argv = process.argv.slice( 2 ), opt = ( k, d ) => { const i = argv.indexOf( '--' + k ); return i < 0 ? d : argv.splice( i, 2 )[ 1 ]; };
 const order = opt( 'order', 'stock,3rs' ).split( ',' ), HOST = opt( 'host', 'mac' ), PORT = Number( process.env.GATE_PORT || 8770 ), CDP = PORT + 1000;
-const on = cmd => spawnSync( 'ssh', [ HOST, cmd ], { encoding: 'utf8' } ).stdout.trim();
+export const on = cmd => spawnSync( 'ssh', [ HOST, cmd ], { encoding: 'utf8' } ).stdout.trim();
 
 export async function chrome( puppeteer ) { // Chrome there, its debugging port here
 
 	const flags = [ ...CHROME, '--headless=new', '--remote-debugging-port=' + CDP, '--remote-allow-origins=*', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--window-size=1600,1000' ];
 	let said = '', dir, pid;
-	const stop = () => { on( `kill ${ pid }; sleep 2; rm -rf ${ dir }` ); process.exit( 1 ); };
+	const known = () => { [ , dir, pid ] = /DIR (\S+) PID (\d+)/.exec( said ) || []; return pid !== undefined; }, stop = () => { if ( known() ) on( `kill ${ pid }; sleep 2; kill -9 ${ pid } 2>/dev/null; rm -rf ${ dir }` ); process.exit( 1 ); };
+	process.once( 'SIGTERM', stop ); // told to stop: no Chrome stays behind there
 	const ssh = spawn( 'ssh', [ '-L', `${ CDP }:127.0.0.1:${ CDP }`, '-R', `${ PORT }:127.0.0.1:${ PORT }`, HOST, `mkdir -p ~/3rs.noindex/wild && P=$(mktemp -d ~/3rs.noindex/wild/profile-XXXXXX) && echo "DIR $P PID $$" && exec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=$P ${ flags.map( f => `'${ f }'` ).join( ' ' ) } about:blank 2>&1` ] );
 	ssh.stdout.on( 'data', d => { said += d; } ); ssh.stderr.on( 'data', d => { said += d; } );
-	for ( let i = 0; ! /DevTools listening/.test( said ); i ++ ) { if ( i > 300 ) throw new Error( 'no Chrome: ' + said ); await new Promise( r => setTimeout( r, 100 ) ); }
-	[ , dir, pid ] = /DIR (\S+) PID (\d+)/.exec( said ); process.once( 'SIGTERM', stop );
+	for ( let i = 0; ! /DevTools listening/.test( said ); i ++ ) { if ( i > 300 ) { if ( known() ) on( `kill ${ pid }; sleep 2; kill -9 ${ pid } 2>/dev/null; rm -rf ${ dir }` ); throw new Error( 'no Chrome: ' + said ); } await new Promise( r => setTimeout( r, 100 ) ); }
+	known();
 	const browser = await puppeteer.connect( { browserURL: 'http://127.0.0.1:' + CDP, protocolTimeout: 0, defaultViewport: null } );
 	browser.close = async () => { await browser.disconnect(); on( `kill ${ pid }; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 ${ pid } 2>/dev/null || break; sleep 0.5; done; rm -rf ${ dir }` ); ssh.kill(); process.off( 'SIGTERM', stop ); };
 	return browser;

@@ -10,7 +10,7 @@
 //   loose     its first console lines come in no fixed order ( a service worker, a database ): compared without their order
 //   redraw    a function that makes an app draw which draws only what changed, before a picture
 //   play( p ) the session: p.tick, key, click ... (run.mjs)
-export const APPS = {};
+export const APPS = {}, ours = build => ! /^(own|stock\d?)$/.test( build ); // any other build is one of 3rs: 3rs, r10, r11 ...: DIR/threes/BUILD, DIR/APP/out/BUILD
 
 // ---- 1. a tower defence game about servers. three as a prebuilt script from a CDN, no bundler
 APPS[ 'server-survival' ] = {
@@ -19,7 +19,7 @@ APPS[ 'server-survival' ] = {
 	hosts: { 'https://cdn.tailwindcss.com': 'extra/tailwind.js', 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js': 'extra/three.min.js' },
 	// r188 has no script that sets a global THREE: one is made from the module, as its migration notes advise
 	port: [ [ 'index.html', 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'three.global.js' ] ],
-	build: which => which === 'own' ? null : `echo "${ which === '3rs' ? 'import \'three/inline-wasm\'; ' : '' }import * as THREE from 'three'; globalThis.THREE = { ...THREE };" > entry.js; node_modules/.bin/esbuild entry.js --bundle --minify --sourcemap --format=iife --outfile=three.global.js; rm entry.js`,
+	build: which => which === 'own' ? null : `echo "${ ours( which ) ? 'import \'three/inline-wasm\'; ' : '' }import * as THREE from 'three'; globalThis.THREE = { ...THREE };" > entry.js; node_modules/.bin/esbuild entry.js --bundle --minify --sourcemap --format=iife --outfile=three.global.js; rm entry.js`,
 	size: [ 1600, 900 ],
 	async play( p ) {
 
@@ -140,7 +140,7 @@ APPS[ 'o3dv' ] = {
 	repo: 'https://github.com/kovacsv/Online3DViewer', commit: 'd025663dcdd101527e87971d9ae2cf16f02949b4', licence: 'MIT', three: 'r176', tool: 'esbuild',
 	// of its development tools only esbuild is needed
 	install: `node -e "const f = 'package.json', fs = require( 'fs' ), p = JSON.parse( fs.readFileSync( f ) ); p.devDependencies = { esbuild: p.devDependencies.esbuild }; fs.writeFileSync( f, JSON.stringify( p ) )" && npm install --ignore-scripts --no-audit --no-fund`,
-	build: which => `${ which === '3rs' ? 'sed -i "1i import \'three/inline-wasm\';" source/website/index.js && ' : '' }npm run build_website_dev && rm -rf dist && mkdir dist && cp -r website build dist/`, dist: 'dist',
+	build: which => `${ ours( which ) ? 'sed -i "1i import \'three/inline-wasm\';" source/website/index.js && ' : '' }npm run build_website_dev && rm -rf dist && mkdir dist && cp -r website build dist/`, dist: 'dist',
 	path: '/website/index.html',
 	async play( p ) {
 

@@ -1,5 +1,5 @@
 // Fetches the apps of apps.mjs at their fixed commits and builds each three times: as shipped (own), on stock r188 (stock), on 3rs (3rs).
-//   WILD=DIR node 3rs/test/wild/fetch.mjs APP...    DIR: the work folder; DIR/threes/stock and DIR/threes/3rs hold the two packages (the published three
+//   WILD=DIR [WHICH=own,stock,3rs] node 3rs/test/wild/fetch.mjs APP...    DIR: the work folder; DIR/threes/stock and DIR/threes/3rs hold the two packages (the published three
 //                                                    of the release, and 3rs built as a package: the same package.json but for names, build/ with its .wasm files, src, examples/jsm)
 // This is strangers' code: git, npm and the builds run in a container that sees one folder and nothing else of this machine, as an ordinary user,
 // without npm's install scripts, on a network whose only way out is proxy.mjs (named hosts, 9 Mbit/s over all). The host only copies files.

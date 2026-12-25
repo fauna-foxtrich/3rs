@@ -1,6 +1,6 @@
 // Plays the apps fetch.mjs built, as shipped, on stock r188 and on 3rs, and compares the last two: every WebGL call of every frame, console and
 // errors, what the app says of itself, pictures at the same moments.
-//   WILD=DIR node 3rs/test/wild/run.mjs APP... [--variants own,stock,stock2,3rs] [--keep A-B: write the calls of those frames] [--headful]
+//   WILD=DIR node 3rs/test/wild/run.mjs APP... [--variants own,stock,stock2,3rs ( or r10, r11 ... )] [--keep A-B: write the calls of those frames] [--headful]
 // The page gets a browser profile of its own that lasts one run, and nothing but this server: Chrome sends every request here, as to a proxy, whatever
 // its address; what is not the app's (or a file of another host fetched before) is refused and listed. stock2: a second run of stock, which must agree with the first.
 // GATE_PORT (8770)
@@ -9,7 +9,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { APPS } from './apps.mjs';
+import { APPS, ours } from './apps.mjs';
 
 const W = path.resolve( process.env.WILD ), here = import.meta.dirname, root = path.resolve( here, '../../..' ), need = createRequire( path.join( root, 'package.json' ) );
 const puppeteer = need( 'puppeteer' ), { PNG } = need( 'pngjs' );
@@ -23,7 +23,7 @@ const MODELS = path.join( import.meta.dirname, '../../../examples/models/gltf' )
 export function serve( app, dir, build, { port = PORT, origin = ORIGIN, isolate = false } = {} ) { // the app's files under origin, and the few it takes from elsewhere
 
 	const CHROMES = /google\.com|googleapis\.com|gstatic\.com|update\.googleapis/, refused = { set: new Set(), add( l ) { if ( ! CHROMES.test( l ) ) this.set.add( l ); }, [ Symbol.iterator ]() { return this.set[ Symbol.iterator ](); } }, missing = new Set(), out = path.join( dir, 'out', build );
-	const hosts = Object.entries( app.hosts || {} ), here = p => p.startsWith( 'three/' ) ? path.join( W, 'threes', build === '3rs' ? '3rs' : 'stock', p.slice( 6 ) ) : p.startsWith( 'models/' ) ? path.join( MODELS, p.slice( 7 ) ) : path.join( dir, p );
+	const hosts = Object.entries( app.hosts || {} ), here = p => p.startsWith( 'three/' ) ? path.join( W, 'threes', build === 'own' ? 'stock' : build, p.slice( 6 ) ) : p.startsWith( 'models/' ) ? path.join( MODELS, p.slice( 7 ) ) : path.join( dir, p );
 	const file = url => {
 
 		if ( url.startsWith( origin ) ) url = url.slice( origin.length );
@@ -158,10 +158,10 @@ if ( process.argv[ 1 ] === import.meta.filename ) {
 			console.log( `${ name } ${ v }: ${ r.frames } frames, ${ r.sums.reduce( ( n, s ) => n + parseInt( s ), 0 ) } GL calls, ${ r.draws } draws, ${ Object.keys( r.shots ).length } pictures, ${ r.out.length } console lines (${ r.out.filter( l => /^(error|rejection|throw|console\.error)/.test( l ) ).length } errors), ${ Math.round( ( Date.now() - t ) / 1000 ) } s; kernels: ${ ran || 'none' }` );
 			if ( r.refused.length ) console.log( '   refused: ' + r.refused.join( ', ' ).slice( 0, 400 ) ); if ( r.missing.length ) console.log( '   not found: ' + r.missing.join( ', ' ).slice( 0, 400 ) );
 			for ( const l of [ ...r.out.filter( l => /^(error|rejection|throw|console\.error)/.test( l ) ).slice( 0, 4 ), ...r.notes.filter( l => /BROKE|pageerror/.test( l ) ) ] ) console.log( '   ' + l.slice( 0, 400 ) );
-			if ( v === '3rs' && ! ( r.ran.seam > 0 && r.ran.cull > 0 ) ) { console.log( '   THE KERNEL DID NOT RUN' ); bad ++; }
+			if ( ours( v ) && ! ( r.ran.seam > 0 && r.ran.cull > 0 ) ) { console.log( '   THE KERNEL DID NOT RUN' ); bad ++; }
 
 		}
-		for ( const v of [ 'stock2', '3rs' ] ) if ( res.stock && res[ v ] ) { const d = compare( res.stock, res[ v ], app.loose ); console.log( d.length ? `${ name }: ${ v } DIFFERS from stock\n` + d.map( l => '   ' + l ).join( '\n' ) : `${ name }: ${ v } same as stock` ); if ( d.length ) bad ++; }
+		for ( const v of variants.filter( v => v === 'stock2' || ours( v ) ) ) if ( res.stock && res[ v ] ) { const d = compare( res.stock, res[ v ], app.loose ); console.log( d.length ? `${ name }: ${ v } DIFFERS from stock\n` + d.map( l => '   ' + l ).join( '\n' ) : `${ name }: ${ v } same as stock` ); if ( d.length ) bad ++; }
 
 	}
 	process.exit( bad ? 1 : 0 );
