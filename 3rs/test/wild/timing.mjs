@@ -96,7 +96,10 @@ if ( has( 'sum' ) ) {
 	console.log( `3rs ${ commit }. ms a frame that draws, over the frames that draw the same in every run ( median of the runs' means ); ratios: median of the rounds, [least - most]\n` );
 	for ( const app of apps ) {
 
-		const all = jobs.filter( j => j.app === app ).map( done ).filter( r => r !== null ), usual = {};
+		const every = jobs.filter( j => j.app === app ).map( done ).filter( r => r !== null ), usual = {}, off = ( a, b ) => a.calls.filter( ( c, i ) => c !== b.calls[ i ] ).length;
+		const like = every.map( r => every.filter( o => off( r, o ) < 0.02 * r.calls.length ).length ), model = every[ like.indexOf( Math.max( ...like ) ) ]; // the run most others are like
+		const other = every.filter( r => off( model, r ) >= 0.02 * model.calls.length ), all = every.filter( r => ! other.includes( r ) ); // a game may take another course: one random number more, drawn while it loads
+		if ( other.length ) console.log( `${ app }: the session took another course in ${ other.map( r => `round ${ r.round } ${ r.build } ( ${ off( model, r ) } frames )` ).join( ', ' ) }: those rounds are left out` );
 		for ( const b of builds ) usual[ b ] = median( all.filter( r => r.build === b ).map( r => r.seconds ) );
 		const byRound = Map.groupBy( all, r => r.round ), whole = [ ...byRound.values() ].filter( l => l.length === builds.length );
 		if ( whole.length === 0 ) { console.log( `${ app }: no whole round yet\n` ); continue; }

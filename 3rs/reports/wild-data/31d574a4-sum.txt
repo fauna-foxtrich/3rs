@@ -1,0 +1,59 @@
+3rs 31d574a4. ms a frame that draws, over the frames that draw the same in every run ( median of the runs' means ); ratios: median of the rounds, [least - most]
+
+cuberun: 5 rounds
+   whole session: 5019 frames, 37 draws each
+      page JavaScript        stock 2.115  r10 2.361  r11 2.332   r10/stock 1.138 [1.08 - 1.26]  r11/stock 1.117 [1.07 - 1.28]  r11/r10 0.984 [0.93 - 1.01]
+      in render()            stock 1.754  r10 1.946  r11 1.919   r10/stock 1.137 [1.06 - 1.30]  r11/stock 1.110 [1.06 - 1.32]  r11/r10 0.984 [0.95 - 1.01]
+      until the GPU is done  stock 5.384  r10 5.485  r11 5.462   r10/stock 1.020 [1.00 - 1.03]  r11/stock 1.015 [1.00 - 1.04]  r11/r10 0.995 [0.98 - 1.00]
+
+minecraft: 5 rounds
+   whole session: 4205 frames, 23 draws each
+      page JavaScript        stock 3.841  r10 4.164  r11 2.460   r10/stock 1.089 [1.08 - 1.12]  r11/stock 0.642 [0.63 - 0.67]  r11/r10 0.589 [0.58 - 0.60]
+      in render()            stock 0.491  r10 0.466  r11 0.646   r10/stock 0.945 [0.70 - 0.98]  r11/stock 1.326 [1.05 - 1.35]  r11/r10 1.395 [1.35 - 1.51]
+      until the GPU is done  stock 6.993  r10 7.269  r11 6.133   r10/stock 1.039 [1.02 - 1.04]  r11/stock 0.875 [0.86 - 0.89]  r11/r10 0.842 [0.83 - 0.86]
+
+server-survival: the session took another course in round 1 r10 ( 1426 frames ): those rounds are left out
+server-survival: 4 rounds
+   whole session: 4042 frames, 30 draws each
+      page JavaScript        stock 1.048  r10 1.158  r11 0.954   r10/stock 1.106 [0.92 - 1.14]  r11/stock 0.916 [0.68 - 0.95]  r11/r10 0.808 [0.74 - 0.87]
+      in render()            stock 0.592  r10 0.664  r11 0.494   r10/stock 1.132 [0.94 - 1.17]  r11/stock 0.843 [0.62 - 0.86]  r11/r10 0.725 [0.67 - 0.78]
+      until the GPU is done  stock 3.603  r10 4.048  r11 3.329   r10/stock 1.125 [0.96 - 1.18]  r11/stock 0.927 [0.70 - 0.96]  r11/r10 0.796 [0.73 - 0.87]
+
+chili3d: 6 rounds
+   whole session: 748 frames, 1359 draws each
+      page JavaScript        stock 6.395  r10 6.602  r11 6.231   r10/stock 1.032 [1.01 - 1.08]  r11/stock 0.975 [0.96 - 1.01]  r11/r10 0.940 [0.92 - 0.96]
+      in render()            stock 4.443  r10 4.712  r11 4.320   r10/stock 1.058 [1.04 - 1.11]  r11/stock 0.972 [0.95 - 1.01]  r11/r10 0.917 [0.88 - 0.94]
+      until the GPU is done  stock 15.970  r10 15.610  r11 15.446   r10/stock 0.978 [0.97 - 1.00]  r11/stock 0.968 [0.96 - 0.99]  r11/r10 0.989 [0.99 - 1.00]
+   turning: 290 frames, 1555 draws each
+      page JavaScript        stock 5.456  r10 6.158  r11 5.669   r10/stock 1.124 [1.09 - 1.19]  r11/stock 1.037 [1.00 - 1.10]  r11/r10 0.922 [0.88 - 0.95]
+      in render()            stock 4.686  r10 4.916  r11 4.381   r10/stock 1.045 [1.01 - 1.11]  r11/stock 0.935 [0.90 - 0.99]  r11/r10 0.897 [0.86 - 0.92]
+      until the GPU is done  stock 15.879  r10 16.016  r11 15.828   r10/stock 1.011 [1.00 - 1.03]  r11/stock 1.002 [0.99 - 1.01]  r11/r10 0.984 [0.98 - 1.00]
+   hovering: 95 frames, 1555 draws each
+      page JavaScript        stock 11.920  r10 8.943  r11 8.541   r10/stock 0.751 [0.72 - 0.77]  r11/stock 0.709 [0.69 - 0.74]  r11/r10 0.954 [0.92 - 0.98]
+      in render()            stock 3.544  r10 4.000  r11 3.548   r10/stock 1.133 [1.05 - 1.18]  r11/stock 0.990 [0.96 - 1.08]  r11/r10 0.891 [0.85 - 0.92]
+      until the GPU is done  stock 22.089  r10 18.380  r11 18.138   r10/stock 0.832 [0.81 - 0.84]  r11/stock 0.820 [0.80 - 0.84]  r11/r10 0.989 [0.98 - 0.99]
+
+gltf-viewer: 5 rounds; 15 of 2365 frames left out, whose draws are not the same in every run
+   whole session: 2350 frames, 20 draws each
+      page JavaScript        stock 1.734  r10 1.986  r11 1.896   r10/stock 1.126 [1.07 - 1.17]  r11/stock 1.059 [1.03 - 1.13]  r11/r10 0.955 [0.88 - 1.03]
+      in render()            stock 0.883  r10 1.115  r11 1.002   r10/stock 1.192 [1.13 - 1.28]  r11/stock 1.064 [1.02 - 1.19]  r11/r10 0.899 [0.80 - 1.00]
+      until the GPU is done  stock 4.805  r10 4.924  r11 4.953   r10/stock 1.031 [1.00 - 1.05]  r11/stock 1.023 [1.00 - 1.04]  r11/r10 1.004 [0.96 - 1.02]
+
+fps: 5 rounds
+   whole session: 4130 frames, 118 draws each
+      page JavaScript        stock 3.423  r10 3.525  r11 3.385   r10/stock 1.028 [1.02 - 1.06]  r11/stock 0.990 [0.96 - 1.02]  r11/r10 0.963 [0.94 - 0.97]
+      in render()            stock 1.980  r10 1.990  r11 1.835   r10/stock 1.006 [0.99 - 1.03]  r11/stock 0.915 [0.90 - 0.97]  r11/r10 0.917 [0.89 - 0.94]
+      until the GPU is done  stock 6.399  r10 6.472  r11 6.399   r10/stock 1.011 [1.00 - 1.02]  r11/stock 0.997 [1.00 - 1.01]  r11/r10 0.989 [0.98 - 0.99]
+
+o3dv: 5 rounds
+   whole session: 495 frames, 8 draws each
+      page JavaScript        stock 1.671  r10 1.539  r11 1.567   r10/stock 0.909 [0.89 - 0.96]  r11/stock 0.938 [0.90 - 0.95]  r11/r10 1.002 [0.98 - 1.05]
+      in render()            stock 0.745  r10 0.857  r11 0.841   r10/stock 1.150 [1.12 - 1.17]  r11/stock 1.134 [1.12 - 1.14]  r11/r10 0.986 [0.97 - 1.02]
+      until the GPU is done  stock 4.233  r10 4.082  r11 4.130   r10/stock 0.956 [0.95 - 0.99]  r11/stock 0.976 [0.95 - 0.98]  r11/r10 0.997 [0.99 - 1.03]
+
+o3dv-building: 5 rounds; 1 of 828 frames left out, whose draws are not the same in every run
+   whole session: 827 frames, 4396 draws each
+      page JavaScript        stock 9.470  r10 9.023  r11 5.264   r10/stock 0.954 [0.95 - 0.96]  r11/stock 0.558 [0.55 - 0.56]  r11/r10 0.585 [0.57 - 0.59]
+      in render()            stock 9.427  r10 8.978  r11 5.180   r10/stock 0.953 [0.94 - 0.96]  r11/stock 0.552 [0.54 - 0.56]  r11/r10 0.579 [0.57 - 0.59]
+      until the GPU is done  stock 12.564  r10 12.209  r11 9.020   r10/stock 0.977 [0.96 - 0.98]  r11/stock 0.718 [0.71 - 0.73]  r11/r10 0.739 [0.73 - 0.74]
+
