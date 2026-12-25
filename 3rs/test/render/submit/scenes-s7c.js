@@ -36,7 +36,7 @@
 // frame a render of this same scene (shadows on) from onBeforeShadow, once.
 //   frames 1-5  casters moved; frame 2 the upload callback's index re-uploaded; frame 3 the texture re-uploaded;
 //               frame 4 the same-scene render; frame 5 a getter on a source material's shadowSide renders scene2
-//               from inside a run's material switch
+//               from inside a run's material switch; frame 6 the same getter's render throws part way and is caught
 
 export const SCENES = { shadowgroups: [ 800 ], shadowgroupedge: [ 300 ], shadowbatched: [ 600 ], shadownested: [ 400 ] };
 
@@ -271,7 +271,13 @@ export function build( THREE, name, n, renderer, R ) {
 		// a source material whose shadowSide is a getter that renders scene2 on frame 5: getDepthMaterial reads it inside a
 		// run's material switch (cont), with the run open
 		const G = new THREE.MeshStandardMaterial( { color: 0x77aa77 } );
-		Object.defineProperty( G, 'shadowSide', { get() { if ( curFrame === 5 ) renderInside( scene2, camera2 ); return null; }, set() {}, configurable: true } );
+		// frame 6: the getter's render throws part way (a getter of its own scene's material, after the program is set up) and the
+		// getter catches it: that render never reaches its end, so only its start says that user code ran
+		const T6 = new THREE.MeshBasicMaterial( { color: 0xaa3333 } ), sceneT = new THREE.Scene(); let boom = false;
+		Object.defineProperty( T6, 'side', { get() { if ( boom ) throw new Error( 'side' ); return THREE.FrontSide; }, set() {}, configurable: true } );
+		sceneT.add( new THREE.Mesh( box, T6 ) );
+		const renderThrowing = () => { if ( depth > 0 ) return; depth ++; nested ++; const rt = renderer.getRenderTarget(); boom = true; try { renderer.setRenderTarget( target ); renderer.render( sceneT, camera2 ); } catch ( e ) { /* caught by the user */ } boom = false; renderer.setRenderTarget( rt ); depth --; };
+		Object.defineProperty( G, 'shadowSide', { get() { if ( curFrame === 5 ) renderInside( scene2, camera2 ); else if ( curFrame === 6 ) renderThrowing(); return null; }, set() {}, configurable: true } );
 		for ( let i = 0; i < n; i ++ ) {
 
 			const g = i === ( n >> 1 ) ? upGeo : i % 7 === 0 ? ball : box;
@@ -301,6 +307,6 @@ export function build( THREE, name, n, renderer, R ) {
 
 	const floor = new THREE.Mesh( new THREE.PlaneGeometry( side * 3, side * 3 ), A ); floor.position.z = - 4; floor.receiveShadow = true; scene.add( floor );
 
-	return { frames: 6, frame, scene, camera };
+	return { frames: name === 'shadownested' ? 7 : 6, frame, scene, camera };
 
 }

@@ -13,10 +13,11 @@ const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
 const B = path.join( tree, 'src/wasm/bind.js' ), S = path.join( tree, 'src/renderers/webgl/WebGLBindingStates.js' ), A = path.join( tree, 'src/renderers/webgl/WebGLAttributes.js' );
 const MUTANTS = [
-	[ 'index not compared', B, 'r.index !== index || ', '' ],
-	...[ [ 'p', 'position' ], [ 'n', 'normal' ], [ 'u', 'uv' ], [ 'c', 'color' ], [ 't', 'tangent' ], [ 'u1', 'uv1' ] ].map( ( [ f, a ] ) => [ a + ' not compared', B, `r.${ f } !== a.${ a }`, 'false' ] ),
-	[ 'index version not compared', B, 'if ( index !== null && r.ib.version < index.version ) return false;', '' ],
-	[ 'interleaved data not compared', B, 'return r.il === null || holdsData( r.il, a );', 'return true;' ],
+	// the comparison is written out in bindFind (one function less per draw): each mutant makes one equality always hold
+	[ 'index not compared', B, 'r.index === index && ', '' ],
+	...[ [ 'p', 'position' ], [ 'n', 'normal' ], [ 'u', 'uv' ], [ 'c', 'color' ], [ 't', 'tangent' ], [ 'u1', 'uv1' ] ].map( ( [ f, a ] ) => [ a + ' not compared', B, `r.${ f } === a.${ a }`, 'true' ] ),
+	[ 'index version not compared', B, '( index === null || r.ib.version >= index.version ) && ', '' ],
+	[ 'interleaved data not compared', B, '( r.il === null || holdsData( r.il, a ) )', 'true' ],
 	[ 'program not compared', B, 'if ( r.pid === pid ) {', 'if ( true ) {' ],
 	[ 'record written though user code ran in setup', B, 'if ( quiet === false ) return;', '' ],
 	[ 'record never voided', B, "clear( r ); // void: three's setup is about to change what the state was set up from", '', 'if ( state.b !== null ) clear( state.b );', '' ],

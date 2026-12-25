@@ -92,11 +92,14 @@ function nextStamp() {
 /** 3RS-HOOK: first statement of WebGLRenderer.render( scene, camera ); `depth` is renderStateStack.length. */
 export function renderBegin( depth ) {
 
-	const F = frames();
+	// frames() and nextStamp() written out: every render runs this, at a page's pace cold (each call is a function to enter)
+	const F = FRAMES >= 0 ? FRAMES : frames();
 	if ( F === 0 || depth >= MAX_DEPTH ) { latest = - 1; return; }
-	const U32 = slab.U32, f = F + depth * FRAME_U32;
-	U32[ f + F_STAMP ] = nextStamp();
-	U32[ f + F_SYNCED ] = 0;
+	const f = F + depth * FRAME_U32;
+	stampCounter = ( stampCounter + 1 ) >>> 0;
+	if ( stampCounter === 0 ) stampCounter = 1;
+	MEM_U32[ f + F_STAMP ] = stampCounter;
+	MEM_U32[ f + F_SYNCED ] = 0;
 	latest = depth;
 	// S7c: a render inside a render ran from user code of the outer one (a hook, a callback, a getter): for the outer
 	// render's loops that is user code, whatever site it came from (GL state, matrices and lists may all have moved)

@@ -1,5 +1,6 @@
 // Is the kinds differential (3rs/bench/cull/diff-kinds.mjs) sensitive? Each mutation breaks one rule of
-// src/wasm/cullkinds.js, cull.js or cull.rs in a copy of this tree; the differential must then report a difference.
+// src/wasm/cullkinds.js, cull.js or cull.rs in a copy of this tree; the differential must then report a difference
+// (or, for a mutant it misses, the grow test). The kernel's mutants need wasm-opt 133 on the PATH.
 //   node 3rs/test/cull/mutate-kinds.mjs [--only <part of a name>]     env: OUT (a scratch directory), TRUNK, PORT
 import fs from 'fs';
 import os from 'os';
@@ -24,9 +25,7 @@ const M = [
 	[ 'reversed depth: z not negated', R, 'let z = if c.reversed { -zv } else { zv };\n    let kind', 'let z = zv;\n    let kind' ],
 	[ 'room checked for one group only', R, 'if n + m.max(1) > c.cap {', 'if n + 1 > c.cap {' ],
 	[ 'upload callbacks not treated as user code (fill)', C, 'if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 )', 'if ( user || writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 )', 2 ],
-	[ 'a user Skeleton.update not treated as user code', C, '!== true ) user = true;', '!== true ) user = false;' ],
-	[ 'the same, of an object stock code decides', C, 'const user = o.isSkinnedMesh === true && o.skeleton.update[ kStock ] !== true;', 'const user = false;' ],
-	[ 'a Sprite class with its own intersectsFrustum taken', C, "o.intersectsFrustum[ kStock ] === true && plain( o, 'center' )", "plain( o, 'center' )" ],
+	[ 'a Sprite class with its own intersectsFrustum taken', C, "o.intersectsFrustum[ kStock ] === true && hasOwn.call( o, 'intersectsFrustum' ) === false && plain( o, 'center' )", "plain( o, 'center' )" ],
 	[ 'a replaced matrixWorld (seen later) keeps its record', C, 'U8[ c.rec[ k ] + R_CF2 ] &= ~ CF2_REC;', '' ],
 	[ 'custom sort functions not called', C, 'sortObjects === true && customSort === false', 'sortObjects === true', 2 ],
 	[ 'a NaN key among stock-built items does not stop the kernel sort', C, 'if ( it.z !== it.z || it.renderOrder !== it.renderOrder || it.groupOrder !== it.groupOrder || id >>> 0 !== id ) return false;', '' ],
@@ -34,21 +33,28 @@ const M = [
 	[ 'LOD: camera.zoom ignored', C, '+ dz * dz ) / camera.zoom', '+ dz * dz )' ],
 	[ 'LOD: a visible that is not a boolean taken for one', C, 'if ( ( U8[ recs[ at + i ] + R_CF2 ] & CF2_ODDVIS ) !== 0 ) own = false;', '' ],
 	[ 'LOD: one object given as two levels', C, 'if ( q !== i && levels[ q ].object === o ) own = false;', ';' ],
-	[ 'LOD: an update of the user\'s not called', C, 'lod.update[ kStock ] === true && ', '' ],
 	[ 'LOD: updated below something invisible', C, 'if ( ( U8[ rec[ k ] + R_CF ] & CF_VISIBLE ) === 0 ) continue next;', '' ],
-	[ 'LOD: getCurrentLevel() not kept', C, 'if ( lod._currentLevel !== i - 1 ) lod._currentLevel = i - 1;', '' ],
-	[ 'LOD: position from the slab though user code holds the matrix', C, 'l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0;', 'l <= LOD_LEVELS;' ],
-	[ 'LOD: a user update called again after user code', C, ' && _lodDone.includes( object ) === false', '' ],
+	[ 'LOD: getCurrentLevel() not kept', C, 'if ( lod._currentLevel !== i - 1 ) { _lodLog.push( lodPos[ j ], lod, lod._currentLevel, true ); lod._currentLevel = i - 1; }', '' ],
+	[ 'LOD: position from the slab though user code holds the matrix', C, 'l <= LOD_LEVELS && ( U8[ f + 1 ] & HANDED_WORLD ) === 0 && lod.transition', 'l <= LOD_LEVELS && lod.transition' ],
 	[ 'LOD: more levels than the cache has', C, '&& l <= LOD_LEVELS', '' ],
 	[ 'Sprite radius without its center', K, '0.7071067811865476 + Math.sqrt( dx * dx + dy * dy )', '0.7071067811865476' ],
 	[ 'Sprite material as first seen', K, 'if ( m !== mats[ j ] ) {', 'if ( mats[ j ] === null ) {' ],
 	[ 'Sprite material visibility ignored', K, 'if ( m.visible ) { n = 1; list |= listOf( m ); }\n\t\t\t\titems = slots[ j ];\n\t\t\t\tfl |= X_OK | X_SPHERE;', '{ n = 1; list |= listOf( m ); }\n\t\t\t\titems = slots[ j ];\n\t\t\t\tfl |= X_OK | X_SPHERE;' ],
+	[ 'a group\'s material slot kept though its material changed', K, 'if ( cm[ k ] !== m ) {', 'if ( cs[ k ] === undefined ) {' ],
 	[ 'groups read once, not at every render', K, 'if ( x.pgeom.length > 0 && syncGroups', 'if ( x.pgeom.length > 0 && x.done !== x.pgeom[ 0 ] && ( x.done = x.pgeom[ 0 ] ) && syncGroups' ],
 	[ 'invisible materials of an array make items', K, 'if ( m && m.visible ) {', 'if ( m ) {' ],
 	[ 'transmission ignored in the list choice', K, 'return m.transmission > 0.0 ? 1 : ( m.transparent', 'return ( m.transparent' ],
 	[ 'object sphere: the geometry\'s used instead', K, '( own ? X_OWN : 0 )', '0' ],
 	[ 'materialVariant 0 for all', K, 'x.vari.push( inst + skin )', 'x.vari.push( 0 )' ],
 	[ 'an in-place change of the sphere missed', K, 'const s = objs[ j ].boundingSphere;', 'const s = objs[ j ].boundingSphere === null ? null : ( x.first = x.first || new Map(), x.first.has( objs[ j ].boundingSphere ) || x.first.set( objs[ j ].boundingSphere, objs[ j ].boundingSphere.clone() ), x.first.get( objs[ j ].boundingSphere ) );' ]
+];
+
+// Equivalent mutants: no scene can tell them apart, for the reason given; kept to be listed, not run. (Sorted 2026-12-24.)
+const EQUIVALENT = [
+	[ [ 'a user Skeleton.update not treated as user code', C, 'if ( ownSkeleton( o ) ) user = true;', 'if ( ownSkeleton( o ) ) user = false;' ], 'a Skeleton.update of the user\'s is user code before fill sees it: WebGLObjects.update calls userCode() first ( skeleton.update[ kStock ] !== true ), and userEpoch !== ep0 voids the rest' ],
+	[ [ 'the same, of an object stock code decides', C, 'const user = bounds || ownSkeleton( o );', 'const user = bounds;' ], 'the same: projectStock\'s objects.update goes through WebGLObjects.update, which signals userCode() before the user\'s update; userEpoch !== ep0 follows' ],
+	[ [ 'LOD: an update of the user\'s not called', C, 'lod.update[ kStock ] === true && ', '' ], 'a LOD with an update() of the user\'s sends the whole scene to stock before updateLods runs ( userLod in cullTaken ): the check in updateLods is never reached with one' ],
+	[ [ 'LOD: a user update called again after user code', C, '( _lodDone === null || _lodDone.has( object ) === false )', 'true' ], 'a LOD in _lodDone had three\'s own update(): user updates go to stock ( userLod ), and three\'s update is idempotent ( its result is its own fixed point, transitions included: _transitionProgress is a function of the distance )' ]
 ];
 
 const at = process.argv.indexOf( '--only' ), only = at < 0 ? null : process.argv[ at + 1 ].split( ',' ); // parts of names
@@ -84,6 +90,10 @@ for ( const [ name, file, from, to, places = 1 ] of M ) {
 
 	let r = test();
 	for ( let b = 1; b < 3 && ! r.fail && ! r.crash; b ++ ) r = test( b );
+	if ( ! r.fail && ! r.crash ) { // the grow test's fixed scenes (3rs/test/grow): a sprite's material swapped, a LOD level's visible that is not a boolean
+		const g = sh( `node '${ top }/3rs/test/grow/run.mjs'`, { TREE: out } );
+		if ( g.status !== 0 ) r = { fail: true, first: 'grow: ' + ( g.stdout.match( /^grow: .*$/m ) || [ '' ] )[ 0 ] };
+	}
 	if ( ! r.fail ) missed ++;
 	console.log( ( r.fail ? 'caught  ' : r.crash ? 'CRASHED ' : 'MISSED  ' ) + name + ( r.fail ? '\n          ' + r.first : r.crash ? r.text : '' ) );
 	fs.writeFileSync( p, text );
@@ -91,6 +101,7 @@ for ( const [ name, file, from, to, places = 1 ] of M ) {
 
 }
 
+for ( const [ [ name ], why ] of EQUIVALENT ) if ( only === null || only.some( o => name.includes( o ) ) ) console.log( `equivalent  ${ name }: ${ why }` );
 if ( ! process.env.OUT ) fs.rmSync( out, { recursive: true } );
 console.log( `${ missed } not caught` );
 process.exit( missed ? 1 : 0 );

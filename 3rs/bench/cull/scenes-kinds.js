@@ -175,6 +175,7 @@ export function kindsScene( T, o ) {
 
 	}
 
+	const uploads = []; // re-uploaded in mutate: a callback then fires at an upload of a geometry the organ knows already
 	if ( o.upload ) {
 
 		// objects.update uploads an attribute at its first use, and three then calls the callback: from inside
@@ -182,6 +183,7 @@ export function kindsScene( T, o ) {
 		for ( let i = 0; i < 4; i ++ ) {
 
 			const g = new T.BoxGeometry(), x = kinds.instanced();
+			uploads.push( g );
 			x.geometry = g; x.boundingSphere = new T.Sphere( new T.Vector3(), 1e6 );
 			g.attributes.position.onUpload( () => {
 
@@ -233,6 +235,7 @@ export function kindsScene( T, o ) {
 	function mutate( step ) {
 
 		for ( const b of bones ) if ( R() < 0.7 ) b[ 1 ].rotation.z = R() * 2; // the pose moves, the sphere stays
+		if ( uploads.length > 0 ) uploads[ step % uploads.length ].attributes.position.needsUpdate = true; // (no R(): the seeded scenes stay as they were)
 
 		if ( o.only === 'levels' ) { many.position.copy( camera.position ); many.position.z -= step % 2 === 0 ? 70 : 1; } // its last level, its first
 

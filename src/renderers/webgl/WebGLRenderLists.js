@@ -1,4 +1,4 @@
-import { cullSorted, cullUnshifted } from '../../wasm/cull.js';
+import { cullSorted, cullUnshifted, cullSortPending } from '../../wasm/cull.js';
 
 function painterSortStable( a, b ) {
 
@@ -218,16 +218,14 @@ function WebGLRenderList() {
 
 	function sort( customOpaqueSort, customTransparentSort ) {
 
-		sortStock( customOpaqueSort, customTransparentSort );
-		cullSorted( opaque, transmissive, transparent, !! ( customOpaqueSort || customTransparentSort ) ); // 3RS-HOOK: cull (the DrawItem table's PERM follows the sort; a sort function of the user's: F1)
-
-	}
-
-	function sortStock( customOpaqueSort, customTransparentSort ) {
-
 		if ( opaque.length > 1 ) opaque.sort( customOpaqueSort || painterSortStable );
 		if ( transmissive.length > 1 ) transmissive.sort( customTransparentSort || reversePainterSortStable );
 		if ( transparent.length > 1 ) transparent.sort( customTransparentSort || reversePainterSortStable );
+
+		// 3RS-HOOK: cull (the DrawItem table's PERM follows the sort; a sort function of the user's: F1). Without a sort function of
+		// the user's it has something to do only when cull's pass left the table waiting for this sort (cullSortPending)
+		const custom = !! ( customOpaqueSort || customTransparentSort );
+		if ( custom === true || cullSortPending === true ) cullSorted( opaque, transmissive, transparent, custom );
 
 	}
 

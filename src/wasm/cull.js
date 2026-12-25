@@ -1026,11 +1026,28 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
 
-	if ( organOff( 'cull' ) || ex === null ) return 0;
+	// organOff( 'cull' ) only where __3RS is set: without it the organ is off only with no kernel, and then ex is null (one function
+	// less on every render's path)
+	const cfg = globalThis.__3RS;
+	if ( ex === null || ( cfg !== undefined && cfg !== null && organOff( 'cull' ) ) ) return 0;
 
 	cullStats.calls ++;
 
 	if ( scene[ kC ] === undefined ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	// a root without children is one node, under TINY: declined below, but without building it an order first
+	if ( lent( scene ) === false && kidsOf( scene ).length === 0 ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
+
+	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
+
+	return cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth, tbl, ord );
+
+}
+
+// cullProject past its declines: kept apart, so that the part every render runs is small (a page's pace runs it cold)
+function cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth, tbl, ord ) {
 
 	let c = scene[ kCull ];
 
@@ -1043,10 +1060,6 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 		};
 
 	}
-
-	const ord = orderOf( scene ); // the seam's order: as a rule the matrix update of this very render has it ready
-
-	if ( ord === null || ord.partial === true || ord.count <= TINY ) { cullStats.stock ++; coverage.declined ++; return 0; }
 
 	ord.cache = c; ord.lapse = lapse;
 	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof
@@ -1631,6 +1644,7 @@ function permFromRows( t, list ) {
 
 // The table is complete for this render: PERM from the kernel when the lists are in the kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
 let _pending = false; // the table of _shifted waits for the JS sort of its list (its PERM)
+export { _pending as cullSortPending }; // read by WebGLRenderList.sort: a live binding, no call
 // the last table finished (background may unshift into its list later in the same render). Held weakly: a strong
 // reference kept the last frame's table and opaque list, and with them every object of that frame, alive after the
 // scene had dropped them and the renderer had been disposed (the gate's churn check: a whole burst, 13,940 slots).
