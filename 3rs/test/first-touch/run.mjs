@@ -12,6 +12,7 @@
 //   --depth, --ports     user code between shadow draws; solids, curves, tracks, bounds, attribute types (ports.mjs)
 //   --news        what r188 brought: LODs in transition, getVertexAttribute, endings, half floats, ... (news.mjs)
 //   --panes       glass (transparent, two-sided) and arrays of materials (panes.mjs)
+//   --muted       objects whose raycast() does nothing, or looks so (muted.mjs)
 //   --mix         some of all these, by seed
 //   (release.mjs plays all of them for a set time)
 //   --default     3rs's thresholds as shipped (else __3RS.alwaysWasm: no minimum sizes)
@@ -33,6 +34,7 @@ import { addKids } from './kids.mjs';
 import { addCopies, addFields, addProxies } from './own.mjs';
 import { addDepth, addPorts } from './ports.mjs';
 import { addNews } from './news.mjs';
+import { addMuted } from './muted.mjs';
 import { addPanes } from './panes.mjs';
 import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
@@ -69,14 +71,14 @@ function pristine() {
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );
 const jobs = Number( opt( 'jobs', 1 ) );
-const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts, news: addNews, panes: addPanes };
+const PASSES = { kids: addKids, copies: addCopies, fields: addFields, proxies: addProxies, depth: addDepth, ports: addPorts, news: addNews, panes: addPanes, muted: addMuted };
 // --mix: each program gets some of them, by its seed
 const passes = seed => has( 'mix' ) ? Object.keys( PASSES ).filter( ( k, i ) => ( Math.imul( seed ^ 0x35ca1e, 0x9e3779b1 ) >>> 8 + 2 * i & 3 ) === 0 ) : Object.keys( PASSES ).filter( has );
 const generate = ( seed, avoid, pose ) => {
 
 	const l = passes( seed ), p = l.reduce( ( p, k ) => PASSES[ k ]( p ), generate0( seed, avoid, pose ) );
 	// a pass may have put a first use of the object in front of what the filter had let through, or moved a level of a LOD
-	const again = KNOWN.filter( k => [ 'own-transform-late', 'lod-level-elsewhere', 'ray-in-vertex', 'skinned-bounds-in-vertex' ].includes( k.name ) ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
+	const again = KNOWN.filter( k => [ 'own-transform-late', 'lod-level-elsewhere', 'ray-in-vertex', 'raycast-accessor-late', 'skinned-bounds-in-vertex' ].includes( k.name ) ).map( k => k.avoid ).filter( f => avoid.includes( f ) );
 	if ( l.length > 0 ) ( function clean( ops, inside ) {
 
 		for ( let i = ops.length - 1; i >= 0; i -- ) if ( again.some( f => f( ops[ i ], p, inside ) ) ) ops.splice( i, 1 ); else if ( ops[ i ].body ) clean( ops[ i ].body, ops[ i ] );

@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pristine } from '../../stock.mjs';
+import { EMPTY, LIARS, mute } from '../first-touch/muted.mjs';
 
 const arg = ( k, d ) => { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; };
 const tree = path.resolve( arg( 'tree', path.join( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ) ) ), seeds = Number( arg( 'seeds', 300 ) ), only = Number( arg( 'one', 0 ) ), start = Number( arg( 'from', 1 ) );
@@ -24,6 +25,7 @@ function program( X, seed ) {
 
 	const r = random( seed * 7919 ), rv = k => ( r() * 2 - 1 ) * k, one = l => l[ Math.floor( r() * l.length ) ], chance = p => r() < p;
 	const out = [], log = s => { out.push( s ); }, odd = [ 0, - 0, NaN, Infinity, - Infinity, 1e160, 1e-170, 1, - 1 ];
+	const quiet = r() < 0.4 ? r() * 0.9 : 0; // how many are muted: raycast={ () => null }
 	const wild = seed % 3; // 0: nothing of the user's, 1: some, 2: much of it, which also changes things
 	const all = [], geometries = [], scene = new X.Scene(), rc = new X.Raycaster(), camera = new X.PerspectiveCamera();
 	let deep = 0, within = 0, serial = 0, restore = null;
@@ -63,12 +65,14 @@ function program( X, seed ) {
 		return o;
 
 	};
+	const user = o => get => { log( 'user ' + o.name ); if ( get !== true ) act(); }; // ( an accessor put there after the tree was read is asked in its turn, but what it changes is not looked for )
 	const dress = o => {
 
 		o.name = 'o' + serial ++; all.push( o );
 		place( o );
 		if ( chance( 0.05 ) ) o.layers.set( Math.floor( r() * 3 ) );
 		if ( chance( 0.03 ) ) o.layers.enableAll();
+		if ( ! ( o instanceof Got ) && chance( quiet ) ) mute( X, o, wild === 0 ? one( [ 'own', 'shared', 'proto' ] ) : one( [ 'own', 'own', 'shared', 'shared', 'liar', 'proto', chance( 0.1 ) ? 'getter' : 'own' ] ), Math.floor( r() * 40 ), user( o ) );
 		if ( wild > 0 ) {
 
 			if ( o instanceof Got ) return;
@@ -115,7 +119,7 @@ function program( X, seed ) {
 	const inside = ( a, o ) => { for ( ; o; o = o.parent ) if ( o === a ) return true; return false; };
 	const change = during => {
 
-		const o = one( all ), b = one( all ), k = Math.floor( r() * ( wild === 0 ? 14 : 29 ) );
+		const o = one( all ), b = one( all ), k = Math.floor( r() * ( wild === 0 ? 14 : 31 ) );
 		log( 'change ' + k + ' ' + o.name );
 
 		switch ( k ) {
@@ -159,6 +163,7 @@ function program( X, seed ) {
 				restore = () => { P.prototype[ name ] = was; restore = null; };
 
 			} else restore(); break;
+			case 29: case 30: if ( o instanceof Got ) break; mute( X, o, one( [ 'own', 'own', 'shared', 'back', 'back', 'liar' ] ), Math.floor( r() * 40 ), user( o ) ); break; // muted, or no longer, between two rays or during one
 			case 27: { const g = one( geometries ); if ( g && g.attributes.position && chance( 0.4 ) ) g.boundingSphere = undefined; break; }
 
 		}
@@ -225,6 +230,23 @@ const FIXED = {
 		s.add( away, a, b ); return s;
 
 	} ] ) ),
+	// raycast={ () => null } and what only looks like it: each on a group that has a mesh below it, between two meshes, for the whole time or from the seventh ray on
+	...Object.fromEntries( [ ...Object.entries( EMPTY ), ...Object.entries( LIARS ) ].flatMap( ( [ name, form ] ) => [ false, true ].map( late => [ 'muted, ' + name + ( late ? ', late' : '' ), ( X, log ) => {
+
+		const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry() ), g = new X.Group(), b = a.clone(), c = a.clone(), f = form( () => { log( 'user' ); } );
+		s.add( a, g, c ); g.add( b ); b.name = 'b'; c.name = 'c';
+		if ( late ) s.each = i => { if ( i === 6 ) g.raycast = f; else if ( i === 9 ) delete g.raycast; }; else g.raycast = f;
+		return s;
+
+	} ] ) ) ),
+	'muted by an accessor, from the seventh ray on'( X, log ) { const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry() ), b = a.clone(), f = () => null; s.add( a, b ); s.each = i => { if ( i === 6 ) Object.defineProperty( b, 'raycast', { get() { log( 'asked' ); return f; } } ); }; return s; },
+	'an accessor with three\'s own, from the seventh ray on'( X, log ) { const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry(), new X.MeshBasicMaterial() ); s.add( a ); s.each = i => { if ( i === 6 ) Object.defineProperty( a, 'raycast', { get() { log( 'asked' ); return X.Mesh.prototype.raycast; } } ); }; return s; },
+	'an accessor behind a layer'( X, log ) { const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry() ), b = a.clone(); s.add( a, b ); b.layers.set( 3 ); s.each = i => { if ( i === 6 ) Object.defineProperty( b, 'raycast', { get() { log( 'asked' ); return () => null; } } ); }; return s; },
+	'user code, then an accessor'( X, log ) { const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry() ), b = a.clone(); s.add( a, b ); s.each = i => { if ( i === 6 ) { a.raycast = () => { log( 'first' ); }; Object.defineProperty( b, 'raycast', { get() { log( 'second' ); return () => null; } } ); } }; return s; },
+	'a hit, then an accessor'( X, log ) { const s = new X.Scene(), a = new X.Mesh( new X.BoxGeometry(), new X.MeshBasicMaterial() ), b = a.clone(); s.add( a, b ); a.raycast = () => null; s.each = i => { if ( i === 6 ) { delete a.raycast; Object.defineProperty( b, 'raycast', { get() { log( 'asked' ); return () => null; } } ); } }; return s; },
+	'a muted class'( X, log ) { class M extends X.Mesh {} M.prototype.raycast = () => null; const s = new X.Scene(), a = new M( new X.BoxGeometry() ), b = new X.Mesh( new X.BoxGeometry() ); a.add( b ); b.name = 'b'; s.add( a, new M( new X.BoxGeometry() ) ); s.each = i => { if ( i === 6 ) M.prototype.raycast = X.Mesh.prototype.raycast; else if ( i === 9 ) M.prototype.raycast = () => { log( 'class' ); return false; }; }; return s; },
+	'muted by the one before it'( X, log ) { const s = new X.Scene(), a = new X.Group(), b = new X.Mesh( new X.BoxGeometry() ), c = b.clone(); b.name = 'b'; c.name = 'c'; s.add( a, b, c ); c.raycast = () => null; a.raycast = () => { log( 'a' ); if ( b.raycast === X.Mesh.prototype.raycast ) { b.raycast = c.raycast; delete c.raycast; } else { c.raycast = b.raycast; delete b.raycast; } }; return s; },
+	'toString says all is empty'( X, log ) { const was = Function.prototype.toString, s = new X.Scene(), g = new X.Group(); g.raycast = () => { log( 'user' ); return false; }; g.add( new X.Mesh( new X.BoxGeometry() ) ); s.add( g ); s.each = i => { if ( i === 0 ) Function.prototype.toString = function () { log( 'toString' ); return '() => {}'; }; else if ( i === 11 ) Function.prototype.toString = was; }; return s; },
 	'moved by one that is asked before it'( X, log ) { const s = new X.Scene(), a = new X.Group(), b = new X.Mesh( new X.BoxGeometry() ); s.add( a, b ); b.position.x = 50; a.raycast = () => { b.position.x = 0; b.updateMatrixWorld(); }; return s; }
 };
 
@@ -237,7 +259,7 @@ for ( const [ name, make ] of only ? [] : Object.entries( FIXED ) ) {
 		const out = [], s = make( X, x => { out.push( x ); } ), c = new X.Raycaster( new X.Vector3( 0.1, 0.2, 5 ), new X.Vector3( 0, 0, - 1 ) );
 		for ( let i = 0; i < 8; i ++ ) s.add( new X.Object3D() );
 		s.updateMatrixWorld();
-		for ( let i = 0; i < 12; i ++ ) for ( const f of [ () => c.intersectObject( s ), () => c.intersectObjects( s.children ) ] ) try { out.push( f().map( hit ).join( '\n' ) ); } catch ( e ) { out.push( e.constructor.name ); }
+		for ( let i = 0; i < 12; i ++ ) { if ( s.each ) s.each( i ); for ( const f of [ () => c.intersectObject( s ), () => c.intersectObjects( s.children ) ] ) try { out.push( f().map( hit ).join( '\n' ) ); } catch ( e ) { out.push( e.constructor.name + ( e instanceof TypeError ? e.message : '' ) ); } }
 		return out.join( '\n' );
 
 	} );
