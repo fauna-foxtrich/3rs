@@ -1624,12 +1624,12 @@ export function lent( o ) {
 	do source = Object.getPrototypeOf( source ); while ( _hasOwn.call( source, kI ) === false );
 
 	shareWorld( source, source.matrixWorld );
-	const mv = _hasOwn.call( o, 'modelViewMatrix' ) ? o.modelViewMatrix : new Matrix4(), nm = _hasOwn.call( o, 'normalMatrix' ) ? o.normalMatrix : new Matrix3(), hidden = value => ( { value } );
+	const mv = _hasOwn.call( o, 'modelViewMatrix' ) ? o.modelViewMatrix : new Matrix4(), nm = _hasOwn.call( o, 'normalMatrix' ) ? o.normalMatrix : new Matrix3(), hidden = value => ( { value, configurable: true } ); // ( configurable: a proxy may not wrap the value of one that is not )
 	const plain = name => Object.getOwnPropertyDescriptor( o, name ) || { value: source[ name ], writable: true, enumerable: true, configurable: true }; // ( Object.create( mesh, { ... } ) )
 	Object.defineProperties( o, {
 		matrix: plain( 'matrix' ), matrixWorld: plain( 'matrixWorld' ), pivot: plain( 'pivot' ),
 		matrixAutoUpdate: plain( 'matrixAutoUpdate' ), matrixWorldAutoUpdate: plain( 'matrixWorldAutoUpdate' ), matrixWorldNeedsUpdate: plain( 'matrixWorldNeedsUpdate' ),
-		modelViewMatrix: hidden( mv ), normalMatrix: hidden( nm ), [ kMV ]: hidden( mv ), [ kNM ]: hidden( nm ),
+		modelViewMatrix: Object.getOwnPropertyDescriptor( o, 'modelViewMatrix' ) || hidden( mv ), normalMatrix: Object.getOwnPropertyDescriptor( o, 'normalMatrix' ) || hidden( nm ), [ kMV ]: hidden( mv ), [ kNM ]: hidden( nm ),
 		[ kI ]: hidden( undefined ), [ kF ]: hidden( undefined ), [ kC ]: hidden( undefined ), [ kSlot ]: hidden( undefined ),
 		[ kOrder ]: hidden( undefined ), [ kForeign ]: hidden( undefined ), [ kPivot ]: hidden( undefined ),
 		[ kMatrix ]: hidden( undefined ), [ kMatrixWorld ]: hidden( undefined ) // (localOf: `matrix` is what counts, the source's kept value is not it once either has another)
