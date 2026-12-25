@@ -92,7 +92,7 @@ for ( const [ name, file, from, to, places = 1 ] of M ) {
 	for ( let b = 1; b < 3 && ! r.fail && ! r.crash; b ++ ) r = test( b );
 	if ( ! r.fail && ! r.crash ) { // the grow test's fixed scenes (3rs/test/grow): a sprite's material swapped, a LOD level's visible that is not a boolean
 		const g = sh( `node '${ top }/3rs/test/grow/run.mjs'`, { TREE: out } );
-		if ( g.status !== 0 ) r = { fail: true, first: 'grow: ' + ( g.stdout.match( /^grow: .*$/m ) || [ '' ] )[ 0 ] };
+		if ( g.status !== 0 ) r = { fail: true, first: 'grow: ' + g.stdout.split( '\n' ).filter( l => /^grow .*(different|TOO FEW)/.test( l ) && ! / 0 different, [0-9]+ crossings into cull \(floor [0-9]+\)$/.test( l ) ).join( '; ' ) };
 	}
 	if ( ! r.fail ) missed ++;
 	console.log( ( r.fail ? 'caught  ' : r.crash ? 'CRASHED ' : 'MISSED  ' ) + name + ( r.fail ? '\n          ' + r.first : r.crash ? r.text : '' ) );

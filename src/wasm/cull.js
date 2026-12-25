@@ -674,10 +674,14 @@ function ensureKeys( rows ) {
 // A scene of this many nodes or fewer goes to stock: setting up the crossing costs more than it saves. The full-screen
 // quads of post-processing are such scenes (one node), rendered many times a frame. Mac, bloom:1, whole frame, 10 fresh
 // pages a side: 0.124 ms with the organ, 0.100 without (trunk 0.120).
-// Raised from 4 to 24 in release 11: below ~24 nodes the organ's per-render setup still costs more than the stock walk.
-// Mac, paced, ab.mjs (two builds alternating in one page, both orders, 6 rounds x 60 frames), median render() of 24
-// against 4: 5 meshes 0.89 (about 30 us faster); empty, quad, mixed ~60, 50 meshes + 4 quads, bloom-like passes,
-// 1500 meshes and the groups scene all within the A/A control (+-1.5% combined). Only scenes of 5..24 nodes move.
+// Raised from 4 to 24 in release 11. Mac, paced, 3rs/test/footprint/ab.mjs (two builds alternating in one page, both
+// orders, an A/A control within about 3%), median render() of TINY 24 against 4, by nodes (the scene, two lights, meshes):
+//   one shared material    5: 0.82   8: 0.81  12: 0.89  16: 0.93  20: 0.94  24: 1.00
+//   a material each        5: 0.80   8: 0.81  12: 0.90  16: 0.93  20: 0.98  24: 1.01
+//   varied, as `mixed`     5: 0.85   8: 0.84  12: 0.87  16: 0.88  20: 0.93  24: 0.94
+//   a shadow light        12: 0.84  20: 0.90
+// so stock's walk is no slower anywhere up to 24, and level there. Above it, nothing moved: mixed ~60, 50 meshes + 4
+// quads, 1500 meshes and the o3dv-like groups scene all within the control.
 // Under __3RS.alwaysWasm (read at load) it stays 4: the tests' scenes are small, and would test three's walk instead of this one.
 const TINY_SHIPPED = 24;
 export const TINY = /*@__PURE__*/ ( () => ( globalThis.__3RS || {} ).alwaysWasm === true )() ? 4 : TINY_SHIPPED;
