@@ -262,7 +262,7 @@ planning, and re-probes every N renders. Threshold and N: not measured; S5 sets 
 |---|---|---|
 | `object.onBeforeRender` / `onAfterRender`, `material.onBeforeRender` | `renderObject` | hook bits (`render` column, `M_FLAGS`); the item is `STOCK` and the replay bumps the epoch |
 | `onBeforeShadow` / `onAfterShadow` | shadow `renderObject` | hook bits; shadow ends its walk there (shadow organ, as today) |
-| `onBeforeCompile`, `customProgramCacheKey` | `getProgram` | epoch hook at the top of `getProgram`; the memo of cache keys (src/wasm/programs.js) leaves a user's `customProgramCacheKey` to three and calls `onBeforeCompile` as three does |
+| `onBeforeCompile`, `customProgramCacheKey` | `getProgram` | epoch hook at the top of `getProgram`; the memo of cache keys (src/wasm/programs.js) leaves a user's `customProgramCacheKey` to three and calls `onBeforeCompile` as three does. The material's `programs` are read after the key, as in three: a render inside `customProgramCacheKey` may have made them |
 | `attribute.onUploadCallback` | `WebGLAttributes` `createBuffer`, `updateBuffer` | epoch hook at the top of both, when the callback is not the default |
 | `texture.onUpdate` | `WebGLTextures` `uploadTexture`, `uploadCubeTexture` | epoch hook at the top of both, when `onUpdate` is set |
 | `renderer.debug.onShaderError` | `WebGLProgram` `onFirstUse` (lazy, can be frames later) | epoch hook at the top of `onFirstUse` |

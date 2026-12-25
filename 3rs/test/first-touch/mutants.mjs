@@ -41,6 +41,8 @@ const MUTANTS = [ // organ, what is broken, file, from, to
 	[ 'matrix', 'a bindMatrixInverse with methods of the user\'s', S, '!== _M.compose ) _ran ++;', '!== _M.compose ) {}' ],
 	[ 'matrix', 'nor by clone(), those of the source (B33)', 'src/core/Object3D.js', 'matrixFields( source );', '' ],
 	[ 'matrix', 'nor those of a parent that was never updated itself (B34)', 'src/core/Object3D.js', 'if ( parent !== null ) parentFields( parent );', '' ],
+	[ 'programs', 'a material\'s programs looked up before customProgramCacheKey is called', 'src/renderers/WebGLRenderer.js',
+		[ 'const memo = materialProperties.programs === undefined', 'let programs = materialProperties.programs; // (' ], [ 'const early = materialProperties.programs, memo = early === undefined', 'let programs = early; // (' ] ],
 	[ 'cull', 'a property changed by an upload callback during culling', C, 'writes !== w0 || slab.crossings !== x0 || U8[ bANY ] !== a0 || userEpoch !== ep0 ) {\n\n\t\t\t\t\t// what', 'false ) {\n\n\t\t\t\t\t// what' ],
 	[ 'cull', 'a LOD with an update() of the user\'s: the kernel takes the scene', C, 'if ( c.lods !== null && userLod( c.lods ) ) {', 'if ( false ) {' ],
 	[ 'cull', 'the skeleton of a mesh never bound is asked for', C, 'return s !== undefined && s !== null && s.update !== undefined && s.update[ kStock ] !== true;', 'return s.update[ kStock ] !== true;' ],

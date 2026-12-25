@@ -32,12 +32,12 @@ const say = ( ok, l ) => { if ( ! ok ) bad ++; console.log( ( ok ? 'PASS ' : 'FA
 say( text === TEXT, text === TEXT ? 'getParameters and getProgramCacheKey are those find() was written from' : `getParameters or getProgramCacheKey changed: read what is new, put it into find() ( src/wasm/programs.js ), then ${text} here` );
 
 // ( the classes that have most to change first: a mutant stops at the first play that notices it )
-const PLAYS = [ ...[ 'MeshPhysicalMaterial', 'MeshPhongMaterial', 'ShaderMaterial', 'RawShaderMaterial', 'PointsMaterial', 'MeshMatcapMaterial', 'MeshToonMaterial', 'MeshLambertMaterial', 'MeshStandardMaterial', 'MeshBasicMaterial', 'MeshNormalMaterial', 'MeshDepthMaterial', 'LineBasicMaterial', 'SpriteMaterial', 'ShadowMaterial' ].map( c => [ 'each', c ] ), [ 'mix', A, B ] ], ref = [];
+const PLAYS = [ ...[ 'MeshPhysicalMaterial', 'MeshPhongMaterial', 'ShaderMaterial', 'RawShaderMaterial', 'PointsMaterial', 'MeshMatcapMaterial', 'MeshToonMaterial', 'MeshLambertMaterial', 'MeshStandardMaterial', 'MeshBasicMaterial', 'MeshNormalMaterial', 'MeshDepthMaterial', 'LineBasicMaterial', 'SpriteMaterial', 'ShadowMaterial' ].map( c => [ 'each', c ] ), [ 'getter' ], [ 'mix', A, B ] ], ref = [];
 for ( const p of PLAYS ) {
 
 	const [ a, b ] = await Promise.all( [ play( stock, ...p ), play( tree, ...p ) ] ), c = compare( a, b );
 	ref.push( a );
-	say( c.ran && c.diff.length === 0 && c.memo.hits > 500, `${p.join( ' ' )}: ${a.lines.length - 1} cases, ${c.diff.length} differ; memo ${JSON.stringify( c.memo )}${c.ran ? '' : ' NO RESULT ' + c.why.slice( 0, 400 )}` );
+	say( c.ran && c.diff.length === 0 && ( c.memo.hits > 500 || p[ 0 ] === 'getter' && ! a.lines.join().includes( 'false' ) ), `${p.join( ' ' )}: ${a.lines.length - 1} cases, ${c.diff.length} differ; memo ${JSON.stringify( c.memo )}${c.ran ? '' : ' NO RESULT ' + c.why.slice( 0, 400 )}` );
 	for ( const d of c.diff.slice( 0, 12 ) ) console.log( '  ' + d );
 
 }
@@ -51,7 +51,7 @@ if ( args.includes( '--mutants' ) && bad === 0 ) {
 	for ( const m of src.matchAll( /\b(maps|bits|kind) \|= (\d+)\b(?!;\s*(?:const mipmaps.*\s*)?put\()/g ) ) if ( m.index > a && m.index < z ) mutant( src.slice( src.lastIndexOf( '\n', m.index ) + 1, m.index + m[ 0 ].length ).trim().slice( - 90 ) + ' -> 0', m.index, m[ 0 ].length, m[ 1 ] + ' |= 0' );
 	for ( const m of src.matchAll( /( \| \(.*?)\? (\d+) : 0 \)/g ) ) if ( m.index > a && m.index < z ) { const i = m.index + m[ 0 ].lastIndexOf( '? ' + m[ 2 ] ); mutant( m[ 0 ].slice( - 70 ) + ' -> 0', i, 2 + m[ 2 ].length, '? 0' ); }
 	for ( const c of [ 'm.customProgramCacheKey !== stockCacheKey() || ', 'compile.toString !== toString || ', 'm.precision !== null || ' ] ) mutant( 'without ' + c, src.indexOf( c, a ), c.length, '' );
-	for ( const [ c, by ] of [ [ 'plain = false;', 'plain = true;' ], [ 'memo.maps !== maps || ', '' ], [ 'memo.bits !== bits || ', '' ], [ 'v.length !== at', 'false' ], [ 'if ( same === false ) memo.key = null;', '' ] ] ) mutant( `${c} -> ${by}`, src.indexOf( c, a ), c.length, by );
+	for ( const [ c, by ] of [ [ 'plain = false;', 'plain = true;' ], [ 'memo.maps !== maps || ', '' ], [ 'memo.bits !== bits || ', '' ], [ 'v.length !== at', 'false' ], [ 'owner.key = null;', '' ], [ 'if ( turn !== turns ) { memo.key = null; programStats', 'if ( false ) { memo.key = null; programStats' ], [ 'if ( turn !== turns ) { memo.key = null; return', 'if ( false ) { memo.key = null; return' ], [ 'channels.size > 0 || ', '' ], [ 'if ( same === false ) memo.key = null;', '' ] ] ) mutant( `${c} -> ${by}`, src.indexOf( c ), c.length, by );
 	// ( two that change nothing: depthPacking is written down as a number too, and what a target changes is as well: its bit only keeps two memos apart )
 	for ( const t of [ 'if ( m.depthPacking >= 0 )', '( target === null ? 4' ] ) { const i = M.findIndex( m => m[ 0 ].includes( t ) ); if ( i < 0 ) throw new Error( 'no mutant ' + t ); M.splice( i, 1 ); }
 	const only = opt( 'only' ); if ( only ) M.splice( 0, M.length, ...M.filter( m => m[ 0 ].includes( only ) ) );
