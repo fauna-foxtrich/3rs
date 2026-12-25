@@ -2565,6 +2565,8 @@ export function updateTree( root, force, viaUWM ) {
 
 		coverage.handled ++;
 		// updateLeaf's quiet root, asked here first (a pass's quad, a scene without children: every render, so one function less)
+		// rh.t is implied today: a transform is detached (or FRESH) only on an object no pass has reached, and such a slot still has
+		// the D_W it was born with (grow's 'detached' case: dropping rh.t alone changes nothing). Kept so the guard stays updateLeaf's own.
 		if ( rh.t !== null || U8[ rf + 1 ] !== 0 || f !== 0 || ( U8[ rf ] & ( F_NEEDS | D_TRS | D_LX | D_WX | D_W ) ) !== 0 || ps >= 0 ) updateLeaf( root, rh, f );
 		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 		return;

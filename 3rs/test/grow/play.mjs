@@ -60,6 +60,7 @@ play( 'lone root', say => { const w = world(), q = w.mesh(), kids = [];
 	for ( let i = 0; i < 4; i ++ ) { q.rotation.y += 0.1; say( 'turning', i, w.frame( q ) ); } // a root nobody else updates: its own matrices only
 	q.matrixAutoUpdate = false; q.position.x = 1; say( 'manual', w.frame( q ) ); q.updateMatrix(); say( 'manual', 'updated', w.frame( q ) ); q.matrixAutoUpdate = true; say( 'auto again', w.frame( q ) );
 	q.matrixWorldNeedsUpdate = true; say( 'needs update', w.frame( q ) ); q.matrixWorldAutoUpdate = false; q.position.z = 1; say( 'no world update', w.frame( q ) ); q.matrixWorldAutoUpdate = true; say( 'world update', w.frame( q ) );
+	const d = w.mesh(); d.position.x = 2; d.updateMatrix(); d.position.y = 1; say( 'detached', w.frame( d ) ); d.position.z = 3; say( 'detached', 'moved', w.frame( d ) ); // updateMatrix by hand before any pass: its transform lives out of the slab until a pass reaches it
 	const held = w.mesh(); held.matrix.makeTranslation( 0, 1, 0 ); say( 'local written', w.frame( held ) ); say( 'local written', 'again', w.frame.last( held ) );
 	for ( let i = 0; i < 7; i ++ ) { q.position.y = i * 0.1; say( i, w.frame( q ) ); const k = w.mesh(); kids.push( k ); q.add( k ); }
 	q.onBeforeRender = () => { if ( kids.length ) q.remove( kids.pop() ); };
