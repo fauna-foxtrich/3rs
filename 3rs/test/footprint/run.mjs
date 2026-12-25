@@ -17,11 +17,11 @@ import { pristine } from '../../stock.mjs';
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' );
 // [ scene, full-screen quads drawn after it ]: functions a render of this tree, at most (set 2026-12-24, fix/small-scenes)
 const LIMITS = [
-	[ 'empty', 0, 96 ],
-	[ 'quad', 0, 168 ],
-	[ '5 meshes', 0, 214 ],
-	[ 'mixed', 0, 284 ],
-	[ '50 meshes', 4, 239 ]
+	[ 'empty', 0, 87 ],
+	[ 'quad', 0, 159 ],
+	[ '5 meshes', 0, 209 ],
+	[ 'mixed', 0, 280 ],
+	[ '50 meshes', 4, 232 ]
 ];
 const STOCK = pristine( { full: true } ), PORT = + ( process.env.PORT || 8597 ), N = + ( process.env.N || 20 );
 const roots = { '/stock/': STOCK, '/ours/': tree, '/t/': here };

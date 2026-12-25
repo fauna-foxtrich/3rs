@@ -1024,7 +1024,10 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 	// the stale verdicts of the last pass (kept for that render's shadow pass) end here
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
 
-	if ( organOff( 'cull' ) || ex === null ) return 0;
+	// organOff( 'cull' ) only where __3RS is set: without it the organ is off only with no kernel, and then ex is null (one function
+	// less on every render's path)
+	const cfg = globalThis.__3RS;
+	if ( ex === null || ( cfg !== undefined && cfg !== null && organOff( 'cull' ) ) ) return 0;
 
 	cullStats.calls ++;
 
@@ -1639,6 +1642,7 @@ function permFromRows( t, list ) {
 
 // The table is complete for this render: PERM from the kernel when the lists are in the kernel's order, from the lists when they are unsorted, from the `sort` wrapper (cullSorted) after a JS sort.
 let _pending = false; // the table of _shifted waits for the JS sort of its list (its PERM)
+export { _pending as cullSortPending }; // read by WebGLRenderList.sort: a live binding, no call
 // the last table finished (background may unshift into its list later in the same render). Held weakly: a strong
 // reference kept the last frame's table and opaque list, and with them every object of that frame, alive after the
 // scene had dropped them and the renderer had been disposed (the gate's churn check: a whole burst, 13,940 slots).

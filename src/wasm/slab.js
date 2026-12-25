@@ -2564,7 +2564,8 @@ export function updateTree( root, force, viaUWM ) {
 	if ( kidsOf( root ).length === 0 ) {
 
 		coverage.handled ++;
-		updateLeaf( root, rh, f );
+		// updateLeaf's quiet root, asked here first (a pass's quad, a scene without children: every render, so one function less)
+		if ( rh.t !== null || U8[ rf + 1 ] !== 0 || f !== 0 || ( U8[ rf ] & ( F_NEEDS | D_TRS | D_LX | D_WX | D_W ) ) !== 0 || ps >= 0 ) updateLeaf( root, rh, f );
 		if ( U8[ ANY ] !== 0 ) { U8[ ANY ] = 0; epoch ++; }
 		return;
 

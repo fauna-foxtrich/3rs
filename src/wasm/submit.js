@@ -306,7 +306,8 @@ function declineList( n, t ) {
  */
 export function submitDeclined( n ) {
 
-	if ( organOff( 'submit' ) || slab.kernel === null ) return;
+	const cfg = globalThis.__3RS; // organOff( 'submit' ) where it can say yes: with no kernel, slab.kernel is null as well
+	if ( slab.kernel === null || ( cfg !== undefined && cfg !== null && organOff( 'submit' ) ) ) return;
 	submitStats.lists ++;
 	coverage.declined += n;
 	submitStats.declinedLists ++;
@@ -320,7 +321,8 @@ export function submitDeclined( n ) {
  */
 export function submitList( R, list, lists, scene, camera, gated ) {
 
-	if ( organOff( 'submit' ) || slab.kernel === null ) return false;
+	const cfg = globalThis.__3RS; // as in submitDeclined
+	if ( slab.kernel === null || ( cfg !== undefined && cfg !== null && organOff( 'submit' ) ) ) return false;
 	submitStats.lists ++;
 
 	const n = list.length;
