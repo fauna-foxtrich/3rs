@@ -39,7 +39,9 @@ const PID = path.join( W, 'timing.pid' );
 if ( has( 'stop' ) ) {
 
 	fs.writeFileSync( path.join( W, 'STOP' ), '' );
-	if ( fs.existsSync( PID ) ) try { process.kill( Number( fs.readFileSync( PID ) ), 'SIGTERM' ); console.log( 'the run is told to stop' ); } catch { console.log( 'no run was going on' ); }
+	const pid = fs.existsSync( PID ) ? Number( fs.readFileSync( PID ) ) : 0, is = pid > 0 && fs.existsSync( `/proc/${ pid }/cmdline` ) && fs.readFileSync( `/proc/${ pid }/cmdline`, 'utf8' ).includes( 'timing.mjs' ); // not another process that has the number since
+	if ( is ) process.kill( pid, 'SIGTERM' );
+	console.log( is ? 'the run is told to stop' : 'no run was going on' );
 	process.exit();
 
 }

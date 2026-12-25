@@ -22,14 +22,16 @@ export async function chrome( puppeteer ) { // Chrome there, its debugging port 
 
 	const flags = [ ...CHROME, '--headless=new', '--remote-debugging-port=' + CDP, '--remote-allow-origins=*', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--window-size=1600,1000' ];
 	let said = '', dir, pid;
-	const known = () => { [ , dir, pid ] = /DIR (\S+) PID (\d+)/.exec( said ) || []; return pid !== undefined; }, stop = () => { if ( known() ) on( `kill ${ pid }; sleep 2; kill -9 ${ pid } 2>/dev/null; rm -rf ${ dir }` ); process.exit( 1 ); };
+	// only the process started here: its number, and only while its command line still names the folder made for it. People have a Chrome of their own open there
+	const mine = `case "$(ps -ww -o command= -p ${ '$P' })" in *"$D"*)`, end = () => on( `P=${ pid } D=${ dir }; ${ mine } kill $P;; esac; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $P 2>/dev/null || break; sleep 0.5; done; ${ mine } kill -9 $P;; esac; case "$D" in */3rs.noindex/wild/profile-??????) rm -rf "$D";; esac` );
+	const known = () => { [ , dir, pid ] = /DIR (\S+) PID (\d+)/.exec( said ) || []; return pid !== undefined; }, stop = () => { if ( known() ) end(); process.exit( 1 ); };
 	process.once( 'SIGTERM', stop ); // told to stop: no Chrome stays behind there
 	const ssh = spawn( 'ssh', [ '-L', `${ CDP }:127.0.0.1:${ CDP }`, '-R', `${ PORT }:127.0.0.1:${ PORT }`, HOST, `mkdir -p ~/3rs.noindex/wild && P=$(mktemp -d ~/3rs.noindex/wild/profile-XXXXXX) && echo "DIR $P PID $$" && exec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=$P ${ flags.map( f => `'${ f }'` ).join( ' ' ) } about:blank 2>&1` ] );
 	ssh.stdout.on( 'data', d => { said += d; } ); ssh.stderr.on( 'data', d => { said += d; } );
-	for ( let i = 0; ! /DevTools listening/.test( said ); i ++ ) { if ( i > 300 ) { if ( known() ) on( `kill ${ pid }; sleep 2; kill -9 ${ pid } 2>/dev/null; rm -rf ${ dir }` ); throw new Error( 'no Chrome: ' + said ); } await new Promise( r => setTimeout( r, 100 ) ); }
+	for ( let i = 0; ! /DevTools listening/.test( said ); i ++ ) { if ( i > 300 ) { if ( known() ) end(); throw new Error( 'no Chrome: ' + said ); } await new Promise( r => setTimeout( r, 100 ) ); }
 	known();
 	const browser = await puppeteer.connect( { browserURL: 'http://127.0.0.1:' + CDP, protocolTimeout: 0, defaultViewport: null } );
-	browser.close = async () => { await browser.disconnect(); on( `kill ${ pid }; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 ${ pid } 2>/dev/null || break; sleep 0.5; done; rm -rf ${ dir }` ); ssh.kill(); process.off( 'SIGTERM', stop ); };
+	browser.close = async () => { await browser.disconnect(); end(); ssh.kill(); process.off( 'SIGTERM', stop ); };
 	return browser;
 
 }
