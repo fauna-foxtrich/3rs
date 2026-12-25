@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { APPS } from './apps.mjs';
 
-const W = path.resolve( process.env.WILD ), LOCK = process.env.LOCK || '/home/giblfiz/hearth/.3rs-mac.lock', LIMIT = Number( process.env.LIMIT || 295 );
+const W = path.resolve( process.env.WILD ), LOCK = process.env.LOCK || path.join( W, 'mac.lock' ), LIMIT = Number( process.env.LIMIT || 295 );
 const argv = process.argv.slice( 2 ), has = k => argv.includes( '--' + k ), opt = ( k, d ) => has( k ) ? argv[ argv.indexOf( '--' + k ) + 1 ] : d;
 const builds = opt( 'builds', 'stock,r10,r11' ).split( ',' ), rounds = Number( opt( 'rounds', 5 ) ), more = Object.fromEntries( opt( 'more', 'chili3d:9' ).split( ',' ).map( s => s.split( ':' ) ) );
 const SECONDS = { 'cuberun': 101, 'minecraft': 78, 'server-survival': 145, 'chili3d': 102, 'gltf-viewer': 52, 'fps': 86, 'o3dv': 62, 'o3dv-building': 44 }, OVER = 4; // a run on the M1 Max, as measured for release 10; and what lies between two
