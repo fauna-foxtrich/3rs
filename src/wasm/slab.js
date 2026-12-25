@@ -1624,12 +1624,12 @@ export function lent( o ) {
 	do source = Object.getPrototypeOf( source ); while ( _hasOwn.call( source, kI ) === false );
 
 	shareWorld( source, source.matrixWorld );
-	const mv = _hasOwn.call( o, 'modelViewMatrix' ) ? o.modelViewMatrix : new Matrix4(), nm = _hasOwn.call( o, 'normalMatrix' ) ? o.normalMatrix : new Matrix3(), hidden = value => ( { value } );
+	const mv = _hasOwn.call( o, 'modelViewMatrix' ) ? o.modelViewMatrix : new Matrix4(), nm = _hasOwn.call( o, 'normalMatrix' ) ? o.normalMatrix : new Matrix3(), hidden = value => ( { value, configurable: true } ); // ( configurable: a proxy may not wrap the value of one that is not )
 	const plain = name => Object.getOwnPropertyDescriptor( o, name ) || { value: source[ name ], writable: true, enumerable: true, configurable: true }; // ( Object.create( mesh, { ... } ) )
 	Object.defineProperties( o, {
 		matrix: plain( 'matrix' ), matrixWorld: plain( 'matrixWorld' ), pivot: plain( 'pivot' ),
 		matrixAutoUpdate: plain( 'matrixAutoUpdate' ), matrixWorldAutoUpdate: plain( 'matrixWorldAutoUpdate' ), matrixWorldNeedsUpdate: plain( 'matrixWorldNeedsUpdate' ),
-		modelViewMatrix: hidden( mv ), normalMatrix: hidden( nm ), [ kMV ]: hidden( mv ), [ kNM ]: hidden( nm ),
+		modelViewMatrix: Object.getOwnPropertyDescriptor( o, 'modelViewMatrix' ) || hidden( mv ), normalMatrix: Object.getOwnPropertyDescriptor( o, 'normalMatrix' ) || hidden( nm ), [ kMV ]: hidden( mv ), [ kNM ]: hidden( nm ),
 		[ kI ]: hidden( undefined ), [ kF ]: hidden( undefined ), [ kC ]: hidden( undefined ), [ kSlot ]: hidden( undefined ),
 		[ kOrder ]: hidden( undefined ), [ kForeign ]: hidden( undefined ), [ kPivot ]: hidden( undefined ),
 		[ kMatrix ]: hidden( undefined ), [ kMatrixWorld ]: hidden( undefined ) // (localOf: `matrix` is what counts, the source's kept value is not it once either has another)
@@ -2263,7 +2263,7 @@ function walkListed( o, parentPos, isNew ) {
 // An object held in a deep Proxy (Vue's reactive state) gives a proxy of its array, whose elements are proxies: array and copy
 // are taken by the same road, so they agree; objects are told apart by slot, orders by stamp, never by identity.
 
-function kidList() { return { i: [], arr: [], snap: [], pos: [], late: 0, run: 0, next: 0, open: [], ci: [], cp: [] }; }
+function kidList() { return { swaps: _swaps, i: [], arr: [], snap: [], pos: [], late: 0, run: 0, next: 0, open: [], ci: [], cp: [] }; }
 const NO_KIDS = [];
 
 function listKids( list, o, children, pos ) {
@@ -2374,7 +2374,21 @@ function kidsHold( c, from, to, b ) {
 export function kidsThen( c, node ) {
 
 	const j = c.kids.i.indexOf( node[ kI ] );
-	return j === - 1 ? kidsOf( node ) : c.kids.arr[ j ];
+	if ( j !== - 1 ) return c.kids.arr[ j ];
+	for ( const x of _swapped !== null && _swapped.get( node ) || NO_KIDS ) if ( x.at > c.kids.swaps ) { const was = x.ref.deref(); if ( was !== undefined ) return was; }
+	return kidsOf( node );
+
+}
+
+// holdKids() finds the passes under way by way of the parents, and user code may have cut that way before it gave an object
+// another array ( p.removeFromParent(); p.children = []; from inside a child's update ). So each array replaced is noted
+// with the object too. A WeakRef keeps what it names until the running job ends: as long as any pass, and no longer.
+let _swaps = 0, _swapped = null;
+export function swapKids( o ) {
+
+	const old = ( _swapped || ( _swapped = new WeakMap() ) ).get( o ), l = old === undefined ? [] : old.filter( x => x.ref.deref() !== undefined );
+	l.push( { ref: new WeakRef( o[ kChildren ] ), at: ++ _swaps } );
+	_swapped.set( o, l );
 
 }
 

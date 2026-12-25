@@ -3,7 +3,7 @@
 // frame N ); FORCE the submit organ never declines a list; MANY 90 more like meshes; ARRAYS 40 meshes with material arrays, and glass; THROW hooks are frequent and some throw;
 // OWN some objects have accessors of their own; NO=hooks,kinds,read leaves those out. The numbers drawn are part of a seed: a new edit goes
 // at the end of the switch and changes what every seed plays.
-if ( process.env.FORCE ) globalThis.__3RS = { submitDecline: false };
+if ( process.env.FORCE ) globalThis.__3RS = { submitDecline: false, alwaysWasm: true };
 const T = await import( process.argv[ 2 ] + '/src/Three.js' );
 const { makeGL } = await import( '../first-touch/gl.mjs' );
 globalThis.self ??= globalThis;

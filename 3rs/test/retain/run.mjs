@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 const here = p => fileURLToPath( new URL( p, import.meta.url ) );
 const tree = process.env.TREE || here( '../../..' ), stock = pristine(), part = process.argv[ 2 ] || '';
 
+let shipped = '';
 const play = ( t, again ) => new Promise( done => {
 
 	let out = '', err = '';
-	const p = spawn( process.execPath, [ '--expose-gc', here( './cases.mjs' ), t, part, JSON.stringify( again ) ] );
+	const p = spawn( process.execPath, [ '--expose-gc', here( './cases.mjs' ), t, part, JSON.stringify( again ) ], { env: { ...process.env, SHIPPED: shipped } } );
 	p.stdout.on( 'data', d => out += d ); p.stderr.on( 'data', d => err += d );
 	p.on( 'close', code => done( { code, err, rows: out.split( '\n' ).filter( l => l.startsWith( '[' ) ).map( l => JSON.parse( l ) ) } ) );
 
@@ -44,8 +45,16 @@ async function compare( again ) {
 
 // The collector sometimes needs more than a few turns (seen in both trees, about one run in ten). The cases that failed are
 // looked at again, in the same run of all of them, with 40 collections; that decides. An object really held passes neither.
-let r = await compare( [] );
-if ( r.names.length > 0 ) { console.log( 'again, with 40 collections for those' ); r = await compare( r.names ); }
-const after = spawnSync( process.execPath, [ here( './after.mjs' ), tree, stock ], { encoding: 'utf8' } ); // and the next frame is still r187's
-console.log( after.status === 0 ? after.stdout.trim() : ( after.stdout + after.stderr ).slice( - 1500 ) );
-process.exitCode = r.bad === 0 && after.status === 0 ? 0 : 1;
+let bad = 0;
+for ( shipped of [ '', '1' ] ) { // without minimum sizes, and with those of a release
+
+	console.log( shipped === '' ? 'no minimum sizes' : 'sizes as shipped' );
+	let r = await compare( [] );
+	if ( r.names.length > 0 ) { console.log( 'again, with 40 collections for those' ); r = await compare( r.names ); }
+	const after = spawnSync( process.execPath, [ here( './after.mjs' ), tree, stock ], { encoding: 'utf8', env: { ...process.env, SHIPPED: shipped } } ); // and the next frame is still r187's
+	console.log( after.status === 0 ? after.stdout.trim() : ( after.stdout + after.stderr ).slice( - 1500 ) );
+	bad += r.bad + ( after.status === 0 ? 0 : 1 );
+
+}
+
+process.exitCode = bad === 0 ? 0 : 1;
