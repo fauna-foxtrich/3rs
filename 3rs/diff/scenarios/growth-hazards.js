@@ -46,12 +46,20 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 	const SITES = [ 'cullInputs', 'shadowInputs', 'shadowCont', 'shadowRow', 'contRow', 'contSetup', 'resync', 'replayView', 'raySide', 'triRings', 'extrudePath', 'area', 'interp', 'interpOff' ];
 	const grows = {}, done = {}, armed = {};
 
+	// who called, innermost first, as Chrome writes it; Firefox and Safari write 'outer/name@address'
+	const callers = () => {
+
+		const l = new Error().stack.split( '\n' );
+		return l[ 0 ].startsWith( 'Error' ) ? l.slice( 2 ) : l.slice( 1 ).map( s => 'at ' + s.replace( /@.*/, '' ).replace( /^.*\//, '' ) + ' ' );
+
+	};
+
 	// grow the memory now, once per site, if `site` is armed and the stack shows `re` (the caller to hit; with
 	// `direct`, only as the getter's own caller)
 	const growIn = ( site, re, direct ) => {
 
 		if ( forcing === false || done[ site ] === true || armed[ site ] !== true ) return;
-		if ( re !== null && re.test( direct === true ? new Error().stack.split( '\n' )[ 3 ] : new Error().stack ) === false ) return;
+		if ( re !== null && re.test( direct === true ? callers()[ 2 ] : callers().join( '\n' ) ) === false ) return;
 		done[ site ] = true;
 		if ( S.buffer.byteLength > CAP ) return;
 		const g = S.generation;
@@ -195,7 +203,7 @@ export async function run( { THREE: T, record, rng, side, slab: slabNs } ) {
 
 		const pts = spaced0.call( this, n ), p = pts[ 2 ];
 		let x = p.x, reads = 0;
-		Object.defineProperty( p, 'x', { get() { if ( /at extrudeBuffers_ /.test( new Error().stack ) && ++ reads === 2 ) growIn( 'extrudePath', null ); return x; }, set( v ) { x = v; }, configurable: true, enumerable: true } );
+		Object.defineProperty( p, 'x', { get() { if ( /at extrudeBuffers_ /.test( callers().join( '\n' ) ) && ++ reads === 2 ) growIn( 'extrudePath', null ); return x; }, set( v ) { x = v; }, configurable: true, enumerable: true } );
 		return pts;
 
 	};

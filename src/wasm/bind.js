@@ -51,16 +51,7 @@ function plainProgram( program ) {
 
 const data = a => a ? a.data : undefined; // needsUpdate: `geometryAttribute && cached.data !== geometryAttribute.data`
 
-/** The record's comparison: would three's needsUpdate say false, and its attributes.update( index ) do nothing? */
-function bindHolds( r, geometry, index ) {
-
-	const a = geometry.attributes;
-	if ( r.index !== index || r.p !== a.position || r.n !== a.normal || r.u !== a.uv || r.c !== a.color || r.t !== a.tangent || r.u1 !== a.uv1 || r.u2 !== a.uv2 || r.u3 !== a.uv3 ) return false;
-	if ( index !== null && r.ib.version < index.version ) return false;
-	return r.il === null || holdsData( r.il, a );
-
-}
-
+// The record's comparison (would three's needsUpdate say false, and its attributes.update( index ) do nothing?) is written out in bindFind.
 function holdsData( d, a ) {
 
 	for ( let i = 0; i < 8; i ++ ) if ( d[ i ] !== data( a[ NAMES[ i ] ] ) ) return false;
@@ -93,7 +84,10 @@ export function bindFind( program, geometry, index ) {
 
 		if ( r.pid === pid ) {
 
-			if ( bindHolds( r, geometry, index ) ) { bindStats.found ++; return r.state; }
+			// bindHolds, written out (one function less per draw)
+			const a = geometry.attributes;
+			if ( r.index === index && r.p === a.position && r.n === a.normal && r.u === a.uv && r.c === a.color && r.t === a.tangent && r.u1 === a.uv1 && r.u2 === a.uv2 && r.u3 === a.uv3 &&
+				( index === null || r.ib.version >= index.version ) && ( r.il === null || holdsData( r.il, a ) ) ) { bindStats.found ++; return r.state; }
 			clear( r ); // void: three's setup is about to change what the state was set up from
 			return null;
 

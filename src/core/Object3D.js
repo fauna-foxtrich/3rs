@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, pass, swapKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
@@ -163,6 +163,7 @@ function _installSlabAccessors() {
 				if ( this[ kI ] === undefined ) { _stock( this, 'children', v ); return; }
 				if ( v === this[ kChildren ] ) return;
 				holdKids( this ); // a pass or a traversal that is under way goes on with the old array, as in stock
+				if ( pass.depth > 0 && this[ kChildren ] ) swapKids( this );
 				this[ kChildren ] = v;
 				treeChanged( this );
 
@@ -1517,7 +1518,7 @@ class Object3D extends EventDispatcher {
 		if ( this[ kI ] !== undefined && _kernelDriven( this, updateChildren ) ) {
 
 			// r188: whether this world matrix was computed, for the children's force (updateMatrix sets matrixWorldNeedsUpdate)
-			const computed = force || this.matrixAutoUpdate || this.matrixWorldNeedsUpdate;
+			const computed = force || this.matrixAutoUpdate || this.matrixWorldNeedsUpdate ? true : force;
 			if ( updateChildren === true ) updateTree( this, force, true ); else updateOne( this, force );
 			return computed;
 
@@ -1634,6 +1635,7 @@ class Object3D extends EventDispatcher {
 		if ( Object.keys( this.userData ).length > 0 ) object.userData = this.userData;
 
 		object.layers = this.layers.mask;
+		matrixFields( this ); // 3rs: a class field nothing has looked at yet
 		object.matrix = localOf( this ).toArray();
 		object.up = this.up.toArray();
 

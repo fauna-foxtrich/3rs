@@ -5,7 +5,7 @@ import { PropertyBinding } from './PropertyBinding.js';
 import { PropertyMixer } from './PropertyMixer.js';
 import { AnimationClip } from './AnimationClip.js';
 import { NormalAnimationBlendMode } from '../constants.js';
-import { protos, protosMoved, mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerThrew, mixerBeforeEvent, mixerAfterEvent, mixerHandedOut, interpolantsReachable, kInterpolants, kPropertyBindings, kBindings, kBindingsByRoot } from '../wasm/anim.js';
+import { protos, protosMoved, mixerInit, mixerBindingsChanged, mixerBegin, mixerEnd, mixerThrew, mixerBeforeEvent, mixerAfterEvent, mixerHandedOut, actionBound, kInterpolants, kPropertyBindings, kBindings, kBindingsByRoot } from '../wasm/anim.js';
 
 const P = /*@__PURE__*/ ( () => protos )(); // 3rs: a constant of this module (an import is read again on every use)
 
@@ -127,7 +127,7 @@ class AnimationMixer extends EventDispatcher {
 
 		}
 
-		interpolantsReachable( action ); // 3rs
+		actionBound( action ); // 3rs
 
 	}
 

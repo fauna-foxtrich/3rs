@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { fakeGL } from './gl.mjs';
 
 const tree = path.resolve( process.argv[ 2 ] ), only = process.argv[ 3 ] || '', again = JSON.parse( process.argv[ 4 ] || '[]' ); // again: names looked at with more patience
+globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // run.mjs plays both; as shipped all through, stock's own code would do most scenes this small ( TINY in cull.js )
 const T = await import( pathToFileURL( path.join( tree, 'src/Three.js' ) ).href );
 const N = 2; // of everything: the last one used may be held where the others are not
 
@@ -116,6 +117,22 @@ cases[ 'big mesh raycast, its attributes replaced, mesh kept' ] = () => {
 	object.updateMatrixWorld(); ray( object );
 	geometry.setAttribute( 'position', new T.Float32BufferAttribute( new Float32Array( 9 ), 3 ) ); geometry.setIndex( null );
 	return { watch: { position, index, array: position.array }, keep: object };
+
+};
+
+// functions put in the place of raycast after the tree was read, asked, and taken away again: tree and raycaster kept
+for ( const [ name, make ] of [ [ 'does nothing', () => () => null ], [ 'does nothing, a method', () => ( { raycast() {} } ).raycast ], [ 'does something', () => function ( c, l ) { l.length = 0; } ], [ 'throws', () => () => { throw new Error( 'mine' ); } ] ] ) for ( const early of [ true, false ] ) cases[ `raycast that ${name}, ${early ? 'from the start' : 'later'}` ] = () => {
+
+	const s = new T.Scene(), c = new T.Raycaster( new T.Vector3( 0.1, 0.1, 50 ), new T.Vector3( 0, 0, - 1 ) ), watch = {}, m = lit(), first = box(), g = box(), getX = first.attributes.position.getX;
+	first.attributes.position.getX = function ( i ) { return getX.call( this, i ); }; // code of the user's in three's own raycast(): what was read ahead is read again
+	for ( let i = 0; i < 8; i ++ ) s.add( new T.Mesh( i === 0 ? first : g, m ) );
+	s.updateMatrixWorld();
+	const rays = () => { for ( let i = 0; i < 9; i ++ ) try { c.intersectObject( s ); } catch ( e ) { if ( e.message !== 'mine' ) throw e; } };
+	if ( early === false ) rays();
+	for ( let i = 2; i < 5; i ++ ) s.children[ i ].raycast = watch[ 'raycast ' + i ] = make();
+	rays();
+	for ( let i = 2; i < 5; i ++ ) delete s.children[ i ].raycast;
+	return { watch, keep: [ s, c ] };
 
 };
 

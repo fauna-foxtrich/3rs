@@ -212,6 +212,7 @@ class SkinnedMesh extends Mesh {
 
 		// convert ray to local space of skinned mesh
 
+		worldOf( this ); // 3rs: as above, for a method or an accessor of the user's that has run since
 		_inverseMatrix.copy( matrixWorld ).invert();
 		_ray.copy( raycaster.ray ).applyMatrix4( _inverseMatrix );
 

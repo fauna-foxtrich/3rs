@@ -25,7 +25,8 @@ const { SCENES: S8b } = await import( path.join( here, 'scenes-s8b.js' ) ); // r
 const { SCENES: S8c } = await import( path.join( here, 'scenes-s8c.js' ) ); // renders inside renders
 const { SCENES: S7c } = await import( path.join( here, 'scenes-s7c.js' ) ); // render seam S7c: material-array groups, BatchedMesh's hook, nested renders
 const { SCENES: F1 } = await import( path.join( here, 'scenes-f1.js' ) ); // release 4: held world matrices (F1), own accessors (F2)
-const SCENES = { ...MV, ...S6, ...S7, ...S7b, ...S7c, ...S8, ...S8b, ...S8c, ...F1 };
+const { SCENES: ARRAYS } = await import( path.join( here, 'scenes-arrays.js' ) ); // material arrays in the main pass
+const SCENES = { ...MV, ...S6, ...S7, ...S7b, ...S7c, ...S8, ...S8b, ...S8c, ...F1, ...ARRAYS };
 // Each scene's paths, as minimums of its counters (half of what it took at d72a52e, the S7c tree after trunk 378ab0e):
 // a scene that stops taking a path it is there for fails, even when its stream stays identical (a test page that
 // switches the organs off, as an unmarked shadowMap.render wrapper did after 3d55503, cannot pass silently). A scene
@@ -67,7 +68,10 @@ const EXPECT = {
 	// release 4, minimums at half of fix/held-matrix's counts (hlive: the one HEAD draw the scene is there for)
 	'held:2000': { fast: 10167, heads: 981, held: 11149, hlive: 1, restale: 1773, sfast: 445 },
 	'heldmoving:3000': { fast: 7492, held: 7500, sfast: 10415 },
-	'ownaccessor:1500': { fast: 2985, heads: 14, sfast: 2248 }
+	'ownaccessor:1500': { fast: 2985, heads: 14, sfast: 2248 },
+	'arrays:600': { fast: 9450, heads: 1300, sfast: 1500, sgroups: 3400, snested: 2 },
+	'arrays:300': { fast: 4710, heads: 790 },
+	'arrays:40': { fast: 750, heads: 350, sfast: 400, sgroups: 300, snested: 2 }
 };
 const COUNTERS = [ 'fast', 'heads', 'held', 'hlive', 'restale', 'sfast', 'sgroups', 'sbatched', 'snested' ];
 const STOCK = pristine( { full: true } ); // STOCK_TREE, else the release 3rs/stock.mjs names
@@ -105,12 +109,14 @@ try {
 			page.on( 'pageerror', e => console.error( 'PAGEERROR', scene, name, e.message ) );
 			await page.goto( `http://127.0.0.1:${ PORT }/t/page.html?lib=${ lib }&scene=${ scene }&n=${ n }${ extra }`, { waitUntil: 'load' } );
 			await page.waitForFunction( () => window.ready === true, { timeout: 120000 } );
-			res[ name ] = await page.evaluate( () => window.runDiff() );
+			// ( what this tree's page throws and stock's does not is a difference; what stock's throws ends the run )
+			res[ name ] = await page.evaluate( () => window.runDiff() ).catch( e => { if ( name === 'stock' ) throw e; return { threw: e.message.split( '\n' )[ 0 ] }; } );
 			await page.close();
 
 		}
 
 		const a = res.stock, b = res.s5;
+		if ( b.threw !== undefined ) { bad ++; console.log( `${ ( scene + ':' + n ).padEnd( 20 ) } DIFFERENT  threw ${ b.threw }` ); continue; }
 		const ok = a.hash === b.hash && a.calls === b.calls && a.triangles === b.triangles && b.errors.length === a.errors.length;
 		if ( ! ok ) bad ++;
 		const want = EXPECT[ scene + ':' + n ] || ( Object.keys( EXPECT ).find( k => k.startsWith( scene + ':' ) ) ? Object.fromEntries( Object.entries( EXPECT[ Object.keys( EXPECT ).find( k => k.startsWith( scene + ':' ) ) ] ).map( ( [ c ] ) => [ c, 1 ] ) ) : null );

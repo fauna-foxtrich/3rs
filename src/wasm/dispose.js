@@ -7,7 +7,12 @@
 // `dispatchEvent( { type: 'dispose' } )` made by hand, without dispose(), does not bump GEN (nothing reads GEN
 // yet; S8's cross-render caches must keep this in mind).
 
+import { stamps } from './stamp.js';
+
 const _spaces = [];
+
+/** The notes of the 'material' space: Material's constructor reserves its place in them (stamp.js). */
+export const materialNotes = /*@__PURE__*/ stamps();
 
 /** slab.js: a new resource space, `{ handles, bump( slot ) }`. */
 export function disposeRegister( space ) { _spaces.push( space ); }

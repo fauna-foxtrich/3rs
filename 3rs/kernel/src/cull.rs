@@ -74,12 +74,15 @@ pub(super) const X_SPRITE: u32 = 8;
 const X_GROUPS: u32 = 16; // a material array: one item per entry of the groups block
 const X_EACH: u32 = 32; // objects.update does something for every object, not once per geometry (skinned, instanced)
 
-/// One visible group of a (geometry, material array) pair: index into geometry.groups | list << 30, material slot.
+/// One visible group of a (geometry, material array) pair: index into geometry.groups | list << 30, material slot,
+/// the group's start and count (render.rs GROUP_*).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Group {
     group: u32,
     mat: u32,
+    start: u32,
+    count: u32,
 }
 
 /// A (geometry, material array) pair's entries in the groups block; n == u32::MAX: stock decides its objects.
@@ -356,12 +359,14 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
     }
     let z = if c.reversed { -zv } else { zv };
     let kind = if fl & X_SPRITE != 0 { FL_KIND | FL_SPRITE } else { FL_KIND };
+    // a plain Mesh / Line / Points: the submit organ may plan its groups' draws from the geometry's facts; the others 0
+    let geo = if grouped && (*o).kind == K_FAST { g as u32 } else { 0 };
     let row = |n: usize, lf: u8, mat: u32, group: i32| {
         *rw.oslot.add(n) = i as u32;
         *rw.opos.add(n) = k as u32;
         *rw.go.add(n) = go;
         *rw.lf.add(n) = lf | kind;
-        *rw.geo.add(n) = 0; // not a draw the submit organ may plan from the geometry's facts
+        *rw.geo.add(n) = geo;
         *rw.mat.add(n) = mat;
         *rw.group.add(n) = group;
         *rw.ro.add(n) = ro;
@@ -389,6 +394,8 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
         let l = e.group >> 30;
         c.counts[l as usize] += 1;
         row(n, l as u8 | up, e.mat, (e.group & 0x3fff_ffff) as i32);
+        *rw.gs.add(n) = e.start;
+        *rw.gc.add(n) = e.count;
         up = 0;
         n += 1;
         j += 1;
@@ -411,6 +418,8 @@ struct Rows {
     perm: *mut u32,
     lf: *mut u8,
     var: *mut u8,
+    gs: *mut u32,
+    gc: *mut u32,
 }
 
 impl Rows {
@@ -429,6 +438,8 @@ impl Rows {
             perm: t.perm,
             lf: t.lf,
             var: t.var,
+            gs: t.gs,
+            gc: t.gc,
         }
     }
 

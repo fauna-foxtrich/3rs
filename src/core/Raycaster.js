@@ -3,8 +3,9 @@ import { Ray } from '../math/Ray.js';
 import { Layers } from './Layers.js';
 import { error } from '../utils.js';
 import { worldOf } from '../wasm/slab.js';
-import { kidsOf } from '../wasm/kids.js';
+import { kidsOf, kChildren, kParent } from '../wasm/kids.js';
 import { bindRays } from '../wasm/pickrays.js';
+import { cast, walked } from '../wasm/raywalk.js';
 
 const _matrix = /*@__PURE__*/ new Matrix4();
 
@@ -208,7 +209,7 @@ class Raycaster {
 	 */
 	intersectObject( object, recursive = true, intersects = [] ) {
 
-		intersect( object, this, intersects, recursive );
+		walk( object, this, intersects, recursive );
 
 		intersects.sort( ascSort );
 
@@ -228,9 +229,21 @@ class Raycaster {
 	 */
 	intersectObjects( objects, recursive = true, intersects = [] ) {
 
-		for ( let i = 0, l = objects.length; i < l; i ++ ) {
+		// 3rs: all children of an object ( intersectObjects( scene.children ) ) in one go
+		const first = recursive === true && objects.length > 1 ? objects[ 0 ] : undefined, parent = first ? first[ kParent ] : undefined;
+		const whole = parent !== undefined && parent !== null && parent[ kChildren ] === objects;
 
-			intersect( objects[ i ], this, intersects, recursive );
+		if ( whole === false || cast( parent, true, this, intersects, intersect ) === false ) {
+
+			const before = visited;
+
+			for ( let i = 0, l = objects.length; i < l; i ++ ) {
+
+				if ( whole === true ) intersect( objects[ i ], this, intersects, true ); else walk( objects[ i ], this, intersects, recursive );
+
+			}
+
+			if ( whole === true ) walked( parent, visited - before + 1 );
 
 		}
 
@@ -248,9 +261,24 @@ function ascSort( a, b ) {
 
 }
 
+// 3rs: a tree is read from the order the matrix update keeps, if it has one (src/wasm/raywalk.js)
+function walk( object, raycaster, intersects, recursive ) {
+
+	const children = recursive === true ? object[ kChildren ] : undefined;
+	if ( children === undefined || children.length === 0 ) { intersect( object, raycaster, intersects, recursive ); return; }
+	if ( cast( object, false, raycaster, intersects, intersect ) === true ) return;
+	const before = visited;
+	intersect( object, raycaster, intersects, true );
+	walked( object, visited - before );
+
+}
+
+let visited = 0; // by three's walk
+
 function intersect( object, raycaster, intersects, recursive ) {
 
 	let propagate = true;
+	visited ++;
 
 	if ( object.layers.test( raycaster.layers ) ) {
 

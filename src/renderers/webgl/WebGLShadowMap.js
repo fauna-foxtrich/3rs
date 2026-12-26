@@ -114,12 +114,12 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 	this.render = function ( lights, scene, camera ) {
 
-		const culled = shadowBegin(); // 3rs: what the cull organ left for this render, or null
-
 		if ( scope.enabled === false ) return;
 		if ( scope.autoUpdate === false && scope.needsUpdate === false ) return;
 
 		if ( lights.length === 0 ) return;
+
+		const culled = shadowBegin(); // 3rs: what the cull organ left for this render, or null (after the returns: no code runs before them)
 
 		if ( this.type === PCFSoftShadowMap ) {
 

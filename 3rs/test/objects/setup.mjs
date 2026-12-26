@@ -12,6 +12,7 @@ const hook = `export async function resolve( spec, ctx, next ) {
 	return r;
 }`;
 register( 'data:text/javascript,' + encodeURIComponent( hook ) );
+globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // run.mjs plays both; as shipped all through, stock's own code would do most scenes this small ( TINY in cull.js )
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const load = ( tree, q ) => import( pathToFileURL( path.join( tree, 'src/Three.js' ) ).href + q );
 globalThis.self ??= globalThis;

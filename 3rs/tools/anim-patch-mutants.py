@@ -33,7 +33,8 @@ m('hand-out: _bindings', X, '		mixerHandedOut( this );\n		return this[ kBindings
 m('hand-out: _bindingsByRootAndName', X, '		mixerHandedOut( this );\n		return this[ kBindingsByRoot ];', '		return this[ kBindingsByRoot ];')
 m('interpolants: tracks stay in JS', A, '	if ( action[ kALoose ] === true ) return - 1;\n', '')
 m('interpolants: state written back', A, '	if ( at !== undefined && at.live ) writeBack( action, at ); // the table is built again at the next update', '	if ( at !== undefined ) at.live = false;')
-m('interpolants: repointed', A, '	if ( action[ kAGen ] !== memGen && action[ kAGen ] !== undefined ) repointResults( action );\n', '')
+m('evicted while its action was not listed', A, '		if ( pm !== undefined ) repointResult( interpolants[ j ], pm );\n', '')
+m('interpolants: repointed', A, '	repointResults( action ); // (an uncached action is not in the list evict goes through)\n', '')
 m('interpolants: values retired', A, 'retireKeyframes( interpolant.sampleValues );', '')
 m('interpolants: times retired', A, 'retireKeyframes( interpolant.parameterPositions );', '')
 m('interpolants: pending commands run first', A, '	if ( nCmd > 0 ) flush();\n	const at = action[ kAT ];', '	const at = action[ kAT ];')
@@ -60,7 +61,6 @@ m('arrays: another length', A, 'array.length !== pm.valueSize', 'false')
 m('arrays: order against JS bindings on arrays', A, ' || ( stores.length > 0 && ( Array.isArray( b.resolvedProperty ) || ArrayBuffer.isView( b.resolvedProperty ) ) )', '')
 m('arrays: patched apply', A, 'evaluable( pm ) === false || pm.apply !== stockPM.apply || Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) return null', 'evaluable( pm ) === false || Object.getPrototypeOf( b ) !== PropertyBindingPrototype ) return null')
 m('keyframes: tables rebuilt', A, 'at.gen !== ms.gen + kfGen )', 'at.gen - ms.gen < 1 )')
-m('keyframes: pending commands run first', A, '	if ( nCmd > 0 ) flush(); // a pending command reads it\n', '')
 m('keyframes: factories do not retire', A, '	making = true;\n\n	try {', '	making = false;\n\n	try {')
 m('keyframes: getValueSize does not retire', K, 'return this[ kValues ].length / this[ kTimes ].length;', 'return this.values.length / this.times.length;')
 m('keyframes: clone does not retire', K, 'const values = this[ kValues ].slice();', 'const values = this.values.slice();')
@@ -80,15 +80,26 @@ m('decide: mixing (tracks)', A, 'pm.accumulateAdditive === stockPM.accumulateAdd
 m('order: patched apply conflicts', A, 'js[ i ].apply !== stockPM.apply || ', '')
 m('order: patched setter conflicts', A, ' || ( b.setValue !== stockSetValue && b.setValue !== stockUnbound && ownSetter( b ) === false )', '')
 
+# these are for the part `uncaching` of 3rs/test/anim/stock-diff.mjs
+m('uncaching: a hole in the list', A, 'bindings[ i ] === undefined || bindings[ i ]._cacheIndex !== i ||', 'bindings[ i ] !== undefined &&')
+m('uncaching: a binding twice in the list', A, 'bindings[ i ]._cacheIndex !== i || ', '')
+m('uncaching: a binding nobody has bound', A, ' || bindings[ i ].binding.setValue === stockUnbound ) {', ' ) {')
+m('uncaching: the table of an action bound again', A, '		if ( at.live ) writeBack( action, at );\n		action[ kAGen ] = undefined;', '		action[ kAGen ] = undefined;')
+m('uncaching: holes, bindings decided again', A, 'for ( const pm of ms.mixer[ kBindings ] ) if ( pm ) again( pm );', 'for ( const pm of ms.mixer[ kBindings ] ) again( pm );')
+
 def run(name):
     d = tempfile.mkdtemp(prefix='animpatch-')
     try:
-        shutil.copytree(f'{R}/src', f'{d}/src'); shutil.copytree(f'{R}/3rs/diff', f'{d}/3rs/diff'); shutil.copy(f'{R}/package.json', d)
+        shutil.copytree(f'{R}/src', f'{d}/src'); shutil.copytree(f'{R}/3rs/diff', f'{d}/3rs/diff'); shutil.copytree(f'{R}/3rs/gate/pages', f'{d}/3rs/gate/pages'); shutil.copy(f'{R}/package.json', d)
         if name != 'none':
             f, a, b = M[name]
             s = open(f'{d}/{f}').read()
             if s.count(a) != 1 or a == b: return name, None, f'PATTERN x{s.count(a)}'
             open(f'{d}/{f}', 'w').write(s.replace(a, b))
+        if name.startswith('uncaching'):
+            ref = re.search(r"STOCK_REF = '(\w+)'", open(f'{R}/3rs/stock.mjs').read()).group(1)
+            r = subprocess.run(['node', f'{R}/3rs/test/anim/stock-diff.mjs', '--tree', d, '--stock', ref], cwd=R, capture_output=True, text=True)
+            return name, r.returncode != 0, ' / '.join(l for l in (r.stdout + r.stderr).split('\n') if 'FAIL ' in l or 'Error' in l)[:200]
         for scenario in ['anim-patch.js', 'keyframes-held.js', 'morph-apply.js']:
             r = subprocess.run(['node', '3rs/diff/node-run.mjs', scenario, os.environ.get('SEEDS', '1')], cwd=d, capture_output=True, text=True)
             if r.returncode != 0: break

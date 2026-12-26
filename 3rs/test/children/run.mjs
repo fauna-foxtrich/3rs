@@ -3,7 +3,7 @@
 // process over the fake WebGL of ../first-touch. The random programs are 3rs/test/first-touch/run.mjs --kids.
 //   node 3rs/test/children/run.mjs [--tree DIR] [--only TEXT] [--high MIB] [--verbose]
 // Pristine stock three (3rs/stock.mjs) is taken as in first-touch/run.mjs, or from STOCK_TREE. --high 2304 takes about 2.5 GB of memory.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,7 +28,7 @@ function pristine() {
 
 }
 
-globalThis.__3RS = {}; // thresholds as shipped
+globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // played again at the end with SHIPPED=1: sizes as in a release, but for TINY ( cull.js ), under which most scenes here would go to stock's own code
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
 const A = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ).href );
 const B = await import( pathToFileURL( path.join( subject, 'src/Three.js' ) ).href );
@@ -246,6 +246,23 @@ for ( const how of [ 'uncacheRoot', 'uncacheClip' ] ) for ( let k = 0; k < 6; k 
 	frame(); frame();
 	try { m.clipAction( clips[ 1 ] ).play(); } catch ( e ) { out.push( e.constructor.name ); }
 	frame(); frame();
+	return out;
+
+} );
+
+// ---- an action that was uncached is played again: it is bound to what another action on the same tracks has brought since (nothing of it may be read here)
+for ( const how of [ 'uncacheAction', 'uncacheClip', 'uncacheRoot' ] ) for ( let k = 0; k < 8; k ++ ) test( `mixer.${ how }, another action, the first one again, ${ k }`, T => {
+
+	const g = new T.Group(), o = new T.Object3D(), out = []; o.name = 'a'; g.add( o );
+	const m = new T.AnimationMixer( g ), clip = i => new T.AnimationClip( 'c' + i, 1, [ new T.VectorKeyframeTrack( 'a.position', [ 0, 1 ], [ i, 1, 0, 5, i, 2 ] ), new T.VectorKeyframeTrack( 'a.scale', [ 0, .5, 1 ], [ 1, 1, 1, i + 2, 2, 3, 1, 2, i ], T.InterpolateSmooth ) ].slice( 0, 1 + ( k & 1 ) ) );
+	const c = clip( 0 ), first = m.clipAction( c ).play(); if ( how === 'uncacheClip' ) m.clipAction( c, undefined, T.AdditiveAnimationBlendMode ); // (of a sole action uncacheClip leaves `_cacheIndex`, three does not bind it again)
+	const frame = () => { m.update( .1 ); out.push( ...o.position.toArray().map( fx ), ...o.scale.toArray().map( fx ) ); };
+	frame(); frame();
+	m[ how ]( how === 'uncacheRoot' ? g : c );
+	const other = k & 2 ? m.clipAction( clip( 1 ) ) : m.clipAction( c, undefined, T.AdditiveAnimationBlendMode ); other.play();
+	if ( k & 4 ) frame();
+	first.stop().play(); frame(); frame();
+	other.stop(); frame();
 	return out;
 
 } );
@@ -520,5 +537,12 @@ if ( only === '' ) {
 }
 
 if ( only === '' ) { const idle = globalThis.__kernelCalls.idle( globalThis.__kernelCalls.take(), [ 'seam', 'cull', 'submit' ] ); if ( idle !== '' ) { bad ++; console.log( idle ); } }
-console.log( `children: ${n} cases${high > 0 ? `, blocks above ${high} MiB` : ''}, ${bad} different; ${( slab.memory.buffer.byteLength / 1048576 ).toFixed( 0 )} MiB of slab memory` );
+console.log( `children${process.env.SHIPPED ? ', sizes as shipped' : ''}: ${n} cases${high > 0 ? `, blocks above ${high} MiB` : ''}, ${bad} different; ${( slab.memory.buffer.byteLength / 1048576 ).toFixed( 0 )} MiB of slab memory` );
+if ( ! process.env.SHIPPED && high === 0 ) bad += await new Promise( done => {
+
+	const p = spawn( process.execPath, [ fileURLToPath( import.meta.url ), ...args ], { env: { ...process.env, SHIPPED: '1' } } );
+	p.stdout.on( 'data', d => process.stdout.write( String( d ) ) ); p.stderr.on( 'data', d => process.stdout.write( String( d ) ) );
+	p.on( 'close', code => done( code === 0 ? 0 : 1 ) );
+
+} );
 process.exit( bad > 0 ? 1 : 0 );

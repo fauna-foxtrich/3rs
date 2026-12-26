@@ -1558,9 +1558,9 @@ class BufferGeometry extends EventDispatcher {
 // 3rs: methods the geom organ stands in for, taken before user code can patch them (src/wasm/getters.js, geom.js)
 const _own = /*@__PURE__*/ ( () => {
 
-	const { setIndex, getAttribute, normalizeNormals } = BufferGeometry.prototype;
+	const { setIndex, getAttribute, normalizeNormals, computeBoundingSphere } = BufferGeometry.prototype;
 	const { setFromBufferAttribute, makeEmpty, expandByPoint, getCenter, isEmpty } = Box3.prototype;
-	return { setIndex, getAttribute, normalizeNormals, box: { p: Box3.prototype, setFromBufferAttribute, makeEmpty, expandByPoint, getCenter, isEmpty } };
+	return { setIndex, getAttribute, normalizeNormals, computeBoundingSphere, box: { p: Box3.prototype, setFromBufferAttribute, makeEmpty, expandByPoint, getCenter, isEmpty } };
 
 } )();
 const _ownBox = /*@__PURE__*/ ( () => _own.box )();

@@ -83,4 +83,5 @@ pub struct Params {
 pub const PS_ELIG: u32 = 1; // the previous drawn item was eligible (a FAST or a run-starting STOCK); `prev*` hold it
 pub const PS_RUN: u32 = 2; // FAST draws were emitted since the last SYNC
 pub const PS_CW: u32 = 4; // the previous drawn eligible item's frontFaceCW
+pub const PS_GROUP: u32 = 16; // it was a group of its geometry (a material array): another range than the next draw's
 pub const PS_STOCK: u32 = 8; // the previous drawn eligible item was a STOCK (the next FAST is B_RUN0 | B_DRAW)

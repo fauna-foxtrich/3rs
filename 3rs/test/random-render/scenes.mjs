@@ -1,9 +1,9 @@
 // Random scenes, edits and draw hooks through WebGLRenderer on a stand-in for WebGL that records every call. run.mjs plays it on two trees
 // and compares. argv: the tree. Environment: A, B the seeds; STEPS frames of each; V=1 a line per frame ( V=N: and all GL calls of
-// frame N ); FORCE the submit organ never declines a list; MANY 90 more like meshes; THROW hooks are frequent and some throw;
+// frame N ); FORCE the submit organ never declines a list; MANY 90 more like meshes; ARRAYS 40 meshes with material arrays, and glass; THROW hooks are frequent and some throw;
 // OWN some objects have accessors of their own; NO=hooks,kinds,read leaves those out. The numbers drawn are part of a seed: a new edit goes
 // at the end of the switch and changes what every seed plays.
-if ( process.env.FORCE ) globalThis.__3RS = { submitDecline: false };
+if ( process.env.FORCE ) globalThis.__3RS = { submitDecline: false, alwaysWasm: true };
 const T = await import( process.argv[ 2 ] + '/src/Three.js' );
 const { makeGL } = await import( '../first-touch/gl.mjs' );
 globalThis.self ??= globalThis;
@@ -47,12 +47,16 @@ for ( let seed = A; seed <= B; seed ++ ) {
 	}
 	for ( let i = 0; i < 12; i ++ ) make();
 	if ( process.env.MANY ) for ( let i = 0; i < 90; i ++ ) { const o = add( new T.Mesh( G[ I( 2 ) ], M[ I( 8 ) ? 0 : 1 + I( 4 ) ] ) ); o.position.multiplyScalar( 0.6 ); }
+	if ( process.env.ARRAYS ) { // most meshes have a material array and groups, and glass is common
+		const glass = new T.MeshPhongMaterial( { transparent: true, opacity: 0.4, side: T.DoubleSide } ), few = Array.from( { length: 5 }, () => { const g = pick( G ).clone(); g.clearGroups(); const n = g.index ? g.index.count : g.attributes.position.count; for ( let i = 0; i < 6; i ++ ) g.addGroup( 3 * I( n / 3 ), I( 9 ) ? 3 * I( n / 3 ) : pick( [ Infinity, 0, 4.5 ] ), I( 3 ) ); return g; } );
+		for ( let i = 0; i < 40; i ++ ) { const l = Array.from( { length: 6 }, () => I( 5 ) ? M[ I( 2 ) ] : I( 2 ) ? glass : pick( M ) ), o = add( new T.Mesh( few[ I( 5 ) ], l ) ); o.position.multiplyScalar( 0.6 ); if ( I( 9 ) === 0 ) o.scale.x = - 1; }
+	}
 	const rt = new T.WebGLRenderTarget( 32, 32 );
 	let th = 0, depth = 0, cur = cam, who = 0;
 	const arr = new T.ArrayCamera( [ cam.clone(), cam.clone() ] ); arr.cameras.forEach( ( q, i ) => { q.viewport = new T.Vector4( i * 160, 0, 160, 200 ); q.position.x = i; q.updateMatrixWorld(); } ); arr.position.copy( cam.position ); arr.updateMatrixWorld();
 	const canvas2 = { ...canvas }, r2 = new T.WebGLRenderer( { canvas: canvas2, context: makeGL( log, canvas2 ) } );
 	function edit( inHook ) {
-		const o = pick( all ), m = o.material && ! Array.isArray( o.material ) ? o.material : pick( M ), g = o.geometry || pick( G ), k = I( 59 );
+		const o = pick( all ), m = o.material && ! Array.isArray( o.material ) ? o.material : pick( M ), g = o.geometry || pick( G ), k = I( 67 );
 		note.push( ( inHook ? 'h' : 'e' ) + k );
 		switch ( k ) {
 			case 0: pos( o ); break; case 1: o.visible = I( 2 ) === 0; if ( o === scene ) o.visible = true; break;
@@ -83,6 +87,14 @@ for ( let seed = A; seed <= B; seed ++ ) {
 			case 53: if ( o.isMesh && ! o.isSkinnedMesh && ! o.isBatchedMesh && ! o.isInstancedMesh ) { const q = o.clone(); scene.add( q ); all.push( q ); q.position.x += 1; } break;
 			case 54: if ( o.skeleton ) { o.skeleton.bones[ 0 ].position.x = R(); } break; case 55: r.compile( scene, cam ); break;
 			case 56: if ( g.index ) { g.index.array[ I( 6 ) ] = I( 8 ); g.index.needsUpdate = true; } break; case 57: for ( const n in g.attributes ) { const a = g.attributes[ n ]; if ( ! a.isInterleavedBufferAttribute ) { a.array[ I( 9 ) ] = R(); a.addUpdateRange( 0, 9 ); a.needsUpdate = true; } } break; case 58: if ( Array.isArray( o.material ) ) { if ( I( 2 ) ) o.material[ I( 6 ) ] = pick( M ); else o.geometry.groups[ I( 6 ) ].materialIndex = I( 6 ); } else if ( I( 2 ) ) g.clearGroups(); else g.addGroup( 0, 12, 0 ); break;
+			// r188: a LOD in transition, half floats, an index shorter than its groups, vertices through the user's getVertexAttribute, relative morphs, ...
+			case 59: { const l = pick( all.filter( q => q.isLOD ) ); if ( l ) { l.transition = I( 4 ) > 0; const v = l.levels[ 1 ]; v.hysteresis = pick( [ 0, 0.3, 0.8, 1.2 ] ); v.distance = cam.position.distanceTo( l.position ) * ( 0.8 + R() ); } break; }
+			case 60: { const n = pick( Object.keys( g.attributes ) ), a = g.attributes[ n ]; if ( n !== 'skinIndex' && a.array instanceof Float32Array ) g.setAttribute( n, new T.Float16BufferAttribute( Array.from( a.array ), a.itemSize ) ); break; }
+			case 61: if ( g.index && g.index.count > 12 ) { if ( I( 2 ) ) g.addGroup( 6, 999, 0 ); g.setIndex( Array.from( g.index.array.slice( 0, g.index.count - 1 - I( 6 ) ) ) ); } break;
+			case 62: if ( o.isMesh && I( 2 ) ) o.getVertexAttribute = function ( n, i, t ) { T.Mesh.prototype.getVertexAttribute.call( this, n, i, t ); t.y += 0.3; return t; }; else delete o.getVertexAttribute; break;
+			case 63: { const v = pick( [ true, false, undefined ] ); if ( I( 2 ) ) o.updateWorldMatrix = function ( u, d, f ) { T.Object3D.prototype.updateWorldMatrix.call( this, u, d, f ); return v; }; else delete o.updateWorldMatrix; break; }
+			case 64: mg.morphTargetsRelative = ! mg.morphTargetsRelative; mg.boundingSphere = null; break; case 65: r.setPixelRatio( pick( [ 1, 1, 1.25, 1.5 ] ) ); r.setViewport( R(), R(), 300 + R(), 180 ); break;
+			case 66: if ( o.skeleton ) { const b = new T.Bone(); for ( const n of [ 'matrixWorld', 'matrix' ] ) if ( I( 2 ) ) Object.defineProperty( b, n, { value: new T.Matrix4().makeTranslation( R(), 0, 0 ), writable: true, enumerable: true, configurable: true } ); if ( I( 2 ) ) o.add( b ); o.skeleton.bones[ 0 ] = b; } break;
 		}
 	}
 	function hook() {
@@ -96,14 +108,14 @@ for ( let seed = A; seed <= B; seed ++ ) {
 		for ( let i = I( 4 ); i --; ) edit( false ); if ( ! NO.has( 'hooks' ) && I( process.env.THROW ? 2 : 6 ) === 0 ) hook();
 		let extra = ''; scene.traverse( o => { if ( o.geometry && o.geometry.morphAttributes.position && ! o.morphTargetInfluences ) o.updateMorphTargets(); } );
 		if ( ! NO.has( 'read' ) && I( 3 ) === 0 ) try { const o = pick( all ); switch ( I( 5 ) ) {
-			case 0: { const ray = new T.Raycaster(); ray.setFromCamera( new T.Vector2( R() - 0.5, R() - 0.5 ), cam ); extra = ray.intersectObject( scene ).map( h => [ all.indexOf( h.object ), h.distance, h.faceIndex, h.instanceId, h.batchId ] ); break; }
+			case 0: { const ray = new T.Raycaster(); ray.setFromCamera( new T.Vector2( R() - 0.5, R() - 0.5 ), cam ); extra = ray.intersectObject( scene ).map( h => [ all.indexOf( h.object ), h.distance, h.faceIndex, h.instanceId, h.batchId, h.uv, h.normal ] ); break; }
 			case 1: extra = o.matrixWorld.elements.slice(); break; case 2: extra = o.getWorldPosition( new T.Vector3() ); break;
 			case 3: extra = new T.Box3().setFromObject( o ); break; case 4: scene.updateMatrixWorld( I( 2 ) === 0 ); extra = [ o.matrix.elements, o.modelViewMatrix.elements, o.normalMatrix.elements ]; break;
 		} } catch ( x ) { extra = 'E ' + x.message; }
 		log.length = 0; errs = [];
 		try { if ( I( 8 ) === 0 ) { r.setRenderTarget( rt ); r.render( scene, cam ); r.setRenderTarget( null ); } else { ( who ? r2 : r ).render( scene, cur ); if ( I( 9 ) === 0 ) ( who ? r : r2 ).render( scene, cur ); } } catch ( x ) { e = 'E ' + x.message.slice( 0, 90 ); r.setRenderTarget( null ); }
 		const calls = log.slice();
-		out.push( note.join( ' ' ) + J( extra ) + ' | ' + calls.length + ' ' + HS( J( calls ) ) + ' ' + e + ' ' + J( [ r.info.render.calls, r.info.render.triangles, r.info.memory, errs ] ) + ( + V === k + 1 ? '\n' + calls.map( J ).join( '\n' ) : '' ) );
+		out.push( note.join( ' ' ) + J( extra ) + ' | ' + calls.length + ' ' + HS( J( calls ) ) + ' ' + e + ' ' + J( [ all.filter( q => q.isLOD ).map( q => q.getTransitionProgress() ), r.info.render.calls, r.info.render.triangles, r.info.memory, errs ] ) + ( + V === k + 1 ? '\n' + calls.map( J ).join( '\n' ) : '' ) );
 		if ( e && process.env.STOP ) break;
 		if ( /call stack/.test( extra + e + errs ) ) break; // an object below itself: how far that got depends on the size of the stack, in r187 too
 	}

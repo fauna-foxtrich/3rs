@@ -61,15 +61,26 @@ const pool = [
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
-for ( const [ list, how ] of process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ] ) for ( const [ name, file, ...edits ] of list ) {
+const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
+const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
+
+	const r = play( how );
+	console.log( `unchanged ${ how.join( ' ' ) }: ${r.status === 0 && r.ran ? 'passes' : 'FAILS, no mutant was tried: ' + ( r.stdout.slice( - 300 ) + r.stderr.slice( 0, 300 ) )}` );
+	if ( r.status !== 0 || ! r.ran ) { fs.rmSync( tmp, { recursive: true } ); process.exit( 2 ); }
+
+}
+
+for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of list ) {
 
 	const at = path.join( tmp, file ), was = fs.readFileSync( at, 'utf8' ); let now = was;
-	for ( let i = 0; i < edits.length; i += 2 ) { if ( ! now.includes( edits[ i ] ) ) throw new Error( `${name}: "${edits[ i ]}" is not in ${file} any more` ); now = now.replace( edits[ i ], () => edits[ i + 1 ] ); }
+	for ( let i = 0; i < edits.length; i += 2 ) { if ( ! now.includes( edits[ i ] ) ) now = null; if ( now === null ) break; now = now.replace( edits[ i ], () => edits[ i + 1 ] ); }
+	if ( now === null ) { alive ++; console.log( 'NO SUCH TEXT', name ); continue; }
 	fs.writeFileSync( at, now );
-	const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); fs.writeFileSync( at, was );
+	const r = play( how ); fs.writeFileSync( at, was );
 	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices|the case)/gm ) ].map( m => m[ 1 ] );
-	if ( r.status === 0 ) alive ++;
-	console.log( r.status === 0 ? 'ALIVE ' : 'killed', name, '|', by.length ? by.slice( 0, 6 ).join( ' ' ) + ( by.length > 6 ? ` and ${by.length - 6} more` : '' ) : r.status === 0 ? '' : r.stderr.slice( 0, 200 ) );
+	if ( r.status === 0 || ! r.ran ) alive ++; // a run that does not reach its last line says nothing
+	console.log( ! r.ran ? 'NO RESULT' : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', by.length ? by.slice( 0, 6 ).join( ' ' ) + ( by.length > 6 ? ` and ${by.length - 6} more` : '' ) : r.status === 0 ? '' : r.stderr.slice( 0, 200 ) );
 
 }
 

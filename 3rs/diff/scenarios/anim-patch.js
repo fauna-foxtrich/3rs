@@ -63,6 +63,12 @@ function inEvaluate( w, fn ) {
 
 }
 
+// what GLTFLoader says of its arrays: nobody else has them. They are then not looked at on every update, whoever shares them
+const owned = t => { const own = t[ Symbol.for( '3rs.ownKeyframes' ) ]; if ( own ) own.call( t ); return t; };
+// a second mixer, on a clone, that plays these tracks: they share arrays with the first one's
+function second( w, tracks ) { const T = w.THREE, r = w.root.clone(); w.o.push( ...r.children ); w.other = new T.AnimationMixer( r ); w.other.clipAction( new T.AnimationClip( 'sharing', 2, tracks ) ).play(); }
+const grow = () => { if ( slab.memory !== null ) slab.free( slab.malloc( slab.memory.buffer.byteLength >> 1 ) ); };
+
 export const cases = {
 
 	// held from before the first update (scenarios/keyframes-held.js has the random ones)
@@ -149,7 +155,42 @@ export const cases = {
 		each: w => { w.other.update( 0.12 ); }
 	},
 
+	// one array each: with both, retiring one would already rebuild the other mixer's table
+	'values shared with a track of other times (a loader\'s), edited through the interpolants': {
+		before: w => { w.vs = new Float32Array( w.v( 15 ) ); w.tracks[ 0 ] = owned( new w.THREE.VectorKeyframeTrack( 'o0.position', [ 0, 0.5, 1, 1.5, 2 ], w.vs ) ); },
+		init: w => { second( w, [ owned( new w.THREE.VectorKeyframeTrack( 'o1.position', [ 0, 0.4, 0.8, 1.2, 2 ], w.vs ) ) ] ); },
+		change: w => { const a = w.a._interpolants[ 0 ].sampleValues; a[ 4 ] += 3; a[ 7 ] += 3; },
+		each: w => { w.other.update( 0.12 ); }
+	},
+	'times shared with a track of other values (a loader\'s), edited through the interpolants': {
+		before: w => { w.ts = new Float32Array( [ 0, 0.5, 1, 1.5, 2 ] ); w.tracks[ 0 ] = owned( new w.THREE.VectorKeyframeTrack( 'o0.position', w.ts, w.v( 15 ) ) ); },
+		init: w => { second( w, [ owned( new w.THREE.VectorKeyframeTrack( 'o1.position', w.ts, w.v( 15 ) ) ) ] ); },
+		change: w => { const a = w.a._interpolants[ 0 ].parameterPositions; a[ 1 ] = 0.05; a[ 2 ] = 1.4; },
+		each: w => { w.other.update( 0.12 ); }
+	},
+	'times the caller built and kept, values from a list': { before: w => { w.ts = new Float32Array( [ 0, 0.5, 1, 1.5, 2 ] ); w.tracks[ 0 ] = new w.THREE.VectorKeyframeTrack( 'o0.position', w.ts, w.v( 15 ) ); }, change: w => { w.ts[ 1 ] = 0.05; w.ts[ 2 ] = 1.4; } },
+	'times assigned to a track and kept': { before: w => { w.tracks[ 0 ].times = w.ts = new Float32Array( [ 0, 0.5, 1, 1.5, 2 ] ); }, change: w => { w.ts[ 1 ] = 0.05; w.ts[ 2 ] = 1.4; } },
+
 	// ---- the PropertyMixers and bindings
+	'a PropertyMixer and keyframes put in, the interpolant patched later': {
+		change: w => {
+
+			w.ip = w.a._interpolants[ 0 ]; // (first: this moves the buffers of the PropertyMixers there are out of wasm memory)
+			const pm = new w.THREE.PropertyMixer( w.THREE.PropertyBinding.create( w.root, 'o0.position' ), 'vector', 3 );
+			pm.saveOriginalState();
+			const old = w.a._propertyBindings[ 0 ]; w.a._propertyBindings[ 0 ] = pm; pm._cacheIndex = old._cacheIndex; w.mixer._bindings[ old._cacheIndex ] = pm;
+			w.ip.resultBuffer = pm.buffer;
+			w.ip.sampleValues = new Float32Array( w.v( 15 ) ); w.ip.parameterPositions = w.ip.parameterPositions.slice(); // (the old ones are never played from a copy again)
+
+		},
+		each: ( w, f ) => { if ( f === 6 ) w.ip.evaluate = shifted( w.ip.evaluate ); }
+	},
+	'_mixBufferRegion on a PropertyMixer that no action has fed yet': { init: w => { w.a.weight = 0; }, change: w => { w.a._propertyBindings[ 2 ]._mixBufferRegion = function ( b, d, s, t, n ) { for ( let i = 0; i < n; i ++ ) b[ d + i ] = b[ s + i ] + d; }; } },
+	'interpolants read while another action on the same target is out of mixer._actions': { change: w => { const acts = w.mixer._actions, at = acts.indexOf( w.b ); acts.splice( at, 1 ); w.log.push( w.a._interpolants[ 0 ]._cachedIndex ); acts.splice( at, 0, w.b ); } }, // (uncaching can lose one so, too)
+	'interpolants of an uncached action, evaluated by hand after the memory grew, twice': {
+		change: w => { w.mixer.uncacheAction( w.clip ); grow(); w.ip = w.a._interpolants[ 0 ]; w.log.push( ...w.ip.evaluate( 0.7 ) ); },
+		each: ( w, f ) => { if ( f === 5 ) { grow(); w.log.push( ...w.ip.evaluate( 0.8 ) ); } }
+	},
 	'apply on a PropertyMixer': { change: w => { const pm = w.a._propertyBindings[ 0 ]; pm.apply = pushed( pm.apply ); } },
 	'apply on a PropertyMixer, from mixer._bindings': { init: w => { w.pm = w.mixer._bindings[ 1 ]; }, change: w => { const pm = w.pm; pm.apply = pushed( pm.apply ); } },
 	'apply on a PropertyMixer that writes what a later one sets': { change: w => { const pm = w.a._propertyBindings[ 5 ], ap = pm.apply, o = w.o; pm.apply = function ( i ) { ap.call( this, i ); o[ 2 ].quaternion.x = 9; }; } },

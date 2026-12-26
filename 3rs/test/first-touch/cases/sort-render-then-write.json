@@ -1,0 +1,8 @@
+{"cfg":{"shadows":2,"sort":true,"clip":false,"decline":true},"ops":[
+{"op":"obj","id":"s0","kind":"scene"},{"op":"obj","id":"c0","kind":"camera","parent":"s0"},{"op":"obj","id":"c1","kind":"camera"},{"op":"geo","id":"g2","shape":"morph"},
+{"op":"mat","id":"m3","type":"basic","c":0.888,"transparent":false,"side":0,"map":false},{"op":"mat","id":"m5","type":"basic","c":0.098,"transparent":false,"side":0,"map":false},
+{"op":"obj","id":"l0","kind":"point","cast":true,"parent":"s0"},{"op":"obj","id":"o7","kind":"mesh","parent":"s0","cast":true,"geo":"g2","mat":["m3"]},
+{"op":"obj","id":"o16","kind":"instanced","parent":"s0","cast":true,"geo":"g2","mat":["m5"],"v":[-2.869,-2.338,-1.719,0.974,-2.209,-2.476]},
+{"op":"obj","id":"o19","kind":"mesh","parent":"s0","sub":["updateMatrix"]},
+{"op":"hook","nth":1,"when":"post","on":"renderer","point":"sort","body":[{"op":"render","on":"s0","cam":"c0"},{"op":"setmatrix","on":"o7","prop":"matrixWorld","v":[-0.954,-2.127,-0.632],"needs":false}]},
+{"op":"render","on":"s0","cam":"c1"}]}

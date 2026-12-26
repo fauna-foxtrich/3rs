@@ -1,0 +1,20 @@
+Plan for release 11, written before any timed page (2026-12-24, evening).
+Builds: stock = three r188 (ec2c9f81), r10 = release 10 (2c235675), r10b = the same files again, from a directory of their own (A/A control), r11 = candidate integ/r11s 1a0fe94a (0e3cf7a5 was asked for; this commit, TINY 24 in cull.js, landed before the first timed page).
+Mac, Chrome headless and muted, a browser process a page, the four builds one after the other, their order rotated by round. frame = rAF to rAF, as in r188-mac.md.
+Quiet pages only: Spotlight < 20 % CPU, load < 8; others are repeated.
+Scenes: the 15 of the mean, 6 pages a build, gltf:1 24. Beside the mean: glass:4000, groups:2000, groups:4000, groups-shared:4000:shadow, and bloom:1 (the small scene in
+  which ours was slower than stock; release 11 has a change for small scenes that was not timed), 6 pages, bloom:1 24.
+Verdict, against stock and against r10: better when the 95 % bootstrap interval of the frame ratio lies wholly below 1, worse when wholly above 1, else same.
+  With 20 scenes and 6 pages some of these are chance; r10b / r10 shows how many. So every scene that differs from r10 by less than 5 % and is called better or worse is run
+  again alone, 24 new pairs r10 / r11, and keeps its verdict only if they give signed-rank |z| > 2 the same way.
+Numbers: geometric mean of the 15 scenes, r11 / stock and r11 / r10, with and without gltf:1.
+Last, if time allows: static:10000 and unique:10000 in Safari and Firefox, stock / r10 / r11 in one tab a session, main thread; geometric mean of the ratios within a session.
+The overnight timing of the apps ( timing.mjs --go ) has priority: when it is there, the round in hand is finished and the rest waits until it has ended.
+
+Added 2026-12-24 22:55, after the six rounds of 1a0fe94a and the glass runs (glass slower than r10 back to back, faster when paced):
+r12 = integ/r11s 8e699845, asked for by the coordinator as the build for the final table. Runs, all after the apps' overnight timing:
+1. r12-extra: stock, r10, r10b, r12; glass:4000, groups:2000, groups:4000, groups-shared:4000:shadow, 6 rounds; these replace 1a0fe94a's rows for these scenes.
+2. r12-small: the same builds; gltf:1, bloom:1, 24 rounds; these replace 1a0fe94a's rows for these scenes.
+3. r12-carry: r10, r11 (1a0fe94a), r12; static:10000, unique:10000, mixed:10000, moving:10000:shadow, 12 rounds: do 1a0fe94a's figures hold for 8e699845? They do if the 95 % interval of r12/r11 holds 1 or lies within 2 % of it.
+4. paced (vsync on, cpu = mutate + render() only): stock, r10, r12; glass:4000, groups:4000, unique:10000, static:10000, mixed:10000, 4 rounds. Beside the table, not in the verdicts or the mean.
+The verdicts keep the rules above, on frame.

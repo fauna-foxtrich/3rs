@@ -5,13 +5,14 @@
 // in `finally`. Exit 0 when the scenes are IDENTICAL unmutated and every mutant is killed.
 // A mutant is [ name, { file, scenes }, ...text pairs ]: `file` relative to src/.
 //   node 3rs/test/render/submit/mutants-f1.mjs        env: PORT (default 8567), STOCK_TREE (as run.mjs), ONLY (a regular
-//   expression on the mutants' names: those, and no unmutated run)
+//   expression on the mutants' names: those only)
 // Not here: plan.rs's CF_STALE check (a kernel mutant needs a build; 'rows recheck marks nothing' leaves the same rows
 // to the plan without the bit), and the heldCompare skip of a record already CF_STALE (only work saved).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { control, judge } from './verdict.mjs';
 
 const here = fileURLToPath( new URL( '.', import.meta.url ) );
 const tree = path.resolve( here, '../../../..' );
@@ -21,10 +22,10 @@ const MUTANTS = [
 	[ 'cull: a held matrix found changed not marked', { file: 'wasm/cull.js', scenes: H }, '\t\t\tU8[ r + R_CF ] |= CF_STALE;\n\t\t\tstale.push( r );', '' ],
 	[ 'cull: held count 0 (every recheck skipped)', { file: 'wasm/cull.js', scenes: H }, '		held ++;\n		const r = c.rec[ c.fastPos[ j ] ];', '		const r = c.rec[ c.fastPos[ j ] ];' ],
 	[ 'replay: rows recheck marks nothing', { file: 'wasm/cull.js', scenes: H }, 'if ( e[ j ] !== F64[ b + j ] ) { U8[ r + R_CF ] |= CF_STALE; _stale.push( r ); m ++; break; }', 'if ( false ) break;' ],
-	[ 'replay: no rows recheck before a replan', { file: 'wasm/submit.js', scenes: H }, 'if ( held === true && ( valid === false || replans > 0 ) ) submitStats.heldStale', 'if ( false ) submitStats.heldStale' ],
+	[ 'replay: no rows recheck before a replan', { file: 'wasm/submit.js', scenes: H }, 'if ( valid === false || replans > 0 ) submitStats.heldStale', 'if ( false ) submitStats.heldStale' ],
 	[ 'shadow: no recheck at a kernel walk', { file: 'wasm/shadow.js', scenes: H }, '	shadowStats.restale += cullHeldRecheck( ord, stamp );\n', '' ],
 	[ 'shadow: recheck keyed on the stamp only (not the shadow epoch)', { file: 'wasm/cull.js', scenes: H }, '( _reAt === stamp && _reSh === shadowEpoch ) ) return 0;', '_reAt === stamp ) return 0;' ],
-	[ 'sort: no recheck after a sort function of the user\'s', { file: 'wasm/cull.js', scenes: H }, 'if ( custom === true && _pending === true &&', 'if ( false && _pending === true &&' ],
+	// (not a mutant: 'no recheck after a sort function of the user's' in cullSorted. shadowCode(), two lines below it, has the shadow walk and the plan look again)
 	[ 'sort: custom flag not passed', { file: 'renderers/webgl/WebGLRenderLists.js', scenes: H }, '!! ( customOpaqueSort || customTransparentSort )', 'false' ],
 	[ 'head: own matrix not compared after setProgram', { file: 'wasm/submit.js', scenes: H }, '( hw === true && heldMoved( o, PUB + k * W + 25 ) && ++ submitStats.heldLive > 0 )', 'false' ],
 	// F2
@@ -38,9 +39,6 @@ const MUTANTS = [
 const ALL = 'held:2000,heldmoving:3000,ownaccessor:1500';
 const scenes = ( only = ALL ) => spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--only', only ],
 	{ env: { ...process.env, PORT: process.env.PORT || '8567' }, encoding: 'utf8' } );
-// DIFFERENT first (run.mjs prints a scene's BELOW lines before its own line), then BELOW and errors
-const why = r => { const l = ( r.stdout + r.stderr ).split( '\n' ); return [ ...l.filter( s => / DIFFERENT /.test( s ) ), ...l.filter( s => /BELOW|Error/.test( s ) ) ].map( s => s.slice( 0, 60 ) ).slice( 0, 2 ).join( ' / ' ); };
-const killed = r => /DIFFERENT|Error/.test( r.stdout + r.stderr ) || r.status !== 0;
 
 const files = [ ...new Set( MUTANTS.map( m => path.join( tree, 'src', m[ 1 ].file ) ) ) ];
 const origs = files.map( f => fs.readFileSync( f, 'utf8' ) );
@@ -49,10 +47,7 @@ let ok = true;
 try {
 
 	const only = process.env.ONLY ? new RegExp( process.env.ONLY ) : null;
-	const r0 = only !== null ? { stdout: 'ALL IDENTICAL', status: 0 } : scenes();
-	const pass0 = /ALL IDENTICAL/.test( r0.stdout ) && r0.status === 0;
-	if ( only === null ) console.log( `unmutated: ${ pass0 ? 'IDENTICAL' : 'FAIL ' + why( r0 ) }` );
-	ok = pass0;
+	control( scenes() );
 	for ( const [ name, meta, ...pairs ] of MUTANTS ) {
 
 		if ( only !== null && only.test( name ) === false ) continue;
@@ -63,8 +58,7 @@ try {
 		fs.writeFileSync( target, m );
 		const r = scenes( meta.scenes );
 		restore();
-		console.log( `${ name }: ${ killed( r ) ? 'killed (' + why( r ) + ')' : 'SURVIVED' }` );
-		if ( ! killed( r ) ) ok = false;
+		if ( judge( name, r ) === false ) ok = false;
 
 	}
 

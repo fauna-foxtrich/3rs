@@ -18,7 +18,8 @@ import { build as buildS8, SCENES as S8 } from '/t/scenes-s8.js'; // render seam
 import { build as buildS8b, SCENES as S8b } from '/t/scenes-s8b.js'; // render seam S8: HEAD draws
 import { build as buildS8c, SCENES as S8c } from '/t/scenes-s8c.js'; // renders inside renders
 import { build as buildF1, SCENES as F1 } from '/t/scenes-f1.js'; // release 4: held world matrices (F1), own accessors (F2)
-const build = ( THREE, name, ...a ) => ( F1[ name ] !== undefined ? buildF1 : S8c[ name ] !== undefined ? buildS8c : S7c[ name ] !== undefined ? buildS7c : S7b[ name ] !== undefined ? buildS7b : S8b[ name ] !== undefined ? buildS8b : S8[ name ] !== undefined ? buildS8 : S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
+import { build as buildArrays, SCENES as ARRAYS } from '/t/scenes-arrays.js'; // material arrays in the main pass
+const build = ( THREE, name, ...a ) => ( ARRAYS[ name ] !== undefined ? buildArrays : F1[ name ] !== undefined ? buildF1 : S8c[ name ] !== undefined ? buildS8c : S7c[ name ] !== undefined ? buildS7c : S7b[ name ] !== undefined ? buildS7b : S8b[ name ] !== undefined ? buildS8b : S8[ name ] !== undefined ? buildS8 : S7[ name ] !== undefined ? buildS7 : S6[ name ] !== undefined ? buildS6 : buildMV )( THREE, name, ...a );
 
 const q = new URLSearchParams( location.search );
 const off = q.get( 'off' );

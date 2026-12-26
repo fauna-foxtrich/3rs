@@ -4,6 +4,10 @@
 
 export const pick = { rays: null };
 
+/** three's own raycast functions ( raywalk.js: which kind of test comes first in it ), handed over by the first object of each class. */
+export const stockRays = /*@__PURE__*/ new WeakMap();
+export const RAY_MESH = 1, RAY_LINE = 2, RAY_POINTS = 3, RAY_OTHER = 4;
+
 // The organ, if `geometry` has at least as many indices (or vertices) as rays.min says for `kind`; else null: stock.
 // The hooks ask this before they call: V8 would otherwise inline the glue into three's functions and run out of budget
 // for their own loops, which made small inputs up to twice as slow (3rs/reports/picking.md).

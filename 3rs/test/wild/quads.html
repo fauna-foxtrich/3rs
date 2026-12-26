@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- quads.mjs: what one render() costs, and what a composer's frame ( a scene, then passes that draw one quad each ) costs -->
+<body>
+<script>
+	const build = new URLSearchParams( location.search ).get( 'build' );
+	document.write( `<script type="importmap">{ "imports": { "three": "/${ build }/build/three.module.js" } }<\/script>` );
+</script>
+<script type="module">
+	const T = await import( 'three' );
+	const renderer = new T.WebGLRenderer(), gl = renderer.getContext(), px = new Uint8Array( 4 ), now = () => performance.now();
+	renderer.setSize( 256, 256 ); document.body.append( renderer.domElement );
+
+	const flat = new T.OrthographicCamera( - 1, 1, 1, - 1, 0, 1 ), eye = new T.PerspectiveCamera( 60, 1, 0.1, 100 ); eye.position.z = 20;
+	const targets = [ 0, 1 ].map( () => new T.WebGLRenderTarget( 64, 64 ) );
+	const pass = i => new T.Mesh( new T.PlaneGeometry( 2, 2 ), new T.ShaderMaterial( { uniforms: { map: { value: targets[ 1 - i % 2 ].texture }, k: { value: i } }, depthTest: false, depthWrite: false,
+		vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }',
+		fragmentShader: `uniform sampler2D map; uniform float k; varying vec2 v; void main() { gl_FragColor = texture2D( map, v ) * k + ${ i }.; }` } ) );
+	const passes = Array.from( { length: 32 }, ( _, i ) => pass( i ) ); // each its own mesh, material and program, drawn without a scene: as Pass.FullScreenQuad
+	const world = n => { const s = new T.Scene(), g = new T.BoxGeometry(); s.add( new T.AmbientLight(), new T.DirectionalLight() );
+		for ( let i = 0; i < n; i ++ ) { const m = new T.Mesh( g, new T.MeshStandardMaterial( { color: i * 999 } ) ); m.position.set( i % 20 - 10, ( i / 20 | 0 ) % 20 - 10, - ( i / 400 | 0 ) ); s.add( m ); } return s; };
+	const scenes = { empty: [ new T.Scene(), flat ], quad: [ passes[ 0 ], flat ], 'quad in a scene': [ new T.Scene().add( pass( 0 ) ), flat ] };
+	for ( const n of [ 1, 5, 20, 100, 400 ] ) scenes[ n + ' meshes' ] = [ world( n ), eye ];
+
+	const drain = () => gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px ), median = a => a.sort( ( x, y ) => x - y )[ a.length >> 1 ];
+	const alone = ( scene, camera, frames, per = 10 ) => { let t = 0; for ( let f = 0; f < frames; f ++ ) { const s = now(); for ( let i = 0; i < per; i ++ ) { renderer.setRenderTarget( targets[ i & 1 ] ); renderer.render( scene, camera ); } t += now() - s; drain(); } return t / frames / per * 1000; };
+	const drawQuads = quads => { for ( let i = 0; i < quads; i ++ ) { renderer.setRenderTarget( targets[ i & 1 ] ); renderer.render( passes[ i ], flat ); } };
+	const composer = ( [ scene, camera ], quads, frames, turn ) => { let a = 0, b = 0; for ( let f = 0; f < frames; f ++ ) { if ( turn ) scene.children[ 2 + f % ( scene.children.length - 2 ) ].rotation.x += 0.01;
+		const s = now(); renderer.setRenderTarget( targets[ 1 ] ); renderer.render( scene, camera ); const m = now(); drawQuads( quads ); b += now() - m; a += m - s; drain(); } return [ a / frames * 1000, quads ? b / frames / quads * 1000 : 0 ]; };
+
+	window.alone = () => { const r = {}; for ( const [ k, s ] of Object.entries( scenes ) ) { alone( ...s, 200 ); r[ k ] = median( Array.from( { length: 9 }, () => alone( ...s, 40 ) ) ); } return r; };
+	window.composed = () => { const r = {}; for ( const n of [ 20, 100, 400 ] ) for ( const q of [ 0, 1, 2, 4, 8, 16 ] ) { const s = scenes[ n + ' meshes' ]; composer( s, q, 150, true ); const v = Array.from( { length: 7 }, () => composer( s, q, 40, true ) ); r[ n + ' meshes, ' + q ] = [ median( v.map( x => x[ 0 ] ) ), median( v.map( x => x[ 1 ] ) ) ]; } return r; };
+	// the same at the pace of a page: one frame of a composer each display frame, its caches cold and the processor's clock down between them
+	window.paced = async () => { const r = {}, raf = () => new Promise( requestAnimationFrame ); scenes[ '50 meshes' ] ||= [ world( 50 ), eye ];
+		for ( const [ k, q ] of [ [ 'empty', 0 ], [ 'quad', 0 ], [ '5 meshes', 0 ], [ '50 meshes', 0 ], [ '50 meshes', 1 ], [ '50 meshes', 4 ], [ '50 meshes', 16 ] ] ) { const a = [], b = [];
+			for ( let f = 0; f < 200; f ++ ) { await raf(); const x = composer( scenes[ k ], q, 1, k.includes( 'mesh' ) ); if ( f >= 40 ) { a.push( x[ 0 ] ); b.push( x[ 1 ] ); } }
+			r[ `paced: ${ k }, ${ q }` ] = [ median( a ), median( b ) ]; } return r; };
+	window.again = ( k, n ) => { const [ scene, quads ] = k.split( ' + ' ); if ( quads ) composer( scenes[ scene ], Number( quads ), n, true ); else alone( ...scenes[ k ], n ); }; // for the profile
+	window.ready = true;
+</script>

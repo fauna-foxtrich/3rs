@@ -184,6 +184,12 @@ the kernel's share of the work in the random mixers falls more than 3 points bel
 work handed to JS by mistake gives the right numbers, only slowly. *If a change hands work to JS on purpose, change
 `SHARES` with it and say why.* By hand: `node 3rs/test/anim/stock-diff.mjs [seeds] [first seed] [--tree DIR] [--stock REF]`.
 
+**footprint** — how many functions one `render()` of a small scene enters (`lib/footprint.mjs`, which runs
+`3rs/test/footprint/run.mjs` in Chrome with V8's exact call counts; about 5 s): empty, one quad, 5 meshes, 60 varied objects, 50
+meshes with 4 quads. Real apps draw many such scenes, and there the cost follows this number. Fails when a scene is over its limit
+(`LIMITS`, the count when it was set). *A change that brings a scene below its limit lowers it; one that must raise it says why
+beside it.* By hand: `node 3rs/test/footprint/run.mjs`; `LIST=quad` names the functions that stock does not have.
+
 **churn** — burst churn (`lib/churn.mjs`, `pages/churn.js`), on the working tree alone. Wasm memory never shrinks,
 and slots and arena blocks come back only through FinalizationRegistry callbacks. 56 bursts of 12,000 meshes,
 2,000 groups, 2,000 geometries and 1,000 materials (8 with forced collections, the rest left to V8), rendering and

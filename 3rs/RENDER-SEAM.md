@@ -137,7 +137,7 @@ Plus, at stage S4, column `mv` (f64×25: modelView 16, normal 9), written by Rus
 One table per `WebGLRenderList` object (and one per shadow (light, viewport) pass), SoA inside. As built at S2
 (`src/wasm/render.js` class `DrawItems`, `kernel/src/render.rs` struct `DrawItems`): a fixed 96-byte header block
 (address stable for the table's life: cap, n, nk, stamp, epoch, depth, len[3], flags, then the 12 column addresses)
-and one column block of 54 bytes per row, grown by doubling, shrunk when a 128-render window used under a quarter
+and one column block of 62 bytes per row, grown by doubling, shrunk when a 128-render window used under a quarter
 of it; both `slab.mallocFor` the owner (the list, or the `LightShadow`).
 
 **Rows are entries, not draw order** (changed at S2; the draft said "written in push order"). The cull kernel
@@ -153,6 +153,7 @@ table is sized by rows (what is visible), not by scene positions.
 | `OPOS` | u32 | position in the scene order (`orderOf( scene ).objs[ pos ]` is the JS object; 0xffffffff not known) | same |
 | `GEO`, `MAT` | u32 | resource slots (0: resolve from the JS side array; always 0 on `FL_ESC` rows) | same |
 | `GROUP` | i32 | index into `geometry.groups`, −1 none | same |
+| `GS`, `GC` | u32 | a group's start and count, where `GROUP` ≥ 0 and `GEO` ≠ 0 (a plain Mesh, Line or Points): 2³²−1 is Infinity, 2³²−2 is what three draws (negative, a fraction, NaN) | same; read again by the submit organ's resync |
 | `LF` | u8 | list in bits 0–1 (0 opaque, 1 transmissive, 2 transparent, 3 not an item) and flags: `ESC` (4: stock-built, its RenderItem is the list's JS side array at the same row), `TWO_PASS` (8: reserved, written from S5 when `M_FLAGS` gains `side`), `STOCKPOS` (16: a position stock code decides), `UPDATE` (32: first user of its geometry this render). One byte, not the draft's two columns: a second u8 read per item cost the cull glue measurably in Chrome (S2 report) | same |
 | `GO`, `RO`, `Z` | f64 ×3 | groupOrder, renderOrder, z (sign already flipped for reversed depth) | same |
 | `OID`, `VAR` | u32, u8 | `object.id`, `materialVariant` | same |
@@ -187,7 +188,7 @@ next pass, so the shadow kernel reads cull's verdict on handed-out matrices dire
 entry in traversal order, which is draw order: items (list 0; OSLOT, OPOS, GEO, MAT, GROUP −1, `FL_UPDATE`,
 `FL_MVS` = 64: the modelView went to the walk's block, not the `mv` column) and `LIST_NONE | FL_STOCKPOS`
 entries (OSLOT, OPOS only). `PERM` is not written; `len[0]` counts the items. A material array is one row (MAT 0),
-its groups expanded by the glue. The shadow bits are byte 27 of the object column (the cull record's spare byte;
+its groups expanded by the glue; with `FL_SFAST` it continues an open run (shadow.js `contGroups`) and can start one. The shadow bits are byte 27 of the object column (the cull record's spare byte;
 byte 26 is cull's `CF2`): 1 `castShadow`, 2 `receiveShadow`, 4 one of them shadowed by a class or own property
 (that object's test is stock's; it was the whole scene before). User code run by a shadow walk (a hook resume)
 bumps the user epoch, which ends the kernel's part of the pass.
@@ -261,7 +262,7 @@ planning, and re-probes every N renders. Threshold and N: not measured; S5 sets 
 |---|---|---|
 | `object.onBeforeRender` / `onAfterRender`, `material.onBeforeRender` | `renderObject` | hook bits (`render` column, `M_FLAGS`); the item is `STOCK` and the replay bumps the epoch |
 | `onBeforeShadow` / `onAfterShadow` | shadow `renderObject` | hook bits; shadow ends its walk there (shadow organ, as today) |
-| `onBeforeCompile`, `customProgramCacheKey` | `getProgram` | epoch hook at the top of `getProgram` |
+| `onBeforeCompile`, `customProgramCacheKey` | `getProgram` | epoch hook at the top of `getProgram`; the memo of cache keys (src/wasm/programs.js) leaves a user's `customProgramCacheKey` to three and calls `onBeforeCompile` as three does. The material's `programs` are read after the key, as in three: a render inside `customProgramCacheKey` may have made them |
 | `attribute.onUploadCallback` | `WebGLAttributes` `createBuffer`, `updateBuffer` | epoch hook at the top of both, when the callback is not the default |
 | `texture.onUpdate` | `WebGLTextures` `uploadTexture`, `uploadCubeTexture` | epoch hook at the top of both, when `onUpdate` is set |
 | `renderer.debug.onShaderError` | `WebGLProgram` `onFirstUse` (lazy, can be frames later) | epoch hook at the top of `onFirstUse` |
@@ -306,7 +307,7 @@ then conflicts only on those lines.
 |---|---|---|---|
 | `WebGLRenderer.js` | `render` | top line: push frame context, stamp | render seam |
 | `WebGLRenderer.js` | `renderObjects` | wrapper | submit |
-| `WebGLRenderer.js` | `getProgram` | top line: epoch | render seam |
+| `WebGLRenderer.js` | `getProgram` | top line: epoch; `programCache.memo.find` in front of `getParameters` / `getProgramCacheKey` | render seam; programs |
 | `WebGLAttributes.js` | `createBuffer`, `updateBuffer` | top line: epoch | render seam |
 | `WebGLTextures.js` | `uploadTexture`, `uploadCubeTexture` | top line: epoch | render seam |
 | `WebGLProgram.js` | `onFirstUse` | wrapper: epoch before, uniform-cache representation after (fix/mixed) | render seam |

@@ -5,7 +5,7 @@ import { generateUUID } from '../math/MathUtils.js';
 import { warn } from '../utils.js';
 import { Vector2 } from '../math/Vector2.js';
 import { Plane } from '../math/Plane.js';
-import { spaceDispose } from '../wasm/dispose.js';
+import { spaceDispose, materialNotes } from '../wasm/dispose.js';
 
 let _materialId = 0;
 
@@ -25,6 +25,8 @@ class Material extends EventDispatcher {
 	constructor() {
 
 		super();
+
+		materialNotes.reserve( this ); // 3RS-HOOK: render seam (before the properties: src/wasm/stamp.js)
 
 		/**
 		 * This flag can be used for type testing.

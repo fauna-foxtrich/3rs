@@ -14,7 +14,7 @@ import { STOCK_REF } from '../../stock.mjs'; // the stock release compared again
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), own = path.resolve( here, '../../..' );
 const args = process.argv.slice( 2 ), has = k => args.includes( '--' + k ), opt = ( k, d ) => has( k ) ? args[ args.indexOf( '--' + k ) + 1 ] : d;
-const tree = path.resolve( opt( 'tree', own ) ), MODES = [ {}, { FORCE: 1, MANY: 1 }, { THROW: 1, FORCE: 1, MANY: 1 }, { OWN: 1, FORCE: 1, MANY: 1 }, { FORCE: 1, MANY: 1, NO: 'hooks,kinds' } ];
+const tree = path.resolve( opt( 'tree', own ) ), MODES = [ {}, { FORCE: 1, MANY: 1 }, { THROW: 1, FORCE: 1, MANY: 1 }, { OWN: 1, FORCE: 1, MANY: 1 }, { FORCE: 1, MANY: 1, NO: 'hooks,kinds' }, { FORCE: 1, ARRAYS: 1 }, { FORCE: 1, ARRAYS: 1, NO: 'hooks' } ];
 os.setPriority( Math.max( os.getPriority(), 15 ) );
 
 // Doors that nobody is expected to use: three's own methods replaced on an object, to change other meshes from in there. And two things at others.
@@ -34,9 +34,10 @@ function pristine() {
 
 }
 
+const FLAG = typeof Float16Array === 'undefined' && /^v2[23]\./.test( process.version ) ? [ '--js-float16array' ] : []; // browsers have Float16Array
 const play = ( file, dir, env ) => new Promise( done => {
 
-	const p = spawn( process.execPath, [ path.join( here, file ), dir ], { env: { ...process.env, ...env }, stdio: [ 'ignore', 'pipe', 'inherit' ] } );
+	const p = spawn( process.execPath, [ ...FLAG, path.join( here, file ), dir ], { env: { ...process.env, ...env }, stdio: [ 'ignore', 'pipe', 'inherit' ] } );
 	let s = '', late = false, timer;
 	const wait = () => { clearTimeout( timer ); if ( file === 'scenes.mjs' ) timer = setTimeout( () => { late = true; p.kill( 'SIGKILL' ); }, LIMIT ); }; // since the last line
 	wait(); p.stdout.on( 'data', d => { s += d; wait(); } );
@@ -56,7 +57,7 @@ async function compare( name, file, env ) {
 	const ok = diff.length === 0 && a.code === 0 && b.code === 0 && a.lines.length > 1;
 	if ( ! ok ) bad ++;
 	console.log( `${ok ? 'PASS' : 'FAIL'} ${name}: ${a.lines.length} lines, ${diff.length} differ${known ? `, ${known} known` : ''}, exit codes ${a.code} ${b.code}` );
-	for ( const i of diff.slice( 0, 5 ) ) console.log( '  r187 ' + String( a.lines[ i ] ).slice( 0, 300 ) + '\n  here ' + String( b.lines[ i ] ).slice( 0, 300 ) );
+	for ( const i of diff.slice( 0, 5 ) ) console.log( '  stock ' + String( a.lines[ i ] ).slice( 0, 300 ) + '\n  here ' + String( b.lines[ i ] ).slice( 0, 300 ) );
 
 }
 
@@ -81,7 +82,7 @@ else {
 					const u = p.get( String( s ) ), v = q.get( String( s ) );
 					if ( u !== undefined && u === v ) { n ++; continue; }
 					if ( u === undefined && v === undefined && x.late && y.late ) out.push( `  seed ${s} left out: over ${LIMIT / 1000} s on both` );
-					else { failed ++; out.push( `  seed ${s} DIFFERS: r187 ${u} (late ${x.late}, exit ${x.code}), here ${v} (late ${y.late}, exit ${y.code})` ); }
+					else { failed ++; out.push( `  seed ${s} DIFFERS: stock ${u} (late ${x.late}, exit ${x.code}), here ${v} (late ${y.late}, exit ${y.code})` ); }
 					if ( u === undefined || v === undefined ) { if ( s < b ) todo.push( [ s + 1, b ] ); break; } // the rest in new processes
 
 				}
@@ -90,7 +91,7 @@ else {
 
 		} ) );
 		if ( failed > 0 || n === 0 ) bad ++;
-		console.log( `${failed > 0 || n === 0 ? 'FAIL' : 'PASS'} scenes ${A}-${B} mode ${i} ${JSON.stringify( m )}: ${n} as r187, ${failed} differ` + ( out.length ? '\n' + out.join( '\n' ) : '' ) );
+		console.log( `${failed > 0 || n === 0 ? 'FAIL' : 'PASS'} scenes ${A}-${B} mode ${i} ${JSON.stringify( m )}: ${n} as stock, ${failed} differ` + ( out.length ? '\n' + out.join( '\n' ) : '' ) );
 
 	};
 
