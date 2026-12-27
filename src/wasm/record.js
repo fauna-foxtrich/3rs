@@ -178,8 +178,7 @@ export function recordTurn( renderObject ) {
 
 	const result = MEM_U32[ at + R_RESULT ];
 	if ( result === ASK ) { coverage.declined ++; return ASK; }
-	coverage.handled ++;
-	if ( result === MOVED ) coverage.moved ++; else coverage.same ++;
+	if ( result === SAME ) { coverage.handled ++; coverage.same ++; } // ( MOVED: in recordPublish or recordRefuse )
 	return result;
 
 }
@@ -201,6 +200,7 @@ const _held = []; // their records: the pages stay as long
 /** MOVED, and nothing else has changed: the uniform block shows the next numbers from here on. */
 export function recordPublish( renderObject, backend ) {
 
+	coverage.handled ++; coverage.moved ++;
 	const r = renderObject._record, { at, binding, block } = r, parts = MEM_U32[ at + R_PARTS ];
 
 	MEM_U32[ at + R_VERSION ] = MEM_U32[ at + R_RVERSION ];
@@ -292,6 +292,9 @@ export function recordForget( renderObject ) {
 	MEM_U32[ at + R_RESULT ] = 0;
 
 }
+
+/** MOVED, but something else has changed too, or may have. */
+export function recordRefuse( renderObject ) { coverage.declined ++; recordForget( renderObject ); }
 
 export function recordFree( renderObject ) {
 

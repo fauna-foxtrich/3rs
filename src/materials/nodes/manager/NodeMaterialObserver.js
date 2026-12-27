@@ -1,5 +1,5 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordLearn } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordRefuse, recordLearn } from '../../../wasm/record.js';
 import { Euler } from '../../../math/Euler.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
 
@@ -1345,7 +1345,7 @@ class NodeMaterialObserver {
 
 			if ( refreshType === RenderObjectRefreshType.NONE && this.syncedRender === renderId && this.syncedEpoch === epoch && this.movedOnly( renderObject, renderObjectData, lightsData ) && recordTextures( renderObject ) ) return MATRIX;
 
-			recordForget( renderObject );
+			recordRefuse( renderObject );
 			this.equalsWorld( renderObject.object, renderObjectData );
 
 			return RenderObjectRefreshType.FULL;

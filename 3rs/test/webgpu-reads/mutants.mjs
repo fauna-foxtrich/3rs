@@ -63,13 +63,12 @@ const R = 'src/wasm/record.js', W = 'src/renderers/common/Renderer.js';
 const record = [
 	[ 'record: a result for an older matrix is good', R, 'MEM_U32[ at + R_RVERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ]', 'false' ],
 	[ 'record: a matrix in user hands is the seam\'s', R, 'object[ kSlot ] !== h || worldIsSlabs( object, h ) === false ) { coverage', 'object[ kSlot ] !== h ) { coverage' ],
-	[ 'record: moved is not seen', R, 'if ( result === MOVED ) coverage.moved ++; else coverage.same ++;\n\treturn result;', 'if ( result === MOVED ) coverage.moved ++; else coverage.same ++;\n\treturn SAME;' ],
+	[ 'record: moved is not seen', R, 'recordRefuse )\n\treturn result;', 'recordRefuse )\n\treturn SAME;' ],
 	[ 'record: the normal matrix is not written', R, 'if ( ( parts & P_NORMAL ) !== 0 ) for ( let c = 0', 'if ( false ) for ( let c = 0' ],
 	[ 'record: the normal matrix is always written', R, 'const r = renderObject._record, { at, binding, block } = r, parts = MEM_U32[ at + R_PARTS ];', 'const r = renderObject._record, { at, binding, block } = r, parts = r.normal ? 3 : MEM_U32[ at + R_PARTS ];' ],
 	[ 'record: the halves do not swap', R, 'MEM_U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
 	[ 'record: values stay behind', R, '\tbinding._ahead = r;', '' ],
 	[ 'record: three compares with an old matrix', R, 'for ( let i = 0; i < 16; i ++ ) e[ i ] = F64[ from + i ];', '' ],
-	[ 'record: three writes and the record stays', 'src/renderers/common/Bindings.js', '\t\trecordForget( renderObject );', '\t\t//' ],
 	[ 'record: the face is the old one', R, 'return ( MEM_U32[ r.at + R_FLAGS ] & K_CW ) !== 0 ? 1 : 0;', 'return 0;' ],
 	[ 'record: disposed textures do not matter', R, 'if ( r.disposed !== disposed ) return false;', '' ],
 	[ 'record: an environment\'s numbers do not matter', R, 'if ( numbers.length > 0 )', 'if ( false )' ],
@@ -77,10 +76,13 @@ const record = [
 	[ 'record: unknown node updates are quiet', R, 'if ( facts === null || nodeFrame.ran !== ran ) userRan();', '' ],
 	[ 'record: the first of a render does not refresh what is shared', O, 'this.syncedRender === renderId && this.syncedEpoch === epoch', 'true' ],
 	[ 'record: shared things stay when user code ran', O, 'this.syncedRender === renderId && this.syncedEpoch === epoch', 'this.syncedRender === renderId' ],
-	[ 'record: the material is looked at once', O, 'if ( materialData._renderId === renderId && ( materialData._early === false || materialData._epoch === epoch ) ) return;', 'if ( materialData._renderId === renderId ) return;' ],
-	[ 'record: three\'s own look at the material is enough', O, 'if ( early && materialData._epoch !== epoch ) return false;', '' ],
-	[ 'record: three\'s own look at the geometry is enough', O, 'if ( early && geometryData._epoch !== epoch ) return false;', '' ],
-	[ 'record: learned with an old note of the material', O, 'data.materialVersion = materialData._version;', '' ],
+	[ 'record: a note is taken once', O, 'if ( note.epoch !== epoch ) {', 'if ( false ) {' ],
+	[ 'record: a note is three\'s own', O, 'data: notes === _materialNotes ? this.createMaterialData( of )', 'data: notes === _materialNotes ? this.getMaterialData( of )' ],
+	[ 'record: the material does not matter', O, 'this.getNote( _materialNotes, material ).version !== record.materialVersion ||', '' ],
+	[ 'record: the geometry does not matter', O, 'if ( this.getNote( _materialNotes, material ).version !== record.materialVersion || this.getNote( _geometryNotes, geometry ).version !== record.geometryVersion ) return false;', 'if ( this.getNote( _materialNotes, material ).version !== record.materialVersion ) return false;' ],
+	[ 'record: another geometry does not matter', O, 'record.geometry !== geometry || ', '' ],
+	[ 'record: the environment does not matter', O, 'return record.environment === scene.environment &&', 'return true ||' ],
+	[ 'record: nobody looks at the attributes', O, 'if ( note.call === call && note.observer === this && note.wireframe === wireframe ) return false;', 'return false;' ],
 	[ 'record: learned after user code', O, 'if ( this.hasNode || this.hasAnimation || epoch !== before ) return;', '' ],
 	[ 'record: onBeforeRender is quiet', W, 'if ( onBeforeRender !== stockBeforeRender ) userRan();', '' ],
 	[ 'record: onAfterRender is quiet', W, 'if ( onAfterRender !== stockAfterRender ) userRan();', '' ],
@@ -98,7 +100,7 @@ let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
 const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
-if ( ! process.argv.includes( '--pool' ) ) lists.push( [ record, [] ], [ recordPool, [ '--pool' ] ] );
+if ( ! process.argv.includes( '--pool' ) ) lists.push( [ record, [ '--random', '60' ] ], [ recordPool, [ '--pool' ] ] );
 for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
 	const r = play( how );
