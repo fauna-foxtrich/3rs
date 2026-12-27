@@ -121,7 +121,7 @@ export const modelNormalMatrix = /*@__PURE__*/ stockUpdate( uniform( new Matrix3
  * @tsl
  * @type {UniformNode<mat4>}
  */
-export const modelWorldMatrixInverse = /*@__PURE__*/ uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( worldRead( object ) ).invert() );
+export const modelWorldMatrixInverse = /*@__PURE__*/ stockUpdate( uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( worldRead( object ) ).invert() ) );
 
 /**
  * TSL object that represents the object's model view matrix.

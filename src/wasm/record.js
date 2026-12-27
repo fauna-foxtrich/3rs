@@ -12,7 +12,7 @@
 //
 // Nothing runs on import. Memory: 544 bytes per render object, in chunks that are reused and not given back.
 
-import { slab, organOff, worldIsSlabs, kSlot, MEM_U32, MEM_F64, MEM_F32, XF_WORLD } from './slab.js';
+import { slab, organOff, worldIsSlabs, worldRead, liveHandle, kLive, kSlot, MEM_U32, MEM_F64, MEM_F32, XF_WORLD } from './slab.js';
 import ModelNode, { modelNormalMatrix } from '../nodes/accessors/ModelNode.js';
 import { materialEnvIntensity, materialEnvRotation, materialRefractionRatio } from '../nodes/accessors/MaterialProperties.js';
 import MaterialReferenceNode from '../nodes/accessors/MaterialReferenceNode.js';
@@ -64,7 +64,7 @@ class Record {
 		this.numbers = null; // uniforms likewise
 		this.disposed = 0;
 		this.cw = false; // K_CW is about the current matrix
-		this.others = null; this.simple = this.quick = false; this.turn = 0; this.owner = null; // node materials: src/wasm/recordNodes.js
+		this.others = null; this.groups = null; this.simple = this.own = this.quick = false; this.turn = 0; this.owner = null; // node materials: src/wasm/recordNodes.js
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 
 	}
@@ -153,7 +153,7 @@ export function recordList( context, renderList, known ) {
 
 }
 
-export function recordListEnd( outer ) { if ( current === null ) userRan(); current = outer; }
+export function recordListEnd( outer ) { recordShown(); if ( current === null ) userRan(); current = outer; }
 
 // ---- the turn ------------------------------------------------------------------------------------
 
@@ -274,6 +274,36 @@ export function recordFace( renderObject ) {
 
 }
 
+// The nodes modelWorldMatrix and modelNormalMatrix are shared by all materials: in three they show the object that was refreshed last. Of an object the kernel
+// answered for they are told only if somebody may look: before user code runs, and before three goes on.
+
+let _worldOf = null, _worldIn = null, _normalOf = null, _normalAt = null; // the object and its uniform; the record whose current half has the numbers
+
+export function recordShows( renderObject ) {
+
+	const r = renderObject._record;
+	_worldOf = renderObject.object; _worldIn = r.world.nodeUniform.node;
+	if ( r.normal !== null ) { _normalOf = r.normal.nodeUniform.node; _normalAt = r; }
+
+}
+
+export function recordShown() {
+
+	if ( _worldOf === null ) return;
+	const o = _worldOf, w = _worldIn, n = _normalOf, r = _normalAt;
+	_worldOf = _worldIn = _normalOf = _normalAt = null;
+
+	w.value = worldRead( o ); w[ kLive ] = liveHandle( o, w.value );
+
+	if ( n !== null ) {
+
+		const e = n.value.elements, F64 = MEM_F64, from = ( r.at + R_HALF >>> 1 ) + ( MEM_U32[ r.at + R_FLAGS ] & K_HALF ) * 25 + 16;
+		for ( let i = 0; i < 9; i ++ ) e[ i ] = F64[ from + i ];
+
+	}
+
+}
+
 // ---- three takes over, and gives back --------------------------------------------------------------
 
 /** three compares and writes from here on: the observer's matrix is the one the block shows. */
@@ -299,6 +329,7 @@ export function recordFree( renderObject ) {
 
 	const r = renderObject._record;
 	if ( r === null ) return;
+	recordShown();
 	recordSettle(); // the page may still be read by commands already recorded
 	if ( r.binding !== null && r.binding._ahead === r ) catchUp( r.binding );
 	MEM_U32[ r.at + R_FLAGS ] = 0;

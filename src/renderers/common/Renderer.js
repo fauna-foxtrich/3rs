@@ -1,6 +1,6 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
-import { MATRIX, epoch, userRan, recordList, recordListEnd, recordPublish, recordRefreshed } from '../../wasm/record.js';
+import { MATRIX, epoch, userRan, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import RenderObjects from './RenderObjects.js';
@@ -4118,6 +4118,7 @@ class Renderer {
 		//
 
 		const { onBeforeRender } = object; // 3rs
+		if ( onBeforeRender !== stockBeforeRender ) recordShown();
 		object.onBeforeRender( this, scene, camera, geometry, material, group );
 		if ( onBeforeRender !== stockBeforeRender ) userRan();
 
@@ -4218,6 +4219,7 @@ class Renderer {
 		//
 
 		const { onAfterRender } = object; // 3rs
+		if ( onAfterRender !== stockAfterRender ) recordShown();
 		object.onAfterRender( this, scene, camera, geometry, material, group );
 		if ( onAfterRender !== stockAfterRender ) userRan();
 
@@ -4278,6 +4280,8 @@ class Renderer {
 
 		let refreshType = this._nodes.needsRefresh( renderObject );
 
+		if ( refreshType !== RenderObjectRefreshType.NONE && refreshType !== MATRIX && refreshType !== QUICK ) recordShown(); // 3rs
+
 		if ( refreshType === RenderObjectRefreshType.FULL ) {
 
 			this._nodes.updateBefore( renderObject );
@@ -4298,6 +4302,7 @@ class Renderer {
 
 			if ( renderObject.getMonitor().firstOfGeometry( renderObject, this.info.render.calls ) ) this._geometries.updateForRender( renderObject );
 			recordPublish( renderObject, this.backend );
+			recordShows( renderObject );
 			refreshType = RenderObjectRefreshType.NONE;
 
 		} else if ( refreshType === NODES ) { // 3rs: three's steps, but for the matrices of the object
@@ -4318,7 +4323,7 @@ class Renderer {
 
 			if ( nodesFirst( renderObject, this.info.render.calls ) ) this._geometries.updateForRender( renderObject );
 
-			if ( nodesQuick( renderObject, this._nodes, this.backend ) === false ) {
+			if ( nodesQuick( renderObject, this._nodes, this._bindings, this.backend ) === false ) {
 
 				refreshType = RenderObjectRefreshType.FULL;
 				this._bindings.updateForRender( renderObject );

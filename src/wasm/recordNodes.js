@@ -8,10 +8,10 @@
 //   QUICK: nodesQuick()                         everything that comes once a render has run, and nothing per object is the user's: only what may differ from object to object
 //   nodesRefreshed( renderObject, ... )         three has refreshed the object, or NODES has: learn, and what is known of the render from here
 //
-// Switches: 'recordNodes' ( all of it ), 'recordNodesQuick', 'recordNodesLoud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
+// Switches: 'recordNodes' ( all of it ), 'recordNodesQuick', 'recordNodesGroups' ( of these, objects with buffers or arrays ), 'recordNodesLoud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
 
 import {
-	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, known,
+	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, known,
 	R_SLOT, R_VERSION, R_FLAGS, R_RESULT, R_RVERSION, R_PARTS, R_DST, R_HALF, K_HALF, K_KNOWN, K_NORMAL, P_NORMAL
 } from './record.js';
 import { organOff, worldIsSlabs, kSlot, kLive, MEM_U32, MEM_F64, XF_WORLD } from './slab.js';
@@ -21,6 +21,7 @@ import Object3DNode from '../nodes/accessors/Object3DNode.js';
 import MaterialReferenceNode from '../nodes/accessors/MaterialReferenceNode.js';
 import ReferenceNode from '../nodes/accessors/ReferenceNode.js';
 import ReferenceBaseNode from '../nodes/accessors/ReferenceBaseNode.js';
+import UserDataNode from '../nodes/accessors/UserDataNode.js';
 import TextureNode from '../nodes/accessors/TextureNode.js';
 import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
@@ -30,8 +31,8 @@ import { Matrix4 } from '../math/Matrix4.js';
 const FULL = 2; // RenderObjectRefreshType.FULL
 export const NODES = 4, QUICK = 5; // beside RenderObjectRefreshType and MATRIX
 
-/** Turns of objects with nodes: by QUICK, by NODES ( `loud`: of these, with user callbacks per object ), begun and given back to three, three's from the start. */
-export const nodeCoverage = { quick: 0, nodes: 0, loud: 0, back: 0, declined: 0, learned: 0 };
+/** Turns of objects with nodes: by QUICK ( `groups`: of these, with buffers or arrays of the object's own ), by NODES ( `loud`: of these, with user callbacks per object ), begun and given back to three, three's from the start. */
+export const nodeCoverage = { quick: 0, groups: 0, nodes: 0, loud: 0, back: 0, declined: 0, learned: 0 };
 
 // ---- what the nodes of a builder state do ----------------------------------------------------------
 
@@ -40,7 +41,7 @@ function quiet( n ) {
 
 	if ( n._stockUpdates !== undefined ) return known( n );
 	const c = n.constructor;
-	return known( n ) && ( c === MaterialReferenceNode || c === ReferenceNode || c === ReferenceBaseNode || c === Object3DNode || c === ModelNode || c === UniformGroupNode );
+	return known( n ) && ( c === MaterialReferenceNode || c === ReferenceNode || c === ReferenceBaseNode || c === UserDataNode || c === Object3DNode || c === ModelNode || c === UniformGroupNode );
 
 }
 
@@ -162,7 +163,7 @@ export function nodesUpdate( renderObject, nodes, turn ) {
 
 	for ( const n of renderObject.getNodeBuilderState().updateNodes ) {
 
-		if ( n === modelNormalMatrix && r !== null && r.normal !== null && known( n ) && n.updateType === NodeUpdateType.OBJECT && holds( renderObject, r, turn ) ) showNormal( r );
+		if ( n === modelNormalMatrix && r !== null && r.normal !== null && known( n ) && n.updateType === NodeUpdateType.OBJECT && frame.object === renderObject.object && holds( renderObject, r, turn ) ) showNormal( r );
 		else frame.updateNode( n );
 
 	}
@@ -263,21 +264,32 @@ export function nodesFirst( renderObject, call ) {
 }
 
 /** QUICK. false: three has to write the bindings ( Bindings.updateForRender ); the nodes show what it needs. */
-export function nodesQuick( renderObject, nodes, backend ) {
+export function nodesQuick( renderObject, nodes, bindings, backend ) {
 
 	const r = renderObject._record, facts = renderObject.getMonitor().nodeFacts, frame = nodes.getNodeFrameForRender( renderObject ), { turn, binding, maps, others, at } = r;
 
 	for ( const n of facts.asked ) frame.updateNode( n );
 
-	let good = r.disposed === disposedTextures && r.bindings === renderObject.getBindings() && ( facts.asked.length === 0 || holds( renderObject, r, turn ) );
-	for ( let i = 0; good && i < maps.length; i ++ ) { const b = maps[ i ], t = b.texture; good = b.textureNode.value === t && t.version === b.version; }
+	let good = ( r.groups !== null || r.disposed === disposedTextures ) && r.bindings === renderObject.getBindings() && ( facts.asked.length === 0 || holds( renderObject, r, turn ) );
+	for ( let i = 0; good && r.groups === null && i < maps.length; i ++ ) { const b = maps[ i ], t = b.texture; good = b.textureNode.value === t && t.version === b.version; }
 
 	if ( good === false ) {
 
+		recordShown();
 		facts.worldNode.update( frame );
 		if ( facts.normal ) { if ( r.normal !== null && holds( renderObject, r, turn ) ) showNormal( r ); else modelNormalMatrix.update( frame ); }
 		back( renderObject, r, turn );
 		return false;
+
+	}
+
+	if ( r.groups !== null ) { // buffers, arrays and the like: three writes the object's own groups, and only those
+
+		binding._matrices = r; r.owner = renderObject;
+		try { for ( const g of r.groups ) bindings._update( g, r.bindings ); } catch ( e ) { recordForget( renderObject ); throw e; } finally { binding._matrices = null; r.owner = null; }
+		nodeCoverage.quick ++; nodeCoverage.groups ++;
+		if ( r.known ) recordShows( renderObject );
+		return true;
 
 	}
 
@@ -298,6 +310,7 @@ export function nodesQuick( renderObject, nodes, backend ) {
 	if ( updated === false ) {
 
 		if ( moved ) recordPublish( renderObject, backend );
+		recordShows( renderObject );
 		return true;
 
 	}
@@ -314,6 +327,7 @@ export function nodesQuick( renderObject, nodes, backend ) {
 
 	backend.updateBinding( binding );
 	binding.clearUpdateRanges();
+	recordShows( renderObject );
 	return true;
 
 }
@@ -388,9 +402,10 @@ function learn( renderObject, facts ) {
 
 	// QUICK: textures that three would do nothing with
 
-	let quick = r.simple && object.isSkinnedMesh !== true && object.isInstancedMesh !== true && object.isBatchedMesh !== true && object.morphTargetInfluences === undefined;
-	for ( const { texture: t } of r.maps ) if ( ! t || t.isStorageTexture === true || t.isVideoTexture === true || t.isExternalTexture === true ) quick = false;
-	r.quick = quick;
+	let quick = r.own && object.isSkinnedMesh !== true && object.isInstancedMesh !== true && object.isBatchedMesh !== true && object.morphTargetInfluences === undefined;
+	for ( const { texture: t } of r.maps ) if ( ! t || t.isStorageTexture === true || t.isVideoTexture === true || t.isExternalTexture === true ) r.simple = false;
+	r.quick = quick && ( r.simple || organOff( 'recordNodesGroups' ) === false );
+	r.groups = r.simple ? null : r.bindings.filter( g => g.bindings.some( b => b.groupNode === objectGroup ) );
 
 	const block = renderObject.renderer.backend.get( binding ), { page } = block, pooled = page !== undefined && page.address !== 0, base = pooled ? page.address + block.offset : 0, U32 = MEM_U32;
 
@@ -409,10 +424,10 @@ function learn( renderObject, facts ) {
 
 }
 
-// The object's uniform block with the world matrix in it. `simple`: beside it there are only textures, and nothing else that is the object's own. null: three's.
+// The object's uniform block with the world matrix in it. `own`: whatever else is written per object is in three's object group; `simple`: and is a texture. null: three's.
 function look( renderObject, facts ) {
 
-	let binding = null, world = null, normal = null, simple = true;
+	let binding = null, world = null, normal = null, simple = true, own = true;
 	const maps = [], others = [];
 
 	for ( const group of renderObject.getBindings() ) for ( const b of group.bindings ) {
@@ -420,7 +435,7 @@ function look( renderObject, facts ) {
 		const { groupNode } = b;
 
 		if ( groupNode !== undefined && groupNode !== objectGroup && groupNode.shared === true && groupNode.updateType !== NodeUpdateType.OBJECT ) continue;
-		if ( groupNode !== objectGroup ) { simple = false; continue; }
+		if ( groupNode !== objectGroup ) { own = false; continue; }
 
 		if ( b.isSampledTexture === true || b.isSampler === true ) maps.push( b );
 		else if ( b.isNodeUniformsGroup === true && binding === null ) binding = b;
@@ -439,6 +454,6 @@ function look( renderObject, facts ) {
 
 	}
 
-	return world === null ? null : { binding, world, normal, maps, others, simple };
+	return world === null || ( facts.normal && normal === null ) ? null : { binding, world, normal, maps, others, simple, own };
 
 }
