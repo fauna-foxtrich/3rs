@@ -408,7 +408,7 @@ class TextureNode extends UniformNode {
 			};
 
 			baseNode._flipYUniform = uniform( false ).onObjectUpdate( flipped );
-			stockUpdate( baseNode._flipYUniform ).valueNow = flipped; // 3rs: see src/wasm/record.js
+			stockUpdate( baseNode._flipYUniform )._valueNow = flipped; // 3rs: see src/wasm/record.js
 
 		}
 
@@ -1111,7 +1111,7 @@ export const textureMatrix = ( value ) => {
 
 		} );
 
-		stockUpdate( matrix ).textureOf = getTexture; // 3rs: whose matrix it is ( src/wasm/record.js )
+		stockUpdate( matrix )._textureOf = getTexture; // 3rs: whose matrix it is ( src/wasm/record.js )
 		_uvMatrices.set( value, matrix );
 
 	}

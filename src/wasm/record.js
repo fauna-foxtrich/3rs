@@ -189,7 +189,7 @@ export function recordTextures( renderObject ) {
 	const r = renderObject._record, { textures, numbers } = r;
 	if ( r.disposed !== disposed ) return false;
 	for ( let i = 0; i < textures.length; i ++ ) { const b = textures[ i ], t = b.texture; if ( b.textureNode.value !== t || t.version !== b.version ) return false; }
-	if ( numbers.length > 0 ) { const a = r.binding.values; for ( let i = 0; i < numbers.length; i ++ ) { const u = numbers[ i ], { node } = u.nodeUniform; if ( a[ u.offset ] !== ( node.valueNow === undefined ? u.getValue() : node.valueNow() ) ) return false; } }
+	if ( numbers.length > 0 ) { const a = r.binding.values; for ( let i = 0; i < numbers.length; i ++ ) { const u = numbers[ i ], { node } = u.nodeUniform; if ( a[ u.offset ] !== ( node._valueNow === undefined ? u.getValue() : node._valueNow() ) ) return false; } }
 	return true;
 
 }
@@ -314,7 +314,7 @@ export function recordFree( renderObject ) {
 // uniforms: nodes of the object's block that show plain values of its material, which the observer watches.
 function known( n ) {
 
-	const s = n.stockUpdates;
+	const s = n._stockUpdates;
 	return s !== undefined ? n.update === s[ 0 ] && n.updateReference === s[ 1 ] : Object.hasOwn( n, 'update' ) === false && Object.hasOwn( n, 'updateReference' ) === false;
 
 }
@@ -336,8 +336,8 @@ function classify( state, watched ) {
 		if ( n === modelNormalMatrix ) facts.normal = n;
 		else if ( n === materialEnvIntensity || n === materialEnvRotation ) { facts.uniforms.add( n ); facts.environment = true; }
 		else if ( n === materialRefractionRatio ) facts.uniforms.add( n );
-		else if ( n.textureOf !== undefined ) { facts.uniforms.add( n ); facts.matrices.push( n ); }
-		else if ( n.valueNow !== undefined ) continue; // ( WebGL: is a texture upside down )
+		else if ( n._textureOf !== undefined ) { facts.uniforms.add( n ); facts.matrices.push( n ); }
+		else if ( n._valueNow !== undefined ) continue; // ( WebGL: is a texture upside down )
 		else if ( n.constructor === UniformGroupNode ) continue;
 		else if ( n.constructor === ModelNode && n.scope === ModelNode.WORLD_MATRIX ) facts.world = n.uniformNode;
 		else if ( n.constructor === MaterialReferenceNode && n.material === null && n.properties.length === 1 && watched.includes( n.property ) ) { facts.uniforms.add( n.node ); facts.properties.push( n.property ); }
@@ -415,7 +415,7 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	for ( const p of facts.properties ) if ( properties.includes( p ) === false ) return false;
 
-	for ( const n of facts.matrices ) if ( own( n.textureOf() ) === false ) return false;
+	for ( const n of facts.matrices ) if ( own( n._textureOf() ) === false ) return false;
 
 	for ( const b of r.maps ) {
 
