@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the walk and the sort for WebGPURenderer.
-//   PATH=...cargo, binaryen... node 3rs/test/webgpu-lists/mutants.mjs [--only text]      Exit 1 if one survives. Works in a copy, under os.tmpdir().
+//   PATH=...cargo, binaryen... node 3rs/test/webgpu-lists/mutants.mjs [--only text | kernel]      Exit 1 if one survives. Works in a copy, under os.tmpdir().
 // A mutant of the kernel is built (3rs/build.sh), hence the PATH; without a compiler those are reported as not run.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -46,7 +46,7 @@ const mutants = [
 	[ 'the variant decides', K, 'let variants = !common && ', 'let variants = ' ],
 	[ 'reversed depth is forgotten', K, '*rw.z.add(n) = if reversed { -zv } else { zv };', '*rw.z.add(n) = zv;' ],
 	[ 'a bundle by its layers', K, 'if common && (*o).cf2 & CF2_SUB != 0 {', 'if common && (*o).cf2 & CF2_SUB != 0 && (*o).layers & cam_mask != 0 {' ],
-	[ 'the parent of a subtree gives no order', K, 'k = *ent.add(1) as usize;\n            continue;\n        }\n        let kind', 'k += 1;\n            continue;\n        }\n        let kind' ],
+	[ 'the kernel walks into a subtree of three', K, 'k = *ent.add(1) as usize;\n            continue;\n        }\n        let kind', 'k += 1;\n            continue;\n        }\n        let kind' ],
 ];
 
 const only = process.argv.includes( '--only' ) ? process.argv[ process.argv.indexOf( '--only' ) + 1 ] : null;
@@ -60,7 +60,7 @@ console.log( `unchanged: ${r0.status === 0 && r0.ran ? 'passes' : 'FAILS, no mut
 
 if ( r0.status === 0 && r0.ran ) for ( const [ name, first, ...rest ] of mutants ) {
 
-	if ( only && ! name.includes( only ) ) continue;
+	if ( only && ! name.includes( only ) && ! ( only === 'kernel' && [ first, ...rest ].includes( K ) ) ) continue;
 	n ++;
 	const edits = []; let file = first, missing = false;
 	for ( let i = 0; i < rest.length; ) { if ( /\.(js|rs)$/.test( rest[ i ] ) ) { file = rest[ i ++ ]; continue; } edits.push( [ file, rest[ i ], rest[ i + 1 ] ] ); i += 2; }

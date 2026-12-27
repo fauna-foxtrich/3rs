@@ -29,6 +29,7 @@
 // Switch: globalThis.__3RS = { off: [ 'project' ] } (or off: true), read at every render.
 
 import { slab, organOff, worldRead } from './slab.js';
+import { kidsOf } from './kids.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
 import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBoundsOf, cullFillAt, cullSub, cullBlind, kLayers } from './cull.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
@@ -91,6 +92,7 @@ const HOW = { coverage, stats: projectStats, lods: true, flags, listOf, check, f
 export function projectScene( renderer, scene, camera, list, clippingContext ) {
 
 	if ( slab.kernel === null || slab.kernel === undefined || organOff( 'project' ) ) return 0;
+	if ( kidsOf( scene ).length === 0 ) { coverage.declined ++; projectStats.small ++; return 0; } // the quads of post-processing
 	const pipeline = renderer.drawingPipeline;
 	if ( camera.isArrayCamera || isStock( pipeline ) === false ) { coverage.declined ++; return 0; }
 
