@@ -46,7 +46,7 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost, and every object some bookkeeping. Scenes of up to 24 objects now go to three's own code, and still cost more than in three: measured before that change, an empty scene took 1.36 of its time and five meshes 1.31. A mixed test scene of 60 objects takes 0.78.
 
-**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **Since release 11 two of them get much faster, most change little, and two are slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, so lower is faster; the median of four to six rounds. Our test harness hides a cost of about 3 µs per `render()` call that a real page pays in release 11, about 2% more for cuberun; the fix is written and comes with the next release:
+**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **Since release 11 two of them get much faster, most change little, and two are slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, so lower is faster; the median of four to six rounds:
 
 | app | draws a frame | release 10 | release 11 |
 |---|---|---|---|
@@ -57,7 +57,7 @@ With many objects, yes: about 1.5 times as fast over our benchmark scenes, most 
 | chili3d (CAD, a whole 3D printer) | 1,359 | 1.03 | 0.98: 0.71 while the mouse hovers, 1.04 while the camera turns |
 | three-fps (game) | 118 | 1.03 | 0.99 |
 | three-gltf-viewer | 20 | 1.13 | **1.06** |
-| cuberun (game, many small post-processing passes) | 37 | 1.14 | **1.12** |
+| cuberun (game, many small post-processing passes) | 37 | 1.14 | **1.12** (1.19 when measured again) |
 
 The building gains from meshes with arrays of materials and from glass, which the fast path now takes; minecraft from raycasts that skip what cannot be hit. minecraft's `render()` by itself got slower, 0.65 ms against 0.49 in three, and we can explain only part of that. The two that lose are small scenes, and that is what we work on next.
 
