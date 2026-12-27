@@ -2,7 +2,7 @@
 //   node 3rs/test/webgpu-reads/run.mjs [--only name,name] [--random 200 [--seed 1]] [--webgl2] [--pool] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --pool: this tree with the uniform pool on; uniform bytes are then compared as each draw of each submit reads them, not write by write (stub.js, 'resolve')
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
-// Pristine stock three (3rs/stock.mjs): STOCK_TREE, else unpacked from git into ~/.cache/3rs.
+// Pristine stock three: STOCK_TREE, else 3rs/stock.mjs unpacks it.
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases, quiet } from './cases.mjs';
@@ -34,11 +34,19 @@ for ( const [ name, c ] of all ) {
 
 		pooled += b.pool.writes; writes[ 0 ] += a.counts.uniformWrites || 0; writes[ 1 ] += b.counts.uniformWrites || 0;
 
+		// between two frames nothing may be under way, and what is free must be on a page that lives: else memory grows, or a later draw reads nothing
+
+		const { open, leaving, free, pages, detached } = b.pool, wrong = [ open.size && 'open ' + open.size, leaving.length && 'leaving ' + leaving.length, [ ...free.values() ].flat().some( s => ! pages.includes( s.page ) ) && 'free slots without a page', pages.some( p => p.used < 0 ) && 'more given back than taken', [ ...detached ].some( d => ! pages.includes( d.page ) ) && 'a detached block without a page' ].filter( Boolean );
+		if ( wrong.length ) { bad ++; console.log( name, 'the case itself leaves the pool with', wrong.join( ', ' ) ); }
+
 		// disposed while drawn: three submits a destroyed buffer, WebGPU refuses the submit and the frame is lost. A slot of a page is still
-		// there; without user writes to it ( the cases ) it holds what stock would have shown
+		// there and holds what stock would have shown
 
 		if ( disposedWhileDrawn[ name ] !== undefined && ( ! a.some( l => l.startsWith( REFUSED ) ) || b.some( l => l.startsWith( REFUSED ) ) ) ) { bad ++; console.log( name, 'is not the known difference any more ( TEST-DEVIATIONS.md )' ); }
-		for ( let k = 0; k < a.length; k ++ ) if ( a[ k ].startsWith( REFUSED ) && a[ k ] !== b[ k ] ) { a[ k ] = name.startsWith( 'random' ) && b[ k ]?.startsWith( '  reads' ) ? b[ k ] : a[ k ].slice( REFUSED.length ); refused ++; }
+		// ( the bytes are compared all the same, those of random programs too; a draw refused here must be refused in stock as often )
+
+		const strip = l => { let t = 0; while ( l !== undefined && l.startsWith( REFUSED ) ) { l = l.slice( REFUSED.length ); t ++; } return [ l, t ]; };
+		for ( let k = 0; k < a.length; k ++ ) { const [ x, s ] = strip( a[ k ] ), [ y, t ] = strip( b[ k ] ); if ( s === 0 || t > s ) continue; a[ k ] = x; b[ k ] = y; if ( s > t ) refused ++; }
 
 	}
 

@@ -2,8 +2,12 @@
 import { cases } from './cases.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
 const W = 320, H = 180;
+// one tick of the renderer's own animation loop before each frame, as in world.mjs. With the browser's, frames come between two ticks or not as it
+// happens, and three then draws the shadow map again or leaves it
+let rafs = []; window.requestAnimationFrame = f => rafs.push( f ); window.cancelAnimationFrame = () => {};
 window.play = async ( name, tree, pool ) => {
 
+	rafs = [];
 	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? poolProgram( + name.slice( 6 ) ) : cases[ name ] ?? poolCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
@@ -21,6 +25,7 @@ window.play = async ( name, tree, pool ) => {
 
 		frame = f; await new Promise( r => setTimeout( r ) ); device.pushErrorScope( 'validation' );
 		const c = device.createCommandEncoder(); c.beginRenderPass( { colorAttachments: [ { view: tex.createView(), loadOp: 'clear', storeOp: 'store' } ] } ).end(); device.queue.submit( [ c.finish() ] ); // a frame WebGPU drops leaves nothing behind
+		{ const q = rafs; rafs = []; for ( const r of q ) r( f * 16 ); }
 		try { P.frame?.( f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { if ( ! ( e instanceof Error ) ) throw e; }
 		const err = await device.popErrorScope(); if ( err ) refused.push( { frame, message: err.message.slice( 0, 300 ) } );
 		const e = device.createCommandEncoder(); e.copyTextureToBuffer( { texture: tex }, { buffer: out, bytesPerRow: 1280 }, [ W, H ] ); device.queue.submit( [ e.finish() ] );
