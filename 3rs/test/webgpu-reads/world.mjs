@@ -36,12 +36,13 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 	for ( let f = 0; f < frames; f ++ ) {
 
 		const q = rafs; rafs = []; for ( const r of q ) r( f * 16 );
+		await null; // between two frames of a page the microtasks run
 		log.push( 'frame ' + f );
 		try { P.frame?.( f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { log.push( 'THROWS ' + e.message ); if ( process.env.STACK ) console.log( e.stack ); }
 
 	}
 
-	P.end?.();
+	P.end?.(); await null;
 	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null;
 	return log;
 

@@ -51,6 +51,7 @@ const pool = [
 	[ 'what users write to it is not seen', P, 'if ( this.detached.size > 0 ) this.copy();', '' ],
 	[ 'three does not write to it any more', 'src/renderers/webgpu/utils/WebGPUBindingUtils.js', 'if ( data.own === null ) return;', 'return;' ],
 	[ 'a disposed block is still copied', P, 'this.detached.delete( block );', '' ],
+	[ 'what users wrote to it is lost with it', P, 'this.leaving.push( block );', 'this.leaving.push( block ); this.detached.delete( block );' ],
 	[ 'a page in use is destroyed', P, 'if ( page.used > 0 ) continue;', 'if ( page.used > 9 ) continue;' ],
 	[ 'free slots of a page that is gone', P, 'free.filter( slot => slot.page !== page )', 'free' ],
 	[ 'slots overlap', P, 'page.top += stride;', 'page.top += this.align;' ],
