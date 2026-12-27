@@ -6,9 +6,8 @@
 //   node 3rs/test/anim/stock-diff.mjs [seeds] [first seed] [--tree DIR] [--stock REF]
 // --tree: the 3rs checkout to test (this one). --stock: the release's commit; else the tree's 3rs/stock.mjs says it, else r187. An unpacked
 // stock tree can be given in STOCK_TREE. Exit 1 on any difference and on a share below its floor.
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
+import { pristine } from '../../stock.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mixerWorld, SUITES } from './mixer-world.js';
@@ -26,19 +25,7 @@ const STOCK_REF = given.stock || ( fs.existsSync( path.join( tree, '3rs/stock.mj
 // SHARES; more than 3 points less is a failure (as in the gate's coverage; other seeds differ by up to 1.5).
 const SHARES = [ 98, 96, 98, 61 ], SLACK = 3;
 
-function pristine() {
-
-	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
-	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
-	const tmp = fs.mkdtempSync( dir + '-' );
-	execFileSync( 'tar', [ 'x', '-C', tmp ], { input: execFileSync( 'git', [ '-C', tree, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) } );
-	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; } // another run was first
-	return dir;
-
-}
-
-const S = await import( pathToFileURL( path.join( pristine(), 'src/Three.js' ) ) );
+const S = await import( pathToFileURL( path.join( pristine( { ref: STOCK_REF } ), 'src/Three.js' ) ) );
 globalThis.__3RS = { alwaysWasm: true };
 const O = await from( 'src/Three.js' ), anim = await from( 'src/wasm/anim.js' ), clips = await from( 'src/wasm/clips.js' );
 

@@ -3,30 +3,17 @@
 // process over the fake WebGL of ../first-touch. The random programs are 3rs/test/first-touch/run.mjs --kids.
 //   node 3rs/test/children/run.mjs [--tree DIR] [--only TEXT] [--high MIB] [--verbose]
 // Pristine stock three (3rs/stock.mjs) is taken as in first-touch/run.mjs, or from STOCK_TREE. --high 2304 takes about 2.5 GB of memory.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeGL } from '../first-touch/gl.mjs';
-import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
+import { STOCK_REVISION, pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resolve( here, '../../..' ), args = process.argv.slice( 2 );
 const opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; }, verbose = args.includes( '--verbose' );
 const subject = path.resolve( opt( 'tree', tree ) ), only = opt( 'only', '' ), high = Number( opt( 'high', 0 ) );
-
-function pristine() {
-
-	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
-	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
-	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', tree, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
-	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
-	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; }
-	return dir;
-
-}
 
 globalThis.__3RS = process.env.SHIPPED ? { smallScenes: true } : { alwaysWasm: true }; // played again at the end with SHIPPED=1: sizes as in a release, but for TINY ( cull.js ), under which most scenes here would go to stock's own code
 await import( '../../gate/pages/kernel-calls.js' ); // before three: counts the calls into wasm
