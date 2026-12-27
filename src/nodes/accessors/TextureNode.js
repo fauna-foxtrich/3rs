@@ -1,4 +1,5 @@
 import UniformNode, { uniform } from '../core/UniformNode.js';
+import { stockUpdate } from '../../wasm/stockUpdate.js'; // 3rs
 import { uv } from './UV.js';
 import { textureSize } from './TextureSizeNode.js';
 import { colorSpaceToWorking } from '../display/ColorSpaceNode.js';
@@ -398,13 +399,16 @@ class TextureNode extends UniformNode {
 
 		if ( baseNode._flipYUniform === null ) {
 
-			baseNode._flipYUniform = uniform( false ).onObjectUpdate( () => {
+			const flipped = () => {
 
 				const texture = baseNode.value;
 
 				return ( texture.image instanceof ImageBitmap && texture.flipY === true ) || texture.isRenderTargetTexture === true || texture.isFramebufferTexture === true || texture.isDepthTexture === true;
 
-			} );
+			};
+
+			baseNode._flipYUniform = uniform( false ).onObjectUpdate( flipped );
+			stockUpdate( baseNode._flipYUniform )._valueNow = flipped; // 3rs: see src/wasm/record.js
 
 		}
 
@@ -1107,6 +1111,7 @@ export const textureMatrix = ( value ) => {
 
 		} );
 
+		stockUpdate( matrix )._textureOf = getTexture; // 3rs: whose matrix it is ( src/wasm/record.js )
 		_uvMatrices.set( value, matrix );
 
 	}

@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool]      Exit 1 if one survives. --pool: only those of the uniform pool.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +13,7 @@ const mutants = [
 	[ 'a proxy\'s own answer is not handed out', S, 'void o.matrixWorld;', '' ],
 	[ 'a held matrix has a stamp', S, 'h !== undefined && h.mw === m && ( U8[ h.f + 1 ] & X_W ) === 0 ? h.wv : - 1', 'h !== undefined ? h.wv : - 1' ],
 	[ 'a foreign matrix has a stamp', S, 'h !== undefined && h.mw === m && ( U8', 'h !== undefined && ( U8' ],
-	[ 'the quiet read does not refresh', S, 'READING = null; return worldOfDraw( o );', 'READING = null; return o[ kMatrixWorld ];' ],
+	[ 'the quiet read does not refresh', S, ': worldOfDraw( o ); }', ': o[ kMatrixWorld ]; }' ],
 	[ 'the read goes past the public name', S, 'const m = o.matrixWorld; // if', 'const m = o[ kSlot ] !== undefined ? worldOfDraw( o ) : o.matrixWorld; // if' ],
 	[ 'every read stays quiet', S, 'export function readQuietly( o ) { READING = null;', 'export function readQuietly( o ) {', 'READING = null;\n\treturn m;', 'return m;' ],
 	[ 'reads hand the matrix out', S, 'READING = o;', '' ],
@@ -58,11 +58,45 @@ const pool = [
 	[ 'the pool takes nothing', P, 'binding.isNodeUniformsGroup !== true', 'true' ],
 ];
 
+// the draw records ( 3rs/WEBGPU-SEAM.md ): each stamp and each thing that declines
+const R = 'src/wasm/record.js', W = 'src/renderers/common/Renderer.js';
+const record = [
+	[ 'record: a result for an older matrix is good', R, 'MEM_U32[ at + R_RVERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ]', 'false' ],
+	[ 'record: a matrix in user hands is the seam\'s', R, 'object[ kSlot ] !== h || worldIsSlabs( object, h ) === false ) { coverage', 'object[ kSlot ] !== h ) { coverage' ],
+	[ 'record: moved is not seen', R, 'recordRefuse )\n\treturn result;', 'recordRefuse )\n\treturn SAME;' ],
+	[ 'record: the normal matrix is not written', R, 'if ( ( parts & P_NORMAL ) !== 0 ) for ( let c = 0', 'if ( false ) for ( let c = 0' ],
+	[ 'record: the normal matrix is always written', R, 'const r = renderObject._record, { at, binding, block } = r, parts = MEM_U32[ at + R_PARTS ];', 'const r = renderObject._record, { at, binding, block } = r, parts = r.normal ? 3 : MEM_U32[ at + R_PARTS ];' ],
+	[ 'record: the halves do not swap', R, 'MEM_U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
+	[ 'record: values stay behind', R, '\tbinding._ahead = r;', '' ],
+	[ 'record: three compares with an old matrix', R, 'for ( let i = 0; i < 16; i ++ ) e[ i ] = F64[ from + i ];', '' ],
+	[ 'record: the face is the old one', R, 'return ( MEM_U32[ r.at + R_FLAGS ] & K_CW ) !== 0 ? 1 : 0;', 'return 0;' ],
+	// Not here, since no case can tell: recordTextures() ( whatever changes an environment's texture or a disposed one is also seen by the notes ), the notes of a
+	// geometry ( the attributes are looked at in firstOfGeometry, the rest at the draw ), and syncedEpoch ( three writes what a render shares once per render, whatever user code does after ). They stay as a second lock.
+	[ 'record: unknown node updates are quiet', R, 'if ( facts === null || nodeFrame.ran !== ran ) userRan();', '' ],
+	[ 'record: the first of a render does not refresh what is shared', O, 'this.syncedRender === renderId && this.syncedEpoch === epoch', 'true' ],
+	[ 'record: a note is taken once', O, 'if ( note.epoch !== epoch ) {', 'if ( false ) {' ],
+	[ 'record: a note is three\'s own', O, 'data: notes === _materialNotes ? this.createMaterialData( of )', 'data: notes === _materialNotes ? this.getMaterialData( of )' ],
+	[ 'record: the material does not matter', O, 'this.getNote( _materialNotes, material ).version !== record.materialVersion ||', '' ],
+	[ 'record: the environment does not matter', O, 'return record.environment === scene.environment &&', 'return true ||' ],
+	[ 'record: nobody looks at the attributes', O, 'if ( note.call === call && note.observer === this && note.wireframe === wireframe ) return false;', 'return false;' ],
+	[ 'record: learned after user code', O, 'if ( this.hasNode || this.hasAnimation || epoch !== before ) return;', '' ],
+	[ 'record: a shared node is three\'s for ever', R, 'facts.nodes.every( known ) === false', 'false' ],
+	[ 'record: onBeforeRender is quiet', W, 'if ( onBeforeRender !== stockBeforeRender ) userRan();', '' ],
+	[ 'record: onAfterRender is quiet', W, 'if ( onAfterRender !== stockAfterRender ) userRan();', '' ],
+	[ 'record: a list drawn by user code', W, 'this._currentRenderObjectFunction === this.renderObject && this.renderObject === Renderer.prototype.renderObject );', 'true );' ],
+];
+const recordPool = [
+	[ 'record: published and never put', R, 'slab.kernel.record_put( _due.at * 4, _due.count );', '' ],
+	[ 'record: a page is read before it is put', P, 'recordSettle();', '' ],
+	[ 'record: the page is not marked', R, 'block.page.mark( block.offset, block.offset + block.size );', '' ],
+];
+
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
-const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+if ( ! process.argv.includes( '--pool' ) ) lists.push( [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
 for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
 	const r = play( how );
@@ -77,7 +111,8 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 	for ( let i = 0; i < edits.length; i += 2 ) { if ( ! now.includes( edits[ i ] ) ) now = null; if ( now === null ) break; now = now.replace( edits[ i ], () => edits[ i + 1 ] ); }
 	if ( now === null ) { alive ++; console.log( 'NO SUCH TEXT', name ); continue; }
 	fs.writeFileSync( at, now );
-	const r = play( how ); fs.writeFileSync( at, was );
+	let r = play( how ); if ( r.status === 0 && list === mutants ) r = play( [ ...how, '--no-record' ] ); // the draw records stand before some of the memos
+	fs.writeFileSync( at, was );
 	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices|the case)/gm ) ].map( m => m[ 1 ] );
 	if ( r.status === 0 || ! r.ran ) alive ++; // a run that does not reach its last line says nothing
 	console.log( ! r.ran ? 'NO RESULT' : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', by.length ? by.slice( 0, 6 ).join( ' ' ) + ( by.length > 6 ? ` and ${by.length - 6} more` : '' ) : r.status === 0 ? '' : r.stderr.slice( 0, 200 ) );
@@ -85,6 +120,6 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 }
 
 fs.rmSync( tmp, { recursive: true } );
-const n = pool.length + ( process.argv.includes( '--pool' ) ? 0 : mutants.length );
+const n = lists.reduce( ( sum, [ list ] ) => sum + list.length, 0 );
 console.log( `${n - alive} of ${n} killed` );
 process.exit( alive ? 1 : 0 );

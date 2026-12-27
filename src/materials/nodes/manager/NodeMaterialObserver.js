@@ -1,4 +1,6 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordRefuse, recordLearn } from '../../../wasm/record.js';
+import { Euler } from '../../../math/Euler.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
 
 const refreshUniforms = [
@@ -107,6 +109,8 @@ const _materialCache = new WeakMap();
  */
 const _geometryCache = new WeakMap();
 
+const _materialNotes = new WeakMap(), _geometryNotes = new WeakMap(); // 3rs: see getNote()
+
 /**
  * Holds the texture data for comparison.
  *
@@ -173,6 +177,13 @@ class NodeMaterialObserver {
 		 * @default 0
 		 */
 		this.renderId = 0;
+
+		// 3rs: what its nodes do per object, and when three last refreshed an object with them: the updates that come once a render have run
+		// and the uniforms of the render are written, as long as no user code has run since ( 3rs/WEBGPU-SEAM.md )
+
+		this.recordFacts = undefined;
+		this.syncedRender = - 1;
+		this.syncedEpoch = - 1;
 
 	}
 
@@ -421,15 +432,7 @@ class NodeMaterialObserver {
 
 		if ( data === undefined ) {
 
-			data = {
-				_renderId: - 1,
-				_version: 0,
-
-				attributes: this.getAttributesData( geometry.attributes ),
-				indexId: geometry.index ? geometry.index.id : null,
-				indexVersion: geometry.index ? geometry.index.version : null,
-				drawRange: { start: geometry.drawRange.start, count: geometry.drawRange.count }
-			};
+			data = this.createGeometryData( geometry );
 
 			// force refresh on dispose
 
@@ -444,6 +447,26 @@ class NodeMaterialObserver {
 		}
 
 		return data;
+
+	}
+
+	/**
+	 * Creates the data structure of {@link NodeMaterialObserver#getGeometryData}.
+	 *
+	 * @param {BufferGeometry} geometry - The geometry.
+	 * @return {Object} An object for monitoring geometry properties.
+	 */
+	createGeometryData( geometry ) {
+
+		return {
+			_renderId: - 1,
+			_version: 0,
+
+			attributes: this.getAttributesData( geometry.attributes ),
+			indexId: geometry.index ? geometry.index.id : null,
+			indexVersion: geometry.index ? geometry.index.version : null,
+			drawRange: { start: geometry.drawRange.start, count: geometry.drawRange.count }
+		};
 
 	}
 
@@ -540,27 +563,39 @@ class NodeMaterialObserver {
 
 		if ( data === undefined ) {
 
-			const properties = [];
-			const values = [];
-
-			for ( const property of this.refreshUniforms ) {
-
-				const value = material[ property ];
-
-				if ( value === undefined ) continue;
-
-				properties.push( property );
-				values.push( value !== null && value.isTexture === true ? this.getTexturePropertyData( value, 0 ) : this.getPropertyData( value ) );
-
-			}
-
-			data = { _renderId: - 1, _version: 0, properties, values };
+			data = this.createMaterialData( material );
 
 			_materialCache.set( material, data );
 
 		}
 
 		return data;
+
+	}
+
+	/**
+	 * Creates the data structure of {@link NodeMaterialObserver#getMaterialData}.
+	 *
+	 * @param {Material} material - The material.
+	 * @return {Object} An object for monitoring material properties.
+	 */
+	createMaterialData( material ) {
+
+		const properties = [];
+		const values = [];
+
+		for ( const property of this.refreshUniforms ) {
+
+			const value = material[ property ];
+
+			if ( value === undefined ) continue;
+
+			properties.push( property );
+			values.push( value !== null && value.isTexture === true ? this.getTexturePropertyData( value, 0 ) : this.getPropertyData( value ) );
+
+		}
+
+		return { _renderId: - 1, _version: 0, properties, values };
 
 	}
 
@@ -682,7 +717,7 @@ class NodeMaterialObserver {
 	 * @param {number} renderId - The current render ID.
 	 * @return {boolean} Whether the given render object is equal to its cached state or not.
 	 */
-	equals( renderObject, lightsData, renderId ) {
+	equals( renderObject, lightsData, renderId, asked = false ) {
 
 		const { object, material, geometry } = renderObject;
 
@@ -690,22 +725,7 @@ class NodeMaterialObserver {
 
 		// world matrix
 
-		const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the numbers need no look if they are known to be the same
-
-		if ( stamp === - 1 || stamp !== renderObjectData.worldStamp ) {
-
-			if ( renderObjectData.worldMatrix.equals( matrixWorld ) !== true ) {
-
-				renderObjectData.worldMatrix.copy( matrixWorld );
-				renderObjectData.worldStamp = - 1; // (a matrix with NaN in it is never equal)
-
-				return false;
-
-			}
-
-			renderObjectData.worldStamp = stamp;
-
-		}
+		if ( asked === false && this.equalsWorld( object, renderObjectData ) === false ) return false; // 3rs: else the kernel has looked
 
 		// material
 
@@ -762,84 +782,7 @@ class NodeMaterialObserver {
 
 			geometryData._renderId = renderId;
 
-			let changed = false;
-
-			// attributes
-
-			const attributes = geometry.attributes;
-			const storedAttributes = geometryData.attributes;
-
-			let currentAttributeCount = 0;
-			let storedAttributeCount = 0;
-
-			for ( const _ in attributes ) currentAttributeCount ++; // eslint-disable-line no-unused-vars
-
-			for ( const name in storedAttributes ) {
-
-				storedAttributeCount ++;
-
-				const storedAttributeData = storedAttributes[ name ];
-				const attribute = attributes[ name ];
-
-				if ( attribute === undefined ) {
-
-					// attribute was removed
-					delete storedAttributes[ name ];
-
-					changed = true;
-					continue;
-
-				}
-
-				const id = attribute.isInterleavedBufferAttribute ? attribute.data.uuid : attribute.id;
-				const version = attribute.isInterleavedBufferAttribute ? attribute.data.version : attribute.version;
-
-				if ( storedAttributeData.id !== id || storedAttributeData.version !== version ) {
-
-					storedAttributeData.id = id;
-					storedAttributeData.version = version;
-
-					changed = true;
-
-				}
-
-			}
-
-			if ( storedAttributeCount !== currentAttributeCount ) {
-
-				geometryData.attributes = this.getAttributesData( attributes );
-
-				changed = true;
-
-			}
-
-			// check index
-
-			const index = geometry.index;
-			const currentIndexId = index ? index.id : null;
-			const currentIndexVersion = index ? index.version : null;
-
-			if ( geometryData.indexId !== currentIndexId || geometryData.indexVersion !== currentIndexVersion ) {
-
-				geometryData.indexId = currentIndexId;
-				geometryData.indexVersion = currentIndexVersion;
-
-				changed = true;
-
-			}
-
-			// check drawRange
-
-			if ( geometryData.drawRange.start !== geometry.drawRange.start || geometryData.drawRange.count !== geometry.drawRange.count ) {
-
-				geometryData.drawRange.start = geometry.drawRange.start;
-				geometryData.drawRange.count = geometry.drawRange.count;
-
-				changed = true;
-
-			}
-
-			if ( changed === true ) geometryData._version ++;
+			if ( this.equalsGeometryData( geometry, geometryData ) === false ) geometryData._version ++; // 3rs: a method of its own, moved unchanged
 
 		}
 
@@ -991,6 +934,246 @@ class NodeMaterialObserver {
 		}
 
 		return true;
+
+	}
+
+	/**
+	 * 3rs: three's comparison of the world matrix.
+	 *
+	 * @param {Object3D} object - The object.
+	 * @param {Object} renderObjectData - The monitoring data of the render object.
+	 * @return {boolean} Whether it is the one the object was last refreshed with.
+	 */
+	equalsWorld( object, renderObjectData ) {
+
+		const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // the numbers need no look if they are known to be the same
+
+		if ( stamp === - 1 || stamp !== renderObjectData.worldStamp ) {
+
+			if ( renderObjectData.worldMatrix.equals( matrixWorld ) !== true ) {
+
+				renderObjectData.worldMatrix.copy( matrixWorld );
+				renderObjectData.worldStamp = - 1; // (a matrix with NaN in it is never equal)
+
+				return false;
+
+			}
+
+			renderObjectData.worldStamp = stamp;
+
+		}
+
+		return true;
+
+	}
+
+	/**
+	 * Updates the geometry data and returns `true` if the geometry has not changed.
+	 *
+	 * @param {BufferGeometry} geometry - The geometry.
+	 * @param {Object} geometryData - Its data.
+	 * @return {boolean} Whether the geometry is the same as at the last check.
+	 */
+	equalsGeometryData( geometry, geometryData ) {
+
+		let changed = false;
+
+		// attributes
+
+		const attributes = geometry.attributes;
+		const storedAttributes = geometryData.attributes;
+
+		let currentAttributeCount = 0;
+		let storedAttributeCount = 0;
+
+		for ( const _ in attributes ) currentAttributeCount ++; // eslint-disable-line no-unused-vars
+
+		for ( const name in storedAttributes ) {
+
+			storedAttributeCount ++;
+
+			const storedAttributeData = storedAttributes[ name ];
+			const attribute = attributes[ name ];
+
+			if ( attribute === undefined ) {
+
+				// attribute was removed
+				delete storedAttributes[ name ];
+
+				changed = true;
+				continue;
+
+			}
+
+			const id = attribute.isInterleavedBufferAttribute ? attribute.data.uuid : attribute.id;
+			const version = attribute.isInterleavedBufferAttribute ? attribute.data.version : attribute.version;
+
+			if ( storedAttributeData.id !== id || storedAttributeData.version !== version ) {
+
+				storedAttributeData.id = id;
+				storedAttributeData.version = version;
+
+				changed = true;
+
+			}
+
+		}
+
+		if ( storedAttributeCount !== currentAttributeCount ) {
+
+			geometryData.attributes = this.getAttributesData( attributes );
+
+			changed = true;
+
+		}
+
+		// check index
+
+		const index = geometry.index;
+		const currentIndexId = index ? index.id : null;
+		const currentIndexVersion = index ? index.version : null;
+
+		if ( geometryData.indexId !== currentIndexId || geometryData.indexVersion !== currentIndexVersion ) {
+
+			geometryData.indexId = currentIndexId;
+			geometryData.indexVersion = currentIndexVersion;
+
+			changed = true;
+
+		}
+
+		// check drawRange
+
+		if ( geometryData.drawRange.start !== geometry.drawRange.start || geometryData.drawRange.count !== geometry.drawRange.count ) {
+
+			geometryData.drawRange.start = geometry.drawRange.start;
+			geometryData.drawRange.count = geometry.drawRange.count;
+
+			changed = true;
+
+		}
+
+		return changed === false;
+
+	}
+
+	// 3rs: notes for the draw records, beside three's own. three makes none of an object that has moved; for one the kernel answers for, the material,
+	// geometry and so on have to be what its uniforms and bindings show. Notes in three's caches would change what three does with the next object.
+
+	/**
+	 * The version of a material or a geometry now: it is looked at again whenever user code may have run.
+	 *
+	 * @param {WeakMap} notes - The notes of materials or geometries.
+	 * @param {Material|BufferGeometry} of - The material or geometry.
+	 * @return {Object} Its note.
+	 */
+	getNote( notes, of ) {
+
+		let note = notes.get( of );
+
+		if ( note === undefined ) {
+
+			const made = note = { epoch, version: 0, call: - 1, observer: null, wireframe: false, data: notes === _materialNotes ? this.createMaterialData( of ) : this.createGeometryData( of ) };
+			if ( notes === _geometryNotes ) of.addEventListener( 'dispose', () => {
+
+				made.version ++;
+
+			} );
+			notes.set( of, note );
+
+		}
+
+		if ( note.epoch !== epoch ) {
+
+			note.epoch = epoch;
+			if ( ( notes === _materialNotes ? this.equalsMaterialData( of, note.data ) : this.equalsGeometryData( of, note.data ) ) === false ) note.version ++;
+
+		}
+
+		return note;
+
+	}
+
+	/**
+	 * Is the matrix all that has changed since the record was made?
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @param {Object} data - Its data.
+	 * @param {Array<Object>} lightsData - The lights now.
+	 * @return {boolean} Whether it is.
+	 */
+	movedOnly( renderObject, data, lightsData ) {
+
+		const { record } = data, { material, geometry, scene, context } = renderObject;
+
+		if ( record.geometry !== geometry || record.width !== context.width || record.height !== context.height || record.outputTarget !== data.outputTarget ) return false;
+		if ( this.getNote( _materialNotes, material ).version !== record.materialVersion || this.getNote( _geometryNotes, geometry ).version !== record.geometryVersion ) return false;
+
+		if ( record.lights.length !== lightsData.length ) return false;
+
+		for ( let i = 0; i < lightsData.length; i ++ ) {
+
+			const a = record.lights[ i ], b = lightsData[ i ];
+			if ( a.map !== b.map || a.cacheVersion !== b.cacheVersion || a.shadowMapWidth !== b.shadowMapWidth || a.shadowMapHeight !== b.shadowMapHeight ) return false;
+
+		}
+
+		return record.environment === scene.environment && ( scene.environment === null ||
+			( record.environmentIntensity === scene.environmentIntensity && record.environmentRotation.equals( scene.environmentRotation ) && record.environmentVersion === this.getTextureData( scene.environment )._version ) );
+
+	}
+
+	/**
+	 * three looks at an attribute once in each render call, at the first object with it. If user code changes one after that, it is uploaded in the next:
+	 * so that look must be made for moved objects too.
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @param {number} call - The render call.
+	 * @return {boolean} Whether it is the first of these nodes, with this geometry, in this call.
+	 */
+	firstOfGeometry( renderObject, call ) {
+
+		const note = this.getNote( _geometryNotes, renderObject.geometry ), { wireframe } = renderObject.material;
+		if ( note.call === call && note.observer === this && note.wireframe === wireframe ) return false;
+
+		note.call = call; note.observer = this; note.wireframe = wireframe;
+		return true;
+
+	}
+
+	/**
+	 * three has refreshed an object: from here the kernel may answer for it.
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @param {number} before - The epoch when the refresh began.
+	 */
+	learn( renderObject, before ) {
+
+		if ( this.hasNode || this.hasAnimation || epoch !== before ) return;
+
+		const data = this.renderObjects.get( renderObject ), { material, geometry, scene, context } = renderObject;
+		if ( data === undefined ) return;
+
+		const note = this.getNote( _materialNotes, material );
+		if ( recordLearn( renderObject, this.refreshUniforms, data, note.data, renderObject.renderer.backend ) === false ) return;
+
+		let { record } = data;
+		if ( record === undefined ) record = data.record = { environmentRotation: new Euler() };
+
+		record.materialVersion = note.version;
+		record.geometry = geometry;
+		record.geometryVersion = this.getNote( _geometryNotes, geometry ).version;
+		record.width = context.width; record.height = context.height; record.outputTarget = data.outputTarget;
+		record.lights = this.getLightsData( renderObject.lightsNode.getBuiltinLights(), [] );
+		record.environment = scene.environment;
+
+		if ( scene.environment !== null ) {
+
+			record.environmentIntensity = scene.environmentIntensity;
+			record.environmentRotation.copy( scene.environmentRotation );
+			record.environmentVersion = this.getTextureData( scene.environment )._version;
+
+		}
 
 	}
 
@@ -1156,7 +1339,24 @@ class NodeMaterialObserver {
 
 		const lightsData = this.getLights( renderObject.lightsNode, renderId );
 
-		if ( this.equals( renderObject, lightsData, renderId ) === false ) {
+		// 3rs: the kernel says whether the object has moved ( src/wasm/record.js )
+
+		const turn = recordTurn( renderObject );
+
+		if ( turn === ASK ) recordForget( renderObject );
+
+		if ( turn === MOVED ) { // three looks at nothing else then
+
+			if ( refreshType === RenderObjectRefreshType.NONE && this.syncedRender === renderId && this.syncedEpoch === epoch && this.movedOnly( renderObject, renderObjectData, lightsData ) && recordTextures( renderObject ) ) return MATRIX;
+
+			recordRefuse( renderObject );
+			this.equalsWorld( renderObject.object, renderObjectData );
+
+			return RenderObjectRefreshType.FULL;
+
+		}
+
+		if ( this.equals( renderObject, lightsData, renderId, turn === SAME ) === false ) {
 
 			refreshType = RenderObjectRefreshType.FULL;
 

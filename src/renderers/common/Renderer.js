@@ -1,5 +1,7 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
+import { MATRIX, epoch, userRan, recordList, recordListEnd, recordPublish, recordRefreshed } from '../../wasm/record.js';
+import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import RenderObjects from './RenderObjects.js';
 import Attributes from './Attributes.js';
 import Geometries from './Geometries.js';
@@ -2089,6 +2091,8 @@ class Renderer {
 
 		const nodeFrame = this._nodes.nodeFrame;
 
+		userRan(); // 3rs: a render of its own, whoever asked for it
+
 		const previousRenderId = nodeFrame.renderId;
 		const previousRenderContext = this._currentRenderContext;
 		const previousRenderObjectFunction = this._currentRenderObjectFunction;
@@ -2324,6 +2328,8 @@ class Renderer {
 		this.backend.finishRender( renderContext );
 
 		// restore render tree
+
+		userRan(); // 3rs
 
 		nodeFrame.renderId = previousRenderId;
 		this._currentRenderContext = previousRenderContext;
@@ -3840,6 +3846,10 @@ class Renderer {
 	 */
 	_renderObjects( renderList, camera, scene, lightsNode, passId = null ) {
 
+		// 3rs: the kernel looks at the matrices of what this list drew last time ( src/wasm/record.js )
+
+		const outer = recordList( this._currentRenderContext, renderList, this._currentRenderObjectFunction === this.renderObject && this.renderObject === Renderer.prototype.renderObject );
+
 		for ( let i = 0, il = renderList.length; i < il; i ++ ) {
 
 			const { object, geometry, material, group, clippingContext } = renderList[ i ];
@@ -3847,6 +3857,8 @@ class Renderer {
 			this._currentRenderObjectFunction( object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId );
 
 		}
+
+		recordListEnd( outer );
 
 	}
 
@@ -4104,7 +4116,9 @@ class Renderer {
 
 		//
 
+		const { onBeforeRender } = object; // 3rs
 		object.onBeforeRender( this, scene, camera, geometry, material, group );
+		if ( onBeforeRender !== stockBeforeRender ) userRan();
 
 		//
 
@@ -4202,7 +4216,9 @@ class Renderer {
 
 		//
 
+		const { onAfterRender } = object; // 3rs
 		object.onAfterRender( this, scene, camera, geometry, material, group );
+		if ( onAfterRender !== stockAfterRender ) userRan();
 
 	}
 
@@ -4257,7 +4273,9 @@ class Renderer {
 
 		//
 
-		const refreshType = this._nodes.needsRefresh( renderObject );
+		const nodeFrame = this._nodes.nodeFrame, before = epoch, ran = nodeFrame.ran; // 3rs
+
+		let refreshType = this._nodes.needsRefresh( renderObject );
 
 		if ( refreshType === RenderObjectRefreshType.FULL ) {
 
@@ -4275,7 +4293,15 @@ class Renderer {
 			this._nodes.updateForRender( renderObject );
 			this._bindings.updateSharedForRender( renderObject );
 
+		} else if ( refreshType === MATRIX ) { // 3rs: nothing but its matrix has changed, and the kernel has computed the uniforms
+
+			if ( renderObject.getMonitor().firstOfGeometry( renderObject, this.info.render.calls ) ) this._geometries.updateForRender( renderObject );
+			recordPublish( renderObject, this.backend );
+			refreshType = RenderObjectRefreshType.NONE;
+
 		}
+
+		if ( refreshType !== RenderObjectRefreshType.NONE ) recordRefreshed( renderObject, nodeFrame, before, ran, refreshType === RenderObjectRefreshType.FULL ); // 3rs
 
 		this._pipelines.updateForRender( renderObject );
 
@@ -4285,7 +4311,13 @@ class Renderer {
 
 			this.backend.draw( renderObject, this.info );
 
-			if ( refreshType !== RenderObjectRefreshType.NONE ) this._nodes.updateAfter( renderObject );
+			if ( refreshType !== RenderObjectRefreshType.NONE ) {
+
+				const ran = nodeFrame.ran; // 3rs
+				this._nodes.updateAfter( renderObject );
+				if ( nodeFrame.ran !== ran ) userRan();
+
+			}
 
 		} else if ( this._currentRenderBundle !== null ) {
 

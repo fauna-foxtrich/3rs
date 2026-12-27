@@ -1,0 +1,185 @@
+//! 3rs organ "record": the draw records of WebGPURenderer (3rs/WEBGPU-SEAM.md). Glue: src/wasm/record.js.
+//!
+//! A record belongs to one render object of three's. Here: has its world matrix changed since three last refreshed it, and
+//! if so, the two matrices of its uniform block, operation for operation as three computes them:
+//!   object.matrixWorld                       (ModelNode.WORLD_MATRIX)
+//!   Matrix3.getNormalMatrix( matrixWorld )   (modelNormalMatrix)
+//! compared as UniformsGroup.updateMatrix3 / updateMatrix4 and NodeMaterialObserver compare (`===`: -0 is 0, NaN never the same).
+//! The next numbers go into the record's other half; the glue swaps the halves at the object's turn.
+
+const W: usize = 16; // world matrix
+const N: usize = 9; // normal matrix
+
+/// Layout shared with src/wasm/record.js (R_*).
+#[repr(C)]
+pub struct Record {
+    pub slot: u32,
+    pub version: u32,  // the slot's world version whose numbers the current half has
+    pub flags: u32,    // K_*
+    pub result: u32,   // S_*, for world version `rversion`
+    pub rversion: u32,
+    pub parts: u32,    // P_*: what of the next half differs from the current one
+    pub dst: [u32; 2], // byte addresses of the world / normal matrix in the uniform pool's page (0: none)
+    pub half: [[f64; W + N]; 2],
+    pub bytes: [f32; W + 12], // the next world matrix, and the normal matrix as three columns of vec4 (the fourth is never written)
+}
+
+const K_HALF: u32 = 1; // which half is current
+const K_KNOWN: u32 = 2; // learned, and three has not refreshed the object since
+const K_NORMAL: u32 = 4; // the block has a normal matrix
+const K_CW: u32 = 8; // the next world matrix mirrors (determinantAffine() < 0)
+const K_DUE: u32 = 16; // published, and not yet copied to `dst`
+
+const S_NONE: u32 = 0;
+const S_SAME: u32 = 1;
+const S_MOVED: u32 = 2;
+const S_ASK: u32 = 3; // three has to look: user code holds the matrix, or there is a NaN
+
+const P_WORLD: u32 = 1;
+const P_NORMAL: u32 = 2;
+
+const X_W: u8 = 2; // Meta.exposed: user code holds the world Matrix4
+
+#[inline(never)]
+unsafe fn put(r: &mut Record) {
+    if r.flags & K_DUE == 0 {
+        return;
+    }
+    r.flags &= !K_DUE;
+    if r.parts & P_WORLD != 0 {
+        core::ptr::copy_nonoverlapping(r.bytes.as_ptr(), r.dst[0] as usize as *mut f32, W);
+    }
+    if r.parts & P_NORMAL != 0 {
+        let (from, to) = (r.bytes.as_ptr().add(W), r.dst[1] as usize as *mut f32);
+        let mut c = 0;
+        while c < 3 {
+            core::ptr::copy_nonoverlapping(from.add(c * 4), to.add(c * 4), 3);
+            c += 1;
+        }
+    }
+}
+
+/// Matrix3.setFromMatrix4( t ).invert().transpose()
+#[inline(always)]
+fn normal_matrix(t: &[f64; W]) -> [f64; N] {
+    let (n11, n21, n31) = (t[0], t[1], t[2]);
+    let (n12, n22, n32) = (t[4], t[5], t[6]);
+    let (n13, n23, n33) = (t[8], t[9], t[10]);
+    let t11 = n33 * n22 - n32 * n23;
+    let t12 = n32 * n13 - n33 * n12;
+    let t13 = n23 * n12 - n22 * n13;
+    let det = n11 * t11 + n21 * t12 + n31 * t13;
+    if det == 0.0 {
+        return [0.0; N];
+    }
+    let d = 1.0 / det;
+    [
+        t11 * d,
+        t12 * d,
+        t13 * d,
+        (n31 * n23 - n33 * n21) * d,
+        (n33 * n11 - n31 * n13) * d,
+        (n21 * n13 - n23 * n11) * d,
+        (n32 * n21 - n31 * n22) * d,
+        (n31 * n12 - n32 * n11) * d,
+        (n22 * n11 - n21 * n12) * d,
+    ]
+}
+
+#[inline(never)] // ( twice the size otherwise )
+unsafe fn run(r: &mut Record) {
+    if r.flags & K_KNOWN == 0 {
+        r.result = S_NONE;
+        return;
+    }
+    let i = r.slot as usize;
+    let v = (*crate::meta(i)).wv;
+    r.rversion = v;
+    if crate::handed_out(i) & X_W != 0 {
+        r.result = S_ASK;
+        return;
+    }
+    if v == r.version {
+        r.result = S_SAME;
+        return;
+    }
+    put(r); // `parts` and `bytes` are about to be used again
+    let w = &*(crate::world(i) as *const [f64; W]);
+    let h = (r.flags & K_HALF) as usize;
+    let mut same = true;
+    let mut k = 0;
+    while k < W {
+        same &= w[k] == r.half[h][k];
+        k += 1;
+    }
+    if same {
+        r.version = v;
+        r.result = S_SAME;
+        return;
+    }
+    let n = if r.flags & K_NORMAL != 0 { normal_matrix(w) } else { [0.0; N] };
+    let mut good = true;
+    k = 0;
+    while k < W {
+        good &= w[k] == w[k];
+        k += 1;
+    }
+    k = 0;
+    while k < N {
+        good &= n[k] == n[k];
+        k += 1;
+    }
+    if !good {
+        r.result = S_ASK;
+        return;
+    }
+    let mut turned = false;
+    k = 0;
+    while k < N {
+        turned |= n[k] != r.half[h][W + k];
+        k += 1;
+    }
+    let turned = turned && r.flags & K_NORMAL != 0;
+    k = 0;
+    while k < W {
+        r.half[h ^ 1][k] = w[k];
+        r.bytes[k] = w[k] as f32;
+        k += 1;
+    }
+    k = 0;
+    while k < N {
+        // an unchanged matrix keeps the numbers it has ( a 0 may stand for a -0 )
+        r.half[h ^ 1][W + k] = if turned { n[k] } else { r.half[h][W + k] };
+        r.bytes[W + k / 3 * 4 + k % 3] = r.half[h ^ 1][W + k] as f32;
+        k += 1;
+    }
+    r.parts = if turned { P_WORLD | P_NORMAL } else { P_WORLD };
+    r.flags = if crate::submit::plan::det_affine(w) < 0.0 { r.flags | K_CW } else { r.flags & !K_CW };
+    r.result = S_MOVED;
+}
+
+/// Runs `n` records, whose addresses are at `list`.
+#[no_mangle]
+pub unsafe extern "C" fn record_run(list: *const u32, n: usize) {
+    let mut i = 0;
+    while i < n {
+        run(&mut *(*list.add(i) as usize as *mut Record));
+        i += 1;
+    }
+}
+
+/// Runs one record at its object's turn: its matrix was written since the list was run.
+#[no_mangle]
+pub unsafe extern "C" fn record_one(r: *mut Record) {
+    run(&mut *r);
+}
+
+/// Copies what was published into the pages of the uniform pool.
+#[no_mangle]
+pub unsafe extern "C" fn record_put(list: *const u32, n: usize) {
+    let mut i = 0;
+    while i < n {
+        put(&mut *(*list.add(i) as usize as *mut Record));
+        i += 1;
+    }
+}

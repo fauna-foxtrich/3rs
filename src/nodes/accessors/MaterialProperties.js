@@ -1,5 +1,6 @@
 import { Matrix4 } from '../../math/Matrix4.js';
 import { uniform } from '../core/UniformNode.js';
+import { stockUpdate } from '../../wasm/stockUpdate.js'; // 3rs
 
 const _m1 = /*@__PURE__*/ new Matrix4();
 
@@ -9,7 +10,7 @@ const _m1 = /*@__PURE__*/ new Matrix4();
  * @tsl
  * @type {UniformNode<float>}
  */
-export const materialRefractionRatio = /*@__PURE__*/ uniform( 0 ).onReference( ( { material } ) => material ).onObjectUpdate( ( { material } ) => material.refractionRatio );
+export const materialRefractionRatio = /*@__PURE__*/ stockUpdate( uniform( 0 ).onReference( ( { material } ) => material ).onObjectUpdate( ( { material } ) => material.refractionRatio ) );
 
 /**
  * TSL object that represents the intensity of environment maps of PBR materials.
@@ -18,11 +19,11 @@ export const materialRefractionRatio = /*@__PURE__*/ uniform( 0 ).onReference( (
  * @tsl
  * @type {Node<float>}
  */
-export const materialEnvIntensity = /*@__PURE__*/ uniform( 1 ).onReference( ( { material } ) => material ).onObjectUpdate( function ( { material, scene } ) {
+export const materialEnvIntensity = /*@__PURE__*/ stockUpdate( uniform( 1 ).onReference( ( { material } ) => material ).onObjectUpdate( function ( { material, scene } ) {
 
 	return material.envMap ? material.envMapIntensity : scene.environmentIntensity;
 
-} );
+} ) );
 
 /**
  * TSL object that represents the rotation of environment maps.
@@ -32,7 +33,7 @@ export const materialEnvIntensity = /*@__PURE__*/ uniform( 1 ).onReference( ( { 
  * @tsl
  * @type {Node<mat4>}
  */
-export const materialEnvRotation = /*@__PURE__*/ uniform( new Matrix4() ).onReference( function ( frame ) {
+export const materialEnvRotation = /*@__PURE__*/ stockUpdate( uniform( new Matrix4() ).onReference( function ( frame ) {
 
 	return frame.material;
 
@@ -54,4 +55,4 @@ export const materialEnvRotation = /*@__PURE__*/ uniform( new Matrix4() ).onRefe
 
 	return _m1;
 
-} );
+} ) );
