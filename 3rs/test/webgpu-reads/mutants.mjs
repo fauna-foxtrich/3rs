@@ -13,7 +13,7 @@ const mutants = [
 	[ 'a proxy\'s own answer is not handed out', S, 'void o.matrixWorld;', '' ],
 	[ 'a held matrix has a stamp', S, 'h !== undefined && h.mw === m && ( U8[ h.f + 1 ] & X_W ) === 0 ? h.wv : - 1', 'h !== undefined ? h.wv : - 1' ],
 	[ 'a foreign matrix has a stamp', S, 'h !== undefined && h.mw === m && ( U8', 'h !== undefined && ( U8' ],
-	[ 'the quiet read does not refresh', S, 'READING = null; return worldOfDraw( o );', 'READING = null; return o[ kMatrixWorld ];' ],
+	[ 'the quiet read does not refresh', S, ': worldOfDraw( o ); }', ': o[ kMatrixWorld ]; }' ],
 	[ 'the read goes past the public name', S, 'const m = o.matrixWorld; // if', 'const m = o[ kSlot ] !== undefined ? worldOfDraw( o ) : o.matrixWorld; // if' ],
 	[ 'every read stays quiet', S, 'export function readQuietly( o ) { READING = null;', 'export function readQuietly( o ) {', 'READING = null;\n\treturn m;', 'return m;' ],
 	[ 'reads hand the matrix out', S, 'READING = o;', '' ],
@@ -111,7 +111,8 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 	for ( let i = 0; i < edits.length; i += 2 ) { if ( ! now.includes( edits[ i ] ) ) now = null; if ( now === null ) break; now = now.replace( edits[ i ], () => edits[ i + 1 ] ); }
 	if ( now === null ) { alive ++; console.log( 'NO SUCH TEXT', name ); continue; }
 	fs.writeFileSync( at, now );
-	const r = play( how ); fs.writeFileSync( at, was );
+	let r = play( how ); if ( r.status === 0 && list === mutants ) r = play( [ ...how, '--no-record' ] ); // the draw records stand before some of the memos
+	fs.writeFileSync( at, was );
 	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices|the case)/gm ) ].map( m => m[ 1 ] );
 	if ( r.status === 0 || ! r.ran ) alive ++; // a run that does not reach its last line says nothing
 	console.log( ! r.ran ? 'NO RESULT' : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', by.length ? by.slice( 0, 6 ).join( ' ' ) + ( by.length > 6 ? ` and ${by.length - 6} more` : '' ) : r.status === 0 ? '' : r.stderr.slice( 0, 200 ) );
