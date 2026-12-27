@@ -87,7 +87,36 @@ function flags( m ) {
 
 }
 
-const HOW = { coverage, stats: projectStats, lods: true, run: 0, array: null, flags, listOf, check, fill }, HOW_SHADOW = { ...HOW, lods: false };
+// an ArrayCamera's frustums, 24 numbers each. Room is made before anything is synced ( cull.js: cullCommon ), then they are written with the other inputs
+let bFrusta = 0, frustaCap = 0;
+
+function roomFor( n ) {
+
+	if ( n <= frustaCap ) return true;
+	if ( bFrusta !== 0 ) slab.free( bFrusta );
+	const cap = Math.max( n, 6 );
+	bFrusta = slab.tryMalloc( cap * 192 );
+	frustaCap = bFrusta === 0 ? 0 : cap;
+	return bFrusta !== 0;
+
+}
+
+function putFrusta( array ) {
+
+	const { F64, U32 } = slab, frustums = array._frustums, n = array._count;
+
+	for ( let i = 0; i < n; i ++ ) for ( let j = 0; j < 6; j ++ ) {
+
+		const plane = frustums[ i ].planes[ j ], v = plane.normal, p = ( bFrusta >>> 3 ) + i * 24 + j * 4;
+		F64[ p ] = v.x; F64[ p + 1 ] = v.y; F64[ p + 2 ] = v.z; F64[ p + 3 ] = plane.constant;
+
+	}
+
+	U32[ cullParams + 22 ] = bFrusta; U32[ cullParams + 23 ] = n;
+
+}
+
+const HOW = { coverage, stats: projectStats, lods: true, run: 0, array: null, roomFor, putFrusta, flags, listOf, check, fill }, HOW_SHADOW = { ...HOW, lods: false };
 
 /**
  * 3RS-HOOK (Renderer._renderScene), between beginRenderList and finishRenderList. Returns 0 if nothing was done (the caller

@@ -199,18 +199,18 @@ static mut STATES: u32 = 0;
 
 /// The glue has written `next` and `kinds`. A content that is not the last one (`!==`: -0 is 0, NaN never the same) gets a new number, unlike any other row's.
 #[no_mangle]
-pub unsafe extern "C" fn state_put(s: *mut State) -> u32 {
-    let s = &mut *s;
-    let mut same = s.number != 0 && s.kinds[0] == s.was[0] && s.kinds[1] == s.was[1];
-    let mut i = 0;
-    while i < STATE {
-        let v = *s.next.as_ptr().add(i);
-        let now = s.now.as_mut_ptr().add(i);
-        same &= v == *now;
-        *now = v;
-        i += 1;
+pub unsafe extern "C" fn state_put(s: *mut State, n: usize) -> u32 {
+    let s = &mut *s; // `n`: STATE, from the glue, or the loop is written out 27 times
+    let mut other = (s.number == 0) as u32 | (s.kinds[0] ^ s.was[0]) | (s.kinds[1] ^ s.was[1]);
+    let mut p = s.next.as_ptr();
+    let end = p.add(n);
+    while p != end {
+        let now = p.add(STATE) as *mut f64;
+        other |= (*p != *now) as u32;
+        *now = *p;
+        p = core::hint::black_box(p.add(1)); // ( unrolled it is 200 bytes more )
     }
-    if !same {
+    if other != 0 {
         s.was = s.kinds;
         STATES = STATES.wrapping_add(1).max(1);
         s.number = STATES;
