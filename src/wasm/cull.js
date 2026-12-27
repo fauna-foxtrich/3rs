@@ -75,7 +75,7 @@ const kMask = Symbol( '3rs_mask' );
 const kP = Symbol( '3rs_maskIndex' );
 const kHandle = Symbol( '3rs_slotHandle' );
 const kCull = Symbol( '3rs_cull' );
-const kStock = Symbol( '3rs_stockFrustumTest' );
+export const kStock = Symbol( '3rs_stockFrustumTest' );
 
 // Nothing happens on import (SEAM.md, bundle rules): the column, the parameter block and the kernel's column id
 // are set up by the first cullInit, that is, when the first slab-backed Object3D is constructed. An object

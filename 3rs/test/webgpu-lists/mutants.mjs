@@ -28,7 +28,9 @@ const mutants = [
 	[ 'a bundle is culled', P, 'cullInside( c, ord, k, end, groupOrder, list, R_NOCULL )', 'cullInside( c, ord, k, end, groupOrder, list, 0 )' ],
 	[ "three's positions in a bundle are culled", P, 'runs0 = cullRuns;\n	let own = 0;\n	pipeline._bundleDepth ++;', 'runs0 = cullRuns;\n	let own = 0;', '} finally { pipeline._bundleDepth --; }', '} finally {}' ],
 	[ 'a bundle has no group order', P, '		groupOrder = object.renderOrder;\n		if ( object.isClippingGroup', '		if ( object.isClippingGroup' ],
-	[ 'a bundle with LODs is taken', P, 'if ( ord.objs[ p ].isLOD ) return null;', ';' ],
+	[ 'LODs in a bundle are not updated', P, '		lod.update( camera );', '' ],
+	[ 'LODs in a bundle are updated in the shadow pass', P, 'b.lods !== null && shadow === false', 'b.lods !== null' ],
+	[ 'hidden LODs in a bundle are updated', P, 'if ( objs[ q ].visible === false || ', 'if ( ' ],
 	[ 'a bundle is recorded after the user has changed it', P, 'if ( pending !== null ) { for ( const b of pending ) recordStock( b, camera, pipeline ); pending = null; }', '' ],
 	[ 'a bundle is recorded every time', P, 'if ( renderer._bundleNeedsUpdate( object, renderBundleData ) === false ) return null;', '' ],
 	// array cameras, compileAsync, LineLoops, transitions

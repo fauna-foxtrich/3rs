@@ -87,11 +87,11 @@ Checks: `node 3rs/test/webgpu-lists/run.mjs [--webgl2] [--random N] [--off part,
 | all of it | `project` | `coverage` | on | |
 | `ClippingGroup` | `project-clip` | `clips` | on | the kernel walks it as a Group; the glue finds each row's clipping context by its position (`Clips`) |
 | `LineLoop` | `project-loop` | `loops` | on | a position of three's (the error message); what is below it is walked |
-| `BundleGroup` that must be recorded | `project-bundle` | `records` | on | a kernel run of its own over the bundle's part of the order, after the scene's list: no frustum test, no sort |
+| `BundleGroup` that must be recorded | `project-bundle` | `records` | on | a kernel run of its own over the bundle's part of the order, after the scene's list: no frustum test, no sort; its LODs are updated just before, by their own `update()` |
 | `ArrayCamera` | `project-array` | `arrays` | on | seen by one of its frustums (`R_ARRAY`) |
 | `compileAsync` | `project-compile` | `compiles` | on | the walk without the sort |
 | `LOD.transition` | `project-lod` | none | on | `updateLods`: the band and its progress |
 
 **Still three's, whole:** a drawing pipeline of the user's or with a method replaced; scenes of at most 24 nodes (`TINY`); scenes of which half or more is in bundles; LODs with an
-`update()` of the user's; objects with accessors of their own over `visible`, `layers` or a Group's `renderOrder`. **In part:** a bundle with a LOD in it, a bundle in a bundle (three walks that subtree); sort functions of
+`update()` of the user's; objects with accessors of their own over `visible`, `layers` or a Group's `renderOrder`. **In part:** a bundle in a bundle (three walks that subtree); sort functions of
 the user's (the walk is the kernel's, the sort three's); from the first user code in the walk that may have changed something, the rest of it.

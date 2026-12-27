@@ -33,7 +33,7 @@
 import { slab, organOff, worldRead } from './slab.js';
 import { kidsOf } from './kids.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
-import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers } from './cull.js';
+import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
 import { DoubleSide } from '../constants.js';
@@ -369,7 +369,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, pipeline, clippingC
 
 	projectStats.items += own;
 	const r = sorted === false || ok === false ? 1 : order( list, t );
-	if ( pending !== null ) for ( const b of pending ) recordInside( c, ord, b, camera, sortObjects, pipeline, projScreenMatrix, run );
+	if ( pending !== null ) for ( const b of pending ) recordInside( c, ord, b, camera, sortObjects, pipeline, projScreenMatrix, run, clippingContext.shadowPass === true );
 	return r;
 
 }
@@ -404,13 +404,21 @@ function order( list, t ) {
 }
 
 // StandardDrawingPipeline.project for a BundleGroup that has to be recorded: everything but the walk of its children, which recordInside() or recordStock() does
-// later. Null: three's own code takes it ( it is up to date, or has LODs, which three updates on the way ).
+// later. Null: three's own code takes it ( it is up to date, or has a LOD with an update() of the user's ).
 function bundleOf( ord, k, object, camera, groupOrder, baseRenderList, pipeline, clippingContext ) {
 
 	const renderer = pipeline.renderer, end = slab.U32[ ( ord.ptr >>> 2 ) + 3 * k + 1 ];
 	const renderBundleData = renderer.backend.get( renderer._bundles.get( object, camera, renderer._currentRenderContext ) );
 	if ( renderer._bundleNeedsUpdate( object, renderBundleData ) === false ) return null;
-	for ( let p = k + 1; p < end; p ++ ) if ( ord.objs[ p ].isLOD ) return null;
+
+	let lods = null;
+
+	for ( let p = k + 1; p < end; p ++ ) if ( ord.objs[ p ].isLOD ) {
+
+		if ( ord.objs[ p ].update[ kStock ] !== true ) return null;
+		( lods || ( lods = [] ) ).push( p );
+
+	}
 
 	if ( object.layers.test( camera.layers ) ) {
 
@@ -423,7 +431,23 @@ function bundleOf( ord, k, object, camera, groupOrder, baseRenderList, pipeline,
 	pipeline.beginRenderList( renderList );
 	if ( renderBundleData.renderObjects === undefined ) renderBundleData.renderObjects = []; else renderBundleData.renderObjects.length = 0;
 	baseRenderList.pushBundle( { bundleGroup: object, camera, renderList } );
-	return { object, k, end, groupOrder, renderList, clippingContext };
+	return { object, k, end, groupOrder, renderList, clippingContext, lods };
+
+}
+
+// three updates a LOD when its walk gets there: those in a bundle just before the kernel's walk of it, parents first. Below a bundle in this one: three's.
+function updateInside( { k, lods }, ord, camera ) {
+
+	const at = ord.ptr >>> 2, objs = ord.objs;
+
+	next: for ( const p of lods ) {
+
+		const lod = objs[ p ];
+		if ( lod.layers.test( camera.layers ) === false || lod.autoUpdate !== true ) continue;
+		for ( let q = p; q !== k; q = slab.U32[ at + 3 * q + 2 ] ) if ( objs[ q ].visible === false || objs[ q ].isBundleGroup === true ) continue next;
+		lod.update( camera );
+
+	}
 
 }
 
@@ -439,7 +463,9 @@ function recordStock( { object, groupOrder, renderList, clippingContext }, camer
 
 // The bundle's list from a kernel run of its own. There is no code of the user's in there ( ownCodeBelow ), so if something the kernel read has changed all the
 // same ( a sphere computed on the way ), the list is begun again, by three.
-function recordInside( c, ord, b, camera, sortObjects, pipeline, projScreenMatrix, run ) {
+function recordInside( c, ord, b, camera, sortObjects, pipeline, projScreenMatrix, run, shadow ) {
+
+	if ( b.lods !== null && shadow === false ) updateInside( b, ord, camera );
 
 	const { k, end, groupOrder, renderList: list, clippingContext } = b, objs = ord.objs, GEOS = c.geos, MATS = c.bmats;
 	const t = cullInside( c, ord, k, end, groupOrder, list, R_NOCULL );
