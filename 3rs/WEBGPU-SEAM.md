@@ -75,7 +75,8 @@ functions. All others count as the user's: `NODES`, and the epoch moves. That in
 Switches (`__3RS.off`), all on: `record-nodes` (everything here), `record-nodes-quick`, `record-nodes-shared` (states sync each other), `record-nodes-groups`, `record-nodes-loud` (objects with callbacks per object). Counters: `nodeCoverage`.
 Checks: cases `nod*`, programs `randomNodes*`, `mutants.mjs --nodes`; `nodes-census.mjs` counts what three's examples ask for.
 
-*Declines, whole*: no world matrix in the block (`highPrecision`), bundles, skins, instances and the like with user nodes are not quick (`NODES`, never the assist while they have a record), NaN, matrices in user hands, objects without a slot, the first draw of a render object.
+*Declines, whole*: no world matrix in the block (`highPrecision`), bundles, NaN, matrices in user hands, objects without a slot, the first draw of a render object.
+*Beside "Parts" below*: a shadow material always takes the shadow turn, never this one. Skins, morphs, instances and batches with user nodes get `NODES`, never `QUICK`; the assist only while they have no record.
 *Not the same as three*: an accessor on an object that a reference reads is called as often as in three, but a shared node read inside it may be one object behind; a 0 in the normal matrix may be a -0 in three.
 
 ## Parts: what is drawn otherwise than a plain mesh in a plain pass
