@@ -89,7 +89,6 @@ const recordPool = [
 	[ 'record: published and never put', R, 'slab.kernel.record_put( _due.at * 4, _due.count );', '' ],
 	[ 'record: a page is read before it is put', P, 'recordSettle();', '' ],
 	[ 'record: the page is not marked', R, 'block.page.mark( block.offset, block.offset + block.size );', '' ],
-	[ 'record: the buffer stays behind', R, '\t\tr.behind = true;', '' ],
 ];
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );

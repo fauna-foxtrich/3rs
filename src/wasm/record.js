@@ -63,8 +63,7 @@ class Record {
 		this.numbers = null; // uniforms likewise
 		this.disposed = 0;
 		this.cw = false; // K_CW is about the current matrix
-		this.parts = 0; // what binding.values does not have yet
-		this.behind = false; // nor binding.buffer
+		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 
 	}
 
@@ -213,12 +212,10 @@ export function recordPublish( renderObject, backend ) {
 		_held[ _due.count ] = r;
 		_due.push( at * 4 );
 		block.page.mark( block.offset, block.offset + block.size );
-		r.behind = true;
 
 	} else {
 
-		if ( r.behind ) catchUp( binding ); // ( user code asked for the block's buffer since )
-		binding._ahead = null; // `buffer` is written here
+		binding._ahead = null; // `buffer` is written here; what else it lacks stays in `parts`
 		MEM_U32[ at + R_FLAGS ] ^= K_HALF;
 
 		const b = binding.buffer, F32 = MEM_F32, w = at + R_BYTES, n = w + 16, { world, normal } = r;
@@ -254,7 +251,7 @@ export function recordSettle() {
 export function catchUp( binding ) {
 
 	const r = binding._ahead, { at, parts, world, normal } = r, F64 = MEM_F64;
-	binding._ahead = null; r.parts = 0; r.behind = false;
+	binding._ahead = null; r.parts = 0;
 
 	const a = binding.values, b = binding.buffer;
 	const from = ( at + R_HALF >>> 1 ) + ( MEM_U32[ at + R_FLAGS ] & K_HALF ) * 25;
@@ -446,7 +443,7 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	U32[ at + R_DST + 1 ] = pooled && normal !== null ? base + normal.offset * 4 : 0;
 
 	r.handle = h; r.data = data; r.textures = textures; r.disposed = disposed;
-	r.cw = false; r.parts = 0; r.behind = false; r.known = true;
+	r.cw = false; r.parts = 0; r.known = true;
 	coverage.learned ++;
 	current.push( at * 4 );
 	return true;
