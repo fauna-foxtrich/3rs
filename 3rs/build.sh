@@ -79,6 +79,7 @@ module batched batched BATCHED_WASM 0x0b0000 0x0f0000 3
 module geom    geom    GEOM_WASM    0x0f0000 0x130000 s
 module raycast raycast RAYCAST_WASM 0x130000 0x170000 3
 module parse   parse   PARSE_WASM   0x170000 0x1b0000 3 examples/jsm/wasm
+module webgpu  webgpu  WEBGPU_WASM  0x170000 0x1b0000 3
 module shape   shape   SHAPE_WASM   0x1b0000 0x1f0000 3
 module data    data    DATA_WASM    0x1f0000 0x230000 3
 module solids  solids  SOLIDS_WASM  0x230000 0x270000 s

@@ -127,13 +127,7 @@ unsafe fn normal_matrix(t: &[f64; W]) -> [f64; 9] {
     r
 }
 
-#[inline(always)]
-pub(crate) fn det_affine(te: &[f64; 16]) -> f64 {
-    let (n11, n12, n13) = (te[0], te[4], te[8]);
-    let (n21, n22, n23) = (te[1], te[5], te[9]);
-    let (n31, n32, n33) = (te[2], te[6], te[10]);
-    n11 * (n22 * n33 - n23 * n32) - n12 * (n21 * n33 - n23 * n31) + n13 * (n21 * n32 - n22 * n31)
-}
+pub(crate) use crate::det_affine;
 
 #[inline(always)]
 fn differs(a: &[f64; W], b: &[f64; W], from: usize, n: usize) -> bool {

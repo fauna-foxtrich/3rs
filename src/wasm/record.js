@@ -21,6 +21,7 @@ import ReferenceBaseNode from '../nodes/accessors/ReferenceBaseNode.js';
 import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 import { answers } from './stockUpdate.js';
+import { WEBGPU_WASM } from './webgpu.wasm.js';
 
 // u32 words of a record, see record.rs
 export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_WORDS = 136;
@@ -97,6 +98,11 @@ export function newRecord() {
 
 }
 
+// This organ's wasm module, shared with pipestate.js: instantiated at the first render list ( slab.loadOrgan ), so that pages with WebGLRenderer do not have it.
+// While a fetched one is on its way the lists are three's. Everything below asks the kernel only inside a list for which it was there.
+export let kernel = null;
+function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( kernel = slab.loadOrgan( 'webgpu', WEBGPU_WASM ) ) !== null ); }
+
 // ---- lists of record addresses in wasm memory ----------------------------------------------------
 
 class List {
@@ -141,7 +147,7 @@ export function recordList( context, renderList, known ) {
 	const outer = current;
 	current = null;
 	assist = null;
-	if ( known === false || slab.kernel === null || organOff( 'record' ) ) { userRan(); return outer; }
+	if ( known === false || kernelHere() === false || organOff( 'record' ) ) { userRan(); return outer; }
 	for ( const part in on ) on[ part ] = organOff( 'record-' + part ) === false;
 
 	let of = lists.get( context );
@@ -158,7 +164,7 @@ export function recordList( context, renderList, known ) {
 	if ( list.count > 0 ) {
 
 		slab.crossings ++;
-		slab.kernel.record_run( list.at * 4, list.count );
+		kernel.record_run( list.at * 4, list.count );
 
 	}
 
@@ -192,7 +198,7 @@ export function recordTurn( renderObject ) {
 
 		coverage.again ++;
 		slab.crossings ++;
-		slab.kernel.record_one( at * 4 );
+		kernel.record_one( at * 4 );
 
 	}
 
@@ -265,7 +271,7 @@ export function recordSettle() {
 
 	if ( _due.count === 0 ) return;
 	slab.crossings ++;
-	slab.kernel.record_put( _due.at * 4, _due.count );
+	kernel.record_put( _due.at * 4, _due.count );
 	_held.fill( null, 0, _due.count );
 	_due.count = 0;
 
@@ -410,7 +416,7 @@ export function assistBegin( renderObject ) {
 
 		coverage.again ++;
 		slab.crossings ++;
-		slab.kernel.record_one( r.at * 4 );
+		kernel.record_one( r.at * 4 );
 
 	}
 

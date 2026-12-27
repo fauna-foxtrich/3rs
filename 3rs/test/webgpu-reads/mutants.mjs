@@ -105,7 +105,7 @@ const pipe = [
 	...Array.from( { length: 26 }, ( _, i ) => i + 1 ).map( i => [ 'pipestate: value ' + i + ' is not read', PS, 'const { at } = row, F64', `v[ ${i} ] = 0; const { at } = row, F64` ] )
 ];
 const recordPool = [
-	[ 'record: published and never put', R, 'slab.kernel.record_put( _due.at * 4, _due.count );', '' ],
+	[ 'record: published and never put', R, 'kernel.record_put( _due.at * 4, _due.count );', '' ],
 	[ 'record: a page is read before it is put', P, 'recordSettle();', '' ],
 	[ 'record: the page is not marked', R, 'block.page.mark( block.offset, block.offset + block.size );', '' ],
 ];
@@ -182,7 +182,7 @@ else if ( process.argv.includes( '--nodes' ) ) lists.splice( 0, lists.length, [ 
 else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ nodes, nodesHow ], [ kinds, [ '--random', '30' ] ], [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
 for ( const [ list, how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
-	if ( list.length === 0 ) continue;
+	if ( process.argv.includes( '--texts' ) ) break; // only: does each mutant still find its text?
 	const r = play( how );
 	console.log( `unchanged ${ how.join( ' ' ) }: ${r.status === 0 && r.ran ? 'passes' : 'FAILS, no mutant was tried: ' + ( r.stdout.slice( - 300 ) + r.stderr.slice( 0, 300 ) )}` );
 	if ( r.status !== 0 || ! r.ran ) { fs.rmSync( tmp, { recursive: true } ); process.exit( 2 ); }
@@ -194,6 +194,7 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 	const at = path.join( tmp, file ), was = fs.readFileSync( at, 'utf8' ); let now = was;
 	for ( let i = 0; i < edits.length; i += 2 ) { if ( ! now.includes( edits[ i ] ) ) now = null; if ( now === null ) break; now = now.replace( edits[ i ], () => edits[ i + 1 ] ); }
 	if ( now === null ) { alive ++; console.log( 'NO SUCH TEXT', name ); continue; }
+	if ( process.argv.includes( '--texts' ) ) continue;
 	fs.writeFileSync( at, now );
 	let r = play( how ); if ( r.status === 0 && list === mutants ) r = play( [ ...how, '--no-record' ] ); // the draw records stand before some of the memos
 	fs.writeFileSync( at, was );
@@ -205,5 +206,5 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 
 fs.rmSync( tmp, { recursive: true } );
 const n = lists.reduce( ( sum, [ list ] ) => sum + list.length, 0 );
-console.log( `${n - alive} of ${n} killed` );
+console.log( process.argv.includes( '--texts' ) ? `${n - alive} of ${n} find their text, none was tried` : `${n - alive} of ${n} killed` );
 process.exit( alive ? 1 : 0 );
