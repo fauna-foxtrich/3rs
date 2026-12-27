@@ -154,7 +154,7 @@ unsafe fn run(r: &mut Record) {
         k += 1;
     }
     r.parts = if turned { P_WORLD | P_NORMAL } else { P_WORLD };
-    r.flags = if crate::submit::plan::det_affine(w) < 0.0 { r.flags | K_CW } else { r.flags & !K_CW };
+    r.flags = if crate::det_affine(w) < 0.0 { r.flags | K_CW } else { r.flags & !K_CW };
     r.result = S_MOVED;
 }
 

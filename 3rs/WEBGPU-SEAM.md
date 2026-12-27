@@ -73,6 +73,12 @@ with its numbers (`assistWorld`, in `UniformsGroup.updateMatrix4`), and the norm
 
 **Bone matrices are not computed twice.** WebGPURenderer calls `Skeleton.update` once per frame and skeleton, and that is the anim organ's (`skeletonUpdate`); `kindSkinned` asserts it. The bone texture's upload is three's.
 
+## Its own module
+
+The records and the pipeline states are `webgpu.wasm` (2.6 kB, feature `webgpu` in `3rs/kernel`, window 4 of the memory map), instantiated at the first render list. In the core module every page with
+`WebGLRenderer` carried them: + 2,239 B min+gzip against a limit of 2,048, now + 814 B. New kernel code that only WebGPURenderer calls belongs there (`kernel` of `record.js`), what the walk needs in `cull.rs`.
+A fetched module is not there for the first lists: they are three's, whole (`run.mjs --late N`).
+
 ## The state of a pipeline (organ `pipestate`)
 
 three asks for every object it draws whether some forty values are still those its pipeline was made for. 27 belong to the material, four to the render context. Now

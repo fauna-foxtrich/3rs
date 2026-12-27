@@ -13,7 +13,7 @@
 // Nothing runs on import. Memory: 480 bytes per material, in chunks that are reused and not given back.
 
 import { slab, organOff, MEM_F64, MEM_U32 } from './slab.js';
-import { epoch, listKnown } from './record.js';
+import { epoch, kernel, listKnown } from './record.js';
 
 const FIELDS = 27, BYTES = 480, CHUNK = 32; // see record.rs, struct State
 const S_KINDS = 2, S_NEXT = 6; // u32 words; the values as f64 from word 6
@@ -94,7 +94,7 @@ function read( m, row ) {
 
 	MEM_U32[ at + S_KINDS ] = low; MEM_U32[ at + S_KINDS + 1 ] = high;
 	slab.crossings ++;
-	return slab.kernel.state_put( at * 4, FIELDS ) >>> 0;
+	return kernel.state_put( at * 4, FIELDS ) >>> 0;
 
 }
 

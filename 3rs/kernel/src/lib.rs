@@ -19,6 +19,7 @@
 
 // One source tree, several wasm modules (3rs/build.sh builds each with one feature):
 //   core     the seam and the organs that run every frame; instantiated when three loads
+//   webgpu   what only WebGPURenderer needs in every frame; instantiated at its first render list
 //   anim, batched, geom, raycast, shape, solids   one module each (parse too, in its own memory: SEAM.md), instantiated by its glue on first use (slab.loadOrgan)
 // All of them import the same memory. Everything below that is not behind `feature = "core"` is the part every
 // module shares: the inline accessors, which find the slab through fixed addresses (see "memory map").
@@ -39,11 +40,22 @@ mod shadow; // render path: part of the core module
 #[cfg(feature = "core")]
 mod submit; // render seam S5: the main passes' draw loop, planned here, replayed by src/wasm/submit.js (render path: core module)
 #[cfg(feature = "core")]
-mod mv; #[cfg(feature = "core")] mod record; // record: the draw records of WebGPURenderer (WEBGPU-SEAM.md); organ/mv: modelView + normal matrices of a render run (render path: core module)
+mod mv; // organ/mv: modelView + normal matrices of a render run (render path: core module)
+#[cfg(feature = "webgpu")]
+mod record; // the draw records and pipeline states of WebGPURenderer (WEBGPU-SEAM.md): its own module, which WebGLRenderer never loads
 #[cfg(feature = "shape")]
 mod shape; // off-frame: its own module, src/wasm/shape.wasm.js
 #[cfg(feature = "solids")]
 mod solids; // off-frame: its own module, src/wasm/solids.wasm.js (shape builders, edge extractors)
+
+/// Matrix4.determinantAffine
+#[inline(always)]
+pub(crate) fn det_affine(te: &[f64; 16]) -> f64 {
+    let (n11, n12, n13) = (te[0], te[4], te[8]);
+    let (n21, n22, n23) = (te[1], te[5], te[9]);
+    let (n31, n32, n33) = (te[2], te[6], te[10]);
+    n11 * (n22 * n33 - n23 * n32) - n12 * (n21 * n33 - n23 * n31) + n13 * (n21 * n32 - n22 * n31)
+}
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -271,7 +283,7 @@ pub struct Dir {
 //   0x000000  core: stack (64 kB), then its statics                  (3rs/build.sh checks it ends below SHARED)
 //   0x020000  SHARED: the column directory, then `Globals`           (zero in a fresh memory; never in a data segment)
 //   0x070000  organ windows, 0x40000 each: stack (64 kB), then the organ's statics. Window k is linked with
-//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 parse (own memory), 5 shape, 6 data, 7 solids
+//             --global-base = 0x070000 + k * 0x40000:  0 anim, 1 batched, 2 geom, 3 raycast, 4 webgpu (parse is linked for it too, in a memory of its own), 5 shape, 6 data, 7 solids
 //   0x270000  HEAP_BASE: everything slab.js hands out (columns, slab.alloc, slab.malloc)
 pub const SHARED: usize = 0x02_0000;
 pub const HEAP_BASE: usize = 0x27_0000;

@@ -2,6 +2,7 @@
 //   node 3rs/test/webgpu-reads/run.mjs [--only name,name] [--random 200 [--seed 1]] [--webgl2] [--pool] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --pool: this tree with the uniform pool on; uniform bytes are then compared as each draw of each submit reads them, not write by write (stub.js, 'resolve')
 //   --no-record: with the draw records off ( the pipeline states with them ); --no-pipestate: only those; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
+//   --late N: the module of the draw records ( webgpu.wasm ) is not there for the first N render lists, as when it is fetched
 //   --meet: of the random programs only those of meet.mjs
 //   --off shadow|instances|skins|sprites: without that part of the draw records
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
@@ -33,6 +34,9 @@ const partCoverage = {}; for ( const k in counts ) Object.defineProperty( partCo
 Object.defineProperty( partCoverage, 'skeletons', { enumerable: true, get: () => anim.skeletonWasm } ); // bone matrices, by the anim organ
 const { pipeCoverage } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/pipestate.js' ) ).href ).catch( () => ( { pipeCoverage: null } ) ); // null: a tree without
 const only = opt( 'only', null )?.split( ',' );
+let late = + opt( 'late', 0 ); const floors = late === 0; // while it is not there nothing can be answered for
+if ( ! floors ) for ( const f of [ floor, pipeFloor, kindFloor ] ) for ( const k in f ) delete f[ k ];
+if ( late > 0 ) { const load = slab.loadOrgan; slab.loadOrgan = ( name, src ) => name === 'webgpu' && late -- > 0 ? null : load( name, src ); }
 const off = args.includes( '--no-record' );
 const without = opt( 'off', null ); // one part of the draw records, see kinds.mjs
 if ( off ) globalThis.__3RS.off = [ 'record' ]; else if ( without ) globalThis.__3RS.off = [ 'record-' + without ];
@@ -91,8 +95,8 @@ for ( const [ name, c ] of all ) {
 if ( pool ) { console.log( `uniform writes: ${writes[ 0 ]} -> ${writes[ 1 ]}, ${pooled} by the pool; ${refused} draws of destroyed buffers in stock only` ); if ( pooled === 0 ) { bad ++; console.log( 'the pool never ran' ); } }
 if ( project !== null ) { const { coverage: c, projectStats: p } = project; console.log( `projections: ${c.handled} by the kernel ( ${p.shadows} shadow maps ), ${c.declined} three's ( ${p.small} of them quads ); ${p.items} items from its rows, ${p.stock} positions three's, ${p.resumes} walks finished by three, ${p.sorts} sorted` ); if ( ! only && ( c.handled < 4 * ( c.declined - p.small ) || p.sorts === 0 || p.shadows === 0 ) ) { bad ++; console.log( 'the projection went to three too often' ); } }
 console.log( `records: ${coverage.handled} turns answered by the kernel ( ${coverage.moved} moved ), ${coverage.declined} by three` );
-if ( off ? coverage.handled > 0 : coverage.handled === 0 ) { bad ++; console.log( 'the switch does not work' ); }
-if ( pipeCoverage !== null ) { console.log( `pipelines: ${pipeCoverage.handled} objects answered for by numbers, ${pipeCoverage.declined} looked at by three; ${pipeCoverage.rows} material rows read` ); if ( pipesOn ? pipeCoverage.handled === 0 : pipeCoverage.handled > 0 ) { bad ++; console.log( 'the switch does not work' ); } }
+if ( off ? coverage.handled > 0 : coverage.handled === 0 && floors ) { bad ++; console.log( 'the switch does not work' ); }
+if ( pipeCoverage !== null ) { console.log( `pipelines: ${pipeCoverage.handled} objects answered for by numbers, ${pipeCoverage.declined} looked at by three; ${pipeCoverage.rows} material rows read` ); if ( pipesOn ? pipeCoverage.handled === 0 && floors : pipeCoverage.handled > 0 ) { bad ++; console.log( 'the switch does not work' ); } }
 if ( without && ( partCoverage[ without ] !== 0 || coverage.handled === 0 ) ) { bad ++; console.log( 'the switch of the part does not work' ); }
 console.log( 'parts:', Object.entries( partCoverage ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
 console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );
