@@ -1,7 +1,8 @@
 // The programs of run.mjs --pool on a real WebGPU adapter: after each frame the canvas texture of stock three and of this tree with the uniform pool
 // on must be the same, byte for byte, and WebGPU must refuse nothing here that it accepts there. The stub of run.mjs checks neither what WebGPU
 // accepts nor what a shader reads.
-//   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] ( N of each kind ) [--stock DIR] [--real] [--nopool] [--both] [--tree DIR] [--log]     Exit 1 on any difference.
+//   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] ( N of each kind ) [--stock DIR] [--real] [--nopool] [--both] [--lists] [--tree DIR] [--log]     Exit 1 on any difference.
+//   --lists: the scenes of ../webgpu-lists too, its cases and --random N of its programs
 //   --both: a WebGLRenderer in the same page draws the same scene in turn with the other ( both.mjs ); both pictures are compared
 // Chrome's software adapter, or with --real the machine's own (Mac). CHROME, PUPPETEER_FROM as in bench-webgpu/run.mjs.
 import { createRequire } from 'node:module';
@@ -12,15 +13,16 @@ import { pristine } from '../../stock.mjs';
 import { cases } from './cases.mjs';
 import { recordCases } from './record.mjs';
 import { poolCases, disposedWhileDrawn } from './pool.mjs';
+import { cases as listCases } from '../webgpu-lists/programs.mjs';
 import { bothCases, webglDiffers } from './both.mjs';
 
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
 const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' ), port = + ( process.env.BENCH_PORT || 8867 );
 const stock = opt( 'stock' ) ?? pristine();
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 'package.json' ) )( 'puppeteer' );
-const srv = await serve( { '/@here/': here + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': path.resolve( opt( 'tree', root ) ) + '/' }, port );
+const srv = await serve( { '/@here/': here + '/', '/@lists/': path.resolve( here, '../webgpu-lists' ) + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': path.resolve( opt( 'tree', root ) ) + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
-const both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomRecord', 'randomMeet' ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+const lists = args.includes( '--lists' ), both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ), ...( lists ? Object.keys( listCases ).filter( n => n !== 'compiled' ).map( n => 'lists_' + n ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomRecord', 'randomMeet', ...( lists ? [ 'randomLists' ] : [] ) ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
 const nopool = args.includes( '--nopool' ), kernel = {}, records = {}; // what the page's kernel took ( project.js, record.js ), summed over the browsers
 const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
 let bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords;

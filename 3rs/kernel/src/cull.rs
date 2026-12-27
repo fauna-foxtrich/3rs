@@ -37,7 +37,8 @@ const R_COMMON: u32 = 8;
 // what of the CF2_SUB objects this run walks itself (switches of src/wasm/project.js); without them three does, whole
 const R_CLIP: u32 = 16; // a ClippingGroup is a Group (the glue finds the clipping context of a row by its position)
 const R_LOOP: u32 = 32; // a LineLoop is a position three decides, what is below it is walked
-const R_NOCULL: u32 = 64; // every object passes the frustum test: inside a bundle, and for an ArrayCamera (the glue tests)
+const R_NOCULL: u32 = 64; // every object passes the frustum test: inside a bundle
+const R_ARRAY: u32 = 128; // an ArrayCamera: an object is seen if one of the `nfrusta` frustums at `frusta` sees it (FrustumArray)
 
 /// One slot of the seam column "cull" (32 bytes). Layout shared with src/wasm/cull.js.
 // SCAFFOLD: the pub(super) items of this file are for the other render-path organs (shadow); remove at fusion
@@ -177,6 +178,8 @@ pub struct Params {
     groups: *const Group,
     escapes: u32,   // in / out: a position that stock code decides and that may make items was met
     pairs: *const Pair,
+    frusta: *const [f64; 24], // R_ARRAY: planes, as `planes`
+    nfrusta: u32,
 }
 
 /// Bytes of sort scratch per row: (z, id, row) keys twice (ping-pong) and material.id. (cull.js KEY_BYTES)
@@ -223,6 +226,17 @@ pub(super) fn sphere_inside(pl: &[f64; 24], cx: f64, cy: f64, cz: f64, radius: f
         q += 4;
     }
     true
+}
+
+/// FrustumArray.intersectsSphere: one of the frustums is enough.
+#[inline(never)]
+unsafe fn seen_by_one(frusta: *const [f64; 24], n: usize, ws: *const f64) -> bool {
+    for j in 0..n {
+        if sphere_inside(&*frusta.add(j), *ws, *ws.add(1), *ws.add(2), *ws.add(3)) {
+            return true;
+        }
+    }
+    false
 }
 
 // order-preserving map of a non-NaN f64 onto u64; -0 and +0 map to the same key (JS: -0 === 0)
@@ -295,6 +309,8 @@ struct Sp<'a> {
     reversed: bool,
     common: bool,
     nocull: bool,
+    frusta: *const [f64; 24], // null: `pl` alone
+    nfrusta: usize,
     stamp: u32,
     ext: *const Ext,
     next: usize,
@@ -354,7 +370,7 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
         return n + 1;
     }
     let x = &*x;
-    if culled && !sphere_inside(c.pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3)) {
+    if culled && !if c.frusta.is_null() { sphere_inside(c.pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3)) } else { seen_by_one(c.frusta, c.nfrusta, ws) } {
         return n;
     }
     let m = if grouped { pair.n } else { x.n } as usize;
@@ -504,6 +520,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let reversed = pr.flags & R_REVERSED != 0;
     let common = pr.flags & R_COMMON != 0;
     let nocull = pr.flags & R_NOCULL != 0;
+    let frusta = if pr.flags & R_ARRAY != 0 { pr.frusta } else { core::ptr::null() };
     let stamp = pr.stamp;
     let pl = pr.planes;
     let pj = pr.proj;
@@ -525,6 +542,8 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         reversed,
         common,
         nocull,
+        frusta,
+        nfrusta: pr.nfrusta as usize,
         stamp,
         ext: pr.ext,
         next: pr.next as usize,
@@ -619,7 +638,12 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                         n += 1;
                         false
                     } else {
-                        !culled || sphere_inside(&pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3))
+                        !culled
+                            || if frusta.is_null() {
+                                sphere_inside(&pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3))
+                            } else {
+                                seen_by_one(frusta, pr.nfrusta as usize, ws)
+                            }
                     };
                     // the material is looked at only for an object that passed the frustum test, as stock does: a
                     // culled object with no current material facts needs no escape

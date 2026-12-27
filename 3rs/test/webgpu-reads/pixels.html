@@ -4,6 +4,9 @@ import { recordCases, recordProgram } from './record.mjs';
 import { meetProgram } from './meet.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
 import { bothCases } from './both.mjs';
+import { cases as listCases, program as listProgram } from '/@lists/programs.mjs';
+// a program of ../webgpu-lists here; without its compileAsync, whose pipelines are ready when the browser likes
+const fromLists = make => ( T, { renderer, say } ) => { const P = make( T, { say, compile: false } ); P.start?.( renderer ); return { ...P, frame( f ) { P.frame?.( f ); P.middle?.( renderer, f ); }, end() { P.end?.( renderer ); } }; };
 const W = 320, H = 180;
 // one tick of the renderer's own animation loop before each frame, as in world.mjs. With the browser's, frames come between two ticks or not as it
 // happens, and three then draws the shadow map again or leaves it
@@ -12,7 +15,7 @@ let rafs = []; window.requestAnimationFrame = f => rafs.push( f ); window.cancel
 window.play = async ( name, tree, pool, both ) => {
 
 	rafs = [];
-	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Meet: meetProgram }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : cases[ name ] ?? recordCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
+	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Meet: meetProgram, Lists: seed => fromLists( listProgram( + seed ) ) }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : name.startsWith( 'lists_' ) ? fromLists( listCases[ name.slice( 6 ) ][ 0 ] ) : cases[ name ] ?? recordCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );

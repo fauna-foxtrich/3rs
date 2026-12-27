@@ -74,3 +74,24 @@ that could live in the kernel. *Stays*: it calls WebGPU, calls user code, or han
 
 What nearly all of it waits for is the same: **materials and render objects as rows in wasm memory** (values, versions, pipeline state). Materials have a row already, with what the lists and the WebGL path need (id and flags: `materialSpace` in `render.js`); it lacks the uniform values and the pipeline state. Then find, compare, and plan become one kernel
 pass over a list, and JavaScript keeps hooks, creation, uploads and the WebGPU calls. In order of what it unlocks: material rows; the record's address in the list's rows; the draw plan.
+
+# The lists: projection and sort
+
+What the kernel owns of `WebGPURenderer` above `_renderObjects( list )`: which objects are in a render list, in what order. Glue: `src/wasm/project.js` (its header has every
+rule that differs from `WebGLRenderer`'s), on top of `cull.js`; kernel: `3rs/kernel/src/cull.rs` with `R_COMMON`. Hooks: `Renderer._renderScene`, `Renderer.compileAsync`.
+JavaScript keeps the render items (three's shape, three's order of creation), lights, and every object the kernel cannot decide, in its place in the walk.
+Checks: `node 3rs/test/webgpu-lists/run.mjs [--webgl2] [--random N] [--off part,...]` compares the lists item by item; `mutants.mjs` beside it; `webgpu-reads/pixels.mjs --lists` draws the same scenes.
+
+| part | switch in `__3RS.off` | counter in `projectStats` | default | how |
+|---|---|---|---|---|
+| all of it | `project` | `coverage` | on | |
+| `ClippingGroup` | `project-clip` | `clips` | on | the kernel walks it as a Group; the glue finds each row's clipping context by its position (`Clips`) |
+| `LineLoop` | `project-loop` | `loops` | on | a position of three's (the error message); what is below it is walked |
+| `BundleGroup` that must be recorded | `project-bundle` | `records` | on | a kernel run of its own over the bundle's part of the order, after the scene's list: no frustum test, no sort |
+| `ArrayCamera` | `project-array` | `arrays` | on | seen by one of its frustums (`R_ARRAY`) |
+| `compileAsync` | `project-compile` | `compiles` | on | the walk without the sort |
+| `LOD.transition` | `project-lod` | none | on | `updateLods`: the band and its progress |
+
+**Still three's, whole:** a drawing pipeline of the user's or with a method replaced; scenes of at most 24 nodes (`TINY`); scenes of which half or more is in bundles; LODs with an
+`update()` of the user's; objects with accessors of their own over `visible`, `layers` or a Group's `renderOrder`. **In part:** a bundle with a LOD in it, a bundle in a bundle (three walks that subtree); sort functions of
+the user's (the walk is the kernel's, the sort three's); from the first user code in the walk that may have changed something, the rest of it.

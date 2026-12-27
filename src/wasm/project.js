@@ -20,7 +20,7 @@
 //   BundleGroup             a render list of its own, walked only when recorded, without a
 //                           frustum test or a sort; layers do not stop it                         recordInside(): a run of its own. 'project-bundle'
 //   compileAsync            the lists are not sorted                                              as with a sort function of the user's. 'project-compile'
-//   ArrayCamera             a frustum per sub-camera, kept for the backend                        R_NOCULL; three's test for each object. 'project-array'
+//   ArrayCamera             a frustum per sub-camera, kept for the backend                        R_ARRAY: seen by one of them. 'project-array'
 //   sort functions          the user's                                                            the walk is the kernel's, the sort three's
 //   drawingPipeline         a subclass, one the user has set, or a method replaced                declined
 //
@@ -33,7 +33,7 @@
 import { slab, organOff, worldRead } from './slab.js';
 import { kidsOf } from './kids.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
-import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullInside, R_CLIP, R_LOOP, R_NOCULL, kLayers } from './cull.js';
+import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers } from './cull.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
 import { DoubleSide } from '../constants.js';
@@ -87,7 +87,7 @@ function flags( m ) {
 
 }
 
-const HOW = { coverage, stats: projectStats, lods: true, run: 0, flags, listOf, check, fill }, HOW_SHADOW = { ...HOW, lods: false };
+const HOW = { coverage, stats: projectStats, lods: true, run: 0, array: null, flags, listOf, check, fill }, HOW_SHADOW = { ...HOW, lods: false };
 
 /**
  * 3RS-HOOK (Renderer._renderScene), between beginRenderList and finishRenderList. Returns 0 if nothing was done (the caller
@@ -102,7 +102,8 @@ export function projectScene( renderer, scene, camera, list, clippingContext, co
 
 	userCode(); // for a WebGLRenderer whose render this one may be inside of: what it has synced is written over here
 	const shadow = clippingContext.shadowPass === true, n = coverage.handled, how = shadow ? HOW_SHADOW : HOW;
-	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_NOCULL : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
+	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_ARRAY : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
+	how.array = array ? pipeline._frustumArray : null;
 	const r = cullCommon( scene, camera, renderer.sortObjects === true, compile || !! ( renderer._opaqueSort || renderer._transparentSort ), list, pipeline, clippingContext, pipeline._frustum, pipeline._projScreenMatrix, renderer._callDepth, how );
 
 	if ( coverage.handled !== n ) {
@@ -304,14 +305,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, pipeline, clippingC
 
 	const run = U32[ cullParams + 3 ], bundles = organOff( 'project-bundle' ) === false && pipeline.renderer.backend.beginBundle !== undefined;
 	const clips = c.clips !== null && ( run & R_CLIP ) !== 0 ? new Clips( ord, c.clips, clippingContext, camera ) : null;
-	let context = clippingContext, pending = null, dropped = false;
-
-	if ( ( run & R_NOCULL ) !== 0 ) { // an ArrayCamera: three's test, with its sub-cameras' frustums
-
-		dropped = cullArray( objs, t, pipeline._frustumArray );
-		F64 = slab.F64; U32 = slab.U32; U8 = slab.U8; gen = slab.generation; blk = t.block;
-
-	}
+	let context = clippingContext, pending = null;
 
 	const w0 = cullWrites, a0 = U8[ cullAny ], ep0 = userEpoch, x0 = slab.crossings, runs0 = cullRuns;
 	let ok = true, own = 0;
@@ -374,20 +368,20 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, pipeline, clippingC
 	}
 
 	projectStats.items += own;
-	const r = sorted === false || ok === false ? 1 : order( list, t, dropped );
+	const r = sorted === false || ok === false ? 1 : order( list, t );
 	if ( pending !== null ) for ( const b of pending ) recordInside( c, ord, b, camera, sortObjects, pipeline, projScreenMatrix, run );
 	return r;
 
 }
 
 // The lists in the kernel's order. 1: no memory, three sorts
-function order( list, t, dropped ) {
+function order( list, t ) {
 
 	const { opaque, transparent, transparentDoublePass: twice } = list;
 	let U32, U8;
 	const l0 = opaque.length, l2 = transparent.length;
 
-	if ( slab.U32[ cullParams + 9 ] === 0 || t.n !== t.nk || dropped ) { // three decided some positions: all rows are sorted now, its items' among them
+	if ( slab.U32[ cullParams + 9 ] === 0 || t.n !== t.nk ) { // three decided some positions: all rows are sorted now, its items' among them
 
 		if ( ensureKeys( t.n ) === false ) return 1;
 		sortTable( t.n, l0, 0, l2 );
@@ -406,26 +400,6 @@ function order( list, t, dropped ) {
 
 	projectStats.sorts ++;
 	return 2;
-
-}
-
-// ArrayCamera: rows of objects that no sub-camera sees are taken out ( the kernel has tested nothing ). three's test on objects whose test is three's
-// ( the others are positions, not rows ); it may compute a bounding sphere, and move the memory.
-function cullArray( objs, t, frustums ) {
-
-	let last = - 1, out = false, dropped = false;
-
-	for ( let e = 0, n = t.n; e < n; e ++ ) {
-
-		const lf = slab.U8[ t.LF + e ];
-		if ( ( lf & FL_STOCKPOS ) !== 0 || ( lf & LF_LIST ) === LIST_NONE ) continue;
-		const k = slab.U32[ t.OPOS + e ];
-		if ( k !== last ) { last = k; const o = objs[ k ]; out = !! o.frustumCulled && ! o.intersectsFrustum( frustums ); }
-		if ( out ) { slab.U8[ t.LF + e ] |= LIST_NONE; dropped = true; }
-
-	}
-
-	return dropped;
 
 }
 

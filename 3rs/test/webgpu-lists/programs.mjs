@@ -1,5 +1,5 @@
 // Scenes for run.mjs. Each program( T, env ) returns { scene, camera, frame( f )?, options? }, the same for stock and for this tree.
-// env: say( ... ) logs what the user's own code sees.
+// env: say( ... ) logs what the user's own code sees; compile false: no compileAsync ( pixels.mjs ).
 
 export const rng = seed => { let s = ( seed * 2654435761 ) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; };
 
@@ -125,7 +125,7 @@ export const cases = {
 };
 
 /** A random scene of everything above, changed between frames and from inside the walk. */
-export const program = seed => ( T, { say } ) => {
+export const program = seed => ( T, { say, compile = true } ) => {
 
 	const rnd = rng( seed ), int = n => Math.floor( rnd() * n ), one = a => a[ int( a.length ) ], chance = p => rnd() < p;
 	const K = kit( T ), scene = new T.Scene(), objs = [], lods = [], groups = [];
@@ -183,6 +183,6 @@ export const program = seed => ( T, { say } ) => {
 	const view = chance( 0.15 ) ? arrayOf( T, Array.from( { length: 1 + int( 3 ) }, () => rnd() * 16 - 8 ) ) : camera, compiled = chance( 0.15 );
 	for ( const l of lods ) if ( chance( 0.4 ) ) l.transition = true;
 	const byUser = chance( 0.1 ), unsorted = chance( 0.08 );
-	return { scene, camera: view, lods, middle( r, f ) { if ( compiled && f % 3 === 1 ) compiles( r, scene, view ); }, noZ: unsorted, options: { reversedDepthBuffer: chance( 0.25 ) }, K, start( r ) { if ( byUser ) r.setOpaqueSort( ( a, b ) => a.material.id - b.material.id || a.z - b.z ); r.sortObjects = ! unsorted; }, frame() { for ( let i = int( 6 ); i > 0; i -- ) act()(); } };
+	return { scene, camera: view, lods, middle( r, f ) { if ( compiled && compile && f % 3 === 1 ) compiles( r, scene, view ); }, noZ: unsorted, options: { reversedDepthBuffer: chance( 0.25 ) }, K, start( r ) { if ( byUser ) r.setOpaqueSort( ( a, b ) => a.material.id - b.material.id || a.z - b.z ); r.sortObjects = ! unsorted; }, frame() { for ( let i = int( 6 ); i > 0; i -- ) act()(); } };
 
 };
