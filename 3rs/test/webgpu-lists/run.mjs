@@ -5,7 +5,7 @@
 // Each case also says who has to have made the lists: the kernel (src/wasm/project.js) or three.
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { stockTree } from './stock.mjs';
+import { pristine } from '../../stock.mjs';
 import { load } from '../webgpu-reads/world.mjs';
 import { makeStub } from '../../bench-webgpu/stub.js';
 import { makeGL } from '../first-touch/gl.mjs';
@@ -14,7 +14,7 @@ import { cases, program } from './programs.mjs';
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
 const here = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ), tree = path.resolve( opt( 'tree', here ) );
 ( globalThis.__3RS ??= {} ).smallScenes = true; // read at load: scenes of a dozen nodes go through the kernel's walk
-const S = await load( stockTree() ), N = await load( tree );
+const S = await load( pristine() ), N = await load( tree );
 const { coverage, projectStats: stats } = await import( pathToFileURL( path.join( tree, 'src/wasm/project.js' ) ).href );
 const webgl2 = args.includes( '--webgl2' ), only = opt( 'only', null )?.split( ',' );
 
