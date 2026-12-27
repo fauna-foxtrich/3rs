@@ -123,7 +123,7 @@ const nodes = [
 	// Nor: forgetting the record when a uniform's getter throws ( after a throw every object is drawn by three first ).
 	[ 'nodes: never', M, 'if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );', '' ],
 ];
-const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', Object.keys( nodeCases ).join( ',' ), '--random', '30' ];
+const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', [ ...Object.keys( nodeCases ), 'recLoud' ].join( ',' ), '--random', '30' ];
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
