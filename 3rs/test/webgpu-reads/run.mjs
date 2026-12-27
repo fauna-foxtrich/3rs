@@ -26,8 +26,10 @@ export function stockTree() {
 
 }
 
+( globalThis.__3RS ??= {} ).smallScenes = true; // read at load: the cases have a dozen nodes, and are to go through the kernel's walk (src/wasm/project.js), not under TINY (cull.js)
 const S = await load( stockTree() ), N = await load( path.resolve( opt( 'tree', here ) ) );
 const { slab, kSlot, kF } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/slab.js' ) ).href );
+const project = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/project.js' ) ).href ).catch( () => null ); // null: a tree without the organ
 const only = opt( 'only', null )?.split( ',' );
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: pool ? 'resolve' : 'record' };
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
@@ -65,5 +67,6 @@ for ( const [ name, c ] of all ) {
 }
 
 if ( pool ) { console.log( `uniform writes: ${writes[ 0 ]} -> ${writes[ 1 ]}, ${pooled} by the pool; ${refused} draws of destroyed buffers in stock only` ); if ( pooled === 0 ) { bad ++; console.log( 'the pool never ran' ); } }
+if ( project !== null ) { const { coverage: c, projectStats: p } = project; console.log( `projections: ${c.handled} by the kernel ( ${p.shadows} shadow maps ), ${c.declined} three's ( ${p.small} of them quads ); ${p.items} items from its rows, ${p.stock} positions three's, ${p.resumes} walks finished by three, ${p.sorts} sorted` ); if ( ! only && ( c.handled < 4 * ( c.declined - p.small ) || p.sorts === 0 || p.shadows === 0 ) ) { bad ++; console.log( 'the projection went to three too often' ); } }
 console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );
 process.exit( bad ? 1 : 0 );

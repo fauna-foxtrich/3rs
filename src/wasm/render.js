@@ -603,6 +603,15 @@ export class DrawItems {
 	 */
 	addStock( item, list, opos ) {
 
+		if ( this.addRow( item, list, opos ) === false ) return false;
+		item[ kRow ] = this.n - 1;
+		return true;
+
+	}
+
+	/** The same, the item left as it is (WebGPURenderer's: no kRow on them). */
+	addRow( item, list, opos ) {
+
 		const r = this.n;
 		if ( r >= this.cap && this.reserve( r + 1 ) === false ) return false;
 		const F64 = slab.F64, U32 = slab.U32, I32 = slab.I32, U8 = slab.U8;
@@ -618,7 +627,6 @@ export class DrawItems {
 		const side = this.side;
 		while ( side.length < r ) side.push( undefined ); // dense
 		side[ r ] = item;
-		item[ kRow ] = r;
 		this.n = r + 1;
 		return true;
 

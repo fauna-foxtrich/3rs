@@ -29,6 +29,11 @@ use crate::render::{space_cols, MF_TRANSMISSIVE, MF_TRANSPARENT, MF_TWO_PASS, MF
 const R_Z: u32 = 1; // renderer.sortObjects: compute z
 const R_SORT: u32 = 2; // sort here (no custom sort function installed)
 const R_REVERSED: u32 = 4; // camera.reversedDepth
+/// The walk is for WebGPURenderer (src/renderers/common, src/wasm/project.js), whose rules differ from WebGLRenderer's:
+/// lists 0 opaque and 2 transparent only (a material's list 1 means: transparent and also drawn in the double pass,
+/// list 2 with FL_TWO_PASS in the row); no material.id or variant in the opaque order; z always from the geometry's
+/// sphere, also where the object has one of its own; a CF2_SUB object and all below it are three's.
+const R_COMMON: u32 = 8;
 
 /// One slot of the seam column "cull" (32 bytes). Layout shared with src/wasm/cull.js.
 // SCAFFOLD: the pub(super) items of this file are for the other render-path organs (shadow); remove at fusion
@@ -41,12 +46,14 @@ pub(super) struct Rec {
     pub(super) mat: u32,    // slot of the material in the material space, 0 = none or an array
     pub(super) cf: u8,
     pub(super) kind: u8,
-    pub(super) cf2: u8,     // 1 (glue) the slot keeps its geometry / material in JS, 2 (here) `aff_wv` is valid
+    pub(super) cf2: u8,     // 1 (glue) CF2_SUB, 2 (here) `aff_wv` is valid
     pub(super) sf: u8,      // the shadow organ's byte (render seam S3): 1 castShadow, 2 receiveShadow, 4 blind (shadow.rs)
     pub(super) aff_wv: u32, // the seam's world version at which this slot's world matrix was seen to be affine
 }
 
 const CF2_AFFINE: u8 = 2;
+/// (glue, at classify) a BundleGroup, ClippingGroup or LineLoop: read with R_COMMON only
+const CF2_SUB: u8 = 1;
 /// (glue, at classify) a K_FAST Mesh: not a Line / Points (the submit organ's continuation draws are Mesh draws)
 pub(super) const CF2_MESH: u8 = 4;
 // (glue, at classify) what a K_ESC object is, when this kernel can decide it from its `Ext` record all the same. The
@@ -248,12 +255,29 @@ unsafe fn sphere_z(i: usize, o: *mut Rec, s: *const f64, ws: *const f64, pj: &[f
     if affine && x - x == 0.0 && y - y == 0.0 && z - z == 0.0 {
         pj[2] * *ws + pj[6] * *ws.add(1) + pj[10] * *ws.add(2) + pj[14] * 1.0
     } else {
-        let e = crate::world(i) as *const f64;
-        let x1 = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12) * 1.0;
-        let y1 = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13) * 1.0;
-        let z1 = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14) * 1.0;
-        let w1 = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15) * 1.0;
-        pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1
+        point_z(i, s, pj)
+    }
+}
+
+/// The same z, the matrix read (for a sphere that is not the slot's `world_sphere`).
+#[inline(always)]
+unsafe fn point_z(i: usize, s: *const f64, pj: &[f64; 16]) -> f64 {
+    let (x, y, z) = (*s, *s.add(1), *s.add(2));
+    let e = crate::world(i) as *const f64;
+    let x1 = *e * x + *e.add(4) * y + *e.add(8) * z + *e.add(12) * 1.0;
+    let y1 = *e.add(1) * x + *e.add(5) * y + *e.add(9) * z + *e.add(13) * 1.0;
+    let z1 = *e.add(2) * x + *e.add(6) * y + *e.add(10) * z + *e.add(14) * 1.0;
+    let w1 = *e.add(3) * x + *e.add(7) * y + *e.add(11) * z + *e.add(15) * 1.0;
+    pj[2] * x1 + pj[6] * y1 + pj[10] * z1 + pj[14] * w1
+}
+
+/// The list of a row, and FL_TWO_PASS where list 1 says so (R_COMMON).
+#[inline(always)]
+fn list_of(l: u32, common: bool) -> (u32, u8) {
+    if common && l == 1 {
+        (2, FL_TWO_PASS)
+    } else {
+        (l, 0)
     }
 }
 
@@ -265,6 +289,7 @@ struct Sp<'a> {
     pj: &'a [f64; 16],
     want_z: bool,
     reversed: bool,
+    common: bool,
     stamp: u32,
     ext: *const Ext,
     next: usize,
@@ -295,7 +320,8 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
         ok = pair.n != u32::MAX;
     }
     let sc = space_cols();
-    let need = culled || (c.want_z && fl & X_SPRITE == 0);
+    let own_z = c.common && c.want_z && fl & X_OWN != 0; // z is not the tested sphere's
+    let need = culled || (c.want_z && fl & X_SPRITE == 0 && !own_z);
     let g = if x.is_null() { 0 } else { (*x).geom as usize };
     let mut s: *const f64 = core::ptr::null();
     let mut ws: *const f64 = core::ptr::null();
@@ -313,6 +339,9 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
             ws = world_sphere_of(i, s);
             ok = !ws.is_null();
         }
+    }
+    if ok && own_z {
+        ok = g != 0 && *(sc.g_stamp.at(g) as *const u32) == c.stamp;
     }
     if !ok {
         rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
@@ -333,6 +362,8 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
             // Vector4.setFromMatrixPosition( matrixWorld ).applyMatrix4( projScreen )
             let e = crate::world(i) as *const f64;
             c.pj[2] * *e.add(12) + c.pj[6] * *e.add(13) + c.pj[10] * *e.add(14) + c.pj[14] * 1.0
+        } else if own_z {
+            point_z(i, sc.g_sphere.at(g) as *const f64, c.pj)
         } else {
             sphere_z(i, o, s, ws, c.pj)
         };
@@ -383,17 +414,17 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
         return n;
     }
     if !grouped {
-        let l = x.list & 3;
+        let (l, two) = list_of(x.list & 3, c.common);
         c.counts[l as usize] += 1;
-        row(n, l as u8 | up, x.items, -1);
+        row(n, l as u8 | up | two, x.items, -1);
         return n + 1;
     }
     let mut j = 0;
     while j < m {
         let e = *c.groups.add(pair.at as usize + j);
-        let l = e.group >> 30;
+        let (l, two) = list_of(e.group >> 30, c.common);
         c.counts[l as usize] += 1;
-        row(n, l as u8 | up, e.mat, (e.group & 0x3fff_ffff) as i32);
+        row(n, l as u8 | up | two, e.mat, (e.group & 0x3fff_ffff) as i32);
         *rw.gs.add(n) = e.start;
         *rw.gc.add(n) = e.count;
         up = 0;
@@ -466,6 +497,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let cam_mask = pr.cam_mask;
     let want_z = pr.flags & R_Z != 0;
     let reversed = pr.flags & R_REVERSED != 0;
+    let common = pr.flags & R_COMMON != 0;
     let stamp = pr.stamp;
     let pl = pr.planes;
     let pj = pr.proj;
@@ -485,6 +517,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         pj: &pj,
         want_z,
         reversed,
+        common,
         stamp,
         ext: pr.ext,
         next: pr.next as usize,
@@ -522,6 +555,15 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             continue;
         }
         let mut go = if k == 0 { pr.go0 } else { *c_gos.add(*ent.add(2) as usize) };
+        if common && (*o).cf2 & CF2_SUB != 0 {
+            // before the layers test: three records a bundle whatever its layers say
+            rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
+            sp.escapes = true;
+            n += 1;
+            *c_gos.add(k) = go;
+            k = *ent.add(1) as usize;
+            continue;
+        }
         let kind = (*o).kind;
         if kind != 0 && ((*o).layers & cam_mask) != 0 {
             let m = (*o).mat as usize;
@@ -581,11 +623,18 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                         let zv = if want_z { sphere_z(i, o, s, ws, &pj) } else { 0.0 };
                         let mf = *(sc.m_flags.at(m) as *const u32);
                         let mut li = 0u8;
+                        let mut twice = 0u8;
                         if mf & MF_VISIBLE == 0 {
                             li = LIST_NONE;
                         } else if mf & MF_TRANSMISSIVE != 0 {
-                            li = 1;
-                            n_tm += 1;
+                            let (l, two) = list_of(1, common);
+                            li = l as u8;
+                            twice = two;
+                            if common {
+                                n_tp += 1;
+                            } else {
+                                n_tm += 1;
+                            }
                         } else if mf & MF_TRANSPARENT != 0 {
                             li = 2;
                             n_tp += 1;
@@ -603,7 +652,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                         // WebGLObjects.update() works once per geometry per frame; flag the first user
                         // three draws a transparent double-sided material twice (back, then front): the submit
                         // organ leaves it to three (MF_TWO_PASS is only set when the sync wrote the submit facts)
-                        let mut fl = if mf & MF_TWO_PASS != 0 && li != LIST_NONE { FL_TWO_PASS } else { 0u8 };
+                        let mut fl = if mf & MF_TWO_PASS != 0 && li != LIST_NONE { FL_TWO_PASS } else { twice };
                         if g == 0 {
                             fl |= FL_UPDATE;
                         } else {
@@ -679,6 +728,7 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
     // opaque:                    groupOrder, renderOrder, material.id, materialVariant, z, id (then push order: the
     //                            groups of one object can share a material; rows of one object are in push order)
     // transmissive, transparent: groupOrder, renderOrder, -z, id
+    // with R_COMMON the opaque list has no material.id and no materialVariant either
     // A stable byte-radix sort, least significant key first, that skips every byte which is the
     // same for the whole list (in most scenes: all of renderOrder and groupOrder, the top bytes of
     // id and z, and all but one byte of material.id). No comparisons, so no NaN or -0 questions:
@@ -692,7 +742,8 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
     let len = [n_op as usize, n_tm as usize, n_tp as usize];
     let mut fill = base;
     let mut mmask = 0u32;
-    let variants = pr.next != 0 || n != nk; // else every row is a plain mesh's, line's or points': variant 0
+    let common = pr.flags & R_COMMON != 0;
+    let variants = !common && (pr.next != 0 || n != nk); // else every row is a plain mesh's, line's or points': variant 0
     let mut vmask = 0u8;
     let mut var0 = 0u8;
     let mut romask = [0u64; 3];
@@ -705,7 +756,7 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
     // opaque material ids strictly ascend in traversal order (every mesh its own material, made in scene order):
     // material.id decides every pair that groupOrder and renderOrder leave tied, so z and id are never looked at
     // and the entries are already in material order
-    let mut midasc = true;
+    let mut midasc = !common;
     let mut lastmid = 0u32;
     let mut e = 0usize;
     while e < n {
@@ -716,7 +767,7 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
             let hi = if l == 0 { ord(zs) } else { !ord(zs) };
             let id = *rw.oid.add(e);
             let lo = ((id as u64) << 32) | e as u64;
-            let mid = if l != 0 {
+            let mid = if l != 0 || common {
                 0
             } else if e < nk {
                 *(sc.m_id.at(*rw.mat.add(e) as usize) as *const u32)

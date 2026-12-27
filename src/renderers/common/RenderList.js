@@ -338,6 +338,67 @@ class RenderList {
 	}
 
 	/**
+	 * 3rs (src/wasm/project.js): what push() does for an item whose fields and lists the kernel already knows.
+	 *
+	 * @param {number} id - The 3D object's id.
+	 * @param {Object3D} object - The 3D object.
+	 * @param {BufferGeometry} geometry - The 3D object's geometry.
+	 * @param {Material} material - The 3D object's material.
+	 * @param {number} groupOrder - The current group order.
+	 * @param {number} renderOrder - The 3D object's render order.
+	 * @param {number} z - The depth value, already inverted for a reversed depth buffer.
+	 * @param {?Object} group - The group entry of the geometry, or null.
+	 * @param {ClippingContext} clippingContext - The current clipping context.
+	 * @param {boolean} transparent - Whether it belongs to the transparent list.
+	 * @param {boolean} doublePass - Whether it belongs to the double pass list as well.
+	 */
+	pushItem( id, object, geometry, material, groupOrder, renderOrder, z, group, clippingContext, transparent, doublePass ) {
+
+		let renderItem = this.renderItems[ this.renderItemsIndex ];
+
+		if ( renderItem === undefined ) {
+
+			renderItem = { id, object, geometry, material, groupOrder, renderOrder, z, group, clippingContext };
+			this.renderItems[ this.renderItemsIndex ] = renderItem;
+
+		} else {
+
+			renderItem.id = id;
+			renderItem.object = object;
+			renderItem.geometry = geometry;
+			renderItem.material = material;
+			renderItem.groupOrder = groupOrder;
+			renderItem.renderOrder = renderOrder;
+			renderItem.z = z;
+			renderItem.group = group;
+			renderItem.clippingContext = clippingContext;
+
+		}
+
+		this.renderItemsIndex ++;
+
+		if ( object.occlusionTest === true && this._lastOcclusionObject !== object ) {
+
+			this.occlusionQueryCount ++;
+			this._lastOcclusionObject = object;
+
+		}
+
+		if ( transparent === true ) {
+
+			if ( doublePass === true ) this.transparentDoublePass.push( renderItem );
+
+			this.transparent.push( renderItem );
+
+		} else {
+
+			this.opaque.push( renderItem );
+
+		}
+
+	}
+
+	/**
 	 * Inserts the given object as a render item at the start of the internal render lists.
 	 * The selected lists depend on the object properties.
 	 *

@@ -1,3 +1,4 @@
+import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
 import RenderObjects from './RenderObjects.js';
 import Attributes from './Attributes.js';
@@ -366,7 +367,7 @@ class Renderer {
 		 */
 		this._drawingPipeline = null;
 
-		this.drawingPipeline = new StandardDrawingPipeline();
+		this.drawingPipeline = ownPipeline( new StandardDrawingPipeline() );
 
 		// internals
 
@@ -2226,11 +2227,13 @@ class Renderer {
 		const renderList = this._renderLists.get( scene, camera, this.lighting );
 		this.drawingPipeline.beginRenderList( renderList );
 
-		this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext );
+		const projected = projectScene( this, scene, camera, renderList, renderContext.clippingContext ); // 3RS-HOOK: project
+
+		if ( projected === 0 ) this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext );
 
 		this.drawingPipeline.finishRenderList( renderList );
 
-		if ( this.sortObjects === true ) {
+		if ( this.sortObjects === true && projected !== 2 ) {
 
 			renderList.sort( this._opaqueSort, this._transparentSort );
 

@@ -23,7 +23,7 @@
 //   writes: kindsCollected ( what is constant until the next collect ), kindsSync ( the rest )      reads: kernel (cull_run)
 
 import { slab, MEM_F64, MEM_U32 } from './slab.js';
-import { M, materialFlags, wholeNumber } from './render.js';
+import { G, M, materialFlags, wholeNumber } from './render.js';
 
 const X_OK = 1, X_SPHERE = 2, X_OWN = 4, X_SPRITE = 8, X_GROUPS = 16, X_EACH = 32;
 const EXT_BYTES = 56, NOT_OK = 0xffffffff;
@@ -120,11 +120,11 @@ function own( owner, bytes ) {
 
 }
 
-// the list three pushes an item with this material to
-function listOf( m ) { return m.transmission > 0.0 ? 1 : ( m.transparent === true ? 2 : 0 ); }
+// the list WebGLRenderer pushes an item with this material to
+function listOfWebGL( m ) { return m.transmission > 0.0 ? 1 : ( m.transparent === true ? 2 : 0 ); }
 
 // The visible groups of every distinct (geometry, material array), as projectObject walks them. False: memory full.
-function syncGroups( x, owner, materialRecord ) {
+function syncGroups( x, owner, materialRecord, listOf ) {
 
 	x.ng = x.gmats.length = 0;
 	// cm / cs: the material last met at each visible group (counted over all pairs, in order) and its slot. A material's
@@ -193,9 +193,10 @@ function syncGroups( x, owner, materialRecord ) {
  * it before any typed array is fetched. The stores go through the live MEM_* bindings, each after its value was read.
  * False if the memory is full.
  */
-export function kindsSync( x, owner, geometryRecord, materialRecord ) {
+export function kindsSync( x, owner, geometryRecord, materialRecord, how = null ) {
 
-	if ( x.pgeom.length > 0 && syncGroups( x, owner, materialRecord ) === false ) return false;
+	const listOf = how === null ? listOfWebGL : how.listOf;
+	if ( x.pgeom.length > 0 && syncGroups( x, owner, materialRecord, listOf ) === false ) return false;
 
 	const live = x.live, objs = x.objs, fls = x.fl, mats = x.mats, slots = x.slots, geoms = x.geoms, gslots = x.gslots;
 
@@ -254,6 +255,23 @@ export function kindsSync( x, owner, geometryRecord, materialRecord ) {
 	}
 
 	return true;
+
+}
+
+/** WebGPURenderer takes the depth of an object that has a sphere of its own from its geometry's all the same: those spheres, for `stamp`. */
+export function kindsGeometry( x, stamp ) {
+
+	for ( let j = 0; j < x.n; j ++ ) {
+
+		const g = x.gslots[ j ];
+		if ( ( x.fl[ j ] & X_OWN ) === 0 || g === 0 ) continue;
+		const s = x.geoms[ j ].boundingSphere;
+		if ( s === null || s === undefined ) continue; // three computes it for the first object that needs it
+		const c = s.center, cx = c.x, cy = c.y, cz = c.z, r = s.radius, p = G.SPHERE.at( g );
+		MEM_F64[ p ] = cx; MEM_F64[ p + 1 ] = cy; MEM_F64[ p + 2 ] = cz; MEM_F64[ p + 3 ] = r;
+		MEM_U32[ G.STAMP.at( g ) ] = stamp;
+
+	}
 
 }
 
