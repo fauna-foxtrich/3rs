@@ -39,12 +39,12 @@ Skipping three's node updates for a moved object is right only because their res
 | **user epoch** (`record.js`) | three called no code that can be the user's | see below |
 
 **The epoch moves** at every place where three may call user code inside a frame: `onBeforeRender` / `onAfterRender` that are not three's own; `onBeforeShadow` /
-`onAfterShadow` (their lists are not drawn by three's own function: the list declines whole); the start and the end of every render; any once-a-render or once-a-frame node update that really ran (this covers nested renders and shadow maps); an object update of a node we do not know;
+`onAfterShadow` (their lists are not drawn by three's own function: the list declines whole); the start and the end of every render; any once-a-render or once-a-frame node update that really ran (this covers nested renders and shadow maps); an object update of a node we do not know, or of a shared one that user code gave a callback of its own (`src/wasm/stockUpdate.js`);
 making or rebuilding a render object; `texture.onUpdate`. It is meant to move too often. What follows then takes three's way until the stamps are made anew. Values that user code
 changes are therefore read again; matrices it moves show in the version in any case.
 
 **What declines** (three's code, whole; the record is forgotten and learned again at the next refresh): node materials with custom nodes and
-everything with an object update we do not know; skinning, morphs, instancing, batching, sprites; velocity; bundles; `highPrecision`; shadow maps (their
+everything with an object update we do not know; glass (`transmission`: its node writes per object); skinning, morphs, instancing, batching, sprites; velocity; bundles; `highPrecision`; shadow maps (their
 material has a custom node, so three refreshes every object every time); matrices that user code holds, own accessors and Proxies that answer with another matrix;
 NaN; objects without a slot; the first object of each builder state in each render.
 
