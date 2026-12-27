@@ -48,7 +48,7 @@ const mutants = [
 	[ 'LODs are updated in the shadow pass', P, 'shadow ? HOW_SHADOW : HOW', 'HOW' ],
 	[ 'user code in a test goes unnoticed', P, 'return ownTest( o ) || ', 'return ' ],
 	[ 'nor in bounds', P, 'return ownTest( o ) || ownBounds( o, o.geometry ) || ownBounds( o );', 'return ownTest( o );' ],
-	[ 'nor below a clipping group', P, 'if ( ownCode( ord.objs[ p ] ) ) return true;', '' ],
+	[ 'nor in a bundle', P, 'if ( ownCode( ord.objs[ p ] ) ) return true;', '' ],
 	[ 'LODs ahead are not taken back', P, 'if ( user ) { undoLods( k ); if', 'if ( user ) { if' ],
 	[ 'writes in the walk go unnoticed', P, 'if ( user || cullWrites !== w0 || slab.crossings !== x0 || slab.U8[ cullAny ] !== a0 || userEpoch !== ep0 ) {', 'if ( false ) {' ],
 	[ 'a subtree is walked twice', P, 'clips.visit( k ), sub === false );', 'clips.visit( k ), true );' ],
