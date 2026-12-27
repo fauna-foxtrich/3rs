@@ -4,13 +4,13 @@
 // on one tree only it is a difference.
 // scenes.mjs  whole random scenes: found that a hook's change to a mesh drawn earlier was missed when glass has the opaque list drawn twice
 // doors.mjs   each place where three runs user code during a render, times each thing it may change for the draws after it
-// Pristine stock three (3rs/stock.mjs) is STOCK_TREE, or taken from git into the temp directory. Exit 1 on a difference that KNOWN does not name.
-import { spawn, execFileSync } from 'node:child_process';
+// Pristine stock three (3rs/stock.mjs) is STOCK_TREE, or taken from git. Exit 1 on a difference that KNOWN does not name.
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
+import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), own = path.resolve( here, '../../..' );
 const args = process.argv.slice( 2 ), has = k => args.includes( '--' + k ), opt = ( k, d ) => has( k ) ? args[ args.indexOf( '--' + k ) + 1 ] : d;
@@ -20,19 +20,6 @@ os.setPriority( Math.max( os.getPriority(), 15 ) );
 // Doors that nobody is expected to use: three's own methods replaced on an object, to change other meshes from in there. And two things at others.
 const KNOWN = [ /^\w+ \| (background\.updateMatrix|map\.updateMatrix|info\.reset|info\.update|renderer\.clear|renderer\.setRenderTarget|shadow\.getFrustum|shadow\.getViewport|spot map, updateMatrices|video texture update) \|/,
 	/sort \| (held|matrix) / ]; // a sort function that is the first to read an object's matrixWorld, and writes it: that frame's shadow
-
-function pristine() {
-
-	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
-	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
-	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', own, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
-	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
-	fs.renameSync( tmp, dir );
-	return dir;
-
-}
 
 const FLAG = typeof Float16Array === 'undefined' && /^v2[23]\./.test( process.version ) ? [ '--js-float16array' ] : []; // browsers have Float16Array
 const play = ( file, dir, env ) => new Promise( done => {

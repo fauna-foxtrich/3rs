@@ -3,32 +3,18 @@
 // pristine stock three and on this tree, in Node over the recording WebGL2 stand-in of first-touch, and compared line for line.
 //   node 3rs/test/objects/run.mjs [part of a case's name] [--tree DIR]
 // The second copy is, in turn: this tree against r187 (each beside another instance of itself), r187 beside both and, if
-// OTHER_TREE names a checkout of another release of three.js, that one beside both. Pristine stock three (3rs/stock.mjs) is taken from git (STOCK_REF)
+// OTHER_TREE names a checkout of another release of three.js, that one beside both. Pristine stock three (3rs/stock.mjs) is taken from git
 // into the temp directory, as first-touch does, or from STOCK_TREE. Exit 1 on a difference.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
+import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const here = p => fileURLToPath( new URL( p, import.meta.url ) );
 const at = process.argv.indexOf( '--tree' ), tree = at < 0 ? here( '../../..' ) : path.resolve( process.argv[ at + 1 ] );
 const part = process.argv.slice( 2 ).filter( ( a, i ) => a !== '--tree' && i !== at - 1 )[ 0 ] || '';
 const stock = pristine();
-
-function pristine() {
-
-	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
-	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
-	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', here( '../../..' ), 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
-	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
-	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; } // another run was first
-	return dir;
-
-}
 
 const play = ( t, second, which, shipped = '' ) => new Promise( done => {
 
