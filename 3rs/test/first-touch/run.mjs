@@ -20,9 +20,9 @@
 //   --one SEED    one case, with the first difference; --shrink cuts it down; --log prints both logs around it
 //   --tree DIR    another checkout of 3rs in place of this one
 //   --keep N      stop after N different signatures (default 40); every signature is shrunk and printed once
-// Pristine stock three (3rs/stock.mjs) is taken from git (STOCK_REF) into the temp directory, or from STOCK_TREE. Exit 1 on any difference.
+// Pristine stock three (3rs/stock.mjs) is taken from git, or from STOCK_TREE. Exit 1 on any difference.
 import { Worker } from 'node:worker_threads';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +36,7 @@ import { addDepth, addPorts } from './ports.mjs';
 import { addNews } from './news.mjs';
 import { addMuted } from './muted.mjs';
 import { addPanes } from './panes.mjs';
-import { STOCK_REF, STOCK_REVISION } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
+import { STOCK_REVISION, pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 // Browsers have Float16Array, which r188's Float16BufferAttribute holds; Node 22 has it behind a flag: the same command again, with the flag
 if ( typeof Float16Array === 'undefined' && /^v2[23]\./.test( process.version ) && ! process.execArgv.includes( '--js-float16array' ) ) {
@@ -54,19 +54,6 @@ const here = path.dirname( fileURLToPath( import.meta.url ) ), tree = path.resol
 function opt0( k, d ) { const i = process.argv.indexOf( '--' + k ); return i < 0 ? d : process.argv[ i + 1 ]; }
 const args = process.argv.slice( 2 );
 const has = k => args.includes( '--' + k ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
-
-function pristine() {
-
-	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + '-' + os.userInfo().uid );
-	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
-	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', tree, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ) );
-	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
-	try { fs.renameSync( tmp, dir ); } catch ( e ) { fs.rmSync( tmp, { recursive: true } ); if ( ! fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) throw e; } // another run was first
-	return dir;
-
-}
 
 // --all: nothing left out; --behind NAME: everything known left out but NAME, to see that nothing else hides behind it
 const avoid = has( 'all' ) ? [] : KNOWN.filter( k => k.name !== opt( 'behind', '' ) ).map( k => k.avoid );

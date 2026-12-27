@@ -66,6 +66,8 @@ Three rules that surprise people:
 
 ## Where to start
 
+Before you port a function, ask the code graph what it touches: `node 3rs/graph/graph.mjs touch Class.method` ([`graph/README.md`](graph/README.md)).
+
 The per-frame render path (matrix → cull → model-view → shadow → submit) is serial work: each step edits the
 same renderer files and builds on the one before. The maintainer drives it. Until the render seam is written
 into `SEAM.md`, the open work for contributors is in organs that do not write state the renderer reads:
