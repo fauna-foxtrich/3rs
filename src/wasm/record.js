@@ -20,6 +20,7 @@ import ReferenceNode from '../nodes/accessors/ReferenceNode.js';
 import ReferenceBaseNode from '../nodes/accessors/ReferenceBaseNode.js';
 import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
+import { answers } from './stockUpdate.js';
 
 // u32 words of a record, see record.rs
 const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_WORDS = 136;
@@ -362,6 +363,7 @@ function wantsAssist( { object, bundle } ) {
 export function assistBegin( renderObject ) {
 
 	assist = null; took = 0; began = null;
+	answers.normal = assistNormal;
 	if ( current === null || wantsAssist( renderObject ) === false ) { if ( renderObject._assist !== null ) renderObject._assist.fresh = false; return; }
 
 	const { object } = renderObject, h = object[ kSlot ], r = renderObject._assist;

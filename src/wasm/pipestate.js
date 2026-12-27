@@ -94,7 +94,7 @@ function read( m, row ) {
 
 	MEM_U32[ at + S_KINDS ] = low; MEM_U32[ at + S_KINDS + 1 ] = high;
 	slab.crossings ++;
-	return slab.kernel.state_put( at * 4 ) >>> 0;
+	return slab.kernel.state_put( at * 4, FIELDS ) >>> 0;
 
 }
 

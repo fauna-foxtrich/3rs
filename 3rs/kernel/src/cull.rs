@@ -303,13 +303,12 @@ fn list_of(l: u32, common: bool) -> (u32, u8) {
 struct Sp<'a> {
     rw: Rows,
     cap: usize,
-    pl: &'a [f64; 24],
     pj: &'a [f64; 16],
     want_z: bool,
     reversed: bool,
     common: bool,
     nocull: bool,
-    frusta: *const [f64; 24], // null: `pl` alone
+    frusta: *const [f64; 24], // one, but for an ArrayCamera
     nfrusta: usize,
     stamp: u32,
     ext: *const Ext,
@@ -370,7 +369,7 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
         return n + 1;
     }
     let x = &*x;
-    if culled && !if c.frusta.is_null() { sphere_inside(c.pl, *ws, *ws.add(1), *ws.add(2), *ws.add(3)) } else { seen_by_one(c.frusta, c.nfrusta, ws) } {
+    if culled && !seen_by_one(c.frusta, c.nfrusta, ws) {
         return n;
     }
     let m = if grouped { pair.n } else { x.n } as usize;
@@ -536,14 +535,13 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let mut sp = Sp {
         rw,
         cap,
-        pl: &pl,
         pj: &pj,
         want_z,
         reversed,
         common,
         nocull,
-        frusta,
-        nfrusta: pr.nfrusta as usize,
+        frusta: if frusta.is_null() { &pr.planes } else { frusta },
+        nfrusta: if frusta.is_null() { 1 } else { pr.nfrusta as usize },
         stamp,
         ext: pr.ext,
         next: pr.next as usize,

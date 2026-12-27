@@ -670,20 +670,6 @@ function ensureScratch( count ) {
 
 }
 
-// an ArrayCamera's frustums, 24 numbers each ( WebGPURenderer )
-let bFrusta = 0, frustaCap = 0;
-
-function ensureFrusta( n ) {
-
-	if ( n <= frustaCap ) return true;
-	if ( bFrusta !== 0 ) slab.free( bFrusta );
-	const cap = Math.max( n, 6 );
-	bFrusta = slab.tryMalloc( cap * 192 );
-	frustaCap = bFrusta === 0 ? 0 : cap;
-	return bFrusta !== 0;
-
-}
-
 // the sort's scratch: KEY_BYTES per row (cull.rs), 16-aligned, sized for the largest table sorted
 const KEY_BYTES = 36;
 let keysCap = 0, bKeysBlock = 0, bKEYS = 0;
@@ -1058,20 +1044,7 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 
 	}
 
-	if ( how !== null && how.array !== null ) { // room for them: cullCommon
-
-		const frustums = how.array._frustums, n = how.array._count;
-
-		for ( let i = 0; i < n; i ++ ) for ( let j = 0; j < 6; j ++ ) {
-
-			const plane = frustums[ i ].planes[ j ], v = plane.normal, p = ( bFrusta >>> 3 ) + i * 24 + j * 4;
-			F64[ p ] = v.x; F64[ p + 1 ] = v.y; F64[ p + 2 ] = v.z; F64[ p + 3 ] = plane.constant;
-
-		}
-
-		U32[ P_U32 + 22 ] = bFrusta; U32[ P_U32 + 23 ] = n;
-
-	}
+	if ( how !== null && how.array !== null ) how.putFrusta( how.array );
 
 	const pe = projScreenMatrix.elements;
 	for ( let j = 0; j < 16; j ++ ) F64[ P_F64 + 24 + j ] = pe[ j ];
@@ -1141,7 +1114,7 @@ export function cullCommon( scene, camera, sortObjects, customSort, list, state,
 
 	const ord = ex === null || scene[ kC ] === undefined || ( lent( scene ) === false && kidsOf( scene ).length === 0 ) ? null : orderOf( scene );
 	if ( ord === null || ord.partial === true || ord.count <= TINY ) { how.coverage.declined ++; if ( ord === null || ord.count <= TINY ) how.stats.small ++; return 0; }
-	if ( how.array !== null && ensureFrusta( how.array._count ) === false ) { how.coverage.declined ++; return 0; }
+	if ( how.array !== null && how.roomFor( how.array._count ) === false ) { how.coverage.declined ++; return 0; }
 	return cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, 0, depth, tbl, ord, how );
 
 }
