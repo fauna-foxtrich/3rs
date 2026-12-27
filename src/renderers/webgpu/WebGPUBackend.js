@@ -3,6 +3,7 @@ import { worldRead, worldStamp } from '../../wasm/slab.js'; // 3rs: an object's 
 // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
 
 import { recordFace } from '../../wasm/record.js';
+import { materialState, contextState, pipeCoverage } from '../../wasm/pipestate.js';
 import { GPUFeatureName, GPULoadOp, GPUStoreOp, GPUIndexFormat, GPUTextureViewDimension, GPUFeatureMap, GPUShaderStage } from './utils/WebGPUConstants.js';
 
 import WGSLNodeBuilder from './nodes/WGSLNodeBuilder.js';
@@ -2481,12 +2482,6 @@ class WebGPUBackend extends Backend {
 
 		const utils = this.utils;
 
-		const sampleCount = utils.getSampleCountRenderContext( renderObject.context );
-		const colorSpace = utils.getCurrentColorSpace( renderObject.context );
-		const colorFormat = utils.getCurrentColorFormats( renderObject.context ).join();
-		const depthStencilFormat = utils.getCurrentDepthStencilFormat( renderObject.context );
-		const primitiveTopology = utils.getPrimitiveTopology( object, material );
-		const stripIndexFormat = utils.getStripIndexFormat( object, geometry );
 		let frontFaceCW = false;
 
 		if ( object.isMesh ) {
@@ -2510,6 +2505,29 @@ class WebGPUBackend extends Backend {
 
 		}
 
+		// 3rs: what belongs to the material and to the context, each as a number that stands for its values
+
+		const pipe = materialState( material ), formats = pipe === 0 ? 0 : contextState( renderObject.context, utils );
+
+		if ( pipe !== 0 && data.pipeState === pipe && data.pipeFormats === formats && data.frontFaceCW === frontFaceCW && data.geometryVersion === renderObject.geometryVersion &&
+			data.clippingContextCacheKey === renderObject.clippingContextCacheKey && ( object.isMesh === true || (
+			data.primitiveTopology === utils.getPrimitiveTopology( object, material ) && data.stripIndexFormat === utils.getStripIndexFormat( object, geometry ) ) )
+		) {
+
+			pipeCoverage.handled ++;
+			return false;
+
+		}
+
+		pipeCoverage.declined ++;
+		data.pipeState = pipe; data.pipeFormats = formats; // three's own notes are these from here on
+
+		const sampleCount = utils.getSampleCountRenderContext( renderObject.context );
+		const colorSpace = utils.getCurrentColorSpace( renderObject.context );
+		const colorFormat = utils.getCurrentColorFormats( renderObject.context ).join();
+		const depthStencilFormat = utils.getCurrentDepthStencilFormat( renderObject.context );
+		const primitiveTopology = utils.getPrimitiveTopology( object, material );
+		const stripIndexFormat = utils.getStripIndexFormat( object, geometry );
 		let needsUpdate = false;
 
 		if ( data.material !== material || data.materialVersion !== material.version ||

@@ -183,3 +183,37 @@ pub unsafe extern "C" fn record_put(list: *const u32, n: usize) {
         i += 1;
     }
 }
+
+/// Organ "pipestate" (src/wasm/pipestate.js): what of a material its pipelines depend on. `kinds`: two bits a value, for what is not a number.
+#[repr(C)]
+pub struct State {
+    pub number: u32, // of the content; 0: never read
+    pub pad: u32,
+    pub kinds: [u32; 2],
+    pub was: [u32; 2],
+    pub next: [f64; STATE],
+    pub now: [f64; STATE],
+}
+const STATE: usize = 27;
+static mut STATES: u32 = 0;
+
+/// The glue has written `next` and `kinds`. A content that is not the last one (`!==`: -0 is 0, NaN never the same) gets a new number, unlike any other row's.
+#[no_mangle]
+pub unsafe extern "C" fn state_put(s: *mut State) -> u32 {
+    let s = &mut *s;
+    let mut same = s.number != 0 && s.kinds[0] == s.was[0] && s.kinds[1] == s.was[1];
+    let mut i = 0;
+    while i < STATE {
+        let v = *s.next.as_ptr().add(i);
+        let now = s.now.as_mut_ptr().add(i);
+        same &= v == *now;
+        *now = v;
+        i += 1;
+    }
+    if !same {
+        s.was = s.kinds;
+        STATES = STATES.wrapping_add(1).max(1);
+        s.number = STATES;
+    }
+    s.number
+}

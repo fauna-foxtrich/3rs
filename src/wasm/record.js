@@ -120,6 +120,9 @@ const lists = new WeakMap(); // render context -> WeakMap: render list -> List
 const registry = /*@__PURE__*/ new FinalizationRegistry( list => { if ( list.size > 0 ) slab.free( list.at * 4 ); } );
 let current = null; // the list being drawn; null: three's way
 
+/** Is a list being drawn in which every call of user code moves the epoch? */
+export function listKnown() { return current !== null; }
+
 /** Before a render list is drawn. `known`: by three's own function. Returns what recordListEnd wants back. */
 export function recordList( context, renderList, known ) {
 

@@ -2,6 +2,7 @@ import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, recordList, recordListEnd, recordPublish, recordRefreshed } from '../../wasm/record.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
+import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
 import Attributes from './Attributes.js';
 import Geometries from './Geometries.js';
@@ -3802,7 +3803,7 @@ class Renderer {
 
 			for ( const { material } of doublePassList ) {
 
-				material.side = BackSide;
+				material.side = BackSide; materialWritten( material ); // 3rs
 
 			}
 
@@ -3812,7 +3813,7 @@ class Renderer {
 
 			for ( const { material } of doublePassList ) {
 
-				material.side = FrontSide;
+				material.side = FrontSide; materialWritten( material ); // 3rs
 
 			}
 
@@ -3822,7 +3823,7 @@ class Renderer {
 
 			for ( const { material } of doublePassList ) {
 
-				material.side = DoubleSide;
+				material.side = DoubleSide; materialWritten( material ); // 3rs
 
 			}
 
@@ -4175,6 +4176,7 @@ class Renderer {
 			}
 
 			material = overrideMaterial;
+			materialWritten( material ); // 3rs
 
 		}
 
@@ -4184,13 +4186,13 @@ class Renderer {
 
 		if ( material.transparent === true && material.side === DoubleSide && isSinglePass === false ) {
 
-			material.side = BackSide;
+			material.side = BackSide; materialWritten( material ); // 3rs
 			this._handleObjectFunction( object, material, scene, camera, lightsNode, group, clippingContext, 'backSide' ); // create backSide pass id
 
-			material.side = FrontSide;
+			material.side = FrontSide; materialWritten( material ); // 3rs
 			this._handleObjectFunction( object, material, scene, camera, lightsNode, group, clippingContext, passId ); // use default pass id
 
-			material.side = DoubleSide;
+			material.side = DoubleSide; materialWritten( material ); // 3rs
 
 		} else {
 
@@ -4206,6 +4208,7 @@ class Renderer {
 			scene.overrideMaterial.depthNode = materialDepthNode;
 			scene.overrideMaterial.positionNode = materialPositionNode;
 			scene.overrideMaterial.side = materialSide;
+			materialWritten( scene.overrideMaterial ); // 3rs
 			scene.overrideMaterial.displacementMap = materialDisplacementMap;
 			scene.overrideMaterial.displacementScale = materialDisplacementScale;
 			scene.overrideMaterial.displacementBias = materialDisplacementBias;
