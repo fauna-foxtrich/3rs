@@ -4352,7 +4352,7 @@ class Renderer {
 
 				const ran = nodeFrame.ran; // 3rs
 				this._nodes.updateAfter( renderObject );
-				if ( nodeFrame.ran !== ran || ( hasNode && nodesLoud( renderObject ) ) ) userRan();
+				if ( nodeFrame.ran !== ran || nodesLoud( renderObject ) ) userRan();
 
 			}
 

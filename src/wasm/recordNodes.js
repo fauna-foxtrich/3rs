@@ -387,7 +387,7 @@ export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 }
 
 /** After the draw: did an update that comes after it run user code? */
-export function nodesLoud( renderObject ) { const f = renderObject.getMonitor().nodeFacts; return f !== undefined && f.loud; }
+export function nodesLoud( renderObject ) { const f = renderObject.getMonitor().nodeFacts; return f !== undefined ? f.loud : renderObject.getNodeBuilderState().updateAfterNodes.length > 0; } // ( without facts: a shadow material with nodes of the user's )
 
 const _nothing = { worldMatrix: /*@__PURE__*/ new Matrix4(), worldStamp: - 1 }; // three keeps no notes of these objects
 const _normal = /*@__PURE__*/ new Matrix3(), _world = /*@__PURE__*/ new Matrix4();

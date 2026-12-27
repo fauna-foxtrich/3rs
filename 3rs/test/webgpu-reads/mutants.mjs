@@ -135,7 +135,7 @@ const nodes = [
 	[ 'nodes: quick before the render\'s own updates have run', M, 'sync.render === nodeFrame.renderId && sync.epoch === epoch &&', '' ],
 	[ 'nodes: callbacks per object are quick', M, 'if ( facts.loud ) facts.quick = false;', '' , 'if ( quiet( n ) === false ) facts.loud = true;', '' ],
 	[ 'nodes: a node is as it was built, for ever', M, 'stillSo( facts ) === false', 'false' ],
-	[ 'nodes: callbacks per object do not concern the others', M, 'if ( facts.loud || nodeFrame.ran !== ran ) userRan();', 'if ( nodeFrame.ran !== ran ) userRan();', 'return f !== undefined && f.loud;', 'return false;' ],
+	[ 'nodes: callbacks per object do not concern the others', M, 'if ( facts.loud || nodeFrame.ran !== ran ) userRan();', 'if ( nodeFrame.ran !== ran ) userRan();', 'return f !== undefined ? f.loud :', 'return f !== undefined ? false :' ],
 	[ 'nodes: learned although the matrices do not belong together', M, 'if ( a[ normal.offset + ( i / 3 | 0 ) * 4 + i % 3 ] !== e[ i ] ) return;', ';' ],
 	[ 'nodes: buffers and arrays are not written', M, 'for ( const g of r.groups ) bindings._update( g, r.bindings );', '' ],
 	[ 'nodes: the halves do not swap', M, 'U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
