@@ -17,13 +17,15 @@ const repo = fileURLToPath( new URL( '..', import.meta.url ) );
 // (or trunk's), for harnesses that bundle or launch a browser from the stock tree.
 const LEAN = [ 'src', 'package.json' ], FULL = [ 'src', 'package.json', 'build', 'examples/jsm', 'utils' ];
 
-export function pristine( { full = false } = {} ) {
+export function pristine( { full = false, ref = STOCK_REF } = {} ) {
 
 	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), '3rs-pristine-' + STOCK_REF + ( full ? '-full' : '' ) + '-' + os.userInfo().uid );
+	// not in the temporary folder: a cleaner there takes single old files out of the tree and leaves the rest
+	const cache = path.join( process.env.XDG_CACHE_HOME || path.join( os.homedir(), '.cache' ), '3rs' ); fs.mkdirSync( cache, { recursive: true } );
+	const dir = path.join( cache, 'pristine-' + ref + ( full ? '-full' : '' ) );
 	if ( fs.existsSync( path.join( dir, 'src/Three.js' ) ) ) return dir;
 	const tmp = fs.mkdtempSync( dir + '-' );
-	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', repo, 'archive', STOCK_REF, ...( full ? FULL : LEAN ) ], { maxBuffer: 1 << 30 } ) );
+	fs.writeFileSync( path.join( tmp, 'a.tar' ), execFileSync( 'git', [ '-C', repo, 'archive', ref, ...( full ? FULL : LEAN ) ], { maxBuffer: 1 << 30 } ) );
 	execFileSync( 'tar', [ 'xf', 'a.tar' ], { cwd: tmp } );
 	fs.rmSync( path.join( tmp, 'a.tar' ) );
 	if ( full ) {
