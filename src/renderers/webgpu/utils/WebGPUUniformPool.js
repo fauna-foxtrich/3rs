@@ -20,7 +20,19 @@ const FIRST_PAGE = 16384, LAST_PAGE = 1048576;
 const LARGEST = 1024; // a larger block has a buffer of its own
 
 // freed with the page, at the latest
-function allocate( page, size ) { try { return slab.mallocFor( page, size ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return 0; throw e; } }
+function allocate( page, size ) {
+
+	try {
+
+		return slab.mallocFor( page, size );
+
+	} catch ( e ) {
+
+		if ( e instanceof slab.OutOfMemory ) return 0; throw e;
+
+	}
+
+}
 
 class Page {
 
@@ -46,7 +58,11 @@ class Page {
 		if ( this.address !== 0 ) {
 
 			recordSettle();
-			if ( this.generation !== slab.generation ) { this.view = new Uint32Array( slab.buffer, this.address, this.size / 4 ); this.generation = slab.generation; }
+			if ( this.generation !== slab.generation ) {
+
+				this.view = new Uint32Array( slab.buffer, this.address, this.size / 4 ); this.generation = slab.generation;
+
+			}
 
 		}
 
@@ -264,7 +280,11 @@ class WebGPUUniformPool {
 
 			// begin and finish of a pass are in one synchronous call: what is still open afterwards has thrown and will not be submitted
 
-			if ( this.leaving.length === 1 ) queueMicrotask( () => { this.open.clear(); this.submitted( null ); } );
+			if ( this.leaving.length === 1 ) queueMicrotask( () => {
+
+				this.open.clear(); this.submitted( null );
+
+			} );
 
 		} else this.submitted( null );
 

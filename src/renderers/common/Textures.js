@@ -466,7 +466,11 @@ class Textures extends DataMap {
 
 					}
 
-					if ( texture.onUpdate ) { userRan(); texture.onUpdate( texture ); }
+					if ( texture.onUpdate ) {
+
+						userRan(); texture.onUpdate( texture );
+
+					}
 
 				}
 

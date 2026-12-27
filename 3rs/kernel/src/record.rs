@@ -40,7 +40,7 @@ const P_NORMAL: u32 = 2;
 
 const X_W: u8 = 2; // Meta.exposed: user code holds the world Matrix4
 
-#[inline(always)]
+#[inline(never)]
 unsafe fn put(r: &mut Record) {
     if r.flags & K_DUE == 0 {
         return;
@@ -86,7 +86,7 @@ fn normal_matrix(t: &[f64; W]) -> [f64; N] {
     ]
 }
 
-#[inline(always)]
+#[inline(never)] // ( twice the size otherwise )
 unsafe fn run(r: &mut Record) {
     if r.flags & K_KNOWN == 0 {
         r.result = S_NONE;
@@ -182,10 +182,4 @@ pub unsafe extern "C" fn record_put(list: *const u32, n: usize) {
         put(&mut *(*list.add(i) as usize as *mut Record));
         i += 1;
     }
-}
-
-/// Bytes of a record, for the glue.
-#[no_mangle]
-pub extern "C" fn record_size() -> usize {
-    core::mem::size_of::<Record>()
 }

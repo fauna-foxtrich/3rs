@@ -1074,7 +1074,11 @@ class NodeMaterialObserver {
 		if ( note === undefined ) {
 
 			const made = note = { epoch, version: 0, call: - 1, observer: null, wireframe: false, data: notes === _materialNotes ? this.createMaterialData( of ) : this.createGeometryData( of ) };
-			if ( notes === _geometryNotes ) of.addEventListener( 'dispose', () => { made.version ++; } );
+			if ( notes === _geometryNotes ) of.addEventListener( 'dispose', () => {
+
+				made.version ++;
+
+			} );
 			notes.set( of, note );
 
 		}
