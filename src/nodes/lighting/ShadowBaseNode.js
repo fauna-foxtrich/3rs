@@ -1,3 +1,5 @@
+import { shadowFunction, userRan } from '../../wasm/record.js'; // 3rs
+import { Object3D } from '../../core/Object3D.js';
 import Node from '../core/Node.js';
 import NodeMaterial from '../../materials/nodes/NodeMaterial.js';
 import ChainMap from '../../renderers/common/ChainMap.js';
@@ -9,6 +11,7 @@ import { NoBlending, VSMShadowMap } from '../../constants.js';
 const _shadowMaterialLib = /*@__PURE__*/ new WeakMap();
 const _shadowRenderObjectLibrary = /*@__PURE__*/ new ChainMap();
 const _shadowRenderObjectKeys = [];
+const { onBeforeShadow: stockBeforeShadow, onAfterShadow: stockAfterShadow } = /*@__PURE__*/ ( () => Object3D.prototype )(); // 3rs: three's own, empty
 
 /**
  * Retrieves or creates a shadow material for the given light source.
@@ -83,19 +86,23 @@ const _getShadowRenderObjectFunction = ( renderer, shadow, shadowType ) => {
 
 	if ( renderObjectFunction === undefined || renderObjectFunction.shadowType !== shadowType ) {
 
-		renderObjectFunction = ( object, scene, _camera, geometry, material, group, lightsNode, clippingContext, passId ) => {
+		renderObjectFunction = shadowFunction( ( object, scene, _camera, geometry, material, group, lightsNode, clippingContext, passId ) => {
 
 			if ( object.castShadow === true || ( object.receiveShadow && shadowType === VSMShadowMap ) ) {
 
+				const { onBeforeShadow } = object; // 3rs
 				object.onBeforeShadow( renderer, object, _camera, shadow.camera, geometry, scene.overrideMaterial, group );
+				if ( onBeforeShadow !== stockBeforeShadow ) userRan();
 
 				renderer.renderObject( object, scene, _camera, geometry, material, group, lightsNode, clippingContext, passId );
 
+				const { onAfterShadow } = object; // 3rs
 				object.onAfterShadow( renderer, object, _camera, shadow.camera, geometry, scene.overrideMaterial, group );
+				if ( onAfterShadow !== stockAfterShadow ) userRan();
 
 			}
 
-		};
+		} );
 
 		renderObjectFunction.shadowType = shadowType;
 

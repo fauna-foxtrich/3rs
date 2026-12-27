@@ -125,6 +125,7 @@ class RenderObject {
 		this._chainMap = null;
 
 		this._record = null; // 3rs: what the kernel knows of it ( src/wasm/record.js )
+		this._assist = null; // 3rs: likewise, for one that three refreshes at every draw
 
 		/**
 		 * Renderer component for managing geometries.
