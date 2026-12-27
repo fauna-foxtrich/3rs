@@ -2,10 +2,11 @@
 import { cases } from './cases.mjs';
 import { recordCases } from './record.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
+import { kindCases, kindProgram } from './kinds.mjs';
 const W = 320, H = 180;
 window.play = async ( name, tree, pool ) => {
 
-	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? poolProgram( + name.slice( 6 ) ) : cases[ name ] ?? recordCases[ name ] ?? poolCases[ name ];
+	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'randomKinds' ) ? kindProgram( + name.slice( 11 ) ) : name.startsWith( 'random' ) ? poolProgram( + name.slice( 6 ) ) : cases[ name ] ?? recordCases[ name ] ?? kindCases[ name ] ?? poolCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );

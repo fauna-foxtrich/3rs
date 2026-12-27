@@ -44,11 +44,31 @@ making or rebuilding a render object; `texture.onUpdate`. It is meant to move to
 changes are therefore read again; matrices it moves show in the version in any case.
 
 **What declines** (three's code, whole; the record is forgotten and learned again at the next refresh): node materials with custom nodes and
-everything with an object update we do not know; glass (`transmission`: its node writes per object); skinning, morphs, instancing, batching, sprites; velocity; bundles; `highPrecision`; shadow maps (their
-material has a custom node, so three refreshes every object every time); matrices that user code holds, own accessors and Proxies that answer with another matrix;
+everything with an object update we do not know; glass (`transmission`: its node writes per object); velocity; bundles; `highPrecision`; an override material that is lent numbers or maps of the object's own
+(`alphaTest`, `alphaMap`, displacement: `LENT`); what "Parts" below says; matrices that user code holds, own accessors and Proxies that answer with another matrix;
 NaN; objects without a slot; the first object of each builder state in each render.
 
 **three's side stays readable.** While a record is ahead, `binding.values` and `binding.buffer` fill themselves when read, and so do the pool's words. The observer's
 copy of the matrix is brought up to date when three takes over. Seen from outside, three things differ: the values of the *shared* nodes `modelWorldMatrix` and `modelNormalMatrix`
 (three leaves the last refreshed object's numbers there, we the last one *three* refreshed); a raw `binding.buffer` array that user code kept from earlier; an accessor or
 Proxy put on a *material*, which is read once per render and epoch, not once per moved object.
+
+## Parts: what is drawn otherwise than a plain mesh in a plain pass
+
+A switch each, all on by default: `off: [ 'record-shadow' ]`, `'record-instances'`, `'record-skins'` (skins and morphs), `'record-sprites'`. `off: [ 'record' ]` ends them all. Counters: `partCoverage` in `record.js`.
+Cases `kind*`, programs `randomKinds*` (`test/webgpu-reads/kinds.mjs`), `mutants.mjs --kinds [--short]`.
+
+**Shadow maps: a record, as in a plain pass.** The shadow material has a node of three's own (black), so three refreshes every object in every shadow map, moved or not. `NodeMaterialObserver.shadowTurn` answers instead, for SAME and for MOVED.
+The material is shared, and `Renderer.renderObject` lends it numbers of each object's own material; so no notes: every number in the block is compared at every turn (`recordScalars`). What is left of three's refresh is the look at the attributes.
+The list is known because three's own function for shadow objects says so (`shadowFunction` in `ShadowBaseNode`); own `onBeforeShadow` / `onAfterShadow` move the epoch. The first object of each shadow map goes to three.
+Declines: a texture or a value of the user's in the block (`map` with `alphaTest`, displacement maps, `castShadowPositionNode` with a uniform), skins, morphs, batches (these get the assist).
+
+**InstancedMesh and sprites: the plain record**, with one more note: which instance attributes and which versions, or the sprite's center. The attributes are looked at at every turn, since another object's look does not cover them.
+Declines: instance data in a uniform or storage buffer, a morph texture, dynamic usage in a plain pass (three refreshes those every time: assist).
+
+**Skins, morphs, batches, dynamic instances: the assist.** three refreshes them whole at every draw for what else they bring, and goes on doing so. Only two answers come from the kernel, from the same call at the top of the list: "has the world matrix changed",
+with its numbers (`assistWorld`, in `UniformsGroup.updateMatrix4`), and the normal matrix (`assistNormal`, in `modelNormalMatrix`), and with them the front face. It is a record of its own (`renderObject._assist`) and depends on no epoch: each number is checked where it is used
+(slot version, the uniform shows the object's own matrix). After the refresh the halves swap if three used both; if not, the record is learned from the block, unless the object moved meanwhile. The rest stays JavaScript:
+`bindMatrix` and its inverse, influences, a batch's draw list in a nested render.
+
+**Bone matrices are not computed twice.** WebGPURenderer calls `Skeleton.update` once per frame and skeleton, and that is the anim organ's (`skeletonUpdate`); `kindSkinned` asserts it. The bone texture's upload is three's.
