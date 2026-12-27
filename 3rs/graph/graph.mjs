@@ -2,7 +2,9 @@
 // The code graph of 3rs: who reads, writes, calls and imports what, from three's JavaScript into the Rust kernel.
 // README.md says what it answers and what it cannot see. Built in memory from the working tree at each run: nothing is stored.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { jsGraph, jsFiles, importsOf } from './js.mjs';
 import { rustGraph } from './rust.mjs';
@@ -432,6 +434,18 @@ const print = {
 
 };
 
+// The release's src, unpacked for this run and removed after it. Not pristine() of stock.mjs: its copy lives on in /tmp, where a
+// cleaner can take the files nobody has read for a while, and a file that is gone would read as "nobody writes this field".
+async function stockTree() {
+
+	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
+	const { STOCK_REF } = await import( '../stock.mjs' ), dir = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-graph-stock-' ) );
+	process.on( 'exit', () => fs.rmSync( dir, { recursive: true, force: true } ) );
+	execFileSync( 'tar', [ 'x', '-C', dir ], { input: execFileSync( 'git', [ '-C', here, 'archive', STOCK_REF, 'src' ], { maxBuffer: 1 << 30 } ) } );
+	return dir;
+
+}
+
 async function main( argv ) {
 
 	const o = { also: [] }, names = [];
@@ -449,7 +463,7 @@ async function main( argv ) {
 	if ( ! ( cmd in print ) || ( ! name && cmd !== 'kernel' ) || ( o.depth !== undefined && ! ( o.depth >= 1 ) ) ) throw new Error( USAGE );
 	const trees = [];
 	if ( ! o.stock || o.both ) trees.push( [ '3rs', o.root ?? here ] );
-	if ( o.stock || o.both ) trees.push( [ 'stock', ( await import( '../stock.mjs' ) ).pristine() ] );
+	if ( o.stock || o.both ) trees.push( [ 'stock', await stockTree() ] );
 	for ( const [ label, root ] of trees ) {
 
 		const g = new Graph( root, o.also );

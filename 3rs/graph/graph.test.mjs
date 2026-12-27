@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Graph } from './graph.mjs';
 
@@ -138,5 +139,13 @@ test( 'imports', () => {
 	assert.ok( g.imports( 'src/core/Object3D.js', { by: true } ).by.some( x => x.file === 'src/objects/Mesh.js' ) );
 	assert.equal( g.imports( 'src/Three.js', { to: 'wasm/submit.js' } ).path[ 0 ].file, 'src/Three.js' );
 	assert.deepEqual( g.imports( 'src/Three.WebGPU.js' ).missing, [] );
+
+} );
+
+test( 'stock: the whole release, in both its renderers', () => {
+
+	const r = JSON.parse( execFileSync( process.execPath, [ path.join( root, '3rs/graph/graph.mjs' ), 'fields', 'updateNodes', '--stock', '--json' ], { maxBuffer: 1 << 28, env: { ...process.env, STOCK_TREE: '' } } ) );
+	assert.ok( r.rows.some( x => x.fn === 'NodeManager.updateForRender' && x.kind === 'read' ) );
+	assert.ok( r.rows.some( x => x.fn === 'NodeBuilder.buildUpdateNodes' && x.kind === 'contents' ) );
 
 } );
