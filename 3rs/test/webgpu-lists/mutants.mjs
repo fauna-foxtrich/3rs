@@ -35,7 +35,7 @@ const mutants = [
 	[ 'a bundle is recorded every time', P, 'if ( renderer._bundleNeedsUpdate( object, renderBundleData ) === false ) return null;', '' ],
 	// array cameras, compileAsync, LineLoops, transitions
 	[ 'an array camera culls with its own frustum', P, '( array ? R_ARRAY : 0 )', '0' ],
-	[ 'an array camera sees through its first alone', C, 'U32[ P_U32 + 23 ] = n;', 'U32[ P_U32 + 23 ] = Math.min( n, 1 );' ],
+	[ 'an array camera sees through its first alone', P, 'U32[ cullParams + 23 ] = n;', 'U32[ cullParams + 23 ] = Math.min( n, 1 );' ],
 	[ 'sprites and arrays by its own frustum', K, 'frusta: if frusta.is_null() { &pr.planes } else { frusta },', 'frusta: &pr.planes,', 'nfrusta: if frusta.is_null() { 1 } else { pr.nfrusta as usize },', 'nfrusta: 1,' ],
 	[ 'compiled lists are sorted', P, 'compile || !! ( renderer', '!! ( renderer' ],
 	[ 'a LineLoop says nothing', P, "error( 'Renderer: Objects of type THREE.LineLoop", "( () => {} )( 'Renderer: Objects of type THREE.LineLoop" ],
