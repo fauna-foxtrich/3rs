@@ -1,7 +1,8 @@
 // The programs of run.mjs --pool on a real WebGPU adapter: after each frame the canvas texture of stock three and of this tree with the uniform pool
 // on must be the same, byte for byte, and WebGPU must refuse nothing here that it accepts there. The stub of run.mjs checks neither what WebGPU
 // accepts nor what a shader reads.
-//   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] [--stock DIR] [--real] [--nopool] [--log]     Exit 1 on any difference.
+//   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] [--stock DIR] [--real] [--nopool] [--both] [--log]     Exit 1 on any difference.
+//   --both: a WebGLRenderer in the same page draws the same scene in turn with the other ( both.mjs ); both pictures are compared
 // Chrome's software adapter, or with --real the machine's own (Mac). CHROME, PUPPETEER_FROM as in bench-webgpu/run.mjs.
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import { serve } from '../../bench-survey/server.mjs';
 import { pristine } from '../../stock.mjs';
 import { cases } from './cases.mjs';
 import { poolCases, disposedWhileDrawn } from './pool.mjs';
+import { bothCases } from './both.mjs';
 
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
 const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' ), port = + ( process.env.BENCH_PORT || 8867 );
@@ -17,24 +19,36 @@ const stock = opt( 'stock' ) ?? pristine();
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 'package.json' ) )( 'puppeteer' );
 const srv = await serve( { '/@here/': here + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': root + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
-const names = [ ...Object.keys( cases ), ...Object.keys( poolCases ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => 'random' + ( + opt( 'seed', 1 ) + i ) ) ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
-let bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter;
+const both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => 'random' + ( + opt( 'seed', 1 ) + i ) ) ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+const nopool = args.includes( '--nopool' ), kernel = {}; // what the page's kernel took ( project.js ), summed over the browsers
+const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
+let bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL;
 
 for ( let k = 0; k < names.length; k ++ ) {
 
 	if ( k % 40 === 0 ) { // a fresh browser now and then: the programs do not dispose their renderers
 
 		await browser?.close();
+		last = {}; lastGL = {};
 		browser = await puppeteer.launch( { headless: 'new', args: flags, executablePath: process.env.CHROME || undefined, protocolTimeout: 300000 } );
 		page = await browser.newPage(); await page.goto( `http://127.0.0.1:${port}/@here/pixels.html` ); await page.waitForFunction( () => window.ready );
 
 	}
 
-	const name = names[ k ], one = here => page.evaluate( ( n, t, p ) => window.play( n, t, p ), name, here ? '/@new/' : '/@stock/', here && ! args.includes( '--nopool' ) ), a = await one( false ), b = await one( true );
+	const name = names[ k ], one = here => page.evaluate( ( n, t, p, w ) => window.play( n, t, p, w ), name, here ? '/@new/' : '/@stock/', here && ! nopool, both ), a = await one( false ), b = await one( true );
 	adapter = a.adapter; frames += a.hashes.length; blank += a.hashes.filter( h => h.blank ).length; moved += new Set( a.hashes.map( h => h.hash ) ).size - 1;
 	const at = a.hashes.findIndex( ( h, i ) => h.hash !== b.hashes[ i ].hash );
 
-	if ( disposedWhileDrawn[ name ] !== undefined ) { // 3rs/TEST-DEVIATIONS.md: stock loses the frame, here it is drawn. Both are looked at
+	if ( b.kernel !== null ) { for ( const i in b.kernel ) kernel[ i ] = ( kernel[ i ] ?? 0 ) + b.kernel[ i ] - ( last[ i ] ?? 0 ); last = b.kernel; }
+
+	if ( both ) {
+
+		webgl.drawn += b.webgl.drawn; webgl.threw += b.webgl.errors.length; webgl.handled += b.webgl.handled - ( lastGL.handled ?? 0 ); webgl.declined += b.webgl.declined - ( lastGL.declined ?? 0 ); lastGL = b.webgl;
+		if ( JSON.stringify( a.webgl.errors ) !== JSON.stringify( b.webgl.errors ) || a.webgl.drawn !== b.webgl.drawn ) { bad ++; console.log( name, 'WebGL: stock', a.webgl, 'here', b.webgl ); continue; }
+
+	}
+
+	if ( ! nopool && disposedWhileDrawn[ name ] !== undefined ) { // 3rs/TEST-DEVIATIONS.md: stock loses the frame, here it is drawn. Both are looked at
 
 		const f = disposedWhileDrawn[ name ], ok = a.refused.some( r => r.frame === f && /destroyed/.test( r.message ) ) && b.refused.length === 0 && ( a.hashes[ f ].hash !== b.hashes[ f ].hash ) === ( name !== 'disposals' ) && b.hashes[ f ].blank === false;
 		console.log( name, ok ? `frame ${f}: refused by WebGPU in stock, drawn here` : 'NOT the known difference' ); lost ++;
@@ -43,12 +57,14 @@ for ( let k = 0; k < names.length; k ++ ) {
 
 	}
 
-	if ( args.includes( '--log' ) ) console.log( name, at < 0 ? 'same' : 'different at frame ' + at, 'refused in stock', JSON.stringify( a.refused ), 'here', JSON.stringify( b.refused ) );
+	if ( args.includes( '--log' ) ) console.log( name, at < 0 ? 'same' : 'different at frame ' + at, 'refused in stock', JSON.stringify( a.refused ), 'here', JSON.stringify( b.refused ), a.errors.length ? 'errors in stock ' + JSON.stringify( a.errors ) : '', a.hashes.some( h => h.blank ) ? 'empty: ' + a.hashes.map( ( h, i ) => h.blank ? i : '' ).join( ' ' ).trim() : '' );
 	const only = b.refused.filter( r => ! a.refused.some( q => q.frame === r.frame ) );
-	if ( at >= Math.min( ...a.refused.map( r => r.frame ) ) && a.refused.length > 0 && only.length === 0 && name.startsWith( 'random' ) ) { lost ++; continue; } // the same known difference: a refused frame of stock's, and what builds on it
+	if ( ! nopool && at >= Math.min( ...a.refused.map( r => r.frame ) ) && a.refused.length > 0 && only.length === 0 && name.startsWith( 'random' ) ) { lost ++; continue; } // the same known difference: a refused frame of stock's, and what builds on it
 	if ( at >= 0 || only.length ) { bad ++; console.log( name, at >= 0 ? 'DIFFERENT at frame ' + at : 'same', 'refused in stock', a.refused.slice( 0, 2 ), 'here only', only.slice( 0, 2 ) ); }
 
 }
 
 console.log( `${names.length} programs, ${frames} frames, ${moved} times another picture than the frame before, ${blank} empty; ${lost} with frames that stock loses; ${bad} bad. ${adapter}` );
-await browser.close(); srv.close(); process.exit( bad || moved === 0 ? 1 : 0 );
+console.log( 'projections:', JSON.stringify( kernel ), both ? 'WebGL: ' + JSON.stringify( webgl ) : '' );
+const idle = ! args.includes( '--only' ) && ( ! ( kernel.handled >= 4 * ( kernel.declined - kernel.small ) ) || ! ( kernel.sorts > 0 ) || ! ( kernel.shadows > 0 ) || ( both && ! ( webgl.handled > webgl.drawn / 2 && webgl.drawn > 0 ) ) ); if ( idle ) console.log( 'THE KERNEL TOOK TOO FEW' );
+await browser.close(); srv.close(); process.exit( bad || idle || moved === 0 ? 1 : 0 );

@@ -1,6 +1,8 @@
 // three's own WebGPU examples: stock three, this tree's build with the uniform pool on, and where the two differ stock again ( an example that draws
 // two pictures there judges nothing ). The pictures must be the same, and the page may report nothing that stock's does not.
 //   node 3rs/test/webgpu-reads/examples.mjs --stock DIR --new DIR --out DIR [--frames 5] [--nopool] [--readback] [--skip a,b] [--all] [name …]
+//     The new tree also draws with __3RS.smallScenes ( scenes of a few nodes go through the kernel's walk, src/wasm/project.js ), and says how often the
+//     kernel walked. Its module comes over the net: the first frames may be three's.
 //     DIR: a tree with build/, examples/, test/e2e/, utils/, node_modules     --all: also those three's own test leaves out
 // It is three's test/e2e/puppeteer.js in --make mode, from a temporary copy with substitutions, as the gate's pixels part runs it. Two things
 // differ: a page draws --frames frames, 16 ms of its clock apart, not one ( a pool's second frame is the one that matters ), and it says how
@@ -74,11 +76,12 @@ async function render( which, dir, at, some = names ) {
 	fs.rmSync( to, { recursive: true, force: true } ); fs.mkdirSync( to, { recursive: true } );
 	let inject = fs.readFileSync( path.join( tree, 'test/e2e/deterministic-injection.js' ), 'utf8' );
 	inject = must( inject, 'const now = () => 0; // frameId * 16;', 'let ticks = 0; const now = () => ticks * 16;' );
-	inject = must( inject, /window\._renderFinished = true;\s*cb\( now\(\) \);/, `if ( performance._now() - last > 50 ) { last = performance._now(); window._looped = true; if ( ++ ticks >= ${frames} ) { over = true; setTimeout( () => window._show( () => { window._renderFinished = true; } ), 60 ); } } cb( now() );` ); // callbacks of one frame share it
+	inject = must( inject, /window\._renderFinished = true;\s*cb\( now\(\) \);/, `if ( performance._now() - last > 50 ) { last = performance._now(); window._looped = true; if ( ++ ticks >= ${frames} ) { over = true; setTimeout( () => window._show( () => { const c = globalThis.__3RS?.cullStats; if ( c ) console.log( 'kernel ran ' + c.crossings + ' stock ' + c.stock ); window._renderFinished = true; } ), 60 ); } } cb( now() );` ); // callbacks of one frame share it
 	inject = must( inject, 'if ( window._renderFinished === true ) return;', 'if ( over ) return;' );
 	inject = must( inject, 'window._renderStarted = false;', 'let last = 0, over = false; window._show = f => f(); window._renderStarted = false;' );
 	if ( readback ) inject += '\n;( ' + canvases + ' )();';
 	if ( which === 'new' && ! nopool ) inject += '\n;( globalThis.__3RS ??= {} ).webgpuPool = true;';
+	if ( which === 'new' ) inject += '\n;( globalThis.__3RS ??= {} ).smallScenes = true;';
 	inject += '\n' + count;
 	const file = path.join( out, dir + '-inject.js' ); fs.writeFileSync( file, inject );
 
@@ -98,8 +101,8 @@ async function render( which, dir, at, some = names ) {
 
 }
 
-const ran = new Set(), said = {};
-const note = ( dir, text ) => { said[ dir ] = new Set( text.split( '\n' ).map( l => l.trim() ).filter( l => l && ! l.startsWith( 'Screenshot generated' ) && ! /pool ran|read back|screenshots? |List of failed|If you are sure|^at /.test( l ) ) ); for ( const m of text.matchAll( /(webgpu_\S+): (?:JSHandle:)?pool ran/g ) ) if ( dir === 'new' ) ran.add( m[ 1 ] ); };
+const ran = new Set(), walked = new Map(), said = {};
+const note = ( dir, text ) => { said[ dir ] = new Set( text.split( '\n' ).map( l => l.trim() ).filter( l => l && ! l.startsWith( 'Screenshot generated' ) && ! /pool ran|kernel ran|read back|screenshots? |List of failed|If you are sure|^at /.test( l ) ) ); for ( const m of text.matchAll( /(webgpu_\S+): (?:JSHandle:)?pool ran/g ) ) if ( dir === 'new' ) ran.add( m[ 1 ] ); for ( const m of text.matchAll( /(webgpu_\S+): (?:JSHandle:)?kernel ran (\d+) stock (\d+)/g ) ) walked.set( m[ 1 ], [ + m[ 2 ], + m[ 3 ] ] ); };
 note( 'a', await render( 'stock', 'a', port ) ); note( 'new', await render( 'new', 'new', port ) );
 
 const { Image } = await import( pathToFileURL( path.join( trees.stock, 'test/e2e/image.js' ) ).href );
@@ -120,5 +123,5 @@ for ( const n of names ) {
 
 }
 
-console.log( `${names.length} examples, ${frames} frames each: ${same} the same (${blank} of one colour), ${bad} different. The pool ran in ${ran.size}.\nnot steady in stock, not judged: ${unsteady.length ? unsteady.join( ', ' ) : 'none'}\nnot drawn by stock: ${none.length ? none.join( ', ' ) : 'none'}` );
+console.log( `${names.length} examples, ${frames} frames each: ${same} the same (${blank} of one colour), ${bad} different. The pool ran in ${ran.size}, the kernel's walk in ${[ ...walked.values() ].filter( w => w[ 0 ] > 0 ).length}; not in: ${names.filter( n => ! ( walked.get( n )?.[ 0 ] > 0 ) ).join( ', ' ) || 'none'}.\nnot steady in stock, not judged: ${unsteady.length ? unsteady.join( ', ' ) : 'none'}\nnot drawn by stock: ${none.length ? none.join( ', ' ) : 'none'}` );
 process.exit( bad || same === 0 || ( ran.size === 0 && ! nopool ) ? 1 : 0 );
