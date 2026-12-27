@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --nodes]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records; --nodes: of those for node materials.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -91,12 +91,45 @@ const recordPool = [
 	[ 'record: the page is not marked', R, 'block.page.mark( block.offset, block.offset + block.size );', '' ],
 ];
 
+
+// node materials ( 3rs/WEBGPU-SEAM.md )
+const M = 'src/wasm/recordNodes.js';
+const nodes = [
+	[ 'nodes: moved in a callback', M, 'r.known && r.turn === turn && object[ kSlot ] === h && MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( h.f - 8 ) >>> 2 ] &&', 'r.known && r.turn === turn && object[ kSlot ] === h &&' ],
+	[ 'nodes: taken in hand in a callback', M, 'MEM_U32[ ( h.f - 8 ) >>> 2 ] && worldIsSlabs( object, h );', 'MEM_U32[ ( h.f - 8 ) >>> 2 ];' ],
+	[ 'nodes: a render inside leaves another object in the frame', M, 'frame.object === renderObject.object && holds', 'holds' ],
+	[ 'nodes: the normal matrix is not shown', M, 'holds( renderObject, r, turn ) ) showNormal( r );\n		else frame', 'holds( renderObject, r, turn ) ) ;\n		else frame' ],
+	[ 'nodes: what callbacks write into the normal matrix', M, 'if ( e[ i ] !== F64[ from + i ] ) return false;', '' ],
+	[ 'nodes: what callbacks put in place of the world matrix', M, 'world.value === r.handle.mw && world[ kLive ] === r.handle &&', '' ],
+	[ 'nodes: a uniform is not compared', M, 'else if ( binding.updateByType( u ) === true ) updated = true;', '' ],
+	[ 'nodes: a uniform is not compared, quick', M, 'if ( binding.updateByType( others[ i ] ) === true ) updated = true;', ';' ],
+	[ 'nodes: a changed uniform is not sent', M, '	backend.updateBinding( binding );\n	binding.clearUpdateRanges();\n	recordShows', '	binding.clearUpdateRanges();\n	recordShows' ],
+	[ 'nodes: ranges out of order', M, 'binding.updateRanges.sort( ( x, y ) => x.start - y.start );', '' ],
+	[ 'nodes: three\'s own updates are not made, quick', M, 'for ( const n of facts.asked ) frame.updateNode( n );', '' ],
+	[ 'nodes: another texture', M, 'good = b.textureNode.value === t && t.version === b.version;', 'good = t.version === b.version;' ],
+	[ 'nodes: a texture\'s new version', M, 'good = b.textureNode.value === t && t.version === b.version;', 'good = b.textureNode.value === t;' ],
+	[ 'nodes: nobody looks at the attributes', M, 'if ( g === undefined ) _geometries', 'return false; if ( g === undefined ) _geometries' ],
+	[ 'nodes: the attributes are looked at once a call, whatever user code did', M, 'g.epoch === epoch && ', '' ],
+	[ 'nodes: quick before the render\'s own updates have run', M, 'observer.syncedRender === nodeFrame.renderId && observer.syncedEpoch === epoch &&', '' ],
+	[ 'nodes: callbacks per object are quick', M, 'if ( facts.loud ) facts.quick = false;', '' , 'if ( quiet( n ) === false ) facts.loud = true;', '' ],
+	[ 'nodes: a node is as it was built, for ever', M, 'stillSo( facts ) === false', 'false' ],
+	[ 'nodes: callbacks per object do not concern the others', M, 'if ( facts.loud || nodeFrame.ran !== ran ) userRan();', 'if ( nodeFrame.ran !== ran ) userRan();' ],
+	[ 'nodes: learned although the matrices do not belong together', M, 'if ( a[ normal.offset + ( i / 3 | 0 ) * 4 + i % 3 ] !== e[ i ] ) return;', '' ],
+	[ 'nodes: buffers and arrays are not written', M, 'for ( const g of r.groups ) bindings._update( g, r.bindings );', '' ],
+	[ 'nodes: the halves do not swap', M, 'U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
+	[ 'nodes: nobody is told what the shared nodes show', R, 'if ( _worldOf === null ) return;', 'return;' ],
+	[ 'nodes: a throw leaves the record as it was', M, 'catch ( e ) { recordForget( renderObject ); throw e; } finally { binding._matrices = null; r.owner = null; }\n\n		nodeCoverage.nodes', 'finally { binding._matrices = null; r.owner = null; }\n\n		nodeCoverage.nodes', 'catch ( e ) { binding._ahead = ahead; recordForget( renderObject ); throw e; }', 'finally { binding._ahead = ahead; }' ],
+	[ 'nodes: never', M, 'if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );', '' ],
+];
+const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', Object.keys( nodeCases ).join( ',' ), '--random', '30' ];
+
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
-const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
-if ( ! process.argv.includes( '--pool' ) ) lists.push( [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
+const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) || process.argv.includes( '--nodes' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+if ( process.argv.includes( '--nodes' ) ) lists.push( [ nodes, nodesHow ] );
+else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ nodes, nodesHow ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
 for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
 	const r = play( how );
@@ -113,7 +146,7 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 	fs.writeFileSync( at, now );
 	let r = play( how ); if ( r.status === 0 && list === mutants ) r = play( [ ...how, '--no-record' ] ); // the draw records stand before some of the memos
 	fs.writeFileSync( at, was );
-	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices|the case)/gm ) ].map( m => m[ 1 ] );
+	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices|the case|of node)/gm ) ].map( m => m[ 1 ] );
 	if ( r.status === 0 || ! r.ran ) alive ++; // a run that does not reach its last line says nothing
 	console.log( ! r.ran ? 'NO RESULT' : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', by.length ? by.slice( 0, 6 ).join( ' ' ) + ( by.length > 6 ? ` and ${by.length - 6} more` : '' ) : r.status === 0 ? '' : r.stderr.slice( 0, 200 ) );
 

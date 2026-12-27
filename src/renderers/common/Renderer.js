@@ -1851,6 +1851,7 @@ class Renderer {
 		} else {
 
 			const { renderObjects } = renderBundleData;
+			recordShown(); // 3rs
 
 			for ( let i = 0, l = renderObjects.length; i < l; i ++ ) {
 
