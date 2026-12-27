@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '../../bench-survey/server.mjs';
 import { pristine } from '../../stock.mjs';
 import { cases } from './cases.mjs';
+import { recordCases } from './record.mjs';
 import { poolCases, disposedWhileDrawn } from './pool.mjs';
 
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
@@ -17,7 +18,7 @@ const stock = opt( 'stock' ) ?? pristine();
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 'package.json' ) )( 'puppeteer' );
 const srv = await serve( { '/@here/': here + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': root + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
-const names = [ ...Object.keys( cases ), ...Object.keys( poolCases ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => 'random' + ( + opt( 'seed', 1 ) + i ) ) ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+const names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( poolCases ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => 'random' + ( + opt( 'seed', 1 ) + i ) ) ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
 let bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, unsteady = 0, browser, page, adapter;
 
 for ( let k = 0; k < names.length; k ++ ) {
