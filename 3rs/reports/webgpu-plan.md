@@ -1,32 +1,48 @@
 # WebGPU: the plan (2026-12-24, release 9 on r188)
 
-## Where this stands (parked 2026-12-24)
+## Where this stands (2026-12-26)
 
-WebGPU waits, by Harry's decision. Everything is on branch `webgpu/seam`, not merged and not pushed. The switch is off by default, so nobody's frame changes.
+Everything is on branch `webgpu/seam`, not merged and not pushed. The switch is off by default, so nobody's frame changes.
 
 **Works:** cut A, the uniform pool (`src/renderers/webgpu/utils/WebGPUUniformPool.js`), with `globalThis.__3RS = { webgpuPool: true }` set before the
-renderer starts. **One difference is open: random program 4218**, frame 2, one draw reads other uniform bytes than in stock. Both sides submit
-a destroyed buffer there, which WebGPU refuses, so probably nobody could see it and the checker is too strict in that case; I have not confirmed this. Do not turn the
-switch on by default before it is explained.
+renderer starts. No difference is open.
+
+**Random program 4218 was our mistake, now fixed.** User code had written to the GPU buffer of a block and then disposed the material from a callback, after the
+frame had drawn it. The pool dropped that buffer at once, so the draw already recorded read the slot without the user's bytes. It now goes at the submit, with the slot.
+In 4218 itself nobody could see it: both sides also submit a destroyed shared buffer, and WebGPU refuses that submit in both (Chrome's software adapter,
+`pixels.mjs --only none --random 1 --seed 4218 --log`). Where only the pooled block is disposed, the pool draws the frame, and there the wrong
+bytes would have shown: case `writtenThenGone`. The checker was not relaxed but made stricter: it used to skip the bytes of random programs in refused draws and now compares them.
 
 | tested | result |
 |---|---|
-| `webgpu-reads`, switch on, bytes read by every draw | 76 cases, 0 bad |
-| the same, random programs (`--pool --random`) | 7,000 of the planned 10,000 (seeds 1000–7999): **1 different, seed 4218**; 6,999 the same |
-| `webgpu-reads`, switch off, WebGPU and WebGL2 | 59 cases each, 0 bad (before the last edits to the pool file, which is not used then) |
-| `pixels.mjs`, Chrome's software adapter | 76 cases and 30 random programs: no picture differs that stock itself draws the same way every time. The case `disposals` was judged wrongly because an error message came late; the wait added for that has not been run |
-| the bench scenes on the Mac's GPU | same picture hash with and without the pool in all 7 scenes, nothing refused by WebGPU |
+| `run.mjs --pool`, bytes read by every draw | 79 cases, 0 bad; between frames the pool is at rest (nothing open, no free slot without a page) |
+| `--pool --random` | 15,000 programs, all after the fix: seeds 1000–10999 and 500000–504999, 0 bad |
+| `mutants.mjs --pool` | 21 of 21 killed. At first 15 of the 20 written, plus the new one: two cases were so far away that nothing was drawn, and others were missing |
+| `run.mjs`, switch off, WebGPU and WebGL2 | 59 cases and 300 random programs each, 0 bad |
+| `pixels.mjs --real`, M1 Max | 79 cases and 1,150 random programs, 0 bad |
+| `pixels.mjs`, Chrome's software adapter | 79 cases and 100 random programs, 0 bad |
+| three's examples, `examples.mjs` | 218, all that three itself tests, 4 frames each, software adapter: 214 the same (208 show a picture, 6 are of one colour), 0 different. Two are not steady in stock (`compute_birds`, `gaussian_splat`), two video ones draw in neither tree there (external textures). The pool ran in 216 |
+| the gate, `--quick --base trunk` | passes: tests +0 −0, 1.4 billion compared cases without a mismatch, 25 of 25 WebGL call streams identical, no byte more in the WebGL bundles |
 
-**Not tested:** the last 3,000 programs; `pixels.mjs --real` on the Mac; the pool's 20 mutants (written, their patterns match, never run: `mutants.mjs --pool`);
-shadows and partly moving scenes on the Mac; switch off against release 9 in time; three's examples; the size of the bundle; the gate.
-`run.mjs --split` (below) is written and has never run.
+**`disposals`, and pictures that came out two ways.** The reason was not a late error message or the adapter. The page let the browser's animation frames tick three's own
+loop; whether a tick fell between two frames was chance, and it decides if three draws the shadow map again. The page now ticks once before each frame, as the
+stub does. Since then stock draws every frame the same way every time, `disposals` is right 12 times of 12 on the Mac (before, about half), and the six
+replays that `pixels.mjs` allowed a doubtful frame are gone.
 
-**Next three steps**
+**Can the pool be on by default?** For correctness yes: nothing found speaks against it. What does, for the maintainer to weigh:
 
-1. Explain 4218: `node 3rs/test/webgpu-reads/run.mjs --pool --only none --random 1 --seed 4218`. Then the remaining programs, the mutants, and `pixels.mjs --real`.
-2. Confirm why static scenes gain, before the number is published: `run.mjs … --device real --pace 0 --split` on a tree called `pool` replays the same draws
-   without three, on the pages and with one buffer per block. The explanation holds if that shows the same 18 → 11. Measure the floor with the pool on in the same job.
-3. Write down B's go/stop limit from that floor, then time a JavaScript mock of B. Until then the limit is moving + A under 24 ms.
+- Time is not measured where it might lose: shadows, partly moving scenes and very small scenes on the Mac, switch off against release 11. 500 static meshes were level (table below).
+- A page is 16 KB at least and a block takes 256 bytes at least, so small scenes use more GPU memory: 0.08 → 0.33 MB at 500 meshes.
+- Code that wraps the device, counts buffers or reads their labels sees other buffers. A block whose buffer somebody asked for costs a copy at every submit, for good.
+- One behaviour is better than stock, not equal: a frame that stock loses because something was disposed while drawn is drawn (`TEST-DEVIATIONS.md`).
+- It has a switch of its own; on by default it should listen to `__3RS.off` like the organs. It counts its writes, not what it declines.
+- `three.webgpu.js` is 3.1 KB larger (gzip, not minified; 292.9 against trunk's 289.8), for everybody.
+- Upstream's PR #35492 does the same in another way.
+
+**Next, unchanged:** confirm why static scenes gain (`run.mjs … --device real --pace 0 --split` on a tree called `pool`; it has never run) before the number is published, and measure
+the floor with the pool on in the same job. B's limit comes from that floor.
+
+## The answer
 
 **Answer.** Two cuts: (A) the uniform blocks of objects share a few buffers, one write per submit, in plain JavaScript; (B) the kernel takes the
 object from matrix to "draw it as last time". Measured with A on the M1 Max at 10,000 draws: static 18 → 11 ms a frame, moving 38 → 33. After A both are limited by the
@@ -89,8 +105,8 @@ The binding classes are not exported from `three/webgpu`; the way in is `rendere
    moment are. All other calls are compared as in 1. A misaligned offset, a range outside its buffer or a destroyed buffer is an error.
 3. **Pixels**, stock against switch on, on a real adapter: this shows what the stub cannot, that WebGPU accepts it and reads what we think.
 
-59 cases of `webgpu-reads`, 17 new ones for the pool (slots reused, disposal and nested renders in mid-frame, int and NaN bits, bundles,
-compute, all of the section above), 10,000 random programs, mutants.
+59 cases of `webgpu-reads`, 20 new ones for the pool (slots reused, disposal and nested renders in mid-frame, int and NaN bits, bundles,
+compute, all of the section above), 15,000 random programs, mutants.
 
 ## Numbers (M1 Max, Chrome 159, r188; medians, ms)
 
@@ -113,8 +129,8 @@ Switch off against on, same tree. Rows: `webgpu-data/pool/` (t1, a1, c1; profile
 | GPU process, resident | 160 to 219 MB | 131 to 136 MB |
 
 **The first version of this plan was wrong about static scenes.** It said that Chrome's GPU process needs about 17 ms for 10,000 draws whatever the page does. That floor came from
-replaying the calls with 10,000 uniform buffers still in place. **Explanation, not confirmed:** most of that time goes into keeping track of the buffers, not into the draws. Step 2 above
-tests it. It was also too hopeful about moving scenes (26 ms): `writeBuffer` costs the page about 6 ms, not 13 (profile, 2 pages a side).
+replaying the calls with 10,000 uniform buffers still in place. **Explanation, not confirmed:** most of that time goes into keeping track of the buffers, not into the draws. The replay named at the end of
+the first section tests it. It was also too hopeful about moving scenes (26 ms): `writeBuffer` costs the page about 6 ms, not 13 (profile, 2 pages a side).
 
 The old floors, with one buffer per object (3 pages): static 18.0, moving 28.7, moving with the small writes made one 20.1, unique 17.4. The floor with the pool on is not measured,
 so B's gain has no upper bound yet. By the profile with A on (moving 10,000, 2 pages), finding, checking and updating the objects takes about 25 ms
