@@ -112,6 +112,8 @@ const CF2_SUB = 1, CF2_MESH = 4, CF2_SPRITE = 8, CF2_OWN = 16, CF2_LIGHT = 32, C
 const FL_KIND = 64, FL_SPRITE = 128; // cull.rs: main-list rows written from a cullkinds.js record; of a Sprite
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4, R_COMMON = 8;
+/** Run flags project.js sets by its switches ( cull.rs ). */
+export const R_CLIP = 16, R_LOOP = 32, R_NOCULL = 64;
 // render seam S7b: renders (stamps) a shadow walk's request for geometry facts holds (ord.shadowFacts, set by shadow.js)
 const SHADOW_FACTS_SPAN = 8;
 
@@ -502,7 +504,14 @@ function classify( o, p ) {
 	U8[ p + R_KIND ] = kind;
 	U8[ p + R_CF ] = cf;
 	if ( kind === K_FAST && o.isMesh === true ) rec = CF2_MESH;
-	if ( o.isBundleGroup === true || o.isClippingGroup || o.isLineLoop ) rec |= CF2_SUB;
+	if ( o.isBundleGroup === true || o.isClippingGroup || o.isLineLoop ) {
+
+		// WebGPURenderer: a bundle (a Group alone), a clipping group (a Group with CF2_MESH), a LineLoop (not a Group). Anything else that says it is one of them: the scene is three's
+		if ( kind === K_GROUP ) rec |= CF2_SUB | ( o.isBundleGroup === true ? 0 : CF2_MESH );
+		else { rec |= CF2_SUB; if ( o.isBundleGroup === true || ! o.isLineLoop || ! ( kind === K_FAST || kind === K_ESC ) || o.isLight || o.isSprite ) U8[ p + R_CF ] = cf |= CF_SHADOW; }
+
+	}
+
 	U8[ p + R_CF2 ] = U8[ p + R_CF2 ] & ~ ( CF2_SUB | CF2_MESH | CF2_REC | CF2_LIGHT ) | rec;
 	MEM_U32[ ( p + R_OID ) >>> 2 ] = o.id;
 
@@ -514,7 +523,7 @@ function derive( c, ord ) {
 	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >>> 3 ) );
 	const rec = c.rec, fastPos = c.fastPos, fastFlags = c.fastFlags;
 	const lods = [], lodPos = [], lodFlags = [], lodWorld = [];
-	let stock = false, esc = 0, sub = 0, subEnd = 0;
+	let stock = false, esc = 0, sub = 0, subEnd = 0, clip = 0, clipEnd = 0, clips = null;
 	fastPos.length = 0; fastFlags.length = 0; c.fastE = c.fastB = null;
 
 	for ( let k = 0; k < count; k ++ ) {
@@ -524,7 +533,14 @@ function derive( c, ord ) {
 		let cf = U8[ p + R_CF ];
 		if ( ( cf & CF_KINDED ) === 0 ) { classify( objs[ k ], p ); cf = U8[ p + R_CF ]; }
 		rec[ k ] = p;
-		if ( ( U8[ p + R_CF2 ] & CF2_SUB ) !== 0 && k >= subEnd ) { subEnd = MEM_U32[ at + 3 * k + 1 ]; sub += subEnd - k; }
+
+		if ( ( U8[ p + R_CF2 ] & CF2_SUB ) !== 0 && U8[ p + R_KIND ] === K_GROUP ) {
+
+			const end = MEM_U32[ at + 3 * k + 1 ];
+			if ( ( U8[ p + R_CF2 ] & CF2_MESH ) !== 0 ) { ( clips || ( clips = [] ) ).push( k ); if ( k >= clipEnd && k >= subEnd ) { clipEnd = end; clip += end - k; } } // those inside a bundle too
+			else if ( k >= subEnd ) { subEnd = end; sub += end - k; }
+
+		}
 
 		if ( ( cf & ( CF_ODD | CF_LAYERS | CF_SHADOW ) ) !== 0 ) stock = true;
 
@@ -544,7 +560,7 @@ function derive( c, ord ) {
 	c.lodPos = lodPos; c.lodFlags = lodFlags; c.lodWorld = lodWorld; c.lodObjs = null; c.lodRecs = null;
 	c.stock = stock;
 	c.escKinds = esc;
-	c.sub = sub;
+	c.sub = sub; c.clip = clip; c.clips = clips;
 	c.bindVersion = 0;
 	cullStats.builds ++;
 
@@ -872,7 +888,7 @@ function updateLogged( k, lod, camera ) {
 
 // `strict` (WebGPURenderer): false if one of them is left to its own update(); nothing of the user's is called then, and the caller takes
 // back what was written. A LOD below a CF2_SUB object is updated by three's own walk of that.
-function updateLods( c, ord, camera, strict ) {
+function updateLods( c, ord, camera, strict, run ) {
 
 	const lods = c.lods, lodPos = c.lodPos, lodFlags = c.lodFlags, lodWorld = c.lodWorld, rec = c.rec, order = ord.ptr >>> 2, cam = camera.layers.mask;
 	// a level's object as last seen, and its record address (0: use its visible property)
@@ -887,7 +903,7 @@ function updateLods( c, ord, camera, strict ) {
 
 		for ( ; ; ) {
 
-			if ( ( U8[ rec[ k ] + R_CF ] & CF_VISIBLE ) === 0 || ( strict === true && ( U8[ rec[ k ] + R_CF2 ] & CF2_SUB ) !== 0 ) ) continue next;
+			if ( ( U8[ rec[ k ] + R_CF ] & CF_VISIBLE ) === 0 || ( strict === true && whole( rec[ k ], run ) ) ) continue next;
 			if ( k === 0 ) break;
 			k = MEM_U32[ order + 3 * k + 2 ];
 
@@ -897,7 +913,7 @@ function updateLods( c, ord, camera, strict ) {
 		if ( lod.autoUpdate !== true ) continue;
 
 		const levels = lod.levels, l = levels.length, f = lodFlags[ j ], at = j * LOD_LEVELS;
-		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( strict === true || ( U8[ f + 1 ] & HANDED_WORLD ) === 0 ) && lod.transition === false; // r188's transition: update()'s (3rs/UPSTREAM.md)
+		let own = lod.update[ kStock ] === true && l <= LOD_LEVELS && ( strict === true || ( U8[ f + 1 ] & HANDED_WORLD ) === 0 ) && ( lod.transition === false || ( strict === true && lod.transition === true && organOff( 'project-lod' ) === false ) ); // r188's transition: update()'s (3rs/UPSTREAM.md)
 
 		for ( let i = 0; i < l && own; i ++ ) {
 
@@ -930,17 +946,28 @@ function updateLods( c, ord, camera, strict ) {
 
 			const level = levels[ i ];
 			let levelDistance = level.distance;
-			if ( ( U8[ recs[ at + i ] + R_CF ] & CF_VISIBLE ) !== 0 ) levelDistance -= levelDistance * level.hysteresis;
+			if ( lod.transition === false && ( U8[ recs[ at + i ] + R_CF ] & CF_VISIBLE ) !== 0 ) levelDistance -= levelDistance * level.hysteresis;
 			if ( ! ( distance >= levelDistance ) ) break;
 
 		}
 
 		if ( lod._currentLevel !== i - 1 ) { _lodLog.push( lodPos[ j ], lod, lod._currentLevel, true ); lod._currentLevel = i - 1; }
-		if ( lod._transitionProgress !== 0 ) { _lodLog.push( lodPos[ j ], lod, lod._transitionProgress, null ); lod._transitionProgress = 0; } // r188: update() sets it so, out of transition
+
+		// r188: 0 out of transition; with it the next level fades in over its hysteresis band, before its distance
+		let progress = 0, next = - 1;
+
+		if ( lod.transition === true && i < l && levels[ i ].hysteresis > 0 ) {
+
+			const end = levels[ i ].distance, start = end * ( 1 - Math.min( levels[ i ].hysteresis, 1 ) );
+			if ( distance > start ) { next = i; progress = ( distance - start ) / ( end - start ); }
+
+		}
+
+		if ( lod._transitionProgress !== progress ) { _lodLog.push( lodPos[ j ], lod, lod._transitionProgress, null ); lod._transitionProgress = progress; }
 
 		for ( let q = 0; q < l; q ++ ) {
 
-			const v = q === i - 1;
+			const v = q === i - 1 || q === next;
 			if ( ( ( U8[ recs[ at + q ] + R_CF ] & CF_VISIBLE ) !== 0 ) !== v ) { _lodLog.push( lodPos[ j ], seen[ at + q ], ! v, false ); seen[ at + q ].visible = v; }
 
 		}
@@ -1024,7 +1051,7 @@ function syncInputs( c, t, ord, camera, frustum, projScreenMatrix, sortObjects, 
 	U32[ P_U32 ] = ord.ptr;
 	U32[ P_U32 + 1 ] = ord.count;
 	I32[ P_U32 + 2 ] = camera.layers.mask;
-	U32[ P_U32 + 3 ] = ( sortObjects ? R_Z : 0 ) | ( byRust ? R_SORT : 0 ) | ( camera.reversedDepth === true ? R_REVERSED : 0 ) | ( how !== null ? R_COMMON : 0 );
+	U32[ P_U32 + 3 ] = ( sortObjects ? R_Z : 0 ) | ( byRust ? R_SORT : 0 ) | ( camera.reversedDepth === true ? R_REVERSED : 0 ) | ( how !== null ? R_COMMON | how.run : 0 );
 	U32[ P_U32 + 4 ] = stamp;
 	U32[ P_U32 + 5 ] = 0; U32[ P_U32 + 6 ] = 0; U32[ P_U32 + 7 ] = 0; U32[ P_U32 + 8 ] = 0; // rows, list counts
 	U32[ P_U32 + 10 ] = bGOS; U32[ P_U32 + 11 ] = t.h; U32[ P_U32 + 12 ] = bKEYS; U32[ P_U32 + 13 ] = keysCap;
@@ -1099,7 +1126,7 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false,
-			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, handed: 0, escKinds: 0, sub: 0, mostlyStock: false,
+			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, handed: 0, escKinds: 0, sub: 0, clip: 0, clips: null, mostlyStock: false,
 			bindVersion: 0, geos: [], bmats: [], geoSlot: [], matSlot: [], geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
 
@@ -1111,7 +1138,7 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 	if ( _prof ) cullStats.msDerive += performance.now() - tp; // derive alone
 
 	// most of it in bundles and clipping groups, which are three's own there: what is synced below would be for nothing
-	if ( c.stock === true || ( how !== null && c.sub * 2 >= ord.count ) ) { cullStats.stock ++; cov.declined ++; return 0; }
+	if ( c.stock === true || ( how !== null && ( ( how.run & R_CLIP ) !== 0 ? c.sub : c.sub + c.clip ) * 2 >= ord.count ) ) { cullStats.stock ++; cov.declined ++; return 0; }
 
 	if ( c.bindVersion !== bindVersion && collect( c, ord, scene ) === false ) { cullStats.stock ++; cov.declined ++; return 0; }
 	if ( _prof ) cullStats.msPre += performance.now() - tp; // derive and collect (before msSync's span)
@@ -1150,7 +1177,7 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 
 		let all = true;
 		ord.busy ++; // a user's LOD.update() may change the tree and have it updated: this record stays as it is
-		try { all = updateLods( c, ord, camera, how !== null ); } finally { ord.busy --; }
+		try { all = updateLods( c, ord, camera, how !== null, how === null ? 0 : how.run ); } finally { ord.busy --; }
 		if ( all === false ) { undoLods( - 1 ); t.drop(); cullStats.stock ++; cov.declined ++; return 0; }
 
 		if ( _lodDone !== null && ( orderOf( scene ) !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) ) {
@@ -1570,7 +1597,7 @@ export function resume( ord, runs0, user, k, o, camera, sortObjects, list, state
 	}
 
 	const kids = kidsOf( o );
-	if ( below === true ) for ( let i = 0, l = kids.length; i < l; i ++ ) visit( kids[ i ], camera, go[ 0 ], sortObjects, list, state, objects, frustum, projScreenMatrix );
+	if ( below === true ) for ( let i = 0, l = kids.length; i < l; i ++ ) visit( kids[ i ], camera, go[ 0 ], sortObjects, list, state, objects, frustum, projScreenMatrix, k );
 
 	for ( let q = k, d = 1; q !== 0; d ++ ) {
 
@@ -1579,7 +1606,7 @@ export function resume( ord, runs0, user, k, o, camera, sortObjects, list, state
 		let i = 0, l = 0;
 		for ( let s = pa + 1; s < end; s = U32[ at + 3 * s + 1 ] ) { if ( s === q ) i = l; l ++; }
 
-		for ( i ++; i < l; i ++ ) visit( children[ i ], camera, go[ d ], sortObjects, list, state, objects, frustum, projScreenMatrix );
+		for ( i ++; i < l; i ++ ) visit( children[ i ], camera, go[ d ], sortObjects, list, state, objects, frustum, projScreenMatrix, pa );
 
 		q = pa;
 
@@ -1932,8 +1959,40 @@ export { P_U32 as cullParams, bANY as cullAny, writes as cullWrites, _runs as cu
 export function cullFillAt( k ) { _fillAt = k; }
 /** The object at position k answers for itself: its scene is three's (derive). */
 export function cullBlind( c, k ) { U8[ c.rec[ k ] + R_CF ] |= CF_SHADOW; }
-/** Is the object at position k one that WebGPURenderer's own code walks with all below it (CF2_SUB)? */
-export function cullSub( c, k ) { return ( U8[ c.rec[ k ] + R_CF2 ] & CF2_SUB ) !== 0; }
+// Is the object of record r one that WebGPURenderer's own code walks with all below it, in a run with these flags? (cull.rs)
+function whole( r, run ) { const b = U8[ r + R_CF2 ]; return ( b & CF2_SUB ) !== 0 && ( U8[ r + R_KIND ] === K_GROUP ? ( b & CF2_MESH ) === 0 || ( run & R_CLIP ) === 0 : ( run & R_LOOP ) === 0 ); }
+export function cullSub( c, k, run ) { return whole( c.rec[ k ], run ); }
+
+/**
+ * A bundle's inside, from project.js's fill, after the scene's own rows are done with: the walk of [ k + 1, end ) of the order that render has synced,
+ * nothing culled, into the table of the bundle's list, not sorted. `go`: the group order below it. Null: no memory.
+ */
+export function cullInside( c, ord, k, end, go, list, flags ) {
+
+	let t = list[ kDrawItems ];
+	if ( t === undefined ) t = list[ kDrawItems ] = new DrawItems( list );
+	if ( t.begin() === false || t.reserve( Math.min( end - k, 256 ) ) === false ) return null;
+	slab.F64[ ( bGOS >>> 3 ) + k ] = go;
+	const U = slab.U32;
+	U[ P_U32 + 1 ] = end; U[ P_U32 + 3 ] = ( U[ P_U32 + 3 ] & ~ R_SORT ) | flags;
+	U[ P_U32 + 5 ] = 0; U[ P_U32 + 6 ] = 0; U[ P_U32 + 7 ] = 0; U[ P_U32 + 8 ] = 0;
+	U[ P_U32 + 11 ] = t.h; U[ P_U32 + 14 ] = k + 1; U[ P_U32 + 15 ] = 0; U[ P_U32 + 20 ] = 0;
+
+	for ( ; ; ) {
+
+		ex.cull_run( bPARAMS );
+		_runs ++; cullStats.crossings ++; slab.crossings ++;
+		if ( slab.U32[ P_U32 + 15 ] === 0 ) break;
+		t.kernelRows();
+		if ( t.reserve( t.cap * 2 ) === false ) { t.drop(); return null; }
+		cullStats.grows ++;
+
+	}
+
+	t.kernelRows();
+	return t;
+
+}
 
 // Will stock's frustum test call a computeBoundingSphere of the user's? It may change the spheres and materials already read.
 // three's own is the topmost definition in the prototype chain (BufferGeometry's; that of InstancedMesh, SkinnedMesh, BatchedMesh).

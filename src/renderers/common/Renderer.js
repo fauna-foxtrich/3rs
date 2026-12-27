@@ -1150,7 +1150,7 @@ class Renderer {
 			const renderList = this._renderLists.get( sceneRef, camera, this.lighting );
 			this.drawingPipeline.beginRenderList( renderList );
 
-			this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext );
+			if ( projectScene( this, scene, camera, renderList, renderContext.clippingContext, true ) === 0 ) this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext ); // 3RS-HOOK: project
 
 			// include lights from target scene
 			if ( targetScene !== scene ) {

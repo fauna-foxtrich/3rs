@@ -49,6 +49,10 @@ export function base( T, n = 12, mat = null ) {
 
 }
 
+const arrayOf = ( T, xs ) => { const c = new T.ArrayCamera( xs.map( ( x, i ) => { const c = new T.PerspectiveCamera( 30, 1, 0.1, 100 ); c.viewport = new T.Vector4( i * 100, 0, 100, 180 ); c.position.set( x, 0, 14 ); c.updateMatrixWorld(); return c; } ) ); c.position.z = 14; return c; };
+const inClip = ( T, ...o ) => { const g = new T.ClippingGroup(); g.clippingPlanes = [ new T.Plane( new T.Vector3( 0, 1, 0 ), 0.5 ) ]; g.add( ...o ); return g; };
+const compiles = ( r, scene, camera ) => { r.compileAsync( scene, camera ).catch( () => {} ); }; // its walk is over when it returns
+
 // name: [ program, expected ]    expected: 'kernel' (every render of the scene but the first two), 'three' (declined, whole), 'mixed' (no claim)
 export const cases = {
 
@@ -71,17 +75,30 @@ export const cases = {
 	reversedDepth: [ T => ( { ...base( T, 24, ( K, i ) => K.list[ i % 8 ] ), options: { reversedDepthBuffer: true } } ), 'kernel' ],
 	cameraLayers: [ T => { const b = base( T ); b.m.forEach( ( o, i ) => o.layers.set( i % 3 ) ); return { ...b, frame( f ) { b.camera.layers.mask = f + 1; } }; }, 'kernel' ],
 	cameraInScene: [ T => { const b = base( T ); b.m[ 1 ].add( b.camera ); return { ...b, frame( f ) { b.m[ 1 ].rotation.y = f; } }; }, 'kernel' ],
-	arrayCamera: [ T => { const b = base( T ), sub = [ 0, 1 ].map( i => { const c = new T.PerspectiveCamera( 50, 1, 0.1, 100 ); c.viewport = new T.Vector4( i * 160, 0, 160, 180 ); c.position.set( i * 9, 0, 14 ); c.updateMatrixWorld(); return c; } ), camera = new T.ArrayCamera( sub ); camera.position.z = 14; return { ...b, camera }; }, 'three' ],
+	arrayCamera: [ T => { const b = base( T ), sub = [ 0, 1 ].map( i => { const c = new T.PerspectiveCamera( 50, 1, 0.1, 100 ); c.viewport = new T.Vector4( i * 160, 0, 160, 180 ); c.position.set( i * 9, 0, 14 ); c.updateMatrixWorld(); return c; } ), camera = new T.ArrayCamera( sub ); camera.position.z = 14; return { ...b, camera }; }, 'kernel' ],
+	arrayCameraCulls: [ T => { const b = base( T, 30, ( K, i ) => i % 7 === 3 ? [ K.mats.plain, K.mats.glass2, K.mats.clear ] : K.list[ i % 9 ] ), camera = arrayOf( T, [ - 9, 0, 9 ] ), I = new T.InstancedMesh( b.K.geos[ 1 ], b.K.mats.clear2, 2 ), s = new T.Sprite( new T.SpriteMaterial() ), l = new T.LineLoop( b.K.geos[ 0 ], new T.LineBasicMaterial() ); for ( let i = 0; i < 2; i ++ ) I.setMatrixAt( i, new T.Matrix4().makeTranslation( i, 0, 0 ) ); b.scene.add( I, s, l ); b.m.forEach( ( o, i ) => { o.position.x = ( i * 5 % 31 - 15 ) * 1.5; } ); return { ...b, camera, frame( f ) { I.position.x = f * 9; s.position.x = - f * 8; b.m[ f ].frustumCulled = false; if ( f === 3 ) b.K.geos[ 0 ].boundingSphere = null; if ( f === 4 ) camera.cameras.pop(); if ( f === 5 ) b.m.forEach( o => { o.position.x += 900; } ); } }; }, 'kernel' ],
+	arrayCameraOwnTest: [ ( T, { say } ) => { const b = base( T ); b.m[ 5 ].intersectsFrustum = f => { say( 'test', f.isFrustumArray === true, b.m[ 7 ].visible ); b.m[ 7 ].visible = ! b.m[ 7 ].visible; return true; }; return { ...b, camera: arrayOf( T, [ 0, 9 ] ) }; }, 'kernel' ],
 	aGroupAsScene: [ T => { const b = base( T ), g = new T.Group(); g.renderOrder = 3; g.add( ...b.m ); return { ...b, scene: g }; }, 'kernel' ],
 
 	// ---- LODs, clipping groups, bundles
 	lods: [ T => { const b = base( T, 6 ), K = b.K, l = []; for ( let i = 0; i < 4; i ++ ) { const o = new T.LOD(); for ( let j = 0; j < 3; j ++ ) { const c = new T.Mesh( K.geos[ j ], K.mats.plain ); c.name = `lod${i}.${j}`; o.addLevel( c, j * 6, i % 2 ? 0.2 : 0 ); } o.position.set( i, 0, - i * 3 ); l.push( o ); b.scene.add( o ); } b.lods = l; void l[ 1 ].matrixWorld; return { ...b, frame( f ) { b.camera.position.z = 14 - f * 3; l[ 3 ].autoUpdate = f !== 4; l[ 2 ].visible = f !== 1; } }; }, 'kernel' ],
 	lodsInShadow: [ T => { const b = cases.lods[ 0 ]( T ); b.light.castShadow = true; b.light.shadow.mapSize.set( 64, 64 ); b.scene.traverse( o => { if ( o.isMesh ) o.castShadow = o.receiveShadow = true; } ); return b; }, 'kernel' ],
-	lodTransition: [ T => { const b = cases.lods[ 0 ]( T ); b.lods[ 1 ].transition = true; return b; }, 'three' ],
+	lodTransition: [ T => { const b = cases.lods[ 0 ]( T ); b.lods[ 1 ].transition = true; return b; }, 'kernel' ],
+	lodBands: [ T => { const b = cases.lods[ 0 ]( T ); b.lods.forEach( ( l, i ) => { l.transition = i !== 3; l.levels.forEach( ( v, j ) => { v.hysteresis = [ 0.5, 1, 0, 0.3 ][ ( i + j ) % 4 ]; } ); } ); return { ...b, frame( f ) { b.camera.position.z = 13 - f * 1.7; b.camera.zoom = 1 + f * 0.1; if ( f === 4 ) b.lods[ 0 ].transition = false; } }; }, 'kernel' ],
+	lodBandsUserCode: [ ( T, { say } ) => { const b = cases.lodBands[ 0 ]( T ); b.m[ 5 ].intersectsFrustum = () => { say( b.lods.map( l => l.getCurrentLevel() + ' ' + l._transitionProgress ).join() ); return true; }; b.scene.children.reverse(); return b; }, 'kernel' ],
 	lodOfTheUser: [ ( T, { say } ) => { const b = cases.lods[ 0 ]( T ); b.lods[ 1 ].update = function ( c ) { say( 'update', b.m[ 5 ].visible ); b.m[ 5 ].visible = ! b.m[ 5 ].visible; T.LOD.prototype.update.call( this, c ); }; return b; }, 'three' ],
 	clippingGroup: [ T => { const b = base( T ), g = new T.ClippingGroup(), h = new T.ClippingGroup(); g.clippingPlanes = [ new T.Plane( new T.Vector3( 0, 1, 0 ), 0.5 ) ]; h.clippingPlanes = [ new T.Plane( new T.Vector3( 1, 0, 0 ), 0.5 ) ]; g.renderOrder = 1; g.add( b.m[ 0 ], h, b.m[ 1 ] ); h.add( b.m[ 2 ] ); b.scene.children.splice( 3, 0, g ); g.parent = b.scene; return { ...b, frame( f ) { h.enabled = f % 2 === 0; if ( f === 4 ) g.layers.set( 1 ); } }; }, 'kernel' ],
 	bundle: [ T => { const b = base( T, 14, ( K, i ) => K.list[ i % 6 ] ), g = new T.BundleGroup(); g.add( b.m[ 0 ], b.m[ 1 ], b.m[ 2 ], b.m[ 4 ] ); g.renderOrder = 1; b.scene.add( g ); b.m[ 1 ].position.x = 900; return { ...b, frame( f ) { b.m[ 0 ].position.y += 0.1; if ( f === 3 ) g.needsUpdate = true; if ( f === 4 ) g.layers.set( 1 ); if ( f === 5 ) g.visible = false; } }; }, 'kernel' ],
 	bundleWithLod: [ T => { const b = base( T, 12 ), g = new T.BundleGroup(), l = new T.LOD(); for ( let j = 0; j < 2; j ++ ) { const c = new T.Mesh( b.K.geos[ j ], b.K.mats.plain ); c.name = 'l' + j; l.addLevel( c, j * 9 ); } g.add( l ); b.scene.add( g ); b.lods = [ l ]; return { ...b, frame( f ) { b.camera.position.z = 14 - f * 2; if ( f === 4 ) g.needsUpdate = true; } }; }, 'mixed' ],
+	clippingNested: [ T => { const b = base( T, 14, ( K, i ) => K.list[ i % 8 ] ), m = b.m, i = inClip( T, m[ 4 ] ), h = inClip( T, m[ 2 ], i, m[ 3 ] ), g = inClip( T, m[ 0 ], h, m[ 1 ], inClip( T, m[ 5 ] ), new T.PointLight() ); h.clipIntersection = true; i.renderOrder = 2; b.scene.children.splice( 4, 0, g ); g.parent = b.scene; b.scene.add( inClip( T, m[ 6 ], new T.Sprite( new T.SpriteMaterial() ) ) ); return { ...b, outer: g, frame( f ) { h.enabled = f !== 2; i.layers.mask = f === 3 ? 2 : 1; g.visible = f !== 4; h.clippingPlanes[ 0 ].constant = f; if ( f === 5 ) h.clippingPlanes.push( new T.Plane( new T.Vector3( 1, 0, 0 ), 1 ) ); } }; }, 'kernel' ],
+	clippingShadows: [ T => { const b = cases.clippingNested[ 0 ]( T ); b.light.castShadow = true; b.light.shadow.mapSize.set( 64, 64 ); let n = 0; b.scene.traverse( o => { if ( o.isMesh ) o.castShadow = o.receiveShadow = true; if ( o.isClippingGroup ) o.clipShadows = n ++ % 2 === 0; } ); return b; }, 'kernel' ],
+	clippingUserCode: [ T => { const b = cases.clippingNested[ 0 ]( T ); b.m[ 4 ].intersectsFrustum = () => { b.K.mats.plain.transparent = ! b.K.mats.plain.transparent; return true; }; return b; }, 'kernel' ],
+	clippingUserDisables: [ T => { const b = cases.clippingNested[ 0 ]( T ), g = b.outer; b.m[ 4 ].intersectsFrustum = () => { g.enabled = ! g.enabled; g.children[ 1 ].enabled = false; return true; }; return b; }, 'kernel' ],
+	mostlyClipped: [ T => { const b = base( T ); b.scene.add( inClip( T, ...b.m.slice( 1 ) ) ); return b; }, 'kernel' ],
+	// ( no glass in a bundle: three then stops with an error )
+	bundleOfEverything: [ T => { const b = base( T, 20, ( K, i ) => i % 5 === 1 ? [ K.mats.clear, K.mats.plain, K.mats.hidden ] : K.list[ i % 5 ] ), m = b.m, g = new T.BundleGroup(), h = new T.BundleGroup(), k = new T.Group(); k.renderOrder = 3; k.add( m[ 1 ], m[ 2 ] ); h.add( m[ 3 ] ); g.name = 'g'; h.name = 'h'; g.add( m[ 0 ], k, h, new T.PointLight(), inClip( T, m[ 4 ], m[ 5 ] ), new T.Sprite( new T.SpriteMaterial() ), new T.LineLoop( b.K.geos[ 0 ], new T.LineBasicMaterial() ), m[ 6 ] ); b.scene.children.splice( 3, 0, g ); g.parent = b.scene; m[ 0 ].position.x = 900; m[ 6 ].layers.set( 2 ); return { ...b, frame( f ) { g.needsUpdate = true; m[ 2 ].visible = f !== 1; if ( f === 2 ) b.K.geos[ 2 ].boundingSphere = null; g.layers.mask = f === 3 ? 2 : 1; g.renderOrder = f; } }; }, 'kernel' ],
+	bundleBeforeUserCode: [ T => { const b = base( T, 14, ( K, i ) => K.list[ i % 6 ] ), g = new T.BundleGroup(); g.add( b.m[ 0 ], b.m[ 1 ], b.m[ 2 ] ); b.scene.children.splice( 3, 0, g ); g.parent = b.scene; b.m[ 9 ].intersectsFrustum = () => { b.m[ 1 ].visible = ! b.m[ 1 ].visible; return true; }; return { ...b, frame() { g.needsUpdate = true; } }; }, 'kernel' ],
+	compiled: [ T => { const b = base( T, 24, ( K, i ) => K.list[ i % 12 ] ); b.scene.add( inClip( T, b.m[ 3 ], b.m[ 4 ] ) ); return { ...b, middle( r, f ) { if ( f % 2 === 0 ) compiles( r, b.scene, b.camera ); } }; }, 'kernel' ],
 	mostlyBundled: [ T => { const b = base( T ), g = new T.BundleGroup(); g.add( ...b.m.slice( 2 ) ); b.scene.add( g ); return b; }, 'three' ],
 
 	// ---- the user's pipeline and sort functions
@@ -163,7 +180,9 @@ export const program = seed => ( T, { say } ) => {
 
 	}
 
+	const view = chance( 0.15 ) ? arrayOf( T, Array.from( { length: 1 + int( 3 ) }, () => rnd() * 16 - 8 ) ) : camera, compiled = chance( 0.15 );
+	for ( const l of lods ) if ( chance( 0.4 ) ) l.transition = true;
 	const byUser = chance( 0.1 ), unsorted = chance( 0.08 );
-	return { scene, camera, lods, noZ: unsorted, options: { reversedDepthBuffer: chance( 0.25 ) }, K, start( r ) { if ( byUser ) r.setOpaqueSort( ( a, b ) => a.material.id - b.material.id || a.z - b.z ); r.sortObjects = ! unsorted; }, frame() { for ( let i = int( 6 ); i > 0; i -- ) act()(); } };
+	return { scene, camera: view, lods, middle( r, f ) { if ( compiled && f % 3 === 1 ) compiles( r, scene, view ); }, noZ: unsorted, options: { reversedDepthBuffer: chance( 0.25 ) }, K, start( r ) { if ( byUser ) r.setOpaqueSort( ( a, b ) => a.material.id - b.material.id || a.z - b.z ); r.sortObjects = ! unsorted; }, frame() { for ( let i = int( 6 ); i > 0; i -- ) act()(); } };
 
 };

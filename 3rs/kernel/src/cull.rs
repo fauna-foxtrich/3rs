@@ -34,6 +34,10 @@ const R_REVERSED: u32 = 4; // camera.reversedDepth
 /// list 2 with FL_TWO_PASS in the row); no material.id or variant in the opaque order; z always from the geometry's
 /// sphere, also where the object has one of its own; a CF2_SUB object and all below it are three's.
 const R_COMMON: u32 = 8;
+// what of the CF2_SUB objects this run walks itself (switches of src/wasm/project.js); without them three does, whole
+const R_CLIP: u32 = 16; // a ClippingGroup is a Group (the glue finds the clipping context of a row by its position)
+const R_LOOP: u32 = 32; // a LineLoop is a position three decides, what is below it is walked
+const R_NOCULL: u32 = 64; // every object passes the frustum test: inside a bundle, and for an ArrayCamera (the glue tests)
 
 /// One slot of the seam column "cull" (32 bytes). Layout shared with src/wasm/cull.js.
 // SCAFFOLD: the pub(super) items of this file are for the other render-path organs (shadow); remove at fusion
@@ -52,7 +56,7 @@ pub(super) struct Rec {
 }
 
 const CF2_AFFINE: u8 = 2;
-/// (glue, at classify) a BundleGroup, ClippingGroup or LineLoop: read with R_COMMON only
+/// (glue, at classify) a BundleGroup, ClippingGroup (a K_GROUP with CF2_MESH too) or LineLoop (not a K_GROUP): read with R_COMMON only
 const CF2_SUB: u8 = 1;
 /// (glue, at classify) a K_FAST Mesh: not a Line / Points (the submit organ's continuation draws are Mesh draws)
 pub(super) const CF2_MESH: u8 = 4;
@@ -290,6 +294,7 @@ struct Sp<'a> {
     want_z: bool,
     reversed: bool,
     common: bool,
+    nocull: bool,
     stamp: u32,
     ext: *const Ext,
     next: usize,
@@ -310,7 +315,7 @@ unsafe fn special(c: &mut Sp, i: usize, k: usize, go: f64, mut n: usize) -> usiz
     let rw = c.rw;
     let cf = (*o).cf;
     let x = ext_at(c.ext, c.next, &mut c.cur, k);
-    let culled = cf & CF_FRUSTUM != 0;
+    let culled = cf & CF_FRUSTUM != 0 && !c.nocull;
     let fl = if x.is_null() { 0 } else { (*x).fl };
     let mut ok = fl & X_OK != 0 && cf & CF_STALE == 0;
     let grouped = fl & X_GROUPS != 0;
@@ -498,6 +503,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
     let want_z = pr.flags & R_Z != 0;
     let reversed = pr.flags & R_REVERSED != 0;
     let common = pr.flags & R_COMMON != 0;
+    let nocull = pr.flags & R_NOCULL != 0;
     let stamp = pr.stamp;
     let pl = pr.planes;
     let pj = pr.proj;
@@ -518,6 +524,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
         want_z,
         reversed,
         common,
+        nocull,
         stamp,
         ext: pr.ext,
         next: pr.next as usize,
@@ -555,7 +562,10 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             continue;
         }
         let mut go = if k == 0 { pr.go0 } else { *c_gos.add(*ent.add(2) as usize) };
-        if common && (*o).cf2 & CF2_SUB != 0 {
+        let special_node = common && (*o).cf2 & CF2_SUB != 0;
+        if special_node
+            && if (*o).kind == K_GROUP { (*o).cf2 & CF2_MESH == 0 || pr.flags & R_CLIP == 0 } else { pr.flags & R_LOOP == 0 }
+        {
             // before the layers test: three records a bundle whatever its layers say
             rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS);
             sp.escapes = true;
@@ -569,6 +579,9 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
             let m = (*o).mat as usize;
             if kind == K_GROUP {
                 go = (*o).ro;
+            } else if special_node {
+                rw.entry(n, i as u32, k as u32, go, FL_STOCKPOS); // a LineLoop: an error message, no item
+                n += 1;
             } else if (kind == K_FAST && m == 0) || (kind == K_ESC && (*o).cf2 & (CF2_SPRITE | CF2_OWN) != 0) {
                 let r = special(&mut sp, i, k, go, n);
                 if r == usize::MAX {
@@ -584,7 +597,7 @@ pub unsafe extern "C" fn cull_run(p: *mut Params) {
                 // K_FAST
                 // resource slots (render seam spaces); their per-render facts are valid at this render's stamp
                 let g = (*o).geom as usize;
-                let culled = cf & CF_FRUSTUM != 0;
+                let culled = cf & CF_FRUSTUM != 0 && !nocull;
                 let g_ok = g != 0 && *(sc.g_stamp.at(g) as *const u32) == stamp;
                 let mut esc = cf & CF_STALE != 0;
                 if (culled || want_z) && !g_ok {

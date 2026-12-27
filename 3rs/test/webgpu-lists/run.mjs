@@ -1,7 +1,8 @@
 // WebGPURenderer's render lists, on pristine three and on this tree, item for item: opaque, transparent, double pass, bundles (and the
 // lists inside them), lights, the occlusion count; every field of every item, z by its bits, the clipping context, the shape of the
 // items and the order they were made in. Also what the walk leaves behind: bounding spheres, LOD levels, error messages.
-//   node 3rs/test/webgpu-lists/run.mjs [--only name,name] [--random 300 [--seed 1]] [--webgl2] [--tree DIR] [--log]     Exit 1 on any difference.
+//   node 3rs/test/webgpu-lists/run.mjs [--only name,name] [--random 300 [--seed 1]] [--webgl2] [--off project-clip,...] [--tree DIR] [--log]     Exit 1 on any difference.
+//   --off: parts of the organ switched off ( project.js ); who made the lists is not judged then
 // Each case also says who has to have made the lists: the kernel (src/wasm/project.js) or three.
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -14,6 +15,7 @@ import { cases, program } from './programs.mjs';
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
 const here = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ), tree = path.resolve( opt( 'tree', here ) );
 ( globalThis.__3RS ??= {} ).smallScenes = true; // read at load: scenes of a dozen nodes go through the kernel's walk
+if ( args.includes( '--off' ) ) __3RS.off = opt( 'off' ).split( ',' );
 const S = await load( pristine() ), N = await load( tree );
 const { coverage, projectStats: stats } = await import( pathToFileURL( path.join( tree, 'src/wasm/project.js' ) ).href );
 const webgl2 = args.includes( '--webgl2' ), only = opt( 'only', null )?.split( ',' );
@@ -40,7 +42,7 @@ async function play( T, make ) {
 	const contexts = new Map(), ctx = c => { if ( ! contexts.has( c ) ) contexts.set( c, contexts.size ); return contexts.get( c ); };
 	const show = ( list, pad ) => {
 
-		const item = i => `${i.object.name || i.object.type}#${i.id - id0} ${i.geometry.name}/${i.material.name || i.material.type} go ${bits( i.groupOrder )} ro ${bits( i.renderOrder )} z ${P.noZ ? '-' : bits( i.z )} ${i.group === null ? '' : 'group ' + i.geometry.groups.indexOf( i.group )} c${ctx( i.clippingContext )} made ${list.renderItems.indexOf( i )}`;
+		const item = i => `${i.object.name || i.object.type}#${i.id - id0} ${i.geometry.name}/${i.material.name || i.material.type} go ${bits( i.groupOrder )} ro ${bits( i.renderOrder )} z ${P.noZ ? '-' : bits( i.z )} ${i.group === null ? '' : 'group ' + i.geometry.groups.indexOf( i.group )} c${ctx( i.clippingContext )} ${i.clippingContext.unionPlanes.length}/${i.clippingContext.intersectionPlanes.length} made ${list.renderItems.indexOf( i )}`;
 		for ( const k of [ 'opaque', 'transparent', 'transparentDoublePass' ] ) for ( const i of list[ k ] ) log.push( `${pad}${k} ${item( i )}` );
 		log.push( `${pad}lights ${list.lightsArray.map( l => l.type + '#' + ( l.id - id0 ) ).join( ' ' )} occlusion ${list.occlusionQueryCount} items ${list.renderItemsIndex} last ${list._lastOcclusionObject}` );
 		for ( const i of list.renderItems ) if ( Reflect.ownKeys( i ).join() !== 'id,object,geometry,material,groupOrder,renderOrder,z,group,clippingContext' ) { log.push( `${pad}shape ${Reflect.ownKeys( i ).map( String ).join()}` ); break; }
@@ -83,12 +85,13 @@ for ( const [ name, make, who ] of all ) {
 	if ( i < Math.max( a.length, b.length ) ) { bad ++; console.log( `${name} DIFFERENT at ${i} of ${a.length}, frame ${a.slice( 0, i ).filter( l => l.startsWith( 'frame ' ) ).length - 1}\n  three: ${a[ i ]}\n  here:  ${b[ i ]}` ); }
 	const odd = a.find( l => l.startsWith( 'THROWS' ) );
 	if ( odd && who === null ) threw ++; else if ( odd && odd !== 'THROWS mine' ) { bad ++; console.log( name, 'the case itself fails in three:', odd ); }
+	if ( args.includes( '--off' ) ) continue;
 	if ( who === 'kernel' && ( handled < 5 || declined > 0 ) ) { bad ++; console.log( `${name}: the kernel took ${handled} of its renders, three ${declined}` ); }
 	if ( who === 'three' && ( handled > 0 || declined < 6 ) ) { bad ++; console.log( `${name}: should be three's, the kernel took ${handled}` ); }
 	if ( args.includes( '--log' ) ) console.log( name, a.length, 'lines; kernel', handled, 'three', declined );
 
 }
 
-console.log( `kernel ${coverage.handled} projections ( ${stats.shadows} shadow maps ), three ${coverage.declined - stats.small} and ${stats.small} quads; items: ${stats.items} from kernel rows; ${stats.stock} positions three's, ${stats.subtrees} subtrees; ${stats.resumes} walks finished by three; ${stats.sorts} sorted` );
+console.log( `kernel ${coverage.handled} projections ( ${stats.shadows} shadow maps ), three ${coverage.declined - stats.small} and ${stats.small} quads; items: ${stats.items} from kernel rows; ${stats.stock} positions three's, ${stats.subtrees} subtrees; ${stats.resumes} walks finished by three; ${stats.sorts} sorted; ${stats.clips} clipping groups, ${stats.loops} LineLoops, ${stats.records} bundles recorded, ${stats.arrays} array cameras, ${stats.compiles} compiles` );
 console.log( `${n} cases, ${items} items compared, ${bad} bad${threw ? `; ${threw} random programs throw in three` : ''}` );
 process.exit( bad ? 1 : 0 );
