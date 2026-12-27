@@ -191,7 +191,16 @@ class WebGPUUniformPool {
 		this.open.delete( context );
 		if ( this.open.size > 0 || this.leaving.length === 0 ) return;
 
-		for ( const { page, offset, stride } of this.leaving ) {
+		for ( const block of this.leaving ) {
+
+			const { page, offset, stride } = block;
+
+			if ( block.own !== null ) {
+
+				this.detached.delete( block );
+				block.own.destroy();
+
+			}
 
 			let free = this.free.get( stride );
 			if ( free === undefined ) this.free.set( stride, free = [] );
@@ -219,14 +228,9 @@ class WebGPUUniformPool {
 
 	destroy( block ) {
 
-		this.leaving.push( { page: block.page, offset: block.offset, stride: block.stride } );
+		// its own buffer goes with the slot: until the submit it still has to be copied there, or draws already recorded lose what users wrote to it
 
-		if ( block.own !== null ) {
-
-			this.detached.delete( block );
-			block.own.destroy();
-
-		}
+		this.leaving.push( block );
 
 		if ( this.open.size > 0 ) {
 
