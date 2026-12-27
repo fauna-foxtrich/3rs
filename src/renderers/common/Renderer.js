@@ -1,6 +1,7 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, recordList, recordListEnd, recordPublish, recordRefreshed } from '../../wasm/record.js';
+import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import RenderObjects from './RenderObjects.js';
 import Attributes from './Attributes.js';
@@ -4299,9 +4300,35 @@ class Renderer {
 			recordPublish( renderObject, this.backend );
 			refreshType = RenderObjectRefreshType.NONE;
 
+		} else if ( refreshType === NODES ) { // 3rs: three's steps, but for the matrices of the object
+
+			refreshType = RenderObjectRefreshType.FULL;
+
+			const turn = renderObject._record.turn;
+			this._nodes.updateBefore( renderObject );
+
+			this._geometries.updateForRender( renderObject );
+
+			nodesUpdate( renderObject, this._nodes, turn );
+			nodesBindings( renderObject, this._bindings, turn );
+
+		} else if ( refreshType === QUICK ) { // 3rs: what three's steps would find to do
+
+			refreshType = RenderObjectRefreshType.NONE;
+
+			if ( nodesFirst( renderObject, this.info.render.calls ) ) this._geometries.updateForRender( renderObject );
+
+			if ( nodesQuick( renderObject, this._nodes, this.backend ) === false ) {
+
+				refreshType = RenderObjectRefreshType.FULL;
+				this._bindings.updateForRender( renderObject );
+
+			}
+
 		}
 
-		if ( refreshType !== RenderObjectRefreshType.NONE ) recordRefreshed( renderObject, nodeFrame, before, ran, refreshType === RenderObjectRefreshType.FULL ); // 3rs
+		const { hasNode } = renderObject.getMonitor(); // 3rs
+		if ( refreshType !== RenderObjectRefreshType.NONE ) ( hasNode ? nodesRefreshed : recordRefreshed )( renderObject, nodeFrame, before, ran, refreshType === RenderObjectRefreshType.FULL ); // 3rs
 
 		this._pipelines.updateForRender( renderObject );
 
@@ -4315,7 +4342,7 @@ class Renderer {
 
 				const ran = nodeFrame.ran; // 3rs
 				this._nodes.updateAfter( renderObject );
-				if ( nodeFrame.ran !== ran ) userRan();
+				if ( nodeFrame.ran !== ran || ( hasNode && nodesLoud( renderObject ) ) ) userRan();
 
 			}
 

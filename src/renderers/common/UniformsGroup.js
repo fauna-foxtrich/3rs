@@ -1,4 +1,5 @@
 import { catchUp } from '../../wasm/record.js';
+import { nodesBlock } from '../../wasm/recordNodes.js';
 import UniformBuffer from './UniformBuffer.js';
 import { GPU_CHUNK_BYTES } from './Constants.js';
 import { error } from '../../utils.js';
@@ -87,6 +88,7 @@ class UniformsGroup extends UniformBuffer {
 		// 3rs: the draw record that has written this block's matrices since `values` and `buffer` were last asked for ( src/wasm/record.js )
 
 		this._ahead = null;
+		this._matrices = null; // the one that answers for them in the next update() ( src/wasm/recordNodes.js )
 
 	}
 
@@ -261,6 +263,8 @@ class UniformsGroup extends UniformBuffer {
 	 */
 	update() {
 
+		if ( this._matrices !== null ) return nodesBlock( this ); // 3rs
+
 		let updated = false;
 
 		for ( const uniform of this.uniforms ) {
@@ -307,7 +311,7 @@ class UniformsGroup extends UniformBuffer {
 		clone._updateRanges = [];
 		clone._updateRangeCache = new Map();
 		clone._cycle = 0;
-		clone._ahead = null;
+		clone._ahead = clone._matrices = null;
 
 		return clone;
 

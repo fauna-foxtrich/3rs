@@ -21,9 +21,9 @@ import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js
 import { NodeUpdateType } from '../nodes/core/constants.js';
 
 // u32 words of a record, see record.rs
-const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_WORDS = 136;
-const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
-const P_WORLD = 1, P_NORMAL = 2;
+export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_WORDS = 136;
+export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
+export const P_WORLD = 1, P_NORMAL = 2;
 const CHUNK = 64;
 
 export const SAME = 1, MOVED = 2, ASK = 3; // ( 0: not computed )
@@ -41,6 +41,7 @@ export function userRan() { epoch = ( epoch + 1 ) | 0; }
 /** Counts disposed textures: a bind group may name one. */
 let disposed = 0;
 export function textureGone() { disposed ++; }
+export { disposed as disposedTextures };
 
 const free = [];
 const left = /*@__PURE__*/ new FinalizationRegistry( at => { MEM_U32[ at + R_FLAGS ] = 0; free.push( at ); } ); // a renderer that was dropped, not disposed
@@ -63,13 +64,14 @@ class Record {
 		this.numbers = null; // uniforms likewise
 		this.disposed = 0;
 		this.cw = false; // K_CW is about the current matrix
+		this.others = null; this.simple = this.quick = false; this.turn = 0; this.owner = null; // node materials: src/wasm/recordNodes.js
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 
 	}
 
 }
 
-function newRecord() {
+export function newRecord() {
 
 	if ( free.length === 0 ) {
 
@@ -118,7 +120,7 @@ class List {
 
 const lists = new WeakMap(); // render context -> WeakMap: render list -> List
 const registry = /*@__PURE__*/ new FinalizationRegistry( list => { if ( list.size > 0 ) slab.free( list.at * 4 ); } );
-let current = null; // the list being drawn; null: three's way
+export let current = null; // the list being drawn; null: three's way
 
 /** Before a render list is drawn. `known`: by three's own function. Returns what recordListEnd wants back. */
 export function recordList( context, renderList, known ) {
@@ -309,7 +311,7 @@ export function recordFree( renderObject ) {
 
 // What the node graph of a builder state does per object. null: something we do not know, which may be the user's.
 // uniforms: nodes of the object's block that show plain values of its material, which the observer watches.
-function known( n ) {
+export function known( n ) {
 
 	const s = n._stockUpdates;
 	return s !== undefined ? n.update === s[ 0 ] && n.updateReference === s[ 1 ] : Object.hasOwn( n, 'update' ) === false && Object.hasOwn( n, 'updateReference' ) === false;

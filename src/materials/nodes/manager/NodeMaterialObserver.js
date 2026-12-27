@@ -1,4 +1,5 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
+import { nodesTurn } from '../../../wasm/recordNodes.js';
 import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordRefuse, recordLearn } from '../../../wasm/record.js';
 import { Euler } from '../../../math/Euler.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
@@ -182,6 +183,8 @@ class NodeMaterialObserver {
 		// and the uniforms of the render are written, as long as no user code has run since ( 3rs/WEBGPU-SEAM.md )
 
 		this.recordFacts = undefined;
+		this.nodeFacts = undefined; // with nodes of its own ( src/wasm/recordNodes.js )
+		this.nodesOdd = false;
 		this.syncedRender = - 1;
 		this.syncedEpoch = - 1;
 
@@ -1287,6 +1290,8 @@ class NodeMaterialObserver {
 	 * @return {number} The refresh type, see {@link RenderObjectRefreshType}.
 	 */
 	needsRefresh( renderObject, nodeFrame ) {
+
+		if ( this.hasNode ) return nodesTurn( renderObject, nodeFrame ); // 3rs: three refreshes it whole
 
 		if ( this.hasNode || this.hasAnimation || this.hasDynamicInstancing( renderObject.object ) || this.firstInitialization( renderObject ) || this.needsVelocity( nodeFrame.renderer ) )
 			return RenderObjectRefreshType.FULL;
