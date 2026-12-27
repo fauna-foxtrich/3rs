@@ -4292,6 +4292,7 @@ class Renderer {
 
 		} else if ( refreshType === MATRIX ) { // 3rs: nothing but its matrix has changed, and the kernel has computed the uniforms
 
+			if ( renderObject.getMonitor().firstOfGeometry( renderObject, this.info.render.calls ) ) this._geometries.updateForRender( renderObject );
 			recordPublish( renderObject, this.backend );
 			refreshType = RenderObjectRefreshType.NONE;
 

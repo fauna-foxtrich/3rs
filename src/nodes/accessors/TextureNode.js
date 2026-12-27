@@ -398,13 +398,16 @@ class TextureNode extends UniformNode {
 
 		if ( baseNode._flipYUniform === null ) {
 
-			baseNode._flipYUniform = uniform( false ).onObjectUpdate( () => {
+			const flipped = () => {
 
 				const texture = baseNode.value;
 
 				return ( texture.image instanceof ImageBitmap && texture.flipY === true ) || texture.isRenderTargetTexture === true || texture.isFramebufferTexture === true || texture.isDepthTexture === true;
 
-			} );
+			};
+
+			baseNode._flipYUniform = uniform( false ).onObjectUpdate( flipped );
+			baseNode._flipYUniform.valueNow = flipped; // 3rs: see src/wasm/record.js
 
 		}
 

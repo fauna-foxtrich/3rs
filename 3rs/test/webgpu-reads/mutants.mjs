@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool]      Exit 1 if one survives. --pool: only those of the uniform pool.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -58,11 +58,47 @@ const pool = [
 	[ 'the pool takes nothing', P, 'binding.isNodeUniformsGroup !== true', 'true' ],
 ];
 
+// the draw records ( 3rs/WEBGPU-SEAM.md ): each stamp and each thing that declines
+const R = 'src/wasm/record.js', W = 'src/renderers/common/Renderer.js';
+const record = [
+	[ 'record: a result for an older matrix is good', R, 'MEM_U32[ at + R_RVERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ]', 'false' ],
+	[ 'record: a matrix in user hands is the seam\'s', R, 'object[ kSlot ] !== h || worldIsSlabs( object, h ) === false ) { coverage', 'object[ kSlot ] !== h ) { coverage' ],
+	[ 'record: moved is not seen', R, 'if ( result === MOVED ) coverage.moved ++; else coverage.same ++;\n\treturn result;', 'if ( result === MOVED ) coverage.moved ++; else coverage.same ++;\n\treturn SAME;' ],
+	[ 'record: the normal matrix is not written', R, 'if ( ( parts & P_NORMAL ) !== 0 ) for ( let c = 0', 'if ( false ) for ( let c = 0' ],
+	[ 'record: the normal matrix is always written', R, 'const r = renderObject._record, { at, binding, block } = r, parts = MEM_U32[ at + R_PARTS ];', 'const r = renderObject._record, { at, binding, block } = r, parts = r.normal ? 3 : MEM_U32[ at + R_PARTS ];' ],
+	[ 'record: the halves do not swap', R, 'MEM_U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
+	[ 'record: values stay behind', R, '\tbinding._ahead = r;', '' ],
+	[ 'record: three compares with an old matrix', R, 'for ( let i = 0; i < 16; i ++ ) e[ i ] = F64[ from + i ];', '' ],
+	[ 'record: three writes and the record stays', 'src/renderers/common/Bindings.js', '\t\trecordForget( renderObject );', '\t\t//' ],
+	[ 'record: the face is the old one', R, 'return ( MEM_U32[ r.at + R_FLAGS ] & K_CW ) !== 0 ? 1 : 0;', 'return 0;' ],
+	[ 'record: disposed textures do not matter', R, 'if ( r.disposed !== disposed ) return false;', '' ],
+	[ 'record: an environment\'s numbers do not matter', R, 'if ( numbers.length > 0 )', 'if ( false )' ],
+	[ 'record: other textures do not matter', R, 'for ( let i = 0; i < textures.length; i ++ )', 'for ( let i = 0; i < 0; i ++ )' ],
+	[ 'record: unknown node updates are quiet', R, 'if ( facts === null || nodeFrame.ran !== ran ) userRan();', '' ],
+	[ 'record: the first of a render does not refresh what is shared', O, 'this.syncedRender === renderId && this.syncedEpoch === epoch', 'true' ],
+	[ 'record: shared things stay when user code ran', O, 'this.syncedRender === renderId && this.syncedEpoch === epoch', 'this.syncedRender === renderId' ],
+	[ 'record: the material is looked at once', O, 'if ( materialData._renderId === renderId && ( materialData._early === false || materialData._epoch === epoch ) ) return;', 'if ( materialData._renderId === renderId ) return;' ],
+	[ 'record: three\'s own look at the material is enough', O, 'if ( early && materialData._epoch !== epoch ) return false;', '' ],
+	[ 'record: three\'s own look at the geometry is enough', O, 'if ( early && geometryData._epoch !== epoch ) return false;', '' ],
+	[ 'record: learned with an old note of the material', O, 'data.materialVersion = materialData._version;', '' ],
+	[ 'record: learned after user code', O, 'if ( this.hasNode || this.hasAnimation || epoch !== before ) return;', '' ],
+	[ 'record: onBeforeRender is quiet', W, 'if ( onBeforeRender !== stockBeforeRender ) userRan();', '' ],
+	[ 'record: onAfterRender is quiet', W, 'if ( onAfterRender !== stockAfterRender ) userRan();', '' ],
+	[ 'record: a list drawn by user code', W, 'this._currentRenderObjectFunction === this.renderObject && this.renderObject === Renderer.prototype.renderObject );', 'true );' ],
+];
+const recordPool = [
+	[ 'record: published and never put', R, 'slab.kernel.record_put( _due.at * 4, _due.count );', '' ],
+	[ 'record: a page is read before it is put', P, 'recordSettle();', '' ],
+	[ 'record: the page is not marked', R, 'block.page.mark( block.offset, block.offset + block.size );', '' ],
+	[ 'record: the buffer stays behind', R, '\t\tr.behind = true;', '' ],
+];
+
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
-const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+if ( ! process.argv.includes( '--pool' ) ) lists.push( [ record, [] ], [ recordPool, [ '--pool' ] ] );
 for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
 	const r = play( how );
@@ -85,6 +121,6 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 }
 
 fs.rmSync( tmp, { recursive: true } );
-const n = pool.length + ( process.argv.includes( '--pool' ) ? 0 : mutants.length );
+const n = lists.reduce( ( sum, [ list ] ) => sum + list.length, 0 );
 console.log( `${n - alive} of ${n} killed` );
 process.exit( alive ? 1 : 0 );

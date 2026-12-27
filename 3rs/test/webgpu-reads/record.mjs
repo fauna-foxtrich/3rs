@@ -26,6 +26,7 @@ export const recordCases = {
 	recNested( T, { renderer } ) { const b = base( T, 6, { mat: std( T ) } ), rt = new T.RenderTarget( 32, 32 ), c = b.camera.clone(); let inside = false; b.m[ 2 ].onBeforeRender = () => { if ( inside ) return; inside = true; spin( b.m ); const was = renderer.getRenderTarget(); renderer.setRenderTarget( rt ); renderer.render( b.scene, c ); renderer.setRenderTarget( was ); inside = false; }; return { ...b, frame() { spin( b.m ); } }; },
 	recTwoScenes( T, { renderer } ) { const b = base( T, 4 ), d = base( T, 4, { mat: () => b.m[ 0 ].material } ), rt = new T.RenderTarget( 32, 32 ); return { ...b, frame( f ) { spin( b.m ); spin( d.m ); renderer.setRenderTarget( rt ); renderer.render( d.scene, d.camera ); if ( f % 2 ) d.scene.add( b.m[ 1 ] ); else b.scene.add( b.m[ 1 ] ); renderer.setRenderTarget( null ); } }; },
 	recHeldLater( T, { say } ) { const b = base( T, 5 ), w = []; return { ...b, frame( f ) { spin( b.m ); if ( f === 3 ) w.push( b.m[ 1 ].matrixWorld ); if ( f > 3 ) w[ 0 ].elements[ 13 ] += 1; }, after() { w.forEach( x => say( x ) ); } }; },
+	recBackHeld( T ) { const b = base( T, 4, { mat: std( T ) } ); return { ...b, frame( f ) { for ( const o of b.m ) { o.position.y = f === 2 ? 1 : 0; if ( f === 3 ) void o.matrixWorld; } } }; }, // back where three last saw it, and the kernel is not asked
 	recEnvironment( T ) { const b = base( T, 5, { mat: std( T ) } ), t = tex( T, 128 ), e = new T.Texture(); t.mapping = T.EquirectangularReflectionMapping; b.scene.environment = t; void e; return { ...b, frame( f ) { spin( b.m ); if ( f === 2 ) b.scene.environmentIntensity = 0.5; if ( f === 3 ) b.scene.environmentRotation.y = 1; if ( f === 5 ) b.scene.environment = null; } }; },
 	recSides( T ) { const b = base( T, 6, { mat: i => new T.MeshStandardMaterial( { transparent: i % 2 === 0, side: [ T.DoubleSide, T.BackSide, T.FrontSide ][ i % 3 ] } ) } ); return { ...b, frame( f ) { spin( b.m ); if ( f % 2 ) for ( const o of b.m ) o.scale.x *= - 1; if ( f === 3 ) b.m[ 0 ].material.side = T.FrontSide; } }; },
 	recRead( T, { renderer, say } ) { const b = base( T, 5, { mat: std( T ) } ), seen = blocks( renderer ); return { ...b, frame() { spin( b.m ); }, after( f ) { if ( f > 1 ) { const x = seen.get( b.m[ f - 1 ] ); say( Array.from( f % 2 ? x.values : x.buffer, v => Math.fround( v ) ) ); } } }; }, // the block as user code finds it
@@ -33,7 +34,7 @@ export const recordCases = {
 	recWritten( T, { renderer } ) { const b = base( T, 5, { mat: std( T ) } ), seen = blocks( renderer ); return { ...b, frame( f ) { if ( f !== 4 ) spin( b.m ); }, after( f ) { if ( f === 3 ) { const x = seen.get( b.m[ 1 ] ); x.buffer[ 1 ] = 7; renderer.backend.updateBinding( x ); } } }; },
 	recGone( T ) { const b = base( T, 70, { mat: std( T ) } ); b.camera.position.z = 90; return { ...b, frame( f ) { spin( b.m ); if ( f === 2 ) for ( const o of b.m.splice( 3, 40 ) ) { b.scene.remove( o ); o.material.dispose(); } if ( f === 3 ) for ( let i = 0; i < 50; i ++ ) { const o = new T.Mesh( b.geo, new T.MeshStandardMaterial( { color: i } ) ); o.position.x = i - 25; b.scene.add( o ); b.m.push( o ); } if ( f === 4 ) b.geo.dispose(); } }; },
 	recGrows( T ) { const b = base( T, 5, { mat: std( T ) } ), more = []; return { ...b, frame( f ) { spin( b.m ); if ( f > 1 ) for ( let i = 0; i < 3000; i ++ ) more.push( new T.Object3D() ); } }; }, // the slab's memory grows in between
-	recSwitched( T ) { const b = base( T, 5, { mat: std( T ) } ); return { ...b, frame( f ) { ( globalThis.__3RS ??= {} ).off = f === 3 ? [ 'record' ] : []; spin( b.m ); } , end() { globalThis.__3RS.off = []; } }; },
+	recSwitched( T ) { const was = ( globalThis.__3RS ??= {} ).off ?? [], b = base( T, 5, { mat: std( T ) } ); return { ...b, frame( f ) { globalThis.__3RS.off = f === 3 ? [ 'record' ] : was; spin( b.m ); } , end() { globalThis.__3RS.off = was; } }; },
 	recOwnRenderObject( T, { renderer } ) { const b = base( T, 5, { mat: std( T ) } ); return { ...b, frame( f ) { spin( b.m ); renderer.setRenderObjectFunction( f === 3 ? ( o, s, c, g, m, ...r ) => { if ( m.color ) m.color.r = 0.3; o.position.y += 0.1; o.updateMatrixWorld(); renderer.renderObject( o, s, c, g, m, ...r ); } : null ); } }; },
 	recOverride( T ) { const b = base( T, 5, { mat: std( T ) } ), o = new T.MeshNormalMaterial(); return { ...b, frame( f ) { spin( b.m ); b.scene.overrideMaterial = f % 3 ? o : null; b.m[ 1 ].material.alphaTest = f * 0.1; } }; },
 	recBecomes( T ) { const b = base( T, 6 ); return { ...b, frame( f ) { spin( b.m ); if ( f === 2 ) b.m[ 1 ].material = new T.MeshBasicMaterial(); if ( f === 3 ) { b.m[ 2 ].material.map = tex( T ); b.m[ 2 ].material.needsUpdate = true; } if ( f === 4 ) b.scene.fog = new T.Fog( 1, 1, 50 ); } }; },
@@ -41,7 +42,7 @@ export const recordCases = {
 
 };
 
-export const floor = { recOwn: 15, recShared: 8, recSlides: 15, recShapes: 10, recThere: 6, recMaps: 3, recMaterials: 0, recLines: 0, recMidFrame: 8, recMidGeometry: 5, recThereAndBack: 2, recMovesAtTurn: 8, recNested: 10, recTwoScenes: 8, recHeldLater: 10, recEnvironment: 2, recSides: 3, recRead: 10, recReadInside: 10, recWritten: 6, recGone: 80, recGrows: 10, recSwitched: 6, recOwnRenderObject: 5, recOverride: 3, recBecomes: 6, recLight: 6 };
+export const floor = { recOwn: 15, recShared: 8, recSlides: 15, recShapes: 10, recThere: 6, recMaps: 3, recMaterials: 0, recLines: 0, recMidFrame: 8, recMidGeometry: 5, recThereAndBack: 2, recMovesAtTurn: 8, recNested: 10, recTwoScenes: 8, recHeldLater: 10, recBackHeld: 3, recEnvironment: 2, recSides: 3, recRead: 10, recReadInside: 10, recWritten: 6, recGone: 80, recGrows: 10, recSwitched: 6, recOwnRenderObject: 5, recOverride: 3, recBecomes: 6, recLight: 6 };
 
 // random programs of plain meshes where most things move and a few of the material, geometry, texture, light and callback changes above come at any time
 export const recordProgram = seed => ( T, { renderer, say } ) => {
@@ -52,7 +53,7 @@ export const recordProgram = seed => ( T, { renderer, say } ) => {
 	const maps = [ tex( T, 1 ), tex( T, 50 ), tex( T, 200 ) ], geos = [ new T.BoxGeometry(), new T.SphereGeometry( 0.6, 6, 4 ) ];
 	const mat = () => { const n = one( names ), m = new T[ n ]( { transparent: rnd() < 0.2, side: int( 3 ) } ); if ( rnd() < 0.3 && m.map === null ) m.map = one( maps ); return m; };
 	const mats = Array.from( { length: 1 + int( 5 ) }, mat ), b = base( T, 5 + int( 8 ), { shadow: rnd() < 0.3, mat: () => one( mats ) } ), { m, scene, light } = b;
-	for ( const o of m ) { o.geometry = one( geos ); if ( rnd() < 0.2 ) one( m ).attach( o ); }
+	m.forEach( ( o, i ) => { o.geometry = one( geos ); if ( i > 0 && rnd() < 0.2 ) m[ int( i ) ].attach( o ); } );
 	const seen = blocks( renderer ), rt = new T.RenderTarget( 40, 40 ), c2 = b.camera.clone(), held = []; let depth = 0;
 	const act = () => {
 

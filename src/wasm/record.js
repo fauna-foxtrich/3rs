@@ -190,7 +190,7 @@ export function recordTextures( renderObject ) {
 	const r = renderObject._record, { textures, numbers } = r;
 	if ( r.disposed !== disposed ) return false;
 	for ( let i = 0; i < textures.length; i ++ ) { const b = textures[ i ], t = b.texture; if ( b.textureNode.value !== t || t.version !== b.version ) return false; }
-	if ( numbers.length > 0 ) { const a = r.binding.values; for ( let i = 0; i < numbers.length; i ++ ) if ( a[ numbers[ i ].offset ] !== numbers[ i ].getValue() ) return false; }
+	if ( numbers.length > 0 ) { const a = r.binding.values; for ( let i = 0; i < numbers.length; i ++ ) { const u = numbers[ i ], { node } = u.nodeUniform; if ( a[ u.offset ] !== ( node.valueNow === undefined ? u.getValue() : node.valueNow() ) ) return false; } }
 	return true;
 
 }
@@ -315,7 +315,7 @@ function classify( state, watched ) {
 	for ( const n of state.updateBeforeNodes ) if ( n.updateBeforeType === OBJECT ) return null;
 	for ( const n of state.updateAfterNodes ) if ( n.updateAfterType === OBJECT ) return null;
 
-	const facts = { world: null, normal: null, uniforms: new Set(), matrices: [], environment: false, odd: false };
+	const facts = { world: null, normal: null, uniforms: new Set(), properties: [], matrices: [], environment: false, odd: false };
 
 	for ( const n of state.updateNodes ) {
 
@@ -325,10 +325,11 @@ function classify( state, watched ) {
 		else if ( n === materialEnvIntensity || n === materialEnvRotation ) { facts.uniforms.add( n ); facts.environment = true; }
 		else if ( n === materialRefractionRatio ) facts.uniforms.add( n );
 		else if ( n.textureOf !== undefined && Object.hasOwn( n, 'textureOf' ) ) { facts.uniforms.add( n ); facts.matrices.push( n ); }
+		else if ( n.valueNow !== undefined && Object.hasOwn( n, 'valueNow' ) ) continue; // ( WebGL: is a texture upside down )
 		else if ( Object.hasOwn( n, 'update' ) || Object.hasOwn( n, 'updateReference' ) ) return null;
 		else if ( n.constructor === UniformGroupNode ) continue;
 		else if ( n.constructor === ModelNode && n.scope === ModelNode.WORLD_MATRIX ) facts.world = n.uniformNode;
-		else if ( n.constructor === MaterialReferenceNode && n.material === null && n.properties.length === 1 && watched.includes( n.property ) ) facts.uniforms.add( n.node );
+		else if ( n.constructor === MaterialReferenceNode && n.material === null && n.properties.length === 1 && watched.includes( n.property ) ) { facts.uniforms.add( n.node ); facts.properties.push( n.property ); }
 		else if ( n.constructor === ReferenceNode && n.node !== null && n.node.groupNode !== undefined && n.node.groupNode !== objectGroup ) continue; // ( a light's shadow: in the block of the render )
 		else return null;
 
@@ -357,34 +358,34 @@ export function recordRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 	if ( nodeFrame.again === true ) nodeFrame.again = false; // an update that three tries again at the next object
 	else { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
 
-	if ( whole && facts !== null ) observer.learn( renderObject, nodeFrame.renderId, before );
+	if ( whole && facts !== null ) observer.learn( renderObject, before );
 
 }
 
 /**
  * three has just refreshed the object by its own code, and nothing ran since that could have changed what it read. `data` and `material` are the observer's
- * notes, and current.
+ * notes, and current. Returns whether the kernel may answer for the object from here.
  */
 export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	const { object, scene } = renderObject;
 	if ( renderObject.bundle !== null || ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true ) ||
-		object.isSkinnedMesh === true || object.isInstancedMesh === true || object.isBatchedMesh === true || object.center !== undefined || data.morphTargetInfluences !== undefined ) return;
+		object.isSkinnedMesh === true || object.isInstancedMesh === true || object.isBatchedMesh === true || object.center !== undefined || data.morphTargetInfluences !== undefined ) return false;
 
 	const h = object[ kSlot ];
-	if ( h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false ) return;
+	if ( h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false ) return false;
 
 	const facts = factsOf( renderObject, watched );
-	if ( facts === null || facts.world === null || facts.odd === true ) return;
-	if ( facts.environment && scene.environmentNode ) return; // its rotation is not watched
+	if ( facts === null || facts.world === null || facts.odd === true ) return false;
+	if ( facts.environment && scene.environmentNode ) return false; // its rotation is not watched
 
 	let r = renderObject._record;
 
 	if ( r === null || r.binding === null || r.bindings !== renderObject.getBindings() ) {
 
 		const found = look( renderObject, facts );
-		if ( found === null ) { facts.odd = true; return; }
-		if ( r === null && ( r = newRecord() ) === null ) return;
+		if ( found === null ) { facts.odd = true; return false; }
+		if ( r === null && ( r = newRecord() ) === null ) return false;
 		renderObject._record = r;
 		r.bindings = renderObject.getBindings();
 		r.binding = found.binding; r.world = found.world; r.normal = found.normal; r.maps = found.maps; r.numbers = found.numbers;
@@ -396,12 +397,14 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	const { properties } = material, own = t => { for ( let i = 0; i < properties.length; i ++ ) if ( renderObject.material[ properties[ i ] ] === t ) return true; return false; };
 	const textures = [];
 
-	for ( const n of facts.matrices ) if ( own( n.textureOf() ) === false ) return;
+	for ( const p of facts.properties ) if ( properties.includes( p ) === false ) return false;
+
+	for ( const n of facts.matrices ) if ( own( n.textureOf() ) === false ) return false;
 
 	for ( const b of r.maps ) {
 
 		const t = b.texture;
-		if ( b.textureNode.value !== t || t === null || b.version !== t.version || t.isStorageTexture === true || t.isVideoTexture === true || t.isExternalTexture === true ) return;
+		if ( b.textureNode.value !== t || t === null || b.version !== t.version || t.isStorageTexture === true || t.isVideoTexture === true || t.isExternalTexture === true ) return false;
 		if ( own( t ) === false ) textures.push( b );
 
 	}
@@ -409,7 +412,7 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	// the block shows the object's present matrix?
 
 	const { at, binding, world, normal } = r, a = binding.values, x = h.x + XF_WORLD, to = at + R_HALF >>> 1, F64 = MEM_F64;
-	for ( let i = 0, o = world.offset; i < 16; i ++ ) if ( a[ o + i ] !== F64[ x + i ] ) return; // ( NaN: never )
+	for ( let i = 0, o = world.offset; i < 16; i ++ ) if ( a[ o + i ] !== F64[ x + i ] ) return false; // ( NaN: never )
 
 	for ( let i = 0, o = world.offset; i < 16; i ++ ) F64[ to + i ] = a[ o + i ];
 	for ( let i = 0; i < 9; i ++ ) F64[ to + 16 + i ] = normal === null ? 0 : a[ normal.offset + ( i / 3 | 0 ) * 4 + i % 3 ];
@@ -430,6 +433,7 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	r.cw = false; r.parts = 0; r.behind = false; r.known = true;
 	coverage.learned ++;
 	current.push( at * 4 );
+	return true;
 
 }
 

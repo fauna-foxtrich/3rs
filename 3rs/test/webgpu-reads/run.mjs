@@ -73,6 +73,6 @@ for ( const [ name, c ] of all ) {
 
 if ( pool ) { console.log( `uniform writes: ${writes[ 0 ]} -> ${writes[ 1 ]}, ${pooled} by the pool; ${refused} draws of destroyed buffers in stock only` ); if ( pooled === 0 ) { bad ++; console.log( 'the pool never ran' ); } }
 console.log( `records: ${coverage.handled} turns answered by the kernel ( ${coverage.moved} moved ), ${coverage.declined} by three` );
-if ( off ? coverage.handled > ( only ? 0 : 60 ) : coverage.handled === 0 ) { bad ++; console.log( 'the switch does not work' ); }
+if ( off ? coverage.handled > 0 : coverage.handled === 0 ) { bad ++; console.log( 'the switch does not work' ); }
 console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );
 process.exit( bad ? 1 : 0 );
