@@ -115,6 +115,9 @@ const kinds = [
 	[ 'kinds: assist: the range is not written', 'src/renderers/common/UniformsGroup.js', 'if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }', 'if ( known === 1 ) return true;' ],
 ];
 
+const match = process.argv.includes( '--match' ) ? process.argv[ process.argv.indexOf( '--match' ) + 1 ] : ''; // only those with this in their name
+for ( const list of [ mutants, pool, record, recordPool, kinds ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
+
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
@@ -122,8 +125,9 @@ const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 
 const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) || process.argv.includes( '--kinds' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
 if ( ! process.argv.includes( '--pool' ) ) lists.push( [ kinds, process.argv.includes( '--short' ) ? [ '--only', Object.keys( kindCases ).join() ] : [ '--random', '30' ] ] );
 if ( ! process.argv.includes( '--pool' ) && ! process.argv.includes( '--kinds' ) ) lists.push( [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
-for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
+for ( const [ list, how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
+	if ( list.length === 0 ) continue;
 	const r = play( how );
 	console.log( `unchanged ${ how.join( ' ' ) }: ${r.status === 0 && r.ran ? 'passes' : 'FAILS, no mutant was tried: ' + ( r.stdout.slice( - 300 ) + r.stderr.slice( 0, 300 ) )}` );
 	if ( r.status !== 0 || ! r.ran ) { fs.rmSync( tmp, { recursive: true } ); process.exit( 2 ); }
