@@ -1,4 +1,4 @@
-import { catchUp } from '../../wasm/record.js';
+import { catchUp, assistWorld } from '../../wasm/record.js';
 import UniformBuffer from './UniformBuffer.js';
 import { GPU_CHUNK_BYTES } from './Constants.js';
 import { error } from '../../utils.js';
@@ -544,6 +544,10 @@ class UniformsGroup extends UniformBuffer {
 	updateMatrix4( uniform ) {
 
 		let updated = false;
+
+		const known = assistWorld( this, uniform ); // 3rs: the kernel has compared, or written
+		if ( known === 0 ) return false;
+		if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }
 
 		const a = this.values;
 		const e = uniform.getValue().elements;

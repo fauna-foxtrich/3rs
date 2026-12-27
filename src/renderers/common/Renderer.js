@@ -1,6 +1,6 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
-import { MATRIX, epoch, userRan, recordList, recordListEnd, recordPublish, recordRefreshed } from '../../wasm/record.js';
+import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed } from '../../wasm/record.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
@@ -3849,7 +3849,7 @@ class Renderer {
 
 		// 3rs: the kernel looks at the matrices of what this list drew last time ( src/wasm/record.js )
 
-		const outer = recordList( this._currentRenderContext, renderList, this._currentRenderObjectFunction === this.renderObject && this.renderObject === Renderer.prototype.renderObject );
+		const outer = recordList( this._currentRenderContext, renderList, ( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );
 
 		for ( let i = 0, il = renderList.length; i < il; i ++ ) {
 
@@ -4286,6 +4286,7 @@ class Renderer {
 
 			this._geometries.updateForRender( renderObject );
 
+			assistBegin( renderObject ); // 3rs: the kernel may have its matrices
 			this._nodes.updateForRender( renderObject );
 			this._bindings.updateForRender( renderObject );
 
@@ -4298,7 +4299,7 @@ class Renderer {
 
 		} else if ( refreshType === MATRIX ) { // 3rs: nothing but its matrix has changed, and the kernel has computed the uniforms
 
-			if ( renderObject.getMonitor().firstOfGeometry( renderObject, this.info.render.calls ) ) this._geometries.updateForRender( renderObject );
+			renderObject.getMonitor().lookAtAttributes( renderObject );
 			recordPublish( renderObject, this.backend );
 			refreshType = RenderObjectRefreshType.NONE;
 
