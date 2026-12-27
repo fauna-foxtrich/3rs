@@ -1107,6 +1107,7 @@ export const textureMatrix = ( value ) => {
 
 		} );
 
+		matrix.textureOf = getTexture; // 3rs: whose matrix it is ( src/wasm/record.js )
 		_uvMatrices.set( value, matrix );
 
 	}

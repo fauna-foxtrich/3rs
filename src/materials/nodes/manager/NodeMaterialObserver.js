@@ -1,4 +1,5 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
+import { epoch, MATRIX, MOVED, ASK, recordTurn, recordTextures, recordForget, recordLearn } from '../../../wasm/record.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
 
 const refreshUniforms = [
@@ -173,6 +174,13 @@ class NodeMaterialObserver {
 		 * @default 0
 		 */
 		this.renderId = 0;
+
+		// 3rs: what its nodes do per object, and when three last refreshed an object with them: the updates that come once a render have run
+		// and the uniforms of the render are written, as long as no user code has run since ( 3rs/WEBGPU-SEAM.md )
+
+		this.recordFacts = undefined;
+		this.syncedRender = - 1;
+		this.syncedEpoch = - 1;
 
 	}
 
@@ -424,6 +432,8 @@ class NodeMaterialObserver {
 			data = {
 				_renderId: - 1,
 				_version: 0,
+				_early: false,
+				_epoch: - 1,
 
 				attributes: this.getAttributesData( geometry.attributes ),
 				indexId: geometry.index ? geometry.index.id : null,
@@ -554,7 +564,7 @@ class NodeMaterialObserver {
 
 			}
 
-			data = { _renderId: - 1, _version: 0, properties, values };
+			data = { _renderId: - 1, _version: 0, _early: false, _epoch: - 1, properties, values };
 
 			_materialCache.set( material, data );
 
@@ -682,7 +692,7 @@ class NodeMaterialObserver {
 	 * @param {number} renderId - The current render ID.
 	 * @return {boolean} Whether the given render object is equal to its cached state or not.
 	 */
-	equals( renderObject, lightsData, renderId ) {
+	equals( renderObject, lightsData, renderId, turn = ASK ) {
 
 		const { object, material, geometry } = renderObject;
 
@@ -690,22 +700,9 @@ class NodeMaterialObserver {
 
 		// world matrix
 
-		const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the numbers need no look if they are known to be the same
+		if ( turn === ASK && this.equalsWorld( object, renderObjectData ) === false ) return false; // 3rs: else the kernel has looked
 
-		if ( stamp === - 1 || stamp !== renderObjectData.worldStamp ) {
-
-			if ( renderObjectData.worldMatrix.equals( matrixWorld ) !== true ) {
-
-				renderObjectData.worldMatrix.copy( matrixWorld );
-				renderObjectData.worldStamp = - 1; // (a matrix with NaN in it is never equal)
-
-				return false;
-
-			}
-
-			renderObjectData.worldStamp = stamp;
-
-		}
+		const early = turn === MOVED; // 3rs: three would not have come this far
 
 		// material
 
@@ -713,13 +710,9 @@ class NodeMaterialObserver {
 
 		// check the material properties just once per render for all render objects
 
-		if ( materialData._renderId !== renderId ) {
+		this.checkMaterial( material, materialData, renderId, early );
 
-			materialData._renderId = renderId;
-
-			if ( this.equalsMaterialData( material, materialData ) === false ) materialData._version ++;
-
-		}
+		if ( early && materialData._epoch !== epoch ) return false; // 3rs: user code has run since three's own check
 
 		// a version mismatch means the material has changed since this render object was last refreshed
 
@@ -758,9 +751,11 @@ class NodeMaterialObserver {
 
 		// check the geometry properties just once per render for all render objects
 
-		if ( geometryData._renderId !== renderId ) {
+		if ( geometryData._renderId !== renderId || ( geometryData._early === true && geometryData._epoch !== epoch ) ) {
 
 			geometryData._renderId = renderId;
+			geometryData._early = early;
+			geometryData._epoch = epoch;
 
 			let changed = false;
 
@@ -842,6 +837,8 @@ class NodeMaterialObserver {
 			if ( changed === true ) geometryData._version ++;
 
 		}
+
+		if ( early && geometryData._epoch !== epoch ) return false; // 3rs
 
 		// a version mismatch means the geometry has changed since this render object was last refreshed
 
@@ -991,6 +988,93 @@ class NodeMaterialObserver {
 		}
 
 		return true;
+
+	}
+
+	/**
+	 * 3rs: three's comparison of the world matrix.
+	 *
+	 * @param {Object3D} object - The object.
+	 * @param {Object} renderObjectData - The monitoring data of the render object.
+	 * @return {boolean} Whether it is the one the object was last refreshed with.
+	 */
+	equalsWorld( object, renderObjectData ) {
+
+		const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // the numbers need no look if they are known to be the same
+
+		if ( stamp === - 1 || stamp !== renderObjectData.worldStamp ) {
+
+			if ( renderObjectData.worldMatrix.equals( matrixWorld ) !== true ) {
+
+				renderObjectData.worldMatrix.copy( matrixWorld );
+				renderObjectData.worldStamp = - 1; // (a matrix with NaN in it is never equal)
+
+				return false;
+
+			}
+
+			renderObjectData.worldStamp = stamp;
+
+		}
+
+		return true;
+
+	}
+
+	/**
+	 * 3rs: three's check of a material, once per render. `early`: for an object that has moved. three makes none for it, and so will make its own for the
+	 * first one that has not; if user code runs in between, that has to be made then.
+	 *
+	 * @param {Material} material - The material.
+	 * @param {Object} materialData - Its data.
+	 * @param {number} renderId - The render.
+	 * @param {boolean} early - See above.
+	 */
+	checkMaterial( material, materialData, renderId, early ) {
+
+		if ( materialData._renderId === renderId && ( materialData._early === false || materialData._epoch === epoch ) ) return;
+
+		materialData._renderId = renderId;
+		materialData._early = early;
+		materialData._epoch = epoch;
+
+		if ( this.equalsMaterialData( material, materialData ) === false ) materialData._version ++;
+
+	}
+
+	/**
+	 * 3rs: three has refreshed an object. `before`: the epoch when it began. From here the kernel may answer for it.
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @param {number} renderId - The render.
+	 * @param {number} before - See above.
+	 */
+	learn( renderObject, renderId, before ) {
+
+		if ( this.hasNode || this.hasAnimation || epoch !== before ) return;
+
+		const data = this.renderObjects.get( renderObject ), { material, geometry, scene } = renderObject;
+		if ( data === undefined ) return;
+
+		// the uniforms show the material as it is: so must the notes, or a value that user code changes and changes back is missed
+
+		const materialData = this.getMaterialData( material );
+		if ( materialData._renderId === renderId && materialData._early === false && materialData._epoch !== epoch ) return;
+		this.checkMaterial( material, materialData, renderId, true );
+
+		data.materialVersion = materialData._version;
+
+		if ( scene.environment !== null && material.envMap === null ) {
+
+			data.environmentIntensity = scene.environmentIntensity;
+			data.environmentRotation.copy( scene.environmentRotation );
+			data.environmentVersion = this.getTextureData( scene.environment )._version;
+
+		}
+
+		if ( data.geometryId !== geometry.id ) return;
+
+		recordLearn( renderObject, this.refreshUniforms, data, materialData, renderObject.renderer.backend );
 
 	}
 
@@ -1156,9 +1240,26 @@ class NodeMaterialObserver {
 
 		const lightsData = this.getLights( renderObject.lightsNode, renderId );
 
-		if ( this.equals( renderObject, lightsData, renderId ) === false ) {
+		// 3rs: the kernel says whether the object has moved ( src/wasm/record.js )
+
+		const turn = recordTurn( renderObject );
+
+		if ( turn === ASK ) recordForget( renderObject );
+
+		if ( this.equals( renderObject, lightsData, renderId, turn ) === false ) {
 
 			refreshType = RenderObjectRefreshType.FULL;
+
+		}
+
+		if ( turn === MOVED ) {
+
+			if ( refreshType === RenderObjectRefreshType.NONE && this.syncedRender === renderId && this.syncedEpoch === epoch && recordTextures( renderObject ) ) return MATRIX;
+
+			recordForget( renderObject );
+			this.equalsWorld( renderObject.object, renderObjectData );
+
+			return RenderObjectRefreshType.FULL;
 
 		}
 

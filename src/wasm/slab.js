@@ -1851,7 +1851,7 @@ export function worldOfDraw( o ) {
 export let READING = null;
 
 /** Object3D.prototype.matrixWorld, asked by worldRead: ends the quiet read before anything else runs. */
-export function readQuietly( o ) { READING = null; return worldOfDraw( o ); }
+export function readQuietly( o ) { READING = null; return _name ? o[ kMatrixWorld ] : worldOfDraw( o ); }
 
 /**
  * o.matrixWorld for the code of WebGPURenderer, which reads it and does not keep it: by the public name, as three does, so
@@ -1865,6 +1865,23 @@ export function worldRead( o ) {
 	const m = o.matrixWorld; // if this throws, only `o` stays quiet, until the next read
 	READING = null;
 	return m;
+
+}
+
+let _name = false; // the reader wants to know which matrix it is, not its numbers
+
+/**
+ * Is `o.matrixWorld`, asked by its public name as in worldRead, the seam's matrix of the handle `h` = o[ kSlot ], and in nobody else's
+ * hands? Then its numbers are those of the slab; the Matrix4 itself may be behind.
+ */
+export function worldIsSlabs( o, h ) {
+
+	const own = h.mw;
+	if ( own === null || ( U8[ h.f + 1 ] & X_W ) !== 0 ) return false;
+	READING = o; _name = true;
+	let m = null;
+	try { m = o.matrixWorld; } finally { READING = null; _name = false; }
+	return m === own && ( U8[ h.f + 1 ] & X_W ) === 0; // ( a Proxy may ask the object itself: handed out )
 
 }
 

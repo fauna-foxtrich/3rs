@@ -1,3 +1,4 @@
+import { recordForget } from '../../wasm/record.js';
 import DataMap from './DataMap.js';
 import { AttributeType } from './Constants.js';
 import { hashString } from '../../nodes/core/NodeUtils.js';
@@ -234,6 +235,8 @@ class Bindings extends DataMap {
 	 * @param {RenderObject} renderObject - The render object.
 	 */
 	updateForRender( renderObject ) {
+
+		recordForget( renderObject ); // 3rs: three writes the object's block
 
 		this._updateBindings( this.getForRender( renderObject ) );
 

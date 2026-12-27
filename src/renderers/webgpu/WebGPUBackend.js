@@ -2,6 +2,7 @@ import { worldRead, worldStamp } from '../../wasm/slab.js'; // 3rs: an object's 
 // debugger tools
 // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
 
+import { recordFace } from '../../wasm/record.js';
 import { GPUFeatureName, GPULoadOp, GPUStoreOp, GPUIndexFormat, GPUTextureViewDimension, GPUFeatureMap, GPUShaderStage } from './utils/WebGPUConstants.js';
 
 import WGSLNodeBuilder from './nodes/WGSLNodeBuilder.js';
@@ -2490,13 +2491,20 @@ class WebGPUBackend extends Backend {
 
 		if ( object.isMesh ) {
 
-			const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the same matrix as last time has the same determinant
+			const face = recordFace( renderObject ); // 3rs: the kernel has computed it with the matrices
 
-			if ( stamp !== - 1 && stamp === data.worldStamp ) frontFaceCW = data.worldCW;
+			if ( face !== - 1 ) frontFaceCW = face === 1;
 			else {
 
-				frontFaceCW = matrixWorld.determinantAffine() < 0;
-				data.worldStamp = stamp; data.worldCW = frontFaceCW;
+				const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the same matrix as last time has the same determinant
+
+				if ( stamp !== - 1 && stamp === data.worldStamp ) frontFaceCW = data.worldCW;
+				else {
+
+					frontFaceCW = matrixWorld.determinantAffine() < 0;
+					data.worldStamp = stamp; data.worldCW = frontFaceCW;
+
+				}
 
 			}
 

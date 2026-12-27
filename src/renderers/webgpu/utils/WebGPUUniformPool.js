@@ -11,10 +11,16 @@
 //   buffer at once, as before, and before each submit it is copied into the slot: what user code wrote there is seen by every draw.
 // - A slot that is given back is used again only after the submit of the outermost pass: commands already recorded may read it.
 
+import { slab } from '../../../wasm/slab.js';
+import { recordSettle } from '../../../wasm/record.js';
+
 const CHUNK = 1024; // what is dirty is noted per chunk
 const GAP = 8; // so many clean chunks are written along rather than starting another writeBuffer()
 const FIRST_PAGE = 16384, LAST_PAGE = 1048576;
 const LARGEST = 1024; // a larger block has a buffer of its own
+
+// freed with the page, at the latest
+function allocate( page, size ) { try { return slab.mallocFor( page, size ); } catch ( e ) { if ( e instanceof slab.OutOfMemory ) return 0; throw e; } }
 
 class Page {
 
@@ -22,11 +28,37 @@ class Page {
 
 		this.size = size;
 		this.buffer = device.createBuffer( { label: 'uniformPage_' + index, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST } );
-		this.words = new Uint32Array( size / 4 );
+
+		// the copy lies in the kernel's memory, which writes matrices into it ( src/wasm/record.js ). 0: there is no room, or a GPU may not read from it
+		this.address = slab.growth === 'resizable' ? 0 : allocate( this, size );
+		this.generation = - 1;
+		this.view = this.address === 0 ? new Uint32Array( size / 4 ) : null;
+
 		this.dirty = new Uint8Array( size / CHUNK );
 		this.isDirty = false;
 		this.top = 0; // bytes given out so far
 		this.used = 0; // slots in use
+
+	}
+
+	get words() {
+
+		if ( this.address !== 0 ) {
+
+			recordSettle();
+			if ( this.generation !== slab.generation ) { this.view = new Uint32Array( slab.buffer, this.address, this.size / 4 ); this.generation = slab.generation; }
+
+		}
+
+		return this.view;
+
+	}
+
+	/** The GPU buffer is gone: so is the copy. */
+	destroy() {
+
+		this.buffer.destroy();
+		if ( this.address !== 0 ) slab.free( this.address );
 
 	}
 
@@ -211,7 +243,7 @@ class WebGPUUniformPool {
 
 			this.pages.splice( i, 1 );
 			for ( const [ stride, free ] of this.free ) this.free.set( stride, free.filter( slot => slot.page !== page ) );
-			page.buffer.destroy();
+			page.destroy();
 
 		}
 
@@ -252,7 +284,7 @@ class WebGPUUniformPool {
 	/** Pages in use stay: the device may be the application's and outlive the renderer, and three does not destroy the buffers of objects here either. */
 	dispose() {
 
-		for ( const page of this.pages ) if ( page.used === 0 ) page.buffer.destroy();
+		for ( const page of this.pages ) if ( page.used === 0 ) page.destroy();
 		this.pages = this.pages.filter( page => page.used > 0 );
 		this.free.clear();
 

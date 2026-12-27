@@ -1,3 +1,4 @@
+import { userRan } from '../../wasm/record.js';
 import ChainMap from './ChainMap.js';
 import RenderObject from './RenderObject.js';
 
@@ -144,6 +145,8 @@ class RenderObjects {
 
 			renderObject = this.createRenderObject( this.nodes, this.geometries, this.renderer, object, material, scene, camera, lightsNode, renderContext, clippingContext, passId );
 
+			userRan(); // 3rs: likewise
+
 			chainMap.set( chainKeys, renderObject );
 
 			renderObject._chainMap = chainMap;
@@ -181,6 +184,8 @@ class RenderObjects {
 			// check if a new render object (rebuild) is required
 
 			if ( renderObject.version !== material.version || renderObject.sourceMaterialVersion !== sourceMaterialVersion || renderObject.needsUpdate || force ) {
+
+				userRan(); // 3rs: material.customProgramCacheKey()
 
 				if ( renderObject.initialCacheKey !== renderObject.getCacheKey() ) {
 

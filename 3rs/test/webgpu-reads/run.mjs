@@ -1,6 +1,7 @@
 // WebGPURenderer: what user code may do to an object while it is drawn, on r187 and on this tree, call for call.
 //   node 3rs/test/webgpu-reads/run.mjs [--only name,name] [--random 200 [--seed 1]] [--webgl2] [--pool] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --pool: this tree with the uniform pool on; uniform bytes are then compared as each draw of each submit reads them, not write by write (stub.js, 'resolve')
+//   --no-record: with the draw records off; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
 // Pristine stock three (3rs/stock.mjs): STOCK_TREE, else taken from git ( STOCK_REF ) into the temp directory.
 import { execFileSync } from 'node:child_process';
@@ -11,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases, quiet } from './cases.mjs';
 import { program } from './random.mjs';
 import { poolCases, poolProgram, disposedWhileDrawn } from './pool.mjs';
+import { recordCases, recordProgram, floor } from './record.mjs';
 import { load, play, differ } from './world.mjs';
 import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
@@ -28,16 +30,21 @@ export function stockTree() {
 
 const S = await load( stockTree() ), N = await load( path.resolve( opt( 'tree', here ) ) );
 const { slab, kSlot, kF } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/slab.js' ) ).href );
+const { coverage } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/record.js' ) ).href );
 const only = opt( 'only', null )?.split( ',' );
+const off = args.includes( '--no-record' );
+if ( off ) ( globalThis.__3RS ??= {} ).off = [ 'record' ];
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: pool ? 'resolve' : 'record' };
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
 let pooled = 0, refused = 0, writes = [ 0, 0 ], bad = 0, n = 0, threw = 0;
-const all = Object.entries( pool ? { ...cases, ...poolCases } : cases ), first = + opt( 'seed', 1 );
-for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ] );
+const all = Object.entries( pool ? { ...cases, ...recordCases, ...poolCases } : { ...cases, ...recordCases } ), first = + opt( 'seed', 1 );
+for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ] );
 for ( const [ name, c ] of all ) {
 
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
-	const a = await play( S, c, how ), b = await play( N, c, { ...how, pool } );
+	const a = await play( S, c, how ), was = { ...coverage }, b = await play( N, c, { ...how, pool } ), moved = coverage.moved - was.moved;
+	if ( args.includes( '--coverage' ) ) console.log( name, Object.entries( coverage ).map( ( [ k, v ] ) => k + ' ' + ( v - was[ k ] ) ).join( ', ' ) );
+	if ( floor[ name ] !== undefined && moved < floor[ name ] && ! off ) { bad ++; console.log( name, 'the kernel answered for', moved, 'moved objects only' ); }
 	if ( pool ) {
 
 		pooled += b.pool.writes; writes[ 0 ] += a.counts.uniformWrites || 0; writes[ 1 ] += b.counts.uniformWrites || 0;
@@ -65,5 +72,7 @@ for ( const [ name, c ] of all ) {
 }
 
 if ( pool ) { console.log( `uniform writes: ${writes[ 0 ]} -> ${writes[ 1 ]}, ${pooled} by the pool; ${refused} draws of destroyed buffers in stock only` ); if ( pooled === 0 ) { bad ++; console.log( 'the pool never ran' ); } }
+console.log( `records: ${coverage.handled} turns answered by the kernel ( ${coverage.moved} moved ), ${coverage.declined} by three` );
+if ( off ? coverage.handled > ( only ? 0 : 60 ) : coverage.handled === 0 ) { bad ++; console.log( 'the switch does not work' ); }
 console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );
 process.exit( bad ? 1 : 0 );
