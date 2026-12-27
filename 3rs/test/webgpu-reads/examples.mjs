@@ -1,5 +1,5 @@
-// three's own WebGPU examples: stock three, stock again ( an example that draws two pictures there judges nothing ), and this tree's build with the
-// uniform pool on. The pictures must be the same, and the page may report nothing that stock's does not.
+// three's own WebGPU examples: stock three, this tree's build with the uniform pool on, and where the two differ stock again ( an example that draws
+// two pictures there judges nothing ). The pictures must be the same, and the page may report nothing that stock's does not.
 //   node 3rs/test/webgpu-reads/examples.mjs --stock DIR --new DIR --out DIR [--frames 5] [--nopool] [--readback] [--skip a,b] [--all] [name …]
 //     DIR: a tree with build/, examples/, test/e2e/, utils/, node_modules     --all: also those three's own test leaves out
 // It is three's test/e2e/puppeteer.js in --make mode, from a temporary copy with substitutions, as the gate's pixels part runs it. Two things
@@ -68,7 +68,7 @@ const canvases = () => {
 
 };
 
-async function render( which, dir, at ) {
+async function render( which, dir, at, some = names ) {
 
 	const tree = trees[ which ], src = path.join( tree, 'test/e2e/puppeteer.js' ), req = createRequire( src ), to = path.join( out, dir );
 	fs.rmSync( to, { recursive: true, force: true } ); fs.mkdirSync( to, { recursive: true } );
@@ -84,14 +84,14 @@ async function render( which, dir, at ) {
 
 	let text = fs.readFileSync( src, 'utf8' ).replace( /(from\s+)(['"])([^'"]+)\2/g, ( all, from, q, s ) => s.startsWith( '.' ) ? `${from}'${pathToFileURL( path.resolve( path.dirname( src ), s ) ).href}'` : [ 'fs', 'fs/promises', 'path' ].includes( s ) ? all : `${from}'${pathToFileURL( req.resolve( s ) ).href}'` );
 	text = must( text, /const port = \d+;/, `const port = ${at};` );
-	if ( readback ) text = must( text, 'const renderTimeout = 5;', 'const renderTimeout = 90;' ); // software draws slowly
+	if ( readback ) text = must( text, 'const renderTimeout = 5;', 'const renderTimeout = 90;' ).replace( 'const viewScale = 2;', 'const viewScale = 1;' ); // software draws slowly
 	text = must( text, /examples\/screenshots\//g, to + '/' );
 	text = must( text, `'test/e2e/deterministic-injection.js'`, JSON.stringify( file ) );
 	text = must( text, `userDataDir: './.puppeteer_profile'`, `userDataDir: ${JSON.stringify( path.join( out, dir + '-profile' ) )}` );
 	const script = path.join( out, dir + '-e2e.mjs' ); fs.writeFileSync( script, text );
 
 	const env = { ...process.env }; delete env.CI; delete env.VISIBLE;
-	const p = spawn( process.execPath, [ script, '--make', ...names ], { cwd: tree, env } ), log = fs.createWriteStream( path.join( out, dir + '.log' ) ); let all = '';
+	const p = spawn( process.execPath, [ script, '--make', ...some ], { cwd: tree, env } ), log = fs.createWriteStream( path.join( out, dir + '.log' ) ); let all = '';
 	for ( const s of [ p.stdout, p.stderr ] ) s.on( 'data', d => { all += d; log.write( strip( String( d ) ) ); } );
 	await new Promise( r => p.on( 'exit', r ) );
 	return strip( all );
@@ -100,19 +100,22 @@ async function render( which, dir, at ) {
 
 const ran = new Set(), said = {};
 const note = ( dir, text ) => { said[ dir ] = new Set( text.split( '\n' ).map( l => l.trim() ).filter( l => l && ! l.startsWith( 'Screenshot generated' ) && ! /pool ran|read back|screenshots? |List of failed|If you are sure|^at /.test( l ) ) ); for ( const m of text.matchAll( /(webgpu_\S+): (?:JSHandle:)?pool ran/g ) ) if ( dir === 'new' ) ran.add( m[ 1 ] ); };
-note( 'a', await render( 'stock', 'a', port ) ); note( 'new', await render( 'new', 'new', port ) ); note( 'a2', await render( 'stock', 'a2', port ) );
+note( 'a', await render( 'stock', 'a', port ) ); note( 'new', await render( 'new', 'new', port ) );
 
 const { Image } = await import( pathToFileURL( path.join( trees.stock, 'test/e2e/image.js' ) ).href );
 const read = async ( d, n ) => { try { return await Image.read( path.join( out, d, n + '.jpg' ) ); } catch ( e ) { return null; } }, diff = ( x, y ) => x.width === y.width && x.height === y.height ? x.compare( y, x.clone(), 0.02 ) : Infinity; // the gate's threshold, no pixel allowed
+const odd = []; for ( const n of names ) { const a = await read( 'a', n ), b = await read( 'new', n ); if ( a === null || b === null || diff( a, b ) > 0 ) odd.push( n ); }
+note( 'a2', odd.length ? await render( 'stock', 'a2', port, odd ) : '' ); // stock again, where the first two do not agree
+
 let same = 0, bad = 0, blank = 0; const unsteady = [], none = [];
 for ( const n of names ) {
 
 	const a = await read( 'a', n ), a2 = await read( 'a2', n ), b = await read( 'new', n );
 	const more = [ ...said.new ].filter( l => l.includes( n + ':' ) && ! said.a.has( l ) && ! said.a2.has( l ) );
 	if ( more.length ) console.log( n, 'says, and stock does not:', more.slice( 0, 3 ).join( ' / ' ).slice( 0, 400 ) );
-	if ( a === null || a2 === null ) { none.push( n + ( b ? ' (drawn here)' : '' ) ); continue; }
+	if ( a === null || ( a2 === null && odd.includes( n ) ) ) { none.push( n + ( b ? ' (drawn here)' : '' ) ); continue; }
 	if ( b === null ) { bad ++; console.log( n, 'NOT DRAWN here' ); continue; }
-	const aa = diff( a, a2 ), ab = Math.min( diff( a, b ), diff( a2, b ) );
+	const aa = a2 ? diff( a, a2 ) : 0, ab = Math.min( diff( a, b ), a2 ? diff( a2, b ) : Infinity );
 	if ( aa > 0 && ab > 0 ) unsteady.push( `${n} (${aa}, here ${ab})` ); else if ( ab > 0 ) { bad ++; console.log( n, 'DIFFERENT,', ab, 'pixels' ); } else { same ++; if ( a.data.every( ( v, i ) => i % 4 === 3 || v === a.data[ i % 4 ] ) ) blank ++; }
 
 }
