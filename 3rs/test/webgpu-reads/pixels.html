@@ -2,6 +2,7 @@
 import { cases } from './cases.mjs';
 import { recordCases, recordProgram } from './record.mjs';
 import { meetProgram } from './meet.mjs';
+import { pipeCases, pipeProgram } from './pipestate.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
 import { bothCases } from './both.mjs';
 const W = 320, H = 180;
@@ -12,7 +13,7 @@ let rafs = []; window.requestAnimationFrame = f => rafs.push( f ); window.cancel
 window.play = async ( name, tree, pool, both ) => {
 
 	rafs = [];
-	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Meet: meetProgram }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : cases[ name ] ?? recordCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
+	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Pipe: pipeProgram, Meet: meetProgram }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : cases[ name ] ?? recordCases[ name ] ?? pipeCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );
@@ -62,7 +63,8 @@ window.play = async ( name, tree, pool, both ) => {
 	const webgl = both ? { drawn, errors, draws: gl.info.render.frame, ...( tree === '/@new/' ? ( await import( tree + 'src/wasm/cull.js' ) ).coverage : {} ) } : null; if ( both ) { gl.dispose(); gl.forceContextLoss(); }
 	const organ = tree === '/@new/' ? await import( tree + 'src/wasm/project.js' ).catch( () => null ) : null; // null: a tree without the organ
 	const records = tree === '/@new/' ? await import( tree + 'src/wasm/record.js' ).catch( () => null ) : null;
-	return { hashes, refused, errors, webgl, records: records && { ...records.coverage }, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
+	const pipes = tree === '/@new/' ? await import( tree + 'src/wasm/pipestate.js' ).catch( () => null ) : null;
+	return { hashes, refused, errors, webgl, reversed: program.options?.reversedDepthBuffer === true, pipes: pipes && { ...pipes.pipeCoverage }, records: records && { ...records.coverage }, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
 
 };
 window.ready = true;

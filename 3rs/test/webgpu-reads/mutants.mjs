@@ -1,5 +1,6 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --pipestate [--quick]]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
+import { pipeCases } from './pipestate.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -86,6 +87,22 @@ const record = [
 	[ 'record: onAfterRender is quiet', W, 'if ( onAfterRender !== stockAfterRender ) userRan();', '' ],
 	[ 'record: a list drawn by user code', W, 'this._currentRenderObjectFunction === this.renderObject && this.renderObject === Renderer.prototype.renderObject );', 'true );' ],
 ];
+// the states of pipelines ( src/wasm/pipestate.js )
+const PS = 'src/wasm/pipestate.js', PB = 'src/renderers/webgpu/WebGPUBackend.js';
+const pipe = [
+	[ 'pipestate: a row is read once', PS, 'if ( row.epoch !== epoch ) {', 'if ( row.epoch !== row.epoch ) {' ],
+	[ 'pipestate: the context is read once', PS, 'if ( c.epoch !== epoch ) {', 'if ( c.epoch !== c.epoch ) {' ],
+	[ 'pipestate: the context does not matter', PB, 'data.pipeFormats === formats && ', '' ],
+	[ 'pipestate: the front face does not matter', PB, 'data.pipeFormats === formats && data.frontFaceCW === frontFaceCW', 'data.pipeFormats === formats' ],
+	[ 'pipestate: the geometry does not matter', PB, 'data.geometryVersion === renderObject.geometryVersion &&\n\t\t\tdata.clip', 'data.clip' ],
+	// Not here, since no case can tell: the key of the clipping planes ( another one makes another render object: RenderObjects.get )
+	[ 'pipestate: strips do not matter', PB, ' && data.stripIndexFormat === utils.getStripIndexFormat( object, geometry ) ) )', ' ) )' ],
+	[ 'pipestate: what three writes itself is not seen', PS, 'if ( row !== undefined ) row.epoch = NaN;', '' ],
+	[ 'pipestate: other kinds are numbers', PS, "else return 0;", "" ],
+	[ 'pipestate: kinds are not told apart', PS, 'MEM_U32[ at + S_KINDS ] = low; MEM_U32[ at + S_KINDS + 1 ] = high;', '' ],
+	// ( nor value 0, the version: with another one RenderObjects.get has already seen to it )
+	...Array.from( { length: 26 }, ( _, i ) => i + 1 ).map( i => [ 'pipestate: value ' + i + ' is not read', PS, 'const { at } = row, F64', `v[ ${i} ] = 0; const { at } = row, F64` ] )
+];
 const recordPool = [
 	[ 'record: published and never put', R, 'slab.kernel.record_put( _due.at * 4, _due.count );', '' ],
 	[ 'record: a page is read before it is put', P, 'recordSettle();', '' ],
@@ -97,7 +114,8 @@ let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
 const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
-if ( ! process.argv.includes( '--pool' ) ) lists.push( [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
+if ( process.argv.includes( '--pipestate' ) ) lists.splice( 0, lists.length, [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ] );
+else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
 for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
 	const r = play( how );

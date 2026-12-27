@@ -53,6 +53,19 @@ copy of the matrix is brought up to date when three takes over. Seen from outsid
 (three leaves the last refreshed object's numbers there, we the last one *three* refreshed); a raw `binding.buffer` array that user code kept from earlier; an accessor or
 Proxy put on a *material*, which is read once per render and epoch, not once per moved object.
 
+## The state of a pipeline (organ `pipestate`)
+
+three asks for every object it draws whether some forty values are still those its pipeline was made for. 27 belong to the material, four to the render context. Now
+`src/wasm/pipestate.js` reads them once per user epoch into a row (480 bytes per material); the kernel (`state_put`) compares the row with what it held, as `!==` does, and gives a new
+content a number that no other row ever had. An object keeps the numbers from the last time three's own code looked. Same numbers, same front face, geometry version and clipping
+key (and topology and strip format, if it is not a mesh): nothing has changed. That is the only answer given; for all else `needsRenderUpdate` runs as it is and keeps its own notes, so the two never disagree.
+
+- It holds inside lists in which every call of user code moves the epoch (`listKnown`). Elsewhere, and for values that are neither number, boolean, null nor undefined: three's.
+- three writes `side` (double pass) and the override material itself, without the epoch: `materialWritten` marks the row there. A new place that does so needs the call too.
+- Seen from outside: an accessor on a material field is read once per material and epoch, not once per object.
+- Switch: `__3RS.off: ['pipestate']`; counters `pipeCoverage`. With `record` off it is off too. WebGL2 backend: three has no such check there.
+- Checks: `run.mjs` (cases `pipe…`, floors `pipeFloor`, random programs `randomPipe`), `mutants.mjs --pipestate`, `pixels.mjs`.
+
 ## What of the per-object path is still JavaScript
 
 With both organs on (`project`: the lists; `record`: the matrices), in the order in which three gets there. Taken from the source with `3rs/graph touch`. *Can go*: data and rules
@@ -69,8 +82,8 @@ that could live in the kernel. *Stays*: it calls WebGPU, calls user code, or han
 | `Bindings.updateForRender` | as above: only for objects three refreshes. Compares values, collects ranges, `updateBinding` | compare and bytes of number, vector and matrix uniforms *can go* (the layout is fixed per builder state). Textures, samplers and bind groups *stay*: WebGPU objects |
 | `recordTurn`, `recordPublish` | is the result still right; swap; without the pool 16 to 28 floats copied into `binding.buffer` and one `writeBuffer` for each range | with the pool the copy is the kernel's already; the write *stays*, but is one per page. The pool on by default is what is missing |
 | `Geometries.updateForRender` | attribute versions, once per call and attribute | *stays*: uploads; it is not per object for objects the kernel answers for |
-| `Pipelines.getForRender`, `needsRenderUpdate` | per object some forty compares of material state, context formats, topology; front face from the kernel | *can go* as a state number per material and context, compared in the kernel with the record's. Reading the fields *stays*, once per material and epoch (`depthTest` and the like have no setters). The pipeline's cache key and creation *stay* |
+| `Pipelines.getForRender`, `needsRenderUpdate` | **moved: organ `pipestate`, below.** Left: five compares of numbers | reading the material's fields *stays*, once per material and epoch (`depthTest` and the like have no setters); so do the pipeline's cache key and its creation |
 | `WebGPUBackend.draw`, `_draw` | draw range and counts; which of pipeline, bind groups, index and vertex buffers differ from what is set; `drawIndexed`; `info.update` | the calls *stay*: a kernel cannot call WebGPU without JavaScript. The decisions *can go* (a plan of commands as in `submit_plan` of the WebGL path, played by a small loop), once buffers and bind groups have numbers. Blend constant and stencil reference read the material: with its state number |
 
-What nearly all of it waits for is the same: **materials and render objects as rows in wasm memory** (values, versions, pipeline state). Materials have a row already, with what the lists and the WebGL path need (id and flags: `materialSpace` in `render.js`); it lacks the uniform values and the pipeline state. Then find, compare, and plan become one kernel
-pass over a list, and JavaScript keeps hooks, creation, uploads and the WebGPU calls. In order of what it unlocks: material rows; the record's address in the list's rows; the draw plan.
+What nearly all of it waits for is the same: **materials and render objects as rows in wasm memory** (values, versions, pipeline state). Materials have two rows already: what the lists and the WebGL path need (id and flags: `materialSpace` in `render.js`), and the pipeline state (`pipestate.js`). The uniform values are missing. Then find, compare, and plan become one kernel
+pass over a list, and JavaScript keeps hooks, creation, uploads and the WebGPU calls. In order of what it unlocks: material rows (the pipeline state is there now; the uniform values are not); the record's address in the list's rows; the draw plan.

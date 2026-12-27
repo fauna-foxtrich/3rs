@@ -11,6 +11,7 @@ import { serve } from '../../bench-survey/server.mjs';
 import { pristine } from '../../stock.mjs';
 import { cases } from './cases.mjs';
 import { recordCases } from './record.mjs';
+import { pipeCases } from './pipestate.mjs';
 import { poolCases, disposedWhileDrawn } from './pool.mjs';
 import { bothCases, webglDiffers } from './both.mjs';
 
@@ -20,17 +21,22 @@ const stock = opt( 'stock' ) ?? pristine();
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 'package.json' ) )( 'puppeteer' );
 const srv = await serve( { '/@here/': here + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': path.resolve( opt( 'tree', root ) ) + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
-const both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomRecord', 'randomMeet' ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
-const nopool = args.includes( '--nopool' ), kernel = {}, records = {}; // what the page's kernel took ( project.js, record.js ), summed over the browsers
+const both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( pipeCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomRecord', 'randomPipe', 'randomMeet' ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+const nopool = args.includes( '--nopool' ), kernel = {}, records = {}, pipes = {}; // what the page's kernel took ( project.js, record.js, pipestate.js ), summed over the browsers
 const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
-let bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords;
+let bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords, lastPipes, reload = true;
+
+// a page in which nothing is drawn any more finds everything the same: before it is closed it has to draw a scene that is known to show
+async function still() { const x = await page.evaluate( () => window.play( 'recOwn', '/@stock/', false, false ) ); if ( x.hashes.some( h => h.blank ) ) { bad ++; console.log( 'the page draws nothing any more' ); } }
 
 for ( let k = 0; k < names.length; k ++ ) {
 
-	if ( k % 40 === 0 ) { // a fresh browser now and then: the programs do not dispose their renderers
+	if ( k % 40 === 0 || reload ) { // a fresh browser now and then: the programs do not dispose their renderers. And one after a reversed depth buffer: three's
+		// renderers share the camera of their quads, which stays reversed, so that whatever is drawn later in the page is empty, in stock too
 
-		await browser?.close();
-		last = {}; lastGL = {}; lastRecords = {};
+		if ( ! reload ) await still();
+		await browser?.close(); reload = false;
+		last = {}; lastGL = {}; lastRecords = {}; lastPipes = {};
 		browser = await puppeteer.launch( { headless: 'new', args: flags, executablePath: process.env.CHROME || undefined, protocolTimeout: 300000 } );
 		page = await browser.newPage(); await page.goto( `http://127.0.0.1:${port}/@here/pixels.html` ); await page.waitForFunction( () => window.ready );
 
@@ -42,6 +48,8 @@ for ( let k = 0; k < names.length; k ++ ) {
 
 	if ( b.kernel !== null ) { for ( const i in b.kernel ) kernel[ i ] = ( kernel[ i ] ?? 0 ) + b.kernel[ i ] - ( last[ i ] ?? 0 ); last = b.kernel; }
 	if ( b.records !== null ) { for ( const i in b.records ) records[ i ] = ( records[ i ] ?? 0 ) + b.records[ i ] - ( lastRecords[ i ] ?? 0 ); lastRecords = b.records; }
+	if ( b.pipes !== null ) { for ( const i in b.pipes ) pipes[ i ] = ( pipes[ i ] ?? 0 ) + b.pipes[ i ] - ( lastPipes[ i ] ?? 0 ); lastPipes = b.pipes; }
+	reload = a.reversed;
 
 	if ( both ) {
 
@@ -74,7 +82,8 @@ for ( let k = 0; k < names.length; k ++ ) {
 
 }
 
+if ( ! reload ) await still();
 console.log( `${names.length} programs, ${frames} frames, ${moved} times another picture than the frame before, ${blank} empty; ${lost} with frames that stock loses; ${bad} bad. ${adapter}` );
-console.log( 'projections:', JSON.stringify( kernel ), 'records:', JSON.stringify( records ), both ? 'WebGL: ' + JSON.stringify( webgl ) : '' );
-const idle = ! args.includes( '--only' ) && ( ! ( kernel.handled >= 4 * ( kernel.declined - kernel.small ) ) || ! ( kernel.sorts > 0 ) || ! ( kernel.shadows > 0 ) || ! ( records.moved > 0 ) || ! ( records.handled > records.declined ) || ( both && ! ( webgl.handled > webgl.drawn / 2 && webgl.drawn > 0 ) ) ); if ( idle ) console.log( 'THE KERNEL TOOK TOO FEW' );
+console.log( 'projections:', JSON.stringify( kernel ), 'records:', JSON.stringify( records ), 'pipelines:', JSON.stringify( pipes ), both ? 'WebGL: ' + JSON.stringify( webgl ) : '' );
+const idle = ! args.includes( '--only' ) && ( ! ( kernel.handled >= 4 * ( kernel.declined - kernel.small ) ) || ! ( kernel.sorts > 0 ) || ! ( kernel.shadows > 0 ) || ! ( records.moved > 0 ) || ! ( pipes.handled > 0 ) || ! ( records.handled > records.declined ) || ( both && ! ( webgl.handled > webgl.drawn / 2 && webgl.drawn > 0 ) ) ); if ( idle ) console.log( 'THE KERNEL TOOK TOO FEW' );
 await browser.close(); srv.close(); process.exit( bad || idle || moved === 0 ? 1 : 0 );
