@@ -1,18 +1,20 @@
 <!DOCTYPE html><meta charset="utf-8"><link rel="icon" href="data:,"><script type="module">
 import { cases } from './cases.mjs';
-import { recordCases } from './record.mjs';
+import { recordCases, recordProgram } from './record.mjs';
+import { meetProgram } from './meet.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
 const W = 320, H = 180;
+globalThis.__3RS = { smallScenes: true }; // read at load: a dozen nodes go through the kernel's walk too
 window.play = async ( name, tree, pool ) => {
 
-	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? poolProgram( + name.slice( 6 ) ) : cases[ name ] ?? recordCases[ name ] ?? poolCases[ name ];
+	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Meet: meetProgram }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : cases[ name ] ?? recordCases[ name ] ?? poolCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );
 	// a texture of our own for the canvas: presenting one takes a headless Chrome's software GPU process down
 	const tex = device.createTexture( { size: [ W, H ], format: navigator.gpu.getPreferredCanvasFormat(), usage: 0x10 | 0x4 | 0x1 } ), out = device.createBuffer( { size: 1280 * H, usage: 1 | 8 } );
 	globalThis.__3RS ??= {}; __3RS.webgpuPool = pool;
-	const renderer = new T.WebGPURenderer( { canvas, device, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false } );
+	const renderer = new T.WebGPURenderer( { canvas, device, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( W, H, false ); renderer.shadowMap.enabled = true; renderer.setClearColor( 0x203040 );
 	renderer.onError = e => refused.push( { frame, message: 'onError ' + String( e.message ).slice( 0, 300 ) } );
 	await renderer.init(); if ( pool && ! renderer.backend.uniformPool ) throw new Error( 'no pool' );
@@ -33,7 +35,8 @@ window.play = async ( name, tree, pool ) => {
 	}
 
 	P.end?.(); device.destroy();
-	return { hashes, refused, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
+	const ran = tree.includes( 'new' ) ? { ...( await import( tree + 'src/wasm/record.js' ) ).coverage, projections: ( await import( tree + 'src/wasm/project.js' ) ).coverage.handled, three: ( await import( tree + 'src/wasm/project.js' ) ).coverage.declined, small: ( await import( tree + 'src/wasm/project.js' ) ).projectStats.small } : null; // since the page was opened
+	return { ran, hashes, refused, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
 
 };
 window.ready = true;

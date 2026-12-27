@@ -2,6 +2,7 @@
 //   node 3rs/test/webgpu-reads/run.mjs [--only name,name] [--random 200 [--seed 1]] [--webgl2] [--pool] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --pool: this tree with the uniform pool on; uniform bytes are then compared as each draw of each submit reads them, not write by write (stub.js, 'resolve')
 //   --no-record: with the draw records off; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
+//   --meet: of the random programs only those of meet.mjs
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
 // Pristine stock three (3rs/stock.mjs): STOCK_TREE, else unpacked from git into ~/.cache/3rs.
 import path from 'node:path';
@@ -10,6 +11,7 @@ import { cases, quiet } from './cases.mjs';
 import { program } from './random.mjs';
 import { poolCases, poolProgram, disposedWhileDrawn } from './pool.mjs';
 import { recordCases, recordProgram, floor } from './record.mjs';
+import { meetProgram } from './meet.mjs';
 import { load, play, differ } from './world.mjs';
 import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
@@ -30,7 +32,8 @@ const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
 let pooled = 0, refused = 0, writes = [ 0, 0 ], bad = 0, n = 0, threw = 0;
 const all = Object.entries( pool ? { ...cases, ...recordCases, ...poolCases } : { ...cases, ...recordCases } ), first = + opt( 'seed', 1 );
-for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ] );
+for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ], [ 'randomMeet' + ( first + i ), meetProgram( first + i ) ] );
+if ( args.includes( '--meet' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( ! all[ i ][ 0 ].startsWith( 'randomMeet' ) ) all.splice( i, 1 );
 for ( const [ name, c ] of all ) {
 
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;

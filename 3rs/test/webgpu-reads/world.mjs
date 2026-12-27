@@ -24,7 +24,7 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 	const canvas = { width: 320, height: 180, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: () => null };
 	stub.context.canvas = canvas; rafs = [];
 	const calls = { push: e => log.push( e.join( ' ' ) ) };
-	const renderer = new T.WebGPURenderer( webgl2 ? { canvas, context: makeGL( calls, canvas ), forceWebGL: true, antialias: false } : { canvas, device: stub.device, context: stub.context, antialias: false } );
+	const renderer = new T.WebGPURenderer( webgl2 ? { canvas, context: makeGL( calls, canvas ), forceWebGL: true, antialias: false, ...program.options } : { canvas, device: stub.device, context: stub.context, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( 320, 180, false );
 	renderer.shadowMap.enabled = true;
 	renderer.onError = e => log.push( 'ERROR ' + e.message );
