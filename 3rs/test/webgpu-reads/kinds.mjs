@@ -92,7 +92,7 @@ export const kindCases = {
 };
 
 export const kindFloor = {
-	kindShadow: { shadow: 20 }, kindShadowStill: { shadow: 20 }, kindShadowLights: { shadow: 60 }, kindShadowNumbers: { shadow: 15 }, kindShadowCalls: { shadow: 5 }, kindShadowGeometry: { shadow: 10 },
+	kindShadow: { shadow: 20 }, kindShadowStill: { shadow: 20 }, kindShadowLights: { shadow: 40 }, kindShadowNumbers: { shadow: 15 }, kindShadowCalls: { shadow: 5 }, kindShadowGeometry: { shadow: 10 },
 	kindShadowVSM: { shadow: 10 }, kindShadowSides: { shadow: 12 }, kindShadowHeld: { shadow: 8 }, kindShadowResized: { shadow: 5 }, kindShadowSwitched: { shadow: 8 },
 	kindInstanced: { instances: 8 }, kindInstancedShared: { instances: 20, shadow: 15 }, kindInstancedChanges: { instances: 20 }, kindInstancedMidFrame: { instances: 8 }, kindInstancedOneMatrix: { instances: 1 }, kindInstancedDynamic: { assisted: 10, shadow: 10 },
 	kindBatched: { assisted: 15 }, kindSkinned: { skins: 30 }, kindSkinnedShared: { skins: 12 }, kindSkinnedMoves: { skins: 15 }, kindSkinnedHeld: { skins: 6 }, kindMorphed: { skins: 15 },

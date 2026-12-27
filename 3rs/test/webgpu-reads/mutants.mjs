@@ -1,10 +1,11 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --kinds]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records and their parts; --kinds: of the parts only, with --short by their own cases only.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kindCases } from './kinds.mjs';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' );
 const S = 'src/wasm/slab.js', C = 'src/renderers/common/', B = 'src/renderers/webgpu/WebGPUBackend.js', O = 'src/materials/nodes/manager/NodeMaterialObserver.js';
@@ -91,12 +92,36 @@ const recordPool = [
 	[ 'record: the page is not marked', R, 'block.page.mark( block.offset, block.offset + block.size );', '' ],
 ];
 
+// the parts beside plain meshes in plain passes ( kinds.mjs )
+const SB = 'src/nodes/lighting/ShadowBaseNode.js';
+const kinds = [
+	[ 'kinds: a number lent to the shadow material is not looked at', R, 'if ( material[ scalars[ i ] ] !== scalars[ i + 1 ] ) return false;', ';' ],
+	[ 'kinds: a value of the user\'s in a shadow block is not seen', R, 'if ( r.maps.length > 0 || r.numbers.length > 0 ) return false;', '', 'const p = facts.propertyOf', 'if ( facts.propertyOf.has( u.nodeUniform.node ) === false ) continue;\n			const p = facts.propertyOf' ],
+	[ 'kinds: numbers lent to an override material', R, 'for ( const p of LENT ) if ( facts.properties.includes( p ) ) return false;', ';' ],
+	[ 'kinds: onBeforeShadow is quiet', SB, 'if ( onBeforeShadow !== stockBeforeShadow ) userRan();', '' ],
+	[ 'kinds: onAfterShadow is quiet', SB, 'if ( onAfterShadow !== stockAfterShadow ) userRan();', '' ],
+	[ 'kinds: the attributes of a still object in a shadow map', O, 'this.lookAtAttributes( renderObject );\n			recordSame', 'recordSame' ],
+	[ 'kinds: the geometry does not matter in a shadow map', O, 'this.getNote( _geometryNotes, geometry ).version === record.geometryVersion && this.sameInstances', 'this.sameInstances', 'record.geometry === geometry &&', '' ],
+	[ 'kinds: the first of a shadow map does not refresh what is shared', O, 'this.syncedRender === nodeFrame.renderId && this.syncedEpoch === epoch && record.geometry', 'record.geometry' ],
+	[ 'kinds: instance data do not matter', O, 'return object.morphTexture === null && record.instanceMatrix === instanceMatrix', 'return true || record.instanceMatrix === instanceMatrix' ],
+	[ 'kinds: instance data are looked at with the geometry', O, 'first || renderObject.object.isInstancedMesh === true', 'first' ],
+	[ 'kinds: a center does not matter', O, 'return record.centerX === object.center.x && record.centerY === object.center.y;', 'return true;' ],
+	[ 'kinds: assist: moved is not seen', R, 'if ( MEM_U32[ r.at + R_RESULT ] === SAME ) return 0;', 'return 0;' ],
+	[ 'kinds: assist: the normal matrix of before', R, 'from = nextHalf( r ) + 16', 'from = ( r.at + R_HALF >>> 1 ) + ( MEM_U32[ r.at + R_FLAGS ] & K_HALF ) * 25 + 16' ],
+	[ 'kinds: assist: the halves do not swap', R, 'MEM_U32[ r.at + R_FLAGS ] ^= K_HALF;\n			MEM_U32[ r.at + R_RESULT ] = SAME;\n			r.cw', 'MEM_U32[ r.at + R_RESULT ] = SAME;\n			r.cw' ],
+	[ 'kinds: assist: a result for an older matrix is good', R, 'const isCurrent = r => MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( r.handle.f - 8 ) >>> 2 ];', 'const isCurrent = () => true;' ],
+	[ 'kinds: assist: it moved while three refreshed it', R, 'if ( MEM_U32[ ( h.f - 8 ) >>> 2 ] !== beganAt ) return false;', '' ],
+	[ 'kinds: assist: a normal matrix of the user\'s is taken over', R, 'if ( r.normal !== null && known( r.normal.nodeUniform.node ) === false ) return false;', '' ],
+	[ 'kinds: assist: the range is not written', 'src/renderers/common/UniformsGroup.js', 'if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }', 'if ( known === 1 ) return true;' ],
+];
+
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
-const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
-if ( ! process.argv.includes( '--pool' ) ) lists.push( [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
+const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) || process.argv.includes( '--kinds' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+if ( ! process.argv.includes( '--pool' ) ) lists.push( [ kinds, process.argv.includes( '--short' ) ? [ '--only', Object.keys( kindCases ).join() ] : [ '--random', '30' ] ] );
+if ( ! process.argv.includes( '--pool' ) && ! process.argv.includes( '--kinds' ) ) lists.push( [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
 for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
 	const r = play( how );
