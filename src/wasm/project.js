@@ -31,7 +31,7 @@
 import { slab, organOff, worldRead } from './slab.js';
 import { kidsOf } from './kids.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
-import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBoundsOf, cullFillAt, cullSub, cullBlind, kLayers } from './cull.js';
+import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, kLayers } from './cull.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
 import { DoubleSide } from '../constants.js';
@@ -176,7 +176,7 @@ function projectOne( object, camera, groupOrder, sortObjects, list, pipeline, cl
 function ownCode( o ) {
 
 	if ( ! ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) ) return false;
-	return ownTest( o ) || ownBoundsOf( o.geometry ) || ( o.boundingSphere !== undefined && ownBoundsOf( o ) );
+	return ownTest( o ) || ownBounds( o, o.geometry ) || ownBounds( o );
 
 }
 
@@ -320,7 +320,7 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, pipeline, clippingC
 // A row for an item three has pushed. False: no memory, or a NaN key, whose order is the engine's sort's.
 function row( t, item, list, k, two ) {
 
-	if ( item.z !== item.z || item.renderOrder !== item.renderOrder || item.groupOrder !== item.groupOrder || t.addRow( item, list, k ) === false ) return false;
+	if ( item.z !== item.z || item.renderOrder !== item.renderOrder || item.groupOrder !== item.groupOrder || t.addStock( item, list, k, false ) === false ) return false;
 	if ( two ) slab.U8[ t.LF + t.n - 1 ] |= FL_TWO_PASS;
 	return true;
 

@@ -1927,7 +1927,7 @@ function sortTable( n, l0, l1, l2 ) {
 }
 
 // What project.js needs of this module's state (live bindings, all read only).
-export { P_U32 as cullParams, bANY as cullAny, writes as cullWrites, _runs as cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBoundsOf };
+export { P_U32 as cullParams, bANY as cullAny, writes as cullWrites, _runs as cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds };
 /** The order position whose object three's code has in hand (undoLods). */
 export function cullFillAt( k ) { _fillAt = k; }
 /** The object at position k answers for itself: its scene is three's (derive). */
@@ -1942,9 +1942,7 @@ const boundsOK = new WeakMap();
 // a frustum test of the user's: it may change a sphere, a material or a draw range without a trace
 function ownTest( o ) { return ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) && !! o.frustumCulled && o.intersectsFrustum[ kStock ] !== true; }
 
-function ownBounds( o ) { return ownBoundsOf( o.boundingSphere !== undefined ? o : o.geometry ); }
-
-function ownBoundsOf( s ) {
+function ownBounds( o, s = o.boundingSphere !== undefined ? o : o.geometry ) {
 
 	if ( s === undefined || s === null || s.boundingSphere !== null || typeof s.computeBoundingSphere !== 'function' ) return false;
 	if ( hasOwn.call( s, 'computeBoundingSphere' ) ) return true;
