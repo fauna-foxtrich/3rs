@@ -23,7 +23,10 @@ export function stockTree() { return pristine(); }
 const S = await load( stockTree() ), N = await load( path.resolve( opt( 'tree', here ) ) );
 const { slab, kSlot, kF } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/slab.js' ) ).href );
 const project = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/project.js' ) ).href ).catch( () => null ); // null: a tree without the organ
-const { coverage, partCoverage } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/record.js' ) ).href );
+const { stats: anim } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/anim.js' ) ).href );
+const { coverage, partCoverage: counts } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/record.js' ) ).href );
+const partCoverage = {}; for ( const k in counts ) Object.defineProperty( partCoverage, k, { enumerable: true, get: () => counts[ k ] } );
+Object.defineProperty( partCoverage, 'skeletons', { enumerable: true, get: () => anim.skeletonWasm } ); // bone matrices, by the anim organ
 const only = opt( 'only', null )?.split( ',' );
 const off = args.includes( '--no-record' );
 if ( off ) ( globalThis.__3RS ??= {} ).off = [ 'record' ];

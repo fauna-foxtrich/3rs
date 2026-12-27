@@ -103,7 +103,7 @@ const kinds = [
 	[ 'kinds: the attributes of a still object in a shadow map', O, 'this.lookAtAttributes( renderObject );\n			recordSame', 'recordSame' ],
 	[ 'kinds: the geometry does not matter in a shadow map', O, 'this.getNote( _geometryNotes, geometry ).version === record.geometryVersion && this.sameInstances', 'this.sameInstances', 'record.geometry === geometry &&', '' ],
 	[ 'kinds: the first of a shadow map does not refresh what is shared', O, 'this.syncedRender === nodeFrame.renderId && this.syncedEpoch === epoch && record.geometry', 'record.geometry' ],
-	[ 'kinds: instance data do not matter', O, 'return object.morphTexture === null && record.instanceMatrix === instanceMatrix', 'return true || record.instanceMatrix === instanceMatrix' ],
+	// Not here: sameInstances() for an InstancedMesh. Its data are vertex attributes, and those are looked at at every turn: a second lock.
 	[ 'kinds: instance data are looked at with the geometry', O, 'first || renderObject.object.isInstancedMesh === true', 'first' ],
 	[ 'kinds: a center does not matter', O, 'return record.centerX === object.center.x && record.centerY === object.center.y;', 'return true;' ],
 	[ 'kinds: assist: moved is not seen', R, 'if ( MEM_U32[ r.at + R_RESULT ] === SAME ) return 0;', 'return 0;' ],
