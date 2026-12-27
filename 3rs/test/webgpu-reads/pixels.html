@@ -43,22 +43,22 @@ window.play = async ( name, tree, pool, both ) => {
 		const e = device.createCommandEncoder(); e.copyTextureToBuffer( { texture: tex }, { buffer: out, bytesPerRow: 1280 }, [ W, H ] ); device.queue.submit( [ e.finish() ] );
 		await out.mapAsync( 1 ); const px = new Uint32Array( out.getMappedRange() ); let h = 2166136261, blank = true;
 		for ( let i = 0; i < px.length; i ++ ) { h = Math.imul( h ^ px[ i ], 16777619 ); if ( px[ i ] !== px[ 0 ] ) blank = false; }
-		out.unmap();
+		out.unmap(); let g = 2166136261;
 		if ( both ) {
 
 			const c = gl.getContext(), p = new Uint8Array( W * H * 4 ), q = new Uint32Array( p.buffer ); c.bindFramebuffer( c.FRAMEBUFFER, null ); c.readPixels( 0, 0, W, H, c.RGBA, c.UNSIGNED_BYTE, p );
-			for ( let i = 0; i < q.length; i ++ ) h = Math.imul( h ^ q[ i ], 16777619 ); if ( q.some( v => v !== q[ 0 ] ) ) drawn ++;
+			for ( let i = 0; i < q.length; i ++ ) g = Math.imul( g ^ q[ i ], 16777619 ); if ( q.some( v => v !== q[ 0 ] ) ) drawn ++;
 
 		}
 
-		hashes.push( { hash: h >>> 0, blank } );
+		hashes.push( { hash: ( h >>> 0 ) + ( both ? ' WebGL ' + ( g >>> 0 ) : '' ), blank } );
 		await new Promise( r => setTimeout( r, 5 ) ); // what three's own handler hears of comes late
 
 	}
 
 	P.end?.(); device.destroy();
 	const webgl = both ? { drawn, errors, draws: gl.info.render.frame, ...( tree === '/@new/' ? ( await import( tree + 'src/wasm/cull.js' ) ).coverage : {} ) } : null; if ( both ) { gl.dispose(); gl.forceContextLoss(); }
-	const organ = tree === '/@new/' ? await import( tree + 'src/wasm/project.js' ) : null;
+	const organ = tree === '/@new/' ? await import( tree + 'src/wasm/project.js' ).catch( () => null ) : null; // null: a tree without the organ
 	return { hashes, refused, errors, webgl, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
 
 };

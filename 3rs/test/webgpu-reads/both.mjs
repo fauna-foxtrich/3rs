@@ -17,6 +17,10 @@ const lit = ( T, gl ) => { const b = base( T, 6, { shadow: true } ), light = b.l
 const turn = ( b, x, f ) => { b.m[ f % 6 ].position.y += 0.4; b.camera.position.z = 14 + ( f % 3 - 1 ) * 3; b.camera.position.x = f * 0.2; x.glass[ f % 3 ].position.z += 2; b.m[ ( f + 2 ) % 6 ].visible = f % 2 === 0; };
 const other = T => { const o = base( T, 5 ); o.m.forEach( x => { x.position.y -= 3; } ); return o; };
 
+// Cases of cases.mjs whose WebGL picture is another than stock's in trunk too, without the WebGPU organs; WebGPU's is the same. 3rs/TEST-DEVIATIONS.md: a property
+// put in with defineProperty ( or, the same reading, answered otherwise by a Proxy ) after the first render; modelViewMatrix behind a Proxy, where stock throws
+export const webglDiffers = [ 'ownMatrixWorldLate', 'proxyChanges', 'reactive' ];
+
 export const bothCases = {
 
 	bothKinds( T, { gl } ) { const b = lit( T, gl ), x = more( T, b ); return { ...b, frame( f ) { turn( b, x, f ); } }; },

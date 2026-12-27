@@ -1,7 +1,7 @@
 // The programs of run.mjs --pool on a real WebGPU adapter: after each frame the canvas texture of stock three and of this tree with the uniform pool
 // on must be the same, byte for byte, and WebGPU must refuse nothing here that it accepts there. The stub of run.mjs checks neither what WebGPU
 // accepts nor what a shader reads.
-//   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] [--stock DIR] [--real] [--nopool] [--both] [--log]     Exit 1 on any difference.
+//   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] [--stock DIR] [--real] [--nopool] [--both] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --both: a WebGLRenderer in the same page draws the same scene in turn with the other ( both.mjs ); both pictures are compared
 // Chrome's software adapter, or with --real the machine's own (Mac). CHROME, PUPPETEER_FROM as in bench-webgpu/run.mjs.
 import { createRequire } from 'node:module';
@@ -11,13 +11,13 @@ import { serve } from '../../bench-survey/server.mjs';
 import { pristine } from '../../stock.mjs';
 import { cases } from './cases.mjs';
 import { poolCases, disposedWhileDrawn } from './pool.mjs';
-import { bothCases } from './both.mjs';
+import { bothCases, webglDiffers } from './both.mjs';
 
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
 const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' ), port = + ( process.env.BENCH_PORT || 8867 );
 const stock = opt( 'stock' ) ?? pristine();
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 'package.json' ) )( 'puppeteer' );
-const srv = await serve( { '/@here/': here + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': root + '/' }, port );
+const srv = await serve( { '/@here/': here + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': path.resolve( opt( 'tree', root ) ) + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
 const both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => 'random' + ( + opt( 'seed', 1 ) + i ) ) ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
 const nopool = args.includes( '--nopool' ), kernel = {}; // what the page's kernel took ( project.js ), summed over the browsers
@@ -44,6 +44,14 @@ for ( let k = 0; k < names.length; k ++ ) {
 	if ( both ) {
 
 		webgl.drawn += b.webgl.drawn; webgl.threw += b.webgl.errors.length; webgl.handled += b.webgl.handled - ( lastGL.handled ?? 0 ); webgl.declined += b.webgl.declined - ( lastGL.declined ?? 0 ); lastGL = b.webgl;
+		if ( webglDiffers.includes( name ) ) {
+
+			const gpu = x => x.hashes.map( h => h.hash.split( ' ' )[ 0 ] ).join() + JSON.stringify( x.refused ), gl = x => x.hashes.map( h => h.hash.split( ' ' )[ 2 ] ).join() + x.webgl.errors.length, ok = gpu( a ) === gpu( b ) && gl( a ) !== gl( b );
+			console.log( name, ok ? 'WebGPU the same, WebGL the known difference' : 'NOT the known difference' ); if ( ! ok ) bad ++;
+			continue;
+
+		}
+
 		if ( JSON.stringify( a.webgl.errors ) !== JSON.stringify( b.webgl.errors ) || a.webgl.drawn !== b.webgl.drawn ) { bad ++; console.log( name, 'WebGL: stock', a.webgl, 'here', b.webgl ); continue; }
 
 	}
@@ -60,7 +68,7 @@ for ( let k = 0; k < names.length; k ++ ) {
 	if ( args.includes( '--log' ) ) console.log( name, at < 0 ? 'same' : 'different at frame ' + at, 'refused in stock', JSON.stringify( a.refused ), 'here', JSON.stringify( b.refused ), a.errors.length ? 'errors in stock ' + JSON.stringify( a.errors ) : '', a.hashes.some( h => h.blank ) ? 'empty: ' + a.hashes.map( ( h, i ) => h.blank ? i : '' ).join( ' ' ).trim() : '' );
 	const only = b.refused.filter( r => ! a.refused.some( q => q.frame === r.frame ) );
 	if ( ! nopool && at >= Math.min( ...a.refused.map( r => r.frame ) ) && a.refused.length > 0 && only.length === 0 && name.startsWith( 'random' ) ) { lost ++; continue; } // the same known difference: a refused frame of stock's, and what builds on it
-	if ( at >= 0 || only.length ) { bad ++; console.log( name, at >= 0 ? 'DIFFERENT at frame ' + at : 'same', 'refused in stock', a.refused.slice( 0, 2 ), 'here only', only.slice( 0, 2 ) ); }
+	if ( at >= 0 || only.length ) { bad ++; console.log( name, at >= 0 ? 'DIFFERENT at frame ' + at + ': ' + a.hashes[ at ].hash + ', here ' + b.hashes[ at ].hash : 'same', 'refused in stock', a.refused.slice( 0, 2 ), 'here only', only.slice( 0, 2 ) ); }
 
 }
 
