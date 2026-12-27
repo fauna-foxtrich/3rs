@@ -46,9 +46,11 @@ export const recordCases = {
 	recCallOnce( T ) { const b = base( T, 6, { mat: std( T ) } ); b.m[ 2 ].onAfterRender = () => { if ( b.f > 1 ) b.geo.attributes.position.needsUpdate = true; }; return { ...b, frame( f ) { b.f = f; spin( b.m ); } }; }, // three has looked at the attribute in this call: it goes up in the next
 	recStale( T ) { const m = new T.MeshStandardMaterial( { opacity: 1 } ), b = base( T, 6, { mat: () => m } ); b.m[ 2 ].onAfterRender = () => { m.opacity = m.opacity === 1 ? 0.5 : 1; }; return { ...b, frame( f ) { spin( f % 2 ? b.m.slice( 0, 4 ) : b.m.slice( 3 ) ); if ( f > 2 ) m.opacity = m.opacity === 1 ? 0.5 : 1; } }; }, // three's notes and the blocks fall apart: so must ours
 
+	recNodeTaken( T ) { const { modelNormalMatrix } = T.TSL, b = base( T, 5, { mat: std( T ) } ), was = [ modelNormalMatrix.update, modelNormalMatrix.updateType ], mine = new T.Matrix3().set( 1, 2, 3, 4, 5, 6, 7, 8, 9 ); return { ...b, frame( f ) { spin( b.m ); if ( f === 3 ) modelNormalMatrix.onObjectUpdate( () => { mine.elements[ 0 ] ++; return mine; } ); }, end() { [ modelNormalMatrix.update, modelNormalMatrix.updateType ] = was; } }; }, // user code puts its own update into a node all materials share
+
 };
 
-export const floor = { recMidShared: 12, recLoud: 0, recEnvironmentSize: 8, recCallOnce: 6, recStale: 0, recOwn: 15, recShared: 8, recSlides: 15, recShapes: 10, recThere: 6, recMaps: 3, recMaterials: 0, recLines: 0, recMidFrame: 8, recMidGeometry: 5, recThereAndBack: 2, recMovesAtTurn: 8, recNested: 10, recTwoScenes: 8, recHeldLater: 10, recBackHeld: 3, recEnvironment: 2, recSides: 3, recRead: 10, recReadInside: 10, recWritten: 6, recGone: 80, recGrows: 10, recSwitched: 6, recOwnRenderObject: 5, recOverride: 2, recBecomes: 6, recLight: 6 };
+export const floor = { recNodeTaken: 6, recMidShared: 12, recLoud: 0, recEnvironmentSize: 8, recCallOnce: 6, recStale: 0, recOwn: 15, recShared: 8, recSlides: 15, recShapes: 10, recThere: 6, recMaps: 3, recMaterials: 0, recLines: 0, recMidFrame: 8, recMidGeometry: 5, recThereAndBack: 2, recMovesAtTurn: 8, recNested: 10, recTwoScenes: 8, recHeldLater: 10, recBackHeld: 3, recEnvironment: 2, recSides: 3, recRead: 10, recReadInside: 10, recWritten: 6, recGone: 80, recGrows: 10, recSwitched: 6, recOwnRenderObject: 5, recOverride: 2, recBecomes: 6, recLight: 6 };
 
 // random programs of plain meshes where most things move and a few of the material, geometry, texture, light and callback changes above come at any time
 export const recordProgram = seed => ( T, { renderer, say } ) => {

@@ -3,10 +3,7 @@
 //   --pool: this tree with the uniform pool on; uniform bytes are then compared as each draw of each submit reads them, not write by write (stub.js, 'resolve')
 //   --no-record: with the draw records off; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
-// Pristine stock three (3rs/stock.mjs): STOCK_TREE, else taken from git ( STOCK_REF ) into the temp directory.
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
+// Pristine stock three (3rs/stock.mjs): STOCK_TREE, else taken from git.
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases, quiet } from './cases.mjs';
@@ -14,19 +11,12 @@ import { program } from './random.mjs';
 import { poolCases, poolProgram, disposedWhileDrawn } from './pool.mjs';
 import { recordCases, recordProgram, floor } from './record.mjs';
 import { load, play, differ } from './world.mjs';
-import { STOCK_REF } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
+import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
 const here = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' );
 
-export function stockTree() {
-
-	if ( process.env.STOCK_TREE ) return process.env.STOCK_TREE;
-	const dir = path.join( os.tmpdir(), `3rs-webgpu-${STOCK_REF}-${os.userInfo().username}` );
-	if ( ! fs.existsSync( dir + '/ok' ) ) { fs.mkdirSync( dir, { recursive: true } ); const tar = execFileSync( 'git', [ '-C', here, 'archive', STOCK_REF, 'src', 'package.json' ], { maxBuffer: 1 << 30 } ); execFileSync( 'tar', [ '-x', '-C', dir ], { input: tar } ); fs.writeFileSync( dir + '/ok', '' ); }
-	return dir;
-
-}
+export const stockTree = pristine;
 
 const S = await load( stockTree() ), N = await load( path.resolve( opt( 'tree', here ) ) );
 const { slab, kSlot, kF } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/slab.js' ) ).href );

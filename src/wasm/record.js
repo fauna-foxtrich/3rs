@@ -312,24 +312,32 @@ export function recordFree( renderObject ) {
 
 // What the node graph of a builder state does per object. null: something we do not know, which may be the user's.
 // uniforms: nodes of the object's block that show plain values of its material, which the observer watches.
+function known( n ) {
+
+	const s = n.stockUpdates;
+	return s !== undefined ? n.update === s[ 0 ] && n.updateReference === s[ 1 ] : Object.hasOwn( n, 'update' ) === false && Object.hasOwn( n, 'updateReference' ) === false;
+
+}
+
 function classify( state, watched ) {
 
 	const { OBJECT } = NodeUpdateType;
 	for ( const n of state.updateBeforeNodes ) if ( n.updateBeforeType === OBJECT ) return null;
 	for ( const n of state.updateAfterNodes ) if ( n.updateAfterType === OBJECT ) return null;
 
-	const facts = { world: null, normal: null, uniforms: new Set(), properties: [], matrices: [], environment: false, odd: false };
+	const facts = { world: null, normal: null, uniforms: new Set(), properties: [], matrices: [], nodes: [], environment: false, odd: false };
 
 	for ( const n of state.updateNodes ) {
 
 		if ( n.updateType !== OBJECT ) continue;
+		if ( known( n ) === false ) return null;
+		facts.nodes.push( n );
 
 		if ( n === modelNormalMatrix ) facts.normal = n;
 		else if ( n === materialEnvIntensity || n === materialEnvRotation ) { facts.uniforms.add( n ); facts.environment = true; }
 		else if ( n === materialRefractionRatio ) facts.uniforms.add( n );
-		else if ( n.textureOf !== undefined && Object.hasOwn( n, 'textureOf' ) ) { facts.uniforms.add( n ); facts.matrices.push( n ); }
-		else if ( n.valueNow !== undefined && Object.hasOwn( n, 'valueNow' ) ) continue; // ( WebGL: is a texture upside down )
-		else if ( Object.hasOwn( n, 'update' ) || Object.hasOwn( n, 'updateReference' ) ) return null;
+		else if ( n.textureOf !== undefined ) { facts.uniforms.add( n ); facts.matrices.push( n ); }
+		else if ( n.valueNow !== undefined ) continue; // ( WebGL: is a texture upside down )
 		else if ( n.constructor === UniformGroupNode ) continue;
 		else if ( n.constructor === ModelNode && n.scope === ModelNode.WORLD_MATRIX ) facts.world = n.uniformNode;
 		else if ( n.constructor === MaterialReferenceNode && n.material === null && n.properties.length === 1 && watched.includes( n.property ) ) { facts.uniforms.add( n.node ); facts.properties.push( n.property ); }
@@ -355,11 +363,16 @@ export function recordRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 
 	if ( current === null ) return;
 	const observer = renderObject.getMonitor();
-	const facts = factsOf( renderObject, observer.refreshUniforms );
+	let facts = factsOf( renderObject, observer.refreshUniforms );
+
+	// user code may have put a callback of its own into one of the nodes since: whoever it is from, the epoch has moved, and this comes before the next moved object
+
+	if ( facts !== null && ( observer.syncedRender !== nodeFrame.renderId || observer.syncedEpoch !== epoch ) && facts.nodes.every( known ) === false ) facts = observer.recordFacts = null;
+
 	if ( facts === null || nodeFrame.ran !== ran ) userRan();
 
 	if ( nodeFrame.again === true ) nodeFrame.again = false; // an update that three tries again at the next object
-	else { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
+	else if ( facts !== null ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
 
 	if ( whole && facts !== null ) observer.learn( renderObject, before );
 

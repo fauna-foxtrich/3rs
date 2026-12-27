@@ -2,6 +2,7 @@ import { worldRead } from '../../wasm/slab.js'; // 3rs: an object's world matrix
 import Object3DNode from './Object3DNode.js';
 import { Fn, nodeImmutable } from '../tsl/TSLBase.js';
 import { uniform } from '../core/UniformNode.js';
+import { stockUpdate } from '../../wasm/stockUpdate.js'; // 3rs
 
 import { Matrix4 } from '../../math/Matrix4.js';
 import { builtin } from './BuiltinNode.js';
@@ -112,7 +113,7 @@ export const modelRadius = /*@__PURE__*/ nodeImmutable( ModelNode, ModelNode.RAD
  * @tsl
  * @type {UniformNode<mat3>}
  */
-export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => self.value.getNormalMatrix( worldRead( object ) ) );
+export const modelNormalMatrix = /*@__PURE__*/ stockUpdate( uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => self.value.getNormalMatrix( worldRead( object ) ) ) );
 
 /**
  * TSL object that represents the object's inverse world matrix.
