@@ -8,11 +8,11 @@
 //   QUICK: nodesQuick()                         everything that comes once a render has run, and nothing per object is the user's: only what may differ from object to object
 //   nodesRefreshed( renderObject, ... )         three has refreshed the object, or NODES has: learn, and what is known of the render from here
 //
-// Switches: 'recordNodes' ( all of it ), 'recordNodesQuick', 'recordNodesShared' ( QUICK also when only another state with the same once-a-render updates was refreshed ),
-// 'recordNodesGroups' ( of these, objects with buffers or arrays ), 'recordNodesLoud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
+// Switches: 'record-nodes' ( all of it ), 'record-nodes-quick', 'record-nodes-shared' ( QUICK also when only another state with the same once-a-render updates was refreshed ),
+// 'record-nodes-groups' ( of these, objects with buffers or arrays ), 'record-nodes-loud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
 
 import {
-	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, known,
+	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, assistEnd, known,
 	R_SLOT, R_VERSION, R_FLAGS, R_RESULT, R_RVERSION, R_PARTS, R_DST, R_HALF, K_HALF, K_KNOWN, K_NORMAL, P_NORMAL
 } from './record.js';
 import { organOff, worldIsSlabs, kSlot, kLive, MEM_U32, MEM_F64, XF_WORLD } from './slab.js';
@@ -119,7 +119,7 @@ export function nodesTurn( renderObject, nodeFrame ) {
 
 	const observer = renderObject.getMonitor(), facts = observer.nodeFacts;
 
-	if ( organOff( 'recordNodes' ) || ( facts.loud && organOff( 'recordNodesLoud' ) ) || recordTurn( renderObject ) === ASK ) {
+	if ( organOff( 'record-nodes' ) || ( facts.loud && organOff( 'record-nodes-loud' ) ) || recordTurn( renderObject ) === ASK ) {
 
 		nodeCoverage.declined ++;
 		recordForget( renderObject );
@@ -130,7 +130,7 @@ export function nodesTurn( renderObject, nodeFrame ) {
 	r.turn ++;
 
 	const { sync } = facts;
-	return facts.quick && r.quick && sync.render === nodeFrame.renderId && sync.epoch === epoch && ( sync.observer === observer || organOff( 'recordNodesShared' ) === false ) && sharedWritten( r ) && organOff( 'recordNodesQuick' ) === false ? QUICK : NODES;
+	return facts.quick && r.quick && sync.render === nodeFrame.renderId && sync.epoch === epoch && ( sync.observer === observer || organOff( 'record-nodes-shared' ) === false ) && sharedWritten( r ) && organOff( 'record-nodes-quick' ) === false ? QUICK : NODES;
 
 }
 
@@ -365,8 +365,8 @@ export function nodesQuick( renderObject, nodes, bindings, backend ) {
 /** As recordRefreshed(), for an object with nodes. */
 export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 
-	if ( current === null ) return;
-	if ( organOff( 'recordNodes' ) ) { recordRefreshed( renderObject, nodeFrame, before, ran, false ); return; }
+	if ( current === null ) { assistEnd( renderObject, whole ); return; }
+	if ( organOff( 'record-nodes' ) ) { recordRefreshed( renderObject, nodeFrame, before, ran, whole ); return; }
 
 	const observer = renderObject.getMonitor();
 	const facts = factsOf( renderObject, observer );
@@ -382,6 +382,7 @@ export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 
 	const r = renderObject._record;
 	if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );
+	assistEnd( renderObject, whole ); // ( skins, instances: only where there is no record )
 
 }
 
@@ -429,7 +430,7 @@ function learn( renderObject, facts ) {
 
 	let quick = r.own && object.isSkinnedMesh !== true && object.isInstancedMesh !== true && object.isBatchedMesh !== true && object.morphTargetInfluences === undefined;
 	for ( const { texture: t } of r.maps ) if ( ! t || t.isStorageTexture === true || t.isVideoTexture === true || t.isExternalTexture === true ) r.simple = false;
-	r.quick = quick && ( r.simple || organOff( 'recordNodesGroups' ) === false );
+	r.quick = quick && ( r.simple || organOff( 'record-nodes-groups' ) === false );
 	r.groups = r.simple ? null : r.bindings.filter( g => g.bindings.some( b => b.groupNode === objectGroup ) );
 
 	const block = renderObject.renderer.backend.get( binding ), { page } = block, pooled = page !== undefined && page.address !== 0, base = pooled ? page.address + block.offset : 0, U32 = MEM_U32;

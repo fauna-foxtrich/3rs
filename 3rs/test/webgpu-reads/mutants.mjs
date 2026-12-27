@@ -1,10 +1,12 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --nodes]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records; --nodes: of those for node materials; --only TEXT: only mutants with it in their name.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --pipestate [--quick] | --kinds [--short] | --nodes [--short]]  [--match TEXT]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
+import { pipeCases } from './pipestate.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kindCases } from './kinds.mjs';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' );
 const S = 'src/wasm/slab.js', C = 'src/renderers/common/', B = 'src/renderers/webgpu/WebGPUBackend.js', O = 'src/materials/nodes/manager/NodeMaterialObserver.js';
@@ -51,6 +53,7 @@ const pool = [
 	[ 'what users write to it is not seen', P, 'if ( this.detached.size > 0 ) this.copy();', '' ],
 	[ 'three does not write to it any more', 'src/renderers/webgpu/utils/WebGPUBindingUtils.js', 'if ( data.own === null ) return;', 'return;' ],
 	[ 'a disposed block is still copied', P, 'this.detached.delete( block );', '' ],
+	[ 'what users wrote to it is lost with it', P, 'this.leaving.push( block );', 'this.leaving.push( block ); this.detached.delete( block );' ],
 	[ 'a page in use is destroyed', P, 'if ( page.used > 0 ) continue;', 'if ( page.used > 9 ) continue;' ],
 	[ 'free slots of a page that is gone', P, 'free.filter( slot => slot.page !== page )', 'free' ],
 	[ 'slots overlap', P, 'page.top += stride;', 'page.top += this.align;' ],
@@ -79,11 +82,27 @@ const record = [
 	[ 'record: the material does not matter', O, 'this.getNote( _materialNotes, material ).version !== record.materialVersion ||', '' ],
 	[ 'record: the environment does not matter', O, 'return record.environment === scene.environment &&', 'return true ||' ],
 	[ 'record: nobody looks at the attributes', O, 'if ( note.call === call && note.observer === this && note.wireframe === wireframe ) return false;', 'return false;' ],
-	[ 'record: learned after user code', O, 'if ( this.hasNode || this.hasAnimation || epoch !== before ) return;', '' ],
+	[ 'record: learned after user code', O, 'if ( epoch !== before || this.hasAnimation ) return;', 'if ( this.hasAnimation ) return;' ],
 	[ 'record: a shared node is three\'s for ever', R, 'facts.nodes.every( known ) === false', 'false' ],
 	[ 'record: onBeforeRender is quiet', W, 'if ( onBeforeRender !== stockBeforeRender ) userRan();', '' ],
 	[ 'record: onAfterRender is quiet', W, 'if ( onAfterRender !== stockAfterRender ) userRan();', '' ],
-	[ 'record: a list drawn by user code', W, 'this._currentRenderObjectFunction === this.renderObject && this.renderObject === Renderer.prototype.renderObject );', 'true );' ],
+	[ 'record: a list drawn by user code', W, '( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );', 'true );' ],
+];
+// the states of pipelines ( src/wasm/pipestate.js )
+const PS = 'src/wasm/pipestate.js', PB = 'src/renderers/webgpu/WebGPUBackend.js';
+const pipe = [
+	[ 'pipestate: a row is read once', PS, 'if ( row.epoch !== epoch ) {', 'if ( row.epoch !== row.epoch ) {' ],
+	[ 'pipestate: the context is read once', PS, 'if ( c.epoch !== epoch ) {', 'if ( c.epoch !== c.epoch ) {' ],
+	[ 'pipestate: the context does not matter', PB, 'data.pipeFormats === formats && ', '' ],
+	[ 'pipestate: the front face does not matter', PB, 'data.pipeFormats === formats && data.frontFaceCW === frontFaceCW', 'data.pipeFormats === formats' ],
+	[ 'pipestate: the geometry does not matter', PB, 'data.geometryVersion === renderObject.geometryVersion &&\n\t\t\tdata.clip', 'data.clip' ],
+	// Not here, since no case can tell: the key of the clipping planes ( another one makes another render object: RenderObjects.get )
+	[ 'pipestate: strips do not matter', PB, ' && data.stripIndexFormat === utils.getStripIndexFormat( object, geometry ) ) )', ' ) )' ],
+	[ 'pipestate: what three writes itself is not seen', PS, 'if ( row !== undefined ) row.epoch = NaN;', '' ],
+	[ 'pipestate: other kinds are numbers', PS, "else return 0;", "" ],
+	[ 'pipestate: kinds are not told apart', PS, 'MEM_U32[ at + S_KINDS ] = low; MEM_U32[ at + S_KINDS + 1 ] = high;', '' ],
+	// ( nor value 0, the version: with another one RenderObjects.get has already seen to it )
+	...Array.from( { length: 26 }, ( _, i ) => i + 1 ).map( i => [ 'pipestate: value ' + i + ' is not read', PS, 'const { at } = row, F64', `v[ ${i} ] = 0; const { at } = row, F64` ] )
 ];
 const recordPool = [
 	[ 'record: published and never put', R, 'slab.kernel.record_put( _due.at * 4, _due.count );', '' ],
@@ -94,6 +113,7 @@ const recordPool = [
 
 // node materials ( 3rs/WEBGPU-SEAM.md )
 const M = 'src/wasm/recordNodes.js';
+const SB = 'src/nodes/lighting/ShadowBaseNode.js';
 const nodes = [
 	[ 'nodes: moved in a callback', M, 'r.known && r.turn === turn && object[ kSlot ] === h && MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( h.f - 8 ) >>> 2 ] &&', 'r.known && r.turn === turn && object[ kSlot ] === h &&' ],
 	[ 'nodes: taken in hand in a callback', M, 'MEM_U32[ ( h.f - 8 ) >>> 2 ] && worldIsSlabs( object, h );', 'MEM_U32[ ( h.f - 8 ) >>> 2 ];' ],
@@ -120,28 +140,54 @@ const nodes = [
 	[ 'nodes: buffers and arrays are not written', M, 'for ( const g of r.groups ) bindings._update( g, r.bindings );', '' ],
 	[ 'nodes: the halves do not swap', M, 'U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
 	[ 'nodes: nobody is told what the shared nodes show', R, 'if ( _worldOf === null ) return;', 'return;' ],
+	[ 'nodes: onBeforeShadow finds what the shared nodes showed before', SB, 'if ( onBeforeShadow !== stockBeforeShadow ) recordShown();', '' ],
+	[ 'nodes: a still object in a shadow map is not in the shared nodes', O, 'recordSame( renderObject );\n			recordShows( renderObject );', 'recordSame( renderObject );' ],
 	// Nor: forgetting the record when a uniform's getter throws ( after a throw every object is drawn by three first ).
 	[ 'nodes: never', M, 'if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );', '' ],
 ];
 const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', [ ...Object.keys( nodeCases ), 'recLoud' ].join( ',' ), '--random', '30' ];
+// the parts beside plain meshes in plain passes ( kinds.mjs )
+const kinds = [
+	[ 'kinds: a number lent to the shadow material is not looked at', R, 'if ( material[ scalars[ i ] ] !== scalars[ i + 1 ] ) return false;', ';' ],
+	[ 'kinds: a value of the user\'s in a shadow block is not seen', R, 'if ( r.maps.length > 0 || r.numbers.length > 0 ) return false;', '', 'const p = facts.propertyOf', 'if ( facts.propertyOf.has( u.nodeUniform.node ) === false ) continue;\n			const p = facts.propertyOf' ],
+	[ 'kinds: numbers lent to an override material', R, 'for ( const p of LENT ) if ( facts.properties.includes( p ) ) return false;', ';' ],
+	[ 'kinds: onBeforeShadow is quiet', SB, 'if ( onBeforeShadow !== stockBeforeShadow ) userRan();', '' ],
+	[ 'kinds: onAfterShadow is quiet', SB, 'if ( onAfterShadow !== stockAfterShadow ) userRan();', '' ],
+	[ 'kinds: the attributes of a still object in a shadow map', O, 'this.lookAtAttributes( renderObject );\n			recordSame', 'recordSame' ],
+	[ 'kinds: the geometry does not matter in a shadow map', O, 'this.getNote( _geometryNotes, geometry ).version === record.geometryVersion && this.sameInstances', 'this.sameInstances', 'record.geometry === geometry &&', '' ],
+	[ 'kinds: the first of a shadow map does not refresh what is shared', O, 'this.syncedRender === nodeFrame.renderId && this.syncedEpoch === epoch && record.geometry', 'record.geometry' ],
+	// Not here: sameInstances() for an InstancedMesh. Its data are vertex attributes, and those are looked at at every turn: a second lock.
+	[ 'kinds: instance data are looked at with the geometry', O, 'first || renderObject.object.isInstancedMesh === true', 'first' ],
+	[ 'kinds: a center does not matter', O, 'return record.centerX === object.center.x && record.centerY === object.center.y;', 'return true;' ],
+	[ 'kinds: assist: moved is not seen', R, 'if ( MEM_U32[ r.at + R_RESULT ] === SAME ) return 0;', 'return 0;' ],
+	[ 'kinds: assist: the normal matrix of before', R, 'from = nextHalf( r ) + 16', 'from = ( r.at + R_HALF >>> 1 ) + ( MEM_U32[ r.at + R_FLAGS ] & K_HALF ) * 25 + 16' ],
+	[ 'kinds: assist: the halves do not swap', R, 'MEM_U32[ r.at + R_FLAGS ] ^= K_HALF;\n			MEM_U32[ r.at + R_RESULT ] = SAME;\n			r.cw', 'MEM_U32[ r.at + R_RESULT ] = SAME;\n			r.cw' ],
+	[ 'kinds: assist: a result for an older matrix is good', R, 'const isCurrent = r => MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( r.handle.f - 8 ) >>> 2 ];', 'const isCurrent = () => true;' ],
+	[ 'kinds: assist: it moved while three refreshed it', R, 'if ( MEM_U32[ ( h.f - 8 ) >>> 2 ] !== beganAt ) return false;', '' ],
+	[ 'kinds: assist: a normal matrix of the user\'s is taken over', R, 'if ( r.normal !== null && known( r.normal.nodeUniform.node ) === false ) return false;', '' ],
+	[ 'kinds: assist: the range is not written', 'src/renderers/common/UniformsGroup.js', 'if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }', 'if ( known === 1 ) return true;' ],
+];
+
+const match = process.argv.includes( '--match' ) ? process.argv[ process.argv.indexOf( '--match' ) + 1 ] : ''; // only those with this in their name
+for ( const list of [ mutants, pool, record, recordPool, kinds, nodes ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
-const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) || process.argv.includes( '--nodes' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
-if ( process.argv.includes( '--nodes' ) ) lists.push( [ nodes, nodesHow ] );
-else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ nodes, nodesHow ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
-for ( const [ , how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
+const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
+if ( process.argv.includes( '--pipestate' ) ) lists.splice( 0, lists.length, [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ] );
+else if ( process.argv.includes( '--kinds' ) ) lists.splice( 0, lists.length, [ kinds, process.argv.includes( '--short' ) ? [ '--only', Object.keys( kindCases ).join() ] : [ '--random', '30' ] ] );
+else if ( process.argv.includes( '--nodes' ) ) lists.splice( 0, lists.length, [ nodes, process.argv.includes( '--short' ) ? nodesHow.slice( 0, 2 ) : nodesHow ] );
+else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ nodes, nodesHow ], [ kinds, [ '--random', '30' ] ], [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
+for ( const [ list, how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
+	if ( list.length === 0 ) continue;
 	const r = play( how );
 	console.log( `unchanged ${ how.join( ' ' ) }: ${r.status === 0 && r.ran ? 'passes' : 'FAILS, no mutant was tried: ' + ( r.stdout.slice( - 300 ) + r.stderr.slice( 0, 300 ) )}` );
 	if ( r.status !== 0 || ! r.ran ) { fs.rmSync( tmp, { recursive: true } ); process.exit( 2 ); }
 
 }
-
-const some = process.argv.indexOf( '--only' ); // --only TEXT: those with it in their name
-if ( some >= 0 ) for ( const l of lists ) l[ 0 ] = l[ 0 ].filter( m => m[ 0 ].includes( process.argv[ some + 1 ] ) );
 
 for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of list ) {
 

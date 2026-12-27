@@ -17,6 +17,7 @@ import ModelNode, { modelNormalMatrix } from '../nodes/accessors/ModelNode.js';
 import { materialEnvIntensity, materialEnvRotation, materialRefractionRatio } from '../nodes/accessors/MaterialProperties.js';
 import MaterialReferenceNode from '../nodes/accessors/MaterialReferenceNode.js';
 import ReferenceNode from '../nodes/accessors/ReferenceNode.js';
+import ReferenceBaseNode from '../nodes/accessors/ReferenceBaseNode.js';
 import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 
@@ -33,6 +34,12 @@ export const MATRIX = 3;
 
 /** Turns of objects outside bundles: answered by the kernel / by three. `same` + `moved` = `handled`; `again`: run a second time, at the turn. */
 export const coverage = { handled: 0, declined: 0, same: 0, moved: 0, learned: 0, again: 0 };
+
+// what else than plain objects in plain passes the kernel answers for: a switch each ( __3RS.off: 'record-shadow' and so on ), read once per list
+const on = { shadow: true, instances: true, skins: true, sprites: true };
+
+/** Turns by part: `shadow`, `instances`, `sprites` answered whole; `assisted`: three refreshed the object, with the kernel's matrices. `faces`: likewise its front face. */
+export const partCoverage = { shadow: 0, instances: 0, sprites: 0, assisted: 0, skins: 0, faces: 0 };
 
 /** Moves whenever code that can be the user's has run inside a render: what was checked before is not known any more. */
 export let epoch = 0;
@@ -65,6 +72,8 @@ class Record {
 		this.disposed = 0;
 		this.cw = false; // K_CW is about the current matrix
 		this.others = this.shared = null; this.groups = null; this.simple = this.own = this.quick = false; this.turn = 0; this.owner = null; // node materials: src/wasm/recordNodes.js
+		this.scalars = null; // shadow pass: [ property, value ] of the numbers in the block
+		this.fresh = false; // assist: the kernel's current half is what the block shows
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 
 	}
@@ -122,12 +131,17 @@ const lists = new WeakMap(); // render context -> WeakMap: render list -> List
 const registry = /*@__PURE__*/ new FinalizationRegistry( list => { if ( list.size > 0 ) slab.free( list.at * 4 ); } );
 export let current = null; // the list being drawn; null: three's way
 
+/** Is a list being drawn in which every call of user code moves the epoch? */
+export function listKnown() { return current !== null; }
+
 /** Before a render list is drawn. `known`: by three's own function. Returns what recordListEnd wants back. */
 export function recordList( context, renderList, known ) {
 
 	const outer = current;
 	current = null;
+	assist = null;
 	if ( known === false || slab.kernel === null || organOff( 'record' ) ) { userRan(); return outer; }
+	for ( const part in on ) on[ part ] = organOff( 'record-' + part ) === false;
 
 	let of = lists.get( context );
 	if ( of === undefined ) lists.set( context, of = new WeakMap() );
@@ -152,6 +166,12 @@ export function recordList( context, renderList, known ) {
 	return outer;
 
 }
+
+const shadowFunctions = /*@__PURE__*/ new WeakSet();
+
+/** three's own function for the objects of a shadow map: it calls nothing of the user's but onBeforeShadow and onAfterShadow, and says so ( ShadowBaseNode ). */
+export function shadowFunction( f ) { shadowFunctions.add( f ); return f; }
+export function isShadowFunction( f ) { return shadowFunctions.has( f ) && organOff( 'record-shadow' ) === false; }
 
 export function recordListEnd( outer ) { recordShown(); if ( current === null ) userRan(); current = outer; }
 
@@ -202,6 +222,7 @@ const _held = []; // their records: the pages stay as long
 export function recordPublish( renderObject, backend ) {
 
 	coverage.handled ++; coverage.moved ++;
+	countPart( renderObject );
 	const r = renderObject._record, { at, binding, block } = r, parts = MEM_U32[ at + R_PARTS ];
 
 	MEM_U32[ at + R_VERSION ] = MEM_U32[ at + R_RVERSION ];
@@ -263,11 +284,20 @@ export function catchUp( binding ) {
 
 }
 
+function countPart( { object, material } ) {
+
+	if ( material.isShadowPassMaterial === true ) partCoverage.shadow ++;
+	if ( object.isInstancedMesh === true ) partCoverage.instances ++;
+	else if ( object.isSprite === true ) partCoverage.sprites ++;
+
+}
+
 /** The front face of the object's current matrix: 1 clockwise, 0 not, -1 not known here. */
 export function recordFace( renderObject ) {
 
-	const r = renderObject._record;
-	if ( r === null || r.known === false || r.cw === false || current === null ) return - 1;
+	let r = renderObject._record;
+	if ( r === null || r.known === false ) { r = renderObject._assist; if ( r === null || r.fresh === false || r.cw === false || current === null ) return - 1; partCoverage.faces ++; }
+	if ( r.cw === false || current === null ) return - 1;
 	const h = r.handle;
 	if ( MEM_U32[ r.at + R_VERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ] || worldIsSlabs( renderObject.object, h ) === false ) return - 1;
 	return ( MEM_U32[ r.at + R_FLAGS ] & K_CW ) !== 0 ? 1 : 0;
@@ -325,17 +355,227 @@ export function recordForget( renderObject ) {
 /** MOVED, but something else has changed too, or may have. */
 export function recordRefuse( renderObject ) { coverage.declined ++; recordForget( renderObject ); }
 
+/** SAME, but something else has changed or may have. */
+export function recordTakeBack( renderObject ) { coverage.handled --; coverage.same --; recordRefuse( renderObject ); }
+
+/** Shadow pass: every number of the block is what the shadow material says at this turn ( some are the drawn object's own material's, lent to it ). */
+export function recordScalars( renderObject ) {
+
+	const { scalars } = renderObject._record, { material } = renderObject;
+	for ( let i = 0; i < scalars.length; i += 2 ) if ( material[ scalars[ i ] ] !== scalars[ i + 1 ] ) return false;
+	return true;
+
+}
+
+/** Shadow pass, and the object has not moved: three would have refreshed it all the same. */
+export function recordSame( renderObject ) { countPart( renderObject ); }
+
+// ---- assist: three refreshes the object whole, with the kernel's numbers ----------------------------------
+//
+// Skinned meshes, morphs, batches and dynamic instances are refreshed at every draw, for what else they bring. three's code does that, unchanged; only
+// "has the world matrix changed" and the normal matrix come from the kernel. Each number is checked where it is used: the slot's version, and that the
+// uniform shows the object's own matrix. Where that fails three's lines run. Nothing depends on the epoch.
+
+let assist = null; // the record of the object three is refreshing now
+let took = 0; // P_WORLD, P_NORMAL: what of it three has used
+let began = null, beganAt = 0; // the object three is refreshing whole, and its slot's version when that began
+
+const isCurrent = r => MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( r.handle.f - 8 ) >>> 2 ];
+
+function wantsAssist( { object, bundle } ) {
+
+	if ( bundle !== null ) return false;
+	if ( object.isSkinnedMesh === true || object.morphTargetInfluences ) return on.skins;
+	return ( object.isInstancedMesh === true || object.isBatchedMesh === true ) && on.instances;
+
+}
+
+/** Right before three updates the nodes and bindings of an object it refreshes whole. */
+export function assistBegin( renderObject ) {
+
+	assist = null; took = 0; began = null;
+	if ( current === null || wantsAssist( renderObject ) === false ) { if ( renderObject._assist !== null ) renderObject._assist.fresh = false; return; }
+
+	const { object } = renderObject, h = object[ kSlot ], r = renderObject._assist;
+	if ( h === undefined || h.wv < 0 ) { if ( r !== null ) r.fresh = false; return; }
+	began = renderObject; beganAt = MEM_U32[ ( h.f - 8 ) >>> 2 ];
+	if ( r === null || r.fresh === false ) return;
+
+	r.fresh = false; // until assistEnd
+	if ( r.handle !== h || r.bindings !== renderObject.getBindings() || worldIsSlabs( object, h ) === false ) return;
+
+	if ( MEM_U32[ r.at + R_RESULT ] === 0 || isCurrent( r ) === false ) {
+
+		coverage.again ++;
+		slab.crossings ++;
+		slab.kernel.record_one( r.at * 4 );
+
+	}
+
+	if ( MEM_U32[ r.at + R_RESULT ] !== ASK ) assist = r;
+
+}
+
+const nextHalf = r => ( r.at + R_HALF >>> 1 ) + ( ( MEM_U32[ r.at + R_FLAGS ] & K_HALF ) ^ ( MEM_U32[ r.at + R_RESULT ] === MOVED ? 1 : 0 ) ) * 25;
+
+/** modelNormalMatrix: Matrix3.getNormalMatrix( object.matrixWorld ), if the kernel has it. */
+export function assistNormal( object, target ) {
+
+	const r = assist;
+	if ( r === null || r.normal === null || object[ kSlot ] !== r.handle || isCurrent( r ) === false ) return false;
+	const e = target.elements, from = nextHalf( r ) + 16, F64 = MEM_F64;
+	for ( let i = 0; i < 9; i ++ ) e[ i ] = F64[ from + i ];
+	took |= P_NORMAL;
+	return true;
+
+}
+
+/** UniformsGroup.updateMatrix4 for the world matrix: 0 the block shows it, 1 it has been written, -1 not known here. */
+export function assistWorld( binding, uniform ) {
+
+	const r = assist;
+	if ( r === null || r.world !== uniform || r.binding !== binding || isCurrent( r ) === false || uniform.getValue() !== r.handle.mw || isCurrent( r ) === false ) return - 1;
+
+	took |= P_WORLD;
+	if ( MEM_U32[ r.at + R_RESULT ] === SAME ) return 0;
+
+	const a = binding.values, b = binding.buffer, from = nextHalf( r ), F64 = MEM_F64;
+	for ( let i = 0, o = uniform.offset; i < 16; i ++ ) b[ o + i ] = a[ o + i ] = F64[ from + i ];
+	return 1;
+
+}
+
+/** three is done with it. `whole`: it was a refresh of everything. */
+export function assistEnd( renderObject, whole ) {
+
+	const r = assist, same = began === renderObject; assist = began = null;
+	if ( whole === false || same === false ) return; // ( another refresh ran inside this one )
+
+	const { _record: own } = renderObject;
+	if ( current === null || ( own !== null && own.known === true ) || wantsAssist( renderObject ) === false ) return; // ( fresh is false )
+
+	if ( r !== null && r === renderObject._assist && isCurrent( r ) && ( took & P_WORLD ) !== 0 && ( r.normal === null || ( took & P_NORMAL ) !== 0 ) ) {
+
+		if ( MEM_U32[ r.at + R_RESULT ] === MOVED ) {
+
+			MEM_U32[ r.at + R_VERSION ] = MEM_U32[ r.at + R_RVERSION ];
+			MEM_U32[ r.at + R_FLAGS ] ^= K_HALF;
+			MEM_U32[ r.at + R_RESULT ] = SAME;
+			r.cw = true;
+
+		}
+
+		partCoverage.assisted ++;
+		if ( renderObject.object.isSkinnedMesh === true || renderObject.object.morphTargetInfluences ) partCoverage.skins ++;
+		r.fresh = true;
+
+	} else if ( assistLearn( renderObject ) === false ) return;
+
+	current.push( renderObject._assist.at * 4 );
+
+}
+
+function assistLearn( renderObject ) {
+
+	const { object } = renderObject, h = object[ kSlot ];
+	if ( h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false ) return false;
+	if ( MEM_U32[ ( h.f - 8 ) >>> 2 ] !== beganAt ) return false; // it moved meanwhile: the block may have the normal matrix of before
+
+	let r = renderObject._assist;
+
+	if ( r === null || r.bindings !== renderObject.getBindings() ) {
+
+		const observer = renderObject.getMonitor();
+		if ( observer.assistFacts === undefined ) observer.assistFacts = matrixNodes( renderObject.getNodeBuilderState() );
+		const found = observer.assistFacts === null ? null : findMatrices( renderObject, observer.assistFacts );
+		if ( found === null || ( r === null && ( r = newRecord() ) === null ) ) return false;
+		renderObject._assist = r;
+		r.bindings = renderObject.getBindings(); r.binding = found.binding; r.world = found.world; r.normal = found.normal;
+
+	}
+
+	if ( r.normal !== null && known( r.normal.nodeUniform.node ) === false ) return false; // user code has put its own update in
+	r.handle = h; r.cw = false;
+	return r.fresh = takeOver( r, h );
+
+}
+
+// the nodes of the two matrices. null: there is no world matrix, or not by three's own node
+function matrixNodes( state ) {
+
+	let world = null, normal = null;
+
+	for ( const n of state.updateNodes ) {
+
+		if ( n === modelNormalMatrix ) { if ( known( n ) ) normal = n; }
+		else if ( n.constructor === ModelNode && n.scope === ModelNode.WORLD_MATRIX && known( n ) ) { if ( world !== null ) return null; world = n.uniformNode; }
+
+	}
+
+	return world === null ? null : { world, normal };
+
+}
+
+function findMatrices( renderObject, facts ) {
+
+	let binding = null, world = null, normal = null;
+
+	for ( const group of renderObject.getBindings() ) for ( const b of group.bindings ) {
+
+		if ( b.isNodeUniformsGroup !== true || b.groupNode !== objectGroup ) continue;
+
+		for ( const u of b.uniforms ) {
+
+			const { node } = u.nodeUniform;
+			if ( node === facts.world ) { if ( world !== null || u.isMatrix4Uniform !== true ) return null; world = u; binding = b; }
+			else if ( node === facts.normal ) { if ( normal !== null || u.isMatrix3Uniform !== true ) return null; normal = u; }
+
+		}
+
+		if ( normal !== null && binding !== b ) return null;
+
+	}
+
+	return world === null ? null : { binding, world, normal };
+
+}
+
+// the kernel's current half becomes what the block shows, if that is the object's present matrix
+function takeOver( r, h ) {
+
+	const { at, binding, world, normal } = r, a = binding.values, x = h.x + XF_WORLD, to = at + R_HALF >>> 1, F64 = MEM_F64, U32 = MEM_U32;
+	U32[ at + R_FLAGS ] = 0; U32[ at + R_RESULT ] = 0;
+	for ( let i = 0, o = world.offset; i < 16; i ++ ) if ( a[ o + i ] !== F64[ x + i ] ) return false; // ( NaN: never )
+
+	for ( let i = 0, o = world.offset; i < 16; i ++ ) F64[ to + i ] = a[ o + i ];
+	for ( let i = 0; i < 9; i ++ ) F64[ to + 16 + i ] = normal === null ? 0 : a[ normal.offset + ( i / 3 | 0 ) * 4 + i % 3 ];
+
+	U32[ at + R_SLOT ] = h.i;
+	U32[ at + R_VERSION ] = U32[ ( h.f - 8 ) >>> 2 ];
+	U32[ at + R_FLAGS ] = K_KNOWN | ( normal === null ? 0 : K_NORMAL );
+	return true;
+
+}
+
+function free1( r ) {
+
+	MEM_U32[ r.at + R_FLAGS ] = 0;
+	MEM_U32[ r.at + R_RESULT ] = 0;
+	left.unregister( r );
+	free.push( r.at );
+
+}
+
 export function recordFree( renderObject ) {
+
+	if ( renderObject._assist !== null ) { if ( assist === renderObject._assist ) assist = null; free1( renderObject._assist ); renderObject._assist = null; }
 
 	const r = renderObject._record;
 	if ( r === null ) return;
 	recordShown();
 	recordSettle(); // the page may still be read by commands already recorded
 	if ( r.binding !== null && r.binding._ahead === r ) catchUp( r.binding );
-	MEM_U32[ r.at + R_FLAGS ] = 0;
-	MEM_U32[ r.at + R_RESULT ] = 0;
-	left.unregister( r );
-	free.push( r.at );
+	free1( r );
 	renderObject._record = null;
 
 }
@@ -355,7 +595,7 @@ function classify( state, watched ) {
 	for ( const n of state.updateBeforeNodes ) if ( n.updateBeforeType === OBJECT ) return null;
 	for ( const n of state.updateAfterNodes ) if ( n.updateAfterType === OBJECT ) return null;
 
-	const facts = { world: null, normal: null, uniforms: new Set(), properties: [], matrices: [], nodes: [], environment: false, odd: false };
+	const facts = { world: null, normal: null, uniforms: new Set(), properties: [], matrices: [], nodes: [], environment: false, center: false, propertyOf: new Map(), odd: false };
 
 	for ( const n of state.updateNodes ) {
 
@@ -370,7 +610,8 @@ function classify( state, watched ) {
 		else if ( n._valueNow !== undefined ) continue; // ( WebGL: is a texture upside down )
 		else if ( n.constructor === UniformGroupNode ) continue;
 		else if ( n.constructor === ModelNode && n.scope === ModelNode.WORLD_MATRIX ) facts.world = n.uniformNode;
-		else if ( n.constructor === MaterialReferenceNode && n.material === null && n.properties.length === 1 && watched.includes( n.property ) ) { facts.uniforms.add( n.node ); facts.properties.push( n.property ); }
+		else if ( n.constructor === MaterialReferenceNode && n.material === null && n.properties.length === 1 && watched.includes( n.property ) ) { facts.uniforms.add( n.node ); facts.properties.push( n.property ); facts.propertyOf.set( n.node, n.property ); }
+		else if ( n.constructor === ReferenceBaseNode && n.object === null && n.property === 'center' && n.node !== null ) { facts.uniforms.add( n.node ); facts.center = true; } // ( a sprite's )
 		else if ( n.constructor === ReferenceNode && n.node !== null && n.node.groupNode !== undefined && n.node.groupNode !== objectGroup ) continue; // ( a light's shadow: in the block of the render )
 		else return null;
 
@@ -391,7 +632,7 @@ function factsOf( renderObject, watched ) {
 /** three has refreshed the object. `before`, `ran`: the epoch, and the frame's count of node updates, when it began. `whole`: its own uniforms too. */
 export function recordRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 
-	if ( current === null ) return;
+	if ( current === null ) { assistEnd( renderObject, whole ); return; }
 	const observer = renderObject.getMonitor();
 	let facts = factsOf( renderObject, observer.refreshUniforms );
 
@@ -405,18 +646,23 @@ export function recordRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 	else if ( facts !== null ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
 
 	if ( whole && facts !== null ) observer.learn( renderObject, before );
+	assistEnd( renderObject, whole );
 
 }
 
+const LENT = [ 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 'displacementBias' ]; // see Renderer.renderObject
+
 /**
  * three has just refreshed the object by its own code, and nothing ran since that could have changed what it read. `data` and `material` are the observer's
- * notes, and current. Returns whether the kernel may answer for the object from here.
+ * notes, and current; null for the material of a shadow map. Returns whether the kernel may answer for the object from here.
  */
 export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	const { object, scene } = renderObject;
-	if ( renderObject.bundle !== null || ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true ) ||
-		object.isSkinnedMesh === true || object.isInstancedMesh === true || object.isBatchedMesh === true || object.center !== undefined || data.morphTargetInfluences !== undefined ) return false;
+	const sprite = object.isSprite === true && on.sprites && object.center.isVector2 === true, instances = object.isInstancedMesh === true;
+	if ( renderObject.bundle !== null || ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true && sprite === false ) ||
+		object.isSkinnedMesh === true || object.isBatchedMesh === true || ( object.center !== undefined && sprite === false ) || object.morphTargetInfluences ) return false;
+	if ( instances && ( on.instances === false || object.morphTexture !== null || ( material !== null && renderObject.getMonitor().hasDynamicInstancing( object ) ) ) ) return false;
 
 	const h = object[ kSlot ];
 	if ( h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false ) return false;
@@ -424,6 +670,11 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	const facts = factsOf( renderObject, watched );
 	if ( facts === null || facts.world === null || facts.odd === true ) return false;
 	if ( facts.environment && scene.environmentNode ) return false; // its rotation is not watched
+	if ( facts.center && sprite === false ) return false;
+
+	// an override material is lent these for each object: looking at it once does not tell
+
+	if ( material !== null && renderObject._sourceMaterial !== null ) for ( const p of LENT ) if ( facts.properties.includes( p ) ) return false;
 
 	let r = renderObject._record;
 
@@ -440,7 +691,25 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	// textures: the material's are watched with it; the others are looked at when the object has moved
 
-	const { properties } = material, own = t => { for ( let i = 0; i < properties.length; i ++ ) if ( renderObject.material[ properties[ i ] ] === t ) return true; return false; };
+	if ( material === null ) { // a shadow map: the two matrices and numbers of the material, nothing else
+
+		if ( r.maps.length > 0 || r.numbers.length > 0 ) return false;
+		const scalars = [], shown = r.binding.values;
+
+		for ( const u of r.binding.uniforms ) {
+
+			if ( u === r.world || u === r.normal ) continue;
+			const p = facts.propertyOf.get( u.nodeUniform.node ), v = shown[ u.offset ];
+			if ( p === undefined || u.isNumberUniform !== true || renderObject.material[ p ] !== v ) return false;
+			scalars.push( p, v );
+
+		}
+
+		r.scalars = scalars;
+
+	}
+
+	const properties = material === null ? facts.properties : material.properties, own = t => { for ( let i = 0; i < properties.length; i ++ ) if ( renderObject.material[ properties[ i ] ] === t ) return true; return false; };
 	const textures = [];
 
 	for ( const p of facts.properties ) if ( properties.includes( p ) === false ) return false;
@@ -457,21 +726,13 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	// the block shows the object's present matrix?
 
-	const { at, binding, world, normal } = r, a = binding.values, x = h.x + XF_WORLD, to = at + R_HALF >>> 1, F64 = MEM_F64;
-	for ( let i = 0, o = world.offset; i < 16; i ++ ) if ( a[ o + i ] !== F64[ x + i ] ) return false; // ( NaN: never )
-
-	for ( let i = 0, o = world.offset; i < 16; i ++ ) F64[ to + i ] = a[ o + i ];
-	for ( let i = 0; i < 9; i ++ ) F64[ to + 16 + i ] = normal === null ? 0 : a[ normal.offset + ( i / 3 | 0 ) * 4 + i % 3 ];
+	if ( takeOver( r, h ) === false ) return false;
+	const { at, binding, world, normal } = r, U32 = MEM_U32;
 
 	const block = backend.get( binding ), page = block.page, pooled = page !== undefined && page.address !== 0;
 	r.block = pooled ? block : null;
 	const base = pooled ? page.address + block.offset : 0;
 
-	const U32 = MEM_U32;
-	U32[ at + R_SLOT ] = h.i;
-	U32[ at + R_VERSION ] = U32[ ( h.f - 8 ) >>> 2 ];
-	U32[ at + R_FLAGS ] = K_KNOWN | ( normal === null ? 0 : K_NORMAL );
-	U32[ at + R_RESULT ] = 0;
 	U32[ at + R_DST ] = pooled ? base + world.offset * 4 : 0;
 	U32[ at + R_DST + 1 ] = pooled && normal !== null ? base + normal.offset * 4 : 0;
 

@@ -1,40 +1,75 @@
 <!DOCTYPE html><meta charset="utf-8"><link rel="icon" href="data:,"><script type="module">
 import { cases } from './cases.mjs';
-import { recordCases } from './record.mjs';
+import { recordCases, recordProgram } from './record.mjs';
+import { meetProgram } from './meet.mjs';
+import { pipeCases, pipeProgram } from './pipestate.mjs';
 import { nodeCases, nodeProgram } from './nodes.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
+import { bothCases } from './both.mjs';
+import { kindCases, kindProgram } from './kinds.mjs';
+import { cases as listCases, program as listProgram } from '/@lists/programs.mjs';
+// a program of ../webgpu-lists here; without its compileAsync, whose pipelines are ready when the browser likes
+const fromLists = make => ( T, { renderer, say } ) => { const P = make( T, { say, compile: false } ); P.start?.( renderer ); return { ...P, frame( f ) { P.frame?.( f ); P.middle?.( renderer, f ); }, end() { P.end?.( renderer ); } }; };
 const W = 320, H = 180;
-window.play = async ( name, tree, pool ) => {
+// one tick of the renderer's own animation loop before each frame, as in world.mjs. With the browser's, frames come between two ticks or not as it
+// happens, and three then draws the shadow map again or leaves it
+( globalThis.__3RS ??= {} ).smallScenes = true; // read at load: the programs' few nodes are to go through the kernel's walk ( src/wasm/project.js )
+let rafs = []; window.requestAnimationFrame = f => rafs.push( f ); window.cancelAnimationFrame = () => {};
+window.play = async ( name, tree, pool, both ) => {
 
-	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'randomNodes' ) ? nodeProgram( + name.slice( 11 ) ) : name.startsWith( 'random' ) ? poolProgram( + name.slice( 6 ) ) : cases[ name ] ?? recordCases[ name ] ?? nodeCases[ name ] ?? poolCases[ name ];
+	rafs = [];
+	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Pipe: pipeProgram, Nodes: nodeProgram, Kinds: kindProgram, Meet: meetProgram, Lists: seed => fromLists( listProgram( + seed ) ) }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : name.startsWith( 'lists_' ) ? fromLists( listCases[ name.slice( 6 ) ][ 0 ] ) : cases[ name ] ?? recordCases[ name ] ?? pipeCases[ name ] ?? kindCases[ name ] ?? nodeCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );
 	// a texture of our own for the canvas: presenting one takes a headless Chrome's software GPU process down
 	const tex = device.createTexture( { size: [ W, H ], format: navigator.gpu.getPreferredCanvasFormat(), usage: 0x10 | 0x4 | 0x1 } ), out = device.createBuffer( { size: 1280 * H, usage: 1 | 8 } );
 	globalThis.__3RS ??= {}; __3RS.webgpuPool = pool;
-	const renderer = new T.WebGPURenderer( { canvas, device, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false } );
+	const renderer = new T.WebGPURenderer( { canvas, device, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( W, H, false ); renderer.shadowMap.enabled = true; renderer.setClearColor( 0x203040 );
 	renderer.onError = e => refused.push( { frame, message: 'onError ' + String( e.message ).slice( 0, 300 ) } );
 	await renderer.init(); if ( pool && ! renderer.backend.uniformPool ) throw new Error( 'no pool' );
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );
-	const P = await program( T, { renderer, say() {} } );
+	// --both: a WebGLRenderer on a canvas of its own draws the same scene, in turn before and after the other one
+	let gl = null, drawn = 0; const errors = [];
+	if ( both ) {
+
+		const { WebGLRenderer } = await import( tree + 'src/renderers/WebGLRenderer.js' );
+		gl = new WebGLRenderer( { antialias: false, preserveDrawingBuffer: true } ); gl.setPixelRatio( 1 ); gl.setSize( W, H, false ); gl.shadowMap.enabled = true; gl.setClearColor( 0x302040 );
+
+	}
+
+	const P = await program( T, { renderer, gl, say() {} } );
+	const drawGL = f => { try { gl.render( P.scene, P.camera ); } catch ( e ) { errors.push( f + ' ' + e.message.slice( 0, 120 ) ); } };
 	for ( let f = 0; f < 6; f ++ ) {
 
 		frame = f; await new Promise( r => setTimeout( r ) ); device.pushErrorScope( 'validation' );
 		const c = device.createCommandEncoder(); c.beginRenderPass( { colorAttachments: [ { view: tex.createView(), loadOp: 'clear', storeOp: 'store' } ] } ).end(); device.queue.submit( [ c.finish() ] ); // a frame WebGPU drops leaves nothing behind
-		try { P.frame?.( f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { if ( ! ( e instanceof Error ) ) throw e; }
+		{ const q = rafs; rafs = []; for ( const r of q ) r( f * 16 ); }
+		try { P.frame?.( f ); if ( both && f % 2 === 0 ) { drawGL( f ); P.between?.( f ); } renderer.render( P.scene, P.camera ); if ( both && f % 2 ) { P.between?.( f ); drawGL( f ); } P.after?.( f ); } catch ( e ) { if ( ! ( e instanceof Error ) ) throw e; errors.push( f + ' threw ' + e.message.slice( 0, 120 ) ); }
 		const err = await device.popErrorScope(); if ( err ) refused.push( { frame, message: err.message.slice( 0, 300 ) } );
 		const e = device.createCommandEncoder(); e.copyTextureToBuffer( { texture: tex }, { buffer: out, bytesPerRow: 1280 }, [ W, H ] ); device.queue.submit( [ e.finish() ] );
 		await out.mapAsync( 1 ); const px = new Uint32Array( out.getMappedRange() ); let h = 2166136261, blank = true;
 		for ( let i = 0; i < px.length; i ++ ) { h = Math.imul( h ^ px[ i ], 16777619 ); if ( px[ i ] !== px[ 0 ] ) blank = false; }
-		hashes.push( { hash: h >>> 0, blank } ); out.unmap();
+		out.unmap(); let g = 2166136261;
+		if ( both ) {
+
+			const c = gl.getContext(), p = new Uint8Array( W * H * 4 ), q = new Uint32Array( p.buffer ); c.bindFramebuffer( c.FRAMEBUFFER, null ); c.readPixels( 0, 0, W, H, c.RGBA, c.UNSIGNED_BYTE, p );
+			for ( let i = 0; i < q.length; i ++ ) g = Math.imul( g ^ q[ i ], 16777619 ); if ( q.some( v => v !== q[ 0 ] ) ) drawn ++;
+
+		}
+
+		hashes.push( { hash: ( h >>> 0 ) + ( both ? ' WebGL ' + ( g >>> 0 ) : '' ), blank } );
 		await new Promise( r => setTimeout( r, 5 ) ); // what three's own handler hears of comes late
 
 	}
 
 	P.end?.(); device.destroy();
-	return { hashes, refused, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
+	const webgl = both ? { drawn, errors, draws: gl.info.render.frame, ...( tree === '/@new/' ? ( await import( tree + 'src/wasm/cull.js' ) ).coverage : {} ) } : null; if ( both ) { gl.dispose(); gl.forceContextLoss(); }
+	const organ = tree === '/@new/' ? await import( tree + 'src/wasm/project.js' ).catch( () => null ) : null; // null: a tree without the organ
+	const records = tree === '/@new/' ? await import( tree + 'src/wasm/record.js' ).catch( () => null ) : null;
+	const pipes = tree === '/@new/' ? await import( tree + 'src/wasm/pipestate.js' ).catch( () => null ) : null;
+	return { hashes, refused, errors, webgl, reversed: program.options?.reversedDepthBuffer === true, pipes: pipes && { ...pipes.pipeCoverage }, records: records && { ...records.coverage }, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
 
 };
 window.ready = true;

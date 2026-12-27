@@ -39,13 +39,12 @@ Skipping three's node updates for a moved object is right only because their res
 | **user epoch** (`record.js`) | three called no code that can be the user's | see below |
 
 **The epoch moves** at every place where three may call user code inside a frame: `onBeforeRender` / `onAfterRender` that are not three's own; `onBeforeShadow` /
-`onAfterShadow` (their lists are not drawn by three's own function: the list declines whole); the start and the end of every render; any once-a-render or once-a-frame node update that really ran (this covers nested renders and shadow maps); an object update of a node we do not know, or of a shared one that user code gave a callback of its own (`src/wasm/stockUpdate.js`);
+`onAfterShadow` likewise; the start and the end of every render; any once-a-render or once-a-frame node update that really ran (this covers nested renders and shadow maps); an object update of a node we do not know, or of a shared one that user code gave a callback of its own (`src/wasm/stockUpdate.js`);
 making or rebuilding a render object; `texture.onUpdate`. It is meant to move too often. What follows then takes three's way until the stamps are made anew. Values that user code
 changes are therefore read again; matrices it moves show in the version in any case.
 
-**What declines** (three's code, whole; the record is forgotten and learned again at the next refresh): everything with an object update we do not know
-(objects whose material has nodes of its own are another matter, see below); glass (`transmission`: its node writes per object); skinning, morphs, instancing, batching, sprites; velocity; bundles; `highPrecision`; shadow maps (their
-material has a custom node, so three refreshes every object every time); matrices that user code holds, own accessors and Proxies that answer with another matrix;
+**What declines** (three's code, whole; the record is forgotten and learned again at the next refresh): everything with an object update we do not know (materials with nodes of their own: "Node materials" below); glass (`transmission`: its node writes per object); velocity; bundles; `highPrecision`; an override material that is lent numbers or maps of the object's own
+(`alphaTest`, `alphaMap`, displacement: `LENT`); what "Parts" below says; matrices that user code holds, own accessors and Proxies that answer with another matrix;
 NaN; objects without a slot; the first object of each builder state in each render.
 
 **three's side stays readable.** While a record is ahead, `binding.values` and `binding.buffer` fill themselves when read, and so do the pool's words. The observer's
@@ -73,8 +72,84 @@ leave another object in the node frame). If not, the turn is given back and thre
 *Quiet* updates (`quiet()`): references (`ReferenceNode`, `ReferenceBaseNode`, `MaterialReferenceNode`, `UserDataNode`, `RendererReferenceNode`), `Object3DNode`, `ModelNode`, and shared nodes marked by `stockUpdate()`; exactly these classes, with their own
 functions. All others count as the user's: `NODES`, and the epoch moves. That includes three's skinning, morph, velocity and instancing updates.
 
-Switches (`__3RS.off`), all on: `recordNodes` (everything here), `recordNodesQuick`, `recordNodesShared` (states sync each other), `recordNodesGroups`, `recordNodesLoud` (objects with callbacks per object). Counters: `nodeCoverage`.
+Switches (`__3RS.off`), all on: `record-nodes` (everything here), `record-nodes-quick`, `record-nodes-shared` (states sync each other), `record-nodes-groups`, `record-nodes-loud` (objects with callbacks per object). Counters: `nodeCoverage`.
 Checks: cases `nod*`, programs `randomNodes*`, `mutants.mjs --nodes`; `nodes-census.mjs` counts what three's examples ask for.
 
-*Declines, whole*: no world matrix in the block (`highPrecision`), bundles, shadow maps (their list is not drawn by three's own function), NaN, matrices in user hands, objects without a slot, the first draw of a render object.
+*Declines, whole*: no world matrix in the block (`highPrecision`), bundles, skins, instances and the like with user nodes are not quick (`NODES`, never the assist while they have a record), NaN, matrices in user hands, objects without a slot, the first draw of a render object.
 *Not the same as three*: an accessor on an object that a reference reads is called as often as in three, but a shared node read inside it may be one object behind; a 0 in the normal matrix may be a -0 in three.
+
+## Parts: what is drawn otherwise than a plain mesh in a plain pass
+
+A switch each, all on by default: `off: [ 'record-shadow' ]`, `'record-instances'`, `'record-skins'` (skins and morphs), `'record-sprites'`. `off: [ 'record' ]` ends them all. Counters: `partCoverage` in `record.js`.
+Cases `kind*`, programs `randomKinds*` (`test/webgpu-reads/kinds.mjs`), `mutants.mjs --kinds [--short]`.
+
+**Shadow maps: a record, as in a plain pass.** The shadow material has a node of three's own (black), so three refreshes every object in every shadow map, moved or not. `NodeMaterialObserver.shadowTurn` answers instead, for SAME and for MOVED.
+The material is shared, and `Renderer.renderObject` lends it numbers of each object's own material; so no notes: every number in the block is compared at every turn (`recordScalars`). What is left of three's refresh is the look at the attributes.
+The list is known because three's own function for shadow objects says so (`shadowFunction` in `ShadowBaseNode`); own `onBeforeShadow` / `onAfterShadow` move the epoch. The first object of each shadow map goes to three.
+Declines: a texture or a value of the user's in the block (`map` with `alphaTest`, displacement maps, `castShadowPositionNode` with a uniform), skins, morphs, batches (these get the assist).
+
+**InstancedMesh and sprites: the plain record**, with one more note: which instance attributes and which versions, or the sprite's center. The attributes are looked at at every turn, since another object's look does not cover them.
+Declines: instance data in a uniform or storage buffer, a morph texture, dynamic usage in a plain pass (three refreshes those every time: assist).
+
+**Skins, morphs, batches, dynamic instances: the assist.** three refreshes them whole at every draw for what else they bring, and goes on doing so. Only two answers come from the kernel, from the same call at the top of the list: "has the world matrix changed",
+with its numbers (`assistWorld`, in `UniformsGroup.updateMatrix4`), and the normal matrix (`assistNormal`, in `modelNormalMatrix`), and with them the front face. It is a record of its own (`renderObject._assist`) and depends on no epoch: each number is checked where it is used
+(slot version, the uniform shows the object's own matrix). After the refresh the halves swap if three used both; if not, the record is learned from the block, unless the object moved meanwhile. The rest stays JavaScript:
+`bindMatrix` and its inverse, influences, a batch's draw list in a nested render.
+
+**Bone matrices are not computed twice.** WebGPURenderer calls `Skeleton.update` once per frame and skeleton, and that is the anim organ's (`skeletonUpdate`); `kindSkinned` asserts it. The bone texture's upload is three's.
+
+## The state of a pipeline (organ `pipestate`)
+
+three asks for every object it draws whether some forty values are still those its pipeline was made for. 27 belong to the material, four to the render context. Now
+`src/wasm/pipestate.js` reads them once per user epoch into a row (480 bytes per material); the kernel (`state_put`) compares the row with what it held, as `!==` does, and gives a new
+content a number that no other row ever had. An object keeps the numbers from the last time three's own code looked. Same numbers, same front face, geometry version and clipping
+key (and topology and strip format, if it is not a mesh): nothing has changed. That is the only answer given; for all else `needsRenderUpdate` runs as it is and keeps its own notes, so the two never disagree.
+
+- It holds inside lists in which every call of user code moves the epoch (`listKnown`). Elsewhere, and for values that are neither number, boolean, null nor undefined: three's.
+- three writes `side` (double pass) and the override material itself, without the epoch: `materialWritten` marks the row there. A new place that does so needs the call too.
+- Seen from outside: an accessor on a material field is read once per material and epoch, not once per object.
+- Switch: `__3RS.off: ['pipestate']`; counters `pipeCoverage`. With `record` off it is off too. WebGL2 backend: three has no such check there.
+- Checks: `run.mjs` (cases `pipe…`, floors `pipeFloor`, random programs `randomPipe`), `mutants.mjs --pipestate`, `pixels.mjs`.
+
+## What of the per-object path is still JavaScript
+
+With both organs on (`project`: the lists; `record`: the matrices), in the order in which three gets there. Taken from the source with `3rs/graph touch`. *Can go*: data and rules
+that could live in the kernel. *Stays*: it calls WebGPU, calls user code, or hands out JavaScript objects.
+
+| function | what it still does for each object | |
+|---|---|---|
+| `project.js` `check`, `fill`; `RenderList.pushItem` | asks `visible`, `layers`, `renderOrder`, `geometry`, `material` by their public names; writes one render item (nine fields) | *stays* while `scene.onBeforeRender`, sort functions and `renderObject` functions may see the items. The kernel has the same rows: a list nobody else sees could be drawn from them, the items made when asked for |
+| `Renderer._renderObjects`, `renderObject` | the loop; `onBeforeRender` / `onAfterRender`; the override material; two draws for a double side | the hooks *stay*, and so does looking whether there is one: they are plain properties, set at any time (the WebGL path looks at each object too). The rest of the loop *can go* for runs without any; the double draw is a rule the kernel's list knows (`FL_TWO_PASS`) |
+| `RenderObjects.get` | finds the render object (guess: the one after the last), sets `camera`, looks at versions, clipping and `needsGeometryUpdate` | the lookup *can go*: record address in the list row, by (slot, material, context, lights, pass). Versions first need a place in wasm memory (below). Making one *stays* |
+| `NodeManager.getNodeFrameForRender` | points the frame at the object, material, camera | *stays* for nodes with an update of their own; not needed for an object the kernel answers for |
+| `NodeMaterialObserver.needsRefresh`, `equals` / `movedOnly` | once per render: material, geometry, lights against notes. Per object: some ten version compares | the compares *can go* once notes are numbers in wasm memory. The notes themselves read public fields of materials (colors, textures, plain numbers without setters): they *stay*, once per material, unless materials get slots. three's own notes go stale in ways that have to be kept: `recStale` in `record.mjs` |
+| `NodeManager.updateBefore`, `updateForRender`, `updateAfter` | nothing for an object the kernel answers for; else every node's `update()` | custom nodes *stay* (callbacks). `MaterialReferenceNode`, `textureMatrix` and environment nodes *can go* once the material's values are in wasm memory: then a changed color needs no JavaScript per object either. Skinning, morph and instancing nodes the same, one kind at a time; the shadow material's custom node is the largest group that declines today |
+| `Bindings.updateForRender` | as above: only for objects three refreshes. Compares values, collects ranges, `updateBinding` | compare and bytes of number, vector and matrix uniforms *can go* (the layout is fixed per builder state). Textures, samplers and bind groups *stay*: WebGPU objects |
+| `recordTurn`, `recordPublish` | is the result still right; swap; without the pool 16 to 28 floats copied into `binding.buffer` and one `writeBuffer` for each range | with the pool the copy is the kernel's already; the write *stays*, but is one per page. The pool on by default is what is missing |
+| `Geometries.updateForRender` | attribute versions, once per call and attribute | *stays*: uploads; it is not per object for objects the kernel answers for |
+| `Pipelines.getForRender`, `needsRenderUpdate` | **moved: organ `pipestate`, below.** Left: five compares of numbers | reading the material's fields *stays*, once per material and epoch (`depthTest` and the like have no setters); so do the pipeline's cache key and its creation |
+| `WebGPUBackend.draw`, `_draw` | draw range and counts; which of pipeline, bind groups, index and vertex buffers differ from what is set; `drawIndexed`; `info.update` | the calls *stay*: a kernel cannot call WebGPU without JavaScript. The decisions *can go* (a plan of commands as in `submit_plan` of the WebGL path, played by a small loop), once buffers and bind groups have numbers. Blend constant and stencil reference read the material: with its state number |
+
+What nearly all of it waits for is the same: **materials and render objects as rows in wasm memory** (values, versions, pipeline state). Materials have two rows already: what the lists and the WebGL path need (id and flags: `materialSpace` in `render.js`), and the pipeline state (`pipestate.js`). The uniform values are missing. Then find, compare, and plan become one kernel
+pass over a list, and JavaScript keeps hooks, creation, uploads and the WebGPU calls. In order of what it unlocks: material rows (the pipeline state is there now; the uniform values are not); the record's address in the list's rows; the draw plan.
+
+# The lists: projection and sort
+
+What the kernel owns of `WebGPURenderer` above `_renderObjects( list )`: which objects are in a render list, in what order. Glue: `src/wasm/project.js` (its header has every
+rule that differs from `WebGLRenderer`'s), on top of `cull.js`; kernel: `3rs/kernel/src/cull.rs` with `R_COMMON`. Hooks: `Renderer._renderScene`, `Renderer.compileAsync`.
+JavaScript keeps the render items (three's shape, three's order of creation), lights, and every object the kernel cannot decide, in its place in the walk.
+Checks: `node 3rs/test/webgpu-lists/run.mjs [--webgl2] [--random N] [--off part,...]` compares the lists item by item; `mutants.mjs` beside it; `webgpu-reads/pixels.mjs --lists` draws the same scenes.
+
+| part | switch in `__3RS.off` | counter in `projectStats` | default | how |
+|---|---|---|---|---|
+| all of it | `project` | `coverage` | on | |
+| `ClippingGroup` | `project-clip` | `clips` | on | the kernel walks it as a Group; the glue finds each row's clipping context by its position (`Clips`) |
+| `LineLoop` | `project-loop` | `loops` | on | a position of three's (the error message); what is below it is walked |
+| `BundleGroup` that must be recorded | `project-bundle` | `records` | on | a kernel run of its own over the bundle's part of the order, after the scene's list: no frustum test, no sort; its LODs are updated just before, by their own `update()` |
+| `ArrayCamera` | `project-array` | `arrays` | on | seen by one of its frustums (`R_ARRAY`) |
+| `compileAsync` | `project-compile` | `compiles` | on | the walk without the sort |
+| `LOD.transition` | `project-lod` | none | on | `updateLods`: the band and its progress |
+
+**Still three's, whole:** a drawing pipeline of the user's or with a method replaced; scenes of at most 24 nodes (`TINY`); scenes of which half or more is in bundles; LODs with an
+`update()` of the user's; objects with accessors of their own over `visible`, `layers` or a Group's `renderOrder`. **In part:** a bundle in a bundle (three walks that subtree); sort functions of
+the user's (the walk is the kernel's, the sort three's); from the first user code in the walk that may have changed something, the rest of it.

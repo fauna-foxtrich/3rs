@@ -1,7 +1,8 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordRefuse, recordLearn } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
 import { Euler } from '../../../math/Euler.js';
+import { Matrix4 } from '../../../math/Matrix4.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
 
 const refreshUniforms = [
@@ -185,6 +186,7 @@ class NodeMaterialObserver {
 		this.recordFacts = undefined;
 		this.nodeFacts = undefined; // with nodes of its own ( src/wasm/recordNodes.js )
 		this.nodesOdd = false;
+		this.assistFacts = undefined;
 		this.syncedRender = - 1;
 		this.syncedEpoch = - 1;
 
@@ -1112,6 +1114,7 @@ class NodeMaterialObserver {
 		if ( record.geometry !== geometry || record.width !== context.width || record.height !== context.height || record.outputTarget !== data.outputTarget ) return false;
 		if ( this.getNote( _materialNotes, material ).version !== record.materialVersion || this.getNote( _geometryNotes, geometry ).version !== record.geometryVersion ) return false;
 
+		if ( this.sameInstances( renderObject.object, record ) === false ) return false;
 		if ( record.lights.length !== lightsData.length ) return false;
 
 		for ( let i = 0; i < lightsData.length; i ++ ) {
@@ -1145,6 +1148,90 @@ class NodeMaterialObserver {
 	}
 
 	/**
+	 * The object's own part of what a record is good for: its instance data and, for a sprite, its center.
+	 *
+	 * @param {Object3D} object - The object.
+	 * @param {Object} record - The notes made when it was learned.
+	 * @return {boolean} Whether they are the same.
+	 */
+	sameInstances( object, record ) {
+
+		if ( object.isSprite === true ) return record.centerX === object.center.x && record.centerY === object.center.y;
+		if ( object.isInstancedMesh !== true ) return true;
+
+		const { instanceMatrix, instanceColor } = object;
+		return object.morphTexture === null && record.instanceMatrix === instanceMatrix && record.instanceMatrixVersion === instanceMatrix.version &&
+			record.instanceColor === instanceColor && ( instanceColor === null || record.instanceColorVersion === instanceColor.version );
+
+	}
+
+	noteInstances( object, record ) {
+
+		if ( object.isSprite === true ) { record.centerX = object.center.x; record.centerY = object.center.y; }
+		if ( object.isInstancedMesh !== true ) return;
+
+		record.instanceMatrix = object.instanceMatrix; record.instanceMatrixVersion = object.instanceMatrix.version;
+		record.instanceColor = object.instanceColor; record.instanceColorVersion = object.instanceColor === null ? 0 : object.instanceColor.version;
+
+	}
+
+	/**
+	 * three's look at the attributes, for an object that is not refreshed whole. Instance data are the object's own: another one's look does not cover them.
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 */
+	lookAtAttributes( renderObject ) {
+
+		const first = this.firstOfGeometry( renderObject, renderObject.renderer.info.render.calls );
+		if ( first || renderObject.object.isInstancedMesh === true ) renderObject._geometries.updateForRender( renderObject );
+
+	}
+
+	/**
+	 * An object in a shadow map: its material has a node of three's, so three refreshes every object at every draw. The block has the two matrices
+	 * and numbers of the material; if they are known, what is left of the refresh is the look at the attributes.
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @param {NodeFrame} nodeFrame - The current node frame.
+	 * @return {number} The refresh type.
+	 */
+	shadowTurn( renderObject, nodeFrame ) {
+
+		const turn = recordTurn( renderObject );
+		if ( turn === ASK ) { recordForget( renderObject ); return RenderObjectRefreshType.FULL; }
+
+		const { record } = this.renderObjects.get( renderObject ), { geometry, object } = renderObject;
+
+		if ( this.syncedRender === nodeFrame.renderId && this.syncedEpoch === epoch && record.geometry === geometry && this.needsVelocity( nodeFrame.renderer ) === false &&
+			this.getNote( _geometryNotes, geometry ).version === record.geometryVersion && this.sameInstances( object, record ) && recordScalars( renderObject ) ) {
+
+			if ( turn === MOVED ) return MATRIX;
+			this.lookAtAttributes( renderObject );
+			recordSame( renderObject );
+			recordShows( renderObject );
+			return RenderObjectRefreshType.NONE;
+
+		}
+
+		if ( turn === MOVED ) recordRefuse( renderObject ); else recordTakeBack( renderObject );
+		return RenderObjectRefreshType.FULL;
+
+	}
+
+	learnShadow( renderObject ) {
+
+		let data = this.renderObjects.get( renderObject ); // ( three makes none for a material with nodes )
+		if ( data === undefined ) this.renderObjects.set( renderObject, data = { worldMatrix: new Matrix4(), worldStamp: - 1, record: {} } );
+		if ( recordLearn( renderObject, this.refreshUniforms, data, null, renderObject.renderer.backend ) === false ) return;
+
+		const { record } = data, { geometry } = renderObject;
+		record.geometry = geometry;
+		record.geometryVersion = this.getNote( _geometryNotes, geometry ).version;
+		this.noteInstances( renderObject.object, record );
+
+	}
+
+	/**
 	 * three has refreshed an object: from here the kernel may answer for it.
 	 *
 	 * @param {RenderObject} renderObject - The render object.
@@ -1152,7 +1239,8 @@ class NodeMaterialObserver {
 	 */
 	learn( renderObject, before ) {
 
-		if ( this.hasNode || this.hasAnimation || epoch !== before ) return;
+		if ( epoch !== before || this.hasAnimation ) return;
+		if ( this.hasNode ) { if ( renderObject.material.isShadowPassMaterial === true ) this.learnShadow( renderObject ); return; }
 
 		const data = this.renderObjects.get( renderObject ), { material, geometry, scene, context } = renderObject;
 		if ( data === undefined ) return;
@@ -1164,6 +1252,7 @@ class NodeMaterialObserver {
 		if ( record === undefined ) record = data.record = { environmentRotation: new Euler() };
 
 		record.materialVersion = note.version;
+		this.noteInstances( renderObject.object, record );
 		record.geometry = geometry;
 		record.geometryVersion = this.getNote( _geometryNotes, geometry ).version;
 		record.width = context.width; record.height = context.height; record.outputTarget = data.outputTarget;
@@ -1291,7 +1380,12 @@ class NodeMaterialObserver {
 	 */
 	needsRefresh( renderObject, nodeFrame ) {
 
-		if ( this.hasNode ) return nodesTurn( renderObject, nodeFrame ); // 3rs: three refreshes it whole
+		if ( this.hasNode ) { // 3rs: three refreshes it whole
+
+			if ( renderObject.material.isShadowPassMaterial !== true ) return nodesTurn( renderObject, nodeFrame );
+			if ( renderObject._record !== null ) return this.shadowTurn( renderObject, nodeFrame );
+
+		}
 
 		if ( this.hasNode || this.hasAnimation || this.hasDynamicInstancing( renderObject.object ) || this.firstInitialization( renderObject ) || this.needsVelocity( nodeFrame.renderer ) )
 			return RenderObjectRefreshType.FULL;

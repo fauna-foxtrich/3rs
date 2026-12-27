@@ -24,7 +24,7 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 	const canvas = { width: 320, height: 180, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: () => null };
 	stub.context.canvas = canvas; rafs = [];
 	const calls = { push: e => log.push( e.join( ' ' ) ) };
-	const renderer = new T.WebGPURenderer( webgl2 ? { canvas, context: makeGL( calls, canvas ), forceWebGL: true, antialias: false } : { canvas, device: stub.device, context: stub.context, antialias: false } );
+	const renderer = new T.WebGPURenderer( webgl2 ? { canvas, context: makeGL( calls, canvas ), forceWebGL: true, antialias: false, ...program.options } : { canvas, device: stub.device, context: stub.context, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( 320, 180, false );
 	renderer.shadowMap.enabled = true;
 	renderer.onError = e => log.push( 'ERROR ' + e.message );
@@ -36,12 +36,13 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 	for ( let f = 0; f < frames; f ++ ) {
 
 		const q = rafs; rafs = []; for ( const r of q ) r( f * 16 );
+		await null; // between two frames of a page the microtasks run
 		log.push( 'frame ' + f );
 		try { P.frame?.( f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { log.push( 'THROWS ' + e.message ); if ( process.env.STACK ) console.log( e.stack ); }
 
 	}
 
-	P.end?.();
+	P.end?.(); await null;
 	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null;
 	return log;
 

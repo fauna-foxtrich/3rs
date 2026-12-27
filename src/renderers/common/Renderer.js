@@ -1,8 +1,9 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
-import { MATRIX, epoch, userRan, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
+import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
+import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
 import Attributes from './Attributes.js';
 import Geometries from './Geometries.js';
@@ -1151,7 +1152,7 @@ class Renderer {
 			const renderList = this._renderLists.get( sceneRef, camera, this.lighting );
 			this.drawingPipeline.beginRenderList( renderList );
 
-			this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext );
+			if ( projectScene( this, scene, camera, renderList, renderContext.clippingContext, true ) === 0 ) this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext ); // 3RS-HOOK: project
 
 			// include lights from target scene
 			if ( targetScene !== scene ) {
@@ -3804,7 +3805,7 @@ class Renderer {
 
 			for ( const { material } of doublePassList ) {
 
-				material.side = BackSide;
+				material.side = BackSide; materialWritten( material ); // 3rs
 
 			}
 
@@ -3814,7 +3815,7 @@ class Renderer {
 
 			for ( const { material } of doublePassList ) {
 
-				material.side = FrontSide;
+				material.side = FrontSide; materialWritten( material ); // 3rs
 
 			}
 
@@ -3824,7 +3825,7 @@ class Renderer {
 
 			for ( const { material } of doublePassList ) {
 
-				material.side = DoubleSide;
+				material.side = DoubleSide; materialWritten( material ); // 3rs
 
 			}
 
@@ -3850,7 +3851,7 @@ class Renderer {
 
 		// 3rs: the kernel looks at the matrices of what this list drew last time ( src/wasm/record.js )
 
-		const outer = recordList( this._currentRenderContext, renderList, this._currentRenderObjectFunction === this.renderObject && this.renderObject === Renderer.prototype.renderObject );
+		const outer = recordList( this._currentRenderContext, renderList, ( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );
 
 		for ( let i = 0, il = renderList.length; i < il; i ++ ) {
 
@@ -4178,6 +4179,7 @@ class Renderer {
 			}
 
 			material = overrideMaterial;
+			materialWritten( material ); // 3rs
 
 		}
 
@@ -4187,13 +4189,13 @@ class Renderer {
 
 		if ( material.transparent === true && material.side === DoubleSide && isSinglePass === false ) {
 
-			material.side = BackSide;
+			material.side = BackSide; materialWritten( material ); // 3rs
 			this._handleObjectFunction( object, material, scene, camera, lightsNode, group, clippingContext, 'backSide' ); // create backSide pass id
 
-			material.side = FrontSide;
+			material.side = FrontSide; materialWritten( material ); // 3rs
 			this._handleObjectFunction( object, material, scene, camera, lightsNode, group, clippingContext, passId ); // use default pass id
 
-			material.side = DoubleSide;
+			material.side = DoubleSide; materialWritten( material ); // 3rs
 
 		} else {
 
@@ -4209,6 +4211,7 @@ class Renderer {
 			scene.overrideMaterial.depthNode = materialDepthNode;
 			scene.overrideMaterial.positionNode = materialPositionNode;
 			scene.overrideMaterial.side = materialSide;
+			materialWritten( scene.overrideMaterial ); // 3rs
 			scene.overrideMaterial.displacementMap = materialDisplacementMap;
 			scene.overrideMaterial.displacementScale = materialDisplacementScale;
 			scene.overrideMaterial.displacementBias = materialDisplacementBias;
@@ -4289,6 +4292,7 @@ class Renderer {
 
 			this._geometries.updateForRender( renderObject );
 
+			assistBegin( renderObject ); // 3rs: the kernel may have its matrices
 			this._nodes.updateForRender( renderObject );
 			this._bindings.updateForRender( renderObject );
 
@@ -4301,7 +4305,7 @@ class Renderer {
 
 		} else if ( refreshType === MATRIX ) { // 3rs: nothing but its matrix has changed, and the kernel has computed the uniforms
 
-			if ( renderObject.getMonitor().firstOfGeometry( renderObject, this.info.render.calls ) ) this._geometries.updateForRender( renderObject );
+			renderObject.getMonitor().lookAtAttributes( renderObject );
 			recordPublish( renderObject, this.backend );
 			recordShows( renderObject );
 			refreshType = RenderObjectRefreshType.NONE;
@@ -4333,7 +4337,7 @@ class Renderer {
 
 		}
 
-		const { hasNode } = renderObject.getMonitor(); // 3rs
+		const hasNode = renderObject.getMonitor().hasNode && material.isShadowPassMaterial !== true; // 3rs
 		if ( refreshType !== RenderObjectRefreshType.NONE ) ( hasNode ? nodesRefreshed : recordRefreshed )( renderObject, nodeFrame, before, ran, refreshType === RenderObjectRefreshType.FULL ); // 3rs
 
 		this._pipelines.updateForRender( renderObject );
