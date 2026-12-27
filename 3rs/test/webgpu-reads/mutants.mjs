@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --nodes]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records; --nodes: of those for node materials.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --nodes]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records; --nodes: of those for node materials; --only TEXT: only mutants with it in their name.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -107,18 +107,20 @@ const nodes = [
 	[ 'nodes: ranges out of order', M, 'binding.updateRanges.sort( ( x, y ) => x.start - y.start );', '' ],
 	[ 'nodes: three\'s own updates are not made, quick', M, 'for ( const n of facts.asked ) frame.updateNode( n );', '' ],
 	[ 'nodes: another texture', M, 'good = b.textureNode.value === t && t.version === b.version;', 'good = t.version === b.version;' ],
-	[ 'nodes: a texture\'s new version', M, 'good = b.textureNode.value === t && t.version === b.version;', 'good = b.textureNode.value === t;' ],
+	[ 'nodes: a texture that is gone', M, 'r.disposed === disposedTextures', 'true', ' && t.version === b.version;', ';' ], // ( each is the other\'s second lock )
+	[ 'nodes: synced for all states', M, 'if ( sync === undefined ) all.set( key,', 'sync = all.get( 0 ); if ( sync === undefined ) all.set( 0,' ],
+	[ 'nodes: another shared group is written too', M, 'if ( g === undefined || g.of !== b || g.version !== b.groupNode.version ) return false;', '' ],
 	[ 'nodes: nobody looks at the attributes', M, 'if ( g === undefined ) _geometries', 'return false; if ( g === undefined ) _geometries' ],
-	[ 'nodes: the attributes are looked at once a call, whatever user code did', M, 'g.epoch === epoch && ', '' ],
-	[ 'nodes: quick before the render\'s own updates have run', M, 'observer.syncedRender === nodeFrame.renderId && observer.syncedEpoch === epoch &&', '' ],
+	// Not here: the epoch in nodesFirst() ( an attribute changed in between gives a new render object, which three draws first ). Both stay as a second lock.
+	[ 'nodes: quick before the render\'s own updates have run', M, 'sync.render === nodeFrame.renderId && sync.epoch === epoch &&', '' ],
 	[ 'nodes: callbacks per object are quick', M, 'if ( facts.loud ) facts.quick = false;', '' , 'if ( quiet( n ) === false ) facts.loud = true;', '' ],
 	[ 'nodes: a node is as it was built, for ever', M, 'stillSo( facts ) === false', 'false' ],
-	[ 'nodes: callbacks per object do not concern the others', M, 'if ( facts.loud || nodeFrame.ran !== ran ) userRan();', 'if ( nodeFrame.ran !== ran ) userRan();' ],
-	[ 'nodes: learned although the matrices do not belong together', M, 'if ( a[ normal.offset + ( i / 3 | 0 ) * 4 + i % 3 ] !== e[ i ] ) return;', '' ],
+	[ 'nodes: callbacks per object do not concern the others', M, 'if ( facts.loud || nodeFrame.ran !== ran ) userRan();', 'if ( nodeFrame.ran !== ran ) userRan();', 'return f !== undefined && f.loud;', 'return false;' ],
+	[ 'nodes: learned although the matrices do not belong together', M, 'if ( a[ normal.offset + ( i / 3 | 0 ) * 4 + i % 3 ] !== e[ i ] ) return;', ';' ],
 	[ 'nodes: buffers and arrays are not written', M, 'for ( const g of r.groups ) bindings._update( g, r.bindings );', '' ],
 	[ 'nodes: the halves do not swap', M, 'U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
 	[ 'nodes: nobody is told what the shared nodes show', R, 'if ( _worldOf === null ) return;', 'return;' ],
-	[ 'nodes: a throw leaves the record as it was', M, 'catch ( e ) { recordForget( renderObject ); throw e; } finally { binding._matrices = null; r.owner = null; }\n\n		nodeCoverage.nodes', 'finally { binding._matrices = null; r.owner = null; }\n\n		nodeCoverage.nodes', 'catch ( e ) { binding._ahead = ahead; recordForget( renderObject ); throw e; }', 'finally { binding._ahead = ahead; }' ],
+	// Nor: forgetting the record when a uniform's getter throws ( after a throw every object is drawn by three first ).
 	[ 'nodes: never', M, 'if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );', '' ],
 ];
 const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', Object.keys( nodeCases ).join( ',' ), '--random', '30' ];
@@ -137,6 +139,9 @@ for ( const [ , how ] of lists ) { // the unchanged copy first: where it does no
 	if ( r.status !== 0 || ! r.ran ) { fs.rmSync( tmp, { recursive: true } ); process.exit( 2 ); }
 
 }
+
+const some = process.argv.indexOf( '--only' ); // --only TEXT: those with it in their name
+if ( some >= 0 ) for ( const l of lists ) l[ 0 ] = l[ 0 ].filter( m => m[ 0 ].includes( process.argv[ some + 1 ] ) );
 
 for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of list ) {
 

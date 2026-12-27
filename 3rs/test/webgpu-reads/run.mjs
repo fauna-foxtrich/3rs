@@ -39,7 +39,7 @@ for ( const [ name, c ] of all ) {
 	const a = await play( S, c, how ), was = { ...coverage }, had = { ...nodeCoverage }, b = await play( N, c, { ...how, pool } ), moved = coverage.moved - was.moved;
 	const nodes = Object.fromEntries( Object.entries( nodeCoverage ).map( ( [ k, v ] ) => [ k, v - had[ k ] ] ) );
 	if ( args.includes( '--coverage' ) && nodes.nodes + nodes.quick + nodes.declined > 0 ) console.log( name, 'nodes:', Object.entries( nodes ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
-	if ( nodeFloor[ name ] !== undefined && ! off && [ nodes.quick, nodes.nodes, moved ].some( ( v, i ) => v < nodeFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'of node materials the kernel answered for', nodes.quick, 'quick,', nodes.nodes, 'others,', moved, 'moved only' ); }
+	if ( nodeFloor[ name ] !== undefined && ! off && [ nodes.quick, nodes.quick + nodes.nodes, moved ].some( ( v, i ) => v < nodeFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'of node materials the kernel answered for', nodes.quick, 'quick,', nodes.nodes, 'other turns,', moved, 'moved only' ); }
 	if ( args.includes( '--coverage' ) ) console.log( name, Object.entries( coverage ).map( ( [ k, v ] ) => k + ' ' + ( v - was[ k ] ) ).join( ', ' ) );
 	if ( floor[ name ] !== undefined && moved < floor[ name ] && ! off ) { bad ++; console.log( name, 'the kernel answered for', moved, 'moved objects only' ); }
 	if ( pool ) {

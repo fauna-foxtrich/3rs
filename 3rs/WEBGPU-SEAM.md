@@ -62,7 +62,7 @@ matrix (computed, compared, as bytes) and for the front face.
 | way | when | what three's code still does |
 |---|---|---|
 | `NODES` | the record is known and the seam holds the matrix | `updateBefore`, attributes, every node update but the normal matrix, every binding; in the object's block all but the two matrices (`UniformsGroup.update` -> `nodesBlock`) |
-| `QUICK` | besides: no user callback per object, and this builder state was refreshed in this render at this epoch | the object's own updates (references to materials and objects, texture matrices, other objects' matrices), then every other uniform of the block by `updateByType`, and a look at each texture |
+| `QUICK` | besides: no user callback per object, and the updates that this builder state makes once a render have run in this render at this epoch, for it or for a state with the same ones (`syncOf`), and its shared uniforms are written | the object's own updates (references to materials and objects, texture matrices, other objects' matrices), then every other uniform of the block by `updateByType`, and a look at each texture |
 | `QUICK`, `groups` | the object has buffers, arrays, storage or video textures of its own | as `QUICK`; its own bind groups by `Bindings._update` |
 
 *Uniform values that user code sets* are read at each draw, as in three, so it does not matter when they are set. *Callbacks* run in three's own loop. After them, before the matrices are
@@ -70,10 +70,10 @@ written, `holds()` asks again: same turn, same world version, matrix not handed 
 leave another object in the node frame). If not, the turn is given back and three writes the bindings from the nodes, which show what they would in three.
 *Learning* asks that the block's normal matrix belongs to its world matrix: a callback between the two may have moved the object.
 
-*Quiet* updates (`quiet()`): references (`ReferenceNode`, `ReferenceBaseNode`, `MaterialReferenceNode`, `UserDataNode`), `Object3DNode`, `ModelNode`, and shared nodes marked by `stockUpdate()`; exactly these classes, with their own
+*Quiet* updates (`quiet()`): references (`ReferenceNode`, `ReferenceBaseNode`, `MaterialReferenceNode`, `UserDataNode`, `RendererReferenceNode`), `Object3DNode`, `ModelNode`, and shared nodes marked by `stockUpdate()`; exactly these classes, with their own
 functions. All others count as the user's: `NODES`, and the epoch moves. That includes three's skinning, morph, velocity and instancing updates.
 
-Switches (`__3RS.off`), all on: `recordNodes` (everything here), `recordNodesQuick`, `recordNodesGroups`, `recordNodesLoud` (objects with callbacks per object). Counters: `nodeCoverage`.
+Switches (`__3RS.off`), all on: `recordNodes` (everything here), `recordNodesQuick`, `recordNodesShared` (states sync each other), `recordNodesGroups`, `recordNodesLoud` (objects with callbacks per object). Counters: `nodeCoverage`.
 Checks: cases `nod*`, programs `randomNodes*`, `mutants.mjs --nodes`; `nodes-census.mjs` counts what three's examples ask for.
 
 *Declines, whole*: no world matrix in the block (`highPrecision`), bundles, shadow maps (their list is not drawn by three's own function), NaN, matrices in user hands, objects without a slot, the first draw of a render object.

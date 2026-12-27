@@ -8,7 +8,8 @@
 //   QUICK: nodesQuick()                         everything that comes once a render has run, and nothing per object is the user's: only what may differ from object to object
 //   nodesRefreshed( renderObject, ... )         three has refreshed the object, or NODES has: learn, and what is known of the render from here
 //
-// Switches: 'recordNodes' ( all of it ), 'recordNodesQuick', 'recordNodesGroups' ( of these, objects with buffers or arrays ), 'recordNodesLoud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
+// Switches: 'recordNodes' ( all of it ), 'recordNodesQuick', 'recordNodesShared' ( QUICK also when only another state with the same once-a-render updates was refreshed ),
+// 'recordNodesGroups' ( of these, objects with buffers or arrays ), 'recordNodesLoud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
 
 import {
 	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, known,
@@ -21,6 +22,7 @@ import Object3DNode from '../nodes/accessors/Object3DNode.js';
 import MaterialReferenceNode from '../nodes/accessors/MaterialReferenceNode.js';
 import ReferenceNode from '../nodes/accessors/ReferenceNode.js';
 import ReferenceBaseNode from '../nodes/accessors/ReferenceBaseNode.js';
+import RendererReferenceNode from '../nodes/accessors/RendererReferenceNode.js';
 import UserDataNode from '../nodes/accessors/UserDataNode.js';
 import TextureNode from '../nodes/accessors/TextureNode.js';
 import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js';
@@ -41,17 +43,18 @@ function quiet( n ) {
 
 	if ( n._stockUpdates !== undefined ) return known( n );
 	const c = n.constructor;
-	return known( n ) && ( c === MaterialReferenceNode || c === ReferenceNode || c === ReferenceBaseNode || c === UserDataNode || c === Object3DNode || c === ModelNode || c === UniformGroupNode );
+	return known( n ) && ( c === MaterialReferenceNode || c === ReferenceNode || c === ReferenceBaseNode || c === UserDataNode || c === RendererReferenceNode || c === Object3DNode || c === ModelNode || c === UniformGroupNode );
 
 }
 
 function classify( state ) {
 
 	const { OBJECT } = NodeUpdateType, proto = Node.prototype;
-	const facts = { loud: false, quick: true, world: null, worldNode: null, normal: false, asked: [], seen: [] };
+	const facts = { loud: false, quick: true, world: null, worldNode: null, normal: false, asked: [], seen: [], once: [], sync: null };
 
 	for ( const n of state.updateBeforeNodes ) {
 
+		facts.once.push( 'b' + n.id );
 		if ( n.updateBeforeType === OBJECT || n.getUpdateBeforeType !== proto.getUpdateBeforeType ) facts.loud = true;
 		else if ( n.updateReference !== proto.updateReference ) facts.quick = false; // once for each of something, not once a render
 
@@ -59,6 +62,7 @@ function classify( state ) {
 
 	for ( const n of state.updateAfterNodes ) {
 
+		facts.once.push( 'a' + n.id );
 		if ( n.updateAfterType === OBJECT || n.getUpdateAfterType !== proto.getUpdateAfterType ) facts.loud = true;
 		else if ( n.updateReference !== proto.updateReference ) facts.quick = false;
 
@@ -72,6 +76,7 @@ function classify( state ) {
 
 		if ( n.updateType !== OBJECT ) {
 
+			facts.once.push( 'u' + n.id );
 			if ( n.updateReference !== proto.updateReference && n.updateReference !== TextureNode.prototype.updateReference ) facts.quick = false;
 			continue;
 
@@ -124,7 +129,30 @@ export function nodesTurn( renderObject, nodeFrame ) {
 
 	r.turn ++;
 
-	return facts.quick && r.quick && observer.syncedRender === nodeFrame.renderId && observer.syncedEpoch === epoch && organOff( 'recordNodesQuick' ) === false ? QUICK : NODES;
+	const { sync } = facts;
+	return facts.quick && r.quick && sync.render === nodeFrame.renderId && sync.epoch === epoch && ( sync.observer === observer || organOff( 'recordNodesShared' ) === false ) && sharedWritten( r ) && organOff( 'recordNodesQuick' ) === false ? QUICK : NODES;
+
+}
+
+/** Are the uniforms that the object shares with others written, for this render? As NodeManager.updateGroup. */
+function sharedWritten( r ) {
+
+	for ( let i = 0; i < r.shared.length; i ++ ) { const b = r.shared[ i ], g = b.groupData; if ( g === undefined || g.of !== b || g.version !== b.groupNode.version ) return false; }
+	return true;
+
+}
+
+const _syncs = /*@__PURE__*/ new WeakMap(); // node frame -> updates that come once a render or a frame, by their ids -> when they were all known to have run
+
+/** Builder states with the same such updates share one note: what ran for one has run for all. */
+function syncOf( nodeFrame, facts ) {
+
+	let all = _syncs.get( nodeFrame );
+	if ( all === undefined ) _syncs.set( nodeFrame, all = new Map() );
+	const key = facts.once.sort().join();
+	let sync = all.get( key );
+	if ( sync === undefined ) all.set( key, sync = { render: - 1, epoch: - 1, observer: null } );
+	return sync;
 
 }
 
@@ -341,19 +369,16 @@ export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 	if ( organOff( 'recordNodes' ) ) { recordRefreshed( renderObject, nodeFrame, before, ran, false ); return; }
 
 	const observer = renderObject.getMonitor();
-	let facts = factsOf( renderObject, observer );
+	const facts = factsOf( renderObject, observer );
+	if ( facts.sync === null ) facts.sync = syncOf( nodeFrame, facts );
+	const { sync } = facts;
 
-	if ( ( observer.syncedRender !== nodeFrame.renderId || observer.syncedEpoch !== epoch ) && stillSo( facts ) === false ) {
-
-		facts = observer.nodeFacts = classify( renderObject.getNodeBuilderState() );
-		facts.loud = true; facts.quick = false;
-
-	}
+	if ( facts.loud === false && stillSo( facts ) === false ) { facts.loud = true; facts.quick = false; }
 
 	if ( facts.loud || nodeFrame.ran !== ran ) userRan();
 
 	if ( nodeFrame.again === true ) nodeFrame.again = false;
-	else { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
+	else if ( facts.quick ) { sync.render = nodeFrame.renderId; sync.epoch = epoch; sync.observer = observer; }
 
 	const r = renderObject._record;
 	if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );
@@ -428,13 +453,13 @@ function learn( renderObject, facts ) {
 function look( renderObject, facts ) {
 
 	let binding = null, world = null, normal = null, simple = true, own = true;
-	const maps = [], others = [];
+	const maps = [], others = [], shared = [];
 
 	for ( const group of renderObject.getBindings() ) for ( const b of group.bindings ) {
 
 		const { groupNode } = b;
 
-		if ( groupNode !== undefined && groupNode !== objectGroup && groupNode.shared === true && groupNode.updateType !== NodeUpdateType.OBJECT ) continue;
+		if ( groupNode !== undefined && groupNode !== objectGroup && groupNode.shared === true && groupNode.updateType !== NodeUpdateType.OBJECT ) { shared.push( b ); continue; }
 		if ( groupNode !== objectGroup ) { own = false; continue; }
 
 		if ( b.isSampledTexture === true || b.isSampler === true ) maps.push( b );
@@ -454,6 +479,6 @@ function look( renderObject, facts ) {
 
 	}
 
-	return world === null || ( facts.normal && normal === null ) ? null : { binding, world, normal, maps, others, simple, own };
+	return world === null || ( facts.normal && normal === null ) ? null : { binding, world, normal, maps, others, shared, simple, own };
 
 }

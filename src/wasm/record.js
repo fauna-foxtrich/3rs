@@ -64,7 +64,7 @@ class Record {
 		this.numbers = null; // uniforms likewise
 		this.disposed = 0;
 		this.cw = false; // K_CW is about the current matrix
-		this.others = null; this.groups = null; this.simple = this.own = this.quick = false; this.turn = 0; this.owner = null; // node materials: src/wasm/recordNodes.js
+		this.others = this.shared = null; this.groups = null; this.simple = this.own = this.quick = false; this.turn = 0; this.owner = null; // node materials: src/wasm/recordNodes.js
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 
 	}

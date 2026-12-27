@@ -1,6 +1,7 @@
 // What the render objects of three's own WebGPU examples ask for per object, turn by turn: which could the draw records answer for ( 3rs/WEBGPU-SEAM.md, node materials )?
-//   node 3rs/test/webgpu-reads/nodes-census.mjs [--ms 6000] [--pages 2] [--out FILE] [name …]
+//   node 3rs/test/webgpu-reads/nodes-census.mjs [--ms 6000] [--pages 2] [--out FILE] [--here] [name …]
 // Stock three's build ( STOCK_TREE: a tree with build/ ) with a counter patched in on the way to the page; the examples are this tree's. Chrome's software adapter. GATE_PORT + 7.
+// --here: this tree's src/ in the examples instead, and what the records answered for in each; exit 1 if a page reports an error that says so.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -8,7 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pristine } from '../../stock.mjs';
 
-const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args.splice( i, 2 )[ 1 ]; };
+const args = process.argv.slice( 2 ), here = args.includes( '--here' ); if ( here ) args.splice( args.indexOf( '--here' ), 1 );
+const opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args.splice( i, 2 )[ 1 ]; };
 const ms = + opt( 'ms', 6000 ), pages = + opt( 'pages', 2 ), out = opt( 'out', null ), root = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ), port = + ( process.env.GATE_PORT || 8310 ) + 7;
 const names = args.length ? args : fs.readdirSync( path.join( root, 'examples' ) ).filter( f => /^webgpu_.*\.html$/.test( f ) ).map( f => f.slice( 0, - 5 ) );
 const must = ( t, a, b ) => { if ( ! t.includes( a ) ) throw new Error( 'three has changed: ' + a ); return t.replace( a, () => b ); };
@@ -55,10 +57,11 @@ await Promise.all( Array.from( { length: pages }, async () => {
 		try {
 
 			page = await browser.newPage(); await page.setViewport( { width: 320, height: 200 } ); await page.setRequestInterception( true );
-			page.on( 'request', r => r.url().endsWith( '/build/three.nodes.js' ) ? r.respond( { contentType: 'text/javascript', body: nodes } ) : r.url().endsWith( '/build/three.webgpu.js' ) ? r.respond( { contentType: 'text/javascript', body: build } ) : r.continue() );
+			const said = []; page.on( 'pageerror', e => said.push( String( e.message ).slice( 0, 200 ) ) ); page.on( 'console', m => { if ( m.type() === 'error' ) said.push( m.text().slice( 0, 200 ) ); } );
+			page.on( 'request', r => here ? ( /\/build\/three\.(webgpu|tsl)\.js$/.test( r.url() ) ? r.respond( { contentType: 'text/javascript', body: `export * from '/src/Three.${ r.url().endsWith( 'tsl.js' ) ? 'TSL' : 'WebGPU' }.js';` } ) : r.continue() ) : r.url().endsWith( '/build/three.nodes.js' ) ? r.respond( { contentType: 'text/javascript', body: nodes } ) : r.url().endsWith( '/build/three.webgpu.js' ) ? r.respond( { contentType: 'text/javascript', body: build } ) : r.continue() );
 			await page.goto( `http://127.0.0.1:${port}/examples/${name}.html`, { waitUntil: 'domcontentloaded', timeout: 20000 } );
 			await new Promise( r => setTimeout( r, ms ) );
-			all[ name ] = await Promise.race( [ page.evaluate( () => ( { turns: globalThis.__turns, kinds: globalThis.__kinds, oops: globalThis.__oops } ) ), new Promise( ( _, no ) => setTimeout( no, 15000, new Error( 'does not answer' ) ) ) ] );
+			all[ name ] = await Promise.race( [ here ? page.evaluate( async said => ( { said, nodes: { ...( await import( '/src/wasm/recordNodes.js' ) ).nodeCoverage }, all: { ...( await import( '/src/wasm/record.js' ) ).coverage } } ), said ) : page.evaluate( () => ( { turns: globalThis.__turns, kinds: globalThis.__kinds, oops: globalThis.__oops } ) ), new Promise( ( _, no ) => setTimeout( no, 15000, new Error( 'does not answer' ) ) ) ] );
 
 		} catch ( e ) { all[ name ] = { oops: String( e.message ) }; await browser.close().catch( () => {} ); browser = await launch(); page = null; }
 		await page?.close().catch( () => {} );
@@ -69,6 +72,22 @@ await Promise.all( Array.from( { length: pages }, async () => {
 
 } ) );
 srv.close?.();
+
+if ( here ) {
+
+	const sum = {}; let bad = 0;
+	for ( const [ name, { nodes, all: a, said, oops } ] of Object.entries( all ).sort() ) {
+
+		console.log( name.padEnd( 48 ), nodes ? Object.entries( nodes ).map( ( [ k, v ] ) => { sum[ k ] = ( sum[ k ] || 0 ) + v; return k + ' ' + v; } ).join( ' ' ) + ` | all: ${a.handled} of ${a.handled + a.declined}` : oops, said?.length ? '| ' + said[ 0 ] : '' );
+		if ( said?.some( l => /TypeError|ReferenceError|RangeError|Unsupported/.test( l ) ) ) { bad ++; }
+
+	}
+
+	console.log( 'sum:', JSON.stringify( sum ), bad, 'pages with an error' );
+	if ( out ) fs.writeFileSync( out, JSON.stringify( all ) );
+	process.exit( bad ? 1 : 0 );
+
+}
 
 // an example counts once for each group: the share of its turns, so that one with a thousand meshes does not speak for all
 const share = {}, kinds = {}, raw = {}; let seen = 0; const nothing = [];
