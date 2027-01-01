@@ -400,7 +400,7 @@ class WebGPUBatcher {
 		const { data, pass, sets, many, n, own, vertexBuffers, count, first } = run;
 		if ( data.currentPass !== pass ) return; // the render threw, this pass will not be submitted
 
-		const few = globalThis.__3RS?.smallScenes === true ? 2 : FEW, from = n < few ? - 1 : this.place( n );
+		const few = globalThis.__3RS?.batchFew ?? ( globalThis.__3RS?.smallScenes === true ? 2 : FEW ), from = n < few ? - 1 : this.place( n );
 
 		const set = ( i, group ) => {
 
@@ -433,7 +433,7 @@ class WebGPUBatcher {
 		} else {
 
 			set( many.store, this.stores.at( - 1 ).group );
-			draw( n, from );
+			if ( few === 1 ) for ( let i = 0; i < n; i ++ ) draw( 1, from + i ); else draw( n, from );
 			batchStats.batches ++; batchStats.objects += n; coverage.handled += n;
 
 		}

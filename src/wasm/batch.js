@@ -83,8 +83,8 @@ function listening() {
 
 }
 
-// `count` is a field of each mesh, and stays one among its keys
-const count = { configurable: true, enumerable: true, get: () => 1, set( v ) { Object.defineProperty( this, 'count', value( v ) ); if ( v !== 1 ) touched( this ); } };
+// `count` is a field of each mesh, and stays one among its keys. ( Reported even if it is 1 again: from now on it is a plain field, which reports nothing )
+const count = { configurable: true, enumerable: true, get: () => 1, set( v ) { Object.defineProperty( this, 'count', value( v ) ); touched( this ); } };
 
 function plain( object ) {
 
@@ -126,7 +126,7 @@ class Batch {
 }
 
 const kPlan = Symbol( '3rs_batchPlan' );
-const left = /*@__PURE__*/ new FinalizationRegistry( mem => { for ( const k in mem ) if ( mem[ k ] !== 0 ) slab.free( mem[ k ] ); } );
+const left = /*@__PURE__*/ new FinalizationRegistry( ( { mem, blocks } ) => { for ( const k in mem ) if ( mem[ k ] !== 0 ) slab.free( mem[ k ] ); for ( const at of blocks ) slab.free( at ); } );
 
 class Plan {
 
@@ -138,7 +138,7 @@ class Plan {
 		this.dull = 0; // times that the list is drawn until its single items are offered to the batcher again
 		this.orders = 0; this.wait = 0; // likewise of `order`; scans until the order is looked at again
 		this.groups = []; this.byPipeline = new Map();
-		this.cells = new Map(); this.freeCells = []; this.blocks = 0;
+		this.cells = new Map(); this.freeCells = []; this.blocks = []; // ( addresses )
 		this.scan = 0; this.epoch = NaN; this.looked = 0; // the row after the last one of LOOK
 		this.heard = heard;
 		this.ready = false; // a scan for the list that is being made
@@ -148,7 +148,7 @@ class Plan {
 		this.table = null; this.objects = null; this.geometries = null; this.materials = null;
 		this.pool = []; this.used = 0; // of Batch
 		this.context = null; // the render context of its render objects
-		left.register( list, this.mem );
+		left.register( list, { mem: this.mem, blocks: this.blocks } );
 
 	}
 
@@ -193,6 +193,7 @@ class Plan {
 
 				const at = slab.tryMalloc( CELLS * C_WORDS * 4 ); // ( kept: an entry may still name one )
 				if ( at === 0 ) return null;
+				this.blocks.push( at );
 				MEM_U32.fill( 0, at >>> 2, ( at >>> 2 ) + CELLS * C_WORDS );
 				for ( let i = CELLS - 1; i >= 0; i -- ) this.freeCells.push( ( at >>> 2 ) + i * C_WORDS );
 

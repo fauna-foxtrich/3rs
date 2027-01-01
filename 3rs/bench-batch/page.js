@@ -1,8 +1,8 @@
 // An ordinary app: N meshes, each its own Mesh, on one tree of three. See run.mjs for the scenes and what is measured.
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
-window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames } ) => {
+window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames, few } ) => {
 
-	( globalThis.__3RS ??= {} ).off = off;
+	( globalThis.__3RS ??= {} ).off = off; if ( few ) __3RS.batchFew = few;
 	const T = await import( tree + 'src/Three.WebGPU.js' );
 	const canvas = document.body.appendChild( document.createElement( 'canvas' ) ), R = new T.WebGPURenderer( { canvas, antialias: false } );
 	R.setPixelRatio( 1 ); R.setSize( 1280, 720, false ); const errors = []; R.onError = e => errors.push( String( e.message ).slice( 0, 300 ) ); await R.init();

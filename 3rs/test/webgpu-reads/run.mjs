@@ -70,6 +70,7 @@ for ( const [ name, c ] of all ) {
 	if ( /gather/.test( fast ) && name === 'nodNestedOnce' ) continue; // all its objects lie on each other ( stock's shared nodes in a render inside a render ), and the toy moves them without asking: the oracle says so, rightly
 	if ( fast && ! pool && name === 'disposals' ) continue; // the toy would copy from a uniform buffer that is destroyed before the submit ( stock submits it too, and loses the frame )
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
+	if ( n % 32 === 31 ) await new Promise( r => setImmediate( r ) ); // memory of scenes that are gone is given back between two tasks
 	const taken = planStats?.taken;
 	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, b = await play( N, c, { ...how, pool, wrap: fast && ( ( device, declare ) => fastPath( device, { do: fast.split( ',' ), declare, did } ) ) } ), moved = coverage.moved - was.moved;
 	const nodes = Object.fromEntries( Object.entries( nodeCoverage ).map( ( [ k, v ] ) => [ k, v - had[ k ] ] ) );

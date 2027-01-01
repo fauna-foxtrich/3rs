@@ -109,7 +109,7 @@ export const batchCases = {
 // of each: at least so many objects without JavaScript of their own, all frames together
 export const batchFloor = { batStill: 100, batMoves: 100, batSome: 100, batColours: 100, batNumbers: 60, batPhong: 90, batBasic: 90, batShared: 75, batTwice: 200, batMirrorAll: 60, batGeometry: 70, batCallback: 60, batReceive: 50, batKinds: 60 };
 
-const actions = [
+const actions = [ // ( an accessor put over that of a hidden object is not noticed, with batches or without: 3rs/TEST-DEVIATIONS.md, organ cull )
 	c => { for ( const o of c.m ) if ( c.r() < 0.5 ) o.position.x += c.r() - 0.5; }, c => { for ( const o of c.m ) o.rotation.x += 0.1; }, c => { c.any().scale.x *= - 1; }, c => { const o = c.any(); o.visible = ! o.visible; },
 	c => { const o = c.any(); o.layers.toggle( 2 ); }, c => { c.any().renderOrder = Math.floor( c.r() * 3 ); }, c => { c.any().geometry = c.G[ Math.floor( c.r() * c.G.length ) ]; }, c => { c.any().material = c.any().material; },
 	c => { c.any().material = c.mat( Math.floor( c.r() * 99 ) ); }, c => { c.any().material.color.setRGB( c.r(), c.r(), c.r() ); }, c => { for ( const o of c.m ) o.material.color.g = c.r(); }, c => { c.any().material.roughness = c.r(); },
@@ -119,7 +119,7 @@ const actions = [
 	c => { c.any().count = Math.floor( c.r() * 3 ); }, c => { const o = c.any(); c.scene.remove( o ); c.out.push( o ); }, c => { const o = c.out.pop(); if ( o ) c.scene.add( o ); }, c => { const o = new c.T.Mesh( c.G[ 0 ], c.any().material ); o.position.set( c.r() * 8 - 4, c.r() * 6 - 3, c.r() ); c.m.push( o ); c.scene.add( o ); },
 	c => { const g = c.G[ Math.floor( c.r() * c.G.length ) ]; g.setDrawRange( 0, 3 * Math.ceil( c.r() * 10 ) ); }, c => { const p = c.G[ 0 ].attributes.position; p.array[ 4 ] += 0.1; p.needsUpdate = true; }, c => { c.sun.intensity = c.r() * 3; }, c => { c.camera.position.x = c.r() * 4 - 2; },
 	c => { const s = c.r() < 0.5 ? 100 : 320; c.renderer.setSize( s, s / 2, false ); }, c => { const o = c.any(); c.held.push( o.matrixWorld ); }, c => { const e = c.held[ 0 ]?.elements; if ( e ) e[ 12 ] += 0.2; }, c => { const o = c.any(); o.matrixAutoUpdate = ! o.matrixAutoUpdate; o.matrix.makeTranslation( c.r() * 4 - 2, 1, 0 ); },
-	c => { const o = c.any(), p = c.any(); if ( o !== p && p.parent === c.scene && o.children.length === 0 ) p.add( o ); }, c => { c.any().material.dispose(); }, c => { const o = c.any(); Object.defineProperty( o, 'visible', { value: c.r() < 0.5, configurable: true, writable: true, enumerable: true } ); },
+	c => { const o = c.any(), p = c.any(); if ( o !== p && p.parent === c.scene && o.children.length === 0 ) p.add( o ); }, c => { c.any().material.dispose(); }, c => { const o = c.any(), on = c.r() < 0.5; if ( o.visible ) Object.defineProperty( o, 'visible', { value: on, configurable: true, writable: true, enumerable: true } ); },
 	c => { c.renderer.setRenderTarget( c.r() < 0.5 ? null : ( c.rt ??= new c.T.RenderTarget( 64, 64 ) ) ); }, c => { c.renderer.render( c.scene, c.camera ); }, c => { c.any().material.color = new c.T.Color( c.r(), 0, 1 ); }, c => { const o = c.any(); o.material.map = c.map(); o.material.needsUpdate = true; }, c => { for ( const o of c.m ) if ( o.material.map ) { o.material.map.offset.x += 0.1; break; } },
 ];
 
@@ -128,6 +128,6 @@ export const batchProgram = seed => ( T, { renderer, say } ) => {
 
 	const r = random( seed * 2654435761 >>> 0 ), w = many( T, { n: 16 + Math.floor( r() * 24 ), own: r() < 0.6, geos: 1 + Math.floor( r() * 3 ), gap: [ 2, 2, 1.2, 0.6 ][ Math.floor( r() * 4 ) ], maps: r() < 0.3, shadows: r() < 0.3, kind: [ 'MeshStandardMaterial', 'MeshLambertMaterial', 'MeshBasicMaterial', 'MeshPhongMaterial' ][ Math.floor( r() * 4 ) ], depth: [ 0.05, 0, 0.4 ][ Math.floor( r() * 3 ) ] } );
 	const c = { ...w, T, renderer, say, r, out: [], held: [], any: () => c.m[ Math.floor( r() * c.m.length ) ] }, moves = r() < 0.5;
-	return { scene: w.scene, camera: w.camera, frame( f ) { if ( moves ) move( c, f ); if ( f > 1 ) for ( let k = Math.floor( r() * 4 ); k >= 0; k -- ) actions[ Math.floor( r() * actions.length ) ]( c ); } };
+	return { scene: w.scene, camera: w.camera, frame( f ) { if ( moves ) move( c, f ); if ( f > 1 ) for ( let k = Math.floor( r() * 4 ); k >= 0; k -- ) { const a = actions[ Math.floor( r() * actions.length ) ]; if ( globalThis.TRACE ) console.log( 'DO', f, String( a ) ); a( c ); } } };
 
 };

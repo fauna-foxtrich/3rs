@@ -11,13 +11,15 @@ const scenes = {
 	k1Still: { N: 1000 }, k1Moving: { N: 1000, move: 'm' }, k1Own: { N: 1000, own: true, move: 'mc' }, h1Still: { N: 100 }, h1Moving: { N: 100, move: 'm' }, h1Own: { N: 100, own: true, move: 'mc' }, d1Moving: { N: 10, move: 'm' },
 	geosStill: { N: 10000, geos: 100 }, geosMoving: { N: 10000, geos: 100, move: 'm' }, geosOwn: { N: 10000, geos: 100, own: true, move: 'm' }
 };
-const ways = { stock: { tree: '/@stock/' }, without: { tree: '/@new/', off: [ 'batch' ] }, with: { tree: '/@new/', off: [] } };
+const ways = { stock: { tree: '/@stock/' }, without: { tree: '/@new/', off: [ 'batch' ] }, with: { tree: '/@new/', off: [] },
+	each: { tree: '/@new/', off: [], few: 1 },
+	ones: { tree: '/@new/', off: [ 'batch-order' ], few: 1 } }; // in stock's order, every object by the instanced shader: what differs then is the shader's arithmetic
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || process.cwd(), 'package.json' ) )( 'puppeteer' ), here = import.meta.dirname, port = + ( process.env.BENCH_PORT || 8871 );
 const srv = await serve( { '/@bench/': here + '/', '/@stock/': process.env.STOCK_TREE + '/', '/@new/': path.resolve( here, '../..' ) + '/' }, port ), rounds = + opt( 'rounds', 3 ), med = v => v.slice().sort( ( a, b ) => a - b )[ v.length >> 1 ];
 for ( const name of opt( 'scenes', Object.keys( scenes ).join() ).split( ',' ) ) {
 
 	const all = {}; let stock = null;
-	for ( let round = 0; round < rounds; round ++ ) for ( const way of opt( 'only', Object.keys( ways ).join() ).split( ',' ) ) {
+	for ( let round = 0; round < rounds; round ++ ) for ( const way of opt( 'only', 'stock,without,with' ).split( ',' ) ) {
 
 		const b = await puppeteer.launch( { headless: 'new', executablePath: process.env.CHROME, args: [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-gpu-vsync', '--disable-frame-rate-limit' ] } );
 		try {

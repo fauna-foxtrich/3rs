@@ -604,7 +604,7 @@ class NodeMaterialObserver {
 
 		}
 
-		return { _renderId: - 1, _version: 0, _number: 0, _structure: 0, properties, values }; // 3rs: _number, _structure: of its row in src/wasm/recordValues.js
+		return { _renderId: - 1, _version: 0, _row: null, _number: 0, _structure: 0, properties, values }; // 3rs: _row, and what it was at the last look:  in src/wasm/recordValues.js
 
 	}
 
@@ -1150,9 +1150,9 @@ class NodeMaterialObserver {
 		materialData._renderId = renderId;
 		if ( this.equalsMaterialData( material, materialData ) === false ) materialData._version ++;
 
-		const row = touchColumn === null ? undefined : this.recordFacts?.layout?.rows.get( material );
-		if ( row !== undefined ) { materialData._number = rowNumber( row ); materialData._structure = row.structure; }
-
+		if ( touchColumn === null ) return; // nobody draws without us
+		const row = materialData._row = this.recordFacts?.layout?.rows.get( material ) ?? materialData._row; // ( there are no facts for a moment, when they are about to be found again )
+		materialData._number = row === null ? 0 : rowNumber( row ); materialData._structure = row === null ? 0 : row.structure; // 0: not known, as good as changed
 	}
 
 	/**
