@@ -123,6 +123,8 @@ if ( pipeCoverage !== null ) { console.log( `pipelines: ${pipeCoverage.handled} 
 const ofPart = { nodes: nodeCoverage.quick + nodeCoverage.nodes, 'nodes-quick': nodeCoverage.quick, 'nodes-groups': nodeCoverage.groups, 'nodes-loud': nodeCoverage.loud, 'nodes-shared': 0 }[ without ] ?? partCoverage[ without ];
 if ( without && ( ofPart !== 0 || coverage.handled === 0 ) ) { bad ++; console.log( 'the switch of the part does not work' ); }
 console.log( 'parts:', Object.entries( partCoverage ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
+const { planStats } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/batch.js' ) ).href ).catch( () => ( { planStats: null } ) );
+if ( planStats !== null && batching && pool ) console.log( 'without JavaScript of their own:', JSON.stringify( planStats ) );
 if ( batchStats !== null ) { const { declined, ...rest } = batchStats; if ( draws && pool ) console.log( 'batches:', JSON.stringify( rest ), 'drawn alone:', JSON.stringify( declined ) ); if ( ( batching && pool && ! only ) !== batchStats.batches > 0 && ! only ) { bad ++; console.log( 'the switch of the batches does not work' ); } }
 console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );
 process.exit( bad ? 1 : 0 );

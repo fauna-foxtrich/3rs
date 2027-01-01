@@ -12,7 +12,7 @@
 // - A slot that is given back is used again only after the submit of the outermost pass: commands already recorded may read it.
 
 import { slab } from '../../../wasm/slab.js';
-import { recordSettle } from '../../../wasm/record.js';
+import { recordSettle, recordLeave } from '../../../wasm/record.js';
 
 const CHUNK = 1024; // what is dirty is noted per chunk
 const GAP = 8; // so many clean chunks are written along rather than starting another writeBuffer()
@@ -50,10 +50,21 @@ class Page {
 		this.generation = - 1;
 		this.view = this.address === 0 ? new Uint32Array( size / 4 ) : null;
 
-		this.dirty = new Uint8Array( size / CHUNK );
+		// with batches the kernel notes what it writes ( 3rs/kernel/src/batch.rs )
+		this.marksAt = base < 0 || this.address === 0 ? 0 : allocate( this, size / CHUNK );
+		this.marks = new Uint8Array( this.marksAt === 0 ? size / CHUNK : 0 );
+		if ( this.marksAt !== 0 ) this.dirty.fill( 0 );
 		this.isDirty = false;
 		this.top = 0; // bytes given out so far
 		this.used = 0; // slots in use
+
+	}
+
+	get dirty() {
+
+		if ( this.marksAt === 0 ) return this.marks;
+		if ( this.marks.buffer !== slab.buffer || this.marks.length === 0 ) this.marks = new Uint8Array( slab.buffer, this.marksAt, this.size / CHUNK );
+		return this.marks;
 
 	}
 
@@ -79,12 +90,14 @@ class Page {
 
 		this.buffer.destroy();
 		if ( this.address !== 0 ) slab.free( this.address );
+		if ( this.marksAt !== 0 ) slab.free( this.marksAt );
 
 	}
 
 	mark( from, to ) {
 
-		for ( let i = Math.floor( from / CHUNK ), l = Math.ceil( to / CHUNK ); i < l; i ++ ) this.dirty[ i ] = 1;
+		const { dirty } = this;
+		for ( let i = Math.floor( from / CHUNK ), l = Math.ceil( to / CHUNK ); i < l; i ++ ) dirty[ i ] = 1;
 		this.isDirty = true;
 
 	}
@@ -214,6 +227,9 @@ class WebGPUUniformPool {
 
 	}
 
+	/** The kernel has written into pages, and marked where. */
+	changed() { for ( const page of this.pages ) if ( page.marksAt !== 0 ) page.isDirty = true; }
+
 	/** Before a submit whose commands may read uniforms. */
 	flush() {
 
@@ -223,6 +239,7 @@ class WebGPUUniformPool {
 
 			if ( page.isDirty === false ) continue;
 
+			void page.words; // ( settles what is published: that may move the memory )
 			const { dirty } = page, l = dirty.length;
 
 			for ( let i = 0; i < l; i ++ ) {
@@ -330,6 +347,7 @@ class WebGPUUniformPool {
 	detach( block ) {
 
 		const { backend } = this;
+		recordLeave( block.binding );
 
 		block.own = backend._createUniformBuffer( block.binding, GPUBufferUsage.COPY_SRC );
 		backend.device.queue.writeBuffer( block.own, 0, block.page.words, block.offset / 4, block.size / 4 );

@@ -243,6 +243,14 @@ function read( row ) {
 
 }
 
+/** Is the row as the material is now, and for the kernel? ( src/wasm/batch.js ) */
+export function rowRead( row ) {
+
+	if ( row.epoch !== epoch ) read( row );
+	return row.good;
+
+}
+
 function rowOf( layout, material, observer ) {
 
 	let row = layout.rows.get( material );

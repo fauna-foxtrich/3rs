@@ -11,6 +11,7 @@
 
 import { CustomBlending, LessDepth, LessEqualDepth, GreaterDepth, GreaterEqualDepth, NoBlending, NormalBlending } from '../../../constants.js';
 import { Object3D } from '../../../core/Object3D.js';
+import { MEM_U32 } from '../../../wasm/slab.js';
 import { PooledBlock } from './WebGPUUniformPool.js';
 
 /** For tests and measurements. batches: instanced draws made; objects: drawn by them; singles: could have been, but stood alone; declined: why not, by reason. */
@@ -136,11 +137,15 @@ class WebGPUBatcher {
 		this.backend = backend;
 		this.ownDraw = backend.draw; // who replaces it wants to be asked for each object
 		this.pool = pool;
+		this.most = Math.min( backend.device.limits.maxStorageBufferBindingSize, backend.device.limits.maxBufferSize ); // bytes of a buffer
 		this.layout = null;
 		this.stores = []; // the last one is the current one; the others are read by commands not submitted yet
 		this.descriptors = new WeakMap(); // GPU pipeline -> what it was made from
 		this.variants = new WeakMap(); // GPU pipeline -> { pipeline, … }, null while it is compiled, or why there is none
 		this.run = null;
+		this.items = new Uint32Array( 1024 ); // of the run: places in the store
+		this.quick = false; // the last object joined the run, and three's rules found nothing to refresh
+		this.plan = null; // of the list being drawn ( src/wasm/batch.js )
 		this.used = false; // are there batches in commands not submitted yet?
 
 	}
@@ -250,11 +255,14 @@ class WebGPUBatcher {
 
 	}
 
-	/** Stands in for backend.draw(). */
-	draw( renderObject, info ) {
+	/** Has somebody put another function in the place of backend.draw()? They want to be asked for each object. */
+	replaced() { return this.backend.draw !== this.ownDraw; }
+
+	/** Stands in for backend.draw(). `quick`: three's rules found nothing to refresh but what the kernel has done. */
+	draw( renderObject, info, quick = false ) {
 
 		const { backend } = this, data = backend.get( renderObject.context );
-		const reason = backend.draw !== this.ownDraw ? 'backend.draw() replaced' : this.refuse( renderObject, data );
+		const reason = this.replaced() ? 'backend.draw() replaced' : this.refuse( renderObject, data );
 		if ( reason !== null ) return this.alone( renderObject, info, reason );
 
 		const pipelineData = backend.get( renderObject.pipeline );
@@ -266,7 +274,7 @@ class WebGPUBatcher {
 
 		if ( run !== null && run.data === data && run.pass === data.currentPass && run.pipeline === pipelineData.pipeline && run.index === index && run.count === parameters.vertexCount && run.first === parameters.firstVertex && this.fits( run, bindings, vertexBuffers ) ) {
 
-			this.push( run, bindings[ run.many.group ], renderObject.object, info );
+			this.push( run, bindings[ run.many.group ], renderObject, info, quick );
 			return;
 
 		}
@@ -285,8 +293,8 @@ class WebGPUBatcher {
 		if ( many.stride !== block.stride ) return this.alone( renderObject, info, 'stride' );
 
 		this.run = { data, pass: data.currentPass, sets: data.currentSets, pipeline: pipelineData.pipeline, many, bindings, groups: bindings.map( g => backend.get( g ).group ), vertexBuffers, vertexGPU: vertexBuffers.map( a => backend.get( a ).buffer ),
-			index, indexGPU: index === null ? null : backend.get( index ).buffer, count: parameters.vertexCount, first: parameters.firstVertex, blocks: [], own: [] };
-		this.push( this.run, bindings[ many.group ], renderObject.object, info );
+			index, indexGPU: index === null ? null : backend.get( index ).buffer, count: parameters.vertexCount, first: parameters.firstVertex, n: 0, own: [], group: null, all: this.pool.extent * 4 > this.most }; // all: the store may come to have no room for it
+		this.push( this.run, bindings[ many.group ], renderObject, info, quick );
 
 	}
 
@@ -330,11 +338,39 @@ class WebGPUBatcher {
 
 	}
 
-	push( run, bindGroup, object, info ) {
+	push( run, bindGroup, renderObject, info, quick ) {
 
-		run.blocks.push( this.backend.data.get( bindGroup.bindings[ run.many.binding ] ) );
-		run.own.push( this.backend.get( bindGroup ).group );
-		info.update( object, run.count, 1 ); // as three counts
+		const block = this.backend.data.get( bindGroup.bindings[ run.many.binding ] ), item = ( block.page.base + block.offset ) / block.stride;
+		if ( run.n === this.items.length ) this.room( run.n + 1 );
+		this.items[ run.n ++ ] = item;
+		if ( run.n <= FEW || run.all ) run.own.push( this.backend.get( bindGroup ).group );
+		info.update( renderObject.object, run.count, 1 ); // as three counts
+		this.quick = quick;
+		if ( this.plan !== null && run.all === false ) this.plan.enter( run, renderObject, block, item, quick, this );
+
+	}
+
+	room( n ) { let size = this.items.length; while ( size < n ) size *= 2; const was = this.items; this.items = new Uint32Array( size ); this.items.set( was ); }
+
+	/** `n` objects more in the open run, all known to fit: their places are in the kernel's memory. */
+	extend( at, n, info ) {
+
+		const { run } = this;
+		this.room( run.n + n );
+		this.items.set( MEM_U32.subarray( at, at + n ), run.n );
+		run.n += n;
+		info.render.drawCalls += n; info.render.triangles += n * ( run.count / 3 );
+
+	}
+
+	/** The same for the GPU as in a group of src/wasm/batch.js? */
+	alike( group, bindings, vertexBuffers ) {
+
+		const { backend } = this, { many } = group;
+		for ( let i = 0; i < vertexBuffers.length; i ++ ) if ( vertexBuffers[ i ] !== group.vertexBuffers[ i ] ) return false;
+		const a = group.bindings[ many.group ].bindings, b = bindings[ many.group ].bindings;
+		for ( let k = 0; k < a.length; k ++ ) if ( k !== many.binding && isSame( backend, a[ k ], b[ k ] ) === false ) return false;
+		return a.length === b.length;
 
 	}
 
@@ -355,11 +391,10 @@ class WebGPUBatcher {
 		if ( run === null ) return;
 		this.run = null;
 
-		const { data, pass, sets, many, blocks, own, vertexBuffers, count, first } = run;
+		const { data, pass, sets, many, n, own, vertexBuffers, count, first } = run;
 		if ( data.currentPass !== pass ) return; // the render threw, this pass will not be submitted
 
-		const n = blocks.length, few = globalThis.__3RS?.smallScenes === true ? 2 : FEW;
-		const from = n < few ? - 1 : this.place( blocks );
+		const few = globalThis.__3RS?.smallScenes === true ? 2 : FEW, from = n < few ? - 1 : this.place( n );
 
 		const set = ( i, group ) => {
 
@@ -400,9 +435,9 @@ class WebGPUBatcher {
 	}
 
 	/** Lists the slots; the place of the first in the list, or -1: they have no room in the store. */
-	place( blocks ) {
+	place( n ) {
 
-		const n = blocks.length, top = this.pool.extent, { limits } = this.backend.device, most = Math.min( limits.maxStorageBufferBindingSize, limits.maxBufferSize );
+		const top = this.pool.extent, { most } = this;
 		let store = this.stores.at( - 1 );
 
 		if ( store === undefined || store.size < top || store.top + n > store.entries.length ) {
@@ -416,8 +451,8 @@ class WebGPUBatcher {
 
 		}
 
-		const from = store.top, { entries } = store;
-		for ( let i = 0; i < n; i ++ ) entries[ from + i ] = ( blocks[ i ].page.base + blocks[ i ].offset ) / blocks[ i ].stride;
+		const from = store.top;
+		store.entries.set( n === this.items.length ? this.items : this.items.subarray( 0, n ), from );
 		store.top += n; this.used = true;
 
 		return from;

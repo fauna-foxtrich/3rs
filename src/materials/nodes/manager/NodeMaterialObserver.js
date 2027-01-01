@@ -1,6 +1,6 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, disposedTextures } from '../../../wasm/record.js';
 import { valuesSame, valuesTurn, wasLent } from '../../../wasm/recordValues.js';
 import { Euler } from '../../../math/Euler.js';
 import { Matrix4 } from '../../../math/Matrix4.js';
@@ -95,6 +95,8 @@ const refreshUniforms = [
  * @type {WeakMap<LightsNode,Object>}
  */
 const _lightsCache = new WeakMap();
+
+const _notes = []; // 3rs: notesOf()
 
 /**
  * Holds the material data for comparison.
@@ -1334,6 +1336,29 @@ class NodeMaterialObserver {
 			record.environmentVersion = this.getTextureData( scene.environment )._version;
 
 		}
+
+	}
+
+	/**
+	 * All that movedOnly() and recordTextures() compare for an object the kernel answers for, except what is its own or its material's:
+	 * objects with the same notes may be answered for together ( src/wasm/batch.js ).
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @return {?Array} The notes, in an array that is used again; null if there are none.
+	 */
+	notesOf( renderObject ) {
+
+		const data = this.renderObjects.get( renderObject ), record = data?.record, r = renderObject._record;
+		if ( record === undefined || record.lights === undefined || r.lendable || record.outputTarget !== data.outputTarget || ( r.disposed !== disposedTextures ) ) return null;
+
+		const n = _notes, { environment: e } = record; n.length = 0;
+		n.push( this, record.geometry, record.geometryVersion, record.width, record.height, record.outputTarget, e );
+		if ( e !== null ) { const { x, y, z, order } = record.environmentRotation; n.push( record.environmentIntensity, record.environmentVersion, x, y, z, order ); }
+		for ( const l of record.lights ) n.push( l.map, l.cacheVersion, l.shadowMapWidth, l.shadowMapHeight );
+		for ( const b of r.textures ) n.push( b.texture, b.version );
+		for ( const u of r.numbers ) n.push( r.binding.values[ u.offset ] );
+
+		return n;
 
 	}
 

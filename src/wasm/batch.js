@@ -1,0 +1,480 @@
+// 3rs organ "batch": of a render list, the objects that are drawn by instanced draws get no JavaScript of their own. Contract: 3rs/WEBGPU-SEAM.md, "Batches".
+// Kernel: 3rs/kernel/src/batch.rs. The draws themselves: src/renderers/webgpu/utils/WebGPUBatcher.js, which also works without this ( `batch-list` off ).
+//
+// An object that was drawn together with others gets an entry in the list's plan: its draw record, its group, and a number for each thing that could change:
+//
+//   its matrix, and the plain values of its material    the draw record ( record.js, recordValues.js ): compared by the kernel
+//   geometry, material, receiveShadow, callbacks, count   touched( object ), from their setters
+//   the rest of its material                              a Cell for each material: looked at once for each user epoch
+//   lights, environment, size of the target, geometry     notes of the group; the second object of each batch is looked at by three's rules, for all
+//   the slot, the record                                  object.id, and a serial number for each time the record was learned
+//
+// After the sort the kernel goes along the rows. A run of valid entries of one group becomes one item of the list, a Batch. At its turn the first, the
+// second and the last of its objects are drawn three's way ( shared uniforms are written, attributes looked at, nodes left as in stock ), and the kernel
+// moves what has changed of all between into the uniform pool's pages. If anything is not as expected, all of them are drawn three's way.
+
+import { slab, organOff, slabStats, XF_WORLD, MEM_U32 } from './slab.js';
+import { epoch, kernel, kernelHere, current, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL } from './record.js';
+import { rowRead } from './recordValues.js';
+import { materialNumber } from './pipestate.js';
+import { LF_LIST, LIST_NONE, FL_STOCKPOS } from './render.js';
+import { cullSub } from './cull.js';
+import { touchColumn, setTouchColumn, touched } from './touch.js';
+import { Object3D } from '../core/Object3D.js';
+
+const E_RECORD = 0, E_ID = 1, E_TOUCH = 2, E_MATERIAL = 3, E_STAMP = 4, E_GROUP = 5, E_SINCE = 6, E_ITEM = 7, E_DIRTY = 8, E_SERIAL = 9, E_WORDS = 10;
+const P_PERM = 0, P_SLOTS = 1, P_IDS = 2, P_ENTRIES = 3, P_ROOM = 4, P_GROUPS = 5, P_COLUMN = 6, P_SCAN = 7, P_FEW = 8, P_ITEMS = 9, P_RUNS = 10, P_COUNT = 11, P_MOVED = 12, P_VALUED = 13, P_WORDS = 14;
+const NONE = 0xffffffff, GROUPS = 1024, CELLS = 256;
+const FEW = 8; // shorter runs are not worth a Batch: three of its objects are drawn three's way
+const SMALL = 64; // nor is a list with fewer rows worth a scan
+const LOOK = 1024; // members of a list looked at in each scan, in turn: has the application put an accessor of its own, or a Proxy's answer, over what was the kernel's?
+const SWEEP = 256; // scans after which groups and cells nobody has met are let go
+
+/** scans: lists looked at by the kernel; planned: batches it found; members: objects in them; taken: of these, drawn without JavaScript; broken: batches drawn three's way after all. */
+export const planStats = { scans: 0, planned: 0, members: 0, taken: 0, broken: 0, entered: 0, touched: 0, why: {} };
+const why = reason => { planStats.why[ reason ] = ( planStats.why[ reason ] ?? 0 ) + 1; };
+
+let stamps = 0; // no two states of groups and cells have the same
+const stamp = () => ( stamps = ( stamps + 1 >>> 0 ) || 1 );
+const small = () => globalThis.__3RS?.smallScenes === true;
+
+// ---- what a mesh does not report by itself ---------------------------------------------------------
+
+const { onBeforeRender, onAfterRender } = Object3D.prototype;
+const value = v => ( { value: v, writable: true, enumerable: true, configurable: true } );
+
+// An assignment comes by the setter once, and leaves the property stock would have
+function report( target, name, get ) { Object.defineProperty( target, name, { configurable: true, enumerable: false, get, set( v ) { Object.defineProperty( this, name, value( v ) ); touched( this ); planStats.touched ++; } } ); }
+
+const getBefore = () => onBeforeRender, getAfter = () => onAfterRender, getOcclusion = () => undefined;
+
+function listen() {
+
+	if ( touchColumn !== null ) return;
+	setTouchColumn( slab.addColumn( 'batch.touch', Uint32Array ) );
+	report( Object3D.prototype, 'onBeforeRender', getBefore ); report( Object3D.prototype, 'onAfterRender', getAfter );
+	if ( 'occlusionTest' in Object3D.prototype === false ) report( Object3D.prototype, 'occlusionTest', getOcclusion );
+
+}
+
+// an application may replace the methods for all objects
+function listening() {
+
+	const p = Object3D.prototype, is = ( name, get ) => Object.getOwnPropertyDescriptor( p, name )?.get === get;
+	return is( 'onBeforeRender', getBefore ) && is( 'onAfterRender', getAfter ) && is( 'occlusionTest', getOcclusion );
+
+}
+
+// `count` is a field of each mesh, and stays one among its keys
+const count = { configurable: true, enumerable: true, get: () => 1, set( v ) { Object.defineProperty( this, 'count', value( v ) ); if ( v !== 1 ) touched( this ); } };
+
+function plain( object ) {
+
+	if ( object.onBeforeRender !== onBeforeRender || object.onAfterRender !== onAfterRender || object.occlusionTest !== undefined || object.static === true ) return false;
+	const d = Object.getOwnPropertyDescriptor( object, 'count' );
+	if ( d === undefined ) return false;
+	if ( d.get === count.get ) return true;
+	if ( d.value !== 1 || d.configurable === false || Object.isExtensible( object ) === false ) return false;
+	Object.defineProperty( object, 'count', count );
+	return true;
+
+}
+
+// ---- a plan for each render list -------------------------------------------------------------------
+
+class Cell {
+
+	constructor( at, row ) { this.at = at; this.row = row; this.epoch = NaN; this.number = 0; this.structure = 0; this.made = 0; }
+
+}
+
+class Group {
+
+	constructor( index, run, renderObject ) {
+
+		this.index = index; this.stamp = 0; this.used = 0; this.notes = null;
+		this.pipeline = run.pipeline; this.many = run.many; this.index_ = run.index; this.vertexBuffers = run.vertexBuffers; this.count = run.count; this.first = run.first; this.bindings = run.bindings;
+		this.lights = renderObject.lightsNode; this.scene = renderObject.scene; this.geometry = renderObject.geometry;
+
+	}
+
+}
+
+/** An item of the render list that stands for the rows `start .. start + rows` of its sorted table. */
+class Batch {
+
+	constructor() { this.isBatch = true; this.plan = null; this.start = 0; this.rows = 0; this.group = null; this.since = 0; this.epoch = 0; this.context = null; }
+
+}
+
+const kPlan = Symbol( '3rs_batchPlan' );
+const left = /*@__PURE__*/ new FinalizationRegistry( mem => { for ( const k in mem ) if ( mem[ k ] !== 0 ) slab.free( mem[ k ] ); } );
+
+class Plan {
+
+	constructor( list ) {
+
+		this.mem = { params: 0, entries: 0, groups: 0, rows: 0 }; // byte addresses
+		this.room = 0; // entries
+		this.rows = 0; // room for so many rows of a list
+		this.groups = []; this.byPipeline = new Map();
+		this.cells = new Map(); this.freeCells = []; this.blocks = 0;
+		this.scan = 0; this.epoch = NaN; this.looked = 0; // the row after the last one of LOOK
+		this.ready = false; // a scan for the list that is being made
+		this.busy = 0; this.clobbered = false; // the list is being drawn; and was made again meanwhile
+		this.lights = []; // met on the walk
+		this.table = null; this.objects = null; this.geometries = null; this.materials = null;
+		this.pool = []; this.used = 0; // of Batch
+		this.context = null; // the render context of its render objects
+		left.register( list, this.mem );
+
+	}
+
+	memory( key, bytes ) {
+
+		const at = slab.tryMalloc( bytes );
+		if ( at === 0 ) return false;
+		MEM_U32.fill( 0, at >>> 2, at + bytes >>> 2 );
+		const was = this.mem[ key ];
+		if ( key === 'entries' && was !== 0 ) MEM_U32.copyWithin( at >>> 2, was >>> 2, ( was >>> 2 ) + this.room * E_WORDS );
+		if ( was !== 0 ) slab.free( was );
+		this.mem[ key ] = at;
+		return true;
+
+	}
+
+	/** Everything that was known is not. */
+	clear() {
+
+		if ( this.mem.entries !== 0 ) MEM_U32.fill( 0, this.mem.entries >>> 2, ( this.mem.entries >>> 2 ) + this.room * E_WORDS );
+		if ( this.mem.groups !== 0 ) MEM_U32.fill( 0, this.mem.groups >>> 2, ( this.mem.groups >>> 2 ) + GROUPS * 2 );
+		this.groups.length = 0; this.byPipeline.clear();
+
+	}
+
+	setGroup( g, cw = - 1 ) {
+
+		const at = ( this.mem.groups >>> 2 ) + g.index * 2;
+		MEM_U32[ at ] = g.stamp = stamp(); if ( cw >= 0 ) MEM_U32[ at + 1 ] = cw;
+
+	}
+
+	// ---- materials
+
+	cellOf( row ) {
+
+		let cell = this.cells.get( row );
+
+		if ( cell === undefined ) {
+
+			if ( this.freeCells.length === 0 ) {
+
+				const at = slab.tryMalloc( CELLS * 8 ); // ( kept: an entry may still name one )
+				if ( at === 0 ) return null;
+				MEM_U32.fill( 0, at >>> 2, ( at >>> 2 ) + CELLS * 2 );
+				for ( let i = CELLS - 1; i >= 0; i -- ) this.freeCells.push( ( at >>> 2 ) + i * 2 );
+
+			}
+
+			this.cells.set( row, cell = new Cell( this.freeCells.pop(), row ) );
+			cell.made = this.scan;
+
+		}
+
+		if ( cell.epoch !== epoch ) this.look( cell );
+		return cell;
+
+	}
+
+	look( cell ) {
+
+		const { row } = cell, good = rowRead( row ), number = good ? materialNumber( row.material ) : 0;
+		cell.epoch = epoch;
+		if ( number === 0 || cell.number !== number || cell.structure !== row.structure ) { cell.number = number; cell.structure = row.structure; MEM_U32[ cell.at ] = stamp(); }
+
+	}
+
+	lookAtMaterials() { if ( this.epoch === epoch ) return; this.epoch = epoch; for ( const cell of this.cells.values() ) if ( cell.epoch !== epoch ) this.look( cell ); }
+
+	sweep() {
+
+		const old = this.scan - SWEEP;
+		for ( const [ row, cell ] of this.cells ) if ( MEM_U32[ cell.at + 1 ] < old && cell.made < old ) { MEM_U32[ cell.at ] = stamp(); this.freeCells.push( cell.at ); this.cells.delete( row ); }
+		for ( const [ pipeline, list ] of this.byPipeline ) { const stay = list.filter( g => g.used >= old ); if ( stay.length < list.length ) { for ( const g of list ) if ( g.used < old ) { MEM_U32[ ( this.mem.groups >>> 2 ) + g.index * 2 ] = 0; this.groups[ g.index ] = null; } if ( stay.length > 0 ) this.byPipeline.set( pipeline, stay ); else this.byPipeline.delete( pipeline ); } }
+
+	}
+
+	// ---- an object has been drawn with others
+
+	groupOf( run, renderObject, batcher ) {
+
+		let list = this.byPipeline.get( run.pipeline );
+		if ( list === undefined ) this.byPipeline.set( run.pipeline, list = [] );
+
+		for ( const g of list ) if ( g.index_ === run.index && g.count === run.count && g.first === run.first && g.many === run.many && g.lights === renderObject.lightsNode && g.scene === renderObject.scene && g.geometry === renderObject.geometry && batcher.alike( g, run.bindings, run.vertexBuffers ) ) return g;
+
+		let i = this.groups.indexOf( null ); if ( i < 0 ) i = this.groups.length;
+		if ( i >= GROUPS ) return null;
+		const g = this.groups[ i ] = new Group( i, run, renderObject );
+		list.push( g );
+		return g;
+
+	}
+
+	/** `quick`: three's rules have found nothing to refresh but the matrix and the material's values. */
+	enter( run, renderObject, block, item, quick, batcher ) {
+
+		const r = renderObject._record;
+		if ( r === null || r.known === false || r.row === null || r.block !== block || block.own !== null || block.page.marksAt === 0 ) return;
+
+		const { object } = renderObject, slot = r.handle.i, g = run.group ??= this.groupOf( run, renderObject, batcher );
+		if ( g === null || g.geometry !== renderObject.geometry || g.lights !== renderObject.lightsNode ) return;
+		g.used = this.scan;
+		const at = ( this.mem.entries >>> 2 ) + slot * E_WORDS, inside = slot < this.room;
+
+		if ( quick && inside && MEM_U32[ at + E_RECORD ] === r.at * 4 && MEM_U32[ at + E_SERIAL ] === MEM_U32[ r.at + R_SERIAL ] && MEM_U32[ at + E_SINCE ] === g.stamp && MEM_U32[ at + E_ID ] === object.id &&
+			MEM_U32[ at + E_TOUCH ] === MEM_U32[ touchColumn.at( slot ) ] && MEM_U32[ at + E_STAMP ] === MEM_U32[ MEM_U32[ at + E_MATERIAL ] >>> 2 ] && MEM_U32[ at + E_ITEM ] === item ) return;
+
+		if ( inside === false || renderObject.group !== null || renderObject._sourceMaterial !== null || renderObject.context !== this.context || plain( object ) === false ) return;
+
+		const notes = renderObject.getMonitor().notesOf( renderObject );
+		if ( notes === null ) return;
+		const cw = winding( r ), known = g.notes !== null && same( g.notes, notes );
+		if ( g.stamp === 0 ) this.setGroup( g, cw ); else if ( known === false ) this.setGroup( g );
+		if ( known === false ) g.notes = copy( notes );
+
+		const cell = this.cellOf( r.row );
+		if ( cell === null || cell.number === 0 ) return;
+
+		MEM_U32[ r.at + R_SERIAL ] = stamp();
+		MEM_U32[ at + E_RECORD ] = r.at * 4; MEM_U32[ at + E_SERIAL ] = MEM_U32[ r.at + R_SERIAL ]; MEM_U32[ at + E_ID ] = object.id; MEM_U32[ at + E_TOUCH ] = MEM_U32[ touchColumn.at( slot ) ];
+		MEM_U32[ at + E_MATERIAL ] = cell.at * 4; MEM_U32[ at + E_STAMP ] = MEM_U32[ cell.at ]; MEM_U32[ at + E_GROUP ] = g.index; MEM_U32[ at + E_SINCE ] = g.stamp;
+		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 );
+		r.joined = true; r.binding._ahead = r;
+		planStats.entered ++;
+
+	}
+
+}
+
+// K_CW is right once the kernel has computed a matrix; for an object that has not moved since it was learned it is not
+function winding( r ) {
+
+	if ( r.cw === false ) {
+
+		r.cw = true; const { F64 } = slab, x = r.handle.x + XF_WORLD;
+		const n11 = F64[ x ], n21 = F64[ x + 1 ], n31 = F64[ x + 2 ], n12 = F64[ x + 4 ], n22 = F64[ x + 5 ], n32 = F64[ x + 6 ], n13 = F64[ x + 8 ], n23 = F64[ x + 9 ], n33 = F64[ x + 10 ];
+		const det = n11 * ( n22 * n33 - n23 * n32 ) - n12 * ( n21 * n33 - n23 * n31 ) + n13 * ( n21 * n32 - n22 * n31 );
+		if ( det < 0 ) MEM_U32[ r.at + R_FLAGS ] |= K_CW; else MEM_U32[ r.at + R_FLAGS ] &= ~ K_CW;
+
+	}
+
+	return MEM_U32[ r.at + R_FLAGS ] & K_CW;
+
+}
+
+// notes: a flat array of numbers, strings and references ( NodeMaterialObserver.notesOf )
+const same = ( a, b ) => { if ( a.length !== b.length ) return false; for ( let i = 0; i < a.length; i ++ ) if ( a[ i ] !== b[ i ] ) return false; return true; };
+const copy = a => a.slice();
+
+// ---- the list is made ( project.js ) ---------------------------------------------------------------
+
+let batching = 0; // renderers that batch: without one nothing here costs anything
+export function batchesWanted() { batching ++; }
+
+/**
+ * After the kernel has walked and sorted: which rows are drawn together? Returns whether batchFill() is to make the list.
+ * `sorted`: the kernel's order is final, and every row is its own.
+ */
+export function batchScan( c, ord, t, list, renderer, run ) {
+
+	const plan = list[ kPlan ];
+	if ( plan === undefined ) return false;
+	plan.ready = false;
+	if ( plan.busy > 0 ) { plan.clobbered = true; return false; } // a render of this list inside itself
+	if ( renderer._batcher === null || plan.groups.length === 0 || kernel === null || organOff( 'batch-list' ) || organOff( 'record' ) ) return false;
+
+	// positions that three's code decides: lights, which only have to be told ( fill() in project.js ), or objects, which we leave to it
+
+	const { U8 } = slab, { n } = t, { lights } = plan;
+	let opaque = 0, rest = 0;
+	lights.length = 0;
+	for ( let e = 0; e < n; e ++ ) { const lf = U8[ t.LF + e ]; if ( ( lf & FL_STOCKPOS ) !== 0 ) { const k = slab.U32[ t.OPOS + e ], o = ord.objs[ k ]; if ( o.isLight !== true || cullSub( c, k, run ) ) { why( 'an object of three\'s' ); return false; } lights.push( o ); continue; } const k = lf & LF_LIST; if ( k === LIST_NONE ) continue; if ( k === 0 ) opaque ++; else rest ++; }
+	if ( opaque < ( small() ? 4 : SMALL ) ) return false;
+	if ( listening() === false ) { why( 'callbacks for all' ); return false; }
+
+	if ( plan.rows < opaque ) { let rows = 256; while ( rows < opaque ) rows *= 2; if ( plan.memory( 'rows', rows * 16 ) === false ) { plan.rows = 0; return false; } plan.rows = rows; }
+
+	userRan(); // scene.onBeforeRender has run since anything was looked at
+	plan.scan ++;
+	if ( plan.scan % SWEEP === 0 ) plan.sweep();
+	plan.lookAtMaterials();
+
+	const { U32 } = slab, p = plan.mem.params >>> 2;
+	U32[ p + P_PERM ] = t.PERM * 4; U32[ p + P_SLOTS ] = t.OSLOT * 4; U32[ p + P_IDS ] = t.OID * 4; U32[ p + P_ENTRIES ] = plan.mem.entries; U32[ p + P_ROOM ] = plan.room; U32[ p + P_GROUPS ] = plan.mem.groups;
+	U32[ p + P_COLUMN ] = touchColumn.id; U32[ p + P_SCAN ] = plan.scan; U32[ p + P_FEW ] = small() ? 4 : FEW; U32[ p + P_ITEMS ] = plan.mem.rows; U32[ p + P_RUNS ] = plan.mem.rows + plan.rows * 4;
+
+	slab.crossings ++; planStats.scans ++;
+	const members = kernel.batch_scan( plan.mem.params, 0, opaque );
+	if ( members === 0 ) return false;
+
+	plan.table = t; plan.objects = ord.objs; plan.geometries = c.geos; plan.materials = c.bmats; plan.opaque = opaque; plan.rest = rest;
+	planStats.members += members;
+	return plan.ready = true;
+
+}
+
+/** Members of batches, at most LOOK of them: f( row ) false stops. */
+export function batchLook( list, f ) {
+
+	const plan = list[ kPlan ], { U32 } = slab, { PERM } = plan.table, runs = ( plan.mem.rows >>> 2 ) + plan.rows, n = U32[ ( plan.mem.params >>> 2 ) + P_COUNT ], all = plan.opaque <= LOOK;
+	const from = all || plan.looked >= plan.opaque ? 0 : plan.looked, to = plan.looked = Math.min( from + LOOK, plan.opaque );
+
+	for ( let i = 0; i < n; i ++ ) {
+
+		const start = U32[ runs + i * 3 + 1 ], end = start + U32[ runs + i * 3 + 2 ];
+		if ( U32[ runs + i * 3 ] === NONE || end <= from ) continue;
+		if ( start >= to ) break;
+		for ( let j = Math.max( start, from ), l = Math.min( end, to ); j < l; j ++ ) if ( f( U32[ PERM + j ] ) === false ) return false;
+
+	}
+
+	return true;
+
+}
+
+/** The rows that get an item of their own: f( row ) false stops. */
+export function batchSingles( list, f ) {
+
+	const plan = list[ kPlan ], { U32 } = slab, { PERM } = plan.table, runs = ( plan.mem.rows >>> 2 ) + plan.rows, n = U32[ ( plan.mem.params >>> 2 ) + P_COUNT ];
+
+	for ( let i = 0; i < n; i ++ ) if ( U32[ runs + i * 3 ] === NONE ) for ( let j = U32[ runs + i * 3 + 1 ], l = j + U32[ runs + i * 3 + 2 ]; j < l; j ++ ) if ( f( U32[ PERM + j ] ) === false ) return false;
+	for ( let j = plan.opaque, l = j + plan.rest; j < l; j ++ ) if ( f( U32[ PERM + j ] ) === false ) return false;
+	return true;
+
+}
+
+/** The list is made without batchFill(). */
+export function batchNot( list ) { const plan = list[ kPlan ]; if ( plan !== undefined ) plan.ready = false; return false; }
+
+export const batchReady = list => list[ kPlan ] !== undefined && list[ kPlan ].ready;
+
+/** The render list, in its final order. push( row ): makes the item of one row. */
+export function batchFill( list, context, push ) {
+
+	const plan = list[ kPlan ], { U32 } = slab, { PERM } = plan.table, runs = ( plan.mem.rows >>> 2 ) + plan.rows, n = U32[ ( plan.mem.params >>> 2 ) + P_COUNT ];
+	plan.ready = false; plan.used = 0;
+	for ( const light of plan.lights ) list.pushLight( light );
+
+	for ( let i = 0; i < n; i ++ ) {
+
+		const g = U32[ runs + i * 3 ], start = U32[ runs + i * 3 + 1 ], rows = U32[ runs + i * 3 + 2 ];
+		if ( g === NONE ) { for ( let j = start; j < start + rows; j ++ ) push( U32[ PERM + j ] ); continue; }
+
+		const b = plan.pool[ plan.used ++ ] ??= new Batch();
+		b.plan = plan; b.start = start; b.rows = rows; b.group = plan.groups[ g ]; b.since = b.group.stamp; b.epoch = epoch; b.context = context;
+		list.opaque.push( b );
+		planStats.planned ++;
+
+	}
+
+	for ( let j = plan.opaque, l = j + plan.rest; j < l; j ++ ) push( U32[ PERM + j ] );
+
+}
+
+// ---- the list is drawn ( Renderer._renderObjects ) ---------------------------------------------------
+
+/** The plan of a list that is about to be drawn, or null. `list`: the RenderList whose opaque items these are. */
+export function batchList( list, context, batcher ) {
+
+	if ( batching === 0 || batcher === null || current === null || kernelHere() === false || organOff( 'batch-list' ) ) return null;
+	let plan = list[ kPlan ];
+
+	if ( plan === undefined ) {
+
+		if ( small() === false && list.opaque.length < SMALL ) return null;
+		listen();
+		plan = new Plan( list );
+		if ( plan.memory( 'params', P_WORDS * 4 ) === false || plan.memory( 'groups', GROUPS * 8 ) === false ) return null;
+		list[ kPlan ] = plan;
+
+	}
+
+	const slots = slabStats().next;
+	if ( plan.room < slots ) { let room = 1024; while ( room < slots ) room *= 2; if ( plan.memory( 'entries', room * E_WORDS * 4 ) === false ) return null; plan.room = room; }
+	if ( plan.context !== context ) { plan.clear(); plan.context = context; } // ( a list is drawn into several targets in turn: no batches without JavaScript )
+	return plan;
+
+}
+
+/** Draws the objects of a Batch. Returns how many rows of the list are done: fewer only if the list was made again meanwhile. */
+export function batchDraw( b, renderer, camera, scene, lightsNode, passId ) {
+
+	const { plan, start, rows, group: g, context } = b, { table: t, objects, geometries, materials } = plan, batcher = renderer._batcher, end = start + rows;
+
+	const one = j => {
+
+		const k = slab.U32[ t.OPOS + slab.U32[ t.PERM + j ] ];
+		renderer._currentRenderObjectFunction( objects[ k ], scene, camera, geometries[ k ], materials[ k ], null, lightsNode, context, passId );
+
+	};
+
+	// are the rows from j on what they were when the list was made, or are they still good?
+	const holds = j => {
+
+		const { run } = batcher;
+		if ( run === null || run.group !== g || run.data !== batcher.backend.get( plan.context ) || b.since !== g.stamp ) return false;
+		if ( b.epoch === epoch ) return true;
+		plan.lookAtMaterials();
+		slab.crossings ++;
+		const p = plan.mem.params, few = MEM_U32[ ( p >>> 2 ) + P_FEW ], runs = ( plan.mem.rows >>> 2 ) + plan.rows;
+		MEM_U32[ ( p >>> 2 ) + P_FEW ] = 1;
+		const members = kernel.batch_scan( p, j, end );
+		MEM_U32[ ( p >>> 2 ) + P_FEW ] = few;
+		if ( members !== end - j || MEM_U32[ ( p >>> 2 ) + P_COUNT ] !== 1 || MEM_U32[ runs ] !== g.index ) return false;
+		b.epoch = epoch;
+		return true;
+
+	};
+
+	let j = start;
+
+	if ( batcher !== null && current !== null && scene.overrideMaterial === null && renderer._currentRenderBundle === null && renderer._handleObjectFunction === renderer._renderObjectDirect && batcher.replaced() === false ) {
+
+		one( j ++ );
+		if ( plan.clobbered ) return j - start;
+
+		if ( holds( j ) ) {
+
+			batcher.quick = false;
+			one( j ++ );
+			if ( plan.clobbered ) return j - start;
+
+			if ( batcher.quick === false ) plan.setGroup( g ); // what has changed for this one has for all
+			else if ( holds( j ) ) {
+
+				// all but the last
+
+				const n = end - 1 - j, p = plan.mem.params >>> 2;
+				slab.crossings ++;
+				kernel.batch_take( plan.mem.params, j, end - 1 );
+				const moved = MEM_U32[ p + P_MOVED ], valued = MEM_U32[ p + P_VALUED ];
+				if ( moved + valued > 0 ) batcher.pool.changed();
+				coverage.handled += n; coverage.moved += moved; coverage.same += n - moved; partCoverage.materials += n; partCoverage.values += valued;
+				planStats.taken += n; g.used = plan.scan;
+				batcher.extend( ( plan.mem.rows >>> 2 ) + j, n, renderer.info );
+				j = end - 1;
+
+			}
+
+		}
+
+		if ( j < end - 1 ) planStats.broken ++;
+
+	} else { planStats.broken ++; }
+
+	for ( ; j < end; j ++ ) { one( j ); if ( plan.clobbered ) return j + 1 - start; }
+
+	return rows;
+
+}

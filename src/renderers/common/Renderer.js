@@ -1,6 +1,7 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
+import { batchList, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
@@ -194,6 +195,7 @@ class Renderer {
 		 */
 		this.backend = backend;
 
+		this._opaqueOf = null; // 3rs: the list whose opaque items are drawn next
 		this._batcher = null; // 3rs: draws neighbours together, if the backend has one ( src/renderers/webgpu/utils/WebGPUBatcher.js )
 
 		/**
@@ -1019,6 +1021,7 @@ class Renderer {
 
 			this._initialized = true;
 			this._batcher = backend.batcher ?? null; // 3rs
+			if ( this._batcher !== null ) batchesWanted();
 
 			resolve( this );
 
@@ -2327,7 +2330,7 @@ class Renderer {
 		} = renderList;
 
 		if ( bundles.length > 0 ) this._renderBundles( bundles, sceneRef, lightsNode );
-		if ( this.opaque === true && opaqueObjects.length > 0 ) this._renderObjects( opaqueObjects, camera, sceneRef, lightsNode );
+		if ( this.opaque === true && opaqueObjects.length > 0 ) { this._opaqueOf = this._batcher !== null ? renderList : null; this._renderObjects( opaqueObjects, camera, sceneRef, lightsNode ); } // 3rs: _opaqueOf
 		if ( this.transparent === true && transparentObjects.length > 0 ) this._renderTransparents( transparentObjects, transparentDoublePassObjects, camera, sceneRef, lightsNode );
 
 		// finish render pass
@@ -3857,11 +3860,37 @@ class Renderer {
 
 		const outer = recordList( this._currentRenderContext, renderList, ( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );
 
-		for ( let i = 0, il = renderList.length; i < il; i ++ ) {
+		// 3rs: what is drawn together ( src/wasm/batch.js ). `done`: rows of the list, where a Batch is one item for many
 
-			const { object, geometry, material, group, clippingContext } = renderList[ i ];
+		const owner = this._opaqueOf, plan = owner === null ? null : batchList( owner, this._currentRenderContext, this._batcher ), outerPlan = this._batcher === null ? null : this._batcher.plan;
+		this._opaqueOf = null;
+		if ( this._batcher !== null ) { this._batcher.flush(); this._batcher.plan = plan; }
+		if ( plan !== null ) { plan.busy ++; plan.clobbered = false; }
 
-			this._currentRenderObjectFunction( object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId );
+		try {
+
+			for ( let i = 0, il = renderList.length, done = 0; i < il; i ++ ) {
+
+				const item = renderList[ i ];
+
+				if ( item.isBatch === true ) done += batchDraw( item, this, camera, scene, lightsNode, passId );
+				else {
+
+					const { object, geometry, material, group, clippingContext } = item;
+
+					this._currentRenderObjectFunction( object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId );
+					done ++;
+
+				}
+
+				if ( plan !== null && plan.clobbered ) { plan.clobbered = false; i = done - 1; il = renderList.length; } // a render inside this one has made the list again, item by item
+
+			}
+
+		} finally {
+
+			if ( plan !== null ) plan.busy --;
+			if ( this._batcher !== null ) { if ( outerPlan !== plan ) this._batcher.flush(); this._batcher.plan = outerPlan; }
 
 		}
 
@@ -4290,6 +4319,7 @@ class Renderer {
 		let refreshType = this._nodes.needsRefresh( renderObject );
 
 		if ( refreshType !== RenderObjectRefreshType.NONE && refreshType !== MATRIX && refreshType !== QUICK ) recordShown(); // 3rs
+		const quick = refreshType === RenderObjectRefreshType.NONE || refreshType === MATRIX; // 3rs
 
 		if ( refreshType === RenderObjectRefreshType.FULL ) {
 
@@ -4351,7 +4381,7 @@ class Renderer {
 
 		if ( this._pipelines.isReady( renderObject ) ) {
 
-			if ( this._batcher !== null ) this._batcher.draw( renderObject, this.info ); // 3rs: src/renderers/webgpu/utils/WebGPUBatcher.js
+			if ( this._batcher !== null ) this._batcher.draw( renderObject, this.info, quick ); // 3rs: src/renderers/webgpu/utils/WebGPUBatcher.js
 			else this.backend.draw( renderObject, this.info );
 
 			if ( refreshType !== RenderObjectRefreshType.NONE ) {

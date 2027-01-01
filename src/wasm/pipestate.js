@@ -100,7 +100,14 @@ function read( m, row ) {
 
 export function materialState( material ) {
 
-	if ( listKnown() === false || organOff( 'pipestate' ) ) return 0;
+	return listKnown() === false ? 0 : materialNumber( material );
+
+}
+
+/** The same, for a list that is about to be drawn ( src/wasm/batch.js ). */
+export function materialNumber( material ) {
+
+	if ( organOff( 'pipestate' ) ) return 0;
 	const row = rowOf( material );
 	if ( row === null ) return 0;
 	if ( row.epoch !== epoch ) { row.number = read( material, row ); row.epoch = epoch; pipeCoverage.rows ++; }
