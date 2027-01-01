@@ -48,7 +48,7 @@ export function bound( L, o, angle, penumbra ) {
 	// positions are f32 in the shader: a little more, and more far away from the origin
 	r = r * 1.005 + ( Math.abs( x ) + Math.abs( y ) + Math.abs( z ) ) * 1e-5;
 	L[ o + CENTER ] = x; L[ o + CENTER + 1 ] = y; L[ o + CENTER + 2 ] = z;
-	L[ o + RADIUS ] = d > 0 && r < 1e15 && Number.isFinite( x + y + z ) ? r : - 1;
+	L[ o + RADIUS ] = d > 0 && r < 1e15 ? r : - 1; // ( no number anywhere in it: r is none either )
 
 }
 

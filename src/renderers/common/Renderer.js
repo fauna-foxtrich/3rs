@@ -5,7 +5,6 @@ import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodes
 import { valuesLent } from '../../wasm/recordValues.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
-import { choose, clusteredFor } from '../../wasm/lights.js';
 import RenderObjects from './RenderObjects.js';
 import Attributes from './Attributes.js';
 import Geometries from './Geometries.js';
@@ -45,6 +44,7 @@ import { reference } from '../../nodes/accessors/ReferenceNode.js';
 import { highpModelNormalViewMatrix, highpModelViewMatrix } from '../../nodes/accessors/ModelNode.js';
 import { context } from '../../nodes/core/ContextNode.js';
 import { error, warn, warnOnce, yieldToMain } from '../../utils.js';
+import { choose, clusteredFor } from '../../wasm/lights.js'; // 3rs: last. Earlier, three's shared nodes would be made in another order, and its shaders be written otherwise
 
 const _scene = /*@__PURE__*/ new Scene();
 const _drawingBufferSize = /*@__PURE__*/ new Vector2();

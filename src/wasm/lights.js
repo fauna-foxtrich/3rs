@@ -22,7 +22,7 @@ import { hash } from '../nodes/core/NodeUtils.js';
 import { renderGroup } from '../nodes/core/UniformGroupNode.js';
 import { storage } from '../nodes/accessors/StorageBufferNode.js';
 import { positionView, positionViewDirection } from '../nodes/accessors/Position.js';
-import { normalView, clearcoatNormalView } from '../nodes/accessors/Normal.js';
+import { normalView } from '../nodes/accessors/Normal.js';
 import { materialSpecularStrength } from '../nodes/accessors/MaterialNode.js';
 import { Fn, If, float, int, vec2, select } from '../nodes/tsl/TSLBase.js';
 import { Loop } from '../nodes/utils/LoopNode.js';
@@ -164,11 +164,10 @@ class ClusteredLights extends LightsNode {
 		directDiffuse.toStack();
 		directSpecular.toStack();
 
-		// what the lighting models take from the material at their first light. In the loop its textures would have no derivatives
+		// what the lighting models take from the material at their first light ( the normal of a clear coat is there already ). In the loop its textures would have no derivatives
 		const { lightingModel } = builder.context;
 		normalView.toStack();
 		positionViewDirection.toStack();
-		if ( lightingModel.clearcoat === true ) clearcoatNormalView.toStack();
 		if ( lightingModel.specular === true ) materialSpecularStrength.toStack();
 
 		super.setupLights( builder, lightNodes );

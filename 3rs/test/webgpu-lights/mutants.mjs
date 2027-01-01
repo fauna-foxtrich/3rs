@@ -6,13 +6,12 @@ const G = 'src/wasm/lightgrid.js', L = 'src/wasm/lights.js', R = 'src/renderers/
 const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other text
 	[ 'the largest circle of the sphere is taken too small', GRID, G, 'Math.sqrt( Math.max( R * R - off * off, 0 ) )', 'Math.sqrt( Math.max( R * R - off * off, 0 ) ) * .9' ],
 	[ 'only the near side of a slice counts', GRID, G, 'x0 = Math.min( x0 * near1, x0 * far1 ) + ox', 'x0 = x0 * near1 + ox' ],
-	[ 'the projection is taken for a symmetric one', GRID, G, 'ox = persp ? - P[ 8 ] : P[ 12 ]', 'ox = 0' ],
 	[ 'a mirrored projection', GRID, G, 'let x0 = px > 0 ? cx - rs : cx + rs, x1 = px > 0 ? cx + rs : cx - rs', 'let x0 = cx - rs, x1 = cx + rs' ],
 	[ 'nearer than the grid there is no light', GRID, G, 'lowest = begin; low = ALL;', 'lowest = begin;' ],
 	[ 'lights behind the camera are forgotten', GRID, G, 'behind = true; continue;', 'continue;' ],
 	[ 'a light without a range has radius 0', GRID, G, 'd > 0 && r < 1e15', 'd >= 0 && r < 1e15' ],
-	[ 'NaN is a place', GRID, G, ' && Number.isFinite( x + y + z ) ? r', ' ? r' ],
-	[ 'a wide cone is bounded as a narrow one', GRID, G, 'const wide = angle > Math.PI / 4,', 'const wide = false,' ],
+	[ 'NaN is a place', GRID, G, 'd > 0 && r < 1e15 ? r : - 1', 'd > 0 ? ( r || 1 ) : - 1' ],
+	[ 'a narrow cone is bounded as a wide one', GRID, G, 'const wide = angle > Math.PI / 4,', 'const wide = true,' ],
 	[ 'so is one of more than 90 degrees', GRID, G, 'angle < Math.PI / 2 && penumbra', 'angle < Math.PI && penumbra' ],
 	[ 'a penumbra wider than the cone', GRID, G, 'penumbra >= 0 && penumbra <= 1', 'true' ],
 	[ 'what does not fit is dropped', GRID, G, 'every[ i ] = 1; nr = first; cells = 0;', 'nr = first; cells = 0;' ],
@@ -21,7 +20,7 @@ const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other
 	[ 'the wide cell is not read', 'wideLights', L, 'wide = list( around )', 'wide = list( int( EMPTY ) )' ],
 	[ 'at most 64 lights in a cell', 'crowd', L, 'b.add( int( own.y ) ).toVar()', 'b.add( int( own.y.min( 64 ) ) ).toVar()' ],
 	[ 'lights everywhere are not read', 'mixedRange', L, 'select( cell.equal( ALL ), int( 0 ), int( grid.z ) )', 'int( 0 )' ],
-	[ 'outside the grid: the nearest cell', 'vertexNodeAway', L, 'abs( ndc.x ).lessThanEqual( 1.002 )', 'abs( ndc.x ).lessThanEqual( 1e9 )' ],
+	[ 'outside the grid nothing shines', 'vertexNodeAway', L, 'const cell = int( ALL ).toVar()', 'const cell = int( EMPTY ).toVar()' ],
 	[ 'the buffer waits for an object to be refreshed', 'stillObjects', L, 'renderer._attributes.update( attribute, AttributeType.STORAGE );', '' ],
 	[ 'a nested render writes into the same buffer', 'nested', L, 'depth = renderer._callDepth;', 'depth = 0;' ],
 	[ 'after a nested render its node goes on', 'nested', R, 'lightsNode._clustered = clusteredBefore;', '' ],
@@ -41,10 +40,9 @@ const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other
 	[ 'no second threshold', 'threshold', L, 'node?.on === true ? until + 1 : from', 'from' ],
 	[ 'it never ends', 'threshold', L, 'if ( node !== undefined ) node.on = false;\n		return before;', 'return before;' ],
 	[ 'the buffer does not grow', 'grows', L, 'this.plain.length > this.capacity', 'this.capacity === 0' ],
-	[ 'nor do the materials know', 'grows', L, 'hash( this.id, this.capacity, super.customCacheKey() )', 'hash( this.id, super.customCacheKey() )' ],
+	// Not here: the capacity in customCacheKey(); the buffer is a child node, whose key counts too. Nor a wrong ox / oy: grid and shader read the same numbers, it only costs time.
 	[ 'the normal is made in the loop', 'bump,flatMaps', L, 'normalView.toStack();', '' ],
 	[ 'the specular map too', 'specularMap', L, 'if ( lightingModel.specular === true ) materialSpecularStrength.toStack();', '' ],
-	[ 'the normal of the clear coat too', 'onlyClearcoatMap', L, 'if ( lightingModel.clearcoat === true ) clearcoatNormalView.toStack();', '' ],
 	[ 'the switch', 'switchedOff', L, " || organOff( 'lights' )", '' ],
 ];
 const match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '', list = mutants.filter( m => m[ 0 ].includes( match ) );
