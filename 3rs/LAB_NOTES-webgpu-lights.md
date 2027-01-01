@@ -1,0 +1,24 @@
+# Lab notes: many lights (webgpu/lights, 2027-01-01)
+
+M1 Max, headless Chrome, 1080p, a floor and 400 instanced boxes, `bench-lights/run.mjs`. Whole frame in ms (queue done to queue done), median of the rounds; each round a browser of its own, ways in turns. Thresholds off (`on: 1`).
+
+| range 5, 3 rounds | 16 | 32 | 64 | 256 | 1024 |
+|---|---|---|---|---|---|
+| moving: stock | 5.63 | 15.92 | 43.11 | 179.9 | did not finish in a hold of 290 s |
+| moving: ours, `lights` off | 5.59 | 15.92 | 43.02 | 179.2 | |
+| moving: ours | 4.15 | 4.37 | 4.98 | 5.84 | 9.12 |
+| still: stock / off / ours | 5.09 / 5.14 / 4.36 | 15.05 / 15.59 / 4.71 | 43.02 / 43.11 / 4.51 | 179.3 / 178.8 / 5.64 | - / - / 8.50 |
+| pixels of 2,073,600 off by 1 | 1 | 1 | 4 | 3 | (RTX 3060: 1) |
+
+| moving, 2 rounds, stock / ours | 16 | 32 | 64 | 256 |
+|---|---|---|---|---|
+| range 15 | 4.73 / 4.79 | 14.81 / 4.96 | 41.68 / 5.37 | 179.4 / 10.84 |
+| range 200: every light everywhere | 4.64 / 6.38 | 14.86 / 8.55 | 41.79 / 11.54 | 178.4 / 19.55 |
+
+- *Break-even* (an earlier draft of the grid, 1 to 3 rounds): 4 lights 4.06 / 4.88, 8 lights 4.51 / 4.41, 16 lights 5.27 / 4.42. Hence 16 and 10. Loss at 16 where every range covers the scene: 1.3 to 1.7 ms.
+- *First frame*: 256 lights 680 ms (up to 5 s with a cold shader cache), ours 70 ms. RTX 3060, 1024 lights: 36 s and 0.4 s.
+- *JavaScript*: 2.0 to 2.4 ms against stock's 1.2 to 2.7 up to 64 lights; 256: 3.2 against 0.7; 1024: 4.4. The grid is 0.3 ms of that at 256 (in Node, on another machine). The rest is not explained; it may be waiting inside the submit, which a frame of 180 ms does outside of it.
+- *The loop itself is faster than the unrolled shader*, with the same sums: see range 200. So lights without a range would gain too (not built: they do not count towards the threshold).
+- First draft: one grid, 65,536 entries or 256 per light, overflow to "everywhere". 1024 lights of range 15: 542 everywhere, 10.8 ms of JavaScript. With wide cells: 10, and 1.6 ms.
+- Found on the way: a storage buffer is not uploaded on a SHARED refresh (still objects, moving lights); three's plain materials have no `lights` field (the first "identical" pictures had never used the grid); bump and specular maps were sampled inside the loop, and WGSL refused one of the shaders; the position of an import changes the text of three's shaders.
+- Size: +9.8 kB minified, +4.5 kB gzip on `Three.WebGPU.js` (0.9%). Static: a render is synchronous, and arriving late would build all materials twice.
