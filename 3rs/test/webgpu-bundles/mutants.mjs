@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one guard of the bundles ( or one field in the notes of materials ) taken out; some case must notice.
-//   node 3rs/test/webgpu-bundles/mutants.mjs [--oracle DIR] [--fields | --guards] [--match REGEXP] [--texts]      Exit 1 if one survives that is not named in `known`
+//   node 3rs/test/webgpu-bundles/mutants.mjs [--oracle DIR] [--fields | --guards] [--match REGEXP] [--texts] [--not-known]      Exit 1 if one survives that is not named in `known`
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -152,7 +152,7 @@ for ( const [ whole, a ] of text.matchAll( /same[CVE]\( n\.(\w+), m\.\1 \)/g ) )
 const seen = new Set(), only = fields.filter( x => ! seen.has( x[ 0 ] ) && seen.add( x[ 0 ] ) );
 const { fieldCases } = await import( './fields.mjs' ), { cases } = await import( './cases.mjs' ), names = Object.keys( fieldCases );
 
-const match = new RegExp( opt( 'match' ) ?? '' ), list = [ ...( args.includes( '--fields' ) ? [] : guards ), ...( args.includes( '--guards' ) ? [] : only ) ].filter( m => match.test( m[ 0 ] ) );
+const match = new RegExp( opt( 'match' ) ?? '' ), list = [ ...( args.includes( '--fields' ) ? [] : guards ), ...( args.includes( '--guards' ) ? [] : only ) ].filter( m => match.test( m[ 0 ] ) && ! ( args.includes( '--not-known' ) && known[ m[ 0 ] ] ) );
 if ( list.length === 0 ) { console.log( 'no mutant of that name' ); process.exit( 2 ); }
 
 const tmp = fs.mkdtempSync( path.join( opt( 'tmp' ) ?? os.tmpdir(), '3rs-bundle-mutants-' ) );

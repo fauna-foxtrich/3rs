@@ -14,7 +14,7 @@ const PHYSICAL = { clearcoat: 1, sheen: 1, iridescence: 1, anisotropy: 1, transm
 const kinds = {
 	Standard: T => new T.MeshStandardMaterial(), StandardMaps: ( T, v ) => new T.MeshStandardMaterial( Object.fromEntries( MAPPED.map( k => [ k, v[ k ].other() ] ) ) ),
 	Glass: T => new T.MeshStandardMaterial( { transparent: true, opacity: 0.5, polygonOffset: true, side: T.DoubleSide } ), Offset: T => new T.MeshBasicMaterial( { polygonOffset: true, side: T.DoubleSide } ),
-	Tested: ( T, v ) => new T.MeshStandardMaterial( { alphaTest: 0.1, map: v.map.other(), bumpMap: v.bumpMap.other(), displacementMap: v.displacementMap.other() } ),
+	Clear: T => new T.MeshStandardMaterial( { transparent: true, opacity: 0.5 } ), Tested: ( T, v ) => new T.MeshStandardMaterial( { alphaTest: 0.1, map: v.map.other(), bumpMap: v.bumpMap.other(), displacementMap: v.displacementMap.other() } ),
 	PhysicalPlain: T => new T.MeshPhysicalMaterial( { clearcoat: 1, sheen: 1, iridescence: 1, diffuseRoughness: 0.2, retroreflectivity: 0.2 } ), PhysicalRough: ( T, v ) => new T.MeshPhysicalMaterial( { iridescence: 1, iridescenceThicknessMap: v.map.other(), diffuseRoughness: 1, diffuseRoughnessMap: v.map.other() } ),
 	Physical: T => new T.MeshPhysicalMaterial( PHYSICAL ), PhysicalMaps: ( T, v ) => new T.MeshPhysicalMaterial( { ...PHYSICAL, ...Object.fromEntries( Object.keys( v ).filter( k => k.endsWith( 'Map' ) && ! MAPPED.includes( k ) && ! [ 'gradientMap', 'specularMap' ].includes( k ) ).slice( 0, 8 ).map( k => [ k, v[ k ].other() ] ) ) } ),
 	PhysicalMapped: ( T, v ) => new T.MeshPhysicalMaterial( { clearcoat: 1, sheen: 1, iridescence: 1, ...Object.fromEntries( [ 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'iridescenceMap', 'iridescenceThicknessMap', 'sheenColorMap', 'sheenRoughnessMap', 'specularColorMap', 'specularIntensityMap' ].map( k => [ k, v[ k ].other() ] ) ) } ),
@@ -22,7 +22,7 @@ const kinds = {
 	Line: T => new T.LineBasicMaterial(), Dashed: T => Object.assign( new T.LineDashedMaterial(), { dashOffset: 0.1 } ), Points: T => new T.PointsMaterial(),
 };
 
-const COUNT = { Basic: 27, Dashed: 23, Glass: 39, Lambert: 38, Line: 19, Matcap: 28, Normal: 24, Offset: 27, Phong: 40, Physical: 75, PhysicalMapped: 75, PhysicalMaps: 75, PhysicalPlain: 75, PhysicalRough: 75, Points: 20, Standard: 39, StandardMaps: 39, Tested: 39, Toon: 35 }; // of fields ( FIELDS=1 says them )
+const COUNT = { Basic: 27, Clear: 39, Dashed: 23, Glass: 39, Lambert: 38, Line: 19, Matcap: 28, Normal: 24, Offset: 27, Phong: 40, Physical: 75, PhysicalMapped: 75, PhysicalMaps: 75, PhysicalPlain: 75, PhysicalRough: 75, Points: 20, Standard: 39, StandardMaps: 39, Tested: 39, Toon: 35 }; // of fields ( FIELDS=1 says them )
 
 export const fieldCases = {};
 

@@ -187,7 +187,19 @@ Seen from outside: an accessor on a material's field is read once per material a
 Switch: `__3RS.off: ['bundles']`. Counters: `bundleCoverage`, `bundleWhy`, `bundleChanged` (why an object was three's), `bundleShy`, `bundleRefused`. `__3RS.bundleTuning`, read at import, sets the constants: for tests only.
 Checks: `3rs/test/webgpu-bundles/run.mjs` (needs the draw oracle), `mutants.mjs`; `3rs/bench-webgpu/bundles/` times whole frames and compares pixels on a real adapter.
 
-NUMBERS
+**What it brings.** M1 Max, Chrome, 1280 × 720, whole frame from queue done to queue done, ms, median of three rounds in turns. Stock / without bundles / with. Pixels that differ from stock, in three pictures of each: 0.
+
+| | still | camera moves | 1 % move | all move |
+|---|---|---|---|---|
+| 10,000, one material | 19.3 / 9.3 / **3.8** | 22.7 / 15.1 / **4.8** | 19.6 / 11.0 / **5.2** | 45.0 / 21.1 / **9.0** |
+| 10,000, a material each | 23.5 / 20.7 / **6.6** | 35.4 / 31.9 / **8.9** | 25.6 / 22.4 / **7.9** | 48.3 / 34.9 / **13.6** |
+| 500, one material | 0.72 / 0.66 / **0.44** | 0.88 / 0.76 / **0.50** | 0.77 / 0.72 / **0.50** | 1.74 / 1.05 / **0.62** |
+| 500, a material each | 1.03 / 1.09 / **0.49** | 1.21 / 1.19 / **0.58** | 1.10 / 1.14 / **0.57** | 1.81 / 1.34 / **0.68** |
+
+10,000 of 96 kinds (8 shapes, 12 materials): camera goes round 26.1 / 18.6 / **8.3**, camera turns 26.3 / 15.7 / **7.3**. With shadows (one round; the shadow map takes today's path): still 38.0 / 23.3 / **15.4**.
+Where nothing can be won, 10,000 with a material each, without / with: every material changes in every frame 27.97 / 28.47 (+1.8 %: the frames in which it is tried again); every object in another place of the order 45.0 / **13.2**;
+a callback on every object 19.44 / 19.43.
+LATE
 
 **What could come next.** Kinds in changing order (many geometries or materials, the camera moves) are drawn one by one: about 2.8 of 7.6 ms with 96 kinds. To put opaque draws in order of kind would save most of that,
 but equal depths must resolve as in stock, for which intersecting bounds are not test enough (depth is rounded: far away, objects that do not touch have equal depths), and on GPUs without hidden
