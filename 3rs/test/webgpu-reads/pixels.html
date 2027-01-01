@@ -2,6 +2,7 @@
 import { cases } from './cases.mjs';
 import { recordCases, recordProgram } from './record.mjs';
 import { meetProgram } from './meet.mjs';
+import { valueCases, valueProgram } from './values.mjs';
 import { pipeCases, pipeProgram } from './pipestate.mjs';
 import { nodeCases, nodeProgram } from './nodes.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
@@ -18,7 +19,7 @@ let rafs = []; window.requestAnimationFrame = f => rafs.push( f ); window.cancel
 window.play = async ( name, tree, pool, both ) => {
 
 	rafs = [];
-	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Pipe: pipeProgram, Nodes: nodeProgram, Kinds: kindProgram, Meet: meetProgram, Lists: seed => fromLists( listProgram( + seed ) ) }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : name.startsWith( 'lists_' ) ? fromLists( listCases[ name.slice( 6 ) ][ 0 ] ) : cases[ name ] ?? recordCases[ name ] ?? pipeCases[ name ] ?? kindCases[ name ] ?? nodeCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
+	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Pipe: pipeProgram, Nodes: nodeProgram, Kinds: kindProgram, Meet: meetProgram, Values: valueProgram, Lists: seed => fromLists( listProgram( + seed ) ) }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : name.startsWith( 'lists_' ) ? fromLists( listCases[ name.slice( 6 ) ][ 0 ] ) : cases[ name ] ?? recordCases[ name ] ?? valueCases[ name ] ?? pipeCases[ name ] ?? kindCases[ name ] ?? nodeCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );

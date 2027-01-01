@@ -12,6 +12,7 @@ import { serve } from '../../bench-survey/server.mjs';
 import { pristine } from '../../stock.mjs';
 import { cases } from './cases.mjs';
 import { recordCases } from './record.mjs';
+import { valueCases } from './values.mjs';
 import { nodeCases } from './nodes.mjs';
 import { pipeCases } from './pipestate.mjs';
 import { kindCases } from './kinds.mjs';
@@ -25,7 +26,7 @@ const stock = opt( 'stock' ) ?? pristine();
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 'package.json' ) )( 'puppeteer' );
 const srv = await serve( { '/@here/': here + '/', '/@lists/': path.resolve( here, '../webgpu-lists' ) + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': path.resolve( opt( 'tree', root ) ) + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
-const lists = args.includes( '--lists' ), both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( pipeCases ), ...Object.keys( kindCases ), ...Object.keys( nodeCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ), ...( lists ? Object.keys( listCases ).filter( n => n !== 'compiled' ).map( n => 'lists_' + n ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomRecord', 'randomPipe', 'randomMeet', 'randomKinds', 'randomNodes', ...( lists ? [ 'randomLists' ] : [] ) ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+const lists = args.includes( '--lists' ), both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( valueCases ), ...Object.keys( pipeCases ), ...Object.keys( kindCases ), ...Object.keys( nodeCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ), ...( lists ? Object.keys( listCases ).filter( n => n !== 'compiled' ).map( n => 'lists_' + n ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomValues', 'randomRecord', 'randomPipe', 'randomMeet', 'randomKinds', 'randomNodes', ...( lists ? [ 'randomLists' ] : [] ) ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
 const nopool = args.includes( '--nopool' ), kernel = {}, records = {}, pipes = {}; // what the page's kernel took ( project.js, record.js, pipestate.js ), summed over the browsers
 const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
 let unsteady = 0, bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords, lastPipes, reload = true;
