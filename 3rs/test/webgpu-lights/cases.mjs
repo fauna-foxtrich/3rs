@@ -33,8 +33,9 @@ export const cases = {
 	nodeDerivatives: [ plain( T => { const m = new T.MeshPhysicalNodeMaterial(), { texture, uv, vec3, fwidth } = T.TSL, t = noise( T, 3 ); m.sheenNode = texture( t, uv().mul( 7 ) ).rgb; m.sheenRoughnessNode = fwidth( uv().x.mul( 90 ) ).clamp( .1, 1 ); m.clearcoatNode = texture( t, uv().mul( 5 ) ).g; m.clearcoatRoughnessNode = texture( t, uv().mul( 3 ) ).r; m.clearcoatNormalNode = texture( t, uv().mul( 9 ) ).xyz.sub( .5 ).normalize(); m.specularColorNode = texture( t, uv().mul( 4 ) ).rgb; m.specularIntensityNode = texture( t, uv().mul( 6 ) ).b; m.iorNode = texture( t, uv() ).r.add( 1.2 ); return m; } ), 'on' ],
 	flat: [ plain( T => new T.MeshStandardMaterial( { flatShading: true, side: T.DoubleSide, transparent: true, opacity: .7 } ) ), 'on' ],
 	// 150 lights in one place: more than the 64 of three's addon, and each must be there
-	crowd: [ plain( std, 150, { wide: 1.5, range: 3.5, power: .6 } ), c => c.handled > 0 && c.everywhere === 0 ],
+	crowd: [ plain( std, 150, { wide: 1.5, range: 2.2, power: 1.5 } ), c => c.handled > 0 && c.everywhere === 0 && c.wide < 20 ],
 	crowdFar: [ plain( std, 150, { wide: 1.5, range: 9, power: .6 } ), 'on' ],
+	wideLights: [ plain( std, 40, { range: 11, power: 6 } ), c => c.handled > 0 && c.wide > 10 ],
 	huge: [ plain( std, 24, { range: 1000, power: 3 } ), 'on' ],
 	onlySpots: [ ( T, { rnd } ) => { const scene = new T.Scene(); wall( T, std( T ), scene ); const ls = spots( T, rnd, 30, scene, { penumbra: () => rnd() < .4 ? 0 : rnd() } ); return { scene, camera: view( T ), frame: move( ls ) }; }, 'on' ],
 	spotEdges: [ ( T, { rnd } ) => { const scene = new T.Scene(); wall( T, std( T ), scene ); const ls = spots( T, rnd, 30, scene, { angle: () => [ 1.5707, 2, 2.9, .01, Math.PI / 4 ][ Math.floor( rnd() * 5 ) ], penumbra: () => [ 0, 1, 1.4, 2.5 ][ Math.floor( rnd() * 4 ) ] } ); return { scene, camera: view( T ), frame: move( ls ) }; }, 'on' ],
@@ -65,7 +66,10 @@ export const cases = {
 	msaa: [ plain( std ), 'on', { antialias: true } ],
 	mrt: [ but( ( T, { scene, camera }, { renderer } ) => { const p = new T.RenderPipeline( renderer ), pass = T.TSL.pass( scene, camera ); pass.setMRT( T.TSL.mrt( { output: T.TSL.output, normal: T.TSL.normalView } ) ); p.outputNode = pass.getTextureNode( 'output' ).add( pass.getTextureNode( 'normal' ).mul( .2 ) ); return { draw( r ) { p.render(); } }; } ), c => c.handled > 0 ],
 	// drawn somewhere else than where it is: the pixel says nothing about the place
-	vertexNode: [ plain( T => { const m = new T.MeshStandardNodeMaterial( { roughness: .6, side: T.DoubleSide } ), { vec4, uv, positionLocal } = T.TSL; m.vertexNode = vec4( positionLocal.xy.mul( .06 ), .5, 1 ); m.normalNode = T.TSL.vec3( 0, .8, .6 ); return m; } ), 'on' ],
+	vertexNode: [ plain( T => { const m = new T.MeshStandardNodeMaterial( { roughness: .6, side: T.DoubleSide } ), { vec4, positionLocal, modelViewProjection } = T.TSL; m.vertexNode = modelViewProjection.mul( vec4( .7, 1.3, 1, 1 ) ).add( vec4( positionLocal.z, 0, 0, 0 ) ); return m; } ), 'on' ],
+
+	// drawn in the picture, but by its place far beside it: the shader must look at all lights
+	vertexNodeAway: [ ( T, x ) => { const p = plain( std )( T, x ), { vec4, positionLocal, cameraProjectionMatrix, positionWorld } = T.TSL, m = new T.MeshStandardNodeMaterial( { roughness: .6, side: T.DoubleSide } ); m.contextNode = T.TSL.context( { positionView: T.TSL.cameraViewMatrix.mul( vec4( positionWorld, 1 ) ).xyz } ); m.vertexNode = vec4( positionLocal.xy.mul( .3 ), .1, 1 ); const q = new T.Mesh( new T.PlaneGeometry( 4, 4 ), m ); q.position.set( 40, 1, 10 ); q.frustumCulled = false; p.scene.add( q ); points( T, x.rnd, 1, p.scene, { range: 9, power: 90, wide: 0 } ).forEach( l => l.position.set( 40, 1.5, 12 ) ); return p; }, 'on' ],
 
 	ownLighting: [ ( T, x ) => { class Mine extends T.Lighting {} x.renderer.lighting = new Mine(); return plain( std )( T, x ); }, 'lighting' ],
 	ownCreateNode: [ ( T, x ) => { const l = x.renderer.lighting, f = l.createNode; l.createNode = function ( a ) { return f.call( this, a ); }; return plain( std )( T, x ); }, 'lighting' ],
@@ -85,9 +89,37 @@ export const cases = {
 	camera: [ but( ( T, { camera } ) => ( { frame( f ) { camera.position.x = f * 4 - 10; camera.lookAt( 0, 0, 0 ); camera.fov = 40 + f * 8; camera.updateProjectionMatrix(); } } ) ), 'on' ],
 	// a static bundle keeps what it was recorded with; the objects beside it go on
 	bundle: [ ( T, x ) => { const p = plain( std )( T, x ), g = new T.BundleGroup(); g.add( ...p.scene.children.filter( o => o.isMesh ).slice( 3, 8 ) ); p.scene.add( g ); return p; }, 'on' ],
+	bundleLater: [ ( T, x ) => { const p = plain( std )( T, x ), g = new T.BundleGroup(); g.add( ...p.scene.children.filter( o => o.isMesh ).slice( 0, 6 ) ); p.scene.add( g ); return { ...p, frame( f ) { p.frame( f ); if ( f === 3 ) points( T, x.rnd, 12, p.scene ); } }; }, 'on' ],
+	// pipelines made ahead are the ones the first frame needs
+	compiled: [ but( ( T, { scene, camera }, { renderer } ) => ( { before: () => renderer.compileAsync( scene, camera ) } ) ), c => c.handled > 0 && c.declined === 0 && c.late === 0 ],
+	compiledFew: [ ( T, x ) => { const p = plain( std, 2 )( T, x ); p.ls.slice( 3 ).forEach( l => { l.visible = false; } ); return { ...p, before: () => x.renderer.compileAsync( p.scene, p.camera ) }; }, c => c.handled === 0 && c.late === 0, {}, { on: 16, off: 10 } ],
+	volume: [ but( ( T, { scene } ) => { const m = new T.VolumeNodeMaterial(); m.steps = 6; m.scatteringNode = () => T.TSL.float( .2 ); const b = new T.Mesh( new T.BoxGeometry( 8, 5, 8 ), m ); b.position.y = 2.5; scene.add( b ); return {}; }, 12 ), c => c.handled > 0 && c.materials > 0 ],
 	instanced: [ but( ( T, { scene, mat } ) => { const m = new T.InstancedMesh( new T.SphereGeometry( .6, 12, 8 ), mat, 30 ), a = new T.Matrix4(); for ( let i = 0; i < 30; i ++ ) m.setMatrixAt( i, a.makeTranslation( i % 6 * 4 - 10, 1, Math.floor( i / 6 ) * 4 - 8 ) ); scene.add( m ); return {}; } ), 'on' ],
 	group: [ ( T, { rnd } ) => { const scene = new T.Group(); wall( T, std( T ), scene ); points( T, rnd, 30, scene ); return { scene, camera: view( T ) }; }, 'on' ],
 	meshRoot: [ ( T, { rnd } ) => { const scene = new T.Mesh( new T.BoxGeometry(), std( T ) ); wall( T, std( T ), scene ); points( T, rnd, 30, scene ); return { scene, camera: view( T ) }; }, 'scene' ],
 	environment: [ but( ( T, { scene } ) => { const t = new T.DataTexture( new Uint8Array( 32 * 16 * 4 ).map( ( _, i ) => i % 4 === 3 ? 255 : i / 9 % 255 ), 32, 16 ); t.mapping = T.EquirectangularReflectionMapping; t.needsUpdate = true; scene.environment = t; scene.environmentIntensity = .4; scene.fog = new T.Fog( 0x223344, 10, 40 ); return {}; } ), 'on' ],
 	switchedOff: [ plain( std ), c => c.handled === 0 && c.declined === 0, {}, {}, [ 'lights' ] ],
+
+	// a scene by lot: materials, camera, lights that move, change, come and go. --only random --seeds N
+	random: [ ( T, { rnd, renderer } ) => {
+
+		const pick = a => a[ Math.floor( rnd() * a.length ) ], scene = new T.Scene(), mats = [ std( T ), new T.MeshPhongMaterial( { bumpMap: noise( T, 1 ), bumpScale: 3 } ), new T.MeshLambertMaterial( { color: 0xaaccee } ), new T.MeshPhysicalMaterial( { clearcoat: .7, sheen: .5, sheenColor: 0xff9966, roughness: .4, normalMap: noise( T, 2 ) } ), new T.MeshToonMaterial(), new T.MeshStandardMaterial( { transparent: true, opacity: .6, side: T.DoubleSide, flatShading: true } ) ];
+		const objects = wall( T, pick( mats ), scene ); for ( const o of objects ) { o.material = pick( mats ); o.castShadow = o.receiveShadow = true; }
+		const ls = [ ...points( T, rnd, 2 + Math.floor( rnd() * 60 ), scene, { range: pick( [ 1, 4, 12 ] ), power: 8 } ), ...spots( T, rnd, 2 + Math.floor( rnd() * 20 ), scene, { range: pick( [ 5, 20 ] ), penumbra: () => pick( [ 0, 1, rnd() ] ) } ) ];
+		const camera = rnd() < .3 ? new T.OrthographicCamera( - 14, 14, 8, - 8, pick( [ - 20, .1 ] ), 80 ) : new T.PerspectiveCamera( pick( [ 30, 60, 110 ] ), 16 / 9, pick( [ .01, .5, 3 ] ), pick( [ 40, 1e4 ] ) );
+		const look = () => { camera.position.set( rnd() * 16 - 8, 1 + rnd() * 12, 4 + rnd() * 14 ); camera.lookAt( rnd() * 6 - 3, 0, rnd() * 6 - 3 ); }; look();
+		const other = view( T ), twice = rnd() < .3;
+		return { scene, camera, frame( f ) {
+
+			if ( f === 0 ) return;
+			if ( rnd() < .5 ) look();
+			for ( const l of ls ) { const w = rnd(); if ( w < .5 ) l.position.x += rnd() * 2 - 1; else if ( w < .6 ) l.visible = ! l.visible; else if ( w < .65 ) l.distance = pick( [ 0, 2, 9, 60 ] ); else if ( w < .7 ) l.intensity = rnd() * 30; }
+			if ( rnd() < .2 ) { const l = pick( ls ); l.castShadow = ! l.castShadow; }
+			if ( rnd() < .3 ) { const l = pick( ls ); l.parent ? l.removeFromParent() : scene.add( l ); }
+			for ( const o of objects ) if ( rnd() < .3 ) o.position.y = rnd() * 2;
+			if ( rnd() < .2 ) pick( objects ).material = pick( mats );
+
+		}, draw( r ) { r.render( scene, camera ); if ( twice ) { r.autoClear = false; r.setViewport( 200, 10, 110, 70 ); r.render( scene, other ); r.setViewport( 0, 0, 320, 180 ); r.autoClear = true; } } };
+
+	}, c => c.handled > 0 || c.reasons.few > 0 || c.declined === 0, {}, { on: 12, off: 8 } ],
 };

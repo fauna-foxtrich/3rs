@@ -1,0 +1,69 @@
+// Have grid.mjs and run.mjs teeth? Each mutant is this tree with one guard of the organ "lights" broken; the named check must notice.
+//   node 3rs/test/webgpu-lights/mutants.mjs [--match TEXT] [--texts] [--real]      Exit 1 if one survives. --texts: only whether each still finds its text
+import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' ), args = process.argv.slice( 2 );
+const G = 'src/wasm/lightgrid.js', L = 'src/wasm/lights.js', R = 'src/renderers/common/Renderer.js', GRID = null;
+const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other text
+	[ 'the largest circle of the sphere is taken too small', GRID, G, 'Math.sqrt( Math.max( R * R - off * off, 0 ) )', 'Math.sqrt( Math.max( R * R - off * off, 0 ) ) * .9' ],
+	[ 'only the near side of a slice counts', GRID, G, 'x0 = Math.min( x0 * near1, x0 * far1 ) + ox', 'x0 = x0 * near1 + ox' ],
+	[ 'the projection is taken for a symmetric one', GRID, G, 'ox = persp ? - P[ 8 ] : P[ 12 ]', 'ox = 0' ],
+	[ 'a mirrored projection', GRID, G, 'let x0 = px > 0 ? cx - rs : cx + rs, x1 = px > 0 ? cx + rs : cx - rs', 'let x0 = cx - rs, x1 = cx + rs' ],
+	[ 'nearer than the grid there is no light', GRID, G, 'lowest = begin; low = ALL;', 'lowest = begin;' ],
+	[ 'lights behind the camera are forgotten', GRID, G, 'behind = true; continue;', 'continue;' ],
+	[ 'a light without a range has radius 0', GRID, G, 'd > 0 && r < 1e15', 'd >= 0 && r < 1e15' ],
+	[ 'NaN is a place', GRID, G, ' && Number.isFinite( x + y + z ) ? r', ' ? r' ],
+	[ 'a wide cone is bounded as a narrow one', GRID, G, 'const wide = angle > Math.PI / 4,', 'const wide = false,' ],
+	[ 'so is one of more than 90 degrees', GRID, G, 'angle < Math.PI / 2 && penumbra', 'angle < Math.PI && penumbra' ],
+	[ 'a penumbra wider than the cone', GRID, G, 'penumbra >= 0 && penumbra <= 1', 'true' ],
+	[ 'what does not fit is dropped', GRID, G, 'every[ i ] = 1; nr = first; cells = 0;', 'nr = first; cells = 0;' ],
+	[ 'no wide cells: lists longer than the buffer', GRID, G, 'if ( cells > PER_LIGHT ) {', 'if ( false ) {' ],
+	[ 'of the slices in a wide cell only the first counts', GRID, G, 'c = Math.max( c, rects[ q + 3 ] );', 'c = c || rects[ q + 3 ];' ],
+	[ 'the wide cell is not read', 'wideLights', L, 'wide = list( around )', 'wide = list( int( EMPTY ) )' ],
+	[ 'at most 64 lights in a cell', 'crowd', L, 'b.add( int( own.y ) ).toVar()', 'b.add( int( own.y.min( 64 ) ) ).toVar()' ],
+	[ 'lights everywhere are not read', 'mixedRange', L, 'select( cell.equal( ALL ), int( 0 ), int( grid.z ) )', 'int( 0 )' ],
+	[ 'outside the grid: the nearest cell', 'vertexNodeAway', L, 'abs( ndc.x ).lessThanEqual( 1.002 )', 'abs( ndc.x ).lessThanEqual( 1e9 )' ],
+	[ 'the buffer waits for an object to be refreshed', 'stillObjects', L, 'renderer._attributes.update( attribute, AttributeType.STORAGE );', '' ],
+	[ 'a nested render writes into the same buffer', 'nested', L, 'depth = renderer._callDepth;', 'depth = 0;' ],
+	[ 'after a nested render its node goes on', 'nested', R, 'lightsNode._clustered = clusteredBefore;', '' ],
+	[ 'color and range at every render', 'twice', L, 'if ( v.frame !== frameId )', 'if ( true )' ],
+	[ 'a shadow is no reason', 'shadows', L, 'if ( light.castShadow === true || light.colorNode )', 'if ( light.colorNode )' ],
+	[ 'nor a color node', 'lightColorNode', L, 'if ( light.castShadow === true || light.colorNode )', 'if ( light.castShadow === true )' ],
+	[ 'nor a projected map', 'lightMap', L, 'SpotLightNode && ! light.map', 'SpotLightNode' ],
+	[ 'nor a light node of another class', 'ies', L, 'light._lightNode === SpotLightNode && ! light.map', 'light.isSpotLight && ! light.map' ],
+	[ 'every lit material suits', 'ownModel,toon', L, 'return from != null && _models.has( from.setupLightingModel );', 'return true;' ],
+	[ 'a list of lights of the material\'s own is not asked for', 'ownLightsNode', L, 'if ( material.isNodeMaterial === true && ( material.lights !== true || material.lightsNode ) ) return false;', '' ],
+	[ 'a subclass of Lighting is overruled', 'ownLighting', L, 'lighting.constructor !== Lighting || ', '' ],
+	[ 'a patched Lighting too', 'ownCreateNode', L, ' || _stock.some( ( [ name, f ] ) => lighting[ name ] !== f )', '' ],
+	[ 'array cameras', 'arrayCamera', L, 'if ( camera.isArrayCamera === true ) return', 'if ( false ) return' ],
+	[ 'any projection', 'skewed', L, 'if ( projectionKind( camera.projectionMatrix.elements ) === 0 ) return', 'if ( false ) return' ],
+	[ 'bundles', 'bundleLater', R, 'lightsNode._clustered && this._currentRenderBundle === null', 'lightsNode._clustered' ],
+	[ 'compileAsync makes three\'s pipelines', 'compiled', R, 'choose( this, sceneRef, camera, renderList.lightsNode ); // 3rs\n\n			//', '//' ],
+	[ 'no second threshold', 'threshold', L, 'node?.on === true ? until + 1 : from', 'from' ],
+	[ 'it never ends', 'threshold', L, 'if ( node !== undefined ) node.on = false;\n		return before;', 'return before;' ],
+	[ 'the buffer does not grow', 'grows', L, 'this.plain.length > this.capacity', 'this.capacity === 0' ],
+	[ 'nor do the materials know', 'grows', L, 'hash( this.id, this.capacity, super.customCacheKey() )', 'hash( this.id, super.customCacheKey() )' ],
+	[ 'the normal is made in the loop', 'bump,flatMaps', L, 'normalView.toStack();', '' ],
+	[ 'the specular map too', 'specularMap', L, 'if ( lightingModel.specular === true ) materialSpecularStrength.toStack();', '' ],
+	[ 'the normal of the clear coat too', 'onlyClearcoatMap', L, 'if ( lightingModel.clearcoat === true ) clearcoatNormalView.toStack();', '' ],
+	[ 'the switch', 'switchedOff', L, " || organOff( 'lights' )", '' ],
+];
+const match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '', list = mutants.filter( m => m[ 0 ].includes( match ) );
+const tmp = fs.mkdtempSync( path.join( process.env.MUTANTS_DIR || os.tmpdir(), '3rs-lights-mutants-' ) ); let alive = 0;
+fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
+const play = check => { const r = spawnSync( process.execPath, check === GRID ? [ path.join( here, 'grid.mjs' ), '--tree', tmp, '--scenes', '400' ] : [ path.join( here, 'run.mjs' ), '--tree', tmp, '--only', check, ...( args.includes( '--real' ) ? [ '--real' ] : [] ) ], { encoding: 'utf8' } ); return { ...r, ran: /; \d+ bad\.$/m.test( r.stdout ) }; };
+try {
+
+	if ( ! args.includes( '--texts' ) ) for ( const check of [ GRID, [ ...new Set( list.filter( m => m[ 1 ] ).flatMap( m => m[ 1 ].split( ',' ) ) ) ].join() ].filter( c => c !== '' ) ) { const r = play( check ); console.log( 'unchanged:', r.stdout.trim().split( '\n' ).pop() ); if ( r.status !== 0 || ! r.ran ) { console.log( r.stdout.slice( 0, 2000 ), r.stderr.slice( 0, 500 ), 'FAILS: no mutant was tried' ); process.exitCode = 2; } }
+	if ( ! process.exitCode ) for ( const [ name, check, file, from, to ] of list ) {
+
+		const at = path.join( tmp, file ), was = fs.readFileSync( at, 'utf8' );
+		if ( was.split( from ).length !== 2 ) { alive ++; console.log( 'NO SUCH TEXT', name ); continue; }
+		if ( args.includes( '--texts' ) ) continue;
+		fs.writeFileSync( at, was.replace( from, () => to ) ); const r = play( check ); fs.writeFileSync( at, was );
+		if ( r.status === 0 || ! r.ran ) alive ++;
+		console.log( ! r.ran ? 'NO RESULT ' + r.stderr.slice( 0, 300 ) : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', check ?? 'grid', r.status ? ( r.stdout.match( /^(BAD.*?,|scene \d+: light \d+ is missing|a light twice|the buffer is too small).*/m )?.[ 0 ] ?? '' ).slice( 0, 130 ) : '' );
+
+	}
+	if ( ! process.exitCode ) { console.log( `${list.length - alive} of ${list.length} ${args.includes( '--texts' ) ? 'find their text, none was tried' : 'killed'}` ); process.exitCode = alive ? 1 : 0; }
+
+} finally { fs.rmSync( tmp, { recursive: true } ); }

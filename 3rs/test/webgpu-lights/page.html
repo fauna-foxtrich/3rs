@@ -8,7 +8,7 @@ window.play = async ( name, tree, seed = 7 ) => {
 	const [ program, , options = {}, lights = { on: 4, off: 2 }, off = [] ] = cases[ name ]; // most cases are about the picture, not about the threshold
 	globalThis.__3RS ??= {}; __3RS.lights = lights; __3RS.off = off; delete __3RS.lightStats;
 	const T = { ...await import( tree + 'src/Three.WebGPU.js' ) }; T.TSL = T.TSL ?? await import( tree + 'src/Three.TSL.js' );
-	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), errors = [], frames = []; let loops = 0;
+	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), errors = [], frames = []; let loops = 0, late = 0;
 	// in the loop over the lights nothing may ask for derivatives, also not by sampling a texture that has mipmaps without saying the level
 	const make = device.createShaderModule; device.createShaderModule = function ( d ) { const at = d.code.indexOf( 'clusteredLights' ) < 0 ? - 1 : d.code.lastIndexOf( 'for ( var' ); if ( at > 0 ) { let n = 0, e = d.code.indexOf( '{', at ); do { const c = d.code[ e ++ ]; n += c === '{' ? 1 : c === '}' ? - 1 : 0; } while ( n > 0 && e < d.code.length ); for ( const m of d.code.slice( at, e ).matchAll( /.*(textureSample(?!Level|Grad)|dpdx|dpdy|fwidth).*/g ) ) errors.push( 'DERIVATIVE IN THE LOOP: ' + m[ 0 ].trim().slice( 0, 160 ) ); loops ++; } return make.call( this, d ); };
 	const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
@@ -24,6 +24,8 @@ window.play = async ( name, tree, seed = 7 ) => {
 	try {
 
 		const P = program( T, { renderer, rnd } );
+		const pipeline = device.createRenderPipeline; device.createRenderPipeline = function ( d ) { late ++; return pipeline.call( this, d ); };
+		if ( P.before ) { await countersOf( tree ); await P.before(); late = 0; }
 		for ( let f = 0; f < FRAMES; f ++ ) {
 
 			await new Promise( r => setTimeout( r ) ); { const q = rafs; rafs = []; for ( const r of q ) r( f * 16 ); }
@@ -38,14 +40,15 @@ window.play = async ( name, tree, seed = 7 ) => {
 	} catch ( e ) { errors.push( 'threw ' + e.stack.slice( 0, 600 ) ); } finally { console.error = error; }
 
 	/* everywhere, listed: of the last render */ const now = key(), stats = now && { reasons: {} };
-	if ( now ) { for ( const k in now ) if ( k !== 'reasons' ) stats[ k ] = k === 'everywhere' || k === 'listed' ? now[ k ] : now[ k ] - ( before?.[ k ] ?? 0 ); for ( const k in now.reasons ) { const d = now.reasons[ k ] - ( before?.reasons[ k ] ?? 0 ); if ( d ) stats.reasons[ k ] = d; } }
-	device.destroy(); return { loops, frames, errors, stats, pipelines, adapter: adapter.info.vendor + ' ' + adapter.info.architecture };
+	if ( now ) { for ( const k in now ) if ( k !== 'reasons' ) stats[ k ] = k === 'everywhere' || k === 'listed' || k === 'wide' ? now[ k ] : now[ k ] - ( before?.[ k ] ?? 0 ); for ( const k in now.reasons ) { const d = now.reasons[ k ] - ( before?.reasons[ k ] ?? 0 ); if ( d ) stats.reasons[ k ] = d; } }
+	device.destroy(); return { loops, late, frames, errors, stats, pipelines, adapter: adapter.info.vendor + ' ' + adapter.info.architecture };
 
 };
 const countersOf = async tree => tree === '/@stock/' ? null : ( await import( tree + 'src/wasm/lights.js' ) ).coverage;
+// late: pipelines made while drawing, beyond stock's
 window.compare = async ( name, seed ) => {
 
-	const a = await window.play( name, '/@stock/', seed ), b = await window.play( name, '/@new/', seed ), r = { stock: a.errors, here: b.errors, stats: b.stats && { ...b.stats, loops: b.loops }, adapter: b.adapter, differ: 0, max: 0, worst: - 1, lit: 0, changed: 0, pipelines: [ a.pipelines.join(), b.pipelines.join() ] };
+	const a = await window.play( name, '/@stock/', seed ), b = await window.play( name, '/@new/', seed ), r = { stock: a.errors, here: b.errors, stats: b.stats && { ...b.stats, loops: b.loops, late: Math.max( 0, b.late - a.late ) }, adapter: b.adapter, differ: 0, max: 0, worst: - 1, lit: 0, changed: 0, pipelines: [ a.pipelines.join(), b.pipelines.join() ] };
 	for ( let f = 0; f < FRAMES; f ++ ) { const p = a.frames[ f ], q = b.frames[ f ]; if ( ! p || ! q ) { r.max = 999; continue; } let n = 0;
 		for ( let i = 0; i < p.length; i += 4 ) { const d = Math.max( Math.abs( p[ i ] - q[ i ] ), Math.abs( p[ i + 1 ] - q[ i + 1 ] ), Math.abs( p[ i + 2 ] - q[ i + 2 ] ) ); if ( d ) { n ++; if ( d > r.max ) { r.max = d; r.worst = f; } } if ( p[ i ] + p[ i + 1 ] + p[ i + 2 ] > 120 ) r.lit ++; if ( f && p[ i ] !== a.frames[ f - 1 ][ i ] ) r.changed ++; } r.differ = Math.max( r.differ, n ); }
 	return r;

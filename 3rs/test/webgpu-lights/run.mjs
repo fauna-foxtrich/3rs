@@ -24,7 +24,7 @@ for ( let k = 0; k < names.length; k ++ ) for ( let seed = 7; seed < 7 + + opt( 
 
 	const name = names[ k ], want = cases[ name ][ 1 ]; let r; try { r = await page.evaluate( ( n, s ) => window.compare( n, s ), name, seed ); } catch ( e ) { bad ++; console.log( name, 'FAILED', e.message.slice( 0, 200 ) ); count = 0; continue; }
 	const c = r.stats, ran = c !== null && ( typeof want === 'function' ? want( c ) : want === 'on' ? c.handled > 0 && c.declined === 0 && c.updates > 0 : c.handled === 0 && c.reasons[ want ] > 0 ), same = r.max <= 1 && r.differ <= 320 * 180 * .005;
-	const news = r.here.filter( e => ! r.stock.includes( e ) ), shows = r.lit > 300 && ( [ 'disabled' ].includes( name ) || r.lit > 300 );
+	const news = r.here.filter( e => ! r.stock.includes( e ) ), shows = r.lit > 300;
 	( adapters[ r.adapter ] ??= [] ).push( 1 ); most = Math.max( most, r.differ ); worst = Math.max( worst, r.max );
 	const ok = ran && same && news.length === 0 && ( shows || name === 'disabled' ); if ( ! ok ) bad ++;
 	if ( ! ok || log ) console.log( ( ok ? 'ok   ' : 'BAD  ' ) + name.padEnd( 15 ), seed, `differ ${r.differ} by ${r.max}${r.max ? ' (frame ' + r.worst + ')' : ''}, lit ${r.lit}, changed ${r.changed}`, ran ? '' : 'NOT AS WANTED', JSON.stringify( c ), news.length ? 'ERRORS ' + news.slice( 0, 2 ).join( ' | ' ) : '', r.stock.length ? 'stock too: ' + r.stock[ 0 ].slice( 0, 150 ) : '' );

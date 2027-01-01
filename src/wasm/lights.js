@@ -10,7 +10,7 @@
 // Switch: globalThis.__3RS = { off: [ 'lights' ] } (or off: true), read at every render. __3RS.lights = { on, off }: the numbers of lights below.
 // Counters: coverage. Checks: 3rs/test/webgpu-lights/. Words: 3rs/WEBGPU-SEAM.md, "Many lights".
 import { organOff } from './slab.js';
-import { STRIDE, POS, DISTANCE, COLOR, DECAY, DIR, SPOT, CONE, PENUMBRA, HEADER, RECORD, ALL, EMPTY, FIRST, NX, NY, projectionKind, bound, assign, sizeFor } from './lightgrid.js';
+import { STRIDE, POS, DISTANCE, COLOR, DECAY, DIR, SPOT, CONE, PENUMBRA, HEADER, RECORD, ALL, EMPTY, FIRST, FIRST_WIDE, NX, NY, WIDE, WX, WY, projectionKind, bound, assign, sizeFor } from './lightgrid.js';
 import Lighting from '../renderers/common/Lighting.js';
 import { AttributeType } from '../renderers/common/Constants.js';
 import StorageBufferAttribute from '../renderers/common/StorageBufferAttribute.js';
@@ -34,7 +34,7 @@ import MeshPhysicalNodeMaterial from '../materials/nodes/MeshPhysicalNodeMateria
 import { Vector3 } from '../math/Vector3.js';
 
 /** Renders with the grid / with many lights, but three's way, and why. `materials`: draws in clustered renders that took three's node. */
-export const coverage = { handled: 0, declined: 0, reasons: {}, materials: 0, updates: 0, everywhere: 0, listed: 0, grown: 0 };
+export const coverage = { handled: 0, declined: 0, reasons: {}, materials: 0, updates: 0, everywhere: 0, wide: 0, listed: 0, grown: 0 };
 
 // ranged lights at which the grid begins, and at which it ends again: a change compiles the materials anew ( break-even: 3rs/LAB_NOTES-webgpu-lights.md )
 const FROM = 16, UNTIL = 10;
@@ -67,7 +67,6 @@ class ClusteredLights extends LightsNode {
 		this.values = values; // light -> what three's light node would show in this frame
 		this.lights = new Float64Array( 0 );
 		this.capacity = 0;
-		this.listed = 0;
 		this.attribute = null;
 		this.buffer = null;
 		this.updateType = NodeUpdateType.RENDER;
@@ -84,9 +83,8 @@ class ClusteredLights extends LightsNode {
 
 			if ( this.attribute !== null ) { this.attribute.dispose(); coverage.grown ++; }
 			this.capacity = Math.max( 64, 2 ** Math.ceil( Math.log2( this.plain.length ) ) );
-			this.listed = Math.max( 65536, this.capacity * 256 );
 			this.lights = new Float64Array( this.capacity * STRIDE );
-			this.attribute = new StorageBufferAttribute( new Float32Array( 4 * sizeFor( this.capacity, this.listed ) ), 4 );
+			this.attribute = new StorageBufferAttribute( new Float32Array( 4 * sizeFor( this.capacity ) ), 4 );
 			this.buffer = storage( this.attribute, 'vec4' ).toReadOnly().setGroup( renderGroup ).setName( 'clusteredLights' );
 
 		}
@@ -148,7 +146,7 @@ class ClusteredLights extends LightsNode {
 
 		}
 
-		const used = assign( attribute.array, this.listed, L, plain.length, camera.projectionMatrix.elements, camera.near, coverage );
+		const used = assign( attribute.array, L, plain.length, camera.projectionMatrix.elements, camera.near, coverage );
 
 		attribute.clearUpdateRanges();
 		attribute.addUpdateRange( 0, used );
@@ -187,7 +185,7 @@ class ClusteredLights extends LightsNode {
 			const ndc = position.xy.mul( view.xy ).div( select( persp, depth, float( 1 ) ) ).add( view.zw ).toVar();
 			const slice = floor( select( persp, log2( max( depth, 1e-30 ) ), depth ).mul( slices.z ).add( slices.w ) ).toVar();
 			const tile = clamp( floor( ndc.mul( .5 ).add( .5 ).mul( vec2( NX, NY ) ) ), vec2( 0 ), vec2( NX - 1, NY - 1 ) );
-			const cell = int( ALL ).toVar();
+			const cell = int( ALL ).toVar(), around = int( EMPTY ).toVar();
 
 			If( depth.lessThan( slices.y ), () => {
 
@@ -199,18 +197,20 @@ class ClusteredLights extends LightsNode {
 
 			} ).ElseIf( abs( ndc.x ).lessThanEqual( 1.002 ).and( abs( ndc.y ).lessThanEqual( 1.002 ) ), () => {
 
-				cell.assign( int( tile.x.add( tile.y.add( max( slice, 0 ).mul( NY ) ).mul( NX ) ) ).add( FIRST ) );
+				const x = int( tile.x ).toVar(), y = int( tile.y ).toVar(), z = int( max( slice, 0 ) ).toVar();
+				cell.assign( x.add( y.add( z.mul( NY ) ).mul( NX ) ).add( FIRST ) );
+				around.assign( x.div( WIDE ).add( y.div( WIDE ).add( z.div( WIDE ).mul( WY ) ).mul( WX ) ).add( FIRST_WIDE ) );
 
 			} );
 
-			const pair = at( int( where.x ).add( cell.div( 2 ) ) ).toVar();
-			const list = select( cell.mod( 2 ).equal( 0 ), pair.xy, pair.zw ).toVar();
-			const everywhere = select( cell.equal( ALL ), int( 0 ), int( grid.z ) ).toVar(); // they are in ALL
-			const first = int( list.x ).sub( everywhere ).toVar(), base = int( where.y ).toVar();
+			// three lists, one after the other: everywhere ( whose lights are in ALL already ), the wide cell, the cell
+			const list = c => { const pair = at( int( where.x ).add( c.div( 2 ) ) ).toVar(); return select( c.mod( 2 ).equal( 0 ), pair.xy, pair.zw ).toVar(); };
+			const a = select( cell.equal( ALL ), int( 0 ), int( grid.z ) ).toVar(), wide = list( around ), own = list( cell ), base = int( where.y ).toVar();
+			const b = a.add( int( wide.y ) ).toVar(), skip = vec2( wide.x.sub( float( a ) ), own.x.sub( float( b ) ) ).toVar();
 
-			Loop( { start: int( 0 ), end: everywhere.add( int( list.y ) ).toVar(), type: 'int', condition: '<' }, ( { i } ) => {
+			Loop( { start: int( 0 ), end: b.add( int( own.y ) ).toVar(), type: 'int', condition: '<' }, ( { i } ) => {
 
-				const entry = base.add( i ).add( select( i.lessThan( everywhere ), int( 0 ), first ) ).toVar();
+				const entry = base.add( i ).add( select( i.lessThan( a ), int( 0 ), int( select( i.lessThan( b ), skip.x, skip.y ) ) ) ).toVar();
 				const light = int( at( entry.div( 4 ) ).element( entry.mod( 4 ) ) ).mul( RECORD ).add( HEADER ).toVar();
 
 				const place = at( light ).toVar(), shade = at( light.add( 1 ) ).toVar();
@@ -283,7 +283,7 @@ function against( renderer, scene, camera, lightsNode, lights ) {
 	const { lighting, backend } = renderer;
 	if ( lighting.constructor !== Lighting || lightsNode.constructor !== LightsNode || _stock.some( ( [ name, f ] ) => lighting[ name ] !== f ) ) return 'lighting';
 	if ( backend.isWebGPUBackend !== true ) return 'backend';
-	if ( backend.compatibilityMode === true || ! ( backend.device.limits.maxStorageBuffersPerShaderStage >= 4 ) || backend.device.limits.maxStorageBufferBindingSize < 16 * sizeFor( 2 * lights, 65536 + 512 * lights ) ) return 'limits';
+	if ( backend.compatibilityMode === true || ! ( backend.device.limits.maxStorageBuffersPerShaderStage >= 4 ) || backend.device.limits.maxStorageBufferBindingSize < 16 * sizeFor( Math.max( 64, 2 * lights ) ) ) return 'limits';
 	if ( scene.isScene !== true && scene.isGroup !== true ) return 'scene'; // they share one node, in all renderers
 	if ( camera.isArrayCamera === true ) return 'array camera';
 	if ( projectionKind( camera.projectionMatrix.elements ) === 0 ) return 'projection';

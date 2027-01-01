@@ -8,7 +8,7 @@ const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf
 const root = path.resolve( opt( 'tree', path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ) ) ), url = f => pathToFileURL( path.join( root, f ) );
 const G = await import( url( 'src/wasm/lightgrid.js' ) ), { PerspectiveCamera } = await import( url( 'src/cameras/PerspectiveCamera.js' ) ), { OrthographicCamera } = await import( url( 'src/cameras/OrthographicCamera.js' ) );
 const { WebGPUCoordinateSystem } = await import( url( 'src/constants.js' ) );
-const { STRIDE, NX, NY, NZ, ALL, EMPTY, FIRST } = G, f = Math.fround;
+const { STRIDE, NX, NY, NZ, WX, WY, WIDE, ALL, EMPTY, FIRST, FIRST_WIDE } = G, f = Math.fround;
 
 let s = + opt( 'seed', 1 ); const rnd = () => { s = ( s + 0x6D2B79F5 ) | 0; let t = Math.imul( s ^ ( s >>> 15 ), 1 | s ); t = ( t + Math.imul( t ^ ( t >>> 7 ), 61 | t ) ) ^ t; return ( ( t ^ ( t >>> 14 ) ) >>> 0 ) / 4294967296; };
 const between = ( a, b ) => a + rnd() * ( b - a ), log = ( a, b ) => a * ( b / a ) ** rnd(), pick = a => a[ Math.floor( rnd() * a.length ) ];
@@ -19,16 +19,22 @@ function lookup( F, x, y, z ) {
 	const nx = f( f( f( x * F[ 0 ] ) / w ) + F[ 2 ] ), ny = f( f( f( y * F[ 1 ] ) / w ) + F[ 3 ] );
 	const slice = Math.floor( f( f( ( persp ? f( Math.log2( Math.max( depth, 1e-30 ) ) ) : depth ) * F[ 6 ] ) + F[ 7 ] ) );
 	const tile = ( v, n ) => Math.min( Math.max( Math.floor( f( f( f( v * .5 ) + .5 ) * n ) ), 0 ), n - 1 );
-	let cell = ALL;
-	if ( depth < F[ 5 ] ) cell = F[ 9 ]; else if ( slice >= F[ 8 ] ) cell = EMPTY; else if ( Math.abs( nx ) <= f( 1.002 ) && Math.abs( ny ) <= f( 1.002 ) ) cell = tile( nx, NX ) + ( tile( ny, NY ) + Math.max( slice, 0 ) * NY ) * NX + FIRST;
-	const at = F[ 12 ] * 4 + cell * 2, every = cell === ALL ? 0 : F[ 10 ], list = [];
+	let cell = ALL, around = EMPTY;
+	if ( depth < F[ 5 ] ) cell = F[ 9 ]; else if ( slice >= F[ 8 ] ) cell = EMPTY; else if ( Math.abs( nx ) <= f( 1.002 ) && Math.abs( ny ) <= f( 1.002 ) ) {
+
+		const x = tile( nx, NX ), y = tile( ny, NY ), z = Math.max( slice, 0 ), w = v => Math.floor( v / WIDE );
+		cell = x + ( y + z * NY ) * NX + FIRST; around = w( x ) + ( w( y ) + w( z ) * WY ) * WX + FIRST_WIDE;
+
+	}
+
+	const every = cell === ALL ? 0 : F[ 10 ], list = [];
 	for ( let i = 0; i < every; i ++ ) list.push( F[ F[ 13 ] + i ] );
-	for ( let i = 0; i < F[ at + 1 ]; i ++ ) list.push( F[ F[ 13 ] + F[ at ] + i ] );
+	for ( const c of [ around, cell ] ) for ( let i = 0, at = F[ 12 ] * 4 + c * 2; i < F[ at + 1 ]; i ++ ) list.push( F[ F[ 13 ] + F[ at ] + i ] );
 	return { cell, list };
 
 }
 
-const scenes = + opt( 'scenes', 400 ), seen = { all: 0, empty: 0, cells: 0, far: 0, tests: 0, reached: 0, everywhere: 0, squeezed: 0 }; let bad = 0, listed = 0, possible = 0;
+const scenes = + opt( 'scenes', 400 ), seen = { all: 0, empty: 0, cells: 0, far: 0, tests: 0, reached: 0, everywhere: 0, wide: 0 }; let bad = 0, listed = 0, possible = 0;
 
 for ( let q = 0; q < scenes && bad < 5; q ++ ) {
 
@@ -53,9 +59,9 @@ for ( let q = 0; q < scenes && bad < 5; q ++ ) {
 
 	}
 
-	const room = rnd() < .3 ? 500 : 65536, F = new Float32Array( 4 * G.sizeFor( n, room ) ).fill( NaN ), stats = {}, used = G.assign( F, room, L, n, P, rnd() < .1 ? pick( [ NaN, - 1, 0, 1e9 ] ) : near, stats );
-	if ( used > F.length || stats.listed > room ) { bad ++; console.log( 'the buffer is too small', used, F.length, stats ); }
-	seen.everywhere += stats.everywhere; if ( room === 500 && stats.everywhere > 0 ) seen.squeezed ++;
+	const F = new Float32Array( 4 * G.sizeFor( n ) ).fill( NaN ), stats = {}, used = G.assign( F, L, n, P, rnd() < .1 ? pick( [ NaN, - 1, 0, 1e9 ] ) : near, stats );
+	if ( used > F.length ) { bad ++; console.log( 'the buffer is too small', used, F.length, stats ); }
+	seen.everywhere += stats.everywhere; seen.wide += stats.wide;
 
 	for ( let p = 0; p < 1500; p ++ ) {
 
@@ -94,7 +100,7 @@ for ( let q = 0; q < scenes && bad < 5; q ++ ) {
 
 }
 
-const idle = ! ( seen.all > 0 && seen.empty > 0 && seen.cells > seen.tests / 4 && seen.reached > seen.tests / 4 && seen.squeezed > 0 && seen.everywhere > 0 );
-console.log( `${scenes} scenes, ${seen.tests} points (${seen.cells} in cells, ${seen.all} outside the grid, ${seen.empty} where no light reaches), ${seen.reached} times a light reaches one, ${( 100 * listed / possible ).toFixed( 1 )}% of the lights listed per cell, ${seen.squeezed} scenes with too little room; ${bad} bad.` );
+const idle = ! ( seen.all > 0 && seen.empty > 0 && seen.cells > seen.tests / 4 && seen.reached > seen.tests / 4 && seen.wide > 0 && seen.everywhere > 0 );
+console.log( `${scenes} scenes, ${seen.tests} points (${seen.cells} in cells, ${seen.all} outside the grid, ${seen.empty} where no light reaches), ${seen.reached} times a light reaches one, ${( 100 * listed / possible ).toFixed( 1 )}% of the lights listed per cell, ${seen.wide} lights in wide cells, ${seen.everywhere} everywhere; ${bad} bad.` );
 if ( idle ) console.log( 'NOT EVERYTHING WAS TRIED', seen );
 process.exit( bad || idle ? 1 : 0 );
