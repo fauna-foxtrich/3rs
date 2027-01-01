@@ -48,6 +48,8 @@ class Page {
 
 		this.dirty = new Uint8Array( size / CHUNK );
 		this.isDirty = false;
+		this.unseen = 0; // address of as many bytes, set by the kernel where it has written without telling ( src/wasm/bundles.js ); 0: it does not
+		this.wanted = false; // draws that are to be submitted read the page: with what is `unseen`
 		this.top = 0; // bytes given out so far
 		this.used = 0; // slots in use
 
@@ -75,6 +77,27 @@ class Page {
 
 		this.buffer.destroy();
 		if ( this.address !== 0 ) slab.free( this.address );
+		if ( this.unseen !== 0 ) { slab.free( this.unseen ); this.unseen = 0; }
+
+	}
+
+	/** From here on the kernel may write blocks by itself. False: no memory. */
+	watch() {
+
+		if ( this.unseen !== 0 ) return true;
+		const n = this.size / CHUNK;
+		this.unseen = allocate( this, n );
+		if ( this.unseen === 0 ) return false;
+		slab.U8.fill( 0, this.unseen, this.unseen + n );
+		return true;
+
+	}
+
+	/** What the kernel has written goes out with the next flush. */
+	see() {
+
+		const { U8 } = slab, { unseen, dirty } = this;
+		for ( let i = 0, l = dirty.length; i < l; i ++ ) if ( U8[ unseen + i ] !== 0 ) { U8[ unseen + i ] = 0; dirty[ i ] = 1; this.isDirty = true; }
 
 	}
 
@@ -99,6 +122,7 @@ class PooledBlock {
 		this.size = size;
 		this.stride = stride;
 		this.own = null; // its own GPUBuffer, once somebody asked for it
+		this.entry = null; // src/wasm/bundles.js
 
 	}
 
@@ -125,6 +149,8 @@ class WebGPUUniformPool {
 		this.open = new Set(); // render contexts and compute groups begun and not submitted ( by identity: one whose render threw is begun again )
 		this.count = 0;
 		this.writes = 0; // writeBuffer() calls made, for tests
+		this.watched = false; // the kernel writes into pages by itself: src/wasm/bundles.js
+		this.wanted = []; // pages that are
 
 	}
 
@@ -193,6 +219,7 @@ class WebGPUUniformPool {
 	flush() {
 
 		const { queue } = this.backend.device;
+		for ( let i = 0; i < this.wanted.length; i ++ ) if ( this.wanted[ i ].unseen !== 0 ) { recordSettle(); this.wanted[ i ].see(); }
 
 		for ( const page of this.pages ) {
 
@@ -222,6 +249,21 @@ class WebGPUUniformPool {
 
 	}
 
+	/** A draw that is being recorded reads the page. */
+	want( page ) { if ( page.wanted === false ) { page.wanted = true; this.wanted.push( page ); } }
+
+	/** Likewise, each page that the object's blocks are in. */
+	wantOf( renderObject ) {
+
+		for ( const { bindings } of renderObject.getBindings() ) for ( let i = 0; i < bindings.length; i ++ ) {
+
+			const block = bindings[ i ].isNodeUniformsGroup === true ? this.backend.get( bindings[ i ] ) : null;
+			if ( block instanceof PooledBlock ) this.want( block.page );
+
+		}
+
+	}
+
 	/** What detached blocks hold now, their owners' writes included, into their slots. */
 	copy() {
 
@@ -237,7 +279,10 @@ class WebGPUUniformPool {
 	submitted( context ) {
 
 		this.open.delete( context );
-		if ( this.open.size > 0 || this.leaving.length === 0 ) return;
+		if ( this.open.size > 0 ) return;
+		for ( let i = 0; i < this.wanted.length; i ++ ) this.wanted[ i ].wanted = false;
+		this.wanted.length = 0;
+		if ( this.leaving.length === 0 ) return;
 
 		for ( const block of this.leaving ) {
 
@@ -298,6 +343,7 @@ class WebGPUUniformPool {
 	detach( block ) {
 
 		const { backend } = this;
+		if ( block.entry !== null ) block.entry.good = false;
 
 		block.own = backend._createUniformBuffer( block.binding, GPUBufferUsage.COPY_SRC );
 		backend.device.queue.writeBuffer( block.own, 0, block.page.words, block.offset / 4, block.size / 4 );

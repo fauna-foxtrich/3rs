@@ -21,11 +21,11 @@ import ReferenceBaseNode from '../nodes/accessors/ReferenceBaseNode.js';
 import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 import { answers } from './stockUpdate.js';
-import { R_VALUES, valuesFind, valuesLearn, valuesDue, valuesFree, valuesList, valuesChanged, valuesSwap, valuesCatchUp, wasLent } from './recordValues.js';
+import { R_VALUES, valuesFind, valuesLearn, valuesDue, valuesFree, valuesList, valuesChanged, valuesSwap, valuesCatchUp, valuesBehind, wasLent } from './recordValues.js';
 import { WEBGPU_WASM } from './webgpu.wasm.js';
 
 // u32 words of a record, see record.rs
-export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_WORDS = 138;
+export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_BEHIND = 137, R_WORDS = 138;
 export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
 export const P_WORLD = 1, P_NORMAL = 2;
 const CHUNK = 64;
@@ -81,6 +81,7 @@ class Record {
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 		this.mem = { at, values: 0, bytes: 0 }; // what goes back when it is dropped; `values`: what the block shows of its material ( u32 index, src/wasm/recordValues.js )
 		this.row = null; // the material's; null: three's way, with the observer's notes
+		this.auto = false; // the kernel publishes it unseen ( src/wasm/bundles.js ): what `values` lacks is in R_BEHIND too
 		this.lendable = false; // it shows values that an override material is lent
 
 	}
@@ -98,7 +99,7 @@ export function newRecord() {
 	}
 
 	const r = new Record( free.pop() );
-	MEM_U32[ r.at + R_VALUES ] = 0;
+	MEM_U32[ r.at + R_VALUES ] = MEM_U32[ r.at + R_BEHIND ] = 0;
 	left.register( r, r.mem, r );
 	return r;
 
@@ -310,8 +311,9 @@ export function recordSettle() {
 /** `binding.values` or `binding.buffer` is asked for while the record is ahead of them. */
 export function catchUp( binding ) {
 
-	const r = binding._ahead, { at, parts, world, normal } = r, F64 = MEM_F64;
-	binding._ahead = null; r.parts = 0;
+	const r = binding._ahead, { at, world, normal } = r, F64 = MEM_F64, parts = r.parts | MEM_U32[ at + R_BEHIND ];
+	if ( r.auto && parts === 0 && ( r.row === null || valuesBehind( r ) === false ) ) return;
+	binding._ahead = null; r.parts = MEM_U32[ at + R_BEHIND ] = 0;
 
 	const a = binding.values, b = binding.buffer;
 	const from = ( at + R_HALF >>> 1 ) + ( MEM_U32[ at + R_FLAGS ] & K_HALF ) * 25;
@@ -319,6 +321,7 @@ export function catchUp( binding ) {
 	if ( ( parts & P_WORLD ) !== 0 ) for ( let i = 0, o = world.offset; i < 16; i ++ ) b[ o + i ] = a[ o + i ] = F64[ from + i ];
 	if ( ( parts & P_NORMAL ) !== 0 ) for ( let i = 0; i < 9; i ++ ) { const o = normal.offset + ( i / 3 | 0 ) * 4 + i % 3; b[ o ] = a[ o ] = F64[ from + 16 + i ]; }
 	if ( r.row !== null ) valuesCatchUp( r, a, b );
+	if ( r.auto ) binding._ahead = r;
 
 }
 
@@ -380,7 +383,7 @@ export function recordForget( renderObject ) {
 	const r = renderObject._record;
 	if ( r === null || r.known === false ) return;
 
-	r.known = false;
+	r.known = false; r.auto = false;
 	const { at, data } = r, F64 = MEM_F64, e = data.worldMatrix.elements;
 	const from = ( at + R_HALF >>> 1 ) + ( MEM_U32[ at + R_FLAGS ] & K_HALF ) * 25;
 	for ( let i = 0; i < 16; i ++ ) e[ i ] = F64[ from + i ];
@@ -616,6 +619,7 @@ export function recordFree( renderObject ) {
 	if ( r === null ) return;
 	recordShown();
 	recordSettle(); // the page may still be read by commands already recorded
+	r.auto = false;
 	if ( r.binding !== null && r.binding._ahead === r ) catchUp( r.binding );
 	free1( r );
 	renderObject._record = null;

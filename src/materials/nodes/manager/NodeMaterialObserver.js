@@ -1141,6 +1141,12 @@ class NodeMaterialObserver {
 
 	}
 
+	geometryNote( geometry ) {
+
+		return this.getNote( _geometryNotes, geometry );
+
+	}
+
 	/**
 	 * Is the matrix all that has changed since the record was made? ( Or values of the material that are in wasm memory: src/wasm/recordValues.js )
 	 *

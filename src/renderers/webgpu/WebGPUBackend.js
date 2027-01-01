@@ -3,6 +3,7 @@ import { worldRead, worldStamp } from '../../wasm/slab.js'; // 3rs: an object's 
 // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
 
 import { recordFace } from '../../wasm/record.js';
+import { bundlesFlush, bundlesSettle } from '../../wasm/bundles.js';
 import { materialState, contextState, pipeCoverage } from '../../wasm/pipestate.js';
 import { GPUFeatureName, GPULoadOp, GPUStoreOp, GPUIndexFormat, GPUTextureViewDimension, GPUFeatureMap, GPUShaderStage } from './utils/WebGPUConstants.js';
 
@@ -1631,7 +1632,7 @@ class WebGPUBackend extends Backend {
 
 		}
 
-		if ( this.uniformPool !== null ) this.uniformPool.flush();
+		if ( this.uniformPool !== null ) { bundlesSettle( renderContext, this ); this.uniformPool.flush(); }
 
 		submit( this.device, renderContextData.encoder.finish() );
 
@@ -2321,6 +2322,7 @@ class WebGPUBackend extends Backend {
 		if ( drawParams === null ) return;
 
 		const bindings = renderObject.getBindings();
+		if ( renderObject._entry !== null && this.uniformPool.watched ) this.uniformPool.wantOf( renderObject ); // 3rs
 
 		// vertex buffers
 
@@ -3279,6 +3281,8 @@ class WebGPUBackend extends Backend {
 	 * @param {Vector4} rectangle - A four dimensional vector defining the origin and dimension of the copy.
 	 */
 	copyFramebufferToTexture( texture, renderContext, rectangle ) {
+
+		bundlesFlush( renderContext ); // 3rs: draws that were put off
 
 		const renderContextData = this.get( renderContext );
 
