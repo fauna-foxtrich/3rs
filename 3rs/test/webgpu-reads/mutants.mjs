@@ -188,7 +188,7 @@ const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', [ ..
 const kinds = [
 	[ 'kinds: a number lent to the shadow material is not looked at', R, 'if ( material[ scalars[ i ] ] !== scalars[ i + 1 ] ) return false;', ';' ],
 	[ 'kinds: a value of the user\'s in a shadow block is not seen', R, 'if ( r.maps.length > 0 || r.numbers.length > 0 ) return false;', '', 'const p = facts.propertyOf', 'if ( facts.propertyOf.has( u.nodeUniform.node ) === false ) continue;\n			const p = facts.propertyOf' ],
-	[ 'kinds: numbers lent to an override material', R, 'if ( lendable && ( renderObject._sourceMaterial !== null || wasLent( renderObject.material ) ) ) return false;', '' ],
+	[ 'kinds: numbers lent to an override material', R, 'const lendable = material !== null && facts.properties.some( p => LENT.includes( p ) );', 'const lendable = false;' ],
 	[ 'kinds: onBeforeShadow is quiet', SB, 'if ( onBeforeShadow !== stockBeforeShadow ) userRan();', '' ],
 	[ 'kinds: onAfterShadow is quiet', SB, 'if ( onAfterShadow !== stockAfterShadow ) userRan();', '' ],
 	[ 'kinds: the attributes of a still object in a shadow map', O, 'this.lookAtAttributes( renderObject );\n			recordSame', 'recordSame' ],

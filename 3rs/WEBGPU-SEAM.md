@@ -93,7 +93,8 @@ for an object that has not moved (so blocks that go stale in three go stale here
 | layout: length and offset of each uniform | builder states with the same ones | never given back |
 | `Values`: two halves of f64, which uniforms differ, which are due in the page, which `binding.values` lacks | record | compared with the row as `!==` does; if one number of a uniform differs all of it is taken, as in `UniformsGroup.update*` |
 
-- *One call.* At the top of a list the rows that it needed the last time are read, then `record_run` compares matrices and values. A row read again in the middle of a list (the epoch moved) has the kernel asked once more at the turn.
+- *One call.* At the top of a list the rows that it needed the last time are read, then `record_run` compares matrices and values. A row read again in the middle of a list (the epoch moved) has the kernel asked once more at the turn, if a value is another.
+  In practice each row is read twice a render: at the top, and again at its first object, since the once-a-render updates of the list's first object move the epoch. The comparison is still made once.
 - *Publishing* is that of the matrices: the halves swap, `record_put` writes into the pool's page before the submit. Without the pool, or if user code has the block's buffer, the changed uniforms are copied into `binding.buffer` in JavaScript, one range each.
 - *What is not in the row* but would show in a refresh has a count of its own (`structure`): textures of the material and their versions, `wireframe`, and for states with an environment `envMap`, `envMapIntensity`, `envMapRotation`. If it moved: three, whole.
 - `texture.matrix` is computed beside it, and brought up to date (`updateMatrix()`) only where three would do so: at the turn of an object it would refresh.
