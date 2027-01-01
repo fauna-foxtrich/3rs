@@ -5,6 +5,7 @@ import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodes
 import { valuesLent } from '../../wasm/recordValues.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
+import { choose, clusteredFor } from '../../wasm/lights.js';
 import RenderObjects from './RenderObjects.js';
 import Attributes from './Attributes.js';
 import Geometries from './Geometries.js';
@@ -1171,6 +1172,7 @@ class Renderer {
 			}
 
 			this.drawingPipeline.finishRenderList( renderList );
+			choose( this, sceneRef, camera, renderList.lightsNode ); // 3rs
 
 			//
 
@@ -1211,6 +1213,7 @@ class Renderer {
 
 			if ( this.opaque === true && opaqueObjects.length > 0 ) this._renderObjects( opaqueObjects, camera, sceneRef, lightsNode );
 			if ( this.transparent === true && transparentObjects.length > 0 ) this._renderTransparents( transparentObjects, transparentDoublePassObjects, camera, sceneRef, lightsNode );
+			lightsNode._clustered = null; // 3rs: each item has its node
 
 		} finally {
 
@@ -2240,6 +2243,7 @@ class Renderer {
 		if ( projected === 0 ) this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext );
 
 		this.drawingPipeline.finishRenderList( renderList );
+		const clusteredBefore = choose( this, scene, camera, renderList.lightsNode ); // 3rs
 
 		if ( this.sortObjects === true && projected !== 2 ) {
 
@@ -2342,6 +2346,7 @@ class Renderer {
 		this._currentRenderBundle = previousRenderBundle;
 
 		this.lighting.finishRender( scene );
+		lightsNode._clustered = clusteredBefore; // 3rs
 
 		//
 
@@ -4265,6 +4270,8 @@ class Renderer {
 	 */
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
+		if ( lightsNode._clustered && this._currentRenderBundle === null ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
+
 		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;
@@ -4379,6 +4386,8 @@ class Renderer {
 	 * @param {string} [passId] - An optional ID for identifying the pass.
 	 */
 	_createObjectPipeline( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
+
+		if ( lightsNode._clustered ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
 
 		// Store work items instead of promises - will be processed sequentially.
 		// The side is stored since the renderer might have changed it temporarily.
