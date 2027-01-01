@@ -30,6 +30,7 @@ const C_STAMP = 0, C_USED = 1, C_TAKEN = 2, C_WORDS = 4;
 const NONE = 0xffffffff, GROUPS = 1024, CELLS = 256;
 const FEW = 8; // shorter runs are not worth a Batch: three of its objects are drawn three's way
 const WAIT = 32; // scans until the next try, where changing the order has not helped
+const EMPTY = 4; // lists without a batch, one after the other, until only every WAITth is looked at
 const SMALL = 64; // nor is a list with fewer rows worth a scan
 const LOOK = 1024, LOOK_LONG = 256; // members of a list looked at in each scan ( of a longer list: fewer, in turn; they are far apart in memory ): has the application put an accessor of its own, or a Proxy's answer, over what was the kernel's?
 const LOOKS = 4; // at a batch that is being drawn
@@ -123,6 +124,7 @@ class Plan {
 		this.room = 0; // entries
 		this.rows = 0; // room for so many rows of a list
 		this.dull = 0; // times that the list is drawn until its single items are offered to the batcher again
+		this.empty = 0; // scans that found nothing, one after the other; from EMPTY on, negative: lists that are not looked at
 		this.orders = 0; this.wait = 0; // likewise of `order`; scans until the order is looked at again
 		this.groups = []; this.byPipeline = new Map();
 		this.cells = new Map(); this.freeCells = []; this.blocks = []; // ( addresses )
@@ -344,6 +346,7 @@ export function batchScan( c, ord, t, list, renderer, camera, run ) {
 	plan.ready = false;
 	if ( plan.busy > 0 ) { plan.made ++; return false; } // a render of this list inside itself
 	if ( renderer._batcher === null || plan.groups.length === 0 || kernel === null || organOff( 'batch-list' ) || organOff( 'record' ) ) return false;
+	if ( plan.empty < 0 ) { plan.empty ++; return false; }
 
 	// positions that three's code decides: lights, which only have to be told ( fill() in project.js ), or objects, which we leave to it
 
@@ -384,7 +387,8 @@ export function batchScan( c, ord, t, list, renderer, camera, run ) {
 
 	}
 
-	if ( members === 0 ) return false;
+	if ( members === 0 ) { if ( ++ plan.empty >= EMPTY && small() === false ) plan.empty = - WAIT; return false; }
+	plan.empty = 0;
 
 	plan.table = t; plan.objects = ord.objs; plan.geometries = c.geos; plan.materials = c.bmats; plan.opaque = opaque; plan.rest = rest;
 	planStats.members += members;

@@ -206,7 +206,9 @@ const kinds = [
 	[ 'kinds: assist: the range is not written', 'src/renderers/common/UniformsGroup.js', 'if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }', 'if ( known === 1 ) return true;' ],
 ];
 
-// objects that are drawn together ( batches.mjs ). Those of the kernel's side, 3rs/kernel/src/batch.rs, have to be built: 3rs/test/webgpu-reads/batch-kernel-mutants.sh
+// objects that are drawn together ( batches.mjs ). Those of the kernel's side, 3rs/kernel/src/batch.rs, have to be built: 3rs/test/webgpu-reads/batch-kernel-mutants.mjs
+// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
+// the epoch at the draw ( beforeUser() and `made` ); another target's entries ( the group's pipeline and notes ); beforeUser()'s flush and the last flush ( the pass's end flushes ); override materials and callbacks in refuse() ( no record, or no entry, for them ).
 const plans = 'src/wasm/batch.js', batcher = 'src/renderers/webgpu/utils/WebGPUBatcher.js';
 const batches = [
 	[ 'nothing is reported', 'src/wasm/touch.js', 'if ( h !== undefined ) MEM_U32', 'if ( false ) MEM_U32' ],
@@ -214,10 +216,9 @@ const batches = [
 	[ 'another material is not reported', 'src/wasm/cull.js', 'o[ kMaterial ] = m;\n	writes ++; if ( touchColumn !== null ) touched( o );', 'o[ kMaterial ] = m;\n	writes ++;' ],
 	[ 'receiveShadow is not reported', 'src/wasm/shadow.js', 'if ( touchColumn !== null ) touched( o );', '' ],
 	[ 'callbacks are not reported', plans, 'value( v ) ); touched( this ); planStats', 'value( v ) ); planStats' ],
-	[ 'count is not reported', plans, "'count', value( v ) ); touched( this );", "'count', value( v ) );" ],
-	[ 'callbacks for all are not noticed', plans, 'back = true; } else all = false;', 'back = true; }' ],
+	[ 'count is not reported', 'src/wasm/touch.js', 'this[ kCount ] = v; touched( this );', 'this[ kCount ] = v;' ],
 	[ 'callbacks given while nobody listened are not noticed', plans, 'if ( back ) heard ++;', '' ],
-	[ 'a static object joins', plans, '|| object.static === true ) return false;', ') return false;' ],
+	[ 'a static object joins', plans, '&& object.static !== true && object.count === 1;', '&& object.count === 1;' ],
 	[ 'a material may change its structure', plans, '|| cell.structure !== row.structure ) {', ') {' ],
 	[ 'a material may change its state', plans, 'number === 0 || late || cell.number !== number ||', 'late ||' ],
 	[ 'a material that changes in the middle of a list shows at once', plans, 'const late = cell.drawn === this.drawn &&', 'const late = false &&' ],
@@ -230,19 +231,14 @@ const batches = [
 	[ 'a list made again inside itself is not noticed', plans, '{ plan.made ++; return false; }', 'return false;' ],
 	[ 'no member is looked at', plans, 'export function batchLook( list, f ) {', 'export function batchLook( list, f ) { return true;' ],
 	[ 'one winding for all', plans, 'return MEM_U32[ r.at + R_FLAGS ] & K_CW;', 'return 0;' ],
-	[ 'a record learned again keeps its entries', 'src/wasm/record.js', 'U32[ at + R_AHEAD ] = U32[ at + R_SERIAL ] = U32[ at + R_SHOWN ] = 0;', 'U32[ at + R_AHEAD ] = U32[ at + R_SHOWN ] = 0;' ],
 	[ 'another run will do', plans, 'run.group !== g || run.data', 'run.data' ],
-	[ 'a group that has changed will do', plans, '|| b.since !== g.stamp ) return 0;', ') return 0;' ],
-	[ 'user code in the middle does not matter', plans, 'if ( b.epoch !== epoch ) {', 'if ( b.epoch !== b.epoch ) {' ],
-	[ 'what was entered for one target holds for another', plans, 'if ( plan.context !== context ) { plan.clear();', 'if ( plan.context !== context ) {' ],
-	[ 'callbacks see objects that are not drawn yet', batcher, 'beforeUser() { this.flush();', 'beforeUser() {' ],
-	[ 'an override material is not seen', plans, 'scene.overrideMaterial === null && ', '' ],
 	[ 'a render object function is not asked', plans, 'renderer._handleObjectFunction === renderer._renderObjectDirect && ', '' ],
 	[ 'the pages are not said to have changed', plans, 'if ( moved + valued > 0 ) batcher.pool.changed();', '' ],
+	[ 'the order of objects with polygon offset may change', plans, '&& material.polygonOffset !== true', '' ], [ 'the order of objects that write no colour may change', plans, '&& material.colorWrite === true', '' ],
 	[ 'any depth function may change places', plans, '&& ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth )', '' ],
-	[ 'depth is not asked for', batcher, "return 'depth';", 'void 0;' ], [ 'blending is not asked for', batcher, "return 'blending';", 'void 0;' ], [ 'callbacks are not asked for', batcher, "!== onAfterRender ) return 'callbacks';", '!== onAfterRender ) void 0;' ], [ 'kinds are not asked for', batcher, "return 'kind';", 'void 0;' ],
+	[ 'depth is not asked for', batcher, "return 'depth';", 'void 0;' ], [ 'blending is not asked for', batcher, "return 'blending';", 'void 0;' ], [ 'kinds are not asked for', batcher, "return 'kind';", 'void 0;' ],
 	[ 'other vertices will do', batcher, 'if ( vertexBuffers[ i ] !== run.vertexBuffers[ i ] ) return false;', '' ], [ 'other textures will do', batcher, 'if ( isSame( backend, a[ k ], b[ k ] ) === false ) return false;\n\n				} else', '\n				} else' ], [ 'another count will do', batcher, 'run.count === parameters.vertexCount && ', '' ],
-	[ 'another pipeline will do', batcher, 'run.pipeline === pipelineData.pipeline && ', '' ], [ 'an open run is not recorded at the end', B, 'if ( this.batcher !== null ) this.batcher.flush(); // 3rs', '' ]
+	[ 'another pipeline will do', batcher, 'run.pipeline === pipelineData.pipeline && ', '' ]
 ];
 const match = process.argv.includes( '--match' ) ? process.argv[ process.argv.indexOf( '--match' ) + 1 ] : ''; // only those with this in their name
 for ( const list of [ batches, mutants, pool, record, recordPool, notes, values, valuesPool, kinds, nodes, pipe ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
@@ -278,6 +274,7 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 	fs.writeFileSync( at, now );
 	let r = play( how ); if ( r.status === 0 && list === mutants ) r = play( [ ...how, '--no-record' ] ); // the draw records stand before some of the memos
 	if ( r.status === 0 && list === batches ) r = play( [ ...how, '--order', 'free', '--seed', '100' ] );
+	if ( r.status === 0 && list === batches ) { const o = spawnSync( process.execPath, [ path.join( here, 'batch-order.mjs' ), '--tree', tmp, '--random', '120' ], { encoding: 'utf8' } ); if ( o.status === 1 && /^\d+ programs/m.test( o.stdout ) ) { r = { ...o, ran: true, stdout: 'batchOrder DIFFERENT' }; } } // the oracle sees no ties between different shapes
 	fs.writeFileSync( at, was );
 	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|without|matrices|the case|of node)/gm ) ].map( m => m[ 1 ] );
 	if ( r.status === 0 || ! r.ran ) alive ++; // a run that does not reach its last line says nothing
