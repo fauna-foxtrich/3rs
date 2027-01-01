@@ -43,6 +43,7 @@ const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other
 	// Not here: the capacity in customCacheKey(); the buffer is a child node, whose key counts too. Nor a wrong ox / oy: grid and shader read the same numbers, it only costs time.
 	[ 'the normal is made in the loop', 'bump,flatMaps', L, 'normalView.toStack();', '' ],
 	[ 'the specular map too', 'specularMap', L, 'if ( lightingModel.specular === true ) materialSpecularStrength.toStack();', '' ],
+	[ 'shadow maps are given a node too', 'shadows', L, 'if ( scene.overrideMaterial && ', 'if ( false && ' ],
 	[ 'the switch', 'switchedOff', L, " || organOff( 'lights' )", '' ],
 ];
 const match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '', list = mutants.filter( m => m[ 0 ].includes( match ) );

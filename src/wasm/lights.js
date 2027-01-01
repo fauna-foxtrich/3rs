@@ -314,6 +314,8 @@ export function choose( renderer, scene, camera, lightsNode ) {
 
 	}
 
+	if ( scene.overrideMaterial && suits( scene.overrideMaterial, renderer.library ) === false ) return before; // shadow maps, depth passes: no light is asked for
+
 	let ranged = 0;
 	for ( const light of lights ) if ( light.distance > 0 && light.distance < Infinity && isPlain( light ) ) ranged ++;
 
