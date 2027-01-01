@@ -65,7 +65,7 @@ const S_ASK: u32 = 3; // three has to look: user code holds the matrix, or there
 const P_WORLD: u32 = 1;
 const P_NORMAL: u32 = 2;
 
-const X_W: u8 = 2; // Meta.exposed: user code holds the world Matrix4
+pub const X_W: u8 = 2; // Meta.exposed: user code holds the world Matrix4
 
 #[inline(never)]
 unsafe fn put_due(r: &mut Record) {

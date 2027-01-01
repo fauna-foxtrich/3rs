@@ -69,6 +69,7 @@ class Layout {
 		this.size = 0; // numbers
 		this.block = null; // the uniforms it was made from: all blocks of a builder state share them
 		this.uniforms = []; // of these, the material's
+		this.reads = null; this.textureReads = null; // functions, one for each property
 		this.kinds = []; this.properties = []; // where each comes from
 		this.textures = []; // properties with a texture of the block
 		this.environment = false; // it has the environment's values, which are the scene's or the material's
@@ -184,13 +185,20 @@ function readMatrix( row, t, i ) {
 
 }
 
+// m[ name ] with a name that changes from one field to the next is several times slower than m.name, and this runs for every material in every frame
+const READ = { color: m => m.color, emissive: m => m.emissive, specular: m => m.specular, opacity: m => m.opacity, roughness: m => m.roughness, metalness: m => m.metalness, emissiveIntensity: m => m.emissiveIntensity,
+	shininess: m => m.shininess, reflectivity: m => m.reflectivity, alphaTest: m => m.alphaTest, normalScale: m => m.normalScale, bumpScale: m => m.bumpScale, aoMapIntensity: m => m.aoMapIntensity, lightMapIntensity: m => m.lightMapIntensity,
+	map: m => m.map, normalMap: m => m.normalMap, roughnessMap: m => m.roughnessMap, metalnessMap: m => m.metalnessMap, aoMap: m => m.aoMap, emissiveMap: m => m.emissiveMap, alphaMap: m => m.alphaMap, lightMap: m => m.lightMap, bumpMap: m => m.bumpMap,
+	clearcoat: m => m.clearcoat, clearcoatRoughness: m => m.clearcoatRoughness, ior: m => m.ior, specularIntensity: m => m.specularIntensity, specularColor: m => m.specularColor };
+const readers = names => names.map( p => Object.hasOwn( READ, p ) ? READ[ p ] : m => m[ p ] );
+
 function readValues( row, m ) {
 
-	const { kinds, properties } = row.layout;
+	const { layout } = row, { kinds } = layout, properties = layout.reads ??= readers( layout.properties );
 
 	for ( let n = 0, i = row.at + 2 >>> 1; n < kinds.length; n ++ ) {
 
-		const v = m[ properties[ n ] ], kind = kinds[ n ];
+		const v = properties[ n ]( m ), kind = kinds[ n ];
 		if ( kind === NUMBER ) { if ( put( i, v ) === false ) return false; }
 		else if ( kind === COLOR ) { if ( ! v || v.isColor !== true || put( i, v.r ) === false || put( i + 1, v.g ) === false || put( i + 2, v.b ) === false ) return false; }
 		else if ( kind === VECTOR2 ) { if ( ! v || v.isVector2 !== true || put( i, v.x ) === false || put( i + 1, v.y ) === false ) return false; }
@@ -205,13 +213,13 @@ function readValues( row, m ) {
 
 function readRest( row, m ) {
 
-	const { layout, textures, versions, env } = row;
+	const { layout, textures, versions, env } = row, reads = layout.textureReads ??= readers( layout.textures );
 	let same = row.wireframe === m.wireframe;
 	row.wireframe = m.wireframe;
 
 	for ( let i = 0; i < textures.length; i ++ ) {
 
-		const t = m[ layout.textures[ i ] ], version = t ? t.version : 0;
+		const t = reads[ i ]( m ), version = t ? t.version : 0;
 		if ( t !== textures[ i ] || version !== versions[ i ] ) { textures[ i ] = t; versions[ i ] = version; same = false; }
 
 	}
@@ -219,9 +227,14 @@ function readRest( row, m ) {
 	if ( env !== null ) { // as NodeMaterialObserver.equalsMaterialData
 
 		const { envMap: t, envMapIntensity, envMapRotation: e } = m, map = !! t && t.isTexture === true;
-		const now = [ t, map ? t.version : 0, map ? row.observer.getTextureData( t )._version : 0, envMapIntensity, e ? e.x : 0, e ? e.y : 0, e ? e.z : 0, e ? e.order : '' ];
-		if ( now.some( ( v, i ) => v !== env[ i ] ) ) same = false;
-		row.env = now;
+		const version = map ? t.version : 0, bound = map ? row.observer.getTextureData( t )._version : 0, x = e ? e.x : 0, y = e ? e.y : 0, z = e ? e.z : 0, order = e ? e.order : '';
+
+		if ( env[ 0 ] !== t || env[ 1 ] !== version || env[ 2 ] !== bound || env[ 3 ] !== envMapIntensity || env[ 4 ] !== x || env[ 5 ] !== y || env[ 6 ] !== z || env[ 7 ] !== order ) {
+
+			same = false;
+			env[ 0 ] = t; env[ 1 ] = version; env[ 2 ] = bound; env[ 3 ] = envMapIntensity; env[ 4 ] = x; env[ 5 ] = y; env[ 6 ] = z; env[ 7 ] = order;
+
+		}
 
 	}
 

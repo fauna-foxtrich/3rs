@@ -28,7 +28,7 @@ const contexts = new WeakMap(); // render context -> Context
 
 class Row {
 
-	constructor( at ) { this.at = at; this.epoch = NaN; this.number = 0; }
+	constructor( at ) { this.at = at; this.epoch = NaN; this.number = 0; this.was = null; }
 
 }
 
@@ -110,8 +110,21 @@ export function materialNumber( material ) {
 	if ( organOff( 'pipestate' ) ) return 0;
 	const row = rowOf( material );
 	if ( row === null ) return 0;
-	if ( row.epoch !== epoch ) { row.number = read( material, row ); row.epoch = epoch; pipeCoverage.rows ++; }
+	if ( row.epoch !== epoch ) { if ( row.number === 0 || row.was === null || unchanged( material, row.was ) === false ) { row.number = read( material, row ); row.was = row.number === 0 ? null : _v.slice(); } row.epoch = epoch; pipeCoverage.rows ++; }
 	return row.number;
+
+}
+
+// what read() found, field by field: most materials are as they were, and there can be ten thousand
+function unchanged( m, v ) {
+
+	return v[ 0 ] === m.version && v[ 1 ] === m.transparent && v[ 2 ] === m.blending && v[ 3 ] === m.premultipliedAlpha &&
+		v[ 4 ] === m.blendSrc && v[ 5 ] === m.blendDst && v[ 6 ] === m.blendEquation && v[ 7 ] === m.blendSrcAlpha && v[ 8 ] === m.blendDstAlpha && v[ 9 ] === m.blendEquationAlpha &&
+		v[ 10 ] === m.colorWrite && v[ 11 ] === m.depthWrite && v[ 12 ] === m.depthTest && v[ 13 ] === m.depthFunc &&
+		v[ 14 ] === m.stencilWrite && v[ 15 ] === m.stencilFunc && v[ 16 ] === m.stencilFail && v[ 17 ] === m.stencilZFail && v[ 18 ] === m.stencilZPass &&
+		v[ 19 ] === m.stencilFuncMask && v[ 20 ] === m.stencilWriteMask &&
+		v[ 21 ] === m.polygonOffset && v[ 22 ] === m.polygonOffsetFactor && v[ 23 ] === m.polygonOffsetUnits &&
+		v[ 24 ] === m.side && v[ 25 ] === m.alphaToCoverage && v[ 26 ] === m.wireframe;
 
 }
 

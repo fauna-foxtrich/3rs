@@ -1,7 +1,7 @@
 // What do many ordinary meshes cost on stock three, on this tree without batches, and with them?
-//   STOCK_TREE=… CHROME=… PUPPETEER_FROM=… node 3rs/bench-batch/run.mjs [--rounds 3] [--frames 120] [--scenes name,…] [--only stock,without,with] [--raw]
+//   STOCK_TREE=… CHROME=… PUPPETEER_FROM=… node 3rs/bench-batch/run.mjs [--rounds 3] [--frames 120] [--scenes name,…] [--only stock,without,with] [--raw] [--profile]
 // frame: mean time from one frame's "the queue is done" to the next's ( no vsync ), so the slower of JavaScript and GPU; js: app's writes and render(); app: the writes alone.
-// Each way in a fresh browser, in turns. The last frame is drawn into a render target and compared with stock's, pixel by pixel.
+// Each way in a fresh browser, in turns. One more frame is drawn into a render target and compared with stock's, pixel by pixel.
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { serve } from '../bench-survey/server.mjs';
@@ -24,14 +24,24 @@ for ( const name of opt( 'scenes', Object.keys( scenes ).join() ).split( ',' ) )
 
 			const p = await b.newPage(); p.on( 'pageerror', e => console.log( 'pageerror', String( e ).slice( 0, 300 ) ) ); await p.goto( `http://127.0.0.1:${port}/@bench/page.html` ); await p.waitForFunction( () => window.ready );
 			const limits = await p.evaluate( o => window.setup( o ), { ...scenes[ name ], ...ways[ way ], frames: + opt( 'frames', 120 ) } ); if ( args.includes( '--limits' ) ) console.log( JSON.stringify( limits ) );
-			const r = await p.evaluate( () => window.go() ), px = Buffer.from( r.px, 'base64' ); let n = 0, most = 0;
+			const cdp = args.includes( '--profile' ) ? await p.createCDPSession() : null;
+			if ( cdp ) { await cdp.send( 'Profiler.enable' ); await cdp.send( 'Profiler.start' ); }
+			const r = await p.evaluate( () => window.go() );
+			if ( cdp ) {
+
+				const { profile } = await cdp.send( 'Profiler.stop' ), self = new Map(), by = new Map( profile.nodes.map( n => [ n.id, n ] ) ); let sum = 0;
+				profile.samples.forEach( ( id, i ) => { const c = by.get( id ).callFrame, k = ( c.functionName || '?' ) + ' ' + c.url.split( '/' ).at( - 1 ) + ':' + c.lineNumber, d = profile.timeDeltas[ i ]; if ( /^\((idle|program)/.test( k ) ) return; self.set( k, ( self.get( k ) ?? 0 ) + d ); sum += d; } );
+				console.log( name, way, 'profile', ( sum / 1000 ).toFixed( 0 ), 'ms:', [ ...self ].sort( ( a, b ) => b[ 1 ] - a[ 1 ] ).slice( 0, 24 ).map( ( [ k, v ] ) => `${ ( v / sum * 100 ).toFixed( 1 ) }% ${k}` ).join( ', ' ) );
+
+			}
+			const px = Buffer.from( r.px, 'base64' ); let n = 0, most = 0;
 			if ( way === 'stock' ) stock = px; else if ( stock !== null ) for ( let i = 0; i < px.length; i += 4 ) { const d = Math.max( ...[ 0, 1, 2, 3 ].map( c => Math.abs( px[ i + c ] - stock[ i + c ] ) ) ); if ( d ) n ++; most = Math.max( most, d ); }
-			const a = all[ way ] ??= { frame: [], js: [], app: [] }; for ( const k in a ) if ( Array.isArray( a[ k ] ) ) a[ k ].push( r[ k ] ); a.differ = Math.max( a.differ ?? 0, n ); a.most = Math.max( a.most ?? 0, most ); a.draws = r.draws; a.batches = r.batches; if ( r.errors.length ) console.log( name, way, 'ERRORS', r.errors );
+			const a = all[ way ] ??= { frame: [], js: [], app: [] }; for ( const k in a ) if ( Array.isArray( a[ k ] ) ) a[ k ].push( r[ k ] ); a.differ = Math.max( a.differ ?? 0, n ); a.most = Math.max( a.most ?? 0, most ); a.draws = r.draws; a.batches = r.batches; a.plans = r.plans; if ( r.errors.length ) console.log( name, way, 'ERRORS', r.errors );
 
 		} catch ( e ) { console.log( 'FAILED', name, way, String( e.message ).slice( 0, 300 ) ); } finally { await b.close(); }
 
 	}
-	for ( const way in all ) { const a = all[ way ], f = v => med( v ).toFixed( 2 ) + ( args.includes( '--raw' ) ? ' [' + v.map( x => x.toFixed( 2 ) ).join( ' ' ) + ']' : '' ); console.log( name.padEnd( 13 ), way.padEnd( 8 ), 'frame', f( a.frame ), ' js', f( a.js ), ' app', f( a.app ), way === 'stock' ? '' : ` pixels ${a.differ} by ${a.most}`, a.batches && way === 'with' ? JSON.stringify( a.batches ) : '' ); }
+	for ( const way in all ) { const a = all[ way ], f = v => med( v ).toFixed( 2 ) + ( args.includes( '--raw' ) ? ' [' + v.map( x => x.toFixed( 2 ) ).join( ' ' ) + ']' : '' ); console.log( name.padEnd( 13 ), way.padEnd( 8 ), 'frame', f( a.frame ), ' js', f( a.js ), ' app', f( a.app ), way === 'stock' ? '' : ` pixels ${a.differ} by ${a.most}`, a.batches && way === 'with' ? JSON.stringify( a.batches ) + JSON.stringify( a.plans ) : '' ); }
 
 }
 srv.close();

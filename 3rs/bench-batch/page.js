@@ -32,12 +32,13 @@ window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames 
 		const done = [], js = [], apps = [];
 		await new Promise( end => { let i = 0; const g = () => { if ( i ++ >= frames ) return end(); const x = performance.now(); app( f ++ ); const y = performance.now(); R.render( S, cam ); const e = performance.now(); js.push( e - x ); apps.push( y - x ); q.onSubmittedWorkDone().then( () => done.push( performance.now() ) ); requestAnimationFrame( g ); }; requestAnimationFrame( g ); } );
 		await q.onSubmittedWorkDone(); const k = done.length >> 2;
-		const rt = new T.RenderTarget( 1280, 720 ); R.setRenderTarget( rt ); app( f = 1000 ); if ( move.includes( 'm' ) ) for ( const m of meshes ) m.rotation.x = .5;
-		// twice: the pipelines for a render target are new, and so is the one of batches
-		R.render( S, cam ); await q.onSubmittedWorkDone(); await new Promise( r => setTimeout( r, 200 ) ); R.render( S, cam );
+		const rt = new T.RenderTarget( 1280, 720 ); R.setRenderTarget( rt ); if ( move.includes( 'm' ) ) for ( const m of meshes ) m.rotation.x = .5;
+		// five frames: the pipelines for a render target are new, and so is the one of batches, and then the list's plan. The last one is compared, and it has moved
+		for ( f = 996; f <= 1000; f ++ ) { app( f ); R.render( S, cam ); await q.onSubmittedWorkDone(); await new Promise( r => setTimeout( r, 100 ) ); }
 		const px = await R.readRenderTargetPixelsAsync( rt, 0, 0, 1280, 720 ); let b = ''; for ( let i = 0; i < px.length; i += 8192 ) b += String.fromCharCode( ...px.subarray( i, i + 8192 ) );
 		const s = tree.includes( 'new' ) ? ( await import( tree + 'src/renderers/webgpu/utils/WebGPUBatcher.js' ) ).batchStats : null;
-		return { frame: ( done.at( - 1 ) - done[ k ] ) / ( done.length - 1 - k ), js: mean( js ), app: mean( apps ), draws: R.info.render.drawCalls, batches: s && { ...s }, errors: errors.slice( 0, 2 ), px: btoa( b ) };
+		const pl = tree.includes( 'new' ) ? ( await import( tree + 'src/wasm/batch.js' ) ).planStats : null, plans = pl && { ...pl };
+		return { frame: ( done.at( - 1 ) - done[ k ] ) / ( done.length - 1 - k ), js: mean( js ), app: mean( apps ), draws: R.info.render.drawCalls, batches: s && { ...s }, plans, errors: errors.slice( 0, 2 ), px: btoa( b ) };
 
 	};
 	const l = R.backend.device.limits; return Object.fromEntries( [ 'maxStorageBuffersPerShaderStage', 'maxStorageBuffersInVertexStage', 'maxStorageBuffersInFragmentStage', 'maxStorageBufferBindingSize', 'maxBufferSize', 'minUniformBufferOffsetAlignment', 'minStorageBufferOffsetAlignment', 'maxInterStageShaderVariables', 'maxBindGroups' ].map( k => [ k, l[ k ] ] ) );

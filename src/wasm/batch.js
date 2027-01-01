@@ -28,6 +28,7 @@ const NONE = 0xffffffff, GROUPS = 1024, CELLS = 256;
 const FEW = 8; // shorter runs are not worth a Batch: three of its objects are drawn three's way
 const SMALL = 64; // nor is a list with fewer rows worth a scan
 const LOOK = 1024; // members of a list looked at in each scan, in turn: has the application put an accessor of its own, or a Proxy's answer, over what was the kernel's?
+const LOOKS = 4; // at a batch that is being drawn
 const SWEEP = 256; // scans after which groups and cells nobody has met are let go
 
 /** scans: lists looked at by the kernel; planned: batches it found; members: objects in them; taken: of these, drawn without JavaScript; broken: batches drawn three's way after all. */
@@ -308,7 +309,7 @@ export function batchScan( c, ord, t, list, renderer, run ) {
 	userRan(); // scene.onBeforeRender has run since anything was looked at
 	plan.scan ++;
 	if ( plan.scan % SWEEP === 0 ) plan.sweep();
-	plan.lookAtMaterials();
+	// materials are as they were at the last look: the next one is just before the draw ( batchDraw ), which finds what has changed
 
 	const { U32 } = slab, p = plan.mem.params >>> 2;
 	U32[ p + P_PERM ] = t.PERM * 4; U32[ p + P_SLOTS ] = t.OSLOT * 4; U32[ p + P_IDS ] = t.OID * 4; U32[ p + P_ENTRIES ] = plan.mem.entries; U32[ p + P_ROOM ] = plan.room; U32[ p + P_GROUPS ] = plan.mem.groups;
@@ -372,7 +373,7 @@ export function batchFill( list, context, push ) {
 		if ( g === NONE ) { for ( let j = start; j < start + rows; j ++ ) push( U32[ PERM + j ] ); continue; }
 
 		const b = plan.pool[ plan.used ++ ] ??= new Batch();
-		b.plan = plan; b.start = start; b.rows = rows; b.group = plan.groups[ g ]; b.since = b.group.stamp; b.epoch = epoch; b.context = context;
+		b.plan = plan; b.start = start; b.rows = rows; b.group = plan.groups[ g ]; b.since = b.group.stamp; b.epoch = NaN; b.context = context;
 		list.opaque.push( b );
 		planStats.planned ++;
 
@@ -419,21 +420,31 @@ export function batchDraw( b, renderer, camera, scene, lightsNode, passId ) {
 
 	};
 
-	// are the rows from j on what they were when the list was made, or are they still good?
+	// How many rows from j on are still good? Looked at again whenever code ran that may have changed something: once as a rule, a few times at most.
+
+	const runs = ( plan.mem.rows >>> 2 ) + plan.rows;
+	let looks = 0, at = 0;
+
 	const holds = j => {
 
 		const { run } = batcher;
-		if ( run === null || run.group !== g || run.data !== batcher.backend.get( plan.context ) || b.since !== g.stamp ) return false;
-		if ( b.epoch === epoch ) return true;
-		plan.lookAtMaterials();
-		slab.crossings ++;
-		const p = plan.mem.params, few = MEM_U32[ ( p >>> 2 ) + P_FEW ], runs = ( plan.mem.rows >>> 2 ) + plan.rows;
-		MEM_U32[ ( p >>> 2 ) + P_FEW ] = 1;
-		const members = kernel.batch_scan( p, j, end );
-		MEM_U32[ ( p >>> 2 ) + P_FEW ] = few;
-		if ( members !== end - j || MEM_U32[ ( p >>> 2 ) + P_COUNT ] !== 1 || MEM_U32[ runs ] !== g.index ) return false;
-		b.epoch = epoch;
-		return true;
+		if ( run === null || run.group !== g || run.data !== batcher.backend.get( plan.context ) || b.since !== g.stamp ) return 0;
+
+		if ( b.epoch !== epoch ) {
+
+			if ( looks ++ === LOOKS ) return 0;
+			plan.lookAtMaterials();
+			b.epoch = epoch; at = 0;
+			slab.crossings ++;
+			const few = ( plan.mem.params >>> 2 ) + P_FEW, was = MEM_U32[ few ];
+			MEM_U32[ few ] = 1;
+			kernel.batch_scan( plan.mem.params, j, end );
+			MEM_U32[ few ] = was;
+
+		}
+
+		while ( MEM_U32[ runs + at + 1 ] + MEM_U32[ runs + at + 2 ] <= j ) at += 3;
+		return MEM_U32[ runs + at ] === g.index ? MEM_U32[ runs + at + 1 ] + MEM_U32[ runs + at + 2 ] - j : 0;
 
 	};
 
@@ -444,32 +455,45 @@ export function batchDraw( b, renderer, camera, scene, lightsNode, passId ) {
 		one( j ++ );
 		if ( plan.clobbered ) return j - start;
 
-		if ( holds( j ) ) {
+		// the first object of a frame is often not known to the kernel ( nodes that are updated once for all had their turn with it ): the next one tells the group
+
+		if ( batcher.run !== null && batcher.run.group === null && j < end - 2 ) { one( j ++ ); if ( plan.clobbered ) return j - start; }
+
+		while ( j < end - 2 ) {
+
+			if ( holds( j ) < 3 ) {
+
+				if ( b.since !== g.stamp || looks > LOOKS || batcher.run === null || batcher.run.group !== g ) break;
+				one( j ++ ); // it has changed, or its neighbours have
+				if ( plan.clobbered ) return j - start;
+				continue;
+
+			}
 
 			batcher.quick = false;
 			one( j ++ );
 			if ( plan.clobbered ) return j - start;
+			if ( batcher.quick === false ) { plan.setGroup( g ); break; } // what has changed for this one has for all
 
-			if ( batcher.quick === false ) plan.setGroup( g ); // what has changed for this one has for all
-			else if ( holds( j ) ) {
+			// all but the last
 
-				// all but the last
-
-				const n = end - 1 - j, p = plan.mem.params >>> 2;
-				slab.crossings ++;
-				kernel.batch_take( plan.mem.params, j, end - 1 );
-				const moved = MEM_U32[ p + P_MOVED ], valued = MEM_U32[ p + P_VALUED ];
-				if ( moved + valued > 0 ) batcher.pool.changed();
-				coverage.handled += n; coverage.moved += moved; coverage.same += n - moved; partCoverage.materials += n; partCoverage.values += valued;
-				planStats.taken += n; g.used = plan.scan;
-				batcher.extend( ( plan.mem.rows >>> 2 ) + j, n, renderer.info );
-				j = end - 1;
-
-			}
+			const n = holds( j ) - 1;
+			if ( n < 1 ) continue;
+			const p = plan.mem.params >>> 2;
+			slab.crossings ++;
+			kernel.batch_take( plan.mem.params, j, j + n );
+			const moved = MEM_U32[ p + P_MOVED ], valued = MEM_U32[ p + P_VALUED ];
+			if ( moved + valued > 0 ) batcher.pool.changed();
+			coverage.handled += n; coverage.moved += moved; coverage.same += n - moved; partCoverage.materials += n; partCoverage.values += valued;
+			planStats.taken += n; g.used = plan.scan;
+			batcher.extend( ( plan.mem.rows >>> 2 ) + j, n, renderer.info );
+			j += n;
+			one( j ++ );
+			if ( plan.clobbered ) return j - start;
 
 		}
 
-		if ( j < end - 1 ) planStats.broken ++;
+		if ( j < end - 2 ) planStats.broken ++;
 
 	} else { planStats.broken ++; }
 

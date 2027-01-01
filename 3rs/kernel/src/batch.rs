@@ -77,7 +77,10 @@ unsafe fn group(p: &Params, j: usize) -> (u32, u32) {
         let r = &mut *(e.record as usize as *mut Record);
         if r.serial == e.serial && g.stamp != 0 && g.stamp == e.since && m.stamp == e.stamp && r.flags & K_KNOWN != 0 {
             m.used = p.scan;
-            run(r);
+            // ( the second look at a list, just before the draw: the numbers are there )
+            if r.result != S_MOVED || r.rversion != (*crate::meta(r.slot as usize)).wv || crate::handed_out(r.slot as usize) & crate::record::X_W != 0 {
+                run(r);
+            }
             if (r.result == S_SAME || r.result == S_MOVED) && r.flags & K_CW == g.cw {
                 compare(r);
                 return (e.group, e.item);
