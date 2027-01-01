@@ -63,10 +63,11 @@ const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other
 	[ 'another node after each pause', 'crossings,crossingsUneven', L, 'if ( node === undefined ) {', 'if ( node?.on !== true ) {' ],
 	[ 'the switch', 'switchedOff', L, " || organOff( 'lights' )", '' ],
 ];
-const match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '', list = mutants.filter( m => m[ 0 ].includes( match ) );
+const match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '', list = mutants.filter( m => match.split( '|' ).some( t => m[ 0 ].includes( t ) ) );
 const tmp = fs.mkdtempSync( path.join( process.env.MUTANTS_DIR || os.tmpdir(), '3rs-lights-mutants-' ) ); let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
-const play = check => { const r = spawnSync( process.execPath, check === GRID ? [ path.join( here, 'grid.mjs' ), '--tree', tmp, '--scenes', '400' ] : [ path.join( here, 'run.mjs' ), '--tree', tmp, '--only', check, ...( args.includes( '--real' ) ? [ '--real' ] : [] ) ], { encoding: 'utf8' } ); return { ...r, ran: /; \d+ bad\.$/m.test( r.stdout ) }; };
+const once = check => { const r = spawnSync( process.execPath, check === GRID ? [ path.join( here, 'grid.mjs' ), '--tree', tmp, '--scenes', '400' ] : [ path.join( here, 'run.mjs' ), '--tree', tmp, '--only', check, ...( args.includes( '--real' ) ? [ '--real' ] : [] ) ], { encoding: 'utf8' } ); return { ...r, ran: /; \d+ bad\.$/m.test( r.stdout ) && ( / FAILED /.test( r.stdout ) === false || /^BAD /m.test( r.stdout ) ) }; }; // a page that did not answer has noticed nothing
+const play = check => { const r = once( check ); return r.ran ? r : once( check ); };
 try {
 
 	if ( ! args.includes( '--texts' ) ) for ( const check of [ GRID, [ ...new Set( list.filter( m => m[ 1 ] ).flatMap( m => m[ 1 ].split( ',' ) ) ) ].join() ].filter( c => c !== '' ) ) { const r = play( check ); console.log( 'unchanged:', r.stdout.trim().split( '\n' ).pop() ); if ( r.status !== 0 || ! r.ran ) { console.log( r.stdout.slice( 0, 2000 ), r.stderr.slice( 0, 500 ), 'FAILS: no mutant was tried' ); process.exitCode = 2; } }
@@ -77,7 +78,7 @@ try {
 		if ( args.includes( '--texts' ) ) continue;
 		fs.writeFileSync( at, was.replace( from, () => to ) ); const r = play( check ); fs.writeFileSync( at, was );
 		if ( r.status === 0 || ! r.ran ) alive ++;
-		console.log( ! r.ran ? 'NO RESULT ' + r.stderr.slice( 0, 300 ) : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', check ?? 'grid', r.status ? ( r.stdout.match( /^(BAD.*?,|scene \d+: light \d+ is missing|a light twice|the buffer is too small).*/m )?.[ 0 ] ?? '' ).slice( 0, 130 ) : '' );
+		console.log( ! r.ran ? 'NO RESULT ' + ( r.stderr + r.stdout ).slice( 0, 300 ) : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', check ?? 'grid', r.status ? ( r.stdout.match( /^(BAD.*?,|scene \d+: light \d+ is missing|a light twice|the buffer is too small).*/m )?.[ 0 ] ?? '' ).slice( 0, 130 ) : '' );
 
 	}
 	if ( ! process.exitCode ) { console.log( `${list.length - alive} of ${list.length} ${args.includes( '--texts' ) ? 'find their text, none was tried' : 'killed'}` ); process.exitCode = alive ? 1 : 0; }
