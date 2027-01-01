@@ -264,6 +264,8 @@ export function rowRead( row ) {
 
 }
 
+export function rowNumber( row ) { rowRead( row ); return row.number; }
+
 function rowOf( layout, material, observer ) {
 
 	let row = layout.rows.get( material );

@@ -26,7 +26,7 @@ pub struct Record {
     pub values: u32,          // address of its Values (0: none)
     pub pad: u32,             // P_*: shown since it was drawn with others, and not in `binding.values` (batch.rs)
     pub serial: u32,          // another one each time it is entered in a plan; 0: in none (batch.rs)
-    pub pad2: u32,
+    pub shown: u32,           // the number of the material's row when batch.rs drew the object last without that it had moved; 0: three knows itself
 }
 
 /// The plain values of a material as one builder state reads them (src/wasm/recordValues.js, V_*). Followed by two halves of `Layout::size` f64: what

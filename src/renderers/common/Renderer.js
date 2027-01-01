@@ -1,7 +1,7 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
-import { batchList, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
+import { batchList, batchListEnd, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
@@ -3862,10 +3862,11 @@ class Renderer {
 
 		// 3rs: what is drawn together ( src/wasm/batch.js ). `done`: rows of the list, where a Batch is one item for many
 
-		const owner = this._opaqueOf, plan = owner === null ? null : batchList( owner, this._currentRenderContext, this._batcher ), outerPlan = this._batcher === null ? null : this._batcher.plan;
+		const owner = this._opaqueOf, plan = owner === null ? null : batchList( owner, this._currentRenderContext, this._batcher, this._nodes.nodeFrame.renderId ), outerPlan = this._batcher === null ? null : this._batcher.plan;
 		this._opaqueOf = null;
 		if ( this._batcher !== null ) { this._batcher.flush(); this._batcher.plan = plan; }
-		if ( plan !== null ) { plan.busy ++; plan.clobbered = false; }
+		if ( plan !== null ) { plan.busy ++; this._batcher.active.push( plan ); }
+		const dull = plan !== null && plan.dull > 0, outerIdle = dull && this._batcher.idle, single = plan === null ? 0 : this._batcher.single; let items = 0, made = plan === null ? 0 : plan.made;
 
 		try {
 
@@ -3877,19 +3878,21 @@ class Renderer {
 				else {
 
 					const { object, geometry, material, group, clippingContext } = item;
+					if ( dull ) this._batcher.idle = true;
+					items ++;
 
 					this._currentRenderObjectFunction( object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId );
 					done ++;
 
 				}
 
-				if ( plan !== null && plan.clobbered ) { plan.clobbered = false; i = done - 1; il = renderList.length; } // a render inside this one has made the list again, item by item
+				if ( plan !== null && plan.made !== made ) { made = plan.made; i = done - 1; il = renderList.length; } // a render inside this one has made the list again, item by item
 
 			}
 
 		} finally {
 
-			if ( plan !== null ) plan.busy --;
+			if ( plan !== null ) { this._batcher.active.pop(); if ( dull ) this._batcher.idle = outerIdle; batchListEnd( plan, items, this._batcher.single - single ); }
 			if ( this._batcher !== null ) { if ( outerPlan !== plan ) this._batcher.flush(); this._batcher.plan = outerPlan; }
 
 		}
@@ -4154,7 +4157,7 @@ class Renderer {
 		//
 
 		const { onBeforeRender } = object; // 3rs
-		if ( onBeforeRender !== stockBeforeRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.flush(); }
+		if ( onBeforeRender !== stockBeforeRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.beforeUser(); }
 		object.onBeforeRender( this, scene, camera, geometry, material, group );
 		if ( onBeforeRender !== stockBeforeRender ) userRan();
 
@@ -4257,7 +4260,7 @@ class Renderer {
 		//
 
 		const { onAfterRender } = object; // 3rs
-		if ( onAfterRender !== stockAfterRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.flush(); }
+		if ( onAfterRender !== stockAfterRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.beforeUser(); }
 		object.onAfterRender( this, scene, camera, geometry, material, group );
 		if ( onAfterRender !== stockAfterRender ) userRan();
 
@@ -4381,8 +4384,8 @@ class Renderer {
 
 		if ( this._pipelines.isReady( renderObject ) ) {
 
-			if ( this._batcher !== null ) this._batcher.draw( renderObject, this.info, quick ); // 3rs: src/renderers/webgpu/utils/WebGPUBatcher.js
-			else this.backend.draw( renderObject, this.info );
+			if ( this._batcher !== null && this._batcher.idle === false ) this._batcher.draw( renderObject, this.info, quick ); // 3rs: src/renderers/webgpu/utils/WebGPUBatcher.js
+			else { if ( this._batcher !== null ) this._batcher.flush(); this.backend.draw( renderObject, this.info ); }
 
 			if ( refreshType !== RenderObjectRefreshType.NONE ) {
 

@@ -134,7 +134,7 @@ export function projectScene( renderer, scene, camera, list, clippingContext, co
 	const shadow = clippingContext.shadowPass === true, n = coverage.handled, how = shadow ? HOW_SHADOW : HOW;
 	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_ARRAY : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
 	how.array = array ? pipeline._frustumArray : null;
-	_renderer = renderer;
+	_renderer = renderer; _camera = camera;
 	const r = cullCommon( scene, camera, renderer.sortObjects === true, compile || !! ( renderer._opaqueSort || renderer._transparentSort ), list, pipeline, clippingContext, pipeline._frustum, pipeline._projScreenMatrix, renderer._callDepth, how );
 
 	if ( coverage.handled !== n ) {
@@ -296,7 +296,7 @@ function check( c, ord, t ) {
 
 	// of the objects that are drawn together only some get a look in each list ( src/wasm/batch.js, LOOK )
 	batchNot( t.owner );
-	const together = slab.U32[ cullParams + 9 ] !== 0 && slab.U32[ cullParams + 16 ] !== 0 && t.n === t.nk && c.clips === null && batchScan( c, ord, t, t.owner, _renderer, slab.U32[ cullParams + 3 ] );
+	const together = slab.U32[ cullParams + 9 ] !== 0 && slab.U32[ cullParams + 16 ] !== 0 && t.n === t.nk && c.clips === null && batchScan( c, ord, t, t.owner, _renderer, _camera, slab.U32[ cullParams + 3 ] );
 	const U32 = slab.U32, U8 = slab.U8, F64 = slab.F64, gen = slab.generation, objs = ord.objs;
 
 	const same = e => {
@@ -340,7 +340,7 @@ function check( c, ord, t ) {
 
 function visit( object, camera, groupOrder, sortObjects, list, pipeline, clippingContext ) { pipeline.project( object, camera, groupOrder, list, clippingContext ); }
 
-let _renderer = null; // whose list is being made
+let _renderer = null, _camera = null; // whose list is being made
 
 let _pos = new Uint32Array( 256 ); // where fill put each kernel row's item in its list
 const _tmp = [];

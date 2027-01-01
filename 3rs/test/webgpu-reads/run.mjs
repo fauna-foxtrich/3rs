@@ -22,6 +22,7 @@ import { pipeCases, pipeProgram, pipeFloor } from './pipestate.mjs';
 import { meetProgram } from './meet.mjs';
 import { kindCases, kindProgram, kindFloor } from './kinds.mjs';
 import { valueCases, valueProgram, valueFloor } from './values.mjs';
+import { batchCases, batchProgram, batchFloor } from './batches.mjs';
 import { load, play, differ } from './world.mjs';
 import { compare } from '../webgpu-draws/compare.mjs';
 import { fastPath } from '../webgpu-draws/fastpath.mjs';
@@ -54,18 +55,22 @@ const pipesOn = ! off && ! args.includes( '--no-pipestate' ) && ! args.includes(
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: args.includes( '--draws' ) ? 'draws' : pool ? 'resolve' : 'record' };
 const draws = how.mode === 'draws', tally = {}, order = opt( 'order', 'exact' ), fast = opt( 'fast', null ), did = {}; if ( draws && how.webgl2 || ! draws && fast ) throw new Error( '--draws is for the WebGPU backend, --fast for --draws' );
 const batching = draws && ! args.includes( '--no-batch' ); if ( ! batching ) ( globalThis.__3RS.off ??= [] ).push( 'batch' ); // batches are other calls than stock's: only what is drawn can be compared
+if ( batching && order !== 'free' ) ( globalThis.__3RS.off ??= [] ).push( 'batch-order' );
 const { batchStats } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/renderers/webgpu/utils/WebGPUBatcher.js' ) ).href ).catch( () => ( { batchStats: null } ) ); // null: a tree without
+const { planStats } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/batch.js' ) ).href ).catch( () => ( { planStats: null } ) );
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
 let pooled = 0, refused = 0, writes = [ 0, 0 ], bad = 0, n = 0, threw = 0;
-const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...poolCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases } ), first = + opt( 'seed', 1 );
-for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomPipe' + ( first + i ), pipeProgram( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ], [ 'randomMeet' + ( first + i ), meetProgram( first + i ) ], [ 'randomKinds' + ( first + i ), kindProgram( first + i ) ], [ 'randomNodes' + ( first + i ), nodeProgram( first + i ) ], [ 'randomValues' + ( first + i ), valueProgram( first + i ) ] );
+const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...poolCases, ...batchCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...batchCases } ), first = + opt( 'seed', 1 );
+for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomPipe' + ( first + i ), pipeProgram( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ], [ 'randomMeet' + ( first + i ), meetProgram( first + i ) ], [ 'randomKinds' + ( first + i ), kindProgram( first + i ) ], [ 'randomNodes' + ( first + i ), nodeProgram( first + i ) ], [ 'randomValues' + ( first + i ), valueProgram( first + i ) ], [ 'randomBatch' + ( first + i ), batchProgram( first + i ) ] );
 if ( args.includes( '--values' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( /^random(?!Values)/.test( all[ i ][ 0 ] ) ) all.splice( i, 1 );
+if ( args.includes( '--batches' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( ! /^(bat|randomBatch)/.test( all[ i ][ 0 ] ) ) all.splice( i, 1 );
 if ( args.includes( '--meet' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( ! all[ i ][ 0 ].startsWith( 'randomMeet' ) ) all.splice( i, 1 );
 for ( const [ name, c ] of all ) {
 
 	if ( /gather/.test( fast ) && name === 'nodNestedOnce' ) continue; // all its objects lie on each other ( stock's shared nodes in a render inside a render ), and the toy moves them without asking: the oracle says so, rightly
 	if ( fast && ! pool && name === 'disposals' ) continue; // the toy would copy from a uniform buffer that is destroyed before the submit ( stock submits it too, and loses the frame )
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
+	const taken = planStats?.taken;
 	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, b = await play( N, c, { ...how, pool, wrap: fast && ( ( device, declare ) => fastPath( device, { do: fast.split( ',' ), declare, did } ) ) } ), moved = coverage.moved - was.moved;
 	const nodes = Object.fromEntries( Object.entries( nodeCoverage ).map( ( [ k, v ] ) => [ k, v - had[ k ] ] ) );
 	if ( args.includes( '--coverage' ) && nodes.nodes + nodes.quick + nodes.declined > 0 ) console.log( name, 'nodes:', Object.entries( nodes ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
@@ -73,6 +78,7 @@ for ( const [ name, c ] of all ) {
 	if ( args.includes( '--coverage' ) ) console.log( name, Object.entries( coverage ).map( ( [ k, v ] ) => k + ' ' + ( v - was[ k ] ) ).join( ', ' ) );
 	if ( floor[ name ] !== undefined && moved < floor[ name ] && ! off ) { bad ++; console.log( name, 'the kernel answered for', moved, 'moved objects only' ); }
 	if ( pipeFloor[ name ] !== undefined && pipeCoverage !== null && pipesOn && pipeCoverage.handled - pipesWere < pipeFloor[ name ] ) { bad ++; console.log( name, 'pipeline states: the kernel answered for', pipeCoverage.handled - pipesWere, 'objects only' ); }
+	if ( batching && planStats && floors && ! off && ! without && batchFloor[ name ] !== undefined && order === 'exact' && planStats.taken - taken < batchFloor[ name ] ) { bad ++; console.log( name, 'without JavaScript of their own were', planStats.taken - taken, 'objects only' ); }
 	for ( const [ k, v ] of Object.entries( kindFloor[ name ] ?? {} ) ) if ( partCoverage[ k ] - parts[ k ] < v && ! off && ! without ) { bad ++; console.log( name, 'the kernel did', partCoverage[ k ] - parts[ k ], 'of', k, 'only' ); }
 	if ( valueFloor[ name ] !== undefined && ! off && ! without && [ 'materials', 'values' ].some( ( k, i ) => partCoverage[ k ] - parts[ k ] < valueFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'values of materials: the kernel answered for', partCoverage.materials - parts.materials, 'refreshes only, with changes in', partCoverage.values - parts.values ); }
 	if ( args.includes( '--coverage' ) ) console.log( ' ', Object.entries( partCoverage ).map( ( [ k, v ] ) => k + ' ' + ( v - parts[ k ] ) ).join( ', ' ) );
@@ -123,7 +129,6 @@ if ( pipeCoverage !== null ) { console.log( `pipelines: ${pipeCoverage.handled} 
 const ofPart = { nodes: nodeCoverage.quick + nodeCoverage.nodes, 'nodes-quick': nodeCoverage.quick, 'nodes-groups': nodeCoverage.groups, 'nodes-loud': nodeCoverage.loud, 'nodes-shared': 0 }[ without ] ?? partCoverage[ without ];
 if ( without && ( ofPart !== 0 || coverage.handled === 0 ) ) { bad ++; console.log( 'the switch of the part does not work' ); }
 console.log( 'parts:', Object.entries( partCoverage ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
-const { planStats } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/batch.js' ) ).href ).catch( () => ( { planStats: null } ) );
 if ( planStats !== null && batching && pool ) console.log( 'without JavaScript of their own:', JSON.stringify( planStats ) );
 if ( batchStats !== null ) { const { declined, ...rest } = batchStats; if ( draws && pool ) console.log( 'batches:', JSON.stringify( rest ), 'drawn alone:', JSON.stringify( declined ) ); if ( ( batching && pool && ! only ) !== batchStats.batches > 0 && ! only ) { bad ++; console.log( 'the switch of the batches does not work' ); } }
 console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );

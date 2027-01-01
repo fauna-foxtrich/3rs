@@ -1,7 +1,8 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, disposedTextures } from '../../../wasm/record.js';
-import { valuesSame, valuesTurn, wasLent } from '../../../wasm/recordValues.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, recordShowed, disposedTextures } from '../../../wasm/record.js';
+import { valuesSame, valuesTurn, wasLent, rowNumber } from '../../../wasm/recordValues.js';
+import { touchColumn } from '../../../wasm/touch.js';
 import { Euler } from '../../../math/Euler.js';
 import { Matrix4 } from '../../../math/Matrix4.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
@@ -603,7 +604,7 @@ class NodeMaterialObserver {
 
 		}
 
-		return { _renderId: - 1, _version: 0, properties, values };
+		return { _renderId: - 1, _version: 0, _number: 0, _structure: 0, properties, values }; // 3rs: _number, _structure: of its row in src/wasm/recordValues.js
 
 	}
 
@@ -741,11 +742,16 @@ class NodeMaterialObserver {
 
 		// check the material properties just once per render for all render objects
 
-		if ( materialData._renderId !== renderId ) {
+		this.lookOnce( material, renderId, materialData ); // 3rs: a method, for the objects that are drawn without JavaScript ( src/wasm/batch.js )
 
-			materialData._renderId = renderId;
+		// 3rs: an object that was drawn without us meanwhile showed the material as it was then ( src/wasm/batch.js )
 
-			if ( this.equalsMaterialData( material, materialData ) === false ) materialData._version ++;
+		const r = renderObject._record;
+
+		if ( r !== null && r.joined === true && asked && r.row !== null ) {
+
+			const showed = recordShowed( r );
+			if ( showed !== 0 ) renderObjectData.materialVersion = showed === materialData._number && renderObjectData.record.materialStructure === materialData._structure ? materialData._version : - 1;
 
 		}
 
@@ -1128,6 +1134,24 @@ class NodeMaterialObserver {
 		}
 
 		return same;
+
+	}
+
+	/**
+	 * Has the material changed since the render before? Asked once in each.
+	 *
+	 * @param {Material} material - The material.
+	 * @param {number} renderId - The current render ID.
+	 * @param {Object} materialData - Its data.
+	 */
+	lookOnce( material, renderId, materialData = this.getMaterialData( material ) ) {
+
+		if ( materialData._renderId === renderId ) return;
+		materialData._renderId = renderId;
+		if ( this.equalsMaterialData( material, materialData ) === false ) materialData._version ++;
+
+		const row = touchColumn === null ? undefined : this.recordFacts?.layout?.rows.get( material );
+		if ( row !== undefined ) { materialData._number = rowNumber( row ); materialData._structure = row.structure; }
 
 	}
 

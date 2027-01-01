@@ -145,7 +145,10 @@ class WebGPUBatcher {
 		this.run = null;
 		this.items = new Uint32Array( 1024 ); // of the run: places in the store
 		this.quick = false; // the last object joined the run, and three's rules found nothing to refresh
+		this.idle = false; // objects go past it: too few of this list would be drawn together
+		this.single = 0; // objects it has drawn by themselves
 		this.plan = null; // of the list being drawn ( src/wasm/batch.js )
+		this.active = []; // the plans of the lists around it, too
 		this.used = false; // are there batches in commands not submitted yet?
 
 	}
@@ -376,11 +379,14 @@ class WebGPUBatcher {
 
 	alone( renderObject, info, reason ) {
 
-		no( reason );
+		no( reason ); this.single ++;
 		this.flush();
 		this.backend.draw( renderObject, info );
 
 	}
+
+	/** Code of the user's comes next, in the middle of a list, or of several: shadow maps are rendered while the first object of the scene's has its turn. */
+	beforeUser() { this.flush(); for ( const plan of this.active ) plan.watch(); }
 
 	// ---- recording
 
@@ -422,7 +428,7 @@ class WebGPUBatcher {
 
 			for ( let i = 0; i < n; i ++ ) { set( many.group, own[ i ] ); draw( 1, 0 ); }
 
-			batchStats.singles += n; coverage.declined += n;
+			this.single += n; batchStats.singles += n; coverage.declined += n;
 
 		} else {
 

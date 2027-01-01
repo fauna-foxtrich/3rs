@@ -25,7 +25,7 @@ import { R_VALUES, valuesFind, valuesLearn, valuesDue, valuesFree, valuesList, v
 import { WEBGPU_WASM } from './webgpu.wasm.js';
 
 // u32 words of a record, see record.rs
-export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_AHEAD = 137, R_SERIAL = 138, R_WORDS = 140;
+export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_AHEAD = 137, R_SERIAL = 138, R_SHOWN = 139, R_WORDS = 140;
 export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
 export const P_WORLD = 1, P_NORMAL = 2;
 const CHUNK = 64;
@@ -219,6 +219,9 @@ export function recordTurn( renderObject ) {
 	return result;
 
 }
+
+/** The number of the material's values that the object showed when it was last drawn without JavaScript ( src/wasm/batch.js ), once; 0: three's own notes are right. */
+export function recordShowed( r ) { const n = MEM_U32[ r.at + R_SHOWN ]; if ( n !== 0 ) MEM_U32[ r.at + R_SHOWN ] = 0; return n; }
 
 /** The textures and numbers of a moved object that nobody else looks at ( an environment map's ) are the ones its bind groups have. */
 export function recordTextures( renderObject ) {
@@ -800,7 +803,7 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	r.lendable = lendable;
 	r.handle = h; r.data = data; r.textures = textures; r.disposed = disposed;
 	r.cw = false; r.parts = 0; r.known = true;
-	r.joined = false; U32[ at + R_AHEAD ] = U32[ at + R_SERIAL ] = 0;
+	r.joined = false; U32[ at + R_AHEAD ] = U32[ at + R_SERIAL ] = U32[ at + R_SHOWN ] = 0;
 	coverage.learned ++;
 	current.push( at * 4 );
 	return true;
