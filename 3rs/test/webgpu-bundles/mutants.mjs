@@ -125,6 +125,7 @@ export const known = {
 	'a moved object before its state is refreshed': 'what is shared is refreshed once in a render, by the first object of an observer, which is three\'s',
 	'good whatever three knows': 'three has drawn it just now and nothing ran since: movedOnly can only agree',
 	'good though user nodes are in it': 'such an object has no record',
+	'notes: video textures': 'an object with a moving picture has no record',
 	'positions stay dirty': 'the same bytes are written again: only time',
 	"notes: a texture's t.version": 'the material\'s own list of versions sees it too',
 	'the lights are asked for too early': 'no case here shows it: webgpu-reads does, when its draws are compared',
@@ -138,7 +139,8 @@ export const known = {
 	'drawn twice, with another block': 'only a callback could move a block between two draws of a list, and it has them drawn first',
 	'a handle of a disposed object': 'its entry has left the table as well',
 	// fields
-	...Object.fromEntries( [ 'anisotropy', 'anisotropyRotation', 'anisotropyMap', 'attenuationDistance', 'dispersion', 'thickness', 'thicknessMap', 'transmission', 'transmissionMap' ].map( x => [ 'field: ' + x, 'objects with anisotropy or transmission are three\'s in every frame, and without them it is not in the shader' ] ) ),
+	...Object.fromEntries( [ 'anisotropy', 'anisotropyRotation', 'anisotropyMap', 'attenuationDistance', 'dispersion', 'thickness', 'attenuationColor', 'thicknessMap', 'transmission', 'transmissionMap' ].map( x => [ 'field: ' + x, 'objects with anisotropy or transmission are three\'s in every frame, and without them it is not in the shader' ] ) ),
+	'field: iridescenceMap': 'three watches it, no node of the WebGPU renderer reads it',
 	'field: steps': 'three watches it, no material has it',
 	'field: envMapIntensity': 'only for a standard material with an envMap of its own, which is three\'s in every frame',
 	'field: ior': 'reflectivity is computed from it, and compared',
