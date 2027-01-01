@@ -149,11 +149,14 @@ key (and topology and strip format, if it is not a mesh): nothing has changed. T
 ## Many lights (organ `lights`)
 
 Glue: `src/wasm/lights.js`; the grid: `src/wasm/lightgrid.js` (plain JavaScript, no kernel: 0.3 ms for 256 lights, 1.1 to 1.6 ms for 1024). Switch: `off: [ 'lights' ]`. Numbers: `__3RS.lights = { on: 16, off: 10 }`. Counters: `coverage` in `lights.js`, also at
-`__3RS.lightStats`: `handled` / `declined` (renders with more than `off` lights), `reasons`, `materials` (draws in clustered renders that took three's node).
+`__3RS.lightStats`: `handled` / `declined` (renders with more than `off` lights), `reasons`, `materials` (draws in clustered renders that took three's node), `full` (materials that left no room for the buffer).
 Checks: `test/webgpu-lights/`: `grid.mjs` (Node, no GPU), `run.mjs [--real]` (pixels against stock), `mutants.mjs`. Timings: `bench-lights/run.mjs`.
 
-three's shader writes out every light and computes all of them at every fragment. With 16 or more *ranged, plain* point and spot lights in a render, those lights lie in one storage buffer, and the shader loops over the lists of the fragment's cell. What is left out is exactly 0 in three.
-Lights are added in three's order with the same view positions, so sums differ in the last bit at most. Not three's addon `ClusteredLighting`: that one drops lights above 64 in a cell, takes the picture's height rounded up to whole tiles for the height, and expects a symmetric projection with near > 0.
+three's shader writes out every light and computes all of them at every fragment. With enough *plain* point and spot lights in a render, those lights lie in one storage buffer, and the shader loops over the lists of the fragment's cell. What is left out is exactly 0 in three.
+The lights that reach everywhere come first in the buffer and are computed without a question, as three does; then those of the cell, each after a test of its range. View positions are three's, so sums differ in the last bit at most.
+
+*How many are enough*: a light counts 1, one that reaches everywhere two thirds; the grid begins at 16 and ends at 10. So 16 near lights, or 24 without a range. "Everywhere" is here: no range, or a range of half the diagonal of the box around all plain lights. That does not ask the camera, so looking around switches nothing, and lights that only move together and apart never switch it off.
+ Not three's addon `ClusteredLighting`: that one drops lights above 64 in a cell, takes the picture's height rounded up to whole tiles for the height, and expects a symmetric projection with near > 0.
 
 **A light cannot be lost**, by construction:
 
@@ -167,16 +170,17 @@ Lights are added in three's order with the same view positions, so sums differ i
 
 | three's way | why |
 |---|---|
-| the whole render: `few` | fewer than 16 ranged plain lights (once begun: 10 or fewer) |
+| the whole render: `few` | not enough plain lights, see above |
 | `lighting` | `renderer.lighting` is a subclass, or patched |
 | `backend`, `limits` | the WebGL 2 backend; compatibility mode; a device with too few or too small storage buffers |
 | `array camera`, `projection`, `scene` | each sub-camera has a view space of its own; a skewed matrix; a root that is neither Scene nor Group |
 | a draw: materials | other lighting models than Lambert, Phong, Standard, Physical. Toon uses `fwidth` per light, volumes and shadow materials want the light itself, the user's may. Also materials with their own `lightsNode`, and unlit ones |
+| a draw: `full` | the material's own storage buffers fill the fragment stage of this device (8, unless the application asked for more). `crowded()` counts the bindings of the finished shader, before a pipeline is made; the material is tried again when its version changes. No other limit comes nearer with our node than with three's: it adds no texture, sampler, uniform buffer, varying or bind group |
 | a draw: static bundles | they keep what they were recorded with |
 
 *Derivatives.* In a loop whose lists differ from pixel to pixel, implicit derivatives mean nothing. What lighting models fetch at their first light (normal, specular map) is therefore built before the loop; `run.mjs` reads every shader for samples and derivatives inside it.
 
-*Crossing the threshold* builds the lit materials anew, as one light more does in three. The old render objects stay with three's node until their objects go.
+*Crossing the threshold* builds the lit materials anew, as one light more does in three. Both sets of render objects are kept, so the second crossing and all later ones build nothing (three builds anew each time), and there are at most twice as many as in three. 54 crossings: cases `crossings`, `crossingsUneven`.
 *The import comes last in `Renderer.js`*: earlier, three's shared nodes were made in another order and its own shaders got another text (`webgpu-reads/run.mjs` notices).
 
 ## What of the per-object path is still JavaScript

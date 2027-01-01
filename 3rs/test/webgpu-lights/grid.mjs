@@ -29,6 +29,7 @@ function lookup( F, x, y, z ) {
 
 	const first = cell === ALL ? F[ 11 ] : F[ 10 ], list = [], name = i => F[ ( G.HEADER + i * G.RECORD ) * 4 + G.DECAY ]; // the scenes write a light's number there
 	for ( let i = 0; i < first; i ++ ) list.push( name( i ) );
+	for ( const c of [ around, cell ] ) if ( ! ( F[ F[ 12 ] * 4 + c * 2 + 1 ] >= 0 ) ) list.push( - 1 ); // nobody wrote it
 	for ( const c of [ around, cell ] ) for ( let i = 0, at = F[ 12 ] * 4 + c * 2; i < F[ at + 1 ]; i ++ ) list.push( name( F[ F[ 13 ] + F[ at ] + i ] ) );
 	return { cell, list };
 

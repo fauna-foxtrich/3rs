@@ -1,7 +1,7 @@
 <!DOCTYPE html><meta charset=utf-8><style>body{margin:0}</style>
 <script type=module>
 // ?tree=/@new/&l=64&way=on|off|auto&kind=lights|room|mid|wide|free|mixed|bare&still : 1080p, a floor and 400 boxes ( instanced ) under moving coloured point lights of range 5
-const q = new URLSearchParams( location.search ), L = + q.get( 'l' ), still = q.has( 'still' ), kind = q.get( 'kind' ) ?? 'lights';
+const q = new URLSearchParams( location.search ), L = + q.get( 'l' ), still = q.has( 'still' ), pace = + q.get( 'pace' ), kind = q.get( 'kind' ) ?? 'lights';
 globalThis.__3RS = { off: q.get( 'way' ) === 'off' ? [ 'lights' ] : [], lights: q.get( 'way' ) === 'auto' ? undefined : { on: 1, off: 0 } }; // on: always; auto: as in an application
 const T = await import( q.get( 'tree' ) + 'src/Three.WebGPU.js' ), R = new T.WebGPURenderer( { antialias: false } ); R.setPixelRatio( 1 ); R.setSize( 1920, 1080 ); document.body.append( R.domElement );
 // &parts: where the JavaScript of a frame goes, each without what it calls of the others; means, ms. It costs a little itself
@@ -25,7 +25,7 @@ try {
 	const t0 = performance.now(); fr(); await done(); const first = performance.now() - t0;
 	if ( q.has( 'parts' ) ) { const ours = R.lighting.getNode( S )._clusters?.[ 0 ]; if ( ours ) timed( ours, 'update', 'our update' ); timed( R, 'render', 'the rest of render' ); }
 	window.go = async ( ms, pixels ) => { const js = [], whole = [], gpu = []; for ( let i = 0; i < 10; i ++ ) { await raf(); fr(); await done(); } const end = performance.now() + ms; for ( const k in parts ) parts[ k ] = 0;
-		while ( performance.now() < end ) { await raf(); if ( clock ) { clock.n = 0; stamp = clock; } const a = performance.now(); fr(); js.push( performance.now() - a ); await done(); whole.push( performance.now() - a ); stamp = null; if ( clock ) gpu.push( await took() ); }
+		while ( performance.now() < end ) { if ( pace ) await new Promise( r => setTimeout( r, pace ) ); await raf(); if ( clock ) { clock.n = 0; stamp = clock; } const a = performance.now(); fr(); js.push( performance.now() - a ); await done(); whole.push( performance.now() - a ); stamp = null; if ( clock ) gpu.push( await took() ); }
 		const r = { first, js: md( js ), frame: md( whole ), gpu: md( gpu ), n: whole.length, errs: errs.slice( 0, 1 ), parts: Object.fromEntries( Object.entries( parts ).map( ( [ k, v ] ) => [ k, + ( v / js.length ).toFixed( 3 ) ] ) ), stats: globalThis.__3RS.lightStats };
 		if ( pixels ) { const rt = new T.RenderTarget( 1920, 1080 ); f = 500; for ( const l of ls ) l.position.y = 1.5 + Math.sin( 25 + l.id - ls[ 0 ].id ); R.setRenderTarget( rt ); R.render( S, cam ); const px = await R.readRenderTargetPixelsAsync( rt, 0, 0, 1920, 1080 ); let s = ''; for ( let i = 0; i < px.length; i += 8192 ) s += String.fromCharCode( ...px.subarray( i, i + 8192 ) ); r.px = btoa( s ); }
 		return r; };

@@ -1,4 +1,4 @@
-// 3rs, organ "lights": a scene of WebGPURenderer with many ranged point and spot lights is shaded with the lights near each fragment only.
+// 3rs, organ "lights": a scene of WebGPURenderer with many point and spot lights is shaded with the lights near each fragment only.
 //
 // three's shader computes every light of the scene at every fragment. Here the plain point and spot lights lie in one storage buffer, with a list of
 // lights for each cell of the view frustum ( lightgrid.js ), and the shader loops over the list of its cell. What is left out is exactly 0 in three.
@@ -36,7 +36,9 @@ import { Vector3 } from '../math/Vector3.js';
 /** Renders with the grid / with many lights, but three's way, and why. `materials`: draws in clustered renders that took three's node; `full`: materials without room for our buffer. */
 export const coverage = { handled: 0, declined: 0, reasons: {}, materials: 0, full: 0, updates: 0, everywhere: 0, wide: 0, listed: 0, grown: 0 };
 
-// ranged lights at which the grid begins, and at which it ends again: a change compiles the materials anew ( break-even: 3rs/LAB_NOTES-webgpu-lights.md )
+// lights at which the grid begins, and at which it ends again: a change compiles the materials anew. One that reaches everywhere saves nothing but
+// three's long shader, and counts two thirds: of those alone it takes 24 ( break-even: 3rs/LAB_NOTES-webgpu-lights.md ). UNTIL is less than two
+// thirds of FROM: lights that only move apart and together never switch it off
 const FROM = 16, UNTIL = 10;
 
 const _v = /*@__PURE__*/ new Vector3(), _t = /*@__PURE__*/ new Vector3();
@@ -46,6 +48,27 @@ function isPlain( light ) {
 
 	if ( light.castShadow === true || light.colorNode ) return false;
 	return light._lightNode === PointLightNode || ( light._lightNode === SpotLightNode && ! light.map );
+
+}
+
+/** What the plain lights count, times 3. Without a range, or with one of half the space that all of them take up, a light reaches everywhere. */
+function weigh( lights, enough ) {
+
+	let n = 0, x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = - Infinity, y1 = - Infinity, z1 = - Infinity;
+	for ( const light of lights ) if ( isPlain( light ) ) n ++;
+	if ( 2 * n >= enough || 3 * n < enough ) return 2 * n >= enough ? 2 * n : 3 * n; // whatever they reach
+
+	for ( const light of lights ) if ( isPlain( light ) ) {
+
+		const e = light.matrixWorld.elements, x = e[ 12 ], y = e[ 13 ], z = e[ 14 ];
+		x0 = Math.min( x0, x ); y0 = Math.min( y0, y ); z0 = Math.min( z0, z ); x1 = Math.max( x1, x ); y1 = Math.max( y1, y ); z1 = Math.max( z1, z );
+
+	}
+
+	const half = Math.hypot( x1 - x0, y1 - y0, z1 - z0 ) / 2;
+	let sum = 0;
+	for ( const light of lights ) if ( isPlain( light ) ) sum += light.distance > 0 && light.distance < half ? 3 : 2;
+	return sum;
 
 }
 
@@ -210,40 +233,59 @@ class ClusteredLights extends LightsNode {
 			const a = int( select( cell.equal( ALL ), grid.w, grid.z ) ).toVar(), wide = list( around ), own = list( cell ), base = int( where.y ).toVar();
 			const b = a.add( int( wide.y ) ).toVar(), skip = vec2( wide.x.sub( float( a ) ), own.x.sub( float( b ) ) ).toVar();
 
-			Loop( { start: int( 0 ), end: b.add( int( own.y ) ).toVar(), type: 'int', condition: '<' }, ( { i } ) => {
+			const ranged = d => select( d.lessThan( 1e-20 ), float( 0 ), d );
 
-				const light = int( i ).toVar();
-
-				If( i.greaterThanEqual( a ), () => {
-
-					const entry = base.add( i ).add( int( select( i.lessThan( b ), skip.x, skip.y ) ) ).toVar();
-					light.assign( int( at( entry.div( 4 ) ).element( entry.mod( 4 ) ) ) );
-
-				} );
-
-				light.assign( light.mul( RECORD ).add( HEADER ) );
+			// a light of a cell: often out of reach
+			const near = light => {
 
 				const place = at( light ).toVar(), shade = at( light.add( 1 ) ).toVar();
 				const lightVector = place.xyz.sub( position ).toVar();
 
-				If( place.w.lessThanEqual( 0 ).or( dot( lightVector, lightVector ).lessThan( place.w.mul( place.w ) ) ), () => {
+				const range = abs( place.w ).toVar();
+				If( range.lessThan( 1e-20 ).or( dot( lightVector, lightVector ).lessThan( range.mul( range ) ) ), () => {
 
-					const cone = at( light.add( 2 ) ).toVar(), lit = float( 1 ).toVar();
+					const lit = float( 1 ).toVar();
 
-					If( cone.w.greaterThan( .5 ), () => {
+					If( place.w.lessThan( 0 ), () => {
 
-						const edge = at( light.add( 3 ) ).toVar();
+						const cone = at( light.add( 2 ) ).toVar(), edge = at( light.add( 3 ) ).toVar();
 						lit.assign( smoothstep( edge.x, edge.y, lightVector.normalize().dot( cone.xyz ) ) );
 
 					} );
 
 					If( lit.notEqual( 0 ), () => {
 
-						builder.lightsNode.setupDirectLight( builder, this, directPointLight( { color: shade.xyz.mul( lit ), lightVector, cutoffDistance: place.w, decayExponent: shade.w } ) );
+						builder.lightsNode.setupDirectLight( builder, this, directPointLight( { color: shade.xyz.mul( lit ), lightVector, cutoffDistance: ranged( range ), decayExponent: shade.w } ) );
 
 					} );
 
 				} );
+
+			};
+
+			// one that reaches everywhere: as three does it, with no question asked. Around questions the compiler leaves what is the same for all lights inside the loop
+			const always = light => {
+
+				const place = at( light ).toVar(), shade = at( light.add( 1 ) ).toVar(), color = shade.xyz.toVar();
+				const lightVector = place.xyz.sub( position ).toVar();
+				const range = abs( place.w ).toVar();
+
+				If( place.w.lessThan( 0 ), () => {
+
+					const cone = at( light.add( 2 ) ).toVar(), edge = at( light.add( 3 ) ).toVar();
+					color.mulAssign( smoothstep( edge.x, edge.y, lightVector.normalize().dot( cone.xyz ) ) );
+
+				} );
+
+				builder.lightsNode.setupDirectLight( builder, this, directPointLight( { color, lightVector, cutoffDistance: ranged( range ), decayExponent: shade.w } ) );
+
+			};
+
+			Loop( { start: int( 0 ), end: a, type: 'int', condition: '<' }, ( { i } ) => always( int( i ).mul( RECORD ).add( HEADER ).toVar() ) );
+			Loop( { start: a, end: b.add( int( own.y ) ).toVar(), type: 'int', condition: '<' }, ( { i } ) => {
+
+				const entry = base.add( i ).add( int( select( i.lessThan( b ), skip.x, skip.y ) ) ).toVar();
+				near( int( at( entry.div( 4 ) ).element( entry.mod( 4 ) ) ).mul( RECORD ).add( HEADER ).toVar() );
 
 			} );
 
@@ -351,10 +393,8 @@ export function choose( renderer, scene, camera, lightsNode ) {
 
 	if ( scene.overrideMaterial && suits( scene.overrideMaterial, renderer.library ) === false ) return before; // shadow maps, depth passes: no light is asked for
 
-	let ranged = 0;
-	for ( const light of lights ) if ( isPlain( light ) ) ranged ++;
-
-	let why = ranged >= ( node?.on === true ? until + 1 : from ) ? null : 'few';
+	const enough = 3 * ( node?.on === true ? until : from ) + ( node?.on === true ? 1 : 0 );
+	let why = weigh( lights, enough ) >= enough ? null : 'few';
 	if ( why === 'few' ) { if ( node !== undefined ) node.on = false; }
 	else why = against( renderer, scene, camera, lightsNode, lights.length );
 

@@ -14,7 +14,8 @@ const MOST_WIDE = ( WX * WY * WZ ) >> 1; // more of those than this: everywhere
 
 // one light in `lights`, as f64 ( view space )
 export const STRIDE = 18, POS = 0, DISTANCE = 3, COLOR = 4, DECAY = 7, DIR = 8, SPOT = 11, CONE = 12, PENUMBRA = 13, CENTER = 14, RADIUS = 17; // RADIUS < 0: reaches everywhere
-// in the buffer, as vec4<f32>: HEADER, then RECORD for each light, then two cells each ( offset, count ), then the lists, four lights each
+// in the buffer, as vec4<f32>: HEADER, then RECORD for each light, then two cells each ( offset, count ), then the lists, four lights each.
+// The first lights are those that reach everywhere, so they need no list, and neither do all lights
 export const HEADER = 4, RECORD = 4;
 
 const EDGE = 1.002; // the outermost cells reach this far beyond the frustum: rounding at its edge
@@ -181,6 +182,8 @@ export function assign( F, L, n, P, near, stats ) {
 
 		const p = ( HEADER + places[ i ] * RECORD ) * 4;
 		for ( let j = 0; j < 14; j ++ ) F[ p + j ] = L[ o + j ]; // POS .. PENUMBRA
+		// without a range: 0. Below 0: a spot light ( without one: - 1e-30 )
+		const d = L[ o + DISTANCE ] > 0 ? L[ o + DISTANCE ] : 0; F[ p + DISTANCE ] = L[ o + SPOT ] === 1 ? - Math.max( d, 1e-30 ) : d;
 		F[ p + 14 ] = F[ p + 15 ] = 0;
 
 	}
@@ -190,15 +193,17 @@ export function assign( F, L, n, P, near, stats ) {
 	let at = 0;
 	F[ cells ] = F[ cells + 1 ] = F[ cells + 2 ] = F[ cells + 3 ] = 0;
 
-	for ( let c = FIRST, q = cells + FIRST * 2; c < CELLS; c ++, q += 2 ) { F[ q ] = starts[ c ] = at; F[ q + 1 ] = counts[ c ]; at += counts[ c ]; }
-	for ( let r = 0; r < nr; r += 7 ) for ( let y = rects[ r + 4 ], W = rects[ r + 6 ], i = places[ rects[ r ] ]; y <= rects[ r + 5 ]; y ++ ) for ( let c = rects[ r + 1 ] + y * W + rects[ r + 2 ], l = c + rects[ r + 3 ] - rects[ r + 2 ]; c <= l; c ++ ) F[ list + starts[ c ] ++ ] = i;
-
 	F[ 0 ] = px; F[ 1 ] = py; F[ 2 ] = ox; F[ 3 ] = oy;
 	F[ 4 ] = persp ? 1 : 0; F[ 5 ] = lowest; F[ 6 ] = k; F[ 7 ] = b;
 	F[ 8 ] = slices; F[ 9 ] = low; F[ 10 ] = everywhere; F[ 11 ] = n;
 	F[ 12 ] = cells / 4; F[ 13 ] = list; F[ 14 ] = F[ 15 ] = 0;
-
 	stats.everywhere = everywhere; stats.wide = wides; stats.listed = listed;
+
+	if ( everywhere === n ) { F[ 6 ] = F[ 7 ] = F[ 8 ] = 0; return cells + 4; } // every place is behind the slices: EMPTY
+
+	for ( let c = FIRST, q = cells + FIRST * 2; c < CELLS; c ++, q += 2 ) { F[ q ] = starts[ c ] = at; F[ q + 1 ] = counts[ c ]; at += counts[ c ]; }
+	for ( let r = 0; r < nr; r += 7 ) for ( let y = rects[ r + 4 ], W = rects[ r + 6 ], i = places[ rects[ r ] ]; y <= rects[ r + 5 ]; y ++ ) for ( let c = rects[ r + 1 ] + y * W + rects[ r + 2 ], l = c + rects[ r + 3 ] - rects[ r + 2 ]; c <= l; c ++ ) F[ list + starts[ c ] ++ ] = i;
+
 	return list + at;
 
 }
