@@ -9,16 +9,18 @@
 
 import { ShaderChunk } from '../shaders/ShaderChunk.js';
 
-let chunks = null; // as they were when the first renderer was made: too late for an edit before that
+let device = null, chunks = null; // the chunks as they were when the first renderer was made: too late for an edit before that
 
 export function attachTwin( renderer, parameters ) {
 
-	const gl = { render: renderer.render, clear: renderer.clear, dispose: renderer.dispose }, gate = { twin: null, log: [] };
+	const gl = { render: renderer.render, clear: renderer.clear, dispose: renderer.dispose }, gate = { twin: null, log: [], start: null };
 
 	// wrapped at once: an app, or a tool, that puts its own function round render() keeps its place outside
 	renderer.render = function ( scene, camera ) {
 
-		if ( gate.twin === null ) gl.render.call( renderer, scene, camera ); else gate.twin.render( scene, camera );
+		if ( gate.twin !== null ) return gate.twin.render( scene, camera );
+		if ( gate.start !== null && scene.isScene === true && renderer.getRenderTarget()?.isWebGLCubeRenderTarget !== true ) gate.start();
+		gl.render.call( renderer, scene, camera );
 
 	};
 
@@ -40,15 +42,35 @@ export function attachTwin( renderer, parameters ) {
 	renderer._auto = gate; // tests and benches look here
 	if ( typeof navigator === 'undefined' || navigator.gpu === undefined ) { gate.log.push( 'no WebGPU in this browser' ); return; }
 
-	const t = performance.now();
 	if ( chunks === null ) chunks = Object.entries( ShaderChunk );
 	gate.chunksEdited = () => chunks.some( ( [ k, v ] ) => ShaderChunk[ k ] !== v );
-	Promise.all( [ import( './Twin.js' ), import( '../../Three.WebGPU.js' ) ] ).then( async ( [ { Twin }, GPU ] ) => {
 
-		const twin = new Twin( renderer, parameters, gl, gate, GPU );
-		await twin.init();
-		if ( gate.disposed === true ) twin.dispose(); else { gate.twin = twin; gate.log.push( `ready after ${ ( performance.now() - t ).toFixed( 0 ) } ms` ); }
+	// at the first render(): a renderer that never draws, or only makes an environment, costs nothing
+	gate.start = () => {
 
-	} ).catch( e => gate.log.push( 'stays on WebGL: ' + e.message ) );
+		gate.start = null; const t = performance.now();
+		Promise.all( [ import( './Twin.js' ), import( '../../Three.WebGPU.js' ), device === null ? device = open() : device ] ).then( async ( [ { Twin }, GPU, device ] ) => {
+
+			if ( gate.disposed === true ) return;
+			const twin = new Twin( renderer, parameters, gl, gate, GPU, device );
+			await twin.init();
+			if ( gate.disposed === true ) twin.dispose(); else { gate.twin = twin; gate.log.push( `ready after ${ ( performance.now() - t ).toFixed( 0 ) } ms` ); }
+
+		} ).catch( e => gate.log.push( 'stays on WebGL: ' + e.message ) );
+
+	};
+
+}
+
+/** One device for all renderers of a page. No compatibility adapter: it has less than WebGL here. */
+async function open() {
+
+	const adapter = await navigator.gpu.requestAdapter( { powerPreference: 'high-performance' } );
+	if ( adapter === null ) throw new Error( 'no WebGPU adapter' );
+	const { limits } = adapter, requiredLimits = {};
+	for ( const k of [ 'maxTextureDimension2D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage' ] ) requiredLimits[ k ] = limits[ k ]; // as much as WebGL would take
+	const d = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits } );
+	d.lost.then( () => { device = null; } );
+	return d;
 
 }

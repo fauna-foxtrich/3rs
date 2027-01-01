@@ -76,7 +76,7 @@ if ( has( 'one' ) ) { // a run, inside the lock: --one APP ROUND BUILD
 	const broke = r.notes.filter( n => /BROKE|pageerror/.test( n ) );
 	if ( broke.length || ! r.js?.length ) { console.log( `${ app } ${ build }: ${ broke.join( '; ' ) || 'no frames' }` ); process.exit( 1 ); }
 	const f = file( app, round, build ); fs.mkdirSync( DIR, { recursive: true } );
-	fs.writeFileSync( f + '.new', JSON.stringify( { app, round: Number( round ), build, print: print( app, build ), when: new Date().toISOString(), seconds, load: [ before, load() ], js: few( r.js ), render: few( r.render ), done: few( r.done ), calls: r.calls, objects: r.objects, missing: r.missing, refused: r.refused.length } ) ); fs.renameSync( f + '.new', f ); // whole or not at all
+	fs.writeFileSync( f + '.new', JSON.stringify( { app, round: Number( round ), build, print: print( app, build ), when: new Date().toISOString(), seconds, load: [ before, load() ], js: few( r.js ), render: few( r.render ), done: few( r.done ), calls: r.calls, objects: r.objects, missing: r.missing, refused: r.refused.length, sides: r.sides, auto: r.auto } ) ); fs.renameSync( f + '.new', f ); // whole or not at all
 	console.log( `${ new Date().toTimeString().slice( 0, 8 ) } ${ app } round ${ round } ${ build }: ${ r.js.length } frames, ${ seconds.toFixed( 0 ) } s, page JavaScript ${ ( r.js.reduce( ( a, b ) => a + b, 0 ) / r.js.length ).toFixed( 3 ) } ms, load ${ before }` );
 	process.exit();
 
