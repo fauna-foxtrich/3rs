@@ -1418,6 +1418,20 @@ class NodeMaterialObserver {
 	}
 
 	/**
+	 * The same, if somebody has asked in this render. To ask earlier than three does would be seen: lights may change after that.
+	 *
+	 * @param {LightsNode} lightsNode - The lights node.
+	 * @param {number} renderId - The render ID.
+	 * @return {?Array<Object>} The lights, or null.
+	 */
+	lightsAsked( lightsNode, renderId ) {
+
+		const cached = _lightsCache.get( lightsNode );
+		return cached !== undefined && cached.renderId === renderId ? cached.lightsData : null;
+
+	}
+
+	/**
 	 * Returns `true` if a vertex buffer or the index of the given render object
 	 * has been disposed since the last check.
 	 *

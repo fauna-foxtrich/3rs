@@ -29,16 +29,18 @@ import { materialNote, geometryNote } from './bundleNotes.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 import { CustomBlending } from '../constants.js';
 
-const CHUNK = 128, LEAST = 64, SHORTEST = 16; // draws of a bundle; of a list; of a shorter bundle at the end of one
+const tuning = globalThis.__3RS?.bundleTuning ?? {}; // for tests: small scenes of few frames that come this way too
+const CHUNK = tuning.chunk ?? 128, LEAST = tuning.least ?? 64, SHORTEST = tuning.shortest ?? 16; // draws of a bundle; of a list; of a shorter bundle at the end of one
 const PAGE = 8; // chunks of a page of positions
-const AGAIN = 3; // a chunk is recorded when it has been the same for so many frames; more, if its bundles were not used
+const AGAIN = tuning.again ?? 3; // a chunk is recorded when it has been the same for so many frames; more, if its bundles were not used
+const YOUNG = tuning.young ?? 2; // times that a list is three's at first
 const BUDGET = 8; // bundles recorded per list and frame
 const I_WORDS = 6; // of an Item, see record.rs
 
 /** `lists` drawn here, `declined` whole ( `why` ). Turns: `kept` ( of these `moved` ) and `slow`, three's ( `changed` ). Draws: `replayed` from bundles, `single`. Bundles `recorded`, `dropped`. */
 export const bundleCoverage = { lists: 0, declined: 0, kept: 0, moved: 0, slow: 0, replayed: 0, single: 0, recorded: 0, dropped: 0, replays: 0 };
 /** Why lists were declined. */
-export const bundleWhy = { short: 0, pool: 0, pass: 0, override: 0, context: 0, memory: 0, young: 0, rest: 0 };
+export const bundleWhy = { short: 0, hooked: 0, pool: 0, pass: 0, override: 0, context: 0, memory: 0, young: 0, rest: 0 };
 /** Why an object was three's: new or not `good`; its own fields; material; geometry; the scene; what a render shares; the kernel said so; a callback of its own. */
 export const bundleChanged = { fresh: 0, object: 0, material: 0, geometry: 0, scene: 0, shared: 0, kernel: 0, loud: 0 };
 /** Of draws that three made itself after all. */
@@ -96,13 +98,14 @@ class Entry {
 		this.object = renderObject.object;
 		this.at = at; // u32 index of its Item
 		this.good = false;
+		this.serial = 0; // of the queue it was last put in
 		this.key = null;
 		this.group = null; // the GPU's, of its own block
 		this.bindGroup = null; // three's
 		this.block = null;
 		// as it was when it was found good
 		this.record = null; this.handle = null; this.geometry = null; this.material = null; this.slotGroup = null; this.start = 0; this.count = 0;
-		this.clip = null; this.clipKey = ''; this.receive = false; this.observer = null; this.scene = - 1; this.looks = false;
+		this.clip = null; this.clipKey = ''; this.receive = false; this.copies = undefined; this.observer = null; this.scene = - 1; this.looks = false;
 		this.materialNote = null; this.materialVersion = 0; this.geometryNote = null; this.geometryVersion = 0;
 		this.next = null; // another material or group of the object
 		this.home = null; this.index = - 1; // the table that has it
@@ -243,7 +246,7 @@ function planOf( context, scene, lightsNode ) {
 
 const _now = [];
 
-/** What all objects of the list depend on: if it is another than before, every one is three's for this once. */
+/** What all objects of the list depend on: if it is another than before, every one is three's for this once. Only at the turn of an object of which three would ask the same: some answers hold for the whole render. */
 function lookAtScene( run ) {
 
 	const { plan, renderer, scene, camera, lightsNode, context } = run, e = scene.environment, now = _now;
@@ -283,7 +286,7 @@ class Run {
 	constructor() {
 
 		this.outer = null; this.renderer = null; this.backend = null; this.plan = null; this.lane = null; this.context = null; this.scene = null; this.camera = null; this.lightsNode = null;
-		this.queue = []; this.length = 0; // entries whose draws have been taken, in order
+		this.queue = []; this.keys = []; this.length = 0; // entries whose draws have been taken, in order, and what was drawn of each ( one may be here several times, with other groups )
 		this.batch = 0; this.from = 0; // those at the end of it that the kernel has not had yet
 		this.takes = 0; this.taken = null; this.direct = false;
 		this.budget = BUDGET;
@@ -292,6 +295,7 @@ class Run {
 
 }
 
+let serial = 1; // moves with every flush
 let run = null; // the list being drawn; inside it another render may begin one
 const runs = []; let depth = 0;
 /** Is the draw of the next render object to be handed to bundlesTake? */
@@ -304,6 +308,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 	if ( current === null || organOff( 'bundles' ) ) return false;
 	const { backend } = renderer, pool = backend.uniformPool, context = renderer._currentRenderContext;
 	if ( backend.isWebGPUBackend !== true || ! pool || slab.growth === 'resizable' ) return decline( 'pool' );
+	if ( Object.hasOwn( backend, 'draw' ) ) return decline( 'hooked' ); // somebody wants to see every draw
 	if ( passId !== null || renderer._currentRenderBundle !== null || renderer._handleObjectFunction !== renderer._renderObjectDirect || f !== renderer.renderObject ) return decline( 'pass' );
 	if ( scene.overrideMaterial !== null ) return decline( 'override' );
 	if ( camera.isArrayCamera === true || context.occlusionQueryCount > 0 || context.camera !== camera ) return decline( 'context' );
@@ -311,7 +316,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 	const plan = planOf( context, scene, lightsNode );
 	let lane = plan.lanes.get( list );
 	if ( lane === undefined ) { plan.lanes.set( list, lane = new Lane() ); laneRegistry.register( list, lane ); }
-	if ( lane.age < 2 ) { lane.age ++; return decline( 'young' ); }
+	if ( lane.age < YOUNG ) { lane.age ++; return decline( 'young' ); }
 	if ( lane.rest > 0 ) { lane.rest --; return decline( 'rest' ); }
 
 	const { renderId } = renderer._nodes.nodeFrame;
@@ -361,15 +366,14 @@ function decline( why ) { bundleCoverage.declined ++; bundleWhy[ why ] ++; retur
 export function bundlesPause() { const was = taking; taking = false; return was; }
 export function bundlesResume( was ) { taking = was; }
 
-function draw( r, f, list, camera, scene, lightsNode ) {
+function draw( r, f, renderList, camera, scene, lightsNode ) {
 
-	const { plan, lane, queue } = r, { table } = plan, { renderId } = r.renderer._nodes.nodeFrame, l = list.length, changed = bundleChanged;
+	const { plan, lane, queue, keys } = r, { table } = plan, { renderId } = r.renderer._nodes.nodeFrame, l = renderList.length, changed = bundleChanged;
 	let slow = 0;
-	if ( plan.epoch !== epoch ) lookAtScene( r );
 
 	for ( let i = 0; i < l; i ++ ) {
 
-		const item = list[ i ], { object } = item, h = object[ kSlot ];
+		const { object } = renderList[ i ], item = renderList[ i ], h = object[ kSlot ];
 		let e = h === undefined ? undefined : table[ h.i ], why = 'fresh';
 
 		if ( e !== undefined && ( e.next === null || ( e.material === item.material && e.slotGroup === item.group ) || ( e = other( e, item ) ) !== null ) && e.good === true ) {
@@ -378,7 +382,7 @@ function draw( r, f, list, camera, scene, lightsNode ) {
 
 			if ( object.onBeforeRender !== stockBeforeRender || object.onAfterRender !== stockAfterRender ) why = 'loud';
 			else if ( e.object !== object || e.material !== item.material || e.geometry !== item.geometry || group !== item.group || e.handle !== h || record.known === false ||
-				e.clip !== item.clippingContext || e.clipKey !== e.clip.cacheKey || e.receive !== object.receiveShadow || object.static === true || object.count !== undefined ||
+				e.clip !== item.clippingContext || e.clipKey !== e.clip.cacheKey || e.receive !== object.receiveShadow || object.static === true || e.copies !== object.count ||
 				( group !== null && ( group.start !== e.start || group.count !== e.count ) ) || worldIsSlabs( object, h ) === false ) why = 'object';
 			else {
 
@@ -393,7 +397,7 @@ function draw( r, f, list, camera, scene, lightsNode ) {
 				else {
 
 					MEM_U32[ lane.list + r.batch ++ ] = e.at * 4;
-					queue[ r.length ++ ] = e;
+					keys[ r.length ] = e.key; queue[ r.length ++ ] = e; e.serial = serial;
 					continue;
 
 				}
@@ -402,13 +406,13 @@ function draw( r, f, list, camera, scene, lightsNode ) {
 
 		}
 
-		if ( r.batch > 0 ) slow += turns( r, f, list, i );
+		if ( r.batch > 0 ) slow += turns( r, f, renderList, i );
 		changed[ why ] ++; slow ++;
 		three( r, f, item );
 
 	}
 
-	if ( r.batch > 0 ) slow += turns( r, f, list, l );
+	if ( r.batch > 0 ) slow += turns( r, f, renderList, l );
 	bundleCoverage.slow += slow;
 	return slow;
 
@@ -420,6 +424,8 @@ function other( e, item ) {
 	return null;
 
 }
+
+function put( r, e, key ) { e.serial = serial; r.keys[ r.length ] = key; r.queue[ r.length ++ ] = e; }
 
 /** The matrices of the last `batch` entries of the queue, which are those of the items before `end`. */
 function turns( r, f, list, end ) {
@@ -436,20 +442,20 @@ function turns( r, f, list, end ) {
 
 	// NaN, a matrix in user hands, another front face: three's, in their place
 
-	const at = Array.from( MEM_U32.subarray( out + 2, out + 2 + refused ) ), rest = queue.slice( first, r.length ), shows = moved > 0 && last > at[ refused - 1 ] ? rest[ last ].renderObject : null;
+	const at = Array.from( MEM_U32.subarray( out + 2, out + 2 + refused ) ), rest = queue.slice( first, r.length ), were = r.keys.slice( first, r.length ), shows = moved > 0 && last > at[ refused - 1 ] ? rest[ last ].renderObject : null;
 	let from = 0;
 	r.length = first;
 
 	for ( const k of at ) {
 
-		for ( ; from < k; from ++ ) queue[ r.length ++ ] = rest[ from ];
+		for ( ; from < k; from ++ ) put( r, rest[ from ], were[ from ] );
 		from = k + 1;
 		bundleChanged.kernel ++;
 		three( r, f, list[ end - n + k ] );
 
 	}
 
-	for ( ; from < n; from ++ ) queue[ r.length ++ ] = rest[ from ];
+	for ( ; from < n; from ++ ) put( r, rest[ from ], were[ from ] );
 	if ( shows !== null ) recordShows( shows );
 	return refused;
 
@@ -486,7 +492,7 @@ function learn( r, e, item ) {
 	const { renderObject, object } = e, { plan, backend } = r, h = object[ kSlot ], record = renderObject._record, { material, geometry, group, clippingContext: clip } = item;
 	if ( e.good === true && e.handle !== h ) e.good = false;
 	e.good = false;
-	if ( record === null || record.known === false || h === undefined || record.handle !== h || record.block === null || record.block !== e.block || e.block.own !== null || clip === null || object.count !== undefined || object.static === true ) return;
+	if ( record === null || record.known === false || h === undefined || record.handle !== h || record.block === null || record.block !== e.block || e.block.own !== null || clip === null || object.isInstancedMesh === true || object.static === true ) return;
 	if ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true ) return;
 
 	const observer = renderObject.getMonitor(), data = observer.renderObjects.get( renderObject ), { renderId } = r.renderer._nodes.nodeFrame;
@@ -496,7 +502,8 @@ function learn( r, e, item ) {
 
 	if ( record.disposed !== disposedTextures && record.maps.every( b => { const { _textures: t } = r.renderer; return t.has( b.texture ) && ( b.generation === undefined || t.get( b.texture ).generation === b.generation ); } ) ) record.disposed = disposedTextures;
 
-	if ( observer.movedOnly( renderObject, data, observer.getLights( r.lightsNode, renderId ) ) === false || recordTextures( renderObject ) === false ) return;
+	const lights = observer.lightsAsked( r.lightsNode, renderId );
+	if ( lights === null || observer.movedOnly( renderObject, data, lights ) === false || recordTextures( renderObject ) === false ) return;
 	if ( record.row !== null && ( valuesChanged( record ) || MEM_U32[ record.mem.values + 2 ] !== record.row.number ) ) return; // ( V_SEEN: three left the block as it is: it is stale, there as here )
 
 	const g = geometryNote( plan.geometries, r.renderer._attributes, observer, geometry ), m = materialNote( material );
@@ -510,7 +517,7 @@ function learn( r, e, item ) {
 	U32[ at + 5 ] = object.isMesh === true ? ( backend.get( renderObject ).frontFaceCW === true ? 1 : 0 ) : 2;
 
 	e.record = record; e.handle = h; e.geometry = geometry; e.material = material; e.slotGroup = group; if ( group !== null ) { e.start = group.start; e.count = group.count; }
-	e.clip = clip; e.clipKey = clip.cacheKey; e.receive = object.receiveShadow; e.observer = observer; e.scene = plan.version; e.looks = record.textures.length + record.numbers.length > 0;
+	e.clip = clip; e.clipKey = clip.cacheKey; e.receive = object.receiveShadow; e.copies = object.count; e.observer = observer; e.scene = plan.version; e.looks = record.textures.length + record.numbers.length > 0;
 	e.materialNote = m; e.materialVersion = m.version; e.geometryNote = g; e.geometryVersion = g.version;
 
 	record.auto = true;
@@ -584,7 +591,7 @@ export function bundlesTake( renderObject ) {
 
 	if ( e.block === null && backend.uniformPool.watched ) backend.uniformPool.wantOf( renderObject );
 	r.taken = e;
-	r.queue[ r.length ++ ] = e;
+	put( r, e, e.key );
 	return true;
 
 }
@@ -658,9 +665,11 @@ function describe( r, e, params ) {
 
 	}
 
+	const group = slot === - 1 ? null : data[ slot ].group;
+	if ( e.key !== null && ( e.group !== group || e.block !== ( slot === - 1 ? null : block ) ) && e.serial === serial ) flush( r ); // drawn before in this list, with others
 	e.key = key;
 	e.bindGroup = slot === - 1 ? null : bindings[ slot ];
-	e.group = slot === - 1 ? null : data[ slot ].group;
+	e.group = group;
 	e.block = slot === - 1 ? null : block;
 	MEM_U32[ e.at + 1 ] = slot === - 1 ? 0 : block.page.address + block.offset;
 	MEM_U32[ e.at + 2 ] = slot === - 1 ? 0 : block.size;
@@ -677,9 +686,9 @@ const _bundles = [];
 
 function flush( r ) {
 
-	const { queue, length: n, lane, plan, backend, context } = r;
+	const { queue, keys: kinds, length: n, lane, plan, backend, context } = r;
 	if ( n === 0 ) return;
-	r.length = 0;
+	r.length = 0; serial ++;
 	const contextData = backend.get( context ), { info } = r.renderer;
 	if ( lane.next === 0 ) plan.open.push( lane );
 
@@ -688,7 +697,7 @@ function flush( r ) {
 		const l = Math.min( CHUNK, n - start ), number = lane.next ++;
 		const c = lane.chunks[ number ] ?? ( lane.chunks[ number ] = new Chunk( number ) ), { keys } = c;
 		let same = c.length === l;
-		for ( let i = 0; i < l; i ++ ) { const k = queue[ start + i ].key; if ( keys[ i ] !== k ) { keys[ i ] = k; same = false; } }
+		for ( let i = 0; i < l; i ++ ) { const k = kinds[ start + i ]; if ( keys[ i ] !== k ) { keys[ i ] = k; same = false; } }
 		if ( l < c.length ) keys.fill( null, l, c.length );
 
 		if ( same === false ) { c.length = l; c.seen = 0; c.drop(); }
@@ -712,7 +721,7 @@ function flush( r ) {
 
 			for ( let i = start; i < start + l; i ++ ) {
 
-				const e = queue[ i ], { key } = e;
+				const e = queue[ i ], key = kinds[ i ];
 				encode( pass, sets, key, e.group );
 				if ( e.block !== null ) backend.uniformPool.want( e.block.page );
 				render.drawCalls ++; render.triangles += key.triangles; render.lines += key.lines; render.points += key.points;

@@ -913,6 +913,7 @@ class Renderer {
 				const material = scene.overrideMaterial || object.material;
 
 				const renderObject = this._objects.get( object, material, scene, camera, renderList.lightsNode, renderContext, renderContext.clippingContext );
+				if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs
 
 				const { fragmentShader, vertexShader } = renderObject.getNodeBuilderState();
 
@@ -1267,6 +1268,7 @@ class Renderer {
 			try {
 
 				const renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
+				if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs
 				renderObject.drawRange = item.object.geometry.drawRange;
 				renderObject.group = item.group;
 
@@ -4270,6 +4272,7 @@ class Renderer {
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
 		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
+		if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs: three's from here ( src/wasm/bundles.js )
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;
 
