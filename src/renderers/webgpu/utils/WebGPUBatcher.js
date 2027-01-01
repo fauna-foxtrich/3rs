@@ -11,7 +11,7 @@
 
 import { CustomBlending, LessDepth, LessEqualDepth, GreaterDepth, GreaterEqualDepth, NoBlending, NormalBlending } from '../../../constants.js';
 import { Object3D } from '../../../core/Object3D.js';
-import { MEM_U32 } from '../../../wasm/slab.js';
+import { MEM_U32, organOff } from '../../../wasm/slab.js';
 import { PooledBlock } from './WebGPUUniformPool.js';
 
 /** For tests and measurements. batches: instanced draws made; objects: drawn by them; singles: could have been, but stood alone; declined: why not, by reason. */
@@ -247,7 +247,7 @@ class WebGPUBatcher {
 		if ( material.transparent === true || ( material.blending !== NormalBlending && material.blending !== NoBlending ) || material.blending === CustomBlending ) return 'blending';
 		if ( material.depthTest !== true || material.depthWrite !== true || ORDINARY_DEPTH.has( material.depthFunc ) === false || material.stencilWrite === true ) return 'depth';
 		if ( object.onBeforeRender !== onBeforeRender || object.onAfterRender !== onAfterRender ) return 'callbacks';
-		if ( renderObject.getMonitor().hasNode === true ) return 'nodes';
+		if ( renderObject.getMonitor().hasNode === true && ( material.isShadowPassMaterial !== true || renderObject._record === null || organOff( 'batch-shadow' ) ) ) return 'nodes'; // ( a shadow map's material has nodes of three's; a record is there if they are all it has )
 		if ( renderObject.bundle !== null && renderObject.bundle !== undefined ) return 'bundle';
 		if ( camera.isArrayCamera === true ) return 'array camera';
 		if ( context.occlusionQueryCount > 0 ) return 'occlusion queries';

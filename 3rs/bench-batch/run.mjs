@@ -9,6 +9,8 @@ const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf
 const scenes = {
 	sharedStill: { N: 10000 }, sharedMoving: { N: 10000, move: 'm' }, ownStill: { N: 10000, own: true }, ownMoving: { N: 10000, own: true, move: 'm' }, ownColours: { N: 10000, own: true, move: 'mc' },
 	k1Still: { N: 1000 }, k1Moving: { N: 1000, move: 'm' }, k1Own: { N: 1000, own: true, move: 'mc' }, h1Still: { N: 100 }, h1Moving: { N: 100, move: 'm' }, h1Own: { N: 100, own: true, move: 'mc' }, d1Moving: { N: 10, move: 'm' },
+	shadowStill: { N: 10000, shadow: true }, shadowMoving: { N: 10000, shadow: true, move: 'm' }, shadowOwn: { N: 10000, own: true, shadow: true, move: 'm' },
+	t16: { N: 16, move: 'm' }, t32: { N: 32, move: 'm' }, t64: { N: 64, move: 'm' }, t64geos: { N: 64, geos: 16, move: 'm' }, h1geos: { N: 100, geos: 50, move: 'm' }, k1geos: { N: 1000, geos: 500, move: 'm' },
 	geosStill: { N: 10000, geos: 100 }, geosMoving: { N: 10000, geos: 100, move: 'm' }, geosOwn: { N: 10000, geos: 100, own: true, move: 'm' }
 };
 const ways = { stock: { tree: '/@stock/' }, without: { tree: '/@new/', off: [ 'batch' ] }, with: { tree: '/@new/', off: [] },

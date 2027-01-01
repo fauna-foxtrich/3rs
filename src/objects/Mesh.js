@@ -1,3 +1,4 @@
+import { newCount } from '../wasm/touch.js'; // 3rs
 import { kGeometry, kMaterial, bindGeometry, bindMaterial, markStockFrustumTest } from '../wasm/cull.js';
 import { Vector4 } from '../math/Vector4.js';
 import { Vector3 } from '../math/Vector3.js';
@@ -116,7 +117,7 @@ class Mesh extends Object3D {
 		 * @type {number}
 		 * @default 1
 		 */
-		this.count = 1;
+		newCount( this ); // 3rs: this.count = 1, which reports itself if there is a WebGPURenderer
 
 		this.updateMorphTargets();
 

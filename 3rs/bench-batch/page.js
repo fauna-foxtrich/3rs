@@ -1,6 +1,6 @@
 // An ordinary app: N meshes, each its own Mesh, on one tree of three. See run.mjs for the scenes and what is measured.
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
-window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames, few } ) => {
+window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames, few, shadow = false } ) => {
 
 	( globalThis.__3RS ??= {} ).off = off; if ( few ) __3RS.batchFew = few;
 	const T = await import( tree + 'src/Three.WebGPU.js' );
@@ -10,12 +10,13 @@ window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames,
 	let seed = 12345; const rnd = () => ( seed = ( seed * 1664525 + 1013904223 ) >>> 0 ) / 4294967296;
 	const S = new T.Scene(), side = Math.ceil( Math.sqrt( N ) ), meshes = []; S.background = new T.Color( 0x202428 );
 	S.add( new T.AmbientLight( 0xffffff, 0.4 ) ); const d = new T.DirectionalLight( 0xffffff, 2 ); d.position.set( side * .3, side * .4, side * 1.5 ); S.add( d );
+	if ( shadow ) { R.shadowMap.enabled = true; d.castShadow = true; d.shadow.mapSize.set( 2048, 2048 ); const c = d.shadow.camera; c.left = c.bottom = - side * 1.2; c.right = c.top = side * 1.2; c.near = 1; c.far = side * 5; }
 	const G = Array.from( { length: geos }, ( _, i ) => i === 0 ? new T.BoxGeometry( 1, 1, 1 ) : i % 2 ? new T.CylinderGeometry( .3 + i % 5 * .05, .5, 1, 6 + i % 7 ) : new T.BoxGeometry( .6 + i % 9 * .05, 1, .5 + i % 7 * .07 ) );
 	const material = () => new T.MeshStandardMaterial( { color: new T.Color( rnd(), rnd(), rnd() ), roughness: 0.6, metalness: 0.1 } ), shared = material();
 	for ( let i = 0; i < N; i ++ ) {
 
 		const m = new T.Mesh( G[ i % geos ], own ? material() : shared );
-		m.position.set( ( i % side - ( side - 1 ) / 2 ) * 2, ( Math.floor( i / side ) - ( side - 1 ) / 2 ) * 2, 0 ); m.rotation.set( rnd(), rnd(), rnd() ); meshes.push( m ); S.add( m );
+		m.position.set( ( i % side - ( side - 1 ) / 2 ) * 2, ( Math.floor( i / side ) - ( side - 1 ) / 2 ) * 2, 0 ); m.rotation.set( rnd(), rnd(), rnd() ); m.castShadow = m.receiveShadow = shadow; meshes.push( m ); S.add( m );
 
 	}
 	const cam = new T.PerspectiveCamera( 50, 16 / 9, 1, 20000 ); cam.position.set( 0, 0, ( side + 2 ) / Math.tan( Math.PI * 25 / 180 ) * 1.05 ); cam.lookAt( 0, 0, 0 );

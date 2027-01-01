@@ -34,6 +34,7 @@ import { slab, organOff, worldRead } from './slab.js';
 import { kidsOf } from './kids.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
 import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
+import { touched } from './touch.js';
 import { batchScan, batchSingles, batchLook, batchNot, batchReady, batchFill } from './batch.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
@@ -314,7 +315,13 @@ function check( c, ord, t ) {
 
 	};
 
-	if ( together ) return batchSingles( t.owner, same ) && batchLook( t.owner, same ) || batchNot( t.owner );
+	if ( together ) {
+
+		let odd = false; // what no setter reports
+		const ok = batchSingles( t.owner, same ) && batchLook( t.owner, e => { const o = objs[ U32[ t.OPOS + e ] ]; if ( o.count !== 1 || o.static === true ) { touched( o ); odd = true; } return same( e ); } );
+		return ok && odd ? check( c, ord, t ) : ok || batchNot( t.owner );
+
+	}
 
 	for ( let e = 0, n = t.n, last = - 1; e < n; e ++ ) {
 

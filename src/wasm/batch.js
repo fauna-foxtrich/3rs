@@ -83,20 +83,7 @@ function listening() {
 
 }
 
-// `count` is a field of each mesh, and stays one among its keys. ( Reported even if it is 1 again: from now on it is a plain field, which reports nothing )
-const count = { configurable: true, enumerable: true, get: () => 1, set( v ) { Object.defineProperty( this, 'count', value( v ) ); touched( this ); } };
-
-function plain( object ) {
-
-	if ( object.onBeforeRender !== onBeforeRender || object.onAfterRender !== onAfterRender || object.occlusionTest !== undefined || object.static === true ) return false;
-	const d = Object.getOwnPropertyDescriptor( object, 'count' );
-	if ( d === undefined ) return false;
-	if ( d.get === count.get ) return true;
-	if ( d.value !== 1 || d.configurable === false || Object.isExtensible( object ) === false ) return false;
-	Object.defineProperty( object, 'count', count );
-	return true;
-
-}
+function plain( object ) { return object.onBeforeRender === onBeforeRender && object.onAfterRender === onAfterRender && object.occlusionTest === undefined && object.static !== true && object.count === 1; }
 
 // ---- a plan for each render list -------------------------------------------------------------------
 

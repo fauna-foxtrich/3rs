@@ -78,6 +78,7 @@ export const batchCases = {
 	batClone: at( {}, ( { scene, m } ) => { const c = m[ 10 ].clone(); c.position.x += 1; scene.add( c ); m[ 11 ].copy( m[ 3 ] ); } ),
 	batHeld: at( {}, ( { m } ) => { m._e = m[ 10 ].matrixWorld.elements; m[ 10 ].matrixAutoUpdate = m[ 10 ].matrixWorldAutoUpdate = false; m._e[ 12 ] = 0.3; }, { then: ( { m } ) => { m._e[ 13 ] = - 0.4; } } ),
 	batFrozen: at( {}, null, { each( c, f ) { move( c, f ); if ( f === 1 ) { Object.preventExtensions( c.m[ 10 ] ); Object.seal( c.m[ 11 ] ); } } } ),
+	batStatic: at( {}, ( { m } ) => { m[ 10 ].static = true; }, { first: ( { m } ) => { m[ 11 ].static = true; }, each: move, last: () => {} } ),
 	batDefine: at( {}, ( { m, say } ) => { Object.defineProperty( m[ 10 ], 'onBeforeRender', { value: () => say( 'mine' ), configurable: true, writable: true } ); Object.defineProperty( m[ 11 ], 'layers', { get: () => ( { mask: 0, test: () => false } ) } ); m[ 12 ].add( m[ 13 ] ); } ),
 
 	// ---- the scene
@@ -102,6 +103,8 @@ export const batchCases = {
 	batMixedOwn: at( { geos: 3, own: true }, ( { m } ) => { m[ 8 ].material.transparent = true; } ),
 	batTouching: at( { geos: 3, gap: 0.5 }, null ),
 	batGround: at( { geos: 3 }, null, { first: ( { T, scene, shared } ) => { const g = new T.Mesh( new T.PlaneGeometry( 90, 90 ), shared ); g.position.z = - 9; scene.add( g ); } } ),
+	batColorWriteMixed: at( { geos: 3, own: true, gap: 0.9 }, ( { m } ) => { m[ 7 ].material.colorWrite = false; } ),
+	batFunctions: at( {}, ( { renderer } ) => { renderer.setRenderObjectFunction( ( ...a ) => renderer.renderObject( ...a ) ); }, { then: ( { renderer } ) => renderer.setRenderObjectFunction( null ) } ),
 	batUnsorted: at( { geos: 3 }, null, { first: ( { renderer } ) => { renderer.sortObjects = false; } } )
 
 };
