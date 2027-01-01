@@ -24,16 +24,21 @@
 //   sort functions          the user's                                                            the walk is the kernel's, the sort three's
 //   drawingPipeline         a subclass, one the user has set, or a method replaced                declined
 //
+//   own accessors           `visible`, `layers`, a group's `renderOrder` asked by their names         three walks that object's subtree. 'project-own'
+//
 // With sortObjects off three leaves a stale z in the items, which nobody reads; here it is 0.
 //
 // Shadow maps are nested render() calls with the shadow's camera: they come through here like any other.
 // Switch: globalThis.__3RS = { off: [ 'project' ] } (or off: true), read at every render. The names above switch one part off: three's own walk of that
 // subtree ( loop, clip, bundle ), or of the whole scene ( lod, compile, array ).
 
-import { slab, organOff, worldRead } from './slab.js';
+import { slab, organOff, worldRead, kOrder } from './slab.js';
 import { kidsOf } from './kids.js';
+import { restTurn } from './plain.js';
+import { coverage as recordCoverage, partCoverage } from './record.js';
+import { stats as animStats } from './anim.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
-import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
+import { coverage as cullCoverage, TINY, cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullOwn, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
 import { DoubleSide } from '../constants.js';
@@ -42,9 +47,9 @@ import { error } from '../utils.js';
 /** Unit: one render's projection. handled: by the kernel (it may leave single objects to three); declined: three's project(), whole. */
 export const coverage = { handled: 0, declined: 0 };
 /** items: made from kernel rows; stock: positions three's code decided; resumes: walks three finished; sorts: lists in the kernel's order; small: scenes under TINY
- * (quads), among the declined; blind: scenes given up because an object answers for itself; clips, loops, records, arrays, compiles: groups entered, LineLoops, bundles recorded from
- * kernel rows, ArrayCamera and compileAsync projections. */
-export const projectStats = { items: 0, stock: 0, subtrees: 0, resumes: 0, sorts: 0, shadows: 0, small: 0, blind: 0, clips: 0, loops: 0, records: 0, arrays: 0, compiles: 0 };
+ * (quads), among the declined; blind: scenes given up because an object answers for itself; clips, loops, records, arrays, compiles, own: groups entered, LineLoops, bundles recorded from
+ * kernel rows, ArrayCamera and compileAsync projections, objects left to three because they answer for a field themselves. */
+export const projectStats = { items: 0, stock: 0, subtrees: 0, resumes: 0, sorts: 0, shadows: 0, small: 0, blind: 0, clips: 0, loops: 0, records: 0, arrays: 0, compiles: 0, own: 0 };
 
 const FL_KIND = 64, FL_SPRITE = 128; // cull.rs
 const kOwn = Symbol( '3rs_ownPipeline' );
@@ -134,6 +139,8 @@ export function projectScene( renderer, scene, camera, list, clippingContext, co
 	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_ARRAY : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
 	how.array = array ? pipeline._frustumArray : null;
 	const r = cullCommon( scene, camera, renderer.sortObjects === true, compile || !! ( renderer._opaqueSort || renderer._transparentSort ), list, pipeline, clippingContext, pipeline._frustum, pipeline._projScreenMatrix, renderer._callDepth, how );
+
+	if ( scene[ kOrder ] === undefined || scene[ kOrder ].count > TINY ) restTurn( scene, coverage.handled !== n, recordCoverage.handled + partCoverage.assisted + animStats.skeletonWasm + cullCoverage.handled ); // ( src/wasm/plain.js )
 
 	if ( coverage.handled !== n ) {
 
@@ -298,6 +305,7 @@ function check( c, ord, t ) {
 
 		const lf = U8[ t.LF + e ], k = U32[ t.OPOS + e ];
 		if ( ( lf & LF_LIST ) === LIST_NONE || k === last ) continue;
+		if ( c.own !== null && cullOwn( c, k ) ) continue; // three asks it
 		last = k;
 		const o = objs[ k ];
 

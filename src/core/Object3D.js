@@ -4,12 +4,13 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, pass, swapKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, methodSwapped, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, pass, swapKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { Matrix3 } from '../math/Matrix3.js';
+import { kPlain, kBase, joinPlain } from '../wasm/plain.js';
 import { mvDefaultHooks, kMV, kNM, mvHand, nmHand } from '../wasm/mv.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error, warnOnce } from '../utils.js';
@@ -83,16 +84,23 @@ const _childremovedEvent = { type: 'childremoved', child: null };
 // `o.updateMatrixWorld = v`. An accessor again: the next assignment (stock's method put back, patched once more) has to be seen too.
 function _ownMethod( o, name, v ) {
 
+	const was = o[ name ];
 	Object.defineProperty( o, name, {
 		configurable: true, enumerable: true,
 		get() { return v; },
-		set( w ) { if ( this === o ) { v = w; _methodChanged( o ); } else _ownMethod( this, name, w ); } // (this: an object made with Object.create( o ))
+		set( w ) { if ( this === o ) { const was = v; v = w; _methodChanged( o, name, was, w ); } else _ownMethod( this, name, w ); } // (this: an object made with Object.create( o ))
 	} );
-	_methodChanged( o );
+	_methodChanged( o, name, was, v );
 
 }
 
-function _methodChanged( o ) { if ( o[ kI ] === undefined ) bumpTopology(); else treeChanged( o ); } // without a slot: a class patched late, whose objects are in any order
+function _methodChanged( o, name, was, v ) {
+
+	if ( o[ kI ] !== undefined ) treeChanged( o );
+	else if ( o.isObject3D === true || methodSwapped( o, name, was, v ) === false ) bumpTopology(); // without a slot: a class patched late, whose objects are in any order
+
+}
+
 
 let _slabInstalled = false;
 let _organsBound = false;
@@ -100,6 +108,7 @@ let _organsBound = false;
 function _installSlabAccessors() {
 
 	_slabInstalled = true;
+	Object.defineProperty( Object3D.prototype, kBase, { value: true } ); // plain.js
 
 	// An instance (or subclass prototype) that is assigned its own updateMatrixWorld / updateWorldMatrix must be
 	// driven from JS from then on. Assignment cannot be observed on a plain method, so these two become accessors
@@ -126,7 +135,7 @@ function _installSlabAccessors() {
 		matrixWorld: {
 			configurable: true, enumerable: true, // for-in still lists it
 			get() { if ( READING === this ) return readQuietly( this ); if ( ( FLAG_BYTES[ this[ kF ] + 1 ] & 2 ) === 0 ) exposeWorld( this ); return this[ kMatrixWorld ]; },
-			set( v ) { shareWorld( this, v ); if ( lent( this ) ) { this.matrixWorld = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrixWorld ] = v; }
+			set( v ) { if ( this[ kSlot ] === undefined ) { _stock( this, 'matrixWorld', v ); return; } shareWorld( this, v ); if ( lent( this ) ) { this.matrixWorld = v; return; } if ( this[ kForeign ] !== true ) goForeign( this ); this[ kMatrixWorld ] = v; }
 		},
 		matrixAutoUpdate: {
 			configurable: true, enumerable: true, // for-in still lists it
@@ -992,7 +1001,7 @@ class Object3D extends EventDispatcher {
 			setParent( object, this );
 			kidsOf( this ).push( object );
 			treeChanged( this );
-			if ( object[ kI ] !== undefined ) mark( object, D_W );
+			if ( object[ kI ] !== undefined ) { if ( this[ kI ] === undefined && this[ kPlain ] !== undefined ) joinPlain( object ); else mark( object, D_W ); }
 
 			object.dispatchEvent( _addedEvent );
 
@@ -1122,7 +1131,7 @@ class Object3D extends EventDispatcher {
 		setParent( object, this );
 		kidsOf( this ).push( object );
 		treeChanged( this );
-		if ( object[ kI ] !== undefined ) mark( object, D_W );
+		if ( object[ kI ] !== undefined ) { if ( this[ kI ] === undefined && this[ kPlain ] !== undefined ) joinPlain( object ); else mark( object, D_W ); }
 
 		object.updateWorldMatrix( false, true );
 

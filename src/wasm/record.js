@@ -47,7 +47,20 @@ export const partCoverage = { shadow: 0, instances: 0, sprites: 0, assisted: 0, 
 
 /** Moves whenever code that can be the user's has run inside a render: what was checked before is not known any more. */
 export let epoch = 0;
-export function userRan() { epoch = ( epoch + 1 ) | 0; }
+export function userRan() { epoch = ( epoch + 1 ) | 0; renders = ( renders + 1 ) | 0; }
+
+// An application may put a function of its own in the place of `renderer.renderObject`, or give one to setRenderObjectFunction(): to skip objects, to change what is
+// drawn, to count. Then code of the user's runs between any two objects, and all that is read per epoch is read again at each. What is left of one question is
+// whether the updates that come once a render have run: nothing between two objects undoes that but a render or a compute() of its own, which call userRan(),
+// and another function put into a node, which is looked at ( facts.nodes, stillSo ). So they go by a count of their own. Switch: 'record-wrapped'.
+/** Moves as `epoch` does, but not for the code between two objects of a list. */
+export let renders = 0;
+/** Is that so in the list being drawn? */
+export let between = false;
+/** At an object of such a list, before anything is looked at. */
+export function gapRan() { epoch = ( epoch + 1 ) | 0; }
+/** Such objects answered by the kernel: three's `handled`, in those lists. */
+export const wrapped = { lists: 0 };
 
 /** Counts disposed textures: a bind group may name one. */
 let disposed = 0;
@@ -113,7 +126,7 @@ function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( ke
 
 class List {
 
-	constructor() { this.at = 0; this.size = 0; this.count = 0; this.rows = []; this.pass = 0; } // ( the last two: src/wasm/recordValues.js )
+	constructor() { this.at = 0; this.size = 0; this.count = 0; this.rows = []; this.pass = 0; this.between = false; } // ( the last two: src/wasm/recordValues.js )
 
 	push( address ) {
 
@@ -145,15 +158,16 @@ const registry = /*@__PURE__*/ new FinalizationRegistry( list => { if ( list.siz
 export let current = null; // the list being drawn; null: three's way
 
 /** Is a list being drawn in which every call of user code moves the epoch? */
-export function listKnown() { return current !== null; }
+export function listKnown() { return current !== null && between === false; }
 
-/** Before a render list is drawn. `known`: by three's own function. Returns what recordListEnd wants back. */
+/** Before a render list is drawn. `known`: by three's own function; if not, every object of it comes through one of the user's. Returns what recordListEnd wants back. */
 export function recordList( context, renderList, known ) {
 
 	const outer = current;
-	current = null;
+	if ( outer !== null ) outer.between = between;
+	current = null; between = false;
 	assist = null;
-	if ( known === false || kernelHere() === false || organOff( 'record' ) ) { userRan(); return outer; }
+	if ( ( known === false && organOff( 'record-wrapped' ) ) || kernelHere() === false || organOff( 'record' ) ) { userRan(); return outer; }
 	for ( const part in on ) on[ part ] = organOff( 'record-' + part ) === false;
 
 	let of = lists.get( context );
@@ -177,7 +191,8 @@ export function recordList( context, renderList, known ) {
 	}
 
 	list.count = 0;
-	current = list;
+	current = list; between = known === false;
+	if ( between ) { wrapped.lists ++; userRan(); }
 	return outer;
 
 }
@@ -188,7 +203,7 @@ const shadowFunctions = /*@__PURE__*/ new WeakSet();
 export function shadowFunction( f ) { shadowFunctions.add( f ); return f; }
 export function isShadowFunction( f ) { return shadowFunctions.has( f ) && organOff( 'record-shadow' ) === false; }
 
-export function recordListEnd( outer ) { recordShown(); if ( current === null ) userRan(); current = outer; }
+export function recordListEnd( outer ) { recordShown(); if ( current === null || between ) userRan(); current = outer; between = outer !== null && outer.between; }
 
 // ---- the turn ------------------------------------------------------------------------------------
 
@@ -688,10 +703,30 @@ export function recordRefreshed( renderObject, nodeFrame, before, ran, whole, ne
 	if ( facts === null || nodeFrame.ran !== ran ) userRan();
 
 	if ( nodeFrame.again === true ) nodeFrame.again = false; // an update that three tries again at the next object
-	else if ( facts !== null && nested === false ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
+	else if ( facts !== null && nested === false ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; observer.syncedRenders = renders; }
 
 	if ( whole && facts !== null ) observer.learn( renderObject, before );
 	assistEnd( renderObject, whole );
+
+}
+
+/** Have the updates that come once a render run, and are the uniforms of the render written, for the objects with these nodes? */
+export function recordSynced( observer, renderObject, renderId ) {
+
+	if ( observer.syncedRender !== renderId ) return false;
+	if ( observer.syncedEpoch === epoch ) return true;
+	if ( between === false || observer.syncedRenders !== renders ) return false;
+	const { recordFacts: facts } = observer;
+	if ( facts === null || facts === undefined || facts.nodes.every( known ) === false ) return false;
+
+	for ( const group of renderObject.getBindings() ) for ( const b of group.bindings ) { // ( `group.needsUpdate = true`: written at the next object three refreshes )
+
+		const { groupNode, groupData: g } = b;
+		if ( groupNode !== undefined && groupNode.shared === true && groupNode.updateType !== NodeUpdateType.OBJECT && ( g === undefined || g.of !== b || g.version !== groupNode.version ) ) return false;
+
+	}
+
+	return true;
 
 }
 

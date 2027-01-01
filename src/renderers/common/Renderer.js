@@ -1,6 +1,6 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
-import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
+import { MATRIX, epoch, userRan, between, gapRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
@@ -3428,6 +3428,7 @@ class Renderer {
 		this.info.calls ++;
 		this.info.compute.calls ++;
 		this.info.compute.frameCalls ++;
+		if ( between ) userRan(); // 3rs: updates that come once a render may have run for this one since
 		this.info.beginCompute( computeNodes );
 
 		nodeFrame.renderId = this.info.calls;
@@ -4265,6 +4266,9 @@ class Renderer {
 	 */
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
+		const wrapped = between; // 3rs: the user's function may have run since the last object ( src/wasm/record.js )
+		if ( wrapped ) gapRan();
+
 		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;
@@ -4362,6 +4366,8 @@ class Renderer {
 			this.backend.get( this._currentRenderBundle ).version = - 1;
 
 		}
+
+		if ( wrapped ) recordShown(); // 3rs: and may run now
 
 	}
 

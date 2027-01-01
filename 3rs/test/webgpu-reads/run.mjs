@@ -4,8 +4,10 @@
 //   --no-record: with the draw records off ( the pipeline states with them ); --no-pipestate: only those; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
 //   --late N: the module of the draw records ( webgpu.wasm ) is not there for the first N render lists, as when it is fetched
 //   --meet: of the random programs only those of meet.mjs
+//   --wraps: of the random programs only those of wraps.mjs
 //   --values: of the random programs only those of values.mjs
 //   --off shadow|instances|skins|sprites|materials: without that part of the draw records
+//   --rest: this tree gives the objects of every scene back to three ( src/wasm/plain.js ) and takes them again, at frames drawn by lot; the cases' floors do not count then
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
 // Pristine stock three: STOCK_TREE, else 3rs/stock.mjs unpacks it.
 import path from 'node:path';
@@ -19,6 +21,7 @@ import { pipeCases, pipeProgram, pipeFloor } from './pipestate.mjs';
 import { meetProgram } from './meet.mjs';
 import { kindCases, kindProgram, kindFloor } from './kinds.mjs';
 import { valueCases, valueProgram, valueFloor } from './values.mjs';
+import { wrapCases, wrapProgram, wrapFloor, listFloor } from './wraps.mjs';
 import { load, play, differ } from './world.mjs';
 import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
@@ -38,9 +41,11 @@ Object.defineProperty( partCoverage, 'skeletons', { enumerable: true, get: () =>
 const { pipeCoverage } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/pipestate.js' ) ).href ).catch( () => ( { pipeCoverage: null } ) ); // null: a tree without
 const { nodeCoverage } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/recordNodes.js' ) ).href );
 const only = opt( 'only', null )?.split( ',' );
-let late = + opt( 'late', 0 ); const floors = late === 0; // while it is not there nothing can be answered for
-if ( ! floors ) for ( const f of [ floor, pipeFloor, kindFloor, nodeFloor, valueFloor ] ) for ( const k in f ) delete f[ k ];
+let late = + opt( 'late', 0 ); const rest = args.includes( '--rest' ), floors = late === 0 && rest === false; // while it is not there nothing can be answered for
+if ( ! floors ) for ( const f of [ floor, pipeFloor, kindFloor, nodeFloor, valueFloor, wrapFloor ] ) for ( const k in f ) delete f[ k ];
 if ( late > 0 ) { const load = slab.loadOrgan; slab.loadOrgan = ( name, src ) => name === 'webgpu' && late -- > 0 ? null : load( name, src ); }
+const plain = rest ? await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/plain.js' ) ).href ) : null;
+let lot = 1; const before = rest ? scene => { lot = Math.imul( lot, 1103515245 ) + 12345 | 0; const k = lot >>> 16 & 7; if ( k < 3 ) plain.plainTree( scene ); else if ( k < 5 ) plain.slabTree( scene ); } : null;
 const off = args.includes( '--no-record' );
 const without = opt( 'off', null ); // one part of the draw records, see kinds.mjs
 if ( off ) globalThis.__3RS.off = [ 'record' ]; else if ( without ) globalThis.__3RS.off = [ 'record-' + without ];
@@ -49,18 +54,21 @@ const pipesOn = ! off && ! args.includes( '--no-pipestate' ) && ! args.includes(
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: pool ? 'resolve' : 'record' };
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
 let pooled = 0, refused = 0, writes = [ 0, 0 ], bad = 0, n = 0, threw = 0;
-const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...poolCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases } ), first = + opt( 'seed', 1 );
-for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomPipe' + ( first + i ), pipeProgram( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ], [ 'randomMeet' + ( first + i ), meetProgram( first + i ) ], [ 'randomKinds' + ( first + i ), kindProgram( first + i ) ], [ 'randomNodes' + ( first + i ), nodeProgram( first + i ) ], [ 'randomValues' + ( first + i ), valueProgram( first + i ) ] );
+const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...wrapCases, ...poolCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...wrapCases } ), first = + opt( 'seed', 1 );
+for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomPipe' + ( first + i ), pipeProgram( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ], [ 'randomMeet' + ( first + i ), meetProgram( first + i ) ], [ 'randomKinds' + ( first + i ), kindProgram( first + i ) ], [ 'randomNodes' + ( first + i ), nodeProgram( first + i ) ], [ 'randomValues' + ( first + i ), valueProgram( first + i ) ], [ 'randomWraps' + ( first + i ), wrapProgram( first + i ) ] );
 if ( args.includes( '--values' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( /^random(?!Values)/.test( all[ i ][ 0 ] ) ) all.splice( i, 1 );
+if ( args.includes( '--wraps' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( /^random(?!Wraps)/.test( all[ i ][ 0 ] ) ) all.splice( i, 1 );
 if ( args.includes( '--meet' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( ! all[ i ][ 0 ].startsWith( 'randomMeet' ) ) all.splice( i, 1 );
 for ( const [ name, c ] of all ) {
 
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
-	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, b = await play( N, c, { ...how, pool } ), moved = coverage.moved - was.moved;
+	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, lists = project?.coverage.handled, b = await play( N, c, { ...how, pool, before } ), moved = coverage.moved - was.moved;
 	const nodes = Object.fromEntries( Object.entries( nodeCoverage ).map( ( [ k, v ] ) => [ k, v - had[ k ] ] ) );
 	if ( args.includes( '--coverage' ) && nodes.nodes + nodes.quick + nodes.declined > 0 ) console.log( name, 'nodes:', Object.entries( nodes ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
 	if ( nodeFloor[ name ] !== undefined && ! off && ! without && [ nodes.quick, nodes.quick + nodes.nodes, moved ].some( ( v, i ) => v < nodeFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'of node materials the kernel answered for', nodes.quick, 'quick,', nodes.nodes, 'other turns,', moved, 'moved only' ); }
 	if ( args.includes( '--coverage' ) ) console.log( name, Object.entries( coverage ).map( ( [ k, v ] ) => k + ' ' + ( v - was[ k ] ) ).join( ', ' ) );
+	if ( listFloor[ name ] !== undefined && floors && project !== null && project.coverage.handled - lists < listFloor[ name ] ) { bad ++; console.log( name, 'the kernel made', project.coverage.handled - lists, 'projections only' ); }
+	if ( wrapFloor[ name ] !== undefined && ! off && ! without && ( moved < wrapFloor[ name ][ 0 ] || nodes.quick < wrapFloor[ name ][ 1 ] ) ) { bad ++; console.log( name, 'through a function of the user\'s the kernel answered for', moved, 'moved,', nodes.quick, 'quick' ); }
 	if ( floor[ name ] !== undefined && moved < floor[ name ] && ! off ) { bad ++; console.log( name, 'the kernel answered for', moved, 'moved objects only' ); }
 	if ( pipeFloor[ name ] !== undefined && pipeCoverage !== null && pipesOn && pipeCoverage.handled - pipesWere < pipeFloor[ name ] ) { bad ++; console.log( name, 'pipeline states: the kernel answered for', pipeCoverage.handled - pipesWere, 'objects only' ); }
 	for ( const [ k, v ] of Object.entries( kindFloor[ name ] ?? {} ) ) if ( partCoverage[ k ] - parts[ k ] < v && ! off && ! without ) { bad ++; console.log( name, 'the kernel did', partCoverage[ k ] - parts[ k ], 'of', k, 'only' ); }
@@ -95,7 +103,7 @@ for ( const [ name, c ] of all ) {
 	if ( quiet.includes( name ) ) { // nothing here reads a matrix but the renderer: none may be handed out (lights and cameras are, by three's own code for them)
 
 		const out = []; b.scene.traverse( o => { if ( ! o.isLight && ! o.isLOD && o.parent !== null && ! o.parent.isLight && o[ kSlot ] !== undefined && ( slab.U8[ o[ kF ] + 1 ] & 2 ) !== 0 ) out.push( o.name || o.type ); } );
-		if ( out.length ) { bad ++; console.log( name, 'matrices handed out:', out.join( ' ' ) ); }
+		if ( out.length && ! rest ) { bad ++; console.log( name, 'matrices handed out:', out.join( ' ' ) ); }
 
 	}
 

@@ -1538,7 +1538,9 @@ export let worldsHanded = 0;
 export function exposeWorld( o ) {
 
 	if ( o[ kForeign ] === null ) { U8[ o[ kF ] + 1 ] |= X_W; return; } // pending: three's code keeps it; remembered for takeOver
-	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
+	const h = o[ kSlot ];
+	if ( h === undefined ) return; // no slot, and its own matrixWorld deleted ( plain.js )
+	const f = h.f, xb = U8[ f + 1 ];
 	const v = U32[ ( f - 8 ) >>> 2 ];
 	if ( v !== h.wv ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); h.wv = v; }
 	U8[ f + 1 ] = xb | X_W;
@@ -1949,6 +1951,27 @@ let epoch = 1; // bumped whenever ANY was found set: "something changed since"
 
 /** Every cached order everywhere is rebuilt at its next use. Prefer treeChanged( o ). */
 export function bumpTopology() { topoVersion ++; allOrders ++; }
+
+// A class gets another updateMatrixWorld for a while ( an application's render: its own matrices are ready, so for its length nothing is to be updated ) and then
+// its own again. Which children are driven from JS depends on that, the order itself does not: an order notes the methods it was built with, and is good
+// for a matrix pass while they are the same. `methods`: 0 as long as every class has those it had before its first change. Switch: 'method-swaps'.
+let methods = 0, _methodsNext = 0, _away = 0;
+const _firstMethods = new WeakMap(); // class prototype -> name -> the method it had
+
+/** `proto[ name ]` was `was` and is `now`. False: the caller has every order made again. */
+export function methodSwapped( proto, name, was, now ) {
+
+	let first = _firstMethods.get( proto );
+	if ( first === undefined ) _firstMethods.set( proto, first = new Map() );
+	if ( first.has( name ) === false ) first.set( name, was );
+	const own = first.get( name );
+	_away += ( now === own ? 0 : 1 ) - ( was === own ? 0 : 1 );
+	topoVersion ++;
+	methods = _away === 0 ? 0 : ++ _methodsNext;
+	return organOff( 'method-swaps' ) === false;
+
+}
+
 /** Changes whenever any object anywhere is added, removed, given a pivot or a replaced matrix. */
 export function topologyVersion() { return topoVersion; }
 
@@ -2424,7 +2447,7 @@ function buildOrder( root, c ) {
 		let prev = isNew ? null : c;
 		for ( let p = c, n = 0; p !== null && p !== undefined; p = p.prev ) if ( ++ n === 8 ) p.prev = null;
 
-		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
+		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, methods: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
 		segRegistry.register( c, c.seg );
 		if ( root[ kForeign ] === false ) ownsTransform( root, true );
 
@@ -2472,7 +2495,7 @@ function buildInto( root, c, isNew ) {
 	}
 
 	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
-	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.odd = _odd;
+	c.version = allOrders; c.methods = methods; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.odd = _odd;
 	c.barriers = nb > 0 ? _barriers : null;
 	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null; c.bq = _partial ? unlisted( _bat, _bend, _bup ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
@@ -2516,12 +2539,21 @@ export function orderOf( root ) {
 
 	if ( root[ kI ] === undefined || lent( root ) ) return null;
 	const c = root[ kOrder ];
+	return ( c === undefined || c.version !== allOrders || c.methods !== methods || VERIFY_TOPOLOGY || kidsMoved( c ) ) ? buildOrder( root, c ) : c;
+
+}
+
+/** The same for a reader to whom it is all one which children are driven from JS ( `barriers`, `covered` ). */
+export function orderOfAny( root ) {
+
+	if ( root[ kI ] === undefined || lent( root ) ) return null;
+	const c = root[ kOrder ];
 	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) ) ? buildOrder( root, c ) : c;
 
 }
 
 /** Is `c`, a record orderOf() gave, still what it would give? For code that asks between two calls of user code. */
-export function orderHolds( c ) { return c.version === allOrders && VERIFY_TOPOLOGY === false && kidsMoved( c ) === false; }
+export function orderHolds( c ) { return c.version === allOrders && c.methods === methods && VERIFY_TOPOLOGY === false && kidsMoved( c ) === false; }
 
 // ---- world-space bounding spheres: see world_sphere in 3rs/kernel/src/lib.rs ----------------------
 
@@ -2624,7 +2656,7 @@ export function updateTree( root, force, viaUWM ) {
 	}
 
 	let c = root[ kOrder ];
-	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) || c.late.doubt === true || ( c.barriers !== null && ( c.late.m.length > 0 || c.kids.late > 0 ) ) ) {
+	if ( c === undefined || c.version !== allOrders || c.methods !== methods || VERIFY_TOPOLOGY || kidsMoved( c ) || c.late.doubt === true || ( c.barriers !== null && ( c.late.m.length > 0 || c.kids.late > 0 ) ) ) {
 
 		c = buildOrder( root, c );
 		if ( root[ kForeign ] !== false ) { // it came out only now that the root is three's own code's
@@ -2758,7 +2790,7 @@ export function updateTree( root, force, viaUWM ) {
 
 			// its code changed the tree, or the arrays: the rest goes as three's own loops would go on (also where it got hold of
 			// an array for the first time: once per array, the next pass knows it)
-			if ( c.version !== allOrders || root[ kOrder ].stamp !== stamp || c.odd === true || kids.i.length !== nk || kids.run !== run || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false ) ) {
+			if ( c.version !== allOrders || c.methods !== methods || root[ kOrder ].stamp !== stamp || c.odd === true || kids.i.length !== nk || kids.run !== run || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false ) ) {
 
 				c.quietEpoch = - 1;
 				c.busy ++; // the record is read between calls that may run user code
