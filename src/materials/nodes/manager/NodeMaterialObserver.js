@@ -1432,6 +1432,24 @@ class NodeMaterialObserver {
 
 	}
 
+	// 3rs: what `equals` does once per render, for the notes of src/wasm/bundles.js. Return the version.
+
+	materialOnce( material, renderId ) {
+
+		const data = this.getMaterialData( material );
+		if ( data._renderId !== renderId ) { data._renderId = renderId; if ( this.equalsMaterialData( material, data ) === false ) data._version ++; }
+		return data._version;
+
+	}
+
+	geometryOnce( geometry, renderId ) {
+
+		const data = this.getGeometryData( geometry );
+		if ( data._renderId !== renderId ) { data._renderId = renderId; if ( this.equalsGeometryData( geometry, data ) === false ) data._version ++; }
+		return data._version;
+
+	}
+
 	/**
 	 * Returns `true` if a vertex buffer or the index of the given render object
 	 * has been disposed since the last check.

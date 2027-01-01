@@ -304,6 +304,7 @@ pub struct Item {
     pub dirty: u32, // address of the page's bytes for the chunks the block lies in
     pub chunks: u32,
     pub face: u32, // the front face its pipeline has: 1 clockwise, 0 not, 2 it has none
+    pub still: u32, // bit 0: its last turn found it where it was; bit 1: one since the glue cleared it did
 }
 
 /// The turns of `n` objects of which nothing but the matrix can have changed. `list`: addresses of Items.
@@ -313,10 +314,11 @@ pub unsafe extern "C" fn bundle_turn(list: *const u32, n: usize, out: *mut u32) 
     let (mut moved, mut last, mut refused) = (0, 0, 0);
     let mut i = 0;
     while i < n {
-        let it = &*(*list.add(i) as usize as *const Item);
+        let it = &mut *(*list.add(i) as usize as *mut Item);
         let r = &mut *(it.record as usize as *mut Record);
         let was = r.version;
         run(r);
+        it.still &= 2;
         let other = r.rversion != was && it.face != 2 && (r.flags & K_CW != 0) != (it.face == 1);
         if (r.result != S_SAME && r.result != S_MOVED) || other {
             *out.add(2 + refused) = i as u32;
@@ -330,6 +332,8 @@ pub unsafe extern "C" fn bundle_turn(list: *const u32, n: usize, out: *mut u32) 
             core::ptr::write_bytes(it.dirty as usize as *mut u8, 1, it.chunks as usize);
             moved += 1;
             last = i as u32;
+        } else {
+            it.still = 3;
         }
         i += 1;
     }

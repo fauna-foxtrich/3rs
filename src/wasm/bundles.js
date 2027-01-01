@@ -37,7 +37,7 @@ const YOUNG = tuning.young ?? 2; // times that a list is three's at first
 const RESTS = tuning.rests ?? true;
 const TRIES = 3; // to learn what the block of a still object shows, without a refresh
 const BUDGET = 8; // bundles recorded per list and frame
-const I_WORDS = 6; // of an Item, see record.rs
+const I_WORDS = 7, I_STILL = 6; // of an Item, see record.rs
 
 /** `lists` drawn here, `declined` whole ( `why` ). Turns: `kept` ( of these `moved` ) and `slow`, three's ( `changed` ). Draws: `replayed` from bundles, `single`. Bundles `recorded`, `dropped`. */
 export const bundleCoverage = { lists: 0, declined: 0, kept: 0, moved: 0, slow: 0, replayed: 0, single: 0, recorded: 0, dropped: 0, replays: 0 };
@@ -88,6 +88,7 @@ class Key {
 		this.vertex = null; this.vertexBuffers = null;
 		this.count = 0; this.first = 0; this.instances = 0;
 		this.triangles = 0; this.lines = 0; this.points = 0;
+		this.judged = - 1;
 
 	}
 
@@ -300,7 +301,7 @@ function lookAtScene( run ) {
 	const target = renderer.getRenderTarget(), rotation = scene.environmentRotation, contextNode = renderer.contextNode;
 	now.push( contextState( context, renderer.backend.utils ), context.width, context.height, context.stencil, target !== null ? target : ( renderer.getOutputRenderTarget() || renderer.getCanvasTarget() ),
 		contextNode.id, contextNode.version, renderer._nodes.getCacheKey( scene, lightsNode ), disposedTextures,
-		e, scene.environmentNode, scene.environmentIntensity, rotation.x, rotation.y, rotation.z, rotation.order, renderer._mrt );
+		scene.overrideMaterial, e, scene.environmentNode, scene.environmentIntensity, rotation.x, rotation.y, rotation.z, rotation.order, renderer._mrt );
 
 	if ( plan.observer !== null ) { // what the notes of each object have of them
 
@@ -365,6 +366,9 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 
 	const { renderId } = renderer._nodes.nodeFrame;
 
+	const judgedBefore = judgedRender;
+	if ( judgedRender !== renderId ) { judged.length = looked.length = 0; judging ++; judgedRender = renderId; }
+
 	if ( plan.render !== renderId ) { // ( what is still pending is of a render that threw )
 
 		for ( const l of plan.open ) { l.pending.length = 0; l.next = 0; }
@@ -387,6 +391,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 
 		const slow = draw( r, f, list );
 		flush( r );
+		if ( outer !== null ) judge( renderer );
 
 		// nearly all of it three's, again and again: not worth looking for a while
 
@@ -395,6 +400,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 	} finally {
 
 		run = outer; depth --; taking = false;
+		if ( outer !== null ) { judged.length = looked.length = 0; judging ++; judgedRender = judgedBefore; } // back in the render around it
 		r.outer = r.renderer = r.backend = r.plan = r.lane = r.context = r.scene = r.camera = r.lightsNode = r.taken = null;
 		r.queue.fill( null, 0, Math.min( list.length + 8, r.queue.length ) );
 
@@ -409,6 +415,19 @@ function decline( why ) { bundleCoverage.declined ++; bundleWhy[ why ] ++; retur
 /** Around a list that is three's: draws inside it are not to be taken. */
 export function bundlesPause() { const was = taking; taking = false; return was; }
 export function bundlesResume( was ) { taking = was; }
+
+// three compares a material or a geometry once in each render, with the first object that has it and has not moved, and looks at attributes once, with the first that has moved: what a callback changes after that shows in the next. Objects of
+// ours had them looked at too, and found the same; before user code runs, or the number of the render is another's, three has to know.
+const judged = [], looked = []; let judgedRender = - 1, judging = 0;
+
+function judge( renderer ) {
+
+	const { renderId } = renderer._nodes.nodeFrame;
+	for ( let i = 0; i < judged.length; i ++ ) judged[ i ].known( renderId );
+	for ( let i = 0; i < looked.length; i ++ ) looked[ i ]._geometries.updateForRender( looked[ i ] );
+	judged.length = looked.length = 0; judging ++;
+
+}
 
 function draw( r, f, renderList ) {
 
@@ -425,7 +444,7 @@ function draw( r, f, renderList ) {
 			const { record, materialNote: m, geometryNote: g, observer, slotGroup: group } = e;
 
 			if ( object.onBeforeRender !== stockBeforeRender || object.onAfterRender !== stockAfterRender ) why = 'loud';
-			else if ( e.object !== object || e.material !== item.material || e.geometry !== item.geometry || group !== item.group || e.handle !== h || record.known === false ||
+			else if ( e.object !== object || e.material !== item.material || e.geometry !== item.geometry || object.geometry !== e.geometry || group !== item.group || e.handle !== h || record.known === false ||
 				e.clip !== item.clippingContext || e.clipKey !== e.clip.cacheKey || e.receive !== object.receiveShadow || object.static === true || e.copies !== object.count ||
 				( group !== null && ( group.start !== e.start || group.count !== e.count ) ) || worldIsSlabs( object, h ) === false ) why = 'object';
 			else {
@@ -482,6 +501,20 @@ function turns( r, f, list, end ) {
 	bundleCoverage.kept += n - refused; bundleCoverage.moved += moved;
 	coverage.handled += n - refused; coverage.moved += moved; coverage.same += n - refused - moved;
 	if ( moved > 0 ) recordShows( queue[ first + last ].renderObject );
+	for ( let i = first; i < first + n; i ++ ) { // what three would have looked at with them: see `judge`
+
+		const { at, key, materialNote: m, geometryNote: g } = queue[ i ];
+		if ( m.judged === judging && g.judged === judging && key.judged === judging ) continue;
+
+		if ( ( MEM_U32[ at + I_STILL ] & 1 ) !== 0 ) {
+
+			if ( m.judged !== judging ) { m.judged = judging; judged.push( m ); }
+			if ( g.judged !== judging ) { g.judged = judging; judged.push( g ); }
+
+		} else if ( key.judged !== judging ) { key.judged = judging; looked.push( queue[ i ].renderObject ); }
+
+	}
+
 	if ( refused === 0 ) return 0;
 
 	// NaN, a matrix in user hands, another front face: three's, in their place
@@ -513,6 +546,7 @@ function three( r, f, item ) {
 	if ( object.onBeforeRender !== stockBeforeRender || object.onAfterRender !== stockAfterRender ) { // may do anything with the pass: what was before it has to be in there
 
 		flush( r );
+		judge( renderer );
 		f.call( renderer, object, scene, camera, geometry, material, group, lightsNode, clippingContext, null );
 		return;
 
@@ -535,6 +569,7 @@ function learn( r, e, item ) {
 
 	const { renderObject, object } = e, { plan, backend } = r, h = object[ kSlot ], { material, geometry, group, clippingContext: clip } = item;
 	e.good = false;
+	if ( renderObject.material !== material || object.geometry !== geometry ) { bundleShy.asked ++; return; } // an override, or changed by its own callback
 
 	// a still object is never refreshed again: if something ran during its one refresh ( an upload ), or its record was given up, we have to find out ourselves
 
@@ -560,7 +595,7 @@ function learn( r, e, item ) {
 	if ( lights === null || observer.movedOnly( renderObject, data, lights ) === false || recordTextures( renderObject ) === false ) { bundleShy.asked ++; return; }
 	if ( record.row !== null && ( valuesChanged( record ) || MEM_U32[ record.mem.values + 2 ] !== record.row.number ) ) { bundleShy.values ++; return; } // ( V_SEEN: three left the block as it is: it is stale, there as here )
 
-	const g = geometryNote( plan.geometries, r.renderer._attributes, observer, geometry ), m = materialNote( material );
+	const g = geometryNote( plan.geometries, r.renderer._attributes, observer, geometry ), m = materialNote( material, observer );
 	if ( g.odd || m.odd || record.block.page.watch() === false ) { bundleShy.notes ++; return; }
 	if ( plan.observer === null ) { plan.observer = observer; plan.epoch = NaN; }
 	if ( plan.epoch !== epoch ) lookAtScene( r );
@@ -572,6 +607,7 @@ function learn( r, e, item ) {
 
 	e.record = record; e.handle = h; e.geometry = geometry; e.material = material; e.slotGroup = group; if ( group !== null ) { e.start = group.start; e.count = group.count; }
 	e.clip = clip; e.clipKey = clip.cacheKey; e.receive = object.receiveShadow; e.copies = object.count; e.observer = observer; e.scene = plan.version; e.looks = looksOf( plan, record );
+	U32[ at + I_STILL ] = 0;
 	e.materialNote = m; e.materialVersion = m.version; e.geometryNote = g; e.geometryVersion = g.version;
 
 	record.auto = true;
@@ -607,7 +643,19 @@ function leave( e ) {
 }
 
 /** three takes the object over, whatever comes after: to be asked where `good` is. */
-export function bundlesSpoil( e ) { e.good = false; e.record.auto = false; }
+export function bundlesSpoil( e ) {
+
+	e.good = false; e.record.auto = false;
+	if ( ( MEM_U32[ e.at + I_STILL ] & 2 ) === 0 ) return;
+
+	// three would have looked at it meanwhile, and have noted which version of its material and geometry it has. If a callback has changed them since, that is not to be seen in this render
+
+	const { observer, materialNote: m, geometryNote: g } = e, data = observer.renderObjects.get( e.renderObject );
+	if ( data === undefined ) return;
+	if ( m.judgedAs === e.materialVersion ) data.materialVersion = m.threes;
+	if ( g.judgedAs === e.geometryVersion && data.geometryId === e.geometry.id ) data.geometryVersion = g.threes;
+
+}
 
 /** A draw of three's own reads the object's block where it is. ( `unseen` ) */
 export function bundlesRead( e ) { e.unseen = false; e.renderObject.renderer.backend.uniformPool.wantOf( e.renderObject ); }

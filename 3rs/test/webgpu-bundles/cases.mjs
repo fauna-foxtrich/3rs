@@ -190,7 +190,7 @@ export const cases = {
 
 // ---- any of this, by chance ------------------------------------------------------------------------
 
-export const program = seed => {
+export const program = ( seed, loud = false ) => {
 
 	const start = ( seed * 2654435761 + 9 ) >>> 0 || 1; let s = start;
 	const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }, int = n => Math.floor( rnd() * n ), one = a => a[ int( a.length ) ], chance = p => rnd() < p;
@@ -252,7 +252,7 @@ export const program = seed => {
 
 		};
 
-		for ( let i = chance( 0.4 ) ? 1 + int( 2 ) : 0; i > 0; i -- ) { const f = act(), when = chance( 0.3 ) ? - 1 : int( FRAMES * 20 ); let n = 0; one( m )[ chance( 0.7 ) ? 'onBeforeRender' : 'onAfterRender' ] = () => { if ( depth === 0 && ( when < 0 || n ++ === when ) ) f(); }; }
+		for ( let i = loud ? 2 + int( 4 ) : chance( 0.4 ) ? 1 + int( 2 ) : 0; i > 0; i -- ) { const f = act(), when = loud ? 3 + int( FRAMES - 3 ) : chance( 0.3 ) ? - 1 : int( FRAMES * 20 ); let n = 0; one( m )[ chance( 0.7 ) ? 'onBeforeRender' : 'onAfterRender' ] = () => { if ( depth === 0 && ( when < 0 || n ++ === when ) ) f(); }; }
 
 		return { scene, camera, frame( f ) {
 
@@ -268,3 +268,6 @@ export const program = seed => {
 
 // Random programs that were once different: a disposed texture that still objects keep, when a chunk is recorded ( the first ) and when a key is made ( the second, with --rests ).
 Object.assign( cases, { textureGoneRecord: program( 2001355 ), textureGoneKey: program( 2101184 ) } );
+
+// A callback in the middle of a list changes what later objects have: a map ( three compares a material once in each render ), a geometry ( three draws the object's, not the list's ), the override material.
+Object.assign( cases, { callbackMap: program( 3100369 ), callbackGeometry: program( 3102234 ), callbackOverride: program( 3102422 ), callbackMoved: program( 4300014, true ), callbackVersions: program( 4300065, true ) } );

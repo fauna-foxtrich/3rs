@@ -158,9 +158,9 @@ const REST = [ 'dashOffset', 'dashSize', 'gapSize', 'linewidth', 'reflectivity',
 
 class MaterialNote {
 
-	constructor( m ) {
+	constructor( m, observer ) {
 
-		this.material = m; this.epoch = NaN; this.version = 0;
+		this.observer = observer; this.material = m; this.epoch = NaN; this.version = 0; this.judged = - 1; this.judgedAs = - 1; this.threes = 0;
 		this.pipe = new Pipe(); this.base = new Base();
 		this.physical = PHYSICAL.some( p => p !== 'reflectivity' && m[ p ] !== undefined ) ? new Physical() : null; // ( three's notes too are of the properties that are there when it first looks )
 		this.rest = REST.some( p => m[ p ] !== undefined ) ? new Rest() : null;
@@ -169,6 +169,9 @@ class MaterialNote {
 		this.look();
 
 	}
+
+	/** This render has come to it: three's own look, and the version it then has for this one. */
+	known( renderId ) { this.threes = this.observer.materialOnce( this.material, renderId ); this.judgedAs = this.version; }
 
 	look() {
 
@@ -198,10 +201,10 @@ class MaterialNote {
 
 }
 
-export function materialNote( m ) {
+export function materialNote( m, observer ) {
 
 	let note = materials.get( m );
-	if ( note === undefined ) materials.set( m, note = new MaterialNote( m ) ); else if ( note.epoch !== epoch ) note.look();
+	if ( note === undefined ) materials.set( m, note = new MaterialNote( m, observer ) ); else if ( note.epoch !== epoch ) note.look();
 	return note;
 
 }
@@ -209,7 +212,9 @@ export function materialNote( m ) {
 // One for each scene and context: whether its attributes are still on the GPU is the renderer's.
 class GeometryNote {
 
-	constructor( attributes, observer, geometry ) { this.attributes = attributes; this.observer = observer; this.geometry = geometry; this.epoch = NaN; this.version = 0; this.noted = - 1; this.disposals = - 1; this.odd = false; this.look(); }
+	constructor( attributes, observer, geometry ) { this.attributes = attributes; this.observer = observer; this.geometry = geometry; this.judged = - 1; this.judgedAs = - 1; this.threes = 0; this.epoch = NaN; this.version = 0; this.noted = - 1; this.disposals = - 1; this.odd = false; this.look(); }
+
+	known( renderId ) { this.threes = this.observer.geometryOnce( this.geometry, renderId ); this.judgedAs = this.version; }
 
 	look() {
 
