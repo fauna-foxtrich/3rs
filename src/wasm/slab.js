@@ -191,9 +191,43 @@ function syncBytes( src ) {
 // import.meta.url. A server without application/wasm, and one that answers with a web page: compile from the bytes, or fail.
 async function compileLater( src ) {
 
-	const url = src(), r = await fetch( url );
-	if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status );
+	const r = await fetched( src() );
 	return typeof WebAssembly.compileStreaming === 'function' && r.headers.get( 'content-type' ) === 'application/wasm' ? WebAssembly.compileStreaming( r ) : WebAssembly.compile( await r.arrayBuffer() );
+
+}
+
+// Vite up to 7 bundles the packages of a project, in development, into <cacheDir>/deps/ and leaves the .wasm files behind, and
+// answers a file it does not have with the app's page and 200. So a page is no answer; and where the address is in such a folder
+// (or is what 3rs/build/wasm-async.mjs made of it) the module is looked for in the package itself: in the project's own node_modules/,
+// then in the one Vite was installed in, above the project in a workspace, whose place on disk the text of Vite's client tells.
+// Everything asked for is on the page's own development server. Tests: 3rs/test/bundlers ("vite 6 dev" and on).
+async function fetched( url ) {
+
+	const good = async u => { const r = await fetch( u ); return r.ok && /^text\/html/.test( r.headers.get( 'content-type' ) ) === false ? r : ( lost = lost || r, null ); };
+	let lost = null, r = await good( url );
+	if ( r !== null ) return r;
+
+	const path = url.pathname, deps = /\/deps\/[^/]+$/.test( path ), own = path.lastIndexOf( '/node_modules/' ), name = path.slice( path.lastIndexOf( '/' ) );
+
+	if ( /^http/.test( url.protocol ) && ( deps || own >= 0 ) ) {
+
+		const top = /^(.*?)\/(?:node_modules|@fs|\.vite)\//.exec( path ), base = url.origin + ( top !== null ? top[ 1 ] : '' );
+		const homes = deps ? [ '/three/build', '/three/src/wasm' ] : [ path.slice( own + 13, path.lastIndexOf( '/' ) ) ];
+		const look = async root => { for ( const home of homes ) if ( r === null ) r = await good( root + '/node_modules' + home + name ); };
+
+		await look( base );
+
+		if ( r === null ) {
+
+			const client = await good( base + '/@vite/client' ), dir = client && /["'][^"']*\/@fs(\/[^"']*?)\/node_modules\//.exec( await client.text() );
+			if ( dir ) await look( base + '/@fs' + dir[ 1 ] );
+
+		}
+
+	}
+
+	if ( r === null ) throw new Error( url + ( lost.ok ? ': a page, not a module' : ': HTTP ' + lost.status ) );
+	return r;
 
 }
 
