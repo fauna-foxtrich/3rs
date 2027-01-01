@@ -1085,6 +1085,7 @@ class NodeMaterialObserver {
 				made.version ++;
 
 			} );
+			if ( notes === _materialNotes ) this.sameTransforms( of, note.data );
 			notes.set( of, note );
 
 		}
@@ -1093,10 +1094,38 @@ class NodeMaterialObserver {
 
 			note.epoch = epoch;
 			if ( ( notes === _materialNotes ? this.equalsMaterialData( of, note.data ) : this.equalsGeometryData( of, note.data ) ) === false ) note.version ++;
+			if ( notes === _materialNotes && this.sameTransforms( of, note.data ) === false ) note.version ++;
 
 		}
 
 		return note;
+
+	}
+
+	/**
+	 * Offset and the like count while `matrixAutoUpdate` is on, the matrix itself while it is off. three compares what counts now with what it noted last;
+	 * a block that shows the other one is refreshed when its object moves.
+	 *
+	 * @param {Material} material - The material.
+	 * @param {Object} data - Its data, in our notes.
+	 * @return {boolean} Whether the same counts as the last time, for each of its textures.
+	 */
+	sameTransforms( material, { properties, values } ) {
+
+		let same = true;
+
+		for ( let i = 0; i < values.length; i ++ ) {
+
+			const value = values[ i ];
+			if ( value === null || value.transform === undefined ) continue;
+
+			const auto = material[ properties[ i ] ].matrixAutoUpdate;
+			if ( value.auto !== auto ) same = false;
+			value.auto = auto;
+
+		}
+
+		return same;
 
 	}
 
