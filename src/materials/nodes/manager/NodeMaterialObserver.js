@@ -1310,8 +1310,9 @@ class NodeMaterialObserver {
 	 *
 	 * @param {RenderObject} renderObject - The render object.
 	 * @param {number} before - The epoch when the refresh began.
+	 * @param {boolean} [late=false] - Whether three has found nothing to refresh ( `recordLearn` ).
 	 */
-	learn( renderObject, before ) {
+	learn( renderObject, before, late = false ) {
 
 		if ( epoch !== before || this.hasAnimation ) return;
 		if ( this.hasNode ) { if ( renderObject.material.isShadowPassMaterial === true ) this.learnShadow( renderObject ); return; }
@@ -1319,7 +1320,7 @@ class NodeMaterialObserver {
 		const data = this.renderObjects.get( renderObject ), { material, geometry, scene, context } = renderObject;
 		if ( data === undefined ) return;
 
-		if ( recordLearn( renderObject, this.refreshUniforms, data, material, renderObject.renderer.backend ) === false ) return;
+		if ( recordLearn( renderObject, this.refreshUniforms, data, material, renderObject.renderer.backend, late ) === false ) return;
 
 		let { record } = data;
 		if ( record === undefined ) record = data.record = { environmentRotation: new Euler() };

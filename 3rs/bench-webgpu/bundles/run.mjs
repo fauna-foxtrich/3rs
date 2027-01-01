@@ -1,5 +1,5 @@
 // Whole frames ( queue done to queue done ) of N objects: stock / ours without the render bundles / ours with them, in turns, and the pixels that differ from stock.
-//   PUPPETEER_FROM=.. CHROME=.. node run.mjs --stock DIR [--tree DIR] [--n 10000,500] [--kinds shared,own,mixed] [--moves still,cam,turn,some,all] [--rounds 3] [--frames 120] [--ways stock,off,on] [--sort] [--shadow] [--nopix] [--profile] [--sw]
+//   PUPPETEER_FROM=.. CHROME=.. node run.mjs --stock DIR [--tree DIR] [--n 10000,500] [--kinds shared,own,mixed,late] [--moves still,cam,turn,some,all] [--rounds 3] [--frames 120] [--ways stock,off,on] [--sort] [--shadow] [--nopix] [--profile] [--sw]
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs';
 import { serve } from '../../bench-survey/server.mjs';
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; }, has = k => args.includes( '--' + k );

@@ -1,7 +1,7 @@
 // A frame of N boxes under one list: which of them change between two frames is the question. See run.mjs.
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 
-// kind: shared (one material), own (a material each), mixed (8 shapes, 12 materials); move: still, cam, turn, some (1%), all; where there is nothing to win: paint (every material another color), shuffle (every object elsewhere in the order), calls (a callback each)
+// kind: shared (one material), own (a material each), mixed (8 shapes, 12 materials), late (a material each, whose own texture comes at the 20th frame); move: still, cam, turn, some (1%), all; where there is nothing to win: paint (every material another color), shuffle (every object elsewhere in the order), calls (a callback each)
 window.setup = async ( { tree, kind, move, N, off, sort, shadow } ) => {
 
 	if ( tree !== 'stock' ) globalThis.__3RS = { ...globalThis.__3RS, off };
@@ -21,7 +21,7 @@ window.setup = async ( { tree, kind, move, N, off, sort, shadow } ) => {
 	for ( let i = 0; i < N; i ++ ) {
 
 		const c = new T.Color( rnd(), rnd(), rnd() );
-		const m = new T.Mesh( kind === 'mixed' ? shapes[ rnd() * 8 | 0 ] : box, kind === 'own' ? new T.MeshStandardMaterial( { color: c, roughness: 0.6, metalness: 0.1 } ) : kind === 'mixed' ? few[ rnd() * 12 | 0 ] : one );
+		const m = new T.Mesh( kind === 'mixed' ? shapes[ rnd() * 8 | 0 ] : box, kind === 'own' || kind === 'late' ? new T.MeshStandardMaterial( { color: c, roughness: 0.6, metalness: 0.1 } ) : kind === 'mixed' ? few[ rnd() * 12 | 0 ] : one );
 		m.position.set( ( i % side - ( side - 1 ) / 2 ) * 2, ( Math.floor( i / side ) - ( side - 1 ) / 2 ) * 2, 0 ); m.rotation.set( rnd(), rnd(), rnd() );
 		meshes.push( m ); S.add( m );
 
@@ -31,8 +31,11 @@ window.setup = async ( { tree, kind, move, N, off, sort, shadow } ) => {
 	if ( shadow ) { R.shadowMap.enabled = true; d.castShadow = true; const { camera: c } = d.shadow; c.left = c.bottom = - side * 1.2; c.right = c.top = side * 1.2; c.far = side * 4; for ( const m of meshes ) m.castShadow = m.receiveShadow = true; }
 	const cam = new T.PerspectiveCamera( 50, 16 / 9, 1, 20000 ), far = ( side + 2 ) / Math.tan( Math.PI * 25 / 180 ) * 1.05; cam.position.set( 0, 0, far ); cam.lookAt( 0, 0, 0 );
 
+	const picture = i => { const t = new T.DataTexture( new Uint8Array( 256 ).map( ( _, k ) => ( k * 7 + i * 13 ) | 128 ), 8, 8 ); t.needsUpdate = true; return t; };
+
 	const app = f => {
 
+		if ( kind === 'late' && f === 20 ) meshes.forEach( ( { material: m }, i ) => { m.map = picture( i ); m.needsUpdate = true; } );
 		if ( move === 'cam' ) { const a = Math.sin( f * .01 ) * .6; cam.position.set( Math.sin( a ) * far, far * .1, Math.cos( a ) * far ); cam.lookAt( 0, 0, 0 ); }
 		if ( move === 'turn' ) cam.rotation.y = Math.sin( f * .02 ) * .5; // some go out of view
 		if ( move === 'some' ) for ( let i = f % 7; i < N; i += 100 ) { const m = meshes[ i ]; m.position.z = Math.sin( f * .05 + i ) * 2; m.rotation.x += .01; }

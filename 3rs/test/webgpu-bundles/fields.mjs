@@ -36,10 +36,10 @@ for ( const name in kinds ) for ( const how of [ 'shared', 'own' ] ) fieldCases[
 
 	if ( process.env.FIELDS ) console.log( `${name}: ${fields.length},` );
 
-	return { scene, camera, frame( f ) { // four frames for each: another value, as it is, back, as it is ( one that is in the shader or the textures is learned in the second ). Not the first object's own: that one is three's in every frame
+	return { scene, camera, frame( f ) { // four frames for each: another value, as it is, back, as it is ( one that is in the shader or the textures is learned in the second ). Not the first two objects' own: these are three's in every frame
 
 		if ( f < 3 ) return;
-		const i = ( f - 3 ) >> 2, k = fields[ i ], m = mats[ mats.length > 1 ? 1 + i % ( mats.length - 1 ) : 0 ], step = ( f - 3 ) % 4;
+		const i = ( f - 3 ) >> 2, k = fields[ i ], m = mats[ mats.length > 1 ? 2 + i % ( mats.length - 2 ) : 0 ], step = ( f - 3 ) % 4;
 		if ( k === undefined || step % 2 === 1 ) return;
 		const v = m[ k ], thing = v !== null && typeof v === 'object' && v.isTexture !== true;
 		if ( step === 0 ) { was = thing ? v.clone() : v; if ( thing ) v.copy( values[ k ] ); else m[ k ] = values[ k ]; } else if ( thing ) v.copy( was ); else m[ k ] = was;

@@ -13,6 +13,7 @@
 // The plain values of materials: src/wasm/recordValues.js. Nothing runs on import. Memory: 552 bytes per render object, in chunks that are reused and not given back.
 
 import { slab, organOff, worldIsSlabs, worldRead, liveHandle, kLive, kSlot, MEM_U32, MEM_F64, MEM_F32, XF_WORLD } from './slab.js';
+import { Matrix4 } from '../math/Matrix4.js';
 import ModelNode, { modelNormalMatrix } from '../nodes/accessors/ModelNode.js';
 import { materialEnvIntensity, materialEnvRotation, materialRefractionRatio } from '../nodes/accessors/MaterialProperties.js';
 import MaterialReferenceNode from '../nodes/accessors/MaterialReferenceNode.js';
@@ -704,8 +705,10 @@ const LENT = [ 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 
 /**
  * three has just refreshed the object by its own code, and nothing ran since that could have changed what it read. `data` and `material` are the observer's
  * ( matrix ) and current; `material` null: that of a shadow map. Returns whether the kernel may answer for the object from here.
+ * `late`: three has looked at it and found nothing to do. Then nothing is taken on trust: what the block shows is compared with what a refresh would write.
+ * ( A binding that was given another texture was brought up to date with it, and has version -1 until the next refresh. )
  */
-export function recordLearn( renderObject, watched, data, material, backend ) {
+export function recordLearn( renderObject, watched, data, material, backend, late = false ) {
 
 	const { object, scene } = renderObject;
 	const sprite = object.isSprite === true && on.sprites && object.center.isVector2 === true, instances = object.isInstancedMesh === true;
@@ -767,15 +770,19 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	for ( const p of facts.properties ) if ( properties.includes( p ) === false ) return false;
 
-	for ( const n of facts.matrices ) if ( own( n._textureOf() ) === false ) return false;
+	for ( const n of facts.matrices ) if ( own( late ? valueFor( n._textureNode, facts, material ) : n._textureOf() ) === false ) return false;
+
+	if ( late ) for ( const b of r.maps ) if ( b.version === - 1 && r.maps.some( c => c.isSampledTexture === true && c.texture === b.texture && c.generation === b.texture.version ) ) b.version = b.texture.version;
 
 	for ( const b of r.maps ) {
 
 		const t = b.texture;
-		if ( b.textureNode.value !== t || t === null || b.version !== t.version || t.isStorageTexture === true || t.isVideoTexture === true || t.isExternalTexture === true ) return false;
+		if ( ( late ? valueFor( b.textureNode, facts, material ) : b.textureNode.value ) !== t || t === null || b.version !== t.version || t.isStorageTexture === true || t.isVideoTexture === true || t.isExternalTexture === true ) return false;
 		if ( own( t ) === false ) textures.push( b );
 
 	}
+
+	if ( late && ( row === null || ( facts.environment && showsEnvironment( r.binding, material, scene ) === false ) || texturesAre( r.maps, renderObject.renderer._textures ) === false ) ) return false;
 
 	// the block shows the object's present matrix?
 
@@ -795,6 +802,48 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	r.cw = false; r.parts = 0; r.known = true;
 	coverage.learned ++;
 	current.push( at * 4 );
+	return true;
+
+}
+
+// The texture that a refresh would put into the node: the node has that of the object that was refreshed last.
+function valueFor( node, facts, material ) {
+
+	let n = node;
+	while ( n.referenceNode !== null && n.referenceNode !== undefined ) n = n.referenceNode;
+	const p = facts.propertyOf.get( n );
+	return p === undefined ? node.value : material[ p ];
+
+}
+
+const _turned = /*@__PURE__*/ new Matrix4();
+
+/** As the two nodes in MaterialProperties.js. */
+function showsEnvironment( { uniforms, values }, material, scene ) {
+
+	for ( const u of uniforms ) {
+
+		const { node } = u.nodeUniform, { offset } = u;
+
+		if ( node === materialEnvIntensity ) { if ( values[ offset ] !== ( material.envMap ? material.envMapIntensity : scene.environmentIntensity ) ) return false; }
+		else if ( node === materialEnvRotation ) {
+
+			const rotation = scene.environment !== null && material.envMap === null ? scene.environmentRotation : material.envMapRotation;
+			if ( rotation ) _turned.makeRotationFromEuler( rotation ).transpose(); else _turned.identity();
+			for ( let i = 0; i < 16; i ++ ) if ( values[ offset + i ] !== _turned.elements[ i ] ) return false;
+
+		}
+
+	}
+
+	return true;
+
+}
+
+/** The maps are those on the GPU: none was disposed since. */
+export function texturesAre( maps, textures ) {
+
+	for ( const b of maps ) if ( b.isSampledTexture === true && ( textures.has( b.texture ) === false || textures.get( b.texture ).generation !== b.generation ) ) return false;
 	return true;
 
 }

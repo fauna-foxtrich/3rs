@@ -22,7 +22,7 @@
 
 import { slab, organOff, worldIsSlabs, kSlot, MEM_U32 } from './slab.js';
 import { stockBeforeRender, stockAfterRender } from './mv.js';
-import { epoch, kernel, current, coverage, recordShows, recordSettle, disposedTextures, recordTextures, R_VERSION } from './record.js';
+import { epoch, kernel, current, coverage, recordShows, recordSettle, disposedTextures, recordTextures, texturesAre, R_VERSION } from './record.js';
 import { valuesChanged } from './recordValues.js';
 import { contextState } from './pipestate.js';
 import { materialNote, geometryNote } from './bundleNotes.js';
@@ -35,6 +35,7 @@ const PAGE = tuning.page ?? 8; // chunks of a page of positions
 const AGAIN = tuning.again ?? 3; // a chunk is recorded when it has been the same for so many frames; more, if its bundles were not used
 const YOUNG = tuning.young ?? 2; // times that a list is three's at first
 const RESTS = tuning.rests ?? true;
+const TRIES = 3; // to learn what the block of a still object shows, without a refresh
 const BUDGET = 8; // bundles recorded per list and frame
 const I_WORDS = 6; // of an Item, see record.rs
 
@@ -103,6 +104,7 @@ class Entry {
 		this.good = false;
 		this.unseen = false; // the kernel has written its block since three last drew it: the page may have bytes that are not uploaded
 		this.serial = 0; // of the queue it was last put in
+		this.tries = 0; // to find out what its block shows, since it was good
 		this.key = null;
 		this.group = null; // the GPU's, of its own block
 		this.bindGroup = null; // three's
@@ -531,9 +533,19 @@ function three( r, f, item ) {
 /** Is there anything that the next turns could not see? If not, the entry is good. */
 function learn( r, e, item ) {
 
-	const { renderObject, object } = e, { plan, backend } = r, h = object[ kSlot ], record = renderObject._record, { material, geometry, group, clippingContext: clip } = item;
-	if ( e.good === true && e.handle !== h ) e.good = false;
+	const { renderObject, object } = e, { plan, backend } = r, h = object[ kSlot ], { material, geometry, group, clippingContext: clip } = item;
 	e.good = false;
+
+	// a still object is never refreshed again: if something ran during its one refresh ( an upload ), or its record was given up, we have to find out ourselves
+
+	if ( ( renderObject._record === null || renderObject._record.known === false ) && h !== undefined && e.tries < TRIES && object.static !== true ) {
+
+		e.tries ++;
+		renderObject.getMonitor().learn( renderObject, epoch, true );
+
+	}
+
+	const record = renderObject._record;
 	if ( record === null || record.known === false || h === undefined || record.handle !== h || record.block === null || record.block !== e.block || e.block.own !== null || clip === null || object.isInstancedMesh === true || object.static === true ) { bundleShy.record ++; return; }
 	if ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true ) { bundleShy.kind ++; return; }
 
@@ -542,7 +554,7 @@ function learn( r, e, item ) {
 
 	// a texture was disposed since three last refreshed it: none of its own?
 
-	if ( record.disposed !== disposedTextures && record.maps.every( b => { const { _textures: t } = r.renderer; return t.has( b.texture ) && ( b.generation === undefined || t.get( b.texture ).generation === b.generation ); } ) ) record.disposed = disposedTextures;
+	if ( record.disposed !== disposedTextures && texturesAre( record.maps, r.renderer._textures ) ) record.disposed = disposedTextures;
 
 	const lights = observer.lightsAsked( r.lightsNode, renderId );
 	if ( lights === null || observer.movedOnly( renderObject, data, lights ) === false || recordTextures( renderObject ) === false ) { bundleShy.asked ++; return; }
@@ -566,7 +578,7 @@ function learn( r, e, item ) {
 	if ( record.binding._ahead === null ) record.binding._ahead = record;
 	e.unseen = true;
 	record.block.entry = e; backend.get( e.bindGroup ).entry = e;
-	e.good = true;
+	e.good = true; e.tries = 0;
 
 	if ( e.home !== plan.table || e.index !== h.i || entered( plan.table[ h.i ], e ) === false ) {
 

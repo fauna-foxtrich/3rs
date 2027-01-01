@@ -159,6 +159,9 @@ node, disposed textures), and textures and numbers in the block that none of the
 Anything else: three's own path in the object's place in the order, and only its draw call is taken (`bundlesTake`).
 
 - `good` ends with **any** draw that three makes of the object, in whatever list. A value that goes A, B, A while our note is not looked at would else be taken for unchanged (`backWhileDeclined`).
+- A record is learned in a refresh, and a still object has only one. If something ran in it (an upload: every object with a texture of its own) or the record was given up since (a texture that arrives late), nothing would
+  ever be learned again and the object stay three's for good. So when three has found nothing to do we look ourselves (`recordLearn( …, late )`): the block's values, matrix, environment and textures are compared with what a refresh
+  would write; equal, the record is good. At most three times (`TRIES`).
 - Some of three's answers hold for a whole render once asked (`NodeManager.getCacheKey`, the observer's lights). We ask only at the turn of an object for which three would, or not at all (`lightsAsked`); too early is a different answer.
 - Any object drawn by three may leave another value in a node that others share: `Looks` are looked at again after each.
 
