@@ -6,6 +6,7 @@
 //!   Matrix3.getNormalMatrix( matrixWorld )   (modelNormalMatrix)
 //! compared as UniformsGroup.updateMatrix3 / updateMatrix4 and NodeMaterialObserver compare (`===`: -0 is 0, NaN never the same).
 //! The next numbers go into the record's other half; the glue swaps the halves at the object's turn.
+//! The same call compares the plain values of the object's material (`Values`), read once into a row for all its objects.
 
 const W: usize = 16; // world matrix
 const N: usize = 9; // normal matrix
@@ -22,6 +23,30 @@ pub struct Record {
     pub dst: [u32; 2], // byte addresses of the world / normal matrix in the uniform pool's page (0: none)
     pub half: [[f64; W + N]; 2],
     pub bytes: [f32; W + 12], // the next world matrix, and the normal matrix as three columns of vec4 (the fourth is never written)
+    pub values: u32,          // address of its Values (0: none)
+    pub pad: u32,
+}
+
+/// The plain values of a material as one builder state reads them (src/wasm/recordValues.js, V_*). Followed by two halves of `Layout::size` f64: what
+/// the block shows, and what it would show with the row's values.
+#[repr(C)]
+pub struct Values {
+    pub row: u32,    // address of the material's row: its number (u32, then 4 bytes unused), then the values
+    pub layout: u32, // address of the Layout
+    pub seen: u32,   // the row's number that `changed` and the next half are about
+    pub base: u32,   // byte address of the block in the uniform pool's page (0: none)
+    pub changed: [u32; 2], // a bit for each uniform that differs
+    pub due: [u32; 2],     // shown, and not yet in the page
+    pub behind: [u32; 2],  // shown, and not yet in `binding.values` (the glue's)
+    pub half: u32,         // which half is current
+    pub pad: u32,
+}
+
+/// Followed by `count` uniforms, in the order of the block: how many numbers | offset in the block (words) << 8.
+#[repr(C)]
+pub struct Layout {
+    pub count: u32,
+    pub size: u32,
 }
 
 const K_HALF: u32 = 1; // which half is current
@@ -158,12 +183,88 @@ unsafe fn run(r: &mut Record) {
     r.result = S_MOVED;
 }
 
+/// Which uniforms of the block differ from the material's row (`!==`: -0 is 0)? If any number of one does, all of it is taken over, as in UniformsGroup.update*.
+#[inline(never)]
+unsafe fn compare(r: &Record) {
+    if r.values == 0 || r.flags & K_KNOWN == 0 {
+        return;
+    }
+    let v = r.values as usize as *mut Values;
+    let row = (*v).row as usize as *const u32;
+    if (*v).seen == *row {
+        return;
+    }
+    (*v).seen = *row;
+    (*v).changed = [0; 2];
+    let l = (*v).layout as usize as *const Layout;
+    let size = (*l).size as usize;
+    let halves = v.add(1) as *mut f64;
+    let mut from = row.add(2) as *const f64;
+    let mut now = halves.add((*v).half as usize * size) as *const f64;
+    let mut next = halves.add(((*v).half ^ 1) as usize * size);
+    let entries = l.add(1) as *const u32;
+    let mut i = 0;
+    while i < (*l).count as usize {
+        let n = (*entries.add(i) & 255) as usize;
+        let mut other = false;
+        let mut k = 0;
+        while k < n {
+            other |= *from.add(k) != *now.add(k);
+            k = core::hint::black_box(k + 1); // ( not written out: most have one number )
+        }
+        if other {
+            (*v).changed[i >> 5] |= 1 << (i & 31);
+        }
+        let take = if other { from } else { now };
+        k = 0;
+        while k < n {
+            *next.add(k) = *take.add(k);
+            k = core::hint::black_box(k + 1);
+        }
+        from = from.add(n);
+        now = now.add(n);
+        next = next.add(n);
+        i += 1;
+    }
+}
+
+/// What is due of a material's values goes into the page.
+#[inline(never)]
+unsafe fn put_values(v: *mut Values) {
+    let due = (*v).due;
+    if due[0] | due[1] == 0 {
+        return;
+    }
+    (*v).due = [0; 2];
+    let l = (*v).layout as usize as *const Layout;
+    let mut now = (v.add(1) as *const f64).add((*v).half as usize * (*l).size as usize);
+    let entries = l.add(1) as *const u32;
+    let mut i = 0;
+    while i < (*l).count as usize {
+        let e = *entries.add(i);
+        let n = (e & 255) as usize;
+        if due[i >> 5] >> (i & 31) & 1 != 0 {
+            let to = ((*v).base as usize as *mut f32).add((e >> 8) as usize);
+            let mut k = 0;
+            while k < n {
+                // a mat3 is three columns of vec4
+                *to.add(if n == 9 { k / 3 * 4 + k % 3 } else { k }) = *now.add(k) as f32;
+                k = core::hint::black_box(k + 1);
+            }
+        }
+        now = now.add(n);
+        i += 1;
+    }
+}
+
 /// Runs `n` records, whose addresses are at `list`.
 #[no_mangle]
 pub unsafe extern "C" fn record_run(list: *const u32, n: usize) {
     let mut i = 0;
     while i < n {
-        run(&mut *(*list.add(i) as usize as *mut Record));
+        let r = &mut *(*list.add(i) as usize as *mut Record);
+        run(r);
+        compare(r);
         i += 1;
     }
 }
@@ -174,12 +275,22 @@ pub unsafe extern "C" fn record_one(r: *mut Record) {
     run(&mut *r);
 }
 
+/// Compares one record's block with its material's row, which was read again since the list was run.
+#[no_mangle]
+pub unsafe extern "C" fn record_values(r: *const Record) {
+    compare(&*r);
+}
+
 /// Copies what was published into the pages of the uniform pool.
 #[no_mangle]
 pub unsafe extern "C" fn record_put(list: *const u32, n: usize) {
     let mut i = 0;
     while i < n {
-        put(&mut *(*list.add(i) as usize as *mut Record));
+        let r = &mut *(*list.add(i) as usize as *mut Record);
+        put(r);
+        if r.values != 0 {
+            put_values(r.values as usize as *mut Values);
+        }
         i += 1;
     }
 }

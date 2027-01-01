@@ -12,9 +12,10 @@
 // 'record-nodes-groups' ( of these, objects with buffers or arrays ), 'record-nodes-loud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
 
 import {
-	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, assistEnd, known,
-	R_SLOT, R_VERSION, R_FLAGS, R_RESULT, R_RVERSION, R_PARTS, R_DST, R_HALF, K_HALF, K_KNOWN, K_NORMAL, P_NORMAL
+	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, recordSettle, assistEnd, known,
+	R_SLOT, R_VERSION, R_FLAGS, R_RESULT, R_RVERSION, R_PARTS, R_DST, R_HALF, K_HALF, K_KNOWN, K_NORMAL, K_DUE, P_NORMAL
 } from './record.js';
+import { valuesLearn } from './recordValues.js';
 import { organOff, worldIsSlabs, kSlot, kLive, MEM_U32, MEM_F64, XF_WORLD } from './slab.js';
 import Node from '../nodes/core/Node.js';
 import ModelNode, { modelNormalMatrix } from '../nodes/accessors/ModelNode.js';
@@ -412,6 +413,9 @@ function learn( renderObject, facts ) {
 	}
 
 	// does the block show the object's present matrices? ( a callback may have moved it after three read the one and before it read the other )
+
+	if ( ( MEM_U32[ r.at + R_FLAGS ] & K_DUE ) !== 0 ) recordSettle(); // as takeOver() in record.js
+	valuesLearn( r, null, 0 ); // ( three's functions read the material at every draw )
 
 	const { at, binding, world, normal } = r, a = binding.values, F64 = MEM_F64, from = h.x + XF_WORLD, to = at + R_HALF >>> 1;
 

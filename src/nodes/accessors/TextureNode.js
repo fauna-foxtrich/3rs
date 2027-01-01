@@ -1111,7 +1111,8 @@ export const textureMatrix = ( value ) => {
 
 		} );
 
-		stockUpdate( matrix )._textureOf = getTexture; // 3rs: whose matrix it is ( src/wasm/record.js )
+		stockUpdate( matrix )._textureOf = getTexture; // 3rs: whose matrix it is ( src/wasm/record.js, recordValues.js )
+		matrix._textureNode = value.isTextureNode === true ? value : null;
 		_uvMatrices.set( value, matrix );
 
 	}
