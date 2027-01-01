@@ -19,7 +19,7 @@ const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other
 	[ 'of the slices in a wide cell only the first counts', GRID, G, 'c = Math.max( c, rects[ q + 3 ] );', 'c = c || rects[ q + 3 ];' ],
 	[ 'the wide cell is not read', 'wideLights', L, 'wide = list( around )', 'wide = list( int( EMPTY ) )' ],
 	[ 'at most 64 lights in a cell', 'crowd', L, 'b.add( int( own.y ) ).toVar()', 'b.add( int( own.y.min( 64 ) ) ).toVar()' ],
-	[ 'lights everywhere are not read', 'mixedRange', L, 'select( cell.equal( ALL ), int( 0 ), int( grid.z ) )', 'int( 0 )' ],
+	[ 'lights everywhere are not read', 'mixedRange', L, 'int( select( cell.equal( ALL ), grid.w, grid.z ) )', 'int( select( cell.equal( ALL ), grid.w, 0 ) )' ],
 	[ 'outside the grid nothing shines', 'vertexNodeAway', L, 'const cell = int( ALL ).toVar()', 'const cell = int( EMPTY ).toVar()' ],
 	[ 'the buffer waits for an object to be refreshed', 'stillObjects', L, 'renderer._attributes.update( attribute, AttributeType.STORAGE );', '' ],
 	[ 'a nested render writes into the same buffer', 'nested', L, 'depth = renderer._callDepth;', 'depth = 0;' ],
@@ -52,6 +52,8 @@ const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other
 	[ 'a full material is tried again at each draw', 'storage8', L, ' && ours.full.get( material ) !== material.version', '' ],
 	[ 'a full material stays full', 'storageChanges', L, 'ours.full.get( material ) !== material.version', '! ours.full.has( material )' ],
 	[ 'compileAsync does not look for room', 'storage8compiled', R, 'item.lightsNode.isClusteredLights === true && ', 'false && ' ],
+	[ 'the small buffer is kept when it grows', 'grows', L, 'this.attribute.dispose(); coverage.grown', 'coverage.grown' ],
+	[ 'another node after each pause', 'crossings,crossingsUneven', L, 'if ( node === undefined ) {', 'if ( node?.on !== true ) {' ],
 	[ 'the switch', 'switchedOff', L, " || organOff( 'lights' )", '' ],
 ];
 const match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '', list = mutants.filter( m => m[ 0 ].includes( match ) );

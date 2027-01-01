@@ -54,7 +54,7 @@ export function bound( L, o, angle, penumbra ) {
 
 const counts = /*@__PURE__*/ new Uint32Array( CELLS ), starts = /*@__PURE__*/ new Uint32Array( CELLS );
 const edges = /*@__PURE__*/ new Float64Array( 2 * NZ ); // the depths between which each slice lies
-let rects = /*@__PURE__*/ new Int32Array( 7 * 1024 ), every = /*@__PURE__*/ new Uint8Array( 256 );
+let rects = /*@__PURE__*/ new Int32Array( 7 * 1024 ), every = /*@__PURE__*/ new Uint8Array( 256 ), places = /*@__PURE__*/ new Uint32Array( 256 );
 
 /** The number of vec4 a buffer needs for so many lights. */
 export const sizeFor = lights => HEADER + lights * RECORD + ( CELLS >> 1 ) + Math.ceil( lights * ( 2 + PER_LIGHT ) / 4 );
@@ -72,7 +72,7 @@ export const sizeFor = lights => HEADER + lights * RECORD + ( CELLS >> 1 ) + Mat
 export function assign( F, L, n, P, near, stats ) {
 
 	const persp = P[ 11 ] === - 1, px = P[ 0 ], py = P[ 5 ], ox = persp ? - P[ 8 ] : P[ 12 ], oy = persp ? - P[ 9 ] : P[ 13 ];
-	if ( every.length < n ) every = new Uint8Array( n * 2 );
+	if ( every.length < n ) { every = new Uint8Array( n * 2 ); places = new Uint32Array( n * 2 ); }
 
 	// depths that bounded lights reach
 	let dmin = Infinity, dmax = - Infinity, behind = false;
@@ -172,29 +172,30 @@ export function assign( F, L, n, P, near, stats ) {
 
 	}
 
-	// the lights
-	let p = HEADER * 4;
-	for ( let i = 0, o = 0; i < n; i ++, o += STRIDE, p += RECORD * 4 ) {
+	// the lights, first those that reach everywhere: they, and all of them, are found without a list
+	let everywhere = 0;
+	for ( let i = 0; i < n; i ++ ) if ( every[ i ] === 1 ) places[ i ] = everywhere ++;
+	for ( let i = 0, at = everywhere; i < n; i ++ ) if ( every[ i ] !== 1 ) places[ i ] = at ++;
 
+	for ( let i = 0, o = 0; i < n; i ++, o += STRIDE ) {
+
+		const p = ( HEADER + places[ i ] * RECORD ) * 4;
 		for ( let j = 0; j < 14; j ++ ) F[ p + j ] = L[ o + j ]; // POS .. PENUMBRA
 		F[ p + 14 ] = F[ p + 15 ] = 0;
 
 	}
 
-	// the lists: everywhere, all, then cell after cell
-	const cells = p, list = cells + CELLS * 2;
+	// the lists, cell after cell. ALL and EMPTY have none
+	const cells = ( HEADER + n * RECORD ) * 4, list = cells + CELLS * 2;
 	let at = 0;
-	for ( let i = 0; i < n; i ++ ) if ( every[ i ] === 1 ) F[ list + at ++ ] = i;
-	const everywhere = at;
-	F[ cells ] = at; F[ cells + 1 ] = n; F[ cells + 2 ] = 0; F[ cells + 3 ] = 0;
-	for ( let i = 0; i < n; i ++ ) F[ list + at ++ ] = i;
+	F[ cells ] = F[ cells + 1 ] = F[ cells + 2 ] = F[ cells + 3 ] = 0;
 
 	for ( let c = FIRST, q = cells + FIRST * 2; c < CELLS; c ++, q += 2 ) { F[ q ] = starts[ c ] = at; F[ q + 1 ] = counts[ c ]; at += counts[ c ]; }
-	for ( let r = 0; r < nr; r += 7 ) for ( let y = rects[ r + 4 ], W = rects[ r + 6 ], i = rects[ r ]; y <= rects[ r + 5 ]; y ++ ) for ( let c = rects[ r + 1 ] + y * W + rects[ r + 2 ], l = c + rects[ r + 3 ] - rects[ r + 2 ]; c <= l; c ++ ) F[ list + starts[ c ] ++ ] = i;
+	for ( let r = 0; r < nr; r += 7 ) for ( let y = rects[ r + 4 ], W = rects[ r + 6 ], i = places[ rects[ r ] ]; y <= rects[ r + 5 ]; y ++ ) for ( let c = rects[ r + 1 ] + y * W + rects[ r + 2 ], l = c + rects[ r + 3 ] - rects[ r + 2 ]; c <= l; c ++ ) F[ list + starts[ c ] ++ ] = i;
 
 	F[ 0 ] = px; F[ 1 ] = py; F[ 2 ] = ox; F[ 3 ] = oy;
 	F[ 4 ] = persp ? 1 : 0; F[ 5 ] = lowest; F[ 6 ] = k; F[ 7 ] = b;
-	F[ 8 ] = slices; F[ 9 ] = low; F[ 10 ] = everywhere; F[ 11 ] = EMPTY;
+	F[ 8 ] = slices; F[ 9 ] = low; F[ 10 ] = everywhere; F[ 11 ] = n;
 	F[ 12 ] = cells / 4; F[ 13 ] = list; F[ 14 ] = F[ 15 ] = 0;
 
 	stats.everywhere = everywhere; stats.wide = wides; stats.listed = listed;

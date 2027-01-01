@@ -20,6 +20,22 @@ const crowd = ( n, { vertex = false, ahead = false, changes = false } = {} ) => 
 	return { ...p, before: ahead ? () => x.renderer.compileAsync( p.scene, p.camera ) : undefined, frame( f ) { p.frame( f ); if ( changes && ( f === 2 || f === 4 ) ) { m.colorNode = sum( f === 2 ? 3 : n ); m.needsUpdate = true; } } };
 
 };
+// now few lights, now many
+const crossings = ( few, many, same ) => ( T, { rnd, renderer } ) => {
+
+	const scene = new T.Scene(), camera = view( T ), { device } = renderer.backend, made = new Set(); let n = 0; const most = {};
+	wall( T, std( T ), scene ); wall( T, new T.MeshPhongMaterial( { color: 0x88aacc } ), scene ); const ls = points( T, rnd, 30, scene );
+	for ( const k of [ 'createRenderPipeline', 'createShaderModule', 'createBuffer', 'createBindGroup', 'createTexture' ] ) { const f = device[ k ]; device[ k ] = function ( d ) { made.add( k + ' ' + n ); return f.call( this, d ); }; }
+	const kept = () => ( { objects: renderer._objects._renderObjects.size, pipelines: renderer._pipelines.caches.size, ...renderer.info.memory } );
+	return { scene, camera, frame( f ) { ls[ 0 ].intensity = 20 + f * 30; }, draw( r ) {
+
+		for ( let i = 0; i < 18; i ++, n ++ ) { const on = ( n % 2 ? many : few )( n ); ls.forEach( ( l, k ) => { l.visible = k < on; } ); r.render( scene, camera ); if ( n === 7 ) made.clear(); if ( n < ( same ? 8 : 18 ) ) { const now = kept(); for ( const k in now ) most[ k ] = Math.max( most[ k ] ?? 0, now[ k ] ); } }
+		const now = kept(), more = Object.keys( now ).filter( k => now[ k ] > most[ k ] );
+		if ( globalThis.__3RS.lightStats && ( more.length || same && made.size ) ) throw new Error( 'PILES UP after ' + n + ' renders: ' + more.map( k => `${k} ${most[ k ]} -> ${now[ k ]}` ) + ' made: ' + [ ...made ].slice( 0, 6 ) );
+
+	} };
+
+};
 const cam = f => but( ( T, p ) => ( { camera: f( T, p ) } ) );
 
 export const cases = {
@@ -90,9 +106,12 @@ export const cases = {
 
 	// the lights come and go
 	comeAndGo: [ but( ( T, { scene, ls } ) => ( { frame( f ) { if ( f === 1 ) ls[ 4 ].visible = false; if ( f === 2 ) scene.remove( ls[ 5 ], ls[ 25 ] ); if ( f === 3 ) { ls[ 4 ].visible = true; scene.add( ls[ 25 ] ); } if ( f === 4 ) ls[ 6 ].distance = 0; if ( f === 5 ) { ls[ 6 ].distance = 9; ls[ 7 ].castShadow = true; } } } ) ), 'on' ],
-	grows: [ ( T, { rnd } ) => { const scene = new T.Scene(); wall( T, std( T ), scene ); points( T, rnd, 30, scene ); return { scene, camera: view( T ), frame( f ) { if ( f === 2 ) points( T, rnd, 60, scene ); if ( f === 4 ) points( T, rnd, 100, scene, { power: 5 } ); } }; }, c => c.handled > 0 && c.declined === 0 && c.grown === 2 ],
+	grows: [ ( T, { rnd, renderer } ) => { const scene = new T.Scene(); wall( T, std( T ), scene ); points( T, rnd, 30, scene ); return { scene, camera: view( T ), frame( f ) { if ( f === 2 ) points( T, rnd, 60, scene ); if ( f === 4 ) points( T, rnd, 100, scene, { power: 5 } ); if ( f === 5 && globalThis.__3RS.lightStats && renderer.info.memory.storageAttributes !== 1 ) throw new Error( 'the buffers that were too small are kept' ); } }; }, c => c.handled > 0 && c.declined === 0 && c.grown === 2 ],
 	// 20, 14 ( stays ), 9 ( ends ), 14 ( stays off ), 20, all without a range
 	threshold: [ ( T, { rnd } ) => { const scene = new T.Scene(); wall( T, std( T ), scene ); const ls = points( T, rnd, 20, scene ), n = [ 20, 14, 9, 14, 20, 20 ]; return { scene, camera: view( T ), frame( f ) { ls.forEach( ( l, i ) => { l.visible = i < n[ f ]; if ( f === 5 ) l.distance = 0; } ); } }; }, c => c.handled === 3 && c.reasons.few === 2, {}, { on: 16, off: 10 } ],
+	// over the threshold and back 54 times. Nothing may pile up, and with the same lights each time nothing is made any more from the fourth time on ( three makes it all anew )
+	crossings: [ crossings( () => 5, () => 20, true ), c => c.handled === 54 && c.declined === 0, {}, { on: 16, off: 10 } ],
+	crossingsUneven: [ crossings( n => 2 + n / 2 % 7, n => 17 + n % 11, false ), c => c.handled === 54 && c.declined === 0, {}, { on: 16, off: 10 } ],
 	few: [ plain( std, 3 ), 'few', {}, { on: 16, off: 10 } ],
 	stillObjects: [ but( ( T, { ls } ) => ( { frame( f ) { ls[ 0 ].position.set( f * 3 - 8, 1.5, 4 ); ls[ 0 ].intensity = 60; } } ) ), 'on' ],
 	movedObjects: [ but( ( T, { scene } ) => ( { frame( f ) { scene.children.forEach( ( o, i ) => { if ( o.isMesh && i > 0 && i % 2 ) { o.position.y += .3; o.rotation.y = f; } } ); } } ) ), 'on' ],

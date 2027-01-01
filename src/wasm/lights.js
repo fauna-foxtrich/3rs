@@ -205,15 +205,23 @@ class ClusteredLights extends LightsNode {
 
 			} );
 
-			// three lists, one after the other: everywhere ( whose lights are in ALL already ), the wide cell, the cell
+			// one after the other: the first lights of the buffer ( those that reach everywhere, or all ), the list of the wide cell, that of the cell
 			const list = c => { const pair = at( int( where.x ).add( c.div( 2 ) ) ).toVar(); return select( c.mod( 2 ).equal( 0 ), pair.xy, pair.zw ).toVar(); };
-			const a = select( cell.equal( ALL ), int( 0 ), int( grid.z ) ).toVar(), wide = list( around ), own = list( cell ), base = int( where.y ).toVar();
+			const a = int( select( cell.equal( ALL ), grid.w, grid.z ) ).toVar(), wide = list( around ), own = list( cell ), base = int( where.y ).toVar();
 			const b = a.add( int( wide.y ) ).toVar(), skip = vec2( wide.x.sub( float( a ) ), own.x.sub( float( b ) ) ).toVar();
 
 			Loop( { start: int( 0 ), end: b.add( int( own.y ) ).toVar(), type: 'int', condition: '<' }, ( { i } ) => {
 
-				const entry = base.add( i ).add( select( i.lessThan( a ), int( 0 ), int( select( i.lessThan( b ), skip.x, skip.y ) ) ) ).toVar();
-				const light = int( at( entry.div( 4 ) ).element( entry.mod( 4 ) ) ).mul( RECORD ).add( HEADER ).toVar();
+				const light = int( i ).toVar();
+
+				If( i.greaterThanEqual( a ), () => {
+
+					const entry = base.add( i ).add( int( select( i.lessThan( b ), skip.x, skip.y ) ) ).toVar();
+					light.assign( int( at( entry.div( 4 ) ).element( entry.mod( 4 ) ) ) );
+
+				} );
+
+				light.assign( light.mul( RECORD ).add( HEADER ) );
 
 				const place = at( light ).toVar(), shade = at( light.add( 1 ) ).toVar();
 				const lightVector = place.xyz.sub( position ).toVar();
@@ -344,7 +352,7 @@ export function choose( renderer, scene, camera, lightsNode ) {
 	if ( scene.overrideMaterial && suits( scene.overrideMaterial, renderer.library ) === false ) return before; // shadow maps, depth passes: no light is asked for
 
 	let ranged = 0;
-	for ( const light of lights ) if ( light.distance > 0 && light.distance < Infinity && isPlain( light ) ) ranged ++;
+	for ( const light of lights ) if ( isPlain( light ) ) ranged ++;
 
 	let why = ranged >= ( node?.on === true ? until + 1 : from ) ? null : 'few';
 	if ( why === 'few' ) { if ( node !== undefined ) node.on = false; }

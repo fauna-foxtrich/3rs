@@ -27,9 +27,9 @@ function lookup( F, x, y, z ) {
 
 	}
 
-	const every = cell === ALL ? 0 : F[ 10 ], list = [];
-	for ( let i = 0; i < every; i ++ ) list.push( F[ F[ 13 ] + i ] );
-	for ( const c of [ around, cell ] ) for ( let i = 0, at = F[ 12 ] * 4 + c * 2; i < F[ at + 1 ]; i ++ ) list.push( F[ F[ 13 ] + F[ at ] + i ] );
+	const first = cell === ALL ? F[ 11 ] : F[ 10 ], list = [], name = i => F[ ( G.HEADER + i * G.RECORD ) * 4 + G.DECAY ]; // the scenes write a light's number there
+	for ( let i = 0; i < first; i ++ ) list.push( name( i ) );
+	for ( const c of [ around, cell ] ) for ( let i = 0, at = F[ 12 ] * 4 + c * 2; i < F[ at + 1 ]; i ++ ) list.push( name( F[ F[ 13 ] + F[ at ] + i ] ) );
 	return { cell, list };
 
 }
@@ -51,7 +51,7 @@ for ( let q = 0; q < scenes && bad < 5; q ++ ) {
 	for ( let i = 0, o = 0; i < n; i ++, o += STRIDE ) {
 
 		const spot = rnd() < .4, angle = pick( [ between( .01, 1.57 ), Math.PI / 4, Math.PI / 2, between( 1.57, 3 ) ] ), penumbra = pick( [ 0, 1, rnd(), 1.5, 2.5, - .5 ] ), d = pick( [ 0, 1, 1, 1, 1, 1, 1, 1 ] ) * size * log( ...ranges );
-		L[ o ] = between( - size, size ); L[ o + 1 ] = between( - size, size ); L[ o + 2 ] = between( - 2 * size, size * .3 ); L[ o + 3 ] = d;
+		L[ o ] = between( - size, size ); L[ o + 1 ] = between( - size, size ); L[ o + 2 ] = between( - 2 * size, size * .3 ); L[ o + 3 ] = d; L[ o + G.DECAY ] = i;
 		let x = between( - 1, 1 ), y = between( - 1, 1 ), z = between( - 1, 1 ); const l = Math.hypot( x, y, z ); L[ o + G.DIR ] = x / l; L[ o + G.DIR + 1 ] = y / l; L[ o + G.DIR + 2 ] = z / l;
 		L[ o + G.SPOT ] = spot ? 1 : 0; L[ o + G.CONE ] = Math.cos( angle ); L[ o + G.PENUMBRA ] = Math.cos( angle * ( 1 - penumbra ) );
 		if ( rnd() < .01 ) L[ o + pick( [ 0, 1, 2, 3 ] ) ] = pick( [ NaN, Infinity ] );
