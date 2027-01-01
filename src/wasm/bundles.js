@@ -31,9 +31,10 @@ import { CustomBlending } from '../constants.js';
 
 const tuning = globalThis.__3RS?.bundleTuning ?? {}; // for tests: small scenes of few frames that come this way too
 const CHUNK = tuning.chunk ?? 128, LEAST = tuning.least ?? 64, SHORTEST = tuning.shortest ?? 16; // draws of a bundle; of a list; of a shorter bundle at the end of one
-const PAGE = 8; // chunks of a page of positions
+const PAGE = tuning.page ?? 8; // chunks of a page of positions
 const AGAIN = tuning.again ?? 3; // a chunk is recorded when it has been the same for so many frames; more, if its bundles were not used
 const YOUNG = tuning.young ?? 2; // times that a list is three's at first
+const RESTS = tuning.rests ?? true;
 const BUDGET = 8; // bundles recorded per list and frame
 const I_WORDS = 6; // of an Item, see record.rs
 
@@ -43,6 +44,8 @@ export const bundleCoverage = { lists: 0, declined: 0, kept: 0, moved: 0, slow: 
 export const bundleWhy = { short: 0, hooked: 0, pool: 0, pass: 0, override: 0, context: 0, memory: 0, young: 0, rest: 0 };
 /** Why an object was three's: new or not `good`; its own fields; material; geometry; the scene; what a render shares; the kernel said so; a callback of its own. */
 export const bundleChanged = { fresh: 0, object: 0, material: 0, geometry: 0, scene: 0, shared: 0, kernel: 0, loud: 0 };
+/** Why a drawn object is not `good`: no draw record or no pooled block of its own; another kind of object; user nodes; three has not looked at it in this render as it does at an old one; the block is not up to date; notes that cannot be kept. */
+export const bundleShy = { record: 0, kind: 0, nodes: 0, asked: 0, values: 0, notes: 0 };
 /** Of draws that three made itself after all. */
 export const bundleRefused = { state: 0, external: 0 };
 
@@ -346,7 +349,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 
 		// nearly all of it three's, again and again: not worth looking for a while
 
-		if ( slow * 2 > list.length ) { if ( ++ lane.bad > 2 ) { lane.rest = lane.pause; lane.pause = Math.min( lane.pause * 2, 64 ); lane.bad = 1; } } else { lane.bad = 0; lane.pause = 1; }
+		if ( slow * 2 > list.length && RESTS ) { if ( ++ lane.bad > 2 ) { lane.rest = lane.pause; lane.pause = Math.min( lane.pause * 2, 64 ); lane.bad = 1; } } else { lane.bad = 0; lane.pause = 1; }
 
 	} finally {
 
@@ -492,22 +495,22 @@ function learn( r, e, item ) {
 	const { renderObject, object } = e, { plan, backend } = r, h = object[ kSlot ], record = renderObject._record, { material, geometry, group, clippingContext: clip } = item;
 	if ( e.good === true && e.handle !== h ) e.good = false;
 	e.good = false;
-	if ( record === null || record.known === false || h === undefined || record.handle !== h || record.block === null || record.block !== e.block || e.block.own !== null || clip === null || object.isInstancedMesh === true || object.static === true ) return;
-	if ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true ) return;
+	if ( record === null || record.known === false || h === undefined || record.handle !== h || record.block === null || record.block !== e.block || e.block.own !== null || clip === null || object.isInstancedMesh === true || object.static === true ) { bundleShy.record ++; return; }
+	if ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true ) { bundleShy.kind ++; return; }
 
 	const observer = renderObject.getMonitor(), data = observer.renderObjects.get( renderObject ), { renderId } = r.renderer._nodes.nodeFrame;
-	if ( observer.hasNode || data === undefined || data.record === undefined ) return;
+	if ( observer.hasNode || data === undefined || data.record === undefined ) { bundleShy.nodes ++; return; }
 
 	// a texture was disposed since three last refreshed it: none of its own?
 
 	if ( record.disposed !== disposedTextures && record.maps.every( b => { const { _textures: t } = r.renderer; return t.has( b.texture ) && ( b.generation === undefined || t.get( b.texture ).generation === b.generation ); } ) ) record.disposed = disposedTextures;
 
 	const lights = observer.lightsAsked( r.lightsNode, renderId );
-	if ( lights === null || observer.movedOnly( renderObject, data, lights ) === false || recordTextures( renderObject ) === false ) return;
-	if ( record.row !== null && ( valuesChanged( record ) || MEM_U32[ record.mem.values + 2 ] !== record.row.number ) ) return; // ( V_SEEN: three left the block as it is: it is stale, there as here )
+	if ( lights === null || observer.movedOnly( renderObject, data, lights ) === false || recordTextures( renderObject ) === false ) { bundleShy.asked ++; return; }
+	if ( record.row !== null && ( valuesChanged( record ) || MEM_U32[ record.mem.values + 2 ] !== record.row.number ) ) { bundleShy.values ++; return; } // ( V_SEEN: three left the block as it is: it is stale, there as here )
 
 	const g = geometryNote( plan.geometries, r.renderer._attributes, observer, geometry ), m = materialNote( material );
-	if ( g.odd || m.odd || record.block.page.watch() === false ) return;
+	if ( g.odd || m.odd || record.block.page.watch() === false ) { bundleShy.notes ++; return; }
 	if ( plan.observer === null ) { plan.observer = observer; plan.epoch = NaN; }
 	if ( plan.epoch !== epoch ) lookAtScene( r );
 
@@ -615,6 +618,8 @@ function describe( r, e, params ) {
 	for ( let i = 0; same && i < vertex.length; i ++ ) same = k.vertex[ i ] === vertex[ i ] && k.vertexBuffers[ i ] === backend.get( vertex[ i ] ).buffer;
 	for ( let i = 0; same && i < bindings.length; i ++ ) same = k.slot === i ? backend.get( bindings[ i ] ).group === e.group && e.block.own === null : k.groups[ i ] === backend.get( bindings[ i ] );
 	if ( same ) return true;
+
+	if ( ! pipeline || indexBuffer === undefined || vertex.some( v => backend.get( v ).buffer === undefined ) || bindings.some( b => ! backend.get( b ).group ) ) return false; // whatever three does with these
 
 	// the object's own group, if it has its uniforms in the pool and else only textures and samplers
 
@@ -843,7 +848,7 @@ export function bundlesSettle( context, { device, uniformPool: pool } ) {
 
 			}
 
-			for ( const page of lane.pages ) page.write( device.queue );
+			for ( const page of lane.pages ) if ( page !== undefined ) page.write( device.queue ); // ( made in any order )
 			if ( pool.detached.size > 0 ) copyDetached( lane, device, pool );
 			lane.pending.length = 0;
 
