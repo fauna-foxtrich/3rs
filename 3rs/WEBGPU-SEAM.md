@@ -199,7 +199,7 @@ Checks: `3rs/test/webgpu-bundles/run.mjs` (needs the draw oracle), `mutants.mjs`
 10,000 of 96 kinds (8 shapes, 12 materials): camera goes round 26.1 / 18.6 / **8.3**, camera turns 26.3 / 15.7 / **7.3**. With shadows (one round; the shadow map takes today's path): still 38.0 / 23.3 / **15.4**.
 Where nothing can be won, 10,000 with a material each, without / with: every material changes in every frame 27.97 / 28.47 (+1.8 %: the frames in which it is tried again); every object in another place of the order 45.0 / **13.2**;
 a callback on every object 19.44 / 19.43.
-LATE
+2,000 with a material each, whose own textures arrive after 20 frames: still 4.52 / 4.75 / **1.47**, camera moves 5.65 / 5.70 / **2.25**.
 
 **What could come next.** Kinds in changing order (many geometries or materials, the camera moves) are drawn one by one: about 2.8 of 7.6 ms with 96 kinds. To put opaque draws in order of kind would save most of that,
 but equal depths must resolve as in stock, for which intersecting bounds are not test enough (depth is rounded: far away, objects that do not touch have equal depths), and on GPUs without hidden
