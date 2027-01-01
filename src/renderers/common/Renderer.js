@@ -3,6 +3,7 @@ import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
+import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume, bundlesSpoil } from '../../wasm/bundles.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
@@ -912,6 +913,7 @@ class Renderer {
 				const material = scene.overrideMaterial || object.material;
 
 				const renderObject = this._objects.get( object, material, scene, camera, renderList.lightsNode, renderContext, renderContext.clippingContext );
+				if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs
 
 				const { fragmentShader, vertexShader } = renderObject.getNodeBuilderState();
 
@@ -1266,6 +1268,7 @@ class Renderer {
 			try {
 
 				const renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
+				if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs
 				renderObject.drawRange = item.object.geometry.drawRange;
 				renderObject.group = item.group;
 
@@ -3854,7 +3857,9 @@ class Renderer {
 
 		const outer = recordList( this._currentRenderContext, renderList, ( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );
 
-		for ( let i = 0, il = renderList.length; i < il; i ++ ) {
+		const was = bundlesPause();
+
+		if ( bundlesList( this, this._currentRenderObjectFunction, renderList, camera, scene, lightsNode, passId ) === false ) for ( let i = 0, il = renderList.length; i < il; i ++ ) {
 
 			const { object, geometry, material, group, clippingContext } = renderList[ i ];
 
@@ -3862,6 +3867,7 @@ class Renderer {
 
 		}
 
+		bundlesResume( was );
 		recordListEnd( outer );
 
 	}
@@ -4266,6 +4272,7 @@ class Renderer {
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
 		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
+		if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs: three's from here ( src/wasm/bundles.js )
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;
 
@@ -4347,7 +4354,7 @@ class Renderer {
 
 		if ( this._pipelines.isReady( renderObject ) ) {
 
-			this.backend.draw( renderObject, this.info );
+			if ( taking === false || bundlesTake( renderObject ) === false ) this.backend.draw( renderObject, this.info ); // 3rs: ( src/wasm/bundles.js )
 
 			if ( refreshType !== RenderObjectRefreshType.NONE ) {
 

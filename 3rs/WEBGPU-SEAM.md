@@ -146,6 +146,65 @@ key (and topology and strip format, if it is not a mesh): nothing has changed. T
 - three/tsl can be the first thing a page loads: nothing under `src/nodes` may import `record.js` where the node classes are made (`answers` in `stockUpdate.js`). The unit tests find it.
 - Checks: `run.mjs` (cases `pipe…`, floors `pipeFloor`, random programs `randomPipe`), `mutants.mjs --pipestate`, `pixels.mjs`.
 
+## Bundles: draw lists that are replayed (organ `bundles`)
+
+A render list whose draws are those of the frame before is played from `GPURenderBundle`s that we make ourselves. `src/wasm/bundles.js` (lists, chunks), `bundleNotes.js` (materials,
+textures, geometries), `bundle_turn` and `bundle_put` in `3rs/kernel/src/record.rs`. Needs the draw records and the uniform pool; WebGPU backend only. Two questions are kept apart.
+
+**Has anything of the object changed but its matrix? (the turn)** An object is `good` once three has drawn it whole and the records know that its uniform block shows everything
+(`learn`). At its next turns we look at: both callbacks, material, geometry, slot, group (start, count), clipping context and its key, `receiveShadow`, `static`, `count`, and by its public name
+whose matrix `matrixWorld` is. Then at four notes, each read once per user epoch however many objects share it: the material's (every field that three's observer and pipelines
+look at, and version and matrix of its textures), the geometry's (versions, draw range, disposed attributes), the scene's (`lookAtScene`: formats, size and target of the pass, lights, fog, environment, context
+node, disposed textures), and textures and numbers in the block that none of these has (`Looks`). All the same: the matrix is the kernel's (`bundle_turn`, one call for all such objects), and nothing else is done.
+Anything else: three's own path in the object's place in the order, and only its draw call is taken (`bundlesTake`).
+
+- `good` ends with **any** draw that three makes of the object, in whatever list. A value that goes A, B, A while our note is not looked at would else be taken for unchanged (`backWhileDeclined`).
+- A record is learned in a refresh, and a still object has only one. If something ran in it (an upload: every object with a texture of its own) or the record was given up since (a texture that arrives late), nothing would
+  ever be learned again and the object stay three's for good. So when three has found nothing to do we look ourselves (`recordLearn( …, late )`): the block's values, matrix, environment and textures are compared with what a refresh
+  would write; equal, the record is good. At most three times (`TRIES`).
+- Some of three's answers hold for a whole render once asked (`NodeManager.getCacheKey`, the observer's lights). We ask only at the turn of an object for which three would, or not at all (`lightsAsked`); too early is a different answer.
+- Any object drawn by three may leave another value in a node that others share: `Looks` are looked at again after each.
+
+**Are the draw calls those of a bundle? (the chunk)** 128 draws in the order of the list. A bundle cannot name the objects' own uniform blocks, since the order changes whenever the camera turns. So its draws read blocks
+that belong to *positions in the list*, and before the submit the kernel copies there what the blocks of the objects at these positions hold (`bundle_put`: compares, copies, marks what
+to upload). A bundle then depends only on the sequence of `Key`s: pipeline, other bind groups, textures of the object's group, buffers, counts. Ten thousand boxes that move, are culled and sorted
+anew each frame are the same bundles, and **the order is exactly stock's**, opaque and transparent. Where kinds change places the chunk is drawn one by one until it has been the same for 3 frames (`AGAIN`; twice as
+long each time its bundle had less than 8 replays, up to 256). At most 8 bundles are recorded per list and frame.
+
+- The object's own block in the pool's page is written by the kernel unseen (`page.unseen`) and uploaded only if a draw reads it there (`want`, `wantOf`).
+- Objects with callbacks: what was put off goes into the pass first (`flush`), then three draws them: same calls, same order. So do batched, indirect, `CustomBlending` (blend constant) and stencil-writing ones, which a bundle
+  cannot hold. A copy of the picture in the middle of the pass (`copyFramebufferToTexture`) flushes too.
+- A buffer of a block that user code asks for (`backend.get( binding ).buffer`) is copied to the position too, and the object is three's from then on. `binding.values` and `.buffer` stay readable.
+- `renderer.info` counts as in stock.
+
+**Whole lists are three's** (`bundleWhy`): less than 64 objects; no pool, or memory that cannot be shared with the kernel; a pass of its own id; inside a `BundleGroup`; an override material, so **every shadow map**; array cameras,
+occlusion queries; somebody has replaced `backend.draw`; the first two frames; and a pause of 1, 2, 4 … 64 frames when more than half of the turns were three's in three frames running.
+**Objects never `good`** (`bundleShy`): what has no draw record (skins, morphs, batches, `transmission`, `anisotropy`, `envMap` of its own), user nodes, instances, sprites, dynamic attributes, video textures, double passes. They are
+still drawn from bundles where their draw calls are the same; what is saved is then the encoding only.
+
+Seen from outside: an accessor on a material's field is read once per material and epoch, not once per object.
+
+Switch: `__3RS.off: ['bundles']`. Counters: `bundleCoverage`, `bundleWhy`, `bundleChanged` (why an object was three's), `bundleShy`, `bundleRefused`. `__3RS.bundleTuning`, read at import, sets the constants: for tests only.
+Checks: `3rs/test/webgpu-bundles/run.mjs` (needs the draw oracle), `mutants.mjs`; `3rs/bench-webgpu/bundles/` times whole frames and compares pixels on a real adapter.
+
+**What it brings.** M1 Max, Chrome, 1280 × 720, whole frame from queue done to queue done, ms, median of three rounds in turns. Stock / without bundles / with. Pixels that differ from stock, in three pictures of each: 0.
+
+| | still | camera moves | 1 % move | all move |
+|---|---|---|---|---|
+| 10,000, one material | 19.3 / 9.3 / **3.8** | 22.7 / 15.1 / **4.8** | 19.6 / 11.0 / **5.2** | 45.0 / 21.1 / **9.0** |
+| 10,000, a material each | 23.5 / 20.7 / **6.6** | 35.4 / 31.9 / **8.9** | 25.6 / 22.4 / **7.9** | 48.3 / 34.9 / **13.6** |
+| 500, one material | 0.72 / 0.66 / **0.44** | 0.88 / 0.76 / **0.50** | 0.77 / 0.72 / **0.50** | 1.74 / 1.05 / **0.62** |
+| 500, a material each | 1.03 / 1.09 / **0.49** | 1.21 / 1.19 / **0.58** | 1.10 / 1.14 / **0.57** | 1.81 / 1.34 / **0.68** |
+
+10,000 of 96 kinds (8 shapes, 12 materials): camera goes round 26.1 / 18.6 / **8.3**, camera turns 26.3 / 15.7 / **7.3**. With shadows (one round; the shadow map takes today's path): still 38.0 / 23.3 / **15.4**.
+Where nothing can be won, 10,000 with a material each, without / with: every material changes in every frame 27.97 / 28.47 (+1.8 %: the frames in which it is tried again); every object in another place of the order 45.0 / **13.2**;
+a callback on every object 19.44 / 19.43.
+2,000 with a material each, whose own textures arrive after 20 frames: still 4.52 / 4.75 / **1.47**, camera moves 5.65 / 5.70 / **2.25**.
+
+**What could come next.** Kinds in changing order (many geometries or materials, the camera moves) are drawn one by one: about 2.8 of 7.6 ms with 96 kinds. To put opaque draws in order of kind would save most of that,
+but equal depths must resolve as in stock, for which intersecting bounds are not test enough (depth is rounded: far away, objects that do not touch have equal depths), and on GPUs without hidden
+surface removal drawing front to back is worth something. Shadow maps are the other half of a frame with shadows and take today's path.
+
 ## What of the per-object path is still JavaScript
 
 With both organs on (`project`: the lists; `record`: the matrices), in the order in which three gets there. Taken from the source with `3rs/graph touch`. *Can go*: data and rules

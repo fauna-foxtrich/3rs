@@ -48,6 +48,7 @@ if ( late > 0 ) { const load = slab.loadOrgan; slab.loadOrgan = ( name, src ) =>
 const off = args.includes( '--no-record' );
 const without = opt( 'off', null ); // one part of the draw records, see kinds.mjs
 if ( off ) globalThis.__3RS.off = [ 'record' ]; else if ( without ) globalThis.__3RS.off = [ 'record-' + without ];
+( globalThis.__3RS.off ??= [] ).push( 'bundles' ); // its calls are others on purpose: ../webgpu-bundles compares what they draw
 if ( args.includes( '--no-pipestate' ) ) ( ( globalThis.__3RS ??= {} ).off ??= [] ).push( 'pipestate' );
 const pipesOn = ! off && ! args.includes( '--no-pipestate' ) && ! args.includes( '--webgl2' ); // WebGL has no such pipelines
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: args.includes( '--draws' ) ? 'draws' : pool ? 'resolve' : 'record' };

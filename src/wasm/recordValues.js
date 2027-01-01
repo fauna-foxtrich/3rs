@@ -416,6 +416,8 @@ function copy( r, a, b, to, too, ranges ) {
 
 }
 
+export function valuesBehind( r ) { const v = r.mem.values + V_BEHIND; return ( MEM_U32[ v ] | MEM_U32[ v + 1 ] ) !== 0; }
+
 /** `a`, `b`: `binding.values` and `binding.buffer`, which are asked for. */
 export function valuesCatchUp( r, a, b ) {
 
