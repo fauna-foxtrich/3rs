@@ -108,7 +108,24 @@ const guards = [
 ];
 
 // Survivors that are meant: a second lock, or nothing that a picture shows
-export const known = {};
+export const known = {
+	'another slot': 'an object gets another slot only after it was disposed, and then its render objects are made anew; the kernel refuses a record that is not known',
+	'the record is gone': 'three forgets a record only where it draws the object itself, which ends the entry; the kernel refuses a record that is not known',
+	'the clipping planes': 'a context with other planes has other programs, and each program an observer, whose first object is three\'s in every render: the rest follow it',
+	'textures and numbers of the block': 'a net: the stamp of the scene and the notes of materials have all that is known to us',
+	'a moved object before its state is refreshed': 'what is shared is refreshed once in a render, by the first object of an observer, which is three\'s',
+	'good whatever three knows': 'three has drawn it just now and nothing ran since: movedOnly can only agree',
+	'good though user nodes are in it': 'such an object has no record',
+	'positions stay dirty': 'the same bytes are written again: only time',
+	"notes: a texture's t.version": 'the material\'s own list of versions sees it too',
+	// fields
+	...Object.fromEntries( [ 'anisotropy', 'anisotropyRotation', 'anisotropyMap', 'attenuationDistance', 'dispersion', 'thickness', 'thicknessMap', 'transmission', 'transmissionMap' ].map( x => [ 'field: ' + x, 'objects with anisotropy or transmission are three\'s in every frame, and without them it is not in the shader' ] ) ),
+	'field: steps': 'three watches it, no material has it',
+	'field: envMapIntensity': 'only for a standard material with an envMap of its own, which is three\'s in every frame',
+	'field: ior': 'reflectivity is computed from it, and compared',
+	'field: refractionRatio': 'its number is among those of the block',
+	'field: linewidth': 'only Line2 reads it, whose geometry is instanced: three\'s', 'field: size': 'only sprites read it', 'field: rotation': 'only sprites read it',
+};
 
 const text = fs.readFileSync( path.join( root, N ), 'utf8' ), fields = [];
 for ( const [ whole, a ] of new Set( [ ...text.matchAll( /n\.(\w+) === m\.\1(?=\W)/g ) ] ) ) fields.push( [ 'field: ' + a, N, null, a ] );
