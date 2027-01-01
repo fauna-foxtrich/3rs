@@ -8,7 +8,7 @@ window.play = async ( name, tree, seed = 7 ) => {
 	const [ program, , options = {}, lights = { on: 4, off: 2 }, off = [] ] = cases[ name ]; // most cases are about the picture, not about the threshold
 	globalThis.__3RS ??= {}; __3RS.lights = lights; __3RS.off = off; delete __3RS.lightStats;
 	const T = { ...await import( tree + 'src/Three.WebGPU.js' ) }; T.TSL = T.TSL ?? await import( tree + 'src/Three.TSL.js' );
-	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), errors = [], frames = []; let loops = 0, late = 0;
+	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits: options.limits ?? {} } ), errors = [], frames = []; let loops = 0, late = 0;
 	// in the loop over the lights nothing may ask for derivatives, also not by sampling a texture that has mipmaps without saying the level
 	const make = device.createShaderModule; device.createShaderModule = function ( d ) { const at = d.code.indexOf( 'clusteredLights' ) < 0 ? - 1 : d.code.lastIndexOf( 'for ( var' ); if ( at > 0 ) { let n = 0, e = d.code.indexOf( '{', at ); do { const c = d.code[ e ++ ]; n += c === '{' ? 1 : c === '}' ? - 1 : 0; } while ( n > 0 && e < d.code.length ); for ( const m of d.code.slice( at, e ).matchAll( /.*(textureSample(?!Level|Grad)|dpdx|dpdy|fwidth).*/g ) ) errors.push( 'DERIVATIVE IN THE LOOP: ' + m[ 0 ].trim().slice( 0, 160 ) ); loops ++; } return make.call( this, d ); };
 	const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;

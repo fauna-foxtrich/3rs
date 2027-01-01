@@ -33,8 +33,8 @@ import MeshStandardNodeMaterial from '../materials/nodes/MeshStandardNodeMateria
 import MeshPhysicalNodeMaterial from '../materials/nodes/MeshPhysicalNodeMaterial.js';
 import { Vector3 } from '../math/Vector3.js';
 
-/** Renders with the grid / with many lights, but three's way, and why. `materials`: draws in clustered renders that took three's node. */
-export const coverage = { handled: 0, declined: 0, reasons: {}, materials: 0, updates: 0, everywhere: 0, wide: 0, listed: 0, grown: 0 };
+/** Renders with the grid / with many lights, but three's way, and why. `materials`: draws in clustered renders that took three's node; `full`: materials without room for our buffer. */
+export const coverage = { handled: 0, declined: 0, reasons: {}, materials: 0, full: 0, updates: 0, everywhere: 0, wide: 0, listed: 0, grown: 0 };
 
 // ranged lights at which the grid begins, and at which it ends again: a change compiles the materials anew ( break-even: 3rs/LAB_NOTES-webgpu-lights.md )
 const FROM = 16, UNTIL = 10;
@@ -62,6 +62,9 @@ class ClusteredLights extends LightsNode {
 		super();
 		this.isClusteredLights = true;
 		this.on = false; // the last choice of its scene at this depth
+		this.three = null; // the node of three's that this one stands in for
+		this.full = new WeakMap(); // materials that leave no room for the buffer -> their version
+		this.fits = new WeakSet(); // what has been looked at: NodeBuilderStates
 		this.plain = []; // the lights in the buffer, by id: three adds them up in this order
 		this.others = [];
 		this.values = values; // light -> what three's light node would show in this frame
@@ -268,9 +271,33 @@ function suits( material, library ) {
 /** The node a draw of this render takes instead of three's `lightsNode`, whose `_clustered` is set. */
 export function clusteredFor( lightsNode, material, library ) {
 
-	if ( suits( material, library ) ) return lightsNode._clustered;
+	const ours = lightsNode._clustered;
+	if ( suits( material, library ) && ours.full.get( material ) !== material.version ) return ours;
 	coverage.materials ++;
 	return lightsNode;
+
+}
+
+/**
+ * The shader of a render object with our node is known, its pipeline not made yet: is there room for one more storage buffer in the fragment stage?
+ * Of all limits only this one is nearer with our node than with three's: no texture, sampler, uniform buffer, varying or bind group is added ( three's
+ * light nodes are in `renderGroup` too ). If there is none, the material goes three's way until it changes, and the render object is given up.
+ */
+export function crowded( renderObject, lightsNode, backend ) {
+
+	const state = renderObject.getNodeBuilderState();
+	if ( lightsNode.fits.has( state ) ) return false;
+
+	const { maxStorageBuffersPerShaderStage: most, maxStorageBuffersInFragmentStage: here = most } = backend.device.limits;
+	let n = 0;
+	for ( const group of state.bindings ) for ( const binding of group.bindings ) if ( binding.isStorageBuffer === true && ( binding.visibility & GPUShaderStage.FRAGMENT ) !== 0 ) n ++;
+	if ( n <= Math.min( most, here ) ) { lightsNode.fits.add( state ); return false; }
+
+	const { material } = renderObject;
+	lightsNode.full.set( material, material.version );
+	coverage.full ++; coverage.materials ++;
+	renderObject.dispose();
+	return true;
 
 }
 
@@ -340,6 +367,7 @@ export function choose( renderer, scene, camera, lightsNode ) {
 	}
 
 	node.on = true;
+	node.three = lightsNode;
 	node.setLights( lights );
 	lightsNode._clustered = node;
 	coverage.handled ++;

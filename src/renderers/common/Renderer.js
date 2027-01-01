@@ -44,7 +44,7 @@ import { reference } from '../../nodes/accessors/ReferenceNode.js';
 import { highpModelNormalViewMatrix, highpModelViewMatrix } from '../../nodes/accessors/ModelNode.js';
 import { context } from '../../nodes/core/ContextNode.js';
 import { error, warn, warnOnce, yieldToMain } from '../../utils.js';
-import { choose, clusteredFor } from '../../wasm/lights.js'; // 3rs: last. Earlier, three's shared nodes would be made in another order, and its shaders be written otherwise
+import { choose, clusteredFor, crowded } from '../../wasm/lights.js'; // 3rs: last. Earlier, three's shared nodes would be made in another order, and its shaders be written otherwise
 
 const _scene = /*@__PURE__*/ new Scene();
 const _drawingBufferSize = /*@__PURE__*/ new Vector2();
@@ -1268,7 +1268,8 @@ class Renderer {
 
 			try {
 
-				const renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
+				let renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
+				if ( item.lightsNode.isClusteredLights === true && crowded( renderObject, item.lightsNode, this.backend ) ) renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode.three, item.renderContext, item.clippingContext, item.passId ); // 3rs
 				renderObject.drawRange = item.object.geometry.drawRange;
 				renderObject.group = item.group;
 
@@ -4272,7 +4273,8 @@ class Renderer {
 
 		if ( lightsNode._clustered && this._currentRenderBundle === null ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
 
-		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
+		let renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
+		if ( lightsNode.isClusteredLights === true && crowded( renderObject, lightsNode, this.backend ) ) renderObject = this._objects.get( object, material, scene, camera, lightsNode.three, this._currentRenderContext, clippingContext, passId ); // 3rs
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;
 

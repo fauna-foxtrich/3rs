@@ -1,5 +1,5 @@
 // Whole frames ( queue done to queue done ) under many lights: stock, ours without the organ "lights", ours with it, in turns; then pixels against stock.
-//   node 3rs/bench-lights/run.mjs --stock DIR --tree DIR [--counts 16,64] [--kinds lights,room,wide] [--ways stock,off,on] [--rounds 3] [--ms 1500] [--still] [--linux]
+//   node 3rs/bench-lights/run.mjs --stock DIR --tree DIR [--counts 16,64] [--kinds lights,room,mid,wide,free,mixed] [--ways stock,off,on,auto] [--rounds 3] [--ms 1500] [--still] [--linux]
 import { createRequire } from 'node:module'; import path from 'node:path'; import { serve } from '../bench-survey/server.mjs';
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; }, here = import.meta.dirname;
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || path.resolve( here, '../..' ), 'package.json' ) )( 'puppeteer' ), port = + ( process.env.BENCH_PORT || 8898 );

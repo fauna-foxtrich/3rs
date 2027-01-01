@@ -1,8 +1,8 @@
 <!DOCTYPE html><meta charset=utf-8><style>body{margin:0}</style>
 <script type=module>
-// ?tree=/@new/&l=64&way=on|off&kind=lights|room|mid|wide|bare&still : 1080p, a floor and 400 boxes ( instanced ) under moving coloured point lights of range 5
+// ?tree=/@new/&l=64&way=on|off|auto&kind=lights|room|mid|wide|free|mixed|bare&still : 1080p, a floor and 400 boxes ( instanced ) under moving coloured point lights of range 5
 const q = new URLSearchParams( location.search ), L = + q.get( 'l' ), still = q.has( 'still' ), kind = q.get( 'kind' ) ?? 'lights';
-globalThis.__3RS = { off: q.get( 'way' ) === 'off' ? [ 'lights' ] : [], lights: { on: 1, off: 0 } };
+globalThis.__3RS = { off: q.get( 'way' ) === 'off' ? [ 'lights' ] : [], lights: q.get( 'way' ) === 'auto' ? undefined : { on: 1, off: 0 } }; // on: always; auto: as in an application
 const T = await import( q.get( 'tree' ) + 'src/Three.WebGPU.js' ), R = new T.WebGPURenderer( { antialias: false } ); R.setPixelRatio( 1 ); R.setSize( 1920, 1080 ); document.body.append( R.domElement );
 const errs = []; R.onError = e => errs.push( String( e.message ).slice( 0, 160 ) );
 try {
@@ -12,7 +12,7 @@ try {
 	if ( kind === 'room' ) { cam.position.set( 0, 2, 20 ); cam.lookAt( 0, 1, 0 ); } // at eye level, among them: lights cover much of the picture
 	const mat = new T.MeshStandardMaterial( { color: 0xcccccc, roughness: .6 } ), floor = new T.Mesh( new T.PlaneGeometry( 80, 80 ), mat ); floor.rotation.x = - Math.PI / 2; S.add( floor );
 	if ( kind !== 'bare' ) { const box = new T.InstancedMesh( new T.BoxGeometry( 1, 2, 1 ), mat, 400 ), m = new T.Matrix4(); for ( let i = 0; i < 400; i ++ ) box.setMatrixAt( i, m.makeTranslation( rnd() * 76 - 38, 1, rnd() * 76 - 38 ) ); S.add( box ); }
-	const range = kind === 'wide' ? 200 : kind === 'mid' ? 15 : 5, ls = []; for ( let i = 0; i < L; i ++ ) { const l = new T.PointLight( new T.Color().setHSL( rnd(), 1, .5 ), kind === 'wide' ? 200 / L : 40, range, 2 ); l.position.set( rnd() * 76 - 38, 1.5, rnd() * 76 - 38 ); S.add( l ); ls.push( l ); }
+	const far = i => kind === 'wide' || kind === 'free' || kind === 'mixed' && i % 2 === 0, range = i => kind === 'wide' ? 200 : far( i ) ? 0 : kind === 'mid' ? 15 : 5, ls = []; // free: no range for ( let i = 0; i < L; i ++ ) { const l = new T.PointLight( new T.Color().setHSL( rnd(), 1, .5 ), far( i ) ? 200 / L : 40, range( i ), 2 ); l.position.set( rnd() * 76 - 38, 1.5, rnd() * 76 - 38 ); S.add( l ); ls.push( l ); }
 	const Q = R.backend.device.queue, done = () => Q.onSubmittedWorkDone(), raf = () => new Promise( r => requestAnimationFrame( r ) ), md = v => v.sort( ( x, y ) => x - y )[ v.length >> 1 ];
 	let f = 0; const fr = () => { if ( ! still ) for ( const l of ls ) l.position.y = 1.5 + Math.sin( f * .05 + l.id ); f ++; R.render( S, cam ); };
 	const t0 = performance.now(); fr(); await done(); const first = performance.now() - t0;

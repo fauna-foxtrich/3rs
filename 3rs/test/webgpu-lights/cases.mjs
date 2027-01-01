@@ -10,6 +10,16 @@ const noise = ( T, k ) => { const n = 256, t = new T.DataTexture( Uint8Array.fro
 const std = T => new T.MeshStandardMaterial( { color: 0xcccccc, roughness: .5, metalness: .2 } );
 // the scene of plain( std ), changed by `f`
 const but = ( f, n, more ) => ( T, x ) => { const p = plain( std, n, more )( T, x ); return { ...p, ...f( T, p, x ) }; };
+// a material that reads `n` storage buffers of its own
+const crowd = ( n, { vertex = false, ahead = false, changes = false } = {} ) => ( T, x ) => {
+
+	const m = new T.MeshStandardNodeMaterial( { roughness: .5 } ), { storage, vec4 } = T.TSL, all = Array.from( { length: n }, ( _, i ) => storage( new T.StorageBufferAttribute( new Float32Array( [ i % 3, i % 2, 1, 0 ] ), 4 ), 'vec4', 1 ).toReadOnly() );
+	const sum = k => all.slice( 0, k ).reduce( ( a, b ) => a.add( b.element( 0 ) ), vec4( 0 ) ).div( k );
+	if ( vertex ) m.positionNode = T.TSL.positionLocal.add( sum( n ).xyz.mul( .2 ) ); else m.colorNode = sum( n );
+	const p = plain( () => m )( T, x );
+	return { ...p, before: ahead ? () => x.renderer.compileAsync( p.scene, p.camera ) : undefined, frame( f ) { p.frame( f ); if ( changes && ( f === 2 || f === 4 ) ) { m.colorNode = sum( f === 2 ? 3 : n ); m.needsUpdate = true; } } };
+
+};
 const cam = f => but( ( T, p ) => ( { camera: f( T, p ) } ) );
 
 export const cases = {
@@ -93,6 +103,15 @@ export const cases = {
 	// pipelines made ahead are the ones the first frame needs
 	compiled: [ but( ( T, { scene, camera }, { renderer } ) => ( { before: () => renderer.compileAsync( scene, camera ) } ) ), c => c.handled > 0 && c.declined === 0 && c.late === 0 ],
 	compiledFew: [ ( T, x ) => { const p = plain( std, 2 )( T, x ); p.ls.slice( 3 ).forEach( l => { l.visible = false; } ); return { ...p, before: () => x.renderer.compileAsync( p.scene, p.camera ) }; }, c => c.handled === 0 && c.late === 0, {}, { on: 16, off: 10 } ],
+	// storage buffers: the fragment stage of a device has room for 8 unless more is asked for, and ours is one
+	storage6: [ crowd( 6 ), c => c.handled > 0 && c.full === 0 && c.materials === 0 ],
+	storage7: [ crowd( 7 ), c => c.handled > 0 && c.full === 0 && c.materials === 0 ],
+	storage8: [ crowd( 8 ), c => c.handled > 0 && c.full === 1 && c.materials > 0 && c.loops === 0 ],
+	storage8compiled: [ crowd( 8, { ahead: true } ), c => c.handled > 0 && c.full === 0 && c.materials > 0 && c.late === 0 ],
+	storageVertex: [ crowd( 8, { vertex: true } ), c => c.handled > 0 && c.full === 0 && c.materials === 0 ],
+	storageMore: [ crowd( 8 ), c => c.handled > 0 && c.full === 0 && c.materials === 0, { limits: { maxStorageBuffersPerShaderStage: 9 } } ],
+	// the material becomes smaller, and larger again
+	storageChanges: [ crowd( 8, { changes: true } ), c => c.handled === 6 && c.full === 2 && c.materials > 0 ],
 	volume: [ but( ( T, { scene } ) => { const m = new T.VolumeNodeMaterial(); m.steps = 6; m.scatteringNode = () => T.TSL.float( .2 ); const b = new T.Mesh( new T.BoxGeometry( 8, 5, 8 ), m ); b.position.y = 2.5; scene.add( b ); return {}; }, 12 ), c => c.handled > 0 && c.materials > 0 ],
 	instanced: [ but( ( T, { scene, mat } ) => { const m = new T.InstancedMesh( new T.SphereGeometry( .6, 12, 8 ), mat, 30 ), a = new T.Matrix4(); for ( let i = 0; i < 30; i ++ ) m.setMatrixAt( i, a.makeTranslation( i % 6 * 4 - 10, 1, Math.floor( i / 6 ) * 4 - 8 ) ); scene.add( m ); return {}; } ), 'on' ],
 	group: [ ( T, { rnd } ) => { const scene = new T.Group(); wall( T, std( T ), scene ); points( T, rnd, 30, scene ); return { scene, camera: view( T ) }; }, 'on' ],

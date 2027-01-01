@@ -44,6 +44,14 @@ const mutants = [ // name, check ( GRID or cases of run.mjs ), file, text, other
 	[ 'the normal is made in the loop', 'bump,flatMaps', L, 'normalView.toStack();', '' ],
 	[ 'the specular map too', 'specularMap', L, 'if ( lightingModel.specular === true ) materialSpecularStrength.toStack();', '' ],
 	[ 'shadow maps are given a node too', 'shadows', L, 'if ( scene.overrideMaterial && ', 'if ( false && ' ],
+	[ 'two places for storage buffers stay free', 'storage6', L, 'n <= Math.min( most, here )', 'n + 1 < Math.min( most, here )' ],
+	[ 'one place stays free', 'storage7', L, 'n <= Math.min( most, here )', 'n < Math.min( most, here )' ],
+	[ 'one buffer too many is no matter', 'storage8', L, 'n <= Math.min( most, here )', 'n <= Math.min( most, here ) + 1' ],
+	[ 'every device has room for 8', 'storageMore', L, 'n <= Math.min( most, here )', 'n <= 8' ],
+	[ 'those of the vertex stage count too', 'storageVertex', L, ' && ( binding.visibility & GPUShaderStage.FRAGMENT ) !== 0', '' ],
+	[ 'a full material is tried again at each draw', 'storage8', L, ' && ours.full.get( material ) !== material.version', '' ],
+	[ 'a full material stays full', 'storageChanges', L, 'ours.full.get( material ) !== material.version', '! ours.full.has( material )' ],
+	[ 'compileAsync does not look for room', 'storage8compiled', R, 'item.lightsNode.isClusteredLights === true && ', 'false && ' ],
 	[ 'the switch', 'switchedOff', L, " || organOff( 'lights' )", '' ],
 ];
 const match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '', list = mutants.filter( m => m[ 0 ].includes( match ) );
