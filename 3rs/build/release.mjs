@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import MagicString from 'magic-string';
 import { parse } from 'acorn';
 
-const KEEP = [ 'off', 'maxNodes' ];
+const KEEP = [ 'off', 'maxNodes', 'auto' ]; // auto: a spike ( src/renderers/auto )
 const glue = id => /[\\/]src[\\/]wasm[\\/][^\\/]+\.js$/.test( id ) && ! /\.wasm(\.url)?\.js$/.test( id );
 const ast = code => parse( code, { ecmaVersion: 'latest', sourceType: 'module' } );
 

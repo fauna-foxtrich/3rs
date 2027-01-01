@@ -172,6 +172,8 @@ class Renderer {
 		 */
 		this.isRenderer = true;
 
+		this.facade = null; // 3rs, a spike: the WebGLRenderer this one draws for ( renderers/auto )
+
 		//
 
 		const {
@@ -1143,7 +1145,7 @@ class Renderer {
 
 			//
 
-			sceneRef.onBeforeRender( this, scene, camera, renderTarget );
+			sceneRef.onBeforeRender( this._seen(), scene, camera._app || camera, renderTarget );
 
 			//
 
@@ -1919,6 +1921,13 @@ class Renderer {
 
 	}
 
+	/** 3rs: the renderer, and by `camera._app` the camera, that user code is handed. */
+	_seen() {
+
+		return this.facade === null ? this : this.facade.R;
+
+	}
+
 	/**
 	 * Returns whether the renderer has been initialized or not.
 	 *
@@ -2224,7 +2233,7 @@ class Renderer {
 
 		//
 
-		sceneRef.onBeforeRender( this, scene, camera, renderTarget );
+		sceneRef.onBeforeRender( this._seen(), scene, camera._app || camera, renderTarget );
 
 		//
 
@@ -2357,7 +2366,7 @@ class Renderer {
 
 		//
 
-		sceneRef.onAfterRender( this, scene, camera, renderTarget );
+		sceneRef.onAfterRender( this._seen(), scene, camera._app || camera, renderTarget );
 
 		//
 
@@ -4122,7 +4131,7 @@ class Renderer {
 
 		const { onBeforeRender } = object; // 3rs
 		if ( onBeforeRender !== stockBeforeRender ) recordShown();
-		object.onBeforeRender( this, scene, camera, geometry, material, group );
+		object.onBeforeRender( this._seen(), scene, camera._app || camera, geometry, material, group );
 		if ( onBeforeRender !== stockBeforeRender ) userRan();
 
 		//
@@ -4225,7 +4234,7 @@ class Renderer {
 
 		const { onAfterRender } = object; // 3rs
 		if ( onAfterRender !== stockAfterRender ) recordShown();
-		object.onAfterRender( this, scene, camera, geometry, material, group );
+		object.onAfterRender( this._seen(), scene, camera._app || camera, geometry, material, group );
 		if ( onAfterRender !== stockAfterRender ) userRan();
 
 	}

@@ -64,6 +64,7 @@ import { renderBegin, hookProgram, userCode, shadowCode, stockMaterialHook, kDra
 import { submitList, submitDeclined } from '../wasm/submit.js';
 import { geomWanted } from '../wasm/geom.js';
 import { shadowRegisterRenderer } from '../wasm/shadow.js';
+import { attachTwin } from './auto/attach.js';
 
 /**
  * This renderer uses WebGL 2 to display scenes.
@@ -3750,6 +3751,8 @@ class WebGLRenderer {
 			bindingStates.reset();
 
 		};
+
+		if ( globalThis.__3RS !== undefined && globalThis.__3RS.auto === true ) attachTwin( this, parameters ); // 3rs, a spike, off by default: scenes drawn by WebGPU where it can
 
 		if ( typeof __THREE_DEVTOOLS__ !== 'undefined' ) {
 
