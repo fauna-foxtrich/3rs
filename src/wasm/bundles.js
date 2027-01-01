@@ -108,7 +108,7 @@ class Entry {
 		this.block = null;
 		// as it was when it was found good
 		this.record = null; this.handle = null; this.geometry = null; this.material = null; this.slotGroup = null; this.start = 0; this.count = 0;
-		this.clip = null; this.clipKey = ''; this.receive = false; this.copies = undefined; this.observer = null; this.scene = - 1; this.looks = false;
+		this.clip = null; this.clipKey = ''; this.receive = false; this.copies = undefined; this.observer = null; this.scene = - 1; this.looks = null;
 		this.materialNote = null; this.materialVersion = 0; this.geometryNote = null; this.geometryVersion = 0;
 		this.next = null; // another material or group of the object
 		this.home = null; this.index = - 1; // the table that has it
@@ -116,6 +116,44 @@ class Entry {
 		this.vertexBuffers = null; this.indexBuffer = null;
 
 	}
+
+}
+
+let slowTurns = 0; // objects that three has drawn: any of them may leave another value in a node that others share
+
+/** Textures and numbers in a block that the notes of its material do not have ( an environment's ), as recordTextures: the same ones for many objects, and looked at once for all. */
+class Looks {
+
+	constructor( { textures, numbers, binding } ) {
+
+		this.textures = textures.map( b => [ b.textureNode, b.texture, b.version ] );
+		this.numbers = numbers.map( u => [ u, binding.values[ u.offset ] ] );
+		this.epoch = NaN; this.turn = 0; this.same = true;
+
+	}
+
+	look() {
+
+		this.epoch = epoch; this.turn = slowTurns;
+		const { textures, numbers } = this;
+		for ( let i = 0; i < textures.length; i ++ ) { const [ node, t, version ] = textures[ i ]; if ( node.value !== t || t.version !== version ) return this.same = false; }
+		for ( let i = 0; i < numbers.length; i ++ ) { const [ u, was ] = numbers[ i ], { node } = u.nodeUniform; if ( was !== ( node._valueNow === undefined ? u.getValue() : node._valueNow() ) ) return this.same = false; }
+		return this.same = true;
+
+	}
+
+}
+
+function looksOf( plan, record ) {
+
+	const { textures, numbers, binding } = record;
+	if ( textures.length + numbers.length === 0 ) return null;
+	let id = '';
+	for ( const b of textures ) id += idOf( b.textureNode ) + ':' + idOf( b.texture ) + ':' + b.version + ',';
+	for ( const u of numbers ) id += idOf( u.nodeUniform ) + '=' + binding.values[ u.offset ] + ',';
+	let looks = plan.looks.get( id );
+	if ( looks === undefined ) { if ( plan.looks.size > 999 ) plan.looks.clear(); plan.looks.set( id, looks = new Looks( record ) ); }
+	return looks;
 
 }
 
@@ -221,7 +259,7 @@ class Plan {
 
 		this.scene = scene; this.lightsNode = lightsNode;
 		this.table = []; // slot -> Entry
-		this.keys = new Map(); this.geometries = new WeakMap();
+		this.keys = new Map(); this.looks = new Map(); this.geometries = new WeakMap();
 		this.lanes = new WeakMap();
 		this.open = []; // lanes with something pending
 		this.stamp = []; this.version = 0; this.epoch = NaN;
@@ -396,7 +434,7 @@ function draw( r, f, renderList, camera, scene, lightsNode ) {
 				if ( e.scene !== plan.version ) why = 'scene';
 				else if ( m.version !== e.materialVersion ) why = 'material';
 				else if ( g.version !== e.geometryVersion || g.odd ) why = 'geometry';
-				else if ( observer.renderId !== renderId || ( e.looks && recordTextures( e.renderObject ) === false ) || ( ( observer.syncedRender !== renderId || observer.syncedEpoch !== epoch ) && MEM_U32[ record.at + R_VERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ] ) ) why = 'shared';
+				else if ( observer.renderId !== renderId || ( e.looks !== null && ( ( e.looks.epoch !== epoch || e.looks.turn !== slowTurns ) ? e.looks.look() : e.looks.same ) === false ) || ( ( observer.syncedRender !== renderId || observer.syncedEpoch !== epoch ) && MEM_U32[ record.at + R_VERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ] ) ) why = 'shared';
 				else {
 
 					MEM_U32[ lane.list + r.batch ++ ] = e.at * 4;
@@ -467,7 +505,7 @@ function turns( r, f, list, end ) {
 function three( r, f, item ) {
 
 	const { renderer, scene, camera, lightsNode } = r, { object, geometry, material, group, clippingContext } = item, before = epoch;
-	r.takes = 0; r.taken = null;
+	r.takes = 0; r.taken = null; slowTurns ++;
 
 	if ( object.onBeforeRender !== stockBeforeRender || object.onAfterRender !== stockAfterRender ) { // may do anything with the pass: what was before it has to be in there
 
@@ -520,7 +558,7 @@ function learn( r, e, item ) {
 	U32[ at + 5 ] = object.isMesh === true ? ( backend.get( renderObject ).frontFaceCW === true ? 1 : 0 ) : 2;
 
 	e.record = record; e.handle = h; e.geometry = geometry; e.material = material; e.slotGroup = group; if ( group !== null ) { e.start = group.start; e.count = group.count; }
-	e.clip = clip; e.clipKey = clip.cacheKey; e.receive = object.receiveShadow; e.copies = object.count; e.observer = observer; e.scene = plan.version; e.looks = record.textures.length + record.numbers.length > 0;
+	e.clip = clip; e.clipKey = clip.cacheKey; e.receive = object.receiveShadow; e.copies = object.count; e.observer = observer; e.scene = plan.version; e.looks = looksOf( plan, record );
 	e.materialNote = m; e.materialVersion = m.version; e.geometryNote = g; e.geometryVersion = g.version;
 
 	record.auto = true;

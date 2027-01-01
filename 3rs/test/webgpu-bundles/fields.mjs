@@ -12,6 +12,8 @@ const PHYSICAL = { clearcoat: 1, sheen: 1, iridescence: 1, anisotropy: 1, transm
 // `first`: what it is made with, so that its features are in the shader and a value is only a value
 const kinds = {
 	Standard: T => new T.MeshStandardMaterial(), StandardMaps: ( T, v ) => new T.MeshStandardMaterial( Object.fromEntries( MAPPED.map( k => [ k, v[ k ].clone() ] ) ) ),
+	Glass: T => new T.MeshStandardMaterial( { transparent: true, opacity: 0.5, polygonOffset: true, side: T.DoubleSide } ), Offset: T => new T.MeshBasicMaterial( { polygonOffset: true, side: T.DoubleSide } ),
+	Tested: ( T, v ) => new T.MeshStandardMaterial( { alphaTest: 0.1, map: v.map.clone(), bumpMap: v.bumpMap.clone(), displacementMap: v.displacementMap.clone() } ),
 	PhysicalPlain: T => new T.MeshPhysicalMaterial( { clearcoat: 1, sheen: 1, iridescence: 1 } ),
 	Physical: T => new T.MeshPhysicalMaterial( PHYSICAL ), PhysicalMaps: ( T, v ) => new T.MeshPhysicalMaterial( { ...PHYSICAL, ...Object.fromEntries( Object.keys( v ).filter( k => k.endsWith( 'Map' ) && ! MAPPED.includes( k ) && ! [ 'gradientMap', 'specularMap' ].includes( k ) ).slice( 0, 8 ).map( k => [ k, v[ k ].clone() ] ) ) } ),
 	Phong: T => new T.MeshPhongMaterial(), Basic: T => new T.MeshBasicMaterial(), Lambert: T => new T.MeshLambertMaterial(), Toon: ( T, v ) => new T.MeshToonMaterial( { gradientMap: v.map.clone() } ), Matcap: ( T, v ) => new T.MeshMatcapMaterial( { matcap: v.map.clone() } ), Normal: T => new T.MeshNormalMaterial(),

@@ -32,7 +32,9 @@ const guards = [
 	[ 'the geometry is looked at once', B, 'if ( g.epoch !== epoch ) g.look();', 'if ( g.epoch !== g.epoch ) g.look();' ],
 	[ 'a geometry that cannot be told', B, '|| g.odd ) why', ') why' ],
 	[ 'the shared blocks of the render', B, 'observer.renderId !== renderId || ', '' ],
-	[ 'textures and numbers of the block', B, '( e.looks && recordTextures( e.renderObject ) === false ) ||', '' ],
+	[ 'textures and numbers of the block', B, '( e.looks !== null && ( ( e.looks.epoch !== epoch || e.looks.turn !== slowTurns ) ? e.looks.look() : e.looks.same ) === false ) ||', '' ],
+	[ 'they are looked at once', B, '( e.looks.epoch !== epoch || e.looks.turn !== slowTurns )', 'e.looks.turn === 0' ],
+	[ 'another object may have left another', B, '|| e.looks.turn !== slowTurns )', ')' ],
 	[ 'a moved object before its state is refreshed', B, '|| ( ( observer.syncedRender !== renderId || observer.syncedEpoch !== epoch ) && MEM_U32[ record.at + R_VERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ] ) ) why', ') why' ],
 	[ 'the scene is looked at once a render', B, 'if ( plan.epoch !== epoch ) lookAtScene( r );\n				if ( m.', 'if ( plan.version === 0 ) lookAtScene( r );\n				if ( m.' ],
 	[ 'an entry stays good while three draws', R, 'if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs: three\'s from here ( src/wasm/bundles.js )', '' ],
@@ -121,7 +123,7 @@ const tmp = fs.mkdtempSync( path.join( opt( 'tmp' ) ?? os.tmpdir(), '3rs-bundle-
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
 const play = ( ...how ) => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, '--stop', ...( opt( 'oracle' ) ? [ '--oracle', opt( 'oracle' ) ] : [] ), ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
 const first = [ '--only', Object.keys( cases ).join() ], second = [ '--only', 'none', '--random', '60' ], third = [ '--only', names.join() ];
-const turns = m => m[ 2 ] === null ? [ third ] : [ first, second, third ];
+const turns = m => m[ 2 ] === null ? [ third, first ] : [ first, second, third ];
 let alive = 0, meant = 0;
 
 if ( args.includes( '--texts' ) === false ) { const r = play(); console.log( `unchanged: ${r.status === 0 && r.ran ? 'passes' : 'FAILS, no mutant was tried: ' + r.stdout.slice( - 600 ) + r.stderr.slice( 0, 300 )}` ); if ( r.status !== 0 || ! r.ran ) { fs.rmSync( tmp, { recursive: true } ); process.exit( 2 ); } }
