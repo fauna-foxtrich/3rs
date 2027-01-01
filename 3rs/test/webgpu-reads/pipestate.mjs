@@ -70,3 +70,6 @@ export const pipeProgram = seed => {
 	};
 
 };
+
+// found by the long runs: mirrored and back between two draws ( the matrix in between was computed and never drawn ): the front face is the old one
+pipeCases.pipeMirrorAndBack = pipeProgram( 818082 ); pipeCases.pipeMirrorAndBack2 = pipeProgram( 848514 );

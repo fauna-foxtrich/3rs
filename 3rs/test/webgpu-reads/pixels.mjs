@@ -28,7 +28,7 @@ const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ign
 const lists = args.includes( '--lists' ), both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( pipeCases ), ...Object.keys( kindCases ), ...Object.keys( nodeCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ), ...( lists ? Object.keys( listCases ).filter( n => n !== 'compiled' ).map( n => 'lists_' + n ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomRecord', 'randomPipe', 'randomMeet', 'randomKinds', 'randomNodes', ...( lists ? [ 'randomLists' ] : [] ) ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
 const nopool = args.includes( '--nopool' ), kernel = {}, records = {}, pipes = {}; // what the page's kernel took ( project.js, record.js, pipestate.js ), summed over the browsers
 const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
-let bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords, lastPipes, reload = true;
+let unsteady = 0, bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords, lastPipes, reload = true;
 
 // a page in which nothing is drawn any more finds everything the same: before it is closed it has to draw a scene that is known to show
 async function still() { const x = await page.evaluate( () => window.play( 'recOwn', '/@stock/', false, false ) ); if ( x.hashes.some( h => h.blank ) ) { bad ++; console.log( 'the page draws nothing any more' ); } }
@@ -82,12 +82,20 @@ for ( let k = 0; k < names.length; k ++ ) {
 	if ( args.includes( '--log' ) ) console.log( name, at < 0 ? 'same' : 'different at frame ' + at, 'refused in stock', JSON.stringify( a.refused ), 'here', JSON.stringify( b.refused ), a.errors.length ? 'errors in stock ' + JSON.stringify( a.errors ) : '', a.hashes.some( h => h.blank ) ? 'empty: ' + a.hashes.map( ( h, i ) => h.blank ? i : '' ).join( ' ' ).trim() : '' );
 	const only = b.refused.filter( r => ! a.refused.some( q => q.frame === r.frame ) );
 	if ( ! nopool && at >= Math.min( ...a.refused.map( r => r.frame ) ) && a.refused.length > 0 && only.length === 0 && name.startsWith( 'random' ) ) { lost ++; continue; } // the same known difference: a refused frame of stock's, and what builds on it
+	if ( at >= 0 && both && only.length === 0 ) { // is stock's own WebGL picture steady? ( lines and points at one depth are not: 3rs/TEST-DEVIATIONS.md )
+
+		const gpu = x => x.hashes.map( h => h.hash.split( ' ' )[ 0 ] ).join(); let steady = true;
+		for ( let i = 0; i < 6 && steady; i ++ ) steady = ( await one( false ) ).hashes.every( ( h, j ) => h.hash === a.hashes[ j ].hash );
+		if ( steady === false && gpu( a ) === gpu( b ) ) { unsteady ++; continue; }
+
+	}
+
 	if ( at >= 0 || only.length ) { bad ++; console.log( name, at >= 0 ? 'DIFFERENT at frame ' + at + ': ' + a.hashes[ at ].hash + ', here ' + b.hashes[ at ].hash : 'same', 'refused in stock', a.refused.slice( 0, 2 ), 'here only', only.slice( 0, 2 ) ); }
 
 }
 
 if ( ! reload ) await still();
-console.log( `${names.length} programs, ${frames} frames, ${moved} times another picture than the frame before, ${blank} empty; ${lost} with frames that stock loses; ${bad} bad. ${adapter}` );
+console.log( `${names.length} programs, ${frames} frames, ${moved} times another picture than the frame before, ${blank} empty; ${lost} with frames that stock loses; ${unsteady ? unsteady + ' whose WebGL picture is not steady in stock; ' : ''}${bad} bad. ${adapter}` );
 console.log( 'projections:', JSON.stringify( kernel ), 'records:', JSON.stringify( records ), 'pipelines:', JSON.stringify( pipes ), both ? 'WebGL: ' + JSON.stringify( webgl ) : '' );
 const idle = ! args.includes( '--only' ) && ( ! ( kernel.handled >= 4 * ( kernel.declined - kernel.small ) ) || ! ( kernel.sorts > 0 ) || ! ( kernel.shadows > 0 ) || ! ( records.moved > 0 ) || ! ( pipes.handled > 0 ) || ! ( records.handled > records.declined ) || ( both && ! ( webgl.handled > webgl.drawn / 2 && webgl.drawn > 0 ) ) ); if ( idle ) console.log( 'THE KERNEL TOOK TOO FEW' );
 await browser.close(); srv.close(); process.exit( bad || idle || moved === 0 ? 1 : 0 );

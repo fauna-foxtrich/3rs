@@ -4280,7 +4280,7 @@ class Renderer {
 
 		//
 
-		const nodeFrame = this._nodes.nodeFrame, before = epoch, ran = nodeFrame.ran; // 3rs
+		const nodeFrame = this._nodes.nodeFrame, before = epoch, ran = nodeFrame.ran, { calls } = this.info; // 3rs
 
 		let refreshType = this._nodes.needsRefresh( renderObject );
 
@@ -4338,7 +4338,7 @@ class Renderer {
 		}
 
 		const hasNode = renderObject.getMonitor().hasNode && material.isShadowPassMaterial !== true; // 3rs
-		if ( refreshType !== RenderObjectRefreshType.NONE ) ( hasNode ? nodesRefreshed : recordRefreshed )( renderObject, nodeFrame, before, ran, refreshType === RenderObjectRefreshType.FULL ); // 3rs
+		if ( refreshType !== RenderObjectRefreshType.NONE ) ( hasNode ? nodesRefreshed : recordRefreshed )( renderObject, nodeFrame, before, ran, refreshType === RenderObjectRefreshType.FULL, this.info.calls !== calls ); // 3rs
 
 		this._pipelines.updateForRender( renderObject );
 

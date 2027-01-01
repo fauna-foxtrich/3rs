@@ -105,6 +105,7 @@ const pipe = [
 	...Array.from( { length: 26 }, ( _, i ) => i + 1 ).map( i => [ 'pipestate: value ' + i + ' is not read', PS, 'const { at } = row, F64', `v[ ${i} ] = 0; const { at } = row, F64` ] )
 ];
 const recordPool = [
+	[ 'record: learned again while its numbers are still to be put', R, 'if ( ( MEM_U32[ r.at + R_FLAGS ] & K_DUE ) !== 0 ) recordSettle();', '' ],
 	[ 'record: published and never put', R, 'kernel.record_put( _due.at * 4, _due.count );', '' ],
 	[ 'record: a page is read before it is put', P, 'recordSettle();', '' ],
 	[ 'record: the page is not marked', R, 'block.page.mark( block.offset, block.offset + block.size );', '' ],
@@ -143,6 +144,7 @@ const nodes = [
 	[ 'nodes: onBeforeShadow finds what the shared nodes showed before', SB, 'if ( onBeforeShadow !== stockBeforeShadow ) recordShown();', '' ],
 	[ 'nodes: a still object in a shadow map is not in the shared nodes', O, 'recordSame( renderObject );\n			recordShows( renderObject );', 'recordSame( renderObject );' ],
 	// Nor: forgetting the record when a uniform's getter throws ( after a throw every object is drawn by three first ).
+	[ 'nodes: a render inside a once-a-render callback changes nothing', M, 'facts.quick && nested === false', 'facts.quick' ],
 	[ 'nodes: never', M, 'if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );', '' ],
 ];
 const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', [ ...Object.keys( nodeCases ), 'recLoud' ].join( ',' ), '--random', '30' ];
@@ -169,7 +171,7 @@ const kinds = [
 ];
 
 const match = process.argv.includes( '--match' ) ? process.argv[ process.argv.indexOf( '--match' ) + 1 ] : ''; // only those with this in their name
-for ( const list of [ mutants, pool, record, recordPool, kinds, nodes ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
+for ( const list of [ mutants, pool, record, recordPool, kinds, nodes, pipe ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
@@ -180,6 +182,8 @@ if ( process.argv.includes( '--pipestate' ) ) lists.splice( 0, lists.length, [ p
 else if ( process.argv.includes( '--kinds' ) ) lists.splice( 0, lists.length, [ kinds, process.argv.includes( '--short' ) ? [ '--only', Object.keys( kindCases ).join() ] : [ '--random', '30' ] ] );
 else if ( process.argv.includes( '--nodes' ) ) lists.splice( 0, lists.length, [ nodes, process.argv.includes( '--short' ) ? nodesHow.slice( 0, 2 ) : nodesHow ] );
 else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ nodes, nodesHow ], [ kinds, [ '--random', '30' ] ], [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
+for ( let i = lists.length - 1; i >= 0; i -- ) if ( lists[ i ][ 0 ].length === 0 ) lists.splice( i, 1 ); // ( --match )
+if ( lists.length === 0 ) { console.log( 'no mutant of that name' ); process.exit( 2 ); }
 for ( const [ list, how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed
 
 	if ( process.argv.includes( '--texts' ) ) break; // only: does each mutant still find its text?

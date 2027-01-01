@@ -2,6 +2,7 @@
 // values that are not floats, bundles, compute. For run.mjs --pool.
 import { base } from './cases.mjs';
 import { program } from './random.mjs';
+import { meetProgram } from './meet.mjs';
 
 const U32 = new Uint32Array( [ 0xffffffff, 0x7fc00001, 7, 0x3f800000 ] );
 
@@ -84,3 +85,6 @@ export const poolProgram = seed => async ( T, api ) => {
 	return { ...P, frame( f ) { frame = f; P.frame( f ); for ( let i = int( 4 ); i > 0; i -- ) act( false )(); if ( kernel !== null && rnd() < 0.6 ) { u.value = rnd(); renderer.compute( kernel ); } } };
 
 };
+
+// found by the long runs: three takes an object over whose new matrices are published and not yet in the page, finds nothing to write, and the record is learned again
+poolCases.takenOverWhileDue = meetProgram( 859749 ); poolCases.takenOverWhileDue2 = meetProgram( 838037 );

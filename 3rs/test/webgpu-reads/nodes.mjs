@@ -144,3 +144,4 @@ export const nodeProgram = seed => ( T, { renderer, say } ) => {
 };
 
 nodeCases.nodRandom115 = nodeProgram( 115 ); // a render inside a callback leaves its last object in the frame, for the updates that come after it
+nodeCases.nodRenderInOnce = nodeProgram( 849422 ); // found by the long runs: a once-a-render callback renders; those that had run before it run again at the next object

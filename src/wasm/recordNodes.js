@@ -363,10 +363,10 @@ export function nodesQuick( renderObject, nodes, bindings, backend ) {
 // ---- after a refresh -------------------------------------------------------------------------------
 
 /** As recordRefreshed(), for an object with nodes. */
-export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole ) {
+export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole, nested ) {
 
 	if ( current === null ) { assistEnd( renderObject, whole ); return; }
-	if ( organOff( 'record-nodes' ) ) { recordRefreshed( renderObject, nodeFrame, before, ran, whole ); return; }
+	if ( organOff( 'record-nodes' ) ) { recordRefreshed( renderObject, nodeFrame, before, ran, whole, nested ); return; }
 
 	const observer = renderObject.getMonitor();
 	const facts = factsOf( renderObject, observer );
@@ -378,7 +378,7 @@ export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 	if ( facts.loud || nodeFrame.ran !== ran ) userRan();
 
 	if ( nodeFrame.again === true ) nodeFrame.again = false;
-	else if ( facts.quick ) { sync.render = nodeFrame.renderId; sync.epoch = epoch; sync.observer = observer; }
+	else if ( facts.quick && nested === false ) { sync.render = nodeFrame.renderId; sync.epoch = epoch; sync.observer = observer; }
 
 	const r = renderObject._record;
 	if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );
@@ -395,6 +395,7 @@ const _normal = /*@__PURE__*/ new Matrix3(), _world = /*@__PURE__*/ new Matrix4(
 function learn( renderObject, facts ) {
 
 	const { object } = renderObject, h = object[ kSlot ];
+	if ( object.isSprite === true && organOff( 'record-sprites' ) ) return;
 	if ( facts.world === null || renderObject.bundle !== null || h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false || renderObject.getMonitor().nodesOdd === true ) return;
 
 	let r = renderObject._record;

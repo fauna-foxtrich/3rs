@@ -25,6 +25,7 @@ const mutants = [
 	[ 'three walks on in the innermost one', P, 'i < pos.length && pos[ i ] <= at', 'i < pos.length' ],
 	[ "three's positions without their clipping group", P, '		if ( clips !== null ) context = clips.of( k );\n', '' ],
 	// bundles
+	[ 'a bundle begun again does not count its occlusion test', P, 'list._lastOcclusionObject = null; pipeline', 'pipeline' ],
 	[ 'a bundle is culled', P, 'cullInside( c, ord, k, end, groupOrder, list, R_NOCULL )', 'cullInside( c, ord, k, end, groupOrder, list, 0 )' ],
 	[ "three's positions in a bundle are culled", P, 'runs0 = cullRuns;\n	let own = 0;\n	pipeline._bundleDepth ++;', 'runs0 = cullRuns;\n	let own = 0;', '} finally { pipeline._bundleDepth --; }', '} finally {}' ],
 	[ 'a bundle has no group order', P, '		groupOrder = object.renderOrder;\n		if ( object.isClippingGroup', '		if ( object.isClippingGroup' ],

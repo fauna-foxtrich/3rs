@@ -80,7 +80,7 @@ async function render( which, dir, at, some = names ) {
 	inject = must( inject, 'if ( window._renderFinished === true ) return;', 'if ( over ) return;' );
 	inject = must( inject, 'window._renderStarted = false;', 'let last = 0, over = false; window._show = f => f(); window._renderStarted = false;' );
 	if ( readback ) inject += '\n;( ' + canvases + ' )();';
-	if ( which === 'new' && ! nopool ) inject += '\n;( globalThis.__3RS ??= {} ).webgpuPool = true;';
+	if ( which === 'new' && nopool ) inject += '\n;( globalThis.__3RS ??= {} ).webgpuPool = false;'; // ( on by default )
 	if ( which === 'new' ) inject += '\n;( globalThis.__3RS ??= {} ).smallScenes = true;';
 	inject += '\n' + count;
 	const file = path.join( out, dir + '-inject.js' ); fs.writeFileSync( file, inject );

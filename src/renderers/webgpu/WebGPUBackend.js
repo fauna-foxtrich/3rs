@@ -301,9 +301,9 @@ class WebGPUBackend extends Backend {
 
 		this.device = device;
 
-		// 3rs: behind a switch for now ( 3rs/reports/webgpu-plan.md )
+		// 3rs: on, unless __3RS.webgpuPool is false ( 3rs/reports/webgpu-plan.md )
 
-		if ( globalThis.__3RS !== undefined && globalThis.__3RS.webgpuPool === true ) this.uniformPool = new WebGPUUniformPool( this );
+		if ( globalThis.__3RS === undefined || globalThis.__3RS.webgpuPool !== false ) this.uniformPool = new WebGPUUniformPool( this );
 
 	}
 

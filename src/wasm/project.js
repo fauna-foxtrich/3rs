@@ -532,7 +532,7 @@ function recordInside( c, ord, b, camera, sortObjects, pipeline, projScreenMatri
 
 	t.drop();
 
-	if ( cullWrites !== w0 || userEpoch !== ep0 || cullRuns !== runs0 ) { pipeline.beginRenderList( list ); recordStock( b, camera, pipeline ); return; }
+	if ( cullWrites !== w0 || userEpoch !== ep0 || cullRuns !== runs0 ) { list._lastOcclusionObject = null; pipeline.beginRenderList( list ); recordStock( b, camera, pipeline ); return; } // ( begin() leaves that one alone: finish() clears it )
 
 	projectStats.items += own;
 	projectStats.records ++;

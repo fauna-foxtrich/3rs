@@ -112,6 +112,7 @@ unsafe fn run(r: &mut Record) {
         same &= w[k] == r.half[h][k];
         k += 1;
     }
+    r.flags = if crate::det_affine(w) < 0.0 { r.flags | K_CW } else { r.flags & !K_CW }; // ( for `same` too: a matrix in between, never drawn, may have left its own )
     if same {
         r.version = v;
         r.result = S_SAME;
@@ -154,7 +155,6 @@ unsafe fn run(r: &mut Record) {
         k += 1;
     }
     r.parts = if turned { P_WORLD | P_NORMAL } else { P_WORLD };
-    r.flags = if crate::det_affine(w) < 0.0 { r.flags | K_CW } else { r.flags & !K_CW };
     r.result = S_MOVED;
 }
 

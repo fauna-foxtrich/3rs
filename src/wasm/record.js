@@ -551,6 +551,7 @@ function findMatrices( renderObject, facts ) {
 // the kernel's current half becomes what the block shows, if that is the object's present matrix
 function takeOver( r, h ) {
 
+	if ( ( MEM_U32[ r.at + R_FLAGS ] & K_DUE ) !== 0 ) recordSettle(); // published and still to be copied into the page: three saw the block as it should be, and wrote nothing
 	const { at, binding, world, normal } = r, a = binding.values, x = h.x + XF_WORLD, to = at + R_HALF >>> 1, F64 = MEM_F64, U32 = MEM_U32;
 	U32[ at + R_FLAGS ] = 0; U32[ at + R_RESULT ] = 0;
 	for ( let i = 0, o = world.offset; i < 16; i ++ ) if ( a[ o + i ] !== F64[ x + i ] ) return false; // ( NaN: never )
@@ -637,8 +638,11 @@ function factsOf( renderObject, watched ) {
 
 }
 
-/** three has refreshed the object. `before`, `ran`: the epoch, and the frame's count of node updates, when it began. `whole`: its own uniforms too. */
-export function recordRefreshed( renderObject, nodeFrame, before, ran, whole ) {
+/**
+ * three has refreshed the object. `before`, `ran`: the epoch, and the frame's count of node updates, when it began. `whole`: its own uniforms too. `nested`: one of its
+ * updates has rendered or computed. Nodes that had their turn before it may have had another one in there, and three runs them again at the next object.
+ */
+export function recordRefreshed( renderObject, nodeFrame, before, ran, whole, nested ) {
 
 	if ( current === null ) { assistEnd( renderObject, whole ); return; }
 	const observer = renderObject.getMonitor();
@@ -651,7 +655,7 @@ export function recordRefreshed( renderObject, nodeFrame, before, ran, whole ) {
 	if ( facts === null || nodeFrame.ran !== ran ) userRan();
 
 	if ( nodeFrame.again === true ) nodeFrame.again = false; // an update that three tries again at the next object
-	else if ( facts !== null ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
+	else if ( facts !== null && nested === false ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
 
 	if ( whole && facts !== null ) observer.learn( renderObject, before );
 	assistEnd( renderObject, whole );
