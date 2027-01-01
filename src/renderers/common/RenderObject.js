@@ -124,6 +124,8 @@ class RenderObject {
 		this._after = null;
 		this._chainMap = null;
 
+		this._tried = NaN; // 3rs: when src/wasm/batch.js last had it learned again ( Plan.enter ), and how often
+		this._tries = 0;
 		this._record = null; // 3rs: what the kernel knows of it ( src/wasm/record.js )
 		this._assist = null; // 3rs: likewise, for one that three refreshes at every draw
 

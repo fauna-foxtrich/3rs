@@ -9,7 +9,7 @@ function many( T, { n = 24, own = false, geos = 1, gap = 2, maps = false, shadow
 	camera.position.z = 14; sun.position.set( 3, 5, 9 ); scene.add( new T.AmbientLight( 0xffffff, 0.3 ), sun );
 	if ( shadows ) { sun.castShadow = true; sun.shadow.mapSize.set( 64, 64 ); }
 	const G = [ new T.BoxGeometry(), new T.SphereGeometry( 0.5, 6, 5 ), new T.CylinderGeometry( 0.3, 0.5, 1, 5 ) ].slice( 0, geos );
-	const map = () => { const t = new T.DataTexture( new Uint8Array( 16 ).fill( 200 ), 2, 2 ); t.needsUpdate = true; return t; }, tex = maps ? map() : null;
+	let made = 0; const map = () => { const t = new T.DataTexture( new Uint8Array( 16 ).fill( 200 - 20 * made ++ ), 2, 2 ); t.needsUpdate = true; return t; }, tex = maps ? map() : null;
 	const mat = i => new T[ kind ]( { color: own ? 0x123456 * ( i + 1 ) & 0xffffff : 0x3080c0, ...( maps ? { map: tex } : {} ) } ), shared = mat( 0 ), m = [];
 	for ( let i = 0; i < n; i ++ ) { const o = new T.Mesh( G[ i % geos ], own ? mat( i ) : shared ); o.position.set( ( i % 6 - 2.5 ) * gap, ( Math.floor( i / 6 ) - 1.5 ) * gap, - i * depth ); if ( shadows ) o.castShadow = o.receiveShadow = true; m.push( o ); scene.add( o ); }
 	return { scene, camera, sun, G, m, mat, map, tex, shared };
@@ -38,6 +38,8 @@ export const batchCases = {
 
 	// ---- who draws with whom
 	batGeometry: at( {}, ( { T, m } ) => { m[ 10 ].geometry = new T.SphereGeometry( 0.6, 5, 4 ); }, { then: ( { m, G } ) => { m[ 10 ].geometry = G[ 0 ]; } } ),
+	batGeometryStays: at( {}, ( { T, m } ) => { const g = new T.SphereGeometry( 0.6, 5, 4 ); g.computeBoundingSphere(); m[ 10 ].geometry = g; } ), // ( without a sphere three looks at it, and nothing is planned )
+	batSharedIndex: at( {}, null, { first: ( { T, m, G } ) => { const g = G[ 0 ].clone(); g.setIndex( G[ 0 ].index ); g.attributes.position.array[ 3 ] = 2; for ( let i = 8; i < 16; i ++ ) m[ i ].geometry = g; } } ),
 	batMaterial: at( {}, ( { m, mat } ) => { m[ 10 ].material = mat( 5 ); m[ 10 ].material.color.set( 0xff0000 ); }, { then: ( { m, shared } ) => { m[ 10 ].material = shared; } } ),
 	batMaterialKind: at( {}, ( { T, m } ) => { m[ 10 ].material = new T.MeshBasicMaterial( { color: 0xff0000 } ); } ),
 	batHidden: at( {}, ( { m } ) => { m[ 9 ].visible = m[ 10 ].visible = false; }, { then: ( { m } ) => { m[ 10 ].visible = true; } } ),
@@ -69,6 +71,10 @@ export const batchCases = {
 	// ---- what the application may look at, or be called from
 	batCallback: at( {}, ( { m, say } ) => { m[ 10 ].onBeforeRender = function () { say( 'before', this === m[ 10 ] ); }; m[ 12 ].onAfterRender = () => say( 'after' ); }, { then: ( { m } ) => { delete m[ 10 ].onBeforeRender; } } ),
 	batCallbackForAll: at( {}, ( { T, say } ) => { const p = T.Object3D.prototype, was = p.onBeforeRender; let n = 0; p.onBeforeRender = () => { n ++; }; p._back = () => { p.onBeforeRender = was; delete p._back; say( 'called', n ); }; }, { then: ( { T } ) => T.Object3D.prototype._back() } ),
+	batCallbackUnheard: at( {}, ( { T, m, say } ) => { const p = T.Object3D.prototype, was = p.onBeforeRender; p.onBeforeRender = () => {}; m[ 10 ].onBeforeRender = () => say( 'mine' ); p._back = () => { p.onBeforeRender = was; delete p._back; }; }, { then: ( { T } ) => T.Object3D.prototype._back() } ),
+	batCallbackPair: at( { own: true }, ( { m } ) => { m[ 12 ].onBeforeRender = () => { m[ 5 ].material.color.r += 0.2; }; }, { first: ( { m } ) => { for ( const i of [ 18, 19, 20 ] ) m[ i ].material = m[ 5 ].material; } } ), // three has looked at it with the object before, and shows it in the next render
+	batCallbackShadow: at( { shadows: true, geos: 3 }, ( { m, shared } ) => { let n = 0; m[ 12 ].onBeforeRender = () => { if ( n ++ % 2 === 0 ) shared.color.r = n / 9; }; } ),
+	batCallbackGeometry: at( {}, ( { T, m } ) => { const g = new T.SphereGeometry( 0.6, 5, 4 ); g.computeBoundingSphere(); m[ 9 ].onBeforeRender = () => { m[ 10 ].geometry = g; }; } ),
 	batCallbackMoves: at( { own: true }, ( { m } ) => { m[ 4 ].onBeforeRender = () => { m[ 12 ].material.color.set( 0xffffff ); m[ 13 ].material.roughness = 0.05; }; m[ 5 ].onBeforeRender = () => { m[ 15 ].matrixWorld.elements[ 12 ] += 0.5; }; } ),
 	batSceneHook: at( { own: true }, ( { scene, m } ) => { scene.onBeforeRender = () => { m[ 12 ].material.color.set( 0xff00ff ); m[ 9 ].material.depthWrite = false; }; } ),
 	batCount: at( {}, ( { m } ) => { m[ 10 ].count = 3; }, { then: ( { m } ) => { m[ 10 ].count = 1; m[ 11 ].count = 0; } } ),
@@ -83,7 +89,7 @@ export const batchCases = {
 
 	// ---- the scene
 	batLight: at( {}, ( { T, scene } ) => { const l = new T.PointLight( 0xff0000, 9 ); l.position.z = 3; scene.add( l ); }, { then: ( { sun } ) => { sun.intensity = 0.5; } } ),
-	batEnvironment: at( { maps: true }, ( { scene, map } ) => { scene.fog = null; scene.environmentIntensity = 0.5; } ),
+	batEnvironment: at( { own: true }, ( { scene } ) => { scene.environmentIntensity = 0.5; }, { first: ( { T, scene } ) => { const t = new T.DataTexture( new Uint8Array( 128 * 64 * 4 ).fill( 90 ), 128, 64 ); t.mapping = T.EquirectangularReflectionMapping; t.needsUpdate = true; scene.environment = t; }, then: ( { scene } ) => { scene.environmentRotation.y = 1; }, last: ( { m } ) => { m[ 10 ].material.envMapIntensity = 0.3; } } ),
 	batFog: at( {}, ( { T, scene } ) => { scene.fog = new T.Fog( 0x223344, 5, 30 ); }, { then: ( { scene } ) => { scene.fog.near = 9; } } ),
 	batOverride: at( {}, ( { T, scene } ) => { scene.overrideMaterial = new T.MeshBasicMaterial(); }, { then: ( { scene } ) => { scene.overrideMaterial = null; } } ),
 	batCamera: at( {}, ( { camera } ) => { camera.position.x = 3; camera.lookAt( 0, 0, 0 ); } ),
@@ -104,13 +110,13 @@ export const batchCases = {
 	batTouching: at( { geos: 3, gap: 0.5 }, null ),
 	batGround: at( { geos: 3 }, null, { first: ( { T, scene, shared } ) => { const g = new T.Mesh( new T.PlaneGeometry( 90, 90 ), shared ); g.position.z = - 9; scene.add( g ); } } ),
 	batColorWriteMixed: at( { geos: 3, own: true, gap: 0.9 }, ( { m } ) => { m[ 7 ].material.colorWrite = false; } ),
-	batFunctions: at( {}, ( { renderer } ) => { renderer.setRenderObjectFunction( ( ...a ) => renderer.renderObject( ...a ) ); }, { then: ( { renderer } ) => renderer.setRenderObjectFunction( null ) } ),
+	batFunctions: at( { n: 24 }, ( { renderer, say } ) => { renderer.setRenderObjectFunction( ( ...a ) => { say( 'asked' ); renderer.renderObject( ...a ); } ); }, { then: ( { renderer } ) => renderer.setRenderObjectFunction( null ) } ),
 	batUnsorted: at( { geos: 3 }, null, { first: ( { renderer } ) => { renderer.sortObjects = false; } } )
 
 };
 
 // of each: at least so many objects without JavaScript of their own, all frames together
-export const batchFloor = { batStill: 100, batMoves: 100, batSome: 100, batColours: 100, batNumbers: 60, batPhong: 90, batBasic: 90, batShared: 75, batTwice: 200, batMirrorAll: 60, batGeometry: 70, batCallback: 60, batReceive: 50, batKinds: 60 };
+export const batchFloor = { batStill: 100, batMoves: 100, batSome: 100, batColours: 100, batNumbers: 60, batPhong: 90, batBasic: 90, batShared: 75, batTwice: 200, batMirrorAll: 60, batGeometry: 70, batCallback: 60, batReceive: 50, batKinds: 60, batFunctions: 50 };
 
 const actions = [ // ( an accessor put over that of a hidden object is not noticed, with batches or without: 3rs/TEST-DEVIATIONS.md, organ cull )
 	c => { for ( const o of c.m ) if ( c.r() < 0.5 ) o.position.x += c.r() - 0.5; }, c => { for ( const o of c.m ) o.rotation.x += 0.1; }, c => { c.any().scale.x *= - 1; }, c => { const o = c.any(); o.visible = ! o.visible; },

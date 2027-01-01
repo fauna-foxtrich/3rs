@@ -255,7 +255,19 @@ class Plan {
 	/** `quick`: three's rules have found nothing to refresh but the matrix and the material's values. */
 	enter( run, renderObject, block, item, quick, batcher ) {
 
-		const r = renderObject._record;
+		let r = renderObject._record;
+
+		// three's rules have found nothing to refresh, and the record has been given up at some time: a still object would never be learned again ( recordLearn compares all that the block shows )
+
+		if ( ( r === null || r.known === false ) && quick && current !== null && epoch !== renderObject._tried && renderObject._tries < 4 ) {
+
+			renderObject._tried = epoch;
+			renderObject._tries ++;
+			renderObject.getMonitor().learn( renderObject, epoch );
+			r = renderObject._record;
+
+		}
+
 		if ( r === null || r.known === false || r.row === null || r.block !== block || block.own !== null || block.page.marksAt === 0 ) return;
 
 		const { object } = renderObject, slot = r.handle.i, g = run.group ??= this.groupOf( run, renderObject, batcher );
