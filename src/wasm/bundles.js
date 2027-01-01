@@ -429,6 +429,27 @@ function judge( renderer ) {
 
 }
 
+// three notes the versions of an object's material and geometry when it finds it unmoved. If it has changed while it moved, three refreshes it once more the first time it stands still: that
+// changes nothing of its draw, but three has looked at its attributes, and has the versions.
+function overdue( r, e ) {
+
+	const { observer, materialNote: m, geometryNote: g } = e, { renderId } = r.renderer._nodes.nodeFrame, data = observer.renderObjects.get( e.renderObject );
+
+	m.known( renderId );
+	if ( data.materialVersion !== m.threes ) data.materialVersion = m.threes; // ( and looks no further: the geometry's turn is the next )
+	else {
+
+		g.known( renderId );
+		MEM_U32[ e.at + I_STILL ] = 1;
+		if ( data.geometryVersion === g.threes ) return;
+		data.geometryVersion = g.threes;
+
+	}
+
+	looked.push( e.renderObject );
+
+}
+
 function draw( r, f, renderList ) {
 
 	const { plan, lane, queue, keys } = r, { table } = plan, { renderId } = r.renderer._nodes.nodeFrame, l = renderList.length, changed = bundleChanged;
@@ -503,15 +524,16 @@ function turns( r, f, list, end ) {
 	if ( moved > 0 ) recordShows( queue[ first + last ].renderObject );
 	for ( let i = first; i < first + n; i ++ ) { // what three would have looked at with them: see `judge`
 
-		const { at, key, materialNote: m, geometryNote: g } = queue[ i ];
-		if ( m.judged === judging && g.judged === judging && key.judged === judging ) continue;
+		const e = queue[ i ], { at, key, materialNote: m, geometryNote: g } = e, still = MEM_U32[ at + I_STILL ];
 
-		if ( ( MEM_U32[ at + I_STILL ] & 1 ) !== 0 ) {
+		if ( still === 3 ) overdue( r, e );
+		else if ( m.judged === judging && g.judged === judging && key.judged === judging ) continue;
+		else if ( still === 1 ) {
 
 			if ( m.judged !== judging ) { m.judged = judging; judged.push( m ); }
 			if ( g.judged !== judging ) { g.judged = judging; judged.push( g ); }
 
-		} else if ( key.judged !== judging ) { key.judged = judging; looked.push( queue[ i ].renderObject ); }
+		} else if ( key.judged !== judging ) { key.judged = judging; looked.push( e.renderObject ); }
 
 	}
 
@@ -607,7 +629,7 @@ function learn( r, e, item ) {
 
 	e.record = record; e.handle = h; e.geometry = geometry; e.material = material; e.slotGroup = group; if ( group !== null ) { e.start = group.start; e.count = group.count; }
 	e.clip = clip; e.clipKey = clip.cacheKey; e.receive = object.receiveShadow; e.copies = object.count; e.observer = observer; e.scene = plan.version; e.looks = looksOf( plan, record );
-	U32[ at + I_STILL ] = 0;
+	U32[ at + I_STILL ] = 2; // `overdue`
 	e.materialNote = m; e.materialVersion = m.version; e.geometryNote = g; e.geometryVersion = g.version;
 
 	record.auto = true;
@@ -643,19 +665,7 @@ function leave( e ) {
 }
 
 /** three takes the object over, whatever comes after: to be asked where `good` is. */
-export function bundlesSpoil( e ) {
-
-	e.good = false; e.record.auto = false;
-	if ( ( MEM_U32[ e.at + I_STILL ] & 2 ) === 0 ) return;
-
-	// three would have looked at it meanwhile, and have noted which version of its material and geometry it has. If a callback has changed them since, that is not to be seen in this render
-
-	const { observer, materialNote: m, geometryNote: g } = e, data = observer.renderObjects.get( e.renderObject );
-	if ( data === undefined ) return;
-	if ( m.judgedAs === e.materialVersion ) data.materialVersion = m.threes;
-	if ( g.judgedAs === e.geometryVersion && data.geometryId === e.geometry.id ) data.geometryVersion = g.threes;
-
-}
+export function bundlesSpoil( e ) { e.good = false; e.record.auto = false; }
 
 /** A draw of three's own reads the object's block where it is. ( `unseen` ) */
 export function bundlesRead( e ) { e.unseen = false; e.renderObject.renderer.backend.uniformPool.wantOf( e.renderObject ); }
