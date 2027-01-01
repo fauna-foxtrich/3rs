@@ -1,7 +1,7 @@
 // A frame of N boxes under one list: which of them change between two frames is the question. See run.mjs.
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 
-// kind: shared (one material), own (a material each), mixed (8 shapes, 12 materials); move: still, cam, some (1%), all
+// kind: shared (one material), own (a material each), mixed (8 shapes, 12 materials); move: still, cam, turn, some (1%), all; where there is nothing to win: paint (every material another color), shuffle (every object elsewhere in the order), calls (a callback each)
 window.setup = async ( { tree, kind, move, N, off, sort } ) => {
 
 	if ( tree !== 'stock' ) globalThis.__3RS = { ...globalThis.__3RS, off };
@@ -35,10 +35,13 @@ window.setup = async ( { tree, kind, move, N, off, sort } ) => {
 		if ( move === 'cam' ) { const a = Math.sin( f * .01 ) * .6; cam.position.set( Math.sin( a ) * far, far * .1, Math.cos( a ) * far ); cam.lookAt( 0, 0, 0 ); }
 		if ( move === 'turn' ) cam.rotation.y = Math.sin( f * .02 ) * .5; // some go out of view
 		if ( move === 'some' ) for ( let i = f % 7; i < N; i += 100 ) { const m = meshes[ i ]; m.position.z = Math.sin( f * .05 + i ) * 2; m.rotation.x += .01; }
+		if ( move === 'paint' ) for ( const m of meshes ) m.material.color.r = f % 100 / 100;
+		if ( move === 'shuffle' ) for ( const m of meshes ) m.position.z = rnd() * 4;
 		if ( move === 'all' ) for ( let i = 0; i < N; i ++ ) { const m = meshes[ i ]; m.position.z = Math.sin( f * .05 + i ) * 2; m.rotation.x += .01; }
 
 	};
 
+	if ( move === 'calls' ) for ( const m of meshes ) m.onBeforeRender = () => {};
 	const q = R.backend.device.queue; let f = 0; const js = [], render = [], done = [], med = v => Float64Array.from( v ).sort()[ v.length >> 1 ];
 
 	window.go = async frames => {
