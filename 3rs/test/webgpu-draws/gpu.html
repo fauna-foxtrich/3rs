@@ -1,0 +1,67 @@
+<!DOCTYPE html><meta charset="utf-8"><link rel="icon" href="data:,"><script type="module">
+// For gpu.mjs: the same things as check.mjs, drawn by a real device
+import { mini } from './mini.mjs';
+import { fastPath } from './fastpath.mjs';
+import { scenes } from './scenes.mjs';
+import { parse, expression, evaluate, tokens, value } from './wgsl.mjs';
+
+let refused = [];
+const open = async () => { const a = await navigator.gpu.requestAdapter(), d = await a.requestDevice(); refused = []; d.onuncapturederror = e => refused.push( e.error.message.slice( 0, 300 ) ); window.adapter = [ a.info.vendor, a.info.architecture, a.info.description ].join( ' ' ); return d; };
+const read = async ( d, t, w, h ) => { const row = Math.ceil( w / 64 ) * 256, b = d.createBuffer( { size: row * h, usage: 1 | 8 } ), e = d.createCommandEncoder(); e.copyTextureToBuffer( { texture: t }, { buffer: b, bytesPerRow: row }, [ w, h ] ); d.queue.submit( [ e.finish() ] ); await b.mapAsync( 1 ); const out = Array.from( new Uint32Array( b.getMappedRange() ) ); b.destroy(); return out; };
+const same = ( a, b ) => a.length === b.length && a.every( ( p, f ) => p.every( ( x, i ) => x === b[ f ][ i ] ) ), colours = p => new Set( p ).size;
+const keep = {};
+
+// pictures of the batch by hand: how { many, broken }
+window.byHand = async how => {
+
+	const d = await open(), t = d.createTexture( { size: [ 128, 128 ], format: 'rgba8unorm', usage: 16 | 1 } ), z = d.createTexture( { size: [ 128, 128 ], format: 'depth24plus', usage: 16 } ), all = [];
+	await mini( d, { ...how, target: t.createView(), depth: z.createView(), after: async () => { all.push( await read( d, t, 128, 128 ) ); } } );
+	const one = keep.mini ??= all; await d.queue.onSubmittedWorkDone(); d.destroy(); return { same: same( one, all ), colours: all.map( colours ), refused };
+
+};
+
+// a scene of stock three, with the toy fast path or without
+let rafs = []; window.requestAnimationFrame = f => rafs.push( f ); window.cancelAnimationFrame = () => {};
+window.scene = async ( name, how, like = name ) => {
+
+	const T = await import( '/@stock/src/Three.WebGPU.js' ), d = await open(), W = 320, H = 180, did = {}, all = [], canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H; rafs = [];
+	const tex = d.createTexture( { size: [ W, H ], format: navigator.gpu.getPreferredCanvasFormat(), usage: 16 | 4 | 1 } ); if ( how ) fastPath( d, { ...how, did } );
+	const renderer = new T.WebGPURenderer( { canvas, device: d, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false } );
+	renderer.setPixelRatio( 1 ); renderer.setSize( W, H, false ); renderer.shadowMap.enabled = true; renderer.setClearColor( 0x203040 ); await renderer.init();
+	const P = await scenes[ name ]( T, { renderer, say() {} } );
+	for ( let f = 0; f < 6; f ++ ) { const q = rafs; rafs = []; for ( const r of q ) r( f * 16 ); P.frame?.( f ); renderer.render( P.scene, P.camera ); all.push( await read( d, tex, W, H ) ); }
+	const one = how ? keep[ like ] : keep[ name ] = all; d.destroy(); return { same: same( one, all ), colours: all.map( colours ), did, refused };
+
+};
+
+// Random structs in a storage buffer and random expressions over them: what the device reads and what wgsl.mjs says it reads
+window.layouts = async ( seed, n ) => {
+
+	let s = seed * 2654435761 >>> 0 || 1; const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }, int = k => Math.floor( rnd() * k ), one = a => a[ int( a.length ) ];
+	const d = await open(), wrong = []; let values = 0;
+	for ( let c = 0; c < n; c ++ ) {
+
+		const structs = [], make = depth => { const k = int( depth > 1 ? 4 : 6 ), t = one( [ 'f32', 'u32', 'i32' ] ); return k === 0 ? t : k < 3 ? `vec${2 + int( 3 )}<${t}>` : k === 3 ? `mat${2 + int( 3 )}x${2 + int( 3 )}<f32>` : k === 4 ? `array<${make( depth + 1 )}, ${1 + int( 4 )}>` : struct( depth + 1 ); };
+		const struct = depth => { const m = Array.from( { length: 1 + int( 5 ) }, ( _, i ) => `m${structs.length}${depth}${i} : ${make( depth )}` ), name = 'S' + structs.length; structs.push( `struct ${name} { ${m.join( ', ' )} };` ); return name; }, top = struct( 0 );
+		const head = `${structs.join( '\n' )}\n@group( 0 ) @binding( 0 ) var<storage, read> items : array<${top}>;\n@group( 0 ) @binding( 1 ) var<storage, read> list : array<u32>;\n`, M = parse( head );
+		const index = most => one( [ `${int( most )}`, `${int( most )}u`, `( item * 3u + 1u ) % ${most}u`, `( item >> 1u ) % ${most}u`, `( ( item ^ 5u ) + list[ item % 4u ] * 2u ) % ${most}u` ] );
+		const outs = []; for ( let k = 0; k < 8; k ++ ) { let e = `items[ ${one( [ 'item', index( 4 ) ] )} ]`, T = M.globals.get( 'items' ).type.of; while ( T.k === 'struct' || T.k === 'array' ) if ( T.k === 'struct' ) { const m = one( T.members ); e += '.' + m.name; T = m.type; } else { e += `[ ${index( T.n )} ]`; T = T.of; }
+			if ( T.k === 'mat' && rnd() < 0.3 ) { e = `transpose( ${e} )`; T = { ...T, c: T.r, r: T.c }; } if ( T.k === 'mat' && rnd() < 0.4 ) { e += `[ ${index( T.c )} ]`; T = { k: 'vec', n: T.r, t: 'f32' }; } if ( T.k === 'vec' && rnd() < 0.5 ) { const w = Array.from( { length: 2 + int( 3 ) }, () => 'xyzw'[ int( T.n ) ] ).join( '' ); e += '.' + w; T = { ...T, n: w.length }; if ( T.t === 'f32' && T.n < 4 && rnd() < 0.5 ) { e = `vec4<f32>( ${e}, ${Array( 4 - T.n ).fill( '1.5' ).join( ', ' )} )`; T = { ...T, n: 4 }; } }
+			outs.push( { e, parts: T.k === 'mat' ? Array.from( { length: T.c * T.r }, ( _, i ) => `[ ${Math.floor( i / T.r )} ][ ${i % T.r} ]` ) : T.k === 'vec' ? [ ...'xyzw' ].slice( 0, T.n ).map( x => '.' + x ) : [ '' ] } ); }
+
+		const width = outs.reduce( ( a, o ) => a + o.parts.length, 0 ), code = `${head}@group( 0 ) @binding( 2 ) var<storage, read_write> out : array<u32>;\n@compute @workgroup_size( 1 ) fn main( @builtin( global_invocation_id ) id : vec3<u32> ) {\n\tlet item = list[ id.x ];\n\tvar at = id.x * ${width}u;\n${outs.map( o => o.parts.map( p => `\tout[ at ] = bitcast<u32>( ${o.e}${p} ); at ++;` ).join( '\n' ) ).join( '\n' )}\n}`;
+		const size = 65536, words = new Float32Array( size / 4 ).map( ( _, i ) => i + 0.25 ), list = new Uint32Array( [ 2, 0, 3, 1 ] );
+		const put = ( x, u ) => { const b = d.createBuffer( { size: x.byteLength, usage: u | 8 } ); d.queue.writeBuffer( b, 0, x ); return b; }, out = d.createBuffer( { size: width * 16, usage: 128 | 4 } ), back = d.createBuffer( { size: width * 16, usage: 1 | 8 } );
+		const pipe = d.createComputePipeline( { layout: 'auto', compute: { module: d.createShaderModule( { code } ) } } ), g = d.createBindGroup( { layout: pipe.getBindGroupLayout( 0 ), entries: [ put( words, 128 ), put( list, 128 ), out ].map( ( buffer, binding ) => ( { binding, resource: { buffer } } ) ) } );
+		const e = d.createCommandEncoder(), p = e.beginComputePass(); p.setPipeline( pipe ); p.setBindGroup( 0, g ); p.dispatchWorkgroups( 4 ); p.end(); e.copyBufferToBuffer( out, 0, back, 0, width * 16 ); d.queue.submit( [ e.finish() ] ); await back.mapAsync( 1 ); const got = new Uint32Array( back.getMappedRange() );
+
+		const names = new Map( [ [ 'items', () => ( { type: M.globals.get( 'items' ).type, from: { words: new Uint32Array( words.buffer ), size }, at: 0 } ) ], [ 'list', () => ( { type: M.globals.get( 'list' ).type, from: { words: list, size: 16 }, at: 0 } ) ], [ 'item', env => ( { type: { k: 'scalar', t: 'u32' }, words: [ list[ env.i ] ] } ) ] ] );
+		for ( let i = 0, at = 0; i < 4; i ++ ) for ( const o of outs ) { let said; try { said = value( evaluate( expression( tokens( o.e ) ), { i, module: M, names } ) ); } catch ( x ) { said = [ x.message ]; } for ( let k = 0; k < o.parts.length; k ++, at ++ ) { values ++; if ( said[ k ] !== got[ at ] && wrong.length < 5 ) wrong.push( `${o.e}${o.parts[ k ]} for ${i}: device ${got[ at ]}, here ${said[ k ]}\n${structs.join( '\n' )}` ); } }
+
+	}
+
+	d.destroy(); return { values, wrong, refused };
+
+};
+window.ready = true;
+</script>

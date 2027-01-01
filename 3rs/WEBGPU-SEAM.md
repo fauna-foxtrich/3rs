@@ -168,6 +168,54 @@ that could live in the kernel. *Stays*: it calls WebGPU, calls user code, or han
 What nearly all of it waits for is the same: **materials and render objects as rows in wasm memory** (values, versions, pipeline state). Materials have three rows: what the lists and the WebGL path need (id and flags: `materialSpace` in `render.js`), the pipeline state (`pipestate.js`) and the uniform values (`recordValues.js`). Render objects have records, without their versions. Then find, compare, and plan become one kernel
 pass over a list, and JavaScript keeps hooks, creation, uploads and the WebGPU calls. In order of what it unlocks: the record's address in the list's rows; the draw plan.
 
+# The draw oracle
+
+For fast paths whose GPU calls are no longer stock's. `node 3rs/test/webgpu-reads/run.mjs --draws [--pool] [--order free]` plays the same cases and random programs on the same stub, but compares *what is drawn*:
+each submit is expanded into passes ( attachments, clears, resolves ), and each pass into logical draws, one per object, from single, instanced and indirect calls and from render bundles alike, with the memory as it is at the submit.
+The strict comparison of calls is unchanged and stays the test for everything that still makes stock's calls. Code: `3rs/test/webgpu-draws` ( `expand.mjs`, `compare.mjs`, `wgsl.mjs` ).
+
+| of a draw | compared as |
+|---|---|
+| geometry | the bytes the vertex fetch reads, in index order, attribute by attribute: another buffer, offset or base vertex with the same bytes is the same |
+| pipeline | blend, depth, stencil, cull, front face, formats, samples, constants; defaults filled in |
+| shader | its text |
+| uniforms | the bytes of every member that the shaders read, by name; padding and members nobody reads are left out |
+| textures, samplers, storage | by content: what was written, copied or drawn into each level and layer; the sampler's descriptor |
+| place | pass, viewport, scissor, blend constant, stencil reference, query |
+
+*Order* is exact, or with `--order free` free among neighbouring draws that write and test depth ( less, greater, with or without equal ) and neither blend nor use the stencil. Nothing crosses a draw of another kind. Two draws with the same positions and the
+same vertex matrices keep their order. The last lines say how many runs and draws were really moved.
+
+**What a fast path must declare.** Once for each pipeline that draws many objects in one call, if somebody listens:
+
+```js
+globalThis.__3RS.declareDraws?.( pipeline, {
+	vertex, fragment,            // the WGSL three made for one object: what this pipeline stands for
+	reads: {                     // where the shader for many has the values of that one's uniforms, as it is written in its own text
+		vertex: { 'object.nodeUniform9': 'items[ item ].world', 'object.nodeUniform5': 'items[ item ].normal' },
+		fragment: { 'object.nodeUniform0': 'materials[ material ].color' }
+	}
+} );
+```
+
+with, in the vertex shader, `let item = list[ instanceIndex ];` and `varyings.material = items[ item ].material;`, `material` being a `flat` varying. A bundle needs no declaration, nor does a merged vertex buffer. A whole example: `mini.mjs`; one on three's own shaders: `fastpath.mjs`.
+
+**The description is not believed.** It has no offsets, strides, bindings or counts: those come from the WGSL given to the device, the bind groups and the draw's arguments. `standsFor()` puts the uniform's name in place of each declared expression, takes out what only carries the index
+( `instance_index`, `let`s, private variables set once at the top, flat varyings ) and demands that what is left is the shader for one, token by token, but for names. So a wrong name, a read that was not declared, or an index used for anything else shows in the text, and a wrong value shows in the
+comparison with stock. Then each expression is worked out for each instance from the storage buffers. An expression may use members, indices, swizzles, `+ - * / % & | ^ << >>` on integers, `vecN()`, `matCxR()`, `transpose()`, number literals, and vertex attributes that step by instance. Whatever else there is, is a failure, never a guess.
+
+**Checks.** `check.mjs` ( seconds, no GPU ): the batch by hand and the toy path against single draws, every deliberate break, wrong descriptions and shaders, order. `gpu.mjs` ( Chrome's software adapter; `CHROME=…` ): equal for the oracle is the same picture to the byte, a break is another picture, and random structs and
+expressions are read as the device reads them. `run.mjs --draws --fast batch|gather|indirect|bundle[,…]` puts the toy path under this tree for all cases and random programs. ( Two cases are left out, where the toy is wrong and the oracle right: `run.mjs` says which. ) `mutants.mjs --draws`: this tree's mutants, with the oracle. Of those of pipeline states it leaves
+many alive that the strict comparison kills: there three makes a second pipeline with the same descriptor, which draws the same.
+
+**Not proven by it**
+- *Shaders that work otherwise*: lights in clusters, values computed in the shader ( a normal matrix from the world matrix ), textures in an array or atlas, vertices pulled from storage. The oracle says "another shader"; such a path needs pictures, or the oracle a new rule.
+- *What the GPU writes*: instance counts or lists from a compute shader are unknown here, and a batch that depends on them fails. So do several instances per object in a batch ( an `InstancedMesh` in one ) and dynamic offsets.
+- *Depth ties* between different geometries at one depth when order is free: only draws with the same positions are noticed.
+- *Rounding*: the same expression on the same bytes may come out a bit differently when a compiler sees it in another shader. Only pictures tell.
+- *What WebGPU refuses* ( layouts, limits, usage ): the stub accepts nearly everything. `pixels.mjs` and `gpu.mjs` are for that.
+- *Needless work and what apps see*: a write too many, or `renderer.info`, is no difference here.
+
 # The lists: projection and sort
 
 What the kernel owns of `WebGPURenderer` above `_renderObjects( list )`: which objects are in a render list, in what order. Glue: `src/wasm/project.js` (its header has every
