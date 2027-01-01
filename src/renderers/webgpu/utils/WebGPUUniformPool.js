@@ -36,10 +36,14 @@ function allocate( page, size ) {
 
 class Page {
 
-	constructor( device, size, index ) {
+	constructor( device, size, index, base = - 1 ) {
 
 		this.size = size;
-		this.buffer = device.createBuffer( { label: 'uniformPage_' + index, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST } );
+		this.buffer = device.createBuffer( { label: 'uniformPage_' + index, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | ( base < 0 ? 0 : GPUBufferUsage.COPY_SRC ) } );
+
+		// with batches ( WebGPUBatcher.js ): its place among all pages, and the chunks that have changed since they were copied there
+		this.base = base;
+		this.stale = base < 0 ? null : new Uint8Array( size / CHUNK );
 
 		// the copy lies in the kernel's memory, which writes matrices into it ( src/wasm/record.js ). 0: there is no room, or a GPU may not read from it
 		this.address = slab.growth === 'resizable' ? 0 : allocate( this, size );
@@ -125,6 +129,23 @@ class WebGPUUniformPool {
 		this.open = new Set(); // render contexts and compute groups begun and not submitted ( by identity: one whose render threw is begun again )
 		this.count = 0;
 		this.writes = 0; // writeBuffer() calls made, for tests
+		this.batcher = null; // draws from a copy of the pages, if there is one
+
+	}
+
+	/** Where the last page ends, all pages being laid end to end, with gaps where one has gone. */
+	get extent() {
+
+		let end = 0; for ( const page of this.pages ) end = Math.max( end, page.base + page.size );
+		return end;
+
+	}
+
+	_base( size ) {
+
+		let at = 0;
+		for ( const page of this.pages.slice().sort( ( a, b ) => a.base - b.base ) ) { if ( page.base - at >= size ) break; at = page.base + page.size; }
+		return at;
 
 	}
 
@@ -135,7 +156,8 @@ class WebGPUUniformPool {
 		const size = binding.byteLength;
 		if ( size === 0 || size > LARGEST ) return false;
 
-		const stride = Math.ceil( size / this.align ) * this.align, free = this.free.get( stride );
+		// with batches a slot is an element of an array, and its stride one of few
+		const stride = this.batcher === null ? Math.ceil( size / this.align ) * this.align : 2 ** Math.ceil( Math.log2( Math.max( size, this.align ) ) ), free = this.free.get( stride );
 		let page, offset;
 
 		if ( free !== undefined && free.length > 0 ) {
@@ -148,9 +170,12 @@ class WebGPUUniformPool {
 
 			page = this.pages[ this.pages.length - 1 ];
 
+			if ( page !== undefined && this.batcher !== null ) page.top = Math.ceil( page.top / stride ) * stride;
+
 			if ( page === undefined || page.top + stride > page.size ) {
 
-				page = new Page( this.backend.device, page === undefined ? FIRST_PAGE : Math.min( LAST_PAGE, page.size * 4 ), this.count ++ );
+				const bytes = page === undefined ? FIRST_PAGE : Math.min( LAST_PAGE, page.size * 4 );
+				page = new Page( this.backend.device, bytes, this.count ++, this.batcher === null ? - 1 : this._base( bytes ) );
 				this.pages.push( page );
 
 			}
@@ -209,6 +234,7 @@ class WebGPUUniformPool {
 
 				queue.writeBuffer( page.buffer, i * CHUNK, page.words, i * CHUNK / 4, ( end - i ) * CHUNK / 4 );
 				this.writes ++;
+				if ( page.stale !== null ) page.stale.fill( 1, i, end );
 				i = end;
 
 			}
@@ -227,7 +253,12 @@ class WebGPUUniformPool {
 
 		const { device } = this.backend, encoder = device.createCommandEncoder( { label: 'uniformCopies' } );
 
-		for ( const { own, page, offset, size } of this.detached ) encoder.copyBufferToBuffer( own, 0, page.buffer, offset, size );
+		for ( const { own, page, offset, size } of this.detached ) {
+
+			encoder.copyBufferToBuffer( own, 0, page.buffer, offset, size );
+			if ( page.stale !== null ) page.stale[ Math.floor( offset / CHUNK ) ] = 1; // ( no slot crosses a chunk, with batches )
+
+		}
 
 		device.queue.submit( [ encoder.finish() ] );
 
@@ -237,6 +268,7 @@ class WebGPUUniformPool {
 	submitted( context ) {
 
 		this.open.delete( context );
+		if ( this.batcher !== null && this.open.size === 0 ) this.batcher.submitted();
 		if ( this.open.size > 0 || this.leaving.length === 0 ) return;
 
 		for ( const block of this.leaving ) {
@@ -308,6 +340,7 @@ class WebGPUUniformPool {
 	/** Pages in use stay: the device may be the application's and outlive the renderer, and three does not destroy the buffers of objects here either. */
 	dispose() {
 
+		if ( this.batcher !== null ) this.batcher.dispose();
 		for ( const page of this.pages ) if ( page.used === 0 ) page.destroy();
 		this.pages = this.pages.filter( page => page.used > 0 );
 		this.free.clear();

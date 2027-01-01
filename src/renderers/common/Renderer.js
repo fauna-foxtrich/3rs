@@ -194,6 +194,8 @@ class Renderer {
 		 */
 		this.backend = backend;
 
+		this._batcher = null; // 3rs: draws neighbours together, if the backend has one ( src/renderers/webgpu/utils/WebGPUBatcher.js )
+
 		/**
 		 * Whether the renderer should automatically clear the current rendering target
 		 * before execute a `render()` call. The target can be the canvas (default framebuffer)
@@ -1016,6 +1018,7 @@ class Renderer {
 			//
 
 			this._initialized = true;
+			this._batcher = backend.batcher ?? null; // 3rs
 
 			resolve( this );
 
@@ -3862,6 +3865,7 @@ class Renderer {
 
 		}
 
+		if ( this._batcher !== null ) this._batcher.flush(); // 3rs
 		recordListEnd( outer );
 
 	}
@@ -4121,7 +4125,7 @@ class Renderer {
 		//
 
 		const { onBeforeRender } = object; // 3rs
-		if ( onBeforeRender !== stockBeforeRender ) recordShown();
+		if ( onBeforeRender !== stockBeforeRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.flush(); }
 		object.onBeforeRender( this, scene, camera, geometry, material, group );
 		if ( onBeforeRender !== stockBeforeRender ) userRan();
 
@@ -4224,7 +4228,7 @@ class Renderer {
 		//
 
 		const { onAfterRender } = object; // 3rs
-		if ( onAfterRender !== stockAfterRender ) recordShown();
+		if ( onAfterRender !== stockAfterRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.flush(); }
 		object.onAfterRender( this, scene, camera, geometry, material, group );
 		if ( onAfterRender !== stockAfterRender ) userRan();
 
@@ -4347,7 +4351,8 @@ class Renderer {
 
 		if ( this._pipelines.isReady( renderObject ) ) {
 
-			this.backend.draw( renderObject, this.info );
+			if ( this._batcher !== null ) this._batcher.draw( renderObject, this.info ); // 3rs: src/renderers/webgpu/utils/WebGPUBatcher.js
+			else this.backend.draw( renderObject, this.info );
 
 			if ( refreshType !== RenderObjectRefreshType.NONE ) {
 

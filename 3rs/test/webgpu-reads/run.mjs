@@ -4,6 +4,7 @@
 //   --draws [--order free]: not the calls are compared but what they draw, one logical draw per object ( 3rs/WEBGPU-SEAM.md, "The draw oracle" ). With or without --pool.
 //     --fast batch|gather|bundle[,…]: the toy fast path of ../webgpu-draws stands between this tree and the device, so that its calls are others than stock's
 //   --no-record: with the draw records off ( the pipeline states with them ); --no-pipestate: only those; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
+//   --no-batch: without instanced draws of ordinary meshes ( src/renderers/webgpu/utils/WebGPUBatcher.js ); they are on with --draws --pool only
 //   --late N: the module of the draw records ( webgpu.wasm ) is not there for the first N render lists, as when it is fetched
 //   --meet: of the random programs only those of meet.mjs
 //   --values: of the random programs only those of values.mjs
@@ -52,6 +53,8 @@ if ( args.includes( '--no-pipestate' ) ) ( ( globalThis.__3RS ??= {} ).off ??= [
 const pipesOn = ! off && ! args.includes( '--no-pipestate' ) && ! args.includes( '--webgl2' ); // WebGL has no such pipelines
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: args.includes( '--draws' ) ? 'draws' : pool ? 'resolve' : 'record' };
 const draws = how.mode === 'draws', tally = {}, order = opt( 'order', 'exact' ), fast = opt( 'fast', null ), did = {}; if ( draws && how.webgl2 || ! draws && fast ) throw new Error( '--draws is for the WebGPU backend, --fast for --draws' );
+const batching = draws && ! args.includes( '--no-batch' ); if ( ! batching ) ( globalThis.__3RS.off ??= [] ).push( 'batch' ); // batches are other calls than stock's: only what is drawn can be compared
+const { batchStats } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/renderers/webgpu/utils/WebGPUBatcher.js' ) ).href ).catch( () => ( { batchStats: null } ) ); // null: a tree without
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
 let pooled = 0, refused = 0, writes = [ 0, 0 ], bad = 0, n = 0, threw = 0;
 const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...poolCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases } ), first = + opt( 'seed', 1 );
@@ -120,5 +123,6 @@ if ( pipeCoverage !== null ) { console.log( `pipelines: ${pipeCoverage.handled} 
 const ofPart = { nodes: nodeCoverage.quick + nodeCoverage.nodes, 'nodes-quick': nodeCoverage.quick, 'nodes-groups': nodeCoverage.groups, 'nodes-loud': nodeCoverage.loud, 'nodes-shared': 0 }[ without ] ?? partCoverage[ without ];
 if ( without && ( ofPart !== 0 || coverage.handled === 0 ) ) { bad ++; console.log( 'the switch of the part does not work' ); }
 console.log( 'parts:', Object.entries( partCoverage ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
+if ( batchStats !== null ) { const { declined, ...rest } = batchStats; if ( draws && pool ) console.log( 'batches:', JSON.stringify( rest ), 'drawn alone:', JSON.stringify( declined ) ); if ( ( batching && pool && ! only ) !== batchStats.batches > 0 && ! only ) { bad ++; console.log( 'the switch of the batches does not work' ); } }
 console.log( `${n} cases, ${bad} bad${threw ? `; ${threw} random programs throw, in both trees alike unless listed` : ''}` );
 process.exit( bad ? 1 : 0 );

@@ -1,4 +1,4 @@
-import { worldRead, worldStamp } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
+import { worldRead, worldStamp, organOff } from '../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 // debugger tools
 // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
 
@@ -13,6 +13,7 @@ import WebGPUUtils, { submit } from './utils/WebGPUUtils.js';
 import WebGPUAttributeUtils from './utils/WebGPUAttributeUtils.js';
 import WebGPUBindingUtils from './utils/WebGPUBindingUtils.js';
 import WebGPUUniformPool, { PooledBlock } from './utils/WebGPUUniformPool.js'; // 3rs
+import WebGPUBatcher from './utils/WebGPUBatcher.js'; // 3rs
 import WebGPUCapabilities from './utils/WebGPUCapabilities.js';
 import WebGPUPipelineUtils from './utils/WebGPUPipelineUtils.js';
 import WebGPUTextureUtils from './utils/WebGPUTextureUtils.js';
@@ -181,6 +182,7 @@ class WebGPUBackend extends Backend {
 		// 3rs: the uniform blocks of objects share buffers, see WebGPUUniformPool ( null: a buffer each, as in three; decided in init() )
 
 		this.uniformPool = null;
+		this.batcher = null; // 3rs: WebGPUBatcher.js
 
 		// compatibility checks
 
@@ -304,6 +306,7 @@ class WebGPUBackend extends Backend {
 		// 3rs: on, unless __3RS.webgpuPool is false ( 3rs/reports/webgpu-plan.md )
 
 		if ( globalThis.__3RS === undefined || globalThis.__3RS.webgpuPool !== false ) this.uniformPool = new WebGPUUniformPool( this );
+		if ( this.uniformPool !== null && organOff( 'batch' ) === false && WebGPUBatcher.serves( this.device ) ) this.batcher = this.uniformPool.batcher = new WebGPUBatcher( this, this.uniformPool );
 
 	}
 
@@ -1461,6 +1464,8 @@ class WebGPUBackend extends Backend {
 	 */
 	finishRender( renderContext ) {
 
+		if ( this.batcher !== null ) this.batcher.flush(); // 3rs
+
 		const renderContextData = this.get( renderContext );
 		const occlusionQueryCount = renderContext.occlusionQueryCount;
 		const occlusionData = this.getOcclusionData( renderContext );
@@ -1633,7 +1638,7 @@ class WebGPUBackend extends Backend {
 
 		if ( this.uniformPool !== null ) this.uniformPool.flush();
 
-		submit( this.device, renderContextData.encoder.finish() );
+		submit( this.device, renderContextData.encoder.finish(), this.batcher !== null ? this.batcher.copies() : null );
 
 		if ( this.uniformPool !== null ) this.uniformPool.submitted( renderContext );
 
@@ -1735,6 +1740,8 @@ class WebGPUBackend extends Backend {
 	 */
 	updateViewport( renderContext ) {
 
+		if ( this.batcher !== null ) this.batcher.flush(); // 3rs
+
 		const { currentPass } = this.get( renderContext );
 		const { x, y, width, height, minDepth, maxDepth } = renderContext.viewportValue;
 
@@ -1748,6 +1755,8 @@ class WebGPUBackend extends Backend {
 	 * @param {RenderContext} renderContext - The render context.
 	 */
 	updateScissor( renderContext ) {
+
+		if ( this.batcher !== null ) this.batcher.flush(); // 3rs
 
 		const { currentPass } = this.get( renderContext );
 		const { x, y, width, height } = renderContext.scissorValue;
@@ -3279,6 +3288,8 @@ class WebGPUBackend extends Backend {
 	 * @param {Vector4} rectangle - A four dimensional vector defining the origin and dimension of the copy.
 	 */
 	copyFramebufferToTexture( texture, renderContext, rectangle ) {
+
+		if ( this.batcher !== null ) this.batcher.flush(); // 3rs
 
 		const renderContextData = this.get( renderContext );
 
