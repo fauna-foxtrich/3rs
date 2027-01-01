@@ -107,6 +107,7 @@ const notes = [
 	[ 'record: a note is three\'s own', O, 'data: notes === _materialNotes ? this.createMaterialData( of )', 'data: notes === _materialNotes ? this.getMaterialData( of )' ],
 	[ 'record: the material does not matter', O, 'if ( r.row === null && this.getNote( _materialNotes, material ).version !== record.materialVersion ) return false;', '' ],
 	[ 'record: what of a texture\'s transform counts', O, 'if ( value.auto !== auto ) same = false;', '' ],
+	[ 'record: texture.matrix is not brought up to date', R, 'if ( t && t.matrixAutoUpdate === true ) t.updateMatrix();', '' ],
 ];
 // the values of materials ( src/wasm/recordValues.js )
 const V = 'src/wasm/recordValues.js';

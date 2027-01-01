@@ -230,6 +230,20 @@ export function recordTextures( renderObject ) {
 
 }
 
+/** three's refresh brings `texture.matrix` up to date, which user code may look at. ( With the material's values in wasm memory: valuesTurn ) */
+export function recordTransforms( renderObject ) {
+
+	const { material } = renderObject, { recordFacts: facts } = renderObject.getMonitor();
+
+	for ( const n of facts.matrices ) {
+
+		const p = facts.propertyOf.get( n._textureNode ), t = p === undefined ? n._textureOf() : material[ p ];
+		if ( t && t.matrixAutoUpdate === true ) t.updateMatrix();
+
+	}
+
+}
+
 const _due = /*@__PURE__*/ new List(); // published, not yet copied into the pages
 const _held = []; // their records: the pages stay as long
 

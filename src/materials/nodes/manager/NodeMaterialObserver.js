@@ -1,6 +1,6 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
 import { valuesSame, valuesTurn, wasLent } from '../../../wasm/recordValues.js';
 import { Euler } from '../../../math/Euler.js';
 import { Matrix4 } from '../../../math/Matrix4.js';
@@ -1188,7 +1188,7 @@ class NodeMaterialObserver {
 		if ( this.syncedRender === renderId && this.syncedEpoch === epoch && this.movedOnly( renderObject, data, lightsData ) && recordTextures( renderObject ) ) {
 
 			const r = renderObject._record;
-			if ( r.row !== null ) valuesTurn( r );
+			if ( r.row !== null ) valuesTurn( r ); else recordTransforms( renderObject );
 			return true;
 
 		}
