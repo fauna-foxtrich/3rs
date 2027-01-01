@@ -69,7 +69,7 @@ const record = [
 	[ 'record: moved is not seen', R, 'recordRefuse )\n\treturn result;', 'recordRefuse )\n\treturn SAME;' ],
 	[ 'record: the normal matrix is not written', R, 'if ( ( parts & P_NORMAL ) !== 0 ) for ( let c = 0', 'if ( false ) for ( let c = 0' ],
 	[ 'record: the normal matrix is always written', R, 'const parts = moved ? MEM_U32[ at + R_PARTS ] : 0;', 'const parts = moved ? ( r.normal ? 3 : MEM_U32[ at + R_PARTS ] ) : 0;' ],
-	[ 'record: the halves do not swap', R, 'MEM_U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
+	[ 'record: the halves do not swap', R, 'if ( moved ) MEM_U32[ at + R_FLAGS ] ^= K_HALF;', '' ],
 	[ 'record: values stay behind', R, '\tbinding._ahead = r;', '' ],
 	[ 'record: three compares with an old matrix', R, 'for ( let i = 0; i < 16; i ++ ) e[ i ] = F64[ from + i ];', '' ],
 	[ 'record: the face is the old one', R, 'return ( MEM_U32[ r.at + R_FLAGS ] & K_CW ) !== 0 ? 1 : 0;', 'return 0;' ],
@@ -187,7 +187,7 @@ const { nodeCases } = await import( './nodes.mjs' ), nodesHow = [ '--only', [ ..
 // the parts beside plain meshes in plain passes ( kinds.mjs )
 const kinds = [
 	[ 'kinds: a number lent to the shadow material is not looked at', R, 'if ( material[ scalars[ i ] ] !== scalars[ i + 1 ] ) return false;', ';' ],
-	[ 'kinds: a value of the user\'s in a shadow block is not seen', R, 'if ( r.maps.length > 0 || r.numbers.length > 0 ) return false;', '', 'const p = facts.propertyOf', 'if ( facts.propertyOf.has( u.nodeUniform.node ) === false ) continue;\n			const p = facts.propertyOf' ],
+	[ 'kinds: a value of the user\'s in a shadow block is not seen', R, 'if ( r.maps.length > 0 || r.numbers.length > 0 ) return false;', '', 'const p = facts.propertyOf.get( u.nodeUniform.node )', 'if ( facts.propertyOf.has( u.nodeUniform.node ) === false ) continue;\n			const p = facts.propertyOf.get( u.nodeUniform.node )' ],
 	[ 'kinds: numbers lent to an override material', R, 'const lendable = material !== null && facts.properties.some( p => LENT.includes( p ) );', 'const lendable = false;' ],
 	[ 'kinds: onBeforeShadow is quiet', SB, 'if ( onBeforeShadow !== stockBeforeShadow ) userRan();', '' ],
 	[ 'kinds: onAfterShadow is quiet', SB, 'if ( onAfterShadow !== stockAfterShadow ) userRan();', '' ],
