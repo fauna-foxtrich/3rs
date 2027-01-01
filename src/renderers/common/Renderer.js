@@ -2,6 +2,7 @@ import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
+import { valuesLent } from '../../wasm/recordValues.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
@@ -4179,7 +4180,7 @@ class Renderer {
 			}
 
 			material = overrideMaterial;
-			materialWritten( material ); // 3rs
+			materialWritten( material ); valuesLent( material ); // 3rs
 
 		}
 

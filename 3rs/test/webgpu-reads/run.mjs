@@ -4,7 +4,8 @@
 //   --no-record: with the draw records off ( the pipeline states with them ); --no-pipestate: only those; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
 //   --late N: the module of the draw records ( webgpu.wasm ) is not there for the first N render lists, as when it is fetched
 //   --meet: of the random programs only those of meet.mjs
-//   --off shadow|instances|skins|sprites: without that part of the draw records
+//   --values: of the random programs only those of values.mjs
+//   --off shadow|instances|skins|sprites|materials: without that part of the draw records
 //   --random N: after the cases, N random programs (random.mjs) from --seed on
 // Pristine stock three: STOCK_TREE, else 3rs/stock.mjs unpacks it.
 import path from 'node:path';
@@ -17,6 +18,7 @@ import { nodeCases, nodeProgram, nodeFloor } from './nodes.mjs';
 import { pipeCases, pipeProgram, pipeFloor } from './pipestate.mjs';
 import { meetProgram } from './meet.mjs';
 import { kindCases, kindProgram, kindFloor } from './kinds.mjs';
+import { valueCases, valueProgram, valueFloor } from './values.mjs';
 import { load, play, differ } from './world.mjs';
 import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
@@ -37,7 +39,7 @@ const { pipeCoverage } = await import( pathToFileURL( path.resolve( opt( 'tree',
 const { nodeCoverage } = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/recordNodes.js' ) ).href );
 const only = opt( 'only', null )?.split( ',' );
 let late = + opt( 'late', 0 ); const floors = late === 0; // while it is not there nothing can be answered for
-if ( ! floors ) for ( const f of [ floor, pipeFloor, kindFloor, nodeFloor ] ) for ( const k in f ) delete f[ k ];
+if ( ! floors ) for ( const f of [ floor, pipeFloor, kindFloor, nodeFloor, valueFloor ] ) for ( const k in f ) delete f[ k ];
 if ( late > 0 ) { const load = slab.loadOrgan; slab.loadOrgan = ( name, src ) => name === 'webgpu' && late -- > 0 ? null : load( name, src ); }
 const off = args.includes( '--no-record' );
 const without = opt( 'off', null ); // one part of the draw records, see kinds.mjs
@@ -47,8 +49,9 @@ const pipesOn = ! off && ! args.includes( '--no-pipestate' ) && ! args.includes(
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: pool ? 'resolve' : 'record' };
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
 let pooled = 0, refused = 0, writes = [ 0, 0 ], bad = 0, n = 0, threw = 0;
-const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...poolCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases } ), first = + opt( 'seed', 1 );
-for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomPipe' + ( first + i ), pipeProgram( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ], [ 'randomMeet' + ( first + i ), meetProgram( first + i ) ], [ 'randomKinds' + ( first + i ), kindProgram( first + i ) ], [ 'randomNodes' + ( first + i ), nodeProgram( first + i ) ] );
+const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...poolCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases } ), first = + opt( 'seed', 1 );
+for ( let i = 0; i < + opt( 'random', 0 ); i ++ ) all.push( [ 'random' + ( first + i ), ( pool ? poolProgram : program )( first + i ) ], [ 'randomPipe' + ( first + i ), pipeProgram( first + i ) ], [ 'randomRecord' + ( first + i ), recordProgram( first + i ) ], [ 'randomMeet' + ( first + i ), meetProgram( first + i ) ], [ 'randomKinds' + ( first + i ), kindProgram( first + i ) ], [ 'randomNodes' + ( first + i ), nodeProgram( first + i ) ], [ 'randomValues' + ( first + i ), valueProgram( first + i ) ] );
+if ( args.includes( '--values' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( /^random(?!Values)/.test( all[ i ][ 0 ] ) ) all.splice( i, 1 );
 if ( args.includes( '--meet' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( ! all[ i ][ 0 ].startsWith( 'randomMeet' ) ) all.splice( i, 1 );
 for ( const [ name, c ] of all ) {
 
@@ -61,6 +64,7 @@ for ( const [ name, c ] of all ) {
 	if ( floor[ name ] !== undefined && moved < floor[ name ] && ! off ) { bad ++; console.log( name, 'the kernel answered for', moved, 'moved objects only' ); }
 	if ( pipeFloor[ name ] !== undefined && pipeCoverage !== null && pipesOn && pipeCoverage.handled - pipesWere < pipeFloor[ name ] ) { bad ++; console.log( name, 'pipeline states: the kernel answered for', pipeCoverage.handled - pipesWere, 'objects only' ); }
 	for ( const [ k, v ] of Object.entries( kindFloor[ name ] ?? {} ) ) if ( partCoverage[ k ] - parts[ k ] < v && ! off && ! without ) { bad ++; console.log( name, 'the kernel did', partCoverage[ k ] - parts[ k ], 'of', k, 'only' ); }
+	if ( valueFloor[ name ] !== undefined && ! off && ! without && [ 'materials', 'values' ].some( ( k, i ) => partCoverage[ k ] - parts[ k ] < valueFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'values of materials: the kernel answered for', partCoverage.materials - parts.materials, 'refreshes only, with changes in', partCoverage.values - parts.values ); }
 	if ( args.includes( '--coverage' ) ) console.log( ' ', Object.entries( partCoverage ).map( ( [ k, v ] ) => k + ' ' + ( v - parts[ k ] ) ).join( ', ' ) );
 	if ( pool ) {
 

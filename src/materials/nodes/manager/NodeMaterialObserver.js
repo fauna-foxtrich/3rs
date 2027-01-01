@@ -1,6 +1,7 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
+import { valuesSame, valuesTurn, wasLent } from '../../../wasm/recordValues.js';
 import { Euler } from '../../../math/Euler.js';
 import { Matrix4 } from '../../../math/Matrix4.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
@@ -1084,6 +1085,7 @@ class NodeMaterialObserver {
 				made.version ++;
 
 			} );
+			if ( notes === _materialNotes ) this.sameTransforms( of, note.data );
 			notes.set( of, note );
 
 		}
@@ -1092,6 +1094,7 @@ class NodeMaterialObserver {
 
 			note.epoch = epoch;
 			if ( ( notes === _materialNotes ? this.equalsMaterialData( of, note.data ) : this.equalsGeometryData( of, note.data ) ) === false ) note.version ++;
+			if ( notes === _materialNotes && this.sameTransforms( of, note.data ) === false ) note.version ++;
 
 		}
 
@@ -1100,7 +1103,46 @@ class NodeMaterialObserver {
 	}
 
 	/**
-	 * Is the matrix all that has changed since the record was made?
+	 * Offset and the like count while `matrixAutoUpdate` is on, the matrix itself while it is off. three compares what counts now with what it noted last;
+	 * a block that shows the other one is refreshed when its object moves.
+	 *
+	 * @param {Material} material - The material.
+	 * @param {Object} data - Its data, in our notes.
+	 * @return {boolean} Whether the same counts as the last time, for each of its textures.
+	 */
+	sameTransforms( material, { properties, values } ) {
+
+		let same = true;
+
+		for ( let i = 0; i < values.length; i ++ ) {
+
+			const value = values[ i ];
+			if ( value === null || value.transform === undefined ) continue;
+
+			const auto = material[ properties[ i ] ].matrixAutoUpdate;
+			if ( value.auto !== auto ) same = false;
+			value.auto = auto;
+
+		}
+
+		return same;
+
+	}
+
+	/**
+	 * The note of a material whose values are not in wasm memory.
+	 *
+	 * @param {Material} material - The material.
+	 * @return {Object} Its note.
+	 */
+	materialNote( material ) {
+
+		return this.getNote( _materialNotes, material );
+
+	}
+
+	/**
+	 * Is the matrix all that has changed since the record was made? ( Or values of the material that are in wasm memory: src/wasm/recordValues.js )
 	 *
 	 * @param {RenderObject} renderObject - The render object.
 	 * @param {Object} data - Its data.
@@ -1109,10 +1151,13 @@ class NodeMaterialObserver {
 	 */
 	movedOnly( renderObject, data, lightsData ) {
 
-		const { record } = data, { material, geometry, scene, context } = renderObject;
+		const { record } = data, { material, geometry, scene, context, _record: r } = renderObject;
 
 		if ( record.geometry !== geometry || record.width !== context.width || record.height !== context.height || record.outputTarget !== data.outputTarget ) return false;
-		if ( this.getNote( _materialNotes, material ).version !== record.materialVersion || this.getNote( _geometryNotes, geometry ).version !== record.geometryVersion ) return false;
+		if ( r.lendable && wasLent( material ) ) return false;
+		if ( r.row !== null && valuesSame( r, record.materialStructure ) === false ) return false;
+		if ( r.row === null && this.getNote( _materialNotes, material ).version !== record.materialVersion ) return false;
+		if ( this.getNote( _geometryNotes, geometry ).version !== record.geometryVersion ) return false;
 
 		if ( this.sameInstances( renderObject.object, record ) === false ) return false;
 		if ( record.lights.length !== lightsData.length ) return false;
@@ -1126,6 +1171,29 @@ class NodeMaterialObserver {
 
 		return record.environment === scene.environment && ( scene.environment === null ||
 			( record.environmentIntensity === scene.environmentIntensity && record.environmentRotation.equals( scene.environmentRotation ) && record.environmentVersion === this.getTextureData( scene.environment )._version ) );
+
+	}
+
+	/**
+	 * three would refresh the object: does the kernel know all that this would change?
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @param {Object} data - Its data.
+	 * @param {Array<Object>} lightsData - The lights now.
+	 * @param {number} renderId - The current render ID.
+	 * @return {boolean} Whether it does.
+	 */
+	known( renderObject, data, lightsData, renderId ) {
+
+		if ( this.syncedRender === renderId && this.syncedEpoch === epoch && this.movedOnly( renderObject, data, lightsData ) && recordTextures( renderObject ) ) {
+
+			const r = renderObject._record;
+			if ( r.row !== null ) valuesTurn( r ); else recordTransforms( renderObject );
+			return true;
+
+		}
+
+		return false;
 
 	}
 
@@ -1245,13 +1313,13 @@ class NodeMaterialObserver {
 		const data = this.renderObjects.get( renderObject ), { material, geometry, scene, context } = renderObject;
 		if ( data === undefined ) return;
 
-		const note = this.getNote( _materialNotes, material );
-		if ( recordLearn( renderObject, this.refreshUniforms, data, note.data, renderObject.renderer.backend ) === false ) return;
+		if ( recordLearn( renderObject, this.refreshUniforms, data, material, renderObject.renderer.backend ) === false ) return;
 
 		let { record } = data;
 		if ( record === undefined ) record = data.record = { environmentRotation: new Euler() };
 
-		record.materialVersion = note.version;
+		const { row } = renderObject._record;
+		if ( row !== null ) record.materialStructure = row.structure; else record.materialVersion = this.getNote( _materialNotes, material ).version;
 		this.noteInstances( renderObject.object, record );
 		record.geometry = geometry;
 		record.geometryVersion = this.getNote( _geometryNotes, geometry ).version;
@@ -1446,7 +1514,7 @@ class NodeMaterialObserver {
 
 		if ( turn === MOVED ) { // three looks at nothing else then
 
-			if ( refreshType === RenderObjectRefreshType.NONE && this.syncedRender === renderId && this.syncedEpoch === epoch && this.movedOnly( renderObject, renderObjectData, lightsData ) && recordTextures( renderObject ) ) return MATRIX;
+			if ( refreshType === RenderObjectRefreshType.NONE && this.known( renderObject, renderObjectData, lightsData, renderId ) ) return MATRIX;
 
 			recordRefuse( renderObject );
 			this.equalsWorld( renderObject.object, renderObjectData );
@@ -1456,6 +1524,10 @@ class NodeMaterialObserver {
 		}
 
 		if ( this.equals( renderObject, lightsData, renderId, turn === SAME ) === false ) {
+
+			// what three's refresh would write is then known to the kernel, if it has the material's values
+
+			if ( turn === SAME && refreshType === RenderObjectRefreshType.NONE && renderObject._record.row !== null && this.known( renderObject, renderObjectData, lightsData, renderId ) ) return MATRIX;
 
 			refreshType = RenderObjectRefreshType.FULL;
 

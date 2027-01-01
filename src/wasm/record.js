@@ -10,7 +10,7 @@
 //   recordForget( renderObject )        three is about to write the block itself ( Bindings.updateForRender )
 //   recordFree( renderObject )          RenderObject.dispose
 //
-// Nothing runs on import. Memory: 544 bytes per render object, in chunks that are reused and not given back.
+// The plain values of materials: src/wasm/recordValues.js. Nothing runs on import. Memory: 552 bytes per render object, in chunks that are reused and not given back.
 
 import { slab, organOff, worldIsSlabs, worldRead, liveHandle, kLive, kSlot, MEM_U32, MEM_F64, MEM_F32, XF_WORLD } from './slab.js';
 import ModelNode, { modelNormalMatrix } from '../nodes/accessors/ModelNode.js';
@@ -21,10 +21,11 @@ import ReferenceBaseNode from '../nodes/accessors/ReferenceBaseNode.js';
 import UniformGroupNode, { objectGroup } from '../nodes/core/UniformGroupNode.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 import { answers } from './stockUpdate.js';
+import { R_VALUES, valuesFind, valuesLearn, valuesDue, valuesFree, valuesList, valuesChanged, valuesSwap, valuesCatchUp, wasLent } from './recordValues.js';
 import { WEBGPU_WASM } from './webgpu.wasm.js';
 
 // u32 words of a record, see record.rs
-export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_WORDS = 136;
+export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_WORDS = 138;
 export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
 export const P_WORLD = 1, P_NORMAL = 2;
 const CHUNK = 64;
@@ -38,10 +39,11 @@ export const MATRIX = 3;
 export const coverage = { handled: 0, declined: 0, same: 0, moved: 0, learned: 0, again: 0 };
 
 // what else than plain objects in plain passes the kernel answers for: a switch each ( __3RS.off: 'record-shadow' and so on ), read once per list
-const on = { shadow: true, instances: true, skins: true, sprites: true };
+const on = { shadow: true, instances: true, skins: true, sprites: true, materials: true };
 
-/** Turns by part: `shadow`, `instances`, `sprites` answered whole; `assisted`: three refreshed the object, with the kernel's matrices. `faces`: likewise its front face. */
-export const partCoverage = { shadow: 0, instances: 0, sprites: 0, assisted: 0, skins: 0, faces: 0 };
+/** Turns by part: `shadow`, `instances`, `sprites` answered whole; `assisted`: three refreshed the object, with the kernel's matrices. `faces`: likewise its front face.
+ * `materials`: refreshes answered with the values of the material in wasm memory; `values`: of these, with some that had changed. */
+export const partCoverage = { shadow: 0, instances: 0, sprites: 0, assisted: 0, skins: 0, faces: 0, materials: 0, values: 0 };
 
 /** Moves whenever code that can be the user's has run inside a render: what was checked before is not known any more. */
 export let epoch = 0;
@@ -53,7 +55,7 @@ export function textureGone() { disposed ++; }
 export { disposed as disposedTextures };
 
 const free = [];
-const left = /*@__PURE__*/ new FinalizationRegistry( at => { MEM_U32[ at + R_FLAGS ] = 0; free.push( at ); } ); // a renderer that was dropped, not disposed
+const left = /*@__PURE__*/ new FinalizationRegistry( mem => { MEM_U32[ mem.at + R_FLAGS ] = 0; valuesFree( mem ); free.push( mem.at ); } ); // a renderer that was dropped, not disposed
 
 class Record {
 
@@ -77,6 +79,9 @@ class Record {
 		this.scalars = null; // shadow pass: [ property, value ] of the numbers in the block
 		this.fresh = false; // assist: the kernel's current half is what the block shows
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
+		this.mem = { at, values: 0, bytes: 0 }; // what goes back when it is dropped; `values`: what the block shows of its material ( u32 index, src/wasm/recordValues.js )
+		this.row = null; // the material's; null: three's way, with the observer's notes
+		this.lendable = false; // it shows values that an override material is lent
 
 	}
 
@@ -93,7 +98,8 @@ export function newRecord() {
 	}
 
 	const r = new Record( free.pop() );
-	left.register( r, r.at, r );
+	MEM_U32[ r.at + R_VALUES ] = 0;
+	left.register( r, r.mem, r );
 	return r;
 
 }
@@ -107,7 +113,7 @@ function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( ke
 
 class List {
 
-	constructor() { this.at = 0; this.size = 0; this.count = 0; }
+	constructor() { this.at = 0; this.size = 0; this.count = 0; this.rows = []; this.pass = 0; } // ( the last two: src/wasm/recordValues.js )
 
 	push( address ) {
 
@@ -160,6 +166,8 @@ export function recordList( context, renderList, known ) {
 		registry.register( renderList, list );
 
 	}
+
+	valuesList( list );
 
 	if ( list.count > 0 ) {
 
@@ -222,23 +230,44 @@ export function recordTextures( renderObject ) {
 
 }
 
+/** three's refresh brings `texture.matrix` up to date, which user code may look at. ( With the material's values in wasm memory: valuesTurn ) */
+export function recordTransforms( renderObject ) {
+
+	const { material } = renderObject, { recordFacts: facts } = renderObject.getMonitor();
+
+	for ( const n of facts.matrices ) {
+
+		const p = facts.propertyOf.get( n._textureNode ), t = p === undefined ? n._textureOf() : material[ p ];
+		if ( t && t.matrixAutoUpdate === true ) t.updateMatrix();
+
+	}
+
+}
+
 const _due = /*@__PURE__*/ new List(); // published, not yet copied into the pages
 const _held = []; // their records: the pages stay as long
 
-/** MOVED, and nothing else has changed: the uniform block shows the next numbers from here on. */
+/** Nothing else has changed than the matrix, or values of the material ( then it may be SAME ): the uniform block shows the next numbers from here on. */
 export function recordPublish( renderObject, backend ) {
 
-	coverage.handled ++; coverage.moved ++;
 	countPart( renderObject );
-	const r = renderObject._record, { at, binding, block } = r, parts = MEM_U32[ at + R_PARTS ];
+	const r = renderObject._record, { at, binding, block } = r, moved = MEM_U32[ at + R_RESULT ] === MOVED, valued = r.row !== null && valuesChanged( r );
+	const parts = moved ? MEM_U32[ at + R_PARTS ] : 0;
+	if ( r.row !== null ) partCoverage.materials ++;
 
-	MEM_U32[ at + R_VERSION ] = MEM_U32[ at + R_RVERSION ];
-	MEM_U32[ at + R_RESULT ] = SAME;
-	r.cw = true;
+	if ( moved ) {
+
+		coverage.handled ++; coverage.moved ++;
+		MEM_U32[ at + R_VERSION ] = MEM_U32[ at + R_RVERSION ];
+		MEM_U32[ at + R_RESULT ] = SAME;
+		r.cw = true;
+
+	} else if ( valued === false ) return;
 
 	if ( block !== null && block.own === null ) {
 
-		MEM_U32[ at + R_FLAGS ] ^= K_HALF | K_DUE; // ( K_DUE was off: run() put what was due )
+		if ( moved ) MEM_U32[ at + R_FLAGS ] ^= K_HALF | K_DUE; // ( K_DUE was off: run() put what was due )
+		if ( valued ) valuesSwap( r, true );
 		_held[ _due.count ] = r;
 		_due.push( at * 4 );
 		block.page.mark( block.offset, block.offset + block.size );
@@ -246,14 +275,15 @@ export function recordPublish( renderObject, backend ) {
 	} else {
 
 		binding._ahead = null; // `buffer` is written here; what else it lacks stays in `parts`
-		MEM_U32[ at + R_FLAGS ] ^= K_HALF;
+		if ( moved ) MEM_U32[ at + R_FLAGS ] ^= K_HALF;
 
 		const b = binding.buffer, F32 = MEM_F32, w = at + R_BYTES, n = w + 16, { world, normal } = r;
 		if ( ( parts & P_NORMAL ) !== 0 && normal.index < world.index ) binding.addUniformUpdateRange( normal );
-		binding.addUniformUpdateRange( world );
+		if ( moved ) binding.addUniformUpdateRange( world );
 		if ( ( parts & P_NORMAL ) !== 0 && normal.index > world.index ) binding.addUniformUpdateRange( normal );
+		if ( valued ) { valuesSwap( r, false ); binding.updateRanges.sort( ( x, y ) => x.start - y.start ); }
 
-		for ( let i = 0, o = world.offset; i < 16; i ++ ) b[ o + i ] = F32[ w + i ];
+		if ( moved ) for ( let i = 0, o = world.offset; i < 16; i ++ ) b[ o + i ] = F32[ w + i ];
 		if ( ( parts & P_NORMAL ) !== 0 ) for ( let c = 0, o = normal.offset; c < 12; c += 4 ) { b[ o + c ] = F32[ n + c ]; b[ o + c + 1 ] = F32[ n + c + 1 ]; b[ o + c + 2 ] = F32[ n + c + 2 ]; }
 
 		backend.updateBinding( binding );
@@ -288,6 +318,7 @@ export function catchUp( binding ) {
 
 	if ( ( parts & P_WORLD ) !== 0 ) for ( let i = 0, o = world.offset; i < 16; i ++ ) b[ o + i ] = a[ o + i ] = F64[ from + i ];
 	if ( ( parts & P_NORMAL ) !== 0 ) for ( let i = 0; i < 9; i ++ ) { const o = normal.offset + ( i / 3 | 0 ) * 4 + i % 3; b[ o ] = a[ o ] = F64[ from + 16 + i ]; }
+	if ( r.row !== null ) valuesCatchUp( r, a, b );
 
 }
 
@@ -551,6 +582,7 @@ function findMatrices( renderObject, facts ) {
 // the kernel's current half becomes what the block shows, if that is the object's present matrix
 function takeOver( r, h ) {
 
+	if ( valuesDue( r ) ) recordSettle();
 	if ( ( MEM_U32[ r.at + R_FLAGS ] & K_DUE ) !== 0 ) recordSettle(); // published and still to be copied into the page: three saw the block as it should be, and wrote nothing
 	const { at, binding, world, normal } = r, a = binding.values, x = h.x + XF_WORLD, to = at + R_HALF >>> 1, F64 = MEM_F64, U32 = MEM_U32;
 	U32[ at + R_FLAGS ] = 0; U32[ at + R_RESULT ] = 0;
@@ -571,6 +603,7 @@ function free1( r ) {
 	MEM_U32[ r.at + R_FLAGS ] = 0;
 	MEM_U32[ r.at + R_RESULT ] = 0;
 	left.unregister( r );
+	valuesFree( r.mem );
 	free.push( r.at );
 
 }
@@ -666,7 +699,7 @@ const LENT = [ 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 
 
 /**
  * three has just refreshed the object by its own code, and nothing ran since that could have changed what it read. `data` and `material` are the observer's
- * notes, and current; null for the material of a shadow map. Returns whether the kernel may answer for the object from here.
+ * ( matrix ) and current; `material` null: that of a shadow map. Returns whether the kernel may answer for the object from here.
  */
 export function recordLearn( renderObject, watched, data, material, backend ) {
 
@@ -686,7 +719,8 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	// an override material is lent these for each object: looking at it once does not tell
 
-	if ( material !== null && renderObject._sourceMaterial !== null ) for ( const p of LENT ) if ( facts.properties.includes( p ) ) return false;
+	const lendable = material !== null && facts.properties.some( p => LENT.includes( p ) );
+	if ( lendable && ( renderObject._sourceMaterial !== null || wasLent( renderObject.material ) ) ) return false;
 
 	let r = renderObject._record;
 
@@ -721,7 +755,10 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 
 	}
 
-	const properties = material === null ? facts.properties : material.properties, own = t => { for ( let i = 0; i < properties.length; i ++ ) if ( renderObject.material[ properties[ i ] ] === t ) return true; return false; };
+	// its values: in wasm memory, or by the observer's notes
+
+	const row = material === null || on.materials === false ? null : valuesFind( r, renderObject, facts );
+	const properties = material === null || row !== null ? facts.properties : renderObject.getMonitor().materialNote( material ).data.properties, own = t => { for ( let i = 0; i < properties.length; i ++ ) if ( renderObject.material[ properties[ i ] ] === t ) return true; return false; };
 	const textures = [];
 
 	for ( const p of facts.properties ) if ( properties.includes( p ) === false ) return false;
@@ -748,6 +785,8 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	U32[ at + R_DST ] = pooled ? base + world.offset * 4 : 0;
 	U32[ at + R_DST + 1 ] = pooled && normal !== null ? base + normal.offset * 4 : 0;
 
+	valuesLearn( r, row, base );
+	r.lendable = lendable;
 	r.handle = h; r.data = data; r.textures = textures; r.disposed = disposed;
 	r.cw = false; r.parts = 0; r.known = true;
 	coverage.learned ++;
