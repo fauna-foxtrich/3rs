@@ -265,3 +265,6 @@ export const program = seed => {
 	};
 
 };
+
+// Random programs that were once different: a disposed texture that still objects keep, when a chunk is recorded ( the first ) and when a key is made ( the second, with --rests ).
+Object.assign( cases, { textureGoneRecord: program( 2001355 ), textureGoneKey: program( 2101184 ) } );

@@ -676,7 +676,7 @@ function describe( r, e, params ) {
 	for ( let i = 0; same && i < bindings.length; i ++ ) same = k.slot === i ? backend.get( bindings[ i ] ).group === e.group && e.block.own === null : k.groups[ i ] === backend.get( bindings[ i ] );
 	if ( same ) return true;
 
-	if ( ! pipeline || indexBuffer === undefined || vertex.some( v => backend.get( v ).buffer === undefined ) || bindings.some( b => ! backend.get( b ).group ) ) return false; // whatever three does with these
+	if ( ! pipeline || indexBuffer === undefined || vertex.some( v => backend.get( v ).buffer === undefined ) || bindings.some( b => ! backend.get( b ).group || b.bindings.some( x => gone( x, backend ) ) ) ) return false; // whatever three does with these
 
 	// the object's own group, if it has its uniforms in the pool and else only textures and samplers
 
@@ -767,7 +767,7 @@ function flush( r ) {
 		if ( same === false ) { c.length = l; c.seen = 0; c.drop(); }
 		else if ( c.bundle !== null ) { for ( let i = 0; i < c.data.length; i ++ ) if ( c.data[ i ].group !== c.were[ i ] ) { c.drop(); c.seen = 0; break; } }
 
-		if ( c.bundle === null && ++ c.seen > c.wait && r.budget > 0 ) { r.budget --; record( r, c, start ); }
+		if ( c.bundle === null && ++ c.seen > c.wait && r.budget > 0 && whole( r, c, start ) ) { r.budget --; record( r, c, start ); }
 
 		if ( c.bundle !== null ) {
 
@@ -787,6 +787,17 @@ function flush( r ) {
 	}
 
 	execute( contextData );
+
+}
+
+// A texture that was disposed though an object that stays as it is has it: three goes on with the object's old bind group, but its binding is empty and no new one can be made.
+const gone = ( b, backend ) => b.isSampledTexture === true && ( b.texture === null || ( backend.get( b.texture ).texture === undefined && backend.get( b.texture ).externalTexture === undefined ) );
+
+// Can all bind groups of a chunk be made?
+function whole( { queue, backend }, c, start ) {
+
+	for ( let i = 0; i < c.length; i ++ ) if ( c.keys[ i ].slot !== - 1 ) for ( const b of queue[ start + i ].bindGroup.bindings ) if ( gone( b, backend ) ) return false;
+	return true;
 
 }
 

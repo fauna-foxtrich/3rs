@@ -31,7 +31,9 @@ for ( const [ name, make ] of all ) {
 	const d = compare( a, b, { order: 'exact', tally } ), did = Object.fromEntries( Object.entries( c ).map( ( [ k, v ] ) => [ k, v - was[ k ] ] ) );
 	const odd = a.find( l => typeof l === 'string' && /^(THROWS|ERROR)/.test( l ) );
 	if ( odd && odd !== 'THROWS mine' ) { if ( name.startsWith( 'random' ) ) threw ++; else { bad ++; console.log( name, 'the case itself fails in stock:', odd ); } }
-	if ( d !== null ) { bad ++; console.log( `${name} DIFFERENT ${d.slice( 0, 700 )}` ); if ( has( 'stop' ) ) break; }
+	// stock itself asks for an index buffer that is not there, and WebGPU throws: nothing to compare with from here on
+	if ( d !== null && name.startsWith( 'random' ) && / geometry: [^|]* of an index buffer that is undefined \| /.test( d ) ) console.log( `${name}: stock draws without its index buffer, not compared further` );
+	else if ( d !== null ) { bad ++; console.log( `${name} DIFFERENT ${d.slice( 0, 700 )}` ); if ( has( 'stop' ) ) break; }
 	const least = floor[ name ] ?? ( name.startsWith( 'random' ) ? null : [ 0, 0 ] );
 	if ( least !== null && ! has( 'off' ) && ! has( 'rests' ) && ! has( 'no-pool' ) && ( did.replayed < least[ 0 ] || did.kept < least[ 1 ] ) ) { bad ++; console.log( `${name}: ${did.replayed} draws from bundles and ${did.kept} turns kept, ${least} at least` ); }
 	if ( has( 'counts' ) ) console.log( `	${name}: [ ${did.replayed}, ${did.kept} ], // of ${did.kept + did.slow}; single ${did.single}, recorded ${did.recorded}, declined ${did.declined}` );
