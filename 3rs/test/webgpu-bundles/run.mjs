@@ -33,7 +33,7 @@ for ( const [ name, make ] of all ) {
 	if ( odd && odd !== 'THROWS mine' ) { if ( name.startsWith( 'random' ) ) threw ++; else { bad ++; console.log( name, 'the case itself fails in stock:', odd ); } }
 	if ( d !== null ) { bad ++; console.log( `${name} DIFFERENT ${d.slice( 0, 700 )}` ); if ( has( 'stop' ) ) break; }
 	const least = floor[ name ] ?? ( name.startsWith( 'random' ) ? null : [ 0, 0 ] );
-	if ( least !== null && ! has( 'off' ) && ! has( 'no-pool' ) && ( did.replayed < least[ 0 ] || did.kept < least[ 1 ] ) ) { bad ++; console.log( `${name}: ${did.replayed} draws from bundles and ${did.kept} turns kept, ${least} at least` ); }
+	if ( least !== null && ! has( 'off' ) && ! has( 'rests' ) && ! has( 'no-pool' ) && ( did.replayed < least[ 0 ] || did.kept < least[ 1 ] ) ) { bad ++; console.log( `${name}: ${did.replayed} draws from bundles and ${did.kept} turns kept, ${least} at least` ); }
 	if ( has( 'counts' ) ) console.log( `	${name}: [ ${did.replayed}, ${did.kept} ], // of ${did.kept + did.slow}; single ${did.single}, recorded ${did.recorded}, declined ${did.declined}` );
 
 }

@@ -69,7 +69,7 @@ const guards = [
 	[ 'one entry, one key', B, 'const k = kinds[ start + i ];', 'const k = queue[ start + i ].key;' ],
 	[ 'drawn twice, with another block', B, '&& e.serial === serial ) flush( r );', '&& false ) flush( r );' ],
 	[ 'the pass keeps what it had before a bundle', B, 'sets.pipeline = null; sets.index = null; sets.attributes = {}; sets.bindingGroups = [];', '' ],
-	[ 'bundles out of order', B, '		} else {\n\n			execute( contextData );', '		} else {\n' ],
+	[ 'bundles out of order', B, '	execute( contextData );\n	const { render } = renderer.info,', '	const { render } = renderer.info,' ],
 	[ 'a hole among the pages', B, 'if ( page !== undefined ) page.write', 'page.write' ],
 	[ 'larger blocks in the old places', B, 'while ( c.keys[ i ].size > stride ) stride *= 2;', ';' ],
 	// draws that are three's

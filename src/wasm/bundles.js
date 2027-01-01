@@ -733,11 +733,13 @@ function flush( r ) {
 	if ( n === 0 ) return;
 	r.length = 0; serial ++;
 	const contextData = backend.get( context ), { info } = r.renderer;
-	if ( lane.next === 0 ) plan.open.push( lane );
+	if ( lane.next === 0 && n >= SHORTEST ) plan.open.push( lane );
 
 	for ( let start = 0; start < n; start += CHUNK ) {
 
-		const l = Math.min( CHUNK, n - start ), number = lane.next ++;
+		const l = Math.min( CHUNK, n - start );
+		if ( l < SHORTEST ) { singles( r, contextData, start, l ); continue; } // ( between two objects with callbacks, or at the end )
+		const number = lane.next ++;
 		const c = lane.chunks[ number ] ?? ( lane.chunks[ number ] = new Chunk( number ) ), { keys } = c;
 		let same = c.length === l;
 		for ( let i = 0; i < l; i ++ ) { const k = kinds[ start + i ]; if ( keys[ i ] !== k ) { keys[ i ] = k; same = false; } }
@@ -746,7 +748,7 @@ function flush( r ) {
 		if ( same === false ) { c.length = l; c.seen = 0; c.drop(); }
 		else if ( c.bundle !== null ) { for ( let i = 0; i < c.data.length; i ++ ) if ( c.data[ i ].group !== c.were[ i ] ) { c.drop(); c.seen = 0; break; } }
 
-		if ( c.bundle === null && ++ c.seen > c.wait && l >= SHORTEST && r.budget > 0 ) { r.budget --; record( r, c, start ); }
+		if ( c.bundle === null && ++ c.seen > c.wait && r.budget > 0 ) { r.budget --; record( r, c, start ); }
 
 		if ( c.bundle !== null ) {
 
@@ -759,25 +761,31 @@ function flush( r ) {
 
 		} else {
 
-			execute( contextData );
-			const { render } = info, { currentPass: pass, currentSets: sets } = contextData;
-
-			for ( let i = start; i < start + l; i ++ ) {
-
-				const e = queue[ i ], key = kinds[ i ];
-				encode( pass, sets, key, e.group );
-				if ( e.block !== null ) backend.uniformPool.want( e.block.page );
-				render.drawCalls ++; render.triangles += key.triangles; render.lines += key.lines; render.points += key.points;
-
-			}
-
-			bundleCoverage.single += l;
+			singles( r, contextData, start, l );
 
 		}
 
 	}
 
 	execute( contextData );
+
+}
+
+function singles( { queue, keys, backend, renderer }, contextData, start, l ) {
+
+	execute( contextData );
+	const { render } = renderer.info, { currentPass: pass, currentSets: sets } = contextData;
+
+	for ( let i = start; i < start + l; i ++ ) {
+
+		const e = queue[ i ], key = keys[ i ];
+		encode( pass, sets, key, e.group );
+		if ( e.block !== null ) backend.uniformPool.want( e.block.page );
+		render.drawCalls ++; render.triangles += key.triangles; render.lines += key.lines; render.points += key.points;
+
+	}
+
+	bundleCoverage.single += l;
 
 }
 
