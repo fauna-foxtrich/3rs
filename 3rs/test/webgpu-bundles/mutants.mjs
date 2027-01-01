@@ -141,7 +141,7 @@ export const known = {
 	// fields
 	...Object.fromEntries( [ 'anisotropy', 'anisotropyRotation', 'anisotropyMap', 'attenuationDistance', 'dispersion', 'thickness', 'attenuationColor', 'thicknessMap', 'transmission', 'transmissionMap' ].map( x => [ 'field: ' + x, 'objects with anisotropy or transmission are three\'s in every frame, and without them it is not in the shader' ] ) ),
 	'field: iridescenceMap': 'three watches it, no node of the WebGPU renderer reads it',
-	'field: steps': 'three watches it, no material has it',
+	'field: steps': 'only the volume material has it, and a node reads it at every object: three\'s in every frame ( case volumeSteps )',
 	'field: envMapIntensity': 'only for a standard material with an envMap of its own, which is three\'s in every frame',
 	'field: ior': 'reflectivity is computed from it, and compared',
 	'field: refractionRatio': 'its number is among those of the block',
