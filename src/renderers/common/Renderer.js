@@ -3,7 +3,7 @@ import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
-import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume } from '../../wasm/bundles.js';
+import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume, bundlesSpoil } from '../../wasm/bundles.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
@@ -913,7 +913,7 @@ class Renderer {
 				const material = scene.overrideMaterial || object.material;
 
 				const renderObject = this._objects.get( object, material, scene, camera, renderList.lightsNode, renderContext, renderContext.clippingContext );
-				if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs
+				if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs
 
 				const { fragmentShader, vertexShader } = renderObject.getNodeBuilderState();
 
@@ -1268,7 +1268,7 @@ class Renderer {
 			try {
 
 				const renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
-				if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs
+				if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs
 				renderObject.drawRange = item.object.geometry.drawRange;
 				renderObject.group = item.group;
 
@@ -4272,7 +4272,7 @@ class Renderer {
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
 		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
-		if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs: three's from here ( src/wasm/bundles.js )
+		if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs: three's from here ( src/wasm/bundles.js )
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;
 

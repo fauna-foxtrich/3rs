@@ -306,20 +306,19 @@ pub struct Item {
     pub face: u32, // the front face its pipeline has: 1 clockwise, 0 not, 2 it has none
 }
 
-/// The turns of `n` objects of which nothing but the matrix can have changed. `list`: addresses of Items; + 1: what a render shares is not known to be
-/// written, so a moved one is three's. Moved ones are published, into the page. `out`: how many moved, the last of them, then the refused ones. Returns how many those are.
+/// The turns of `n` objects of which nothing but the matrix can have changed. `list`: addresses of Items.
+/// Moved ones are published, into the page. `out`: how many moved, the last of them, then the refused ones. Returns how many those are.
 #[no_mangle]
 pub unsafe extern "C" fn bundle_turn(list: *const u32, n: usize, out: *mut u32) -> usize {
     let (mut moved, mut last, mut refused) = (0, 0, 0);
     let mut i = 0;
     while i < n {
-        let a = *list.add(i);
-        let it = &*((a & !1) as usize as *const Item);
+        let it = &*(*list.add(i) as usize as *const Item);
         let r = &mut *(it.record as usize as *mut Record);
         let was = r.version;
         run(r);
         let other = r.rversion != was && it.face != 2 && (r.flags & K_CW != 0) != (it.face == 1);
-        if (r.result != S_SAME && r.result != S_MOVED) || other || (r.result == S_MOVED && a & 1 != 0) {
+        if (r.result != S_SAME && r.result != S_MOVED) || other {
             *out.add(2 + refused) = i as u32;
             refused += 1;
         } else if r.result == S_MOVED {

@@ -149,7 +149,6 @@ class WebGPUUniformPool {
 		this.open = new Set(); // render contexts and compute groups begun and not submitted ( by identity: one whose render threw is begun again )
 		this.count = 0;
 		this.writes = 0; // writeBuffer() calls made, for tests
-		this.watched = false; // the kernel writes into pages by itself: src/wasm/bundles.js
 		this.wanted = []; // pages that are
 
 	}

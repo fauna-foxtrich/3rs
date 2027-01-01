@@ -3,7 +3,7 @@ import { worldRead, worldStamp } from '../../wasm/slab.js'; // 3rs: an object's 
 // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
 
 import { recordFace } from '../../wasm/record.js';
-import { bundlesFlush, bundlesSettle } from '../../wasm/bundles.js';
+import { bundlesFlush, bundlesSettle, bundlesRead } from '../../wasm/bundles.js';
 import { materialState, contextState, pipeCoverage } from '../../wasm/pipestate.js';
 import { GPUFeatureName, GPULoadOp, GPUStoreOp, GPUIndexFormat, GPUTextureViewDimension, GPUFeatureMap, GPUShaderStage } from './utils/WebGPUConstants.js';
 
@@ -2322,7 +2322,7 @@ class WebGPUBackend extends Backend {
 		if ( drawParams === null ) return;
 
 		const bindings = renderObject.getBindings();
-		if ( renderObject._entry !== null && this.uniformPool.watched ) this.uniformPool.wantOf( renderObject ); // 3rs
+		if ( renderObject._entry !== null && renderObject._entry.unseen ) bundlesRead( renderObject._entry ); // 3rs
 
 		// vertex buffers
 

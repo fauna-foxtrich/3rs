@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one guard of the bundles ( or one field in the notes of materials ) taken out; some case must notice.
-//   node 3rs/test/webgpu-bundles/mutants.mjs [--oracle DIR] [--fields | --guards] [--match TEXT] [--texts]      Exit 1 if one survives that is not named in `known`
+//   node 3rs/test/webgpu-bundles/mutants.mjs [--oracle DIR] [--fields | --guards] [--match REGEXP] [--texts]      Exit 1 if one survives that is not named in `known`
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,7 +37,7 @@ const guards = [
 	[ 'another object may have left another', B, '|| e.looks.turn !== slowTurns )', ')' ],
 	[ 'a moved object before its state is refreshed', B, '|| ( ( observer.syncedRender !== renderId || observer.syncedEpoch !== epoch ) && MEM_U32[ record.at + R_VERSION ] !== MEM_U32[ ( h.f - 8 ) >>> 2 ] ) ) why', ') why' ],
 	[ 'the scene is looked at once a render', B, 'if ( plan.epoch !== epoch ) lookAtScene( r );\n				if ( m.', 'if ( plan.version === 0 ) lookAtScene( r );\n				if ( m.' ],
-	[ 'an entry stays good while three draws', R, 'if ( renderObject._entry !== null ) renderObject._entry.good = false; // 3rs: three\'s from here ( src/wasm/bundles.js )', '' ],
+	[ 'an entry stays good while three draws', R, 'if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs: three\'s from here ( src/wasm/bundles.js )', '' ],
 	[ 'good at once', B, '{ bundleShy.values ++; return; }', '{ bundleShy.values ++; }' ],
 	[ 'good whatever three knows', B, '{ bundleShy.asked ++; return; }', '{ bundleShy.asked ++; }' ],
 	[ 'good though the notes cannot be kept', B, '{ bundleShy.notes ++; return; }', '{ bundleShy.notes ++; }' ],
@@ -45,7 +45,7 @@ const guards = [
 	[ 'instances are good', B, 'object.isInstancedMesh === true || object.static === true )', 'object.static === true )' ],
 	[ 'the lights are asked for too early', B, 'observer.lightsAsked( r.lightsNode, renderId )', 'observer.getLights( r.lightsNode, renderId )' ],
 	// of the scene
-	...[ 'context.width', 'context.height', 'renderer._nodes.getCacheKey( scene, lightsNode )', 'disposedTextures', 'scene.environmentIntensity', 'rotation.y' ].map( x => [ 'the scene: ' + x, B, ' ' + x + ',', ' 0,' ] ),
+	...[ 'context.width', 'context.height', 'renderer._nodes.getCacheKey( scene, lightsNode )', 'disposedTextures', 'scene.environmentIntensity', 'rotation.y' ].map( x => [ 'the scene: ' + x, B, ...( x === 'disposedTextures' ? [ 'lightsNode ), disposedTextures,', 'lightsNode ), 0,' ] : [ ' ' + x + ',', ' 0,' ] ) ] ),
 	[ 'the scene: the formats', B, 'now.push( contextState( context, renderer.backend.utils ),', 'now.push( 0,' ],
 	[ 'the scene: the target', B, 'target !== null ? target : (', '0 && (' ],
 	[ 'the scene: the version of the environment', B, 'now.push( e.version, e.pmremVersion,', 'now.push( 0, 0,' ],
@@ -88,7 +88,7 @@ const guards = [
 	[ 'a run of positions is one short', B, '( end - i ) * stride );\n			i = end;', '( end - i - ( end - i > 1 ? 1 : 0 ) ) * stride );\n			i = end;' ],
 	[ 'positions stay dirty', B, '		U8.fill( 0, dirty, dirty + l );\n', '', 'this.isDirty = false;\n		const', 'const' ],
 	[ 'singles read a page that was not written', B, 'if ( e.block !== null ) backend.uniformPool.want( e.block.page );', '' ],
-	[ 'three\'s draws read a page that was not written', G, 'if ( renderObject._entry !== null && this.uniformPool.watched ) this.uniformPool.wantOf( renderObject );', '' ],
+	[ 'three\'s draws read a page that was not written', G, 'if ( renderObject._entry !== null && renderObject._entry.unseen ) bundlesRead( renderObject._entry );', '' ],
 	[ 'a wanted page is not looked at', P, 'this.wanted[ i ].see();', '' ],
 	[ 'a page is wanted once', P, 'for ( let i = 0; i < this.wanted.length; i ++ ) this.wanted[ i ].wanted = false;', '' ],
 	[ 'a buffer in user hands is not copied', B, 'if ( pool.detached.size > 0 ) copyDetached( lane, device, pool );', '' ],
@@ -116,7 +116,7 @@ for ( const [ whole, a ] of text.matchAll( /same[CVE]\( n\.(\w+), m\.\1 \)/g ) )
 const seen = new Set(), only = fields.filter( x => ! seen.has( x[ 0 ] ) && seen.add( x[ 0 ] ) );
 const { fieldCases } = await import( './fields.mjs' ), { cases } = await import( './cases.mjs' ), names = Object.keys( fieldCases );
 
-const match = opt( 'match' ) ?? '', list = [ ...( args.includes( '--fields' ) ? [] : guards ), ...( args.includes( '--guards' ) ? [] : only ) ].filter( m => m[ 0 ].includes( match ) );
+const match = new RegExp( opt( 'match' ) ?? '' ), list = [ ...( args.includes( '--fields' ) ? [] : guards ), ...( args.includes( '--guards' ) ? [] : only ) ].filter( m => match.test( m[ 0 ] ) );
 if ( list.length === 0 ) { console.log( 'no mutant of that name' ); process.exit( 2 ); }
 
 const tmp = fs.mkdtempSync( path.join( opt( 'tmp' ) ?? os.tmpdir(), '3rs-bundle-mutants-' ) );
@@ -139,6 +139,7 @@ for ( const m of list ) {
 	let r; for ( const how of turns( m ) ) { r = play( ...how ); if ( r.status !== 0 ) break; }
 	fs.writeFileSync( at, was );
 	const by = [ ...r.stdout.matchAll( /^(\w+)(?: DIFFERENT|: \d+ draws)/gm ) ].map( x => x[ 1 ] ), dead = r.status !== 0 && ( r.ran || by.length > 0 || /\w*Error/.test( r.stderr ) );
+	if ( r.stderr.includes( 'SyntaxError' ) ) { alive ++; console.log( 'NO PROGRAM', name ); continue; }
 	if ( dead === false ) { if ( known[ name ] ) meant ++; else alive ++; }
 	console.log( dead ? 'killed' : known[ name ] ? 'known ' : 'ALIVE ', name, '|', by.length ? by.join( ' ' ) : dead ? r.stderr.match( /\w*Error[^\n]*/ )?.[ 0 ] : known[ name ] ?? '' );
 

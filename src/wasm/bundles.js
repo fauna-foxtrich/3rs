@@ -101,6 +101,7 @@ class Entry {
 		this.object = renderObject.object;
 		this.at = at; // u32 index of its Item
 		this.good = false;
+		this.unseen = false; // the kernel has written its block since three last drew it: the page may have bytes that are not uploaded
 		this.serial = 0; // of the queue it was last put in
 		this.key = null;
 		this.group = null; // the GPU's, of its own block
@@ -563,7 +564,7 @@ function learn( r, e, item ) {
 
 	record.auto = true;
 	if ( record.binding._ahead === null ) record.binding._ahead = record;
-	backend.uniformPool.watched = true;
+	e.unseen = true;
 	record.block.entry = e; backend.get( e.bindGroup ).entry = e;
 	e.good = true;
 
@@ -592,6 +593,12 @@ function leave( e ) {
 	e.next = null;
 
 }
+
+/** three takes the object over, whatever comes after: to be asked where `good` is. */
+export function bundlesSpoil( e ) { e.good = false; e.record.auto = false; }
+
+/** A draw of three's own reads the object's block where it is. ( `unseen` ) */
+export function bundlesRead( e ) { e.unseen = false; e.renderObject.renderer.backend.uniformPool.wantOf( e.renderObject ); }
 
 export function bundlesForget( renderObject ) {
 
@@ -630,7 +637,7 @@ export function bundlesTake( renderObject ) {
 	e.good = false;
 	if ( describe( r, e, params ) === false ) { bundleRefused.external ++; flush( r ); return false; }
 
-	if ( e.block === null && backend.uniformPool.watched ) backend.uniformPool.wantOf( renderObject );
+	if ( e.block === null && e.unseen ) bundlesRead( e );
 	r.taken = e;
 	put( r, e, e.key );
 	return true;
