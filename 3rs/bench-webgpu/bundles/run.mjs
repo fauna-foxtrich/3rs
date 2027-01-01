@@ -1,5 +1,5 @@
 // Whole frames ( queue done to queue done ) of N objects: stock / ours without the render bundles / ours with them, in turns, and the pixels that differ from stock.
-//   PUPPETEER_FROM=.. CHROME=.. node run.mjs --stock DIR [--tree DIR] [--n 10000,500] [--kinds shared,own,mixed] [--moves still,cam,turn,some,all] [--rounds 3] [--frames 120] [--ways stock,off,on] [--nopix] [--profile] [--sw]
+//   PUPPETEER_FROM=.. CHROME=.. node run.mjs --stock DIR [--tree DIR] [--n 10000,500] [--kinds shared,own,mixed] [--moves still,cam,turn,some,all] [--rounds 3] [--frames 120] [--ways stock,off,on] [--sort] [--shadow] [--nopix] [--profile] [--sw]
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs';
 import { serve } from '../../bench-survey/server.mjs';
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; }, has = k => args.includes( '--' + k );
@@ -22,7 +22,7 @@ for ( const N of opt( 'n', '10000' ).split( ',' ) ) for ( const kind of opt( 'ki
 			const p = await b.newPage(); p.on( 'pageerror', e => console.log( 'pageerror', way, String( e.stack ?? e ).slice( 0, 400 ) ) );
 			p.on( 'console', m => { if ( has( 'log' ) || m.type() === 'error' ) console.log( way, m.text().slice( 0, 300 ) ); } );
 			await p.goto( `http://127.0.0.1:${port}/@bench/page.html` ); await p.waitForFunction( () => window.ready );
-			await p.evaluate( o => window.setup( o ), { tree: way === 'stock' ? 'stock' : 'new', kind, move, N: + N, sort: has( 'sort' ), off: way === 'on' ? [] : way === 'off' ? [ 'bundles' ] : way.split( '+' ) } );
+			await p.evaluate( o => window.setup( o ), { tree: way === 'stock' ? 'stock' : 'new', kind, move, N: + N, sort: has( 'sort' ), shadow: has( 'shadow' ), off: way === 'on' ? [] : way === 'off' ? [ 'bundles' ] : way.split( '+' ) } );
 			let cdp = null; if ( has( 'profile' ) ) { cdp = await p.createCDPSession(); await cdp.send( 'Profiler.enable' ); await cdp.send( 'Profiler.setSamplingInterval', { interval: 200 } ); await cdp.send( 'Profiler.start' ); }
 			const r = await p.evaluate( n => window.go( n ), + opt( 'frames', 120 ) ), g = got[ way ] ??= { frame: [], js: [], render: [] };
 			if ( cdp ) { const { profile } = await cdp.send( 'Profiler.stop' ), self = {}, dt = profile.timeDeltas, at = new Map( profile.nodes.map( n => [ n.id, n ] ) ); profile.samples.forEach( ( s, i ) => { const { functionName: n, url, lineNumber } = at.get( s ).callFrame, k = ( n || '(anon)' ) + ' ' + url.split( '/' ).pop() + ':' + lineNumber; self[ k ] = ( self[ k ] ?? 0 ) + dt[ i ] / 1000; } );

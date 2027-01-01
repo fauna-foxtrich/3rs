@@ -2,7 +2,7 @@
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 
 // kind: shared (one material), own (a material each), mixed (8 shapes, 12 materials); move: still, cam, turn, some (1%), all; where there is nothing to win: paint (every material another color), shuffle (every object elsewhere in the order), calls (a callback each)
-window.setup = async ( { tree, kind, move, N, off, sort } ) => {
+window.setup = async ( { tree, kind, move, N, off, sort, shadow } ) => {
 
 	if ( tree !== 'stock' ) globalThis.__3RS = { ...globalThis.__3RS, off };
 	const base = '/@t/' + tree + '/', T = await import( base + 'src/Three.WebGPU.js' );
@@ -28,6 +28,7 @@ window.setup = async ( { tree, kind, move, N, off, sort } ) => {
 	}
 
 	if ( sort ) R.setOpaqueSort( ( a, b ) => a.material.id - b.material.id || a.geometry.id - b.geometry.id || a.id - b.id ); // an app that sorts by kind: what reordering could bring at most
+	if ( shadow ) { R.shadowMap.enabled = true; d.castShadow = true; const { camera: c } = d.shadow; c.left = c.bottom = - side * 1.2; c.right = c.top = side * 1.2; c.far = side * 4; for ( const m of meshes ) m.castShadow = m.receiveShadow = true; }
 	const cam = new T.PerspectiveCamera( 50, 16 / 9, 1, 20000 ), far = ( side + 2 ) / Math.tan( Math.PI * 25 / 180 ) * 1.05; cam.position.set( 0, 0, far ); cam.lookAt( 0, 0, 0 );
 
 	const app = f => {

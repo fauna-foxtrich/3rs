@@ -1,5 +1,5 @@
 // A material's fields, one by one: each is given another value while its objects are drawn from bundles. For each class a case; `fieldsOf` names them for the mutants.
-const V = T => { const t = k => { const x = new T.DataTexture( new Uint8Array( 64 ).map( ( _, i ) => i * k ), 4, 4 ); x.needsUpdate = true; return x; }, c = () => new T.Color( 0.3, 0.6, 0.9 ); return {
+const V = T => { const t = k => { const x = new T.DataTexture( new Uint8Array( 64 ).map( ( _, i ) => i * k ), 4, 4 ); x.needsUpdate = true; x.other = () => t( k + 50 ); return x; }, c = () => new T.Color( 0.3, 0.6, 0.9 ); return {
 	transparent: true, blending: T.AdditiveBlending, premultipliedAlpha: true, colorWrite: false, depthWrite: false, depthTest: false, depthFunc: T.GreaterDepth, stencilWrite: true, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 3, side: T.DoubleSide, alphaToCoverage: true, wireframe: true, forceSinglePass: true,
 	alphaTest: 0.5, opacity: 0.5, aoMapIntensity: 0.5, bumpScale: 2, displacementScale: 2, displacementBias: 1, emissiveIntensity: 3, envMapIntensity: 2, lightMapIntensity: 2, metalness: 0.7, roughness: 0.3,
 	alphaMap: t( 2 ), aoMap: t( 3 ), bumpMap: t( 4 ), displacementMap: t( 5 ), emissiveMap: t( 6 ), lightMap: t( 7 ), map: t( 8 ), metalnessMap: t( 9 ), normalMap: t( 10 ), roughnessMap: t( 11 ), color: c(), emissive: c(), normalScale: new T.Vector2( 2, 3 ),
@@ -11,13 +11,13 @@ const PHYSICAL = { clearcoat: 1, sheen: 1, iridescence: 1, anisotropy: 1, transm
 
 // `first`: what it is made with, so that its features are in the shader and a value is only a value
 const kinds = {
-	Standard: T => new T.MeshStandardMaterial(), StandardMaps: ( T, v ) => new T.MeshStandardMaterial( Object.fromEntries( MAPPED.map( k => [ k, v[ k ].clone() ] ) ) ),
+	Standard: T => new T.MeshStandardMaterial(), StandardMaps: ( T, v ) => new T.MeshStandardMaterial( Object.fromEntries( MAPPED.map( k => [ k, v[ k ].other() ] ) ) ),
 	Glass: T => new T.MeshStandardMaterial( { transparent: true, opacity: 0.5, polygonOffset: true, side: T.DoubleSide } ), Offset: T => new T.MeshBasicMaterial( { polygonOffset: true, side: T.DoubleSide } ),
-	Tested: ( T, v ) => new T.MeshStandardMaterial( { alphaTest: 0.1, map: v.map.clone(), bumpMap: v.bumpMap.clone(), displacementMap: v.displacementMap.clone() } ),
+	Tested: ( T, v ) => new T.MeshStandardMaterial( { alphaTest: 0.1, map: v.map.other(), bumpMap: v.bumpMap.other(), displacementMap: v.displacementMap.other() } ),
 	PhysicalPlain: T => new T.MeshPhysicalMaterial( { clearcoat: 1, sheen: 1, iridescence: 1 } ),
-	Physical: T => new T.MeshPhysicalMaterial( PHYSICAL ), PhysicalMaps: ( T, v ) => new T.MeshPhysicalMaterial( { ...PHYSICAL, ...Object.fromEntries( Object.keys( v ).filter( k => k.endsWith( 'Map' ) && ! MAPPED.includes( k ) && ! [ 'gradientMap', 'specularMap' ].includes( k ) ).slice( 0, 8 ).map( k => [ k, v[ k ].clone() ] ) ) } ),
-	PhysicalMapped: ( T, v ) => new T.MeshPhysicalMaterial( { clearcoat: 1, sheen: 1, iridescence: 1, ...Object.fromEntries( [ 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'iridescenceMap', 'iridescenceThicknessMap', 'sheenColorMap', 'sheenRoughnessMap', 'specularColorMap', 'specularIntensityMap' ].map( k => [ k, v[ k ].clone() ] ) ) } ),
-	Phong: T => new T.MeshPhongMaterial(), Basic: T => new T.MeshBasicMaterial(), Lambert: T => new T.MeshLambertMaterial(), Toon: ( T, v ) => new T.MeshToonMaterial( { gradientMap: v.map.clone() } ), Matcap: ( T, v ) => new T.MeshMatcapMaterial( { matcap: v.map.clone() } ), Normal: T => new T.MeshNormalMaterial(),
+	Physical: T => new T.MeshPhysicalMaterial( PHYSICAL ), PhysicalMaps: ( T, v ) => new T.MeshPhysicalMaterial( { ...PHYSICAL, ...Object.fromEntries( Object.keys( v ).filter( k => k.endsWith( 'Map' ) && ! MAPPED.includes( k ) && ! [ 'gradientMap', 'specularMap' ].includes( k ) ).slice( 0, 8 ).map( k => [ k, v[ k ].other() ] ) ) } ),
+	PhysicalMapped: ( T, v ) => new T.MeshPhysicalMaterial( { clearcoat: 1, sheen: 1, iridescence: 1, ...Object.fromEntries( [ 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'iridescenceMap', 'iridescenceThicknessMap', 'sheenColorMap', 'sheenRoughnessMap', 'specularColorMap', 'specularIntensityMap' ].map( k => [ k, v[ k ].other() ] ) ) } ),
+	Phong: T => new T.MeshPhongMaterial(), Basic: T => new T.MeshBasicMaterial(), Lambert: T => new T.MeshLambertMaterial(), Toon: ( T, v ) => new T.MeshToonMaterial( { gradientMap: v.map.other() } ), Matcap: ( T, v ) => new T.MeshMatcapMaterial( { matcap: v.map.other() } ), Normal: T => new T.MeshNormalMaterial(),
 	Line: T => new T.LineBasicMaterial(), Dashed: T => new T.LineDashedMaterial(), Points: T => new T.PointsMaterial(),
 };
 

@@ -22,7 +22,7 @@
 
 import { slab, organOff, worldIsSlabs, kSlot, MEM_U32 } from './slab.js';
 import { stockBeforeRender, stockAfterRender } from './mv.js';
-import { epoch, kernel, current, coverage, recordShows, recordShown, recordSettle, disposedTextures, recordTextures, R_VERSION } from './record.js';
+import { epoch, kernel, current, coverage, recordShows, recordSettle, disposedTextures, recordTextures, R_VERSION } from './record.js';
 import { valuesChanged } from './recordValues.js';
 import { contextState } from './pipestate.js';
 import { materialNote, geometryNote } from './bundleNotes.js';
@@ -291,7 +291,7 @@ const _now = [];
 /** What all objects of the list depend on: if it is another than before, every one is three's for this once. Only at the turn of an object of which three would ask the same: some answers hold for the whole render. */
 function lookAtScene( run ) {
 
-	const { plan, renderer, scene, camera, lightsNode, context } = run, e = scene.environment, now = _now;
+	const { plan, renderer, scene, lightsNode, context } = run, e = scene.environment, now = _now;
 	plan.epoch = epoch;
 	now.length = 0;
 
@@ -383,7 +383,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 
 	try {
 
-		const slow = draw( r, f, list, camera, scene, lightsNode );
+		const slow = draw( r, f, list );
 		flush( r );
 
 		// nearly all of it three's, again and again: not worth looking for a while
@@ -408,7 +408,7 @@ function decline( why ) { bundleCoverage.declined ++; bundleWhy[ why ] ++; retur
 export function bundlesPause() { const was = taking; taking = false; return was; }
 export function bundlesResume( was ) { taking = was; }
 
-function draw( r, f, renderList, camera, scene, lightsNode ) {
+function draw( r, f, renderList ) {
 
 	const { plan, lane, queue, keys } = r, { table } = plan, { renderId } = r.renderer._nodes.nodeFrame, l = renderList.length, changed = bundleChanged;
 	let slow = 0;
