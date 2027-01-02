@@ -205,6 +205,43 @@ a callback on every object 19.44 / 19.43.
 but equal depths must resolve as in stock, for which intersecting bounds are not test enough (depth is rounded: far away, objects that do not touch have equal depths), and on GPUs without hidden
 surface removal drawing front to back is worth something. Shadow maps are the other half of a frame with shadows and take today's path.
 
+## Many lights (organ `lights`)
+
+Glue: `src/wasm/lights.js`; the grid: `src/wasm/lightgrid.js` (plain JavaScript, no kernel: 0.3 ms for 256 lights, 1.1 to 1.6 ms for 1024). Switch: `off: [ 'lights' ]`. Numbers: `__3RS.lights = { on: 16, off: 10 }`. Counters: `coverage` in `lights.js`, also at
+`__3RS.lightStats`: `handled` / `declined` (renders with more than `off` lights), `reasons`, `materials` (draws in clustered renders that took three's node), `full` (materials that left no room for the buffer).
+Checks: `test/webgpu-lights/`: `grid.mjs` (Node, no GPU), `run.mjs [--real]` (pixels against stock), `mutants.mjs`. Timings: `bench-lights/run.mjs`.
+
+three's shader writes out every light and computes all of them at every fragment. With enough *plain* point and spot lights in a render, those lights lie in one storage buffer, and the shader loops over the lists of the fragment's cell. What is left out is exactly 0 in three.
+The lights that reach everywhere come first in the buffer and are computed without a question, as three does; then those of the cell, each after a test of its range. View positions are three's, so sums differ in the last bit at most.
+
+*How many are enough*: a light counts 1, one that reaches everywhere two thirds; the grid begins at 16 and ends at 10. So 16 near lights, or 24 without a range. "Everywhere" is here: no range, or a range of half the diagonal of the box around all plain lights. That does not ask the camera, so looking around switches nothing, and lights that only move together and apart never switch it off.
+ Not three's addon `ClusteredLighting`: that one drops lights above 64 in a cell, takes the picture's height rounded up to whole tiles for the height, and expects a symmetric projection with near > 0.
+
+**A light cannot be lost**, by construction:
+
+- *The cell comes from the view position, not from the pixel.* Viewport, size of the target, several cameras, depth encodings and `vertexNode` do not enter. The shader reads the projection's numbers from the same buffer as the lists, so both always speak of the same grid.
+- *What the grid does not cover reads the list of all lights*: beside the picture, nearer than the grid. `camera.near` is only a hint. Beyond the lights' own depths the list is empty, because none reaches there.
+- *Lists have any length.* A light in more than 256 cells goes into cells four times as large each way, one in more than half of those into a list for everywhere. So 256 entries per light always suffice.
+- What is not understood (no range, NaN, a cone of 90 degrees or more, a penumbra outside 0..1) is everywhere or a full sphere.
+
+**three's `LightsNode` stays.** `Lighting.getNode()`, render lists and callbacks show it. `choose()` runs when a render's lights are known and puts our node beside it (`_clustered`), one per call depth: a scene drawn inside its own render must not write over a buffer that is not submitted yet.
+`clusteredFor()` picks per draw. Lights with a shadow, `map`, `colorNode` or another light node are computed by three's nodes, in the same shader. Plain lights without a range are in the list for everywhere. Plain lights that come, go, or change range compile nothing any more.
+
+| three's way | why |
+|---|---|
+| the whole render: `few` | not enough plain lights, see above |
+| `lighting` | `renderer.lighting` is a subclass, or patched |
+| `backend`, `limits` | the WebGL 2 backend; compatibility mode; a device with too few or too small storage buffers |
+| `array camera`, `projection`, `scene` | each sub-camera has a view space of its own; a skewed matrix; a root that is neither Scene nor Group |
+| a draw: materials | other lighting models than Lambert, Phong, Standard, Physical. Toon uses `fwidth` per light, volumes and shadow materials want the light itself, the user's may. Also materials with their own `lightsNode`, and unlit ones |
+| a draw: `full` | the material's own storage buffers fill the fragment stage of this device (8, unless the application asked for more). `crowded()` counts the bindings of the finished shader, before a pipeline is made; the material is tried again when its version changes. No other limit comes nearer with our node than with three's: it adds no texture, sampler, uniform buffer, varying or bind group |
+| a draw: static bundles | they keep what they were recorded with |
+
+*Derivatives.* In a loop whose lists differ from pixel to pixel, implicit derivatives mean nothing. What lighting models fetch at their first light (normal, specular map) is therefore built before the loop; `run.mjs` reads every shader for samples and derivatives inside it.
+
+*Crossing the threshold* builds the lit materials anew, as one light more does in three. Both sets of render objects are kept, so the second crossing and all later ones build nothing (three builds anew each time), and there are at most twice as many as in three. 54 crossings: cases `crossings`, `crossingsUneven`.
+*The import comes last in `Renderer.js`*: earlier, three's shared nodes were made in another order and its own shaders got another text (`webgpu-reads/run.mjs` notices).
+
 ## What of the per-object path is still JavaScript
 
 With both organs on (`project`: the lists; `record`: the matrices), in the order in which three gets there. Taken from the source with `3rs/graph touch`. *Can go*: data and rules

@@ -301,7 +301,7 @@ function lookAtScene( run ) {
 	const target = renderer.getRenderTarget(), rotation = scene.environmentRotation, contextNode = renderer.contextNode;
 	now.push( contextState( context, renderer.backend.utils ), context.width, context.height, context.stencil, target !== null ? target : ( renderer.getOutputRenderTarget() || renderer.getCanvasTarget() ),
 		contextNode.id, contextNode.version, renderer._nodes.getCacheKey( scene, lightsNode ), disposedTextures,
-		scene.overrideMaterial, e, scene.environmentNode, scene.environmentIntensity, rotation.x, rotation.y, rotation.z, rotation.order, renderer._mrt );
+		scene.overrideMaterial, lightsNode._clustered ?? null, e, scene.environmentNode, scene.environmentIntensity, rotation.x, rotation.y, rotation.z, rotation.order, renderer._mrt );
 
 	if ( plan.observer !== null ) { // what the notes of each object have of them
 
