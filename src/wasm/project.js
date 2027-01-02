@@ -40,7 +40,7 @@ import { stats as animStats } from './anim.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
 import { coverage as cullCoverage, TINY, cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullOwn, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
 import { touched } from './touch.js';
-import { batchScan, batchSingles, batchLook, batchNot, batchReady, batchFill } from './batch.js';
+import { batchScan, batchSingles, batchLook, batchNot, batchReady, batchFill, shadowOdd } from './batch.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
 import { DoubleSide } from '../constants.js';
@@ -343,7 +343,7 @@ function check( c, ord, t ) {
 	if ( together ) {
 
 		let odd = false; // what no setter reports
-		const ok = batchSingles( t.owner, same ) && batchLook( t.owner, e => { const o = objs[ U32[ t.OPOS + e ] ]; if ( o.count !== 1 || o.static === true ) { touched( o ); odd = true; } return same( e ); } );
+		const ok = batchSingles( t.owner, same ) && batchLook( t.owner, e => { const o = objs[ U32[ t.OPOS + e ] ]; if ( o.count !== 1 || o.static === true || shadowOdd( t.owner, o, _renderer ) ) { touched( o ); odd = true; } return same( e ); } );
 		return ok && odd ? check( c, ord, t ) : ok || batchNot( t.owner );
 
 	}

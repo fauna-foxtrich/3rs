@@ -153,8 +153,8 @@ function own( o, name, v ) {
 export function setCastShadow( o, v ) {
 
 	const p = recordOf( o );
-	if ( p === undefined || borrows( o, o[ kCastShadow ], v ) ) { own( o, 'castShadow', v ); return; }
-	o[ kCastShadow ] = v;
+	if ( p === undefined || borrows( o, o[ kCastShadow ], v ) ) { own( o, 'castShadow', v ); touched( o ); return; }
+	o[ kCastShadow ] = v; if ( touchColumn !== null ) touched( o );
 	if ( v ) MEM_U8[ p + R_SF ] |= SF_CAST; else MEM_U8[ p + R_SF ] &= ~ SF_CAST;
 
 }

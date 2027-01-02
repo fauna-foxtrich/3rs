@@ -1,5 +1,5 @@
 // 3rs organ "batch": a count for each object of changes that its draw record does not see ( src/wasm/batch.js ). Written by the setters of geometry, material,
-// receiveShadow, callbacks and count; null until a WebGPURenderer first draws objects together.
+// castShadow, receiveShadow, callbacks and count; null until a WebGPURenderer first draws objects together.
 
 import { kSlot, MEM_U32 } from './slab.js';
 

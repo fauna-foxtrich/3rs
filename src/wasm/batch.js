@@ -48,14 +48,14 @@ const small = () => globalThis.__3RS?.smallScenes === true;
 
 // ---- what a mesh does not report by itself ---------------------------------------------------------
 
-const { onBeforeRender, onAfterRender } = Object3D.prototype;
+const { onBeforeRender, onAfterRender, onBeforeShadow, onAfterShadow } = Object3D.prototype;
 const value = v => ( { value: v, writable: true, enumerable: true, configurable: true } );
 
 // An assignment comes by the setter once, and leaves the property stock would have
 function report( target, name, get ) { Object.defineProperty( target, name, { configurable: true, enumerable: false, get, set( v ) { Object.defineProperty( this, name, value( v ) ); touched( this ); planStats.touched ++; } } ); }
 
-const getBefore = () => onBeforeRender, getAfter = () => onAfterRender, getOcclusion = () => undefined;
-const LISTEN = [ [ 'onBeforeRender', getBefore ], [ 'onAfterRender', getAfter ], [ 'occlusionTest', getOcclusion ] ];
+const getBefore = () => onBeforeRender, getAfter = () => onAfterRender, getOcclusion = () => undefined, getBeforeShadow = () => onBeforeShadow, getAfterShadow = () => onAfterShadow;
+const LISTEN = [ [ 'onBeforeRender', getBefore ], [ 'onAfterRender', getAfter ], [ 'occlusionTest', getOcclusion ], [ 'onBeforeShadow', getBeforeShadow ], [ 'onAfterShadow', getAfterShadow ] ];
 
 function listen() {
 
@@ -88,11 +88,38 @@ function listening() {
 
 function plain( object ) { return object.onBeforeRender === onBeforeRender && object.onAfterRender === onAfterRender && object.occlusionTest === undefined && object.static !== true && object.count === 1; }
 
+/** In a shadow map three asks for more ( ShadowBaseNode ). Behind a WebGLRenderer a mesh may have a material for it ( renderers/auto ), which no setter reports: looked at with the others ( project.js, check ). */
+function plainShadow( object, renderer ) { return object.onBeforeShadow === onBeforeShadow && object.onAfterShadow === onAfterShadow && ( ! renderer.facade || object.customDepthMaterial === undefined ); }
+export function shadowOdd( list, object, renderer ) { const { override } = list[ kPlan ]; return override !== null && override.isShadowPassMaterial === true && !! renderer.facade && object.customDepthMaterial !== undefined; }
+
 // ---- a plan for each render list -------------------------------------------------------------------
 
 class Cell {
 
-	constructor( at, row ) { this.at = at; this.row = row; this.epoch = NaN; this.number = 0; this.structure = 0; this.made = 0; }
+	constructor( at, row, source, scalars ) { this.at = at; this.row = row; this.source = source; this.scalars = scalars; this.epoch = NaN; this.number = 0; this.structure = 0; this.made = 0; this.over = 0; this.side = null; }
+
+}
+
+// What an override material is, but for what Renderer.renderObject lends it for each object. Those fields are asked of the object's own material.
+const OVER = [ 'version', 'visible', 'blending', 'premultipliedAlpha', 'blendSrc', 'blendDst', 'blendEquation', 'blendSrcAlpha', 'blendDstAlpha', 'blendEquationAlpha', 'colorWrite', 'depthWrite', 'depthTest', 'depthFunc', 'stencilWrite', 'stencilFunc', 'stencilFail',
+	'stencilZFail', 'stencilZPass', 'stencilFuncMask', 'stencilWriteMask', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'side', 'alphaToCoverage', 'wireframe', 'forceSinglePass', 'colorNode', 'depthNode', 'positionNode', 'castShadowNode' ];
+
+class Over {
+
+	constructor() { this.epoch = NaN; this.was = OVER.map( () => NaN ); this.number = 0; }
+
+	look( m ) { const { was } = this; let same = true; this.epoch = epoch; for ( let i = 0; i < OVER.length; i ++ ) { const v = m[ OVER[ i ] ]; if ( v !== was[ i ] ) { was[ i ] = v; same = false; } } if ( same === false ) this.number ++; }
+
+}
+
+const LENDS = [ 'positionNode', 'transmissionNode', 'backdropNode', 'castShadowNode', 'maskShadowNode', 'maskNode', 'colorNode', 'depthNode' ];
+
+/** Is the override material the same for this one's objects as for all others ( Renderer.renderObject, _getShadowNodes ), but for the side? */
+function lentNothing( m ) {
+
+	if ( m.allowOverride !== true || m.transparent !== false || m.alphaTest !== 0 || m.alphaMap || m.displacementMap || m.transmission > 0 || m.alphaHash === true ) return false;
+	if ( m.isNodeMaterial === true ) for ( const k of LENDS ) if ( m[ k ] ) return false;
+	return true;
 
 }
 
@@ -115,7 +142,8 @@ class Batch {
 
 }
 
-const kPlan = Symbol( '3rs_batchPlan' );
+const kPlan = Symbol( '3rs_batchPlan' ), kPlans = Symbol( '3rs_batchPlans' ); // of a render list: the plan it is being made for; all of them
+const PLANS = 6; // an application draws one scene with one camera into several targets in turn ( depth, normals, the picture ), and all go by the same list
 const left = /*@__PURE__*/ new FinalizationRegistry( ( { mem, blocks } ) => { for ( const k in mem ) if ( mem[ k ] !== 0 ) slab.free( mem[ k ] ); for ( const at of blocks ) slab.free( at ); } );
 
 class Plan {
@@ -143,6 +171,10 @@ class Plan {
 		this.table = null; this.objects = null; this.geometries = null; this.materials = null;
 		this.pool = []; this.used = 0; // of Batch
 		this.context = null; // the render context of its render objects
+		this.override = null; // scene.overrideMaterial, as they were drawn
+		this.turn = 0; // of the list, when it was last drawn by this plan
+		this.lent = new Map(); // with an override material: row -> Map: the object's own material -> Cell
+		this.over = null; // likewise: what the override material was ( Over )
 		left.register( list, { mem: this.mem, blocks: this.blocks } );
 
 	}
@@ -178,9 +210,12 @@ class Plan {
 
 	// ---- materials
 
-	cellOf( row ) {
+	/** `source`: the object's own material, if it is drawn with the scene's override material. */
+	cellOf( row, source, scalars ) {
 
-		let cell = this.cells.get( row );
+		let { cells } = this, key = row;
+		if ( source !== null ) { cells = this.lent.get( row ); if ( cells === undefined ) this.lent.set( row, cells = new Map() ); key = source; }
+		let cell = cells.get( key );
 
 		if ( cell === undefined ) {
 
@@ -194,11 +229,12 @@ class Plan {
 
 			}
 
-			this.cells.set( row, cell = new Cell( this.freeCells.pop(), row ) );
+			cells.set( key, cell = new Cell( this.freeCells.pop(), row, source, scalars ) );
 			cell.made = this.scan;
 
 		}
 
+		if ( source !== null && cell.scalars !== scalars && ( scalars === null || cell.scalars === null || same( cell.scalars, scalars ) === false ) ) return null; // ( another shader of the same two materials )
 		if ( cell.epoch !== epoch ) this.look( cell );
 		return cell;
 
@@ -206,9 +242,22 @@ class Plan {
 
 	look( cell ) {
 
+		if ( cell.source !== null ) { this.lookLent( cell ); return; }
 		const { row } = cell, good = rowRead( row ), number = good ? materialNumber( row.material ) : 0;
 		cell.epoch = epoch;
 		if ( number === 0 || cell.number !== number || cell.structure !== row.structure ) { cell.number = number; cell.structure = row.structure; MEM_U32[ cell.at ] = stamp(); }
+
+	}
+
+	lookLent( cell ) {
+
+		const { row, source, scalars } = cell, { override, over } = this, m = lentNothing( source ) && ( row === null || rowRead( row ) ) ? materialNumber( source ) : 0;
+		if ( over.epoch !== epoch ) over.look( override );
+		let good = m !== 0;
+		if ( scalars !== null ) for ( let i = 0; i < scalars.length; i += 2 ) if ( override[ scalars[ i ] ] !== scalars[ i + 1 ] ) good = false;
+		const structure = row === null ? 0 : row.structure, number = good ? m : 0;
+		cell.epoch = epoch;
+		if ( number === 0 || cell.number !== number || cell.structure !== structure || cell.over !== over.number || cell.side !== source.shadowSide ) { cell.number = number; cell.structure = structure; cell.over = over.number; cell.side = source.shadowSide; MEM_U32[ cell.at ] = stamp(); }
 
 	}
 
@@ -217,6 +266,7 @@ class Plan {
 		if ( this.epoch === epoch ) return;
 		this.epoch = epoch;
 		for ( const cell of this.cells.values() ) if ( cell.epoch !== epoch ) this.look( cell );
+		for ( const cells of this.lent.values() ) for ( const cell of cells.values() ) if ( cell.epoch !== epoch ) this.look( cell );
 
 	}
 
@@ -226,7 +276,9 @@ class Plan {
 	sweep() {
 
 		const old = this.scan - SWEEP;
-		for ( const [ row, cell ] of this.cells ) if ( MEM_U32[ cell.at + C_USED ] < old && cell.made < old ) { MEM_U32[ cell.at ] = stamp(); this.freeCells.push( cell.at ); this.cells.delete( row ); }
+		const go = cells => { for ( const [ key, cell ] of cells ) if ( MEM_U32[ cell.at + C_USED ] < old && cell.made < old ) { MEM_U32[ cell.at ] = stamp(); this.freeCells.push( cell.at ); cells.delete( key ); } };
+		go( this.cells );
+		for ( const [ row, cells ] of this.lent ) { go( cells ); if ( cells.size === 0 ) this.lent.delete( row ); }
 		for ( const [ pipeline, list ] of this.byPipeline ) { const stay = list.filter( g => g.used >= old ); if ( stay.length < list.length ) { for ( const g of list ) if ( g.used < old ) { MEM_U32[ ( this.mem.groups >>> 2 ) + g.index * 2 ] = 0; this.groups[ g.index ] = null; } if ( stay.length > 0 ) this.byPipeline.set( pipeline, stay ); else this.byPipeline.delete( pipeline ); } }
 
 	}
@@ -264,7 +316,8 @@ class Plan {
 
 		}
 
-		if ( r === null || r.known === false || r.row === null || r.block !== block || block.own !== null || block.page.marksAt === 0 ) return;
+		const { _sourceMaterial: source } = renderObject, { override } = this;
+		if ( r === null || r.known === false || ( r.row === null && ( override === null || r.scalars === null ) ) || ( source === null ) !== ( override === null ) || r.block !== block || block.own !== null || block.page.marksAt === 0 ) return;
 
 		const { object } = renderObject, slot = r.handle.i, g = run.group ??= this.groupOf( run, renderObject, batcher );
 		if ( g === null || g.geometry !== renderObject.geometry || g.lights !== renderObject.lightsNode ) return;
@@ -274,7 +327,7 @@ class Plan {
 		if ( quick && inside && MEM_U32[ at + E_RECORD ] === r.at * 4 && MEM_U32[ at + E_SERIAL ] === MEM_U32[ r.at + R_SERIAL ] && MEM_U32[ at + E_SINCE ] === g.stamp && MEM_U32[ at + E_ID ] === object.id &&
 			MEM_U32[ at + E_TOUCH ] === MEM_U32[ touchColumn.at( slot ) ] && MEM_U32[ at + E_STAMP ] === MEM_U32[ MEM_U32[ at + E_MATERIAL ] >>> 2 ] && MEM_U32[ at + E_ITEM ] === item ) return;
 
-		if ( inside === false || renderObject.group !== null || renderObject._sourceMaterial !== null || renderObject.context !== this.context || plain( object ) === false ) return;
+		if ( inside === false || renderObject.group !== null || renderObject.context !== this.context || plain( object ) === false || ( renderObject.material.isShadowPassMaterial === true && plainShadow( object, renderObject.renderer ) === false ) ) return;
 
 		const notes = renderObject.getMonitor().notesOf( renderObject );
 		if ( notes === null ) return;
@@ -282,13 +335,13 @@ class Plan {
 		if ( g.stamp === 0 ) this.setGroup( g, cw ); else if ( known === false ) this.setGroup( g );
 		if ( known === false ) g.notes = copy( notes );
 
-		const cell = this.cellOf( r.row );
+		const cell = this.cellOf( r.row, source, r.row === null ? r.scalars : null );
 		if ( cell === null || cell.number === 0 ) return;
 
 		if ( MEM_U32[ r.at + R_SERIAL ] === 0 ) MEM_U32[ r.at + R_SERIAL ] = stamp(); // ( else another list has an entry for it already, and it has not been learned again since )
 		MEM_U32[ at + E_RECORD ] = r.at * 4; MEM_U32[ at + E_SERIAL ] = MEM_U32[ r.at + R_SERIAL ]; MEM_U32[ at + E_ID ] = object.id; MEM_U32[ at + E_TOUCH ] = MEM_U32[ touchColumn.at( slot ) ];
 		MEM_U32[ at + E_MATERIAL ] = cell.at * 4; MEM_U32[ at + E_STAMP ] = MEM_U32[ cell.at ]; MEM_U32[ at + E_GROUP ] = g.index; MEM_U32[ at + E_SINCE ] = g.stamp;
-		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 ); MEM_U32[ at + E_FREE ] = free( renderObject ) ? 1 : 0;
+		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 ); MEM_U32[ at + E_FREE ] = free( renderObject, override !== null && override.colorWrite === false ) ? 1 : 0;
 		r.joined = true; r.binding._ahead = r;
 		planStats.entered ++;
 
@@ -298,9 +351,10 @@ class Plan {
 
 // May the object change places with others that it does not touch ( batch.rs )? Its depths are those of a surface inside its bounding sphere, the nearer one wins, and it shows.
 // ( A mesh that is never culled may have a sphere that is not true. ) Whatever is asked here of the material moves its number ( pipestate.js ) or its structure.
-function free( { object, material } ) {
+// Where all are drawn with one material that writes depth alone, the nearest depth is left in any order.
+function free( { object, material }, depth ) {
 
-	return object.frustumCulled === true && material.colorWrite === true && material.polygonOffset !== true && ! material.displacementMap && ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth );
+	return object.frustumCulled === true && ( material.colorWrite === true || depth ) && material.polygonOffset !== true && ! material.displacementMap && ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth );
 
 }
 
@@ -329,19 +383,21 @@ const copy = a => a.slice();
 let batching = 0; // renderers that batch: without one nothing here costs anything
 export function batchesWanted() { batching ++; }
 
+function planFor( plans, context, override ) { for ( let i = 0; i < plans.length; i ++ ) if ( plans[ i ].context === context && plans[ i ].override === override ) return plans[ i ]; return undefined; }
+
 /**
  * After the kernel has walked and sorted: which rows are drawn together? Returns whether batchFill() is to make the list.
  * `sorted`: the kernel's order is final, and every row is its own.
  */
 export function batchScan( c, ord, t, list, renderer, camera, run ) {
 
-	const plan = list[ kPlan ];
+	const plans = list[ kPlans ];
+	if ( plans === undefined ) return false;
+	for ( const p of plans ) if ( p.busy > 0 ) return false; // batchMade
+	const plan = list[ kPlan ] = planFor( plans, renderer._currentRenderContext, ord.objs[ 0 ].overrideMaterial ?? null );
 	if ( plan === undefined ) return false;
 	plan.ready = false;
-	if ( plan.busy > 0 ) return false; // batchMade
 	if ( renderer._batcher === null || plan.groups.length === 0 || kernel === null || organOff( 'batch-list' ) || organOff( 'record' ) ) return false;
-	const any = plan.groups.find( g => g !== null );
-	if ( any !== undefined && any.scene.overrideMaterial ) return false; // all are drawn with another material than is known here: it may blend, and needs stock's order
 	if ( plan.empty < 0 ) { plan.empty ++; return false; }
 
 	// positions that three's code decides: lights, which only have to be told ( fill() in project.js ), or objects, which we leave to it
@@ -467,7 +523,7 @@ export function batchSingles( list, f ) {
 }
 
 /** A list begins to be made, by whatever way: inside itself, if a callback renders the same scene. The loop around it goes on in the new list where it was in the old one, so both need one order. */
-export function batchMade( list ) { const plan = list[ kPlan ]; if ( plan === undefined ) return; plan.hidden = 0; if ( plan.busy > 0 ) { plan.made ++; plan.keep = plan.scan + KEEP; } }
+export function batchMade( list ) { const plans = list[ kPlans ]; if ( plans === undefined ) return; for ( const plan of plans ) { plan.hidden = 0; if ( plan.busy > 0 ) { plan.made ++; plan.keep = plan.scan + KEEP; } } }
 
 /** The list is made without batchFill(). */
 export function batchNot( list ) { const plan = list[ kPlan ]; if ( plan !== undefined ) plan.ready = false; return false; }
@@ -500,26 +556,46 @@ export function batchFill( list, context, push ) {
 
 // ---- the list is drawn ( Renderer._renderObjects ) ---------------------------------------------------
 
+let turns = 0;
+
 /** The plan of a list that is about to be drawn, or null. `list`: the RenderList whose opaque items these are. */
-export function batchList( list, context, batcher ) {
+export function batchList( list, context, batcher, override ) {
 
 	if ( batching === 0 || batcher === null || listKnown() === false || kernelHere() === false || organOff( 'batch-list' ) ) return null;
-	let plan = list[ kPlan ];
+	const plans = list[ kPlans ];
+	let plan = plans === undefined ? undefined : planFor( plans, context, override );
 
 	if ( plan === undefined ) {
 
 		if ( small() === false && list.opaque.length < SMALL ) return null;
-		listen();
-		plan = new Plan( list );
-		if ( plan.memory( 'params', P_WORDS * 4 ) === false || plan.memory( 'groups', GROUPS * 8 ) === false ) return null;
-		list[ kPlan ] = plan;
+
+		if ( plans !== undefined && plans.length === PLANS ) { // the one that has not been drawn for the longest time
+
+			for ( const p of plans ) if ( p.busy === 0 && ( plan === undefined || p.turn < plan.turn ) ) plan = p;
+			if ( plan === undefined ) return null;
+			plan.clear();
+			for ( const cells of plan.lent.values() ) for ( const cell of cells.values() ) plan.freeCells.push( cell.at );
+			plan.lent.clear();
+
+		} else {
+
+			listen();
+			plan = new Plan( list );
+			if ( plan.memory( 'params', P_WORDS * 4 ) === false || plan.memory( 'groups', GROUPS * 8 ) === false ) return null;
+			if ( plans === undefined ) list[ kPlans ] = [ plan ]; else plans.push( plan );
+
+		}
+
+		plan.context = context; plan.override = override; plan.over = override === null ? null : new Over(); plan.empty = plan.wait = plan.held = plan.dull = 0;
 
 	}
+
+	plan.turn = ++ turns;
+	list[ kPlan ] = plan;
 
 	const slots = slabStats().next;
 	if ( plan.room < slots ) { let room = 1024; while ( room < slots ) room *= 2; if ( plan.memory( 'entries', room * E_WORDS * 4 ) === false ) return null; plan.room = room; }
 	plan.watched = false;
-	if ( plan.context !== context ) { plan.clear(); plan.context = context; } // ( a list is drawn into several targets in turn: no batches without JavaScript )
 	return plan;
 
 }
@@ -580,7 +656,7 @@ export function batchDraw( b, renderer, camera, scene, lightsNode, passId ) {
 	const { made } = plan;
 	let j = start;
 
-	if ( batcher !== null && current !== null && scene.overrideMaterial === null && renderer._currentRenderBundle === null && renderer._handleObjectFunction === renderer._renderObjectDirect && batcher.replaced() === false ) {
+	if ( batcher !== null && current !== null && scene.overrideMaterial === plan.override && renderer._currentRenderBundle === null && renderer._handleObjectFunction === renderer._renderObjectDirect && batcher.replaced() === false ) {
 
 		one( j ++ );
 		if ( plan.made !== made ) return j - start;

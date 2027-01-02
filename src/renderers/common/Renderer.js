@@ -3881,7 +3881,7 @@ class Renderer {
 
 		// 3rs: what is drawn together ( src/wasm/batch.js ). `done`: rows of the list, where a Batch is one item for many
 
-		const owner = this._opaqueOf, plan = owner === null ? null : batchList( owner, this._currentRenderContext, this._batcher ), outerPlan = this._batcher === null ? null : this._batcher.plan;
+		const owner = this._opaqueOf, plan = owner === null ? null : batchList( owner, this._currentRenderContext, this._batcher, scene.overrideMaterial ), outerPlan = this._batcher === null ? null : this._batcher.plan;
 		this._opaqueOf = null;
 		if ( this._batcher !== null ) { this._batcher.flush(); this._batcher.plan = plan; }
 		if ( plan !== null ) { plan.busy ++; this._batcher.active.push( plan ); }
