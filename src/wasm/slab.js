@@ -1942,6 +1942,9 @@ export function worldIsSlabs( o, h ) {
 /** Has somebody who holds the seam's matrix of `h` written it, and the slab does not know yet? */
 export function worldWritten( h ) { return ( U8[ h.f + 1 ] & X_W ) !== 0 && h.mw !== null && worldHeld( h.mw.elements, h.x + XF_WORLD ) === false; }
 
+/** Is the seam's matrix of `h` in place, with the numbers of the slab? */
+export function worldUnwritten( h ) { return h.mw !== null && worldHeld( h.mw.elements, h.x + XF_WORLD ); }
+
 function worldHeld( e, b ) {
 
 	return e[ 12 ] === F64[ b + 12 ] && e[ 13 ] === F64[ b + 13 ] && e[ 14 ] === F64[ b + 14 ] && e[ 0 ] === F64[ b ] && e[ 1 ] === F64[ b + 1 ] && e[ 2 ] === F64[ b + 2 ] &&

@@ -19,6 +19,7 @@ import { slab, organOff, kPlain, kBase, kI, kF, kSlot, kOrder, kForeign, kPivot,
 import { kGeometry, kMaterial, fieldsOfClass } from './cull.js';
 import { kChildren, kParent, kidsOf } from './kids.js';
 import { kMV, kNM } from './mv.js';
+import { touchColumn, touched } from './touch.js';
 
 /** objects: given back; returned: taken into the slab again; trees, looks: how often for a whole tree. */
 export const plainStats = { objects: 0, returned: 0, trees: 0, looks: 0 };
@@ -138,6 +139,7 @@ function take( o ) {
 	h.wv = ++ MEM_U32[ ( f - 8 ) >>> 2 ];
 	if ( matrix !== was.matrix ) giveMatrix( matrix );
 	if ( matrixWorld !== was.matrixWorld ) shareWorld( o, matrixWorld );
+	if ( touchColumn !== null ) touched( o ); // ( its `count` and callbacks were not heard meanwhile: batch.js )
 	plainStats.returned ++;
 
 }

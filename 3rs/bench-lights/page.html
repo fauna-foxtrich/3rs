@@ -1,0 +1,34 @@
+<!DOCTYPE html><meta charset=utf-8><style>body{margin:0}</style>
+<script type=module>
+// ?tree=/@new/&l=64&way=on|off|auto&kind=lights|room|mid|wide|free|mixed|bare&still : 1080p, a floor and 400 boxes ( instanced ) under moving coloured point lights of range 5
+const q = new URLSearchParams( location.search ), L = + q.get( 'l' ), still = q.has( 'still' ), pace = + q.get( 'pace' ), kind = q.get( 'kind' ) ?? 'lights';
+globalThis.__3RS = { off: q.get( 'way' ) === 'off' ? [ 'lights' ] : [], lights: q.get( 'way' ) === 'auto' ? undefined : { on: 1, off: 0 } }; // on: always; auto: as in an application
+const T = await import( q.get( 'tree' ) + 'src/Three.WebGPU.js' ), R = new T.WebGPURenderer( { antialias: false } ); R.setPixelRatio( 1 ); R.setSize( 1920, 1080 ); document.body.append( R.domElement );
+// &parts: where the JavaScript of a frame goes, each without what it calls of the others; means, ms. It costs a little itself
+const parts = {}, stack = [], timed = ( o, k, name = k ) => { const f = o[ k ]; o[ k ] = function () { const t = performance.now(); stack.push( 0 ); try { return f.apply( this, arguments ); } finally { const d = performance.now() - t; parts[ name ] = ( parts[ name ] ?? 0 ) + d - stack.pop(); if ( stack.length ) stack[ stack.length - 1 ] += d; } }; };
+if ( q.has( 'parts' ) ) { for ( const k of [ 'writeBuffer', 'submit' ] ) timed( GPUQueue.prototype, k ); for ( const k of [ 'createBindGroup', 'createCommandEncoder', 'createBuffer' ] ) timed( GPUDevice.prototype, k ); timed( GPUCanvasContext.prototype, 'getCurrentTexture' ); timed( GPUCommandEncoder.prototype, 'beginRenderPass' ); timed( GPUCommandEncoder.prototype, 'finish' ); }
+// &gpu: from the beginning of the first pass of a frame to the end of its last, by the device's own clock
+let stamp = null; if ( q.has( 'gpu' ) ) { const begin = GPUCommandEncoder.prototype.beginRenderPass; GPUCommandEncoder.prototype.beginRenderPass = function ( d ) { if ( stamp && stamp.n < 8 ) { d.timestampWrites = { querySet: stamp.set, beginningOfPassWriteIndex: 2 * stamp.n, endOfPassWriteIndex: 2 * stamp.n + 1 }; stamp.n ++; } return begin.call( this, d ); }; }
+const errs = []; R.onError = e => errs.push( String( e.message ).slice( 0, 160 ) );
+try {
+	await R.init(); R.backend.device.addEventListener( 'uncapturederror', e => errs.push( e.error.message.slice( 0, 160 ) ) );
+	let seed = 7; const rnd = () => ( seed = ( seed * 1664525 + 1013904223 ) >>> 0 ) / 4294967296;
+	const S = new T.Scene(), cam = new T.PerspectiveCamera( 55, 16 / 9, .5, 120 ); cam.position.set( 0, 18, 38 ); cam.lookAt( 0, 0, 0 );
+	if ( kind === 'room' ) { cam.position.set( 0, 2, 20 ); cam.lookAt( 0, 1, 0 ); } // at eye level, among them: lights cover much of the picture
+	const mat = new T.MeshStandardMaterial( { color: 0xcccccc, roughness: .6 } ), floor = new T.Mesh( new T.PlaneGeometry( 80, 80 ), mat ); floor.rotation.x = - Math.PI / 2; S.add( floor );
+	if ( kind !== 'bare' ) { const box = new T.InstancedMesh( new T.BoxGeometry( 1, 2, 1 ), mat, 400 ), m = new T.Matrix4(); for ( let i = 0; i < 400; i ++ ) box.setMatrixAt( i, m.makeTranslation( rnd() * 76 - 38, 1, rnd() * 76 - 38 ) ); S.add( box ); }
+	const far = i => kind === 'wide' || kind === 'free' || kind === 'mixed' && i % 2 === 0, range = i => kind === 'wide' ? 200 : far( i ) ? 0 : kind === 'mid' ? 15 : 5, ls = []; /* free: no range */ for ( let i = 0; i < L; i ++ ) { const l = new T.PointLight( new T.Color().setHSL( rnd(), 1, .5 ), far( i ) ? 200 / L : 40, range( i ), 2 ); l.position.set( rnd() * 76 - 38, 1.5, rnd() * 76 - 38 ); S.add( l ); ls.push( l ); }
+	const Q = R.backend.device.queue, done = () => Q.onSubmittedWorkDone(), raf = () => new Promise( r => requestAnimationFrame( r ) ), md = v => v.sort( ( x, y ) => x - y )[ v.length >> 1 ];
+	let f = 0; const fr = () => { if ( ! still ) for ( const l of ls ) l.position.y = 1.5 + Math.sin( f * .05 + l.id ); f ++; R.render( S, cam ); };
+	const D = R.backend.device, clock = q.has( 'gpu' ) && D.features.has( 'timestamp-query' ) && { set: D.createQuerySet( { type: 'timestamp', count: 16 } ), to: D.createBuffer( { size: 128, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC } ), back: D.createBuffer( { size: 128, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST } ), n: 0 };
+	const took = async () => { const e = D.createCommandEncoder(), n = 2 * clock.n; e.resolveQuerySet( clock.set, 0, n, clock.to, 0 ); e.copyBufferToBuffer( clock.to, 0, clock.back, 0, 8 * n ); D.queue.submit( [ e.finish() ] ); await clock.back.mapAsync( 1 ); const v = [ ...new BigUint64Array( clock.back.getMappedRange(), 0, n ) ].map( Number ); clock.back.unmap(); return ( Math.max( ...v ) - Math.min( ...v ) ) / 1e6; };
+	const t0 = performance.now(); fr(); await done(); const first = performance.now() - t0;
+	if ( q.has( 'parts' ) ) { const ours = R.lighting.getNode( S )._clusters?.[ 0 ]; if ( ours ) timed( ours, 'update', 'our update' ); timed( R, 'render', 'the rest of render' ); }
+	window.go = async ( ms, pixels ) => { const js = [], whole = [], gpu = []; for ( let i = 0; i < 10; i ++ ) { await raf(); fr(); await done(); } const end = performance.now() + ms; for ( const k in parts ) parts[ k ] = 0;
+		while ( performance.now() < end ) { if ( pace ) await new Promise( r => setTimeout( r, pace ) ); await raf(); if ( clock ) { clock.n = 0; stamp = clock; } const a = performance.now(); fr(); js.push( performance.now() - a ); await done(); whole.push( performance.now() - a ); stamp = null; if ( clock ) gpu.push( await took() ); }
+		const r = { first, js: md( js ), frame: md( whole ), gpu: md( gpu ), n: whole.length, errs: errs.slice( 0, 1 ), parts: Object.fromEntries( Object.entries( parts ).map( ( [ k, v ] ) => [ k, + ( v / js.length ).toFixed( 3 ) ] ) ), stats: globalThis.__3RS.lightStats };
+		if ( pixels ) { const rt = new T.RenderTarget( 1920, 1080 ); f = 500; for ( const l of ls ) l.position.y = 1.5 + Math.sin( 25 + l.id - ls[ 0 ].id ); R.setRenderTarget( rt ); R.render( S, cam ); const px = await R.readRenderTargetPixelsAsync( rt, 0, 0, 1920, 1080 ); let s = ''; for ( let i = 0; i < px.length; i += 8192 ) s += String.fromCharCode( ...px.subarray( i, i + 8192 ) ); r.px = btoa( s ); }
+		return r; };
+} catch ( e ) { errs.push( String( e.stack ).slice( 0, 300 ) ); window.go = async () => ( { errs } ); }
+window.ready = true;
+</script>

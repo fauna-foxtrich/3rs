@@ -320,7 +320,9 @@ class WebGPUUtils {
  * @param {GPUDevice} device - The GPU device.
  * @param {GPUCommandBuffer} command - The command buffer to submit.
  */
-export function submit( device, command ) {
+export function submit( device, command, before = null ) {
+
+	if ( before !== null ) return device.queue.submit( [ before, command ] ); // 3rs: copies the command depends on
 
 	_commandList[ 0 ] = command;
 

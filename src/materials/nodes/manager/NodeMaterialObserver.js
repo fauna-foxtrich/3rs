@@ -1,7 +1,8 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordSynced, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordSynced, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, recordShowed, disposedTextures } from '../../../wasm/record.js';
 import { valuesSame, valuesTurn, wasLent } from '../../../wasm/recordValues.js';
+import { touchColumn } from '../../../wasm/touch.js';
 import { Euler } from '../../../math/Euler.js';
 import { Matrix4 } from '../../../math/Matrix4.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
@@ -95,6 +96,8 @@ const refreshUniforms = [
  * @type {WeakMap<LightsNode,Object>}
  */
 const _lightsCache = new WeakMap();
+
+const _notes = []; // 3rs: notesOf()
 
 /**
  * Holds the material data for comparison.
@@ -748,6 +751,10 @@ class NodeMaterialObserver {
 
 		}
 
+		// 3rs: drawn without us meanwhile, with other values ( src/wasm/batch.js )
+
+		if ( touchColumn !== null && renderObject._record !== null && recordShowed( renderObject._record ) ) renderObjectData.materialVersion = - 1;
+
 		// a version mismatch means the material has changed since this render object was last refreshed
 
 		if ( renderObjectData.materialVersion !== materialData._version ) {
@@ -1142,6 +1149,12 @@ class NodeMaterialObserver {
 
 	}
 
+	geometryNote( geometry ) {
+
+		return this.getNote( _geometryNotes, geometry );
+
+	}
+
 	/**
 	 * Is the matrix all that has changed since the record was made? ( Or values of the material that are in wasm memory: src/wasm/recordValues.js )
 	 *
@@ -1305,8 +1318,9 @@ class NodeMaterialObserver {
 	 *
 	 * @param {RenderObject} renderObject - The render object.
 	 * @param {number} before - The epoch when the refresh began.
+	 * @param {boolean} [late=false] - Whether three has found nothing to refresh ( `recordLearn` ).
 	 */
-	learn( renderObject, before ) {
+	learn( renderObject, before, late = false ) {
 
 		if ( epoch !== before || this.hasAnimation ) return;
 		if ( this.hasNode ) { if ( renderObject.material.isShadowPassMaterial === true ) this.learnShadow( renderObject ); return; }
@@ -1314,7 +1328,7 @@ class NodeMaterialObserver {
 		const data = this.renderObjects.get( renderObject ), { material, geometry, scene, context } = renderObject;
 		if ( data === undefined ) return;
 
-		if ( recordLearn( renderObject, this.refreshUniforms, data, material, renderObject.renderer.backend ) === false ) return;
+		if ( recordLearn( renderObject, this.refreshUniforms, data, material, renderObject.renderer.backend, late ) === false ) return;
 
 		let { record } = data;
 		if ( record === undefined ) record = data.record = { environmentRotation: new Euler() };
@@ -1335,6 +1349,30 @@ class NodeMaterialObserver {
 			record.environmentVersion = this.getTextureData( scene.environment )._version;
 
 		}
+
+	}
+
+	/**
+	 * All that movedOnly() and recordTextures() compare for an object the kernel answers for, except what is its own or its material's:
+	 * objects with the same notes may be answered for together ( src/wasm/batch.js ).
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @return {?Array} The notes, in an array that is used again; null if there are none.
+	 */
+	notesOf( renderObject ) {
+
+		const data = this.renderObjects.get( renderObject ), record = data?.record, r = renderObject._record;
+		if ( record === undefined || record.lights === undefined || r.lendable || record.outputTarget !== data.outputTarget || ( r.disposed !== disposedTextures ) ) return null;
+		if ( r.row !== null && r.row.structure !== record.materialStructure ) return null; // the material has changed in a way that three does not see: its next refresh shows it
+
+		const n = _notes, { environment: e } = record; n.length = 0;
+		n.push( this, record.geometry, record.geometryVersion, record.width, record.height, record.outputTarget, e );
+		if ( e !== null ) { const { x, y, z, order } = record.environmentRotation; n.push( record.environmentIntensity, record.environmentVersion, x, y, z, order ); }
+		for ( const l of record.lights ) n.push( l.map, l.cacheVersion, l.shadowMapWidth, l.shadowMapHeight );
+		for ( const b of r.textures ) n.push( b.texture, b.version );
+		for ( const u of r.numbers ) n.push( r.binding.values[ u.offset ] );
+
+		return n;
 
 	}
 
@@ -1409,6 +1447,38 @@ class NodeMaterialObserver {
 		this.getLightsData( lightsNode.getBuiltinLights(), cached.lightsData );
 
 		return cached.lightsData;
+
+	}
+
+	/**
+	 * The same, if somebody has asked in this render. To ask earlier than three does would be seen: lights may change after that.
+	 *
+	 * @param {LightsNode} lightsNode - The lights node.
+	 * @param {number} renderId - The render ID.
+	 * @return {?Array<Object>} The lights, or null.
+	 */
+	lightsAsked( lightsNode, renderId ) {
+
+		const cached = _lightsCache.get( lightsNode );
+		return cached !== undefined && cached.renderId === renderId ? cached.lightsData : null;
+
+	}
+
+	// 3rs: what `equals` does once per render, for the notes of src/wasm/bundles.js. Return the version.
+
+	materialOnce( material, renderId ) {
+
+		const data = this.getMaterialData( material );
+		if ( data._renderId !== renderId ) { data._renderId = renderId; if ( this.equalsMaterialData( material, data ) === false ) data._version ++; }
+		return data._version;
+
+	}
+
+	geometryOnce( geometry, renderId ) {
+
+		const data = this.getGeometryData( geometry );
+		if ( data._renderId !== renderId ) { data._renderId = renderId; if ( this.equalsGeometryData( geometry, data ) === false ) data._version ++; }
+		return data._version;
 
 	}
 

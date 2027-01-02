@@ -39,6 +39,7 @@
 
 import { MEM_U8, slab, organOff, worldOf, orderOf, kidsThen, pass } from './slab.js';
 import { kidsOf } from './kids.js';
+import { touchColumn, touched } from './touch.js';
 import { recordOf, borrows, R_SF, SF_CAST, SF_RECEIVE, kGeometry, kMaterial, kStockFrustum, cullHeldRecheck, cullGeometryRecheck } from './cull.js';
 import { renderCurrent, renderStampNow, shadowDrawItems, userCode, beforeUserCode, shadowCode, FL_STOCKPOS, FL_UPDATE } from './render.js';
 import { mvEpoch, mvW, mvPublishShadowAt, mvPatched } from './mv.js';
@@ -161,8 +162,8 @@ export function setCastShadow( o, v ) {
 export function setReceiveShadow( o, v ) {
 
 	const p = recordOf( o );
-	if ( p === undefined || borrows( o, o[ kReceiveShadow ], v ) ) { own( o, 'receiveShadow', v ); return; }
-	o[ kReceiveShadow ] = v;
+	if ( p === undefined || borrows( o, o[ kReceiveShadow ], v ) ) { own( o, 'receiveShadow', v ); touched( o ); return; }
+	o[ kReceiveShadow ] = v; if ( touchColumn !== null ) touched( o );
 	if ( v ) MEM_U8[ p + R_SF ] |= SF_RECEIVE; else MEM_U8[ p + R_SF ] &= ~ SF_RECEIVE;
 
 }

@@ -1,4 +1,5 @@
 import { recordFree } from '../../wasm/record.js';
+import { bundlesForget } from '../../wasm/bundles.js';
 import { hashArray, hashString } from '../../nodes/core/NodeUtils.js';
 
 let _id = 0;
@@ -124,8 +125,11 @@ class RenderObject {
 		this._after = null;
 		this._chainMap = null;
 
+		this._tried = NaN; // 3rs: when src/wasm/batch.js last had it learned again ( Plan.enter ), and how often
+		this._tries = 0;
 		this._record = null; // 3rs: what the kernel knows of it ( src/wasm/record.js )
 		this._assist = null; // 3rs: likewise, for one that three refreshes at every draw
+		this._entry = null; // 3rs: how it was drawn last ( src/wasm/bundles.js )
 
 		/**
 		 * Renderer component for managing geometries.
@@ -1102,6 +1106,7 @@ class RenderObject {
 
 		}
 
+		bundlesForget( this );
 		recordFree( this );
 
 		this.onDispose();

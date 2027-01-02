@@ -10,6 +10,7 @@
 //                  must still give the same log. What WebGPU would refuse is an ERROR line: a destroyed buffer in a submit, an
 //                  offset off the 256 grid, a range outside its buffer. An encoder labelled 'uniformCopies' may only copy between uniform
 //                  buffers; it is carried out at its submit and not logged either.
+//   mode 'draws'   nothing is logged here: `watch( object, method, arguments, result )` is told of every call ( 3rs/test/webgpu-draws )
 const LIMITS = { maxTextureDimension1D: 8192, maxTextureDimension2D: 8192, maxTextureDimension3D: 2048, maxTextureArrayLayers: 256, maxBindGroups: 4,
 	maxBindingsPerBindGroup: 1000, maxSampledTexturesPerShaderStage: 16, maxSamplersPerShaderStage: 16, maxStorageBuffersPerShaderStage: 10,
 	maxStorageTexturesPerShaderStage: 4, maxUniformBuffersPerShaderStage: 12, maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 134217728,
@@ -18,7 +19,7 @@ const LIMITS = { maxTextureDimension1D: 8192, maxTextureDimension2D: 8192, maxTe
 	maxComputeWorkgroupStorageSize: 16384, maxComputeInvocationsPerWorkgroup: 256, maxComputeWorkgroupSizeX: 256, maxComputeWorkgroupSizeY: 256,
 	maxComputeWorkgroupSizeZ: 64, maxComputeWorkgroupsPerDimension: 65535 };
 
-export function makeStub( mode = 'noop' ) {
+export function makeStub( mode = 'noop', watch = null ) {
 
 	const res = mode === 'resolve', rec = mode === 'record' || res, log = [], counts = {}, ids = new Map(), next = {};
 	const name = ( o, kind ) => { const k = next[ kind ] = ( next[ kind ] || 0 ) + 1; ids.set( o, kind + k ); return o; };
@@ -101,7 +102,7 @@ export function makeStub( mode = 'noop' ) {
 		for ( const m in methods ) {
 
 			const f = methods[ m ];
-			C.prototype[ m ] = ! rec ? f : function ( ...a ) {
+			C.prototype[ m ] = watch !== null ? function ( ...a ) { const r = f.apply( this, a ); watch( this, m, a, r ); return r; } : ! rec ? f : function ( ...a ) {
 
 				if ( res && resolve( this, m, a ) ) { const r = f.apply( this, a ); if ( m === 'createBuffer' ) { ids.set( r, 'uniform' + r.size ); next.buf --; } else if ( m === 'createCommandEncoder' ) { copies.set( r, [] ); next.enc --; } else if ( m === 'finish' ) { copies.set( r, copies.get( this ) ); next.cmdbuf --; } return r; }
 
