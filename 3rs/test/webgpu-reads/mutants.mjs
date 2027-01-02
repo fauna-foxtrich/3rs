@@ -55,6 +55,7 @@ const pool = [
 	[ 'a disposed block is still copied', P, 'this.detached.delete( block );', '' ],
 	[ 'what users wrote to it is lost with it', P, 'this.leaving.push( block );', 'this.leaving.push( block ); this.detached.delete( block );' ],
 	[ 'a page in use is destroyed', P, 'if ( page.used > 0 ||', 'if ( page.used > 9 ||' ],
+	[ 'the block of a kernel that is made ahead is in a page', P, 'if ( this.kernels ) return null;', '' ],
 	[ 'the pages of targets that are gone stay', P, ' && page.group.stays ) )', ' ) )' ],
 	[ 'free slots of a page that is gone', P, 'free.filter( slot => slot.page !== page )', 'free' ],
 	[ 'slots overlap', P, 'page.top += stride;', 'page.top += this.align;' ],

@@ -7,13 +7,14 @@
 //   own      accessors of the application's over `visible` and `matrixWorld` of the groups
 //   reads    the application looks at matrixWorld, parent and children of every mesh, every frame
 //   filters  the scene goes to a texture, and twelve passes over it follow, into targets of one format, each with a number of its own that changes
+//   kernels  while the scene is drawn, one of its meshes dispatches a compute kernel of some milliseconds, which the GPU can run beside the passes
 //   stream   a geometry that all meshes share is written in every frame, so that no draw record is good for long
 //
 // What they have in common: 3rs can do less for such a scene, or nothing, and must not cost it anything then. Results: 3rs/reports/webgpu-apps.md
 export function habits( W, names ) {
 
 	const { T, S, renderer, meshes } = W, has = n => names.includes( n ), groups = [], P = T.Object3D.prototype;
-	for ( const n of names ) if ( [ 'groups', 'wrap', 'swap', 'lists', 'own', 'reads', 'filters', 'stream' ].includes( n ) === false ) throw new Error( 'no such habit: ' + n );
+	for ( const n of names ) if ( [ 'groups', 'wrap', 'swap', 'lists', 'own', 'reads', 'filters', 'kernels', 'stream' ].includes( n ) === false ) throw new Error( 'no such habit: ' + n );
 
 	if ( has( 'groups' ) ) for ( let i = 0; i < meshes.length; i += 8 ) { const g = new T.Group(); S.add( g ); g.add( ...meshes.slice( i, i + 8 ) ); groups.push( g ); }
 	if ( has( 'own' ) ) for ( const g of groups ) { let on = true; const m = g.matrixWorld, get = { configurable: true, enumerable: true }; Object.defineProperty( g, 'visible', { ...get, get: () => on, set: v => { on = v; } } ); Object.defineProperty( g, 'matrixWorld', { ...get, get: () => m, set: v => m.copy( v ) } ); }
@@ -40,6 +41,14 @@ export function habits( W, names ) {
 		try { return render.call( this, s, c ); } finally { P.updateMatrixWorld = was; }
 
 	};
+
+	if ( has( 'kernels' ) ) {
+
+		const { Fn, storage, uniform, instanceIndex, float, Loop } = T.TSL, n = 1 << 18, step = uniform( 0 ), to = storage( new T.StorageBufferAttribute( n, 1 ), 'float', n );
+		const kernel = Fn( () => { const x = float( instanceIndex ).mul( 0.001 ).add( step ).toVar(); Loop( 200, () => { x.assign( x.sin().mul( 1.7 ).add( x.mul( 0.3 ) ) ); } ); to.element( instanceIndex ).assign( x ); } )().compute( n );
+		meshes[ meshes.length >> 1 ].onBeforeRender = () => { step.value = W.f / 60; renderer.compute( kernel ); };
+
+	}
 
 	if ( has( 'filters' ) ) {
 

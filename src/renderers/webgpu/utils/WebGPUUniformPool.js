@@ -129,6 +129,7 @@ class WebGPUUniformPool {
 		this.groups = new WeakMap(); // render target or context -> { id, last, stays }: the page that is being filled, and whether it stays when nobody uses it
 		this.all = { id: 0, last: null, stays: true }; // the group of everything, if not apart, and of what is made outside any context
 		this.groupCount = 1;
+		this.kernels = false; // the blocks that are being made are a compute node's ( Bindings.getForCompute )
 		this.leaving = [];
 		this.detached = new Set(); // blocks with a buffer of their own
 		this.open = new Set(); // render contexts and compute groups begun and not submitted ( by identity: one whose render threw is begun again )
@@ -141,6 +142,7 @@ class WebGPUUniformPool {
 	group() {
 
 		if ( this.apart === false ) return this.all;
+		if ( this.kernels ) return null;
 
 		let context = null;
 		for ( const c of this.open ) context = c; // the innermost
