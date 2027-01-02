@@ -71,6 +71,8 @@ const TIMED = `;Object.defineProperty( globalThis, 'crossOriginIsolated', { valu
 		if ( E.js.length % 60 === 0 ) { let n = 0; for ( const s of scenes ) s.traverse( () => { n ++; } ); E.objects.push( n ); } inside = calls = input = 0; scenes.clear(); if ( E.pending() > 0 ) await idle(); } }; } )();`;
 
 // a build named auto...: with the spike of src/renderers/auto switched on; which side drew, frame by frame, and why not WebGPU
+// with CALM set, the random numbers are all but the same: a game takes the same course, whatever else draws some in between
+const CALM = ';( () => { let n = 0; Math.random = () => 0.37 + 1e-9 * ( ++ n % 1e6 ); } )();';
 const AUTO = `;( () => { const E = ECO, gates = [], tick = E.tick; globalThis.__3RS.auto = true; E.sides = []; const seen = [ 0, 0 ];
 	( globalThis.__THREE_DEVTOOLS__ ||= new EventTarget() ).addEventListener( 'observe', ( { detail: o } ) => { if ( o._auto ) gates.push( o._auto ); } );
 	E.tick = async ( ...a ) => { const p = tick( ...a ); let gpu = 0, gl = 0; for ( const g of gates ) if ( g.twin ) { gpu += g.twin.count.gpu; gl += g.twin.count.gl; } E.sides.push( [ gpu - seen[ 0 ], gl - seen[ 1 ] ] ); seen[ 0 ] = gpu; seen[ 1 ] = gl; return p; };
@@ -89,7 +91,7 @@ export async function session( name, app, variant, shots, launch = null, timed =
 		await page.evaluateOnNewDocument( `if ( location.origin === '${ ORIGIN }' ) { globalThis.__WILD = { timeout: setTimeout.bind( globalThis ), calm: ${ app.calm || 2 }, workerReplies: ${ !! app.workerReplies }, skip: ${ !! app.sparse && ! timed }, raf: requestAnimationFrame.bind( globalThis ), keep: ${ keep ? JSON.stringify( keep.split( '-' ).map( Number ) ) : null } };\n` +
 			( timed ? '' : `for ( const k of [ 'drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced' ] ) { const f = WebGL2RenderingContext.prototype[ k ]; WebGL2RenderingContext.prototype[ k ] = function ( ...a ) { if ( ! __WILD.skip || ${ app.sparse === 'screen' } && this.wildTarget ) f.apply( this, a ); }; }\n` +
 			`{ const f = WebGL2RenderingContext.prototype.bindFramebuffer; WebGL2RenderingContext.prototype.bindFramebuffer = function ( t, b ) { if ( t !== this.READ_FRAMEBUFFER ) this.wildTarget = b; f.call( this, t, b ); }; }\n` ) +
-			( timed ? '' : fs.readFileSync( path.join( root, '3rs/gate/pages/kernel-calls.js' ), 'utf8' ) ) + '\n' + shim + '\n' + fs.readFileSync( path.join( here, 'wild.js' ), 'utf8' ) + ( timed ? TIMED : '' ) + ( /^auto/.test( variant ) ? AUTO : '' ) + `
+			( timed ? '' : fs.readFileSync( path.join( root, '3rs/gate/pages/kernel-calls.js' ), 'utf8' ) ) + '\n' + shim + '\n' + fs.readFileSync( path.join( here, 'wild.js' ), 'utf8' ) + ( timed ? TIMED : '' ) + ( /^auto/.test( variant ) ? AUTO : '' ) + ( process.env.CALM ? CALM : '' ) + `
 			addEventListener( 'DOMContentLoaded', () => { const s = document.createElement( 'style' ); s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }'; document.head.append( s ); } ); }` );
 		page.on( 'pageerror', e => r.notes.push( 'pageerror ' + e.message ) );
 		await page.goto( ORIGIN + ( app.path || '/' ), { waitUntil: 'load', timeout: 120000 } );
