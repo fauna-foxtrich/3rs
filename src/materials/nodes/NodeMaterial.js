@@ -1223,7 +1223,7 @@ class NodeMaterial extends Material {
 
 		// FOG
 
-		if ( this.fog === true ) {
+		if ( this.fog === true && ( builder.context.lateFog === undefined || builder.context.lateFog( builder ) === false ) ) { // 3rs: renderers/auto
 
 			outputNode = this.setupFog( builder, outputNode );
 

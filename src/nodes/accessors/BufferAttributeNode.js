@@ -29,6 +29,7 @@ function _getBufferAttribute( value, itemSize ) {
 	if ( buffer === undefined ) {
 
 		buffer = new InterleavedBuffer( value, itemSize );
+		buffer.isRawArray = true; // 3rs: nobody says when it has changed (src/renderers/auto/uploads.js)
 
 		_bufferLib.set( value, buffer );
 

@@ -201,7 +201,7 @@ async function compileLater( src ) {
 // (or is what 3rs/build/wasm-async.mjs made of it) the module is looked for in the package itself: in the project's own node_modules/,
 // then in the one Vite was installed in, above the project in a workspace, whose place on disk the text of Vite's client tells.
 // Everything asked for is on the page's own development server. Tests: 3rs/test/bundlers ("vite 6 dev" and on).
-async function fetched( url ) {
+export async function fetched( url ) {
 
 	const good = async u => { const r = await fetch( u ); return r.ok && /^text\/html/.test( r.headers.get( 'content-type' ) ) === false ? r : ( lost = lost || r, null ); };
 	let lost = null, r = await good( url );

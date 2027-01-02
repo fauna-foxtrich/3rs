@@ -40,6 +40,9 @@ const R_LOOP: u32 = 32; // a LineLoop is a position three decides, what is below
 const R_NOCULL: u32 = 64; // every object passes the frustum test: inside a bundle
 const R_ARRAY: u32 = 128; // an ArrayCamera: an object is seen if one of the `nfrusta` frustums at `frusta` sees it (FrustumArray)
 
+/// With R_COMMON: the opaque list goes by material.id and variant before distance after all, as WebGLRenderer's (a sort function marked `byMaterial`)
+const R_MATERIAL: u32 = 256;
+
 /// One slot of the seam column "cull" (32 bytes). Layout shared with src/wasm/cull.js.
 // SCAFFOLD: the pub(super) items of this file are for the other render-path organs (shadow); remove at fusion
 #[repr(C)]
@@ -763,7 +766,7 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
     // opaque:                    groupOrder, renderOrder, material.id, materialVariant, z, id (then push order: the
     //                            groups of one object can share a material; rows of one object are in push order)
     // transmissive, transparent: groupOrder, renderOrder, -z, id
-    // with R_COMMON the opaque list has no material.id and no materialVariant either
+    // with R_COMMON and not R_MATERIAL the opaque list has no material.id and no materialVariant either
     // A stable byte-radix sort, least significant key first, that skips every byte which is the
     // same for the whole list (in most scenes: all of renderOrder and groupOrder, the top bytes of
     // id and z, and all but one byte of material.id). No comparisons, so no NaN or -0 questions:
@@ -777,7 +780,7 @@ unsafe fn sort_rows(pr: &mut Params, rw: Rows, n: usize, nk: usize, n_op: u32, n
     let len = [n_op as usize, n_tm as usize, n_tp as usize];
     let mut fill = base;
     let mut mmask = 0u32;
-    let common = pr.flags & R_COMMON != 0;
+    let common = pr.flags & (R_COMMON | R_MATERIAL) == R_COMMON;
     let variants = !common && (pr.next != 0 || n != nk); // else every row is a plain mesh's, line's or points': variant 0
     let mut vmask = 0u8;
     let mut var0 = 0u8;

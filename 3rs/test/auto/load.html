@@ -1,0 +1,42 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0}</style>
+<script>
+const q = new URLSearchParams( location.search ), B = q.get( 'build' );
+if ( q.has( 'auto' ) ) globalThis.__3RS = { auto: { always: true } };
+document.write( `<script type="importmap">{"imports":{"three":"${ B }/three.module.js"}}<` + '/script>' );
+</script>
+<script type="module">
+// an ordinary app with WebGLRenderer, heavy in one way: ?what=lights64 or objects5000
+const direct = q.has( 'direct' ), T = await import( direct ? B + '/three.webgpu.js' : 'three' ); // direct: an app written for WebGPURenderer
+const [ , what, n ] = q.get( 'what' ).match( /([a-z]+)(\d+)/ ), N = Number( n ), W = 1920, H = 1080;
+const R = direct ? new T.WebGPURenderer( { antialias: ! q.has( 'noaa' ) } ) : new T.WebGLRenderer( { antialias: ! q.has( 'noaa' ) } ); if ( direct ) await R.init(); R.setSize( W, H ); document.body.append( R.domElement ); const gl = direct ? null : R.getContext();
+let seed = 7; const rnd = () => ( seed = ( seed * 1664525 + 1013904223 ) >>> 0 ) / 4294967296;
+const S = new T.Scene(), cam = new T.PerspectiveCamera( 55, W / H, .5, 200 ), step = []; cam.position.set( 0, 18, 38 ); cam.lookAt( 0, 0, 0 );
+const mat = new T.MeshStandardMaterial( { color: 0xcccccc, roughness: .6 } ), floor = new T.Mesh( new T.PlaneGeometry( 80, 80 ), mat ); floor.rotation.x = - Math.PI / 2; S.add( floor );
+if ( what === 'lights' ) {
+
+	const box = new T.InstancedMesh( new T.BoxGeometry( 1, 2, 1 ), mat, 400 ), m = new T.Matrix4(); for ( let i = 0; i < 400; i ++ ) box.setMatrixAt( i, m.makeTranslation( rnd() * 76 - 38, 1, rnd() * 76 - 38 ) ); S.add( box );
+	for ( let i = 0; i < N; i ++ ) { const l = new T.PointLight( new T.Color().setHSL( rnd(), 1, .5 ), 12, 5, 2 ); l.position.set( rnd() * 76 - 38, 1.5, rnd() * 76 - 38 ); S.add( l ); step.push( f => { l.position.y = 1.5 + Math.sin( f * .05 + i ); } ); }
+
+} else {
+
+	S.add( new T.HemisphereLight( 0xffffff, 0x404040, 1 ), new T.DirectionalLight( 0xffffff, 2 ) ); const g = new T.BoxGeometry( .3, .6, .3 ), ms = Array.from( { length: 8 }, () => new T.MeshStandardMaterial( { color: new T.Color().setHSL( rnd(), .7, .5 ), roughness: .6 } ) );
+	for ( let i = 0; i < N; i ++ ) { const o = new T.Mesh( g, ms[ i % 8 ] ); o.position.set( rnd() * 60 - 30, rnd() * 6, rnd() * 60 - 30 ); S.add( o ); if ( i % 10 === 0 ) step.push( f => { o.rotation.y = f * .03 + i; } ); }
+
+}
+let f = 0; const px = new Uint8Array( 4 ), draw = () => { f ++; for ( const s of step ) s( f ); R.render( S, cam ); }, end = () => direct ? R.backend.device.queue.onSubmittedWorkDone() : gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px ), raf = () => new Promise( r => requestAnimationFrame( r ) );
+const mid = a => a.sort( ( x, y ) => x - y )[ a.length >> 1 ], twin = () => R._auto && R._auto.twin;
+window.go = async () => {
+
+	const t0 = performance.now(); draw(); await end(); const first = performance.now() - t0, until = performance.now() + 9000;
+	while ( R._auto && performance.now() < until && ! ( twin() && twin().count.gpu > 30 ) ) { await raf(); draw(); await end(); }
+	const over = performance.now() - t0; for ( let i = 0; i < 20; i ++ ) { await raf(); draw(); await end(); }
+	const js = [], done = [], g0 = twin() ? twin().count.gpu : 0, stop = performance.now() + 2000;
+	while ( performance.now() < stop ) { await raf(); const a = performance.now(); draw(); const b = performance.now(); await end(); js.push( b - a ); done.push( performance.now() - a ); }
+	const byGPU = twin() ? twin().count.gpu - g0 : 0;
+	if ( direct ) return { first, over, frames: done.length, byGPU: done.length, js: mid( js ), done: mid( done ), px: '' };
+	f = 500; draw(); const all = new Uint8Array( W * H * 4 ); gl.readPixels( 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, all ); let s = ''; for ( let i = 0; i < all.length; i += 8192 ) s += String.fromCharCode( ...all.subarray( i, i + 8192 ) );
+	return { first, over, frames: done.length, byGPU, js: mid( js ), done: mid( done ), lights: globalThis.__3RS?.lightStats, why: R._auto ? [ R._auto.log, twin() && twin().report().scenes ] : null, px: btoa( s ) };
+
+};
+window.ready = true;
+</script>

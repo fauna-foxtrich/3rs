@@ -9,12 +9,13 @@
 import builds from '../../utils/build/rollup.config.js';
 import wasmAsync from './wasm-async.mjs';
 import release from './release.mjs';
+import auto from '../../utils/build/auto.js';
 
 const { OUT = 'build-release', EMBED = '', MANGLE = '0' } = process.env;
 const wasm = wasmAsync( { embed: EMBED === 'all' ? true : EMBED.split( '+' ), home: 'three/build' } );
 
 export default builds.map( ( { plugins, output, ...rest } ) => ( {
 	...rest,
-	plugins: [ release( { mangle: MANGLE === '1' } ), ...plugins.map( p => p.name === wasm.name ? wasm : p ) ],
+	plugins: [ release( { mangle: MANGLE === '1' } ), ...plugins.map( p => p.name === wasm.name ? wasm : p.name === '3rs-auto' ? auto( { plugins: [ release( { mangle: MANGLE === '1' } ), ...plugins.filter( q => q !== p && q.name !== wasm.name ), wasmAsync( { home: 'three/build' } ) ], home: 'three/build' } ) : p ) ],
 	output: output.map( o => ( { ...o, dir: OUT } ) )
 } ) );

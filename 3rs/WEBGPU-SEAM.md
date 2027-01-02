@@ -426,3 +426,26 @@ Checks: `node 3rs/test/webgpu-lists/run.mjs [--webgl2] [--random N] [--off part,
 **Still three's, whole:** a drawing pipeline of the user's or with a method replaced; scenes of at most 24 nodes (`TINY`); scenes of which half or more is in bundles; LODs with an
 `update()` of the user's; objects with accessors of their own over `visible`, `layers` or a Group's `renderOrder`. **In part:** a bundle in a bundle (three walks that subtree); sort functions of
 the user's (the walk is the kernel's, the sort three's); from the first user code in the walk that may have changed something, the rest of it.
+
+# WebGPU behind a WebGLRenderer ( the switch )
+
+`globalThis.__3RS.auto = true` before `new WebGLRenderer()`; off by default. `src/renderers/auto`: `attach.js` ( in every app: hand-over, load rule ), `gpu.js` and `Twin.js` ( the WebGPU side ), `Clock.js` ( times whole frames in turns and keeps the faster side; not with `{ always: true }`, but with `{ always: true, clock: true }` ), `glsl/` ( the app's GLSL as WGSL ).
+Cases `node 3rs/test/auto/run.mjs BUILD`, outside apps `wild.mjs`, times `load.mjs`. `CHECK=1` with `wild.mjs` counts for each object by which side it was drawn. `run.mjs BUILD --page life`: two copies of three/webgpu, a lost GPU, renderers given up. For users: `AUTO.md`.
+
+**The file.** A build makes `three.auto.js` ( `utils/build/auto.js` ), got by its address like the `.wasm` files. It has no core of its own: modules that a WebGLRenderer app has anyway are handed over in a table, so ids, caches, the slab and
+`ColorManagement` exist once. Values their module writes again are handed over as functions. A class the app has and the table has not ( lights, built-in materials ) is known by its `is…` flag, never by identity. Where the file cannot be had
+( no `import.meta.url`, nobody copied it ) WebGL draws everything, and the console says so once. Left out by a bundler that defines `__3RS_AUTO__` as `false`. If the page has three/webgpu beside it, the kernel's WebGPU module belongs to whichever drew first.
+
+**Nothing has to be chosen.** The app keeps a real `WebGLRenderer`: canvas, context, listeners, state, render targets, readback. Beside it a `WebGPURenderer` draws on a canvas nobody sees, and its picture enters the WebGL framebuffer or
+target inside the same `render()`. WebGL draws from the first tick, and again in any call that WebGPU cannot do; shaders are made between frames meanwhile.
+
+- *Upside down*: the samples of a pixel lie mirrored in y in the two APIs. The twin draws upside down, so edges are WebGL's. With it turn the front face ( `WebGPUPipelineUtils`; not for fat lines, laid out on the screen ), `dFdy` ( `WGSLNodeBuilder` ) and a picture as background ( `NodeManager` ).
+- *Tone mapping and colour space* belong to the materials, before blending, as in WebGL ( `outputContext` ).
+- *The passage* ( `texImage2D` of an `OffscreenCanvas` ) is tried once with known values; where others arrive ( Chrome on Linux over Vulkan: black ) everything stays on WebGL.
+- *Lights* get their node by their kind ( `lightNodeOf.js` ): the class may have none, or one of another copy of three/webgpu on the page.
+- *A lost device* ends it for this renderer. The browser tells a frame later; a renderer made afterwards gets a new device.
+
+**A scene in two halves.** What WebGPU cannot draw WebGL draws over and under its picture, by depth. Surfaces with a `polygonOffset` stay with WebGPU: the depth it hands over has the offset in it. The same way serves an app that draws something else over the picture later and wants its depth (water, a gizmo): a target with a `depthTexture` has the depth from the start; for any other, the first such frame is drawn again by WebGL, and from then on the depth comes along.
+
+*Known limit*: where an *opaque* object is WebGL's and WebGPU draws something behind it ( a sky that is a mesh ), objects of WebGPU's in front of it have that background in their antialiased rim, not WebGL's object. The case that would show it: "a road with an offset under stripes, a
+sky behind, beside an object of WebGL's" with a road whose material WebGPU cannot draw. Not fixed, no application has shown it.

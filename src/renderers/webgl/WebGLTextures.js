@@ -877,6 +877,8 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 		const updateRanges = texture.updateRanges;
 
+		if ( texture.taken !== undefined && ! ( properties.get( texture ).__version >= texture.taken ) ) updateRanges.length = 0; // 3rs: a WebGPURenderer has cleared ranges that are not here yet (src/renderers/auto/uploads.js)
+
 		if ( updateRanges.length === 0 ) {
 
 			state.texSubImage2D( _gl.TEXTURE_2D, 0, 0, 0, image.width, image.height, glFormat, glType, image.data );

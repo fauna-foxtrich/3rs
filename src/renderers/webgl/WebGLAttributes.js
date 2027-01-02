@@ -76,6 +76,7 @@ function WebGLAttributes( gl ) {
 	function updateBuffer( buffer, attribute, bufferType ) {
 
 		hookUpload( attribute ); // 3RS-HOOK: render seam (user epoch: onUploadCallback)
+		if ( attribute.owed !== undefined ) attribute.owed.settle( attribute, 0 ); // 3rs: a WebGPURenderer uploads it too (src/renderers/auto/uploads.js)
 
 		const array = attribute.array;
 		const updateRanges = attribute.updateRanges;

@@ -246,7 +246,7 @@ function WebGLLights( extensions ) {
 
 			if ( light.shadow && light.shadow.map ) {
 
-				if ( light.shadow.map.texture.format === RGFormat ) {
+				if ( light.shadow.map.texture !== undefined && light.shadow.map.texture.format === RGFormat ) { // WebGPU's shadow maps may have depth alone
 
 					// VSM uses color texture with blurred mean/std_dev
 					shadowMap = light.shadow.map.texture;

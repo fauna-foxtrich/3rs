@@ -1,5 +1,6 @@
 import MagicString from 'magic-string';
 import wasmAsync from '../../3rs/build/wasm-async.mjs'; // 3rs: the built files fetch the wasm modules (3rs/reports/async.md)
+import auto from './auto.js'; // 3rs
 
 function glsl() {
 
@@ -73,6 +74,7 @@ const builds = [
 			'three.tsl.js': 'src/Three.TSL.js',
 		},
 		plugins: [
+			auto( { plugins: [ glsl(), wasmAsync() ] } ), // 3rs: three.auto.js
 			glsl(),
 			header(),
 			wasmAsync()

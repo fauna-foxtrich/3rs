@@ -577,7 +577,7 @@ class NodeManager extends DataMap {
 
 						} else if ( background.isTexture === true ) {
 
-							const backgroundUV = textureMatrix( background ).mul( vec3( screenUV.flipY(), 1 ) ).xy;
+							const backgroundUV = textureMatrix( background ).mul( vec3( this.renderer.facade ? screenUV : screenUV.flipY(), 1 ) ).xy;
 
 							return texture( background, backgroundUV );
 
@@ -675,7 +675,8 @@ class NodeManager extends DataMap {
 						const color = reference( 'color', 'color', sceneFog ).setGroup( renderGroup );
 						const density = reference( 'density', 'float', sceneFog ).setGroup( renderGroup );
 
-						return fog( color, densityFogFactor( density ) );
+						const factor = densityFogFactor( density );
+						return Object.assign( fog( color, factor ), { _parts: [ color, factor ] } ); // 3rs: renderers/auto
 
 					} else if ( sceneFog.isFog ) {
 
@@ -683,7 +684,8 @@ class NodeManager extends DataMap {
 						const near = reference( 'near', 'float', sceneFog ).setGroup( renderGroup );
 						const far = reference( 'far', 'float', sceneFog ).setGroup( renderGroup );
 
-						return fog( color, rangeFogFactor( near, far ) );
+						const factor = rangeFogFactor( near, far );
+						return Object.assign( fog( color, factor ), { _parts: [ color, factor ] } ); // 3rs: renderers/auto
 
 					} else {
 
