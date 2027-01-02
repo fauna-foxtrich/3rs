@@ -1,0 +1,420 @@
+// Materials whose GLSL is the app's ( ShaderMaterial, RawShaderMaterial, anything with onBeforeCompile or with edited ShaderChunks ), drawn by a WebGPURenderer.
+//
+// The WebGLRenderer beside it has compiled them already: its program holds the whole text, callback, includes and defines done ( WebGLProgram.glsl ), and its properties the live uniforms,
+// the very objects the app kept. GLSLToWGSL.js translates that text; here the result gets what belongs to WebGPU: bindings, attributes, varyings, texture accesses, and the values, prepared by the same
+// functions as for WebGL ( WebGLMaterials, WebGLLights ).
+//
+//   const glsl = new GLSLMaterials( GPU, webglRenderer ); glsl.install( webgpuRenderer );   GPU: the namespace three/webgpu
+//   glsl.look( material, object ) -> null if it can be drawn, else the reason in words. To be asked before it is given to the WebGPURenderer, and again when WebGL has made another program for it
+//   glsl.failed: after each render of WebGPU: null, or why its picture must not be shown ( a texture that now comes from WebGL, another number of lights, a program WebGL has not made yet ). The caller
+//   lets WebGL draw that frame, sets it to null and asks look() again: what is wrong for as long as WebGL has that same program is refused there
+
+import { translate } from './GLSLToWGSL.js';
+import { expandLoops } from './lightLoops.js';
+import { WebGLMaterials } from '../../webgl/WebGLMaterials.js';
+import { WebGLLights } from '../../webgl/WebGLLights.js';
+import { getDFGLUT } from '../../shaders/DFGLUTData.js';
+import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap } from '../../../Three.Core.js';
+
+const W = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool', vec2: 'vec2<f32>', vec3: 'vec3<f32>', vec4: 'vec4<f32>', ivec2: 'vec2<i32>', ivec3: 'vec3<i32>', ivec4: 'vec4<i32>', uvec2: 'vec2<u32>', uvec3: 'vec3<u32>', uvec4: 'vec4<u32>' };
+const COUNT = { float: 1, int: 1, uint: 1, bool: 1, vec2: 2, ivec2: 2, uvec2: 2, vec3: 3, ivec3: 3, uvec3: 3, vec4: 4, ivec4: 4, uvec4: 4, mat2: 4, mat3: 9, mat4: 16 };
+const LIGHTS = { ambientLightColor: 'ambient', sunLights: 'sun', sunLightShadows: 'sunShadow', sunShadowMap: 'sunShadowMap', sunShadowMatrix: 'sunShadowMatrix', sunShadowCascade: 'sunShadowCascade', directionalLights: 'directional', directionalLightShadows: 'directionalShadow', directionalShadowMap: 'directionalShadowMap', directionalShadowMatrix: 'directionalShadowMatrix',
+	spotLights: 'spot', spotLightShadows: 'spotShadow', spotShadowMap: 'spotShadowMap', spotLightMatrix: 'spotLightMatrix', spotLightMap: 'spotLightMap', rectAreaLights: 'rectArea', ltc_1: 'rectAreaLTC1', ltc_2: 'rectAreaLTC2', pointLights: 'point', pointLightShadows: 'pointShadow', pointShadowMap: 'pointShadowMap', pointShadowMatrix: 'pointShadowMatrix', hemisphereLights: 'hemi' };
+const _m4 = new Matrix4();
+
+const array = t => { const m = /^(.*)\[(\d+)\]$/.exec( t ); return m && { of: m[ 1 ], n: Number( m[ 2 ] ) }; };
+
+/** A varying of GLSL as the parts that go from stage to stage: arrays and matrices by their elements. */
+function parts( g ) { const a = array( g.type ), m = /^mat(\d)(?:x(\d))?$/.exec( g.type ); if ( a ) return Array.from( { length: a.n }, ( _, i ) => parts( { ...g, type: a.of, code: `${ g.code }[ ${ i } ]` } ) ).flat(); if ( m ) return Array.from( { length: Number( m[ 1 ] ) }, ( _, i ) => ( { ...g, type: 'vec' + ( m[ 2 ] || m[ 1 ] ), code: `${ g.code }[ ${ i } ]` } ) ); return COUNT[ g.type ] ? [ g ] : null; }
+
+/** Both stages of one program, and how its varyings are laid into locations. Plain data. */
+export function translateProgram( [ vertex, fragment ] ) {
+
+	const stage = ( text, s ) => { try { return translate( expandLoops( text ), s ); } catch ( e ) { if ( /chosen at run time/.test( e.message ) ) return translate( expandLoops( text, true ), s ); throw e; } };
+	const v = stage( vertex, 'vertex' ), f = stage( fragment, 'fragment' ), links = [], given = new Map( v.outputs.map( g => [ g.name, g ] ) );
+
+	for ( const g of f.inputs ) {
+
+		const o = given.get( g.name ), to = parts( g ), from = o === undefined ? null : parts( o ); if ( to === null ) throw new Error( `varying ${ g.name } of type ${ g.type }` );
+		if ( o !== undefined && o.type !== g.type ) throw new Error( `varying ${ g.name }: ${ o.type } to ${ g.type }` );
+		if ( from !== null ) to.forEach( ( p, i ) => links.push( { type: p.type, n: COUNT[ p.type ], flat: g.flat || /^[iu]/.test( p.type ), centroid: g.centroid, from: from[ i ].code, to: p.code } ) ); // never written: stays zero
+
+	}
+
+	const slots = []; // vec4 each, filled up: WebGPU counts locations, WebGL counts numbers
+	for ( const l of links.filter( l => ! l.flat ).sort( ( a, b ) => b.n - a.n ) ) { let s = slots.find( s => ! s.flat && s.centroid === l.centroid && s.n + l.n <= 4 ); if ( s === undefined ) slots.push( s = { type: 'vec4', n: 0, centroid: l.centroid, flat: false, links: [] } ); s.links.push( { ...l, at: s.n } ); s.n += l.n; }
+	for ( const l of links.filter( l => l.flat ) ) slots.push( { type: l.type, n: l.n, flat: true, centroid: false, links: [ { ...l, at: 0 } ] } );
+	for ( const s of slots ) if ( ! s.flat ) s.type = [ 'float', 'vec2', 'vec3', 'vec4' ][ s.n - 1 ];
+	return { vertex: v, fragment: f, slots, pmrem: /#define ENVMAP_TYPE_PMREM/.test( fragment ) };
+
+}
+
+export const NOT_YET = 'WebGL has not compiled it yet';
+
+export class GLSLMaterials {
+
+	constructor( GPU, renderer ) {
+
+		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, ms: 0 };
+		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
+		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
+		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
+		this.classes = nodeClasses( GPU, this ); this.stand = new WeakMap(); // texture of WebGL -> one that WebGPU can read
+
+	}
+
+	// -- which text, and can it be drawn
+
+	wants( m ) { return m.isNodeMaterial !== true && m.isShadowPassMaterial !== true && m.isMaterial === true && ( this.all === true || m.isShaderMaterial === true || m.onBeforeCompile !== Material.prototype.onBeforeCompile ); } // all: for tests
+
+	programOf( m, o ) { // of the programs WebGL has made for a material, the one for such an object
+
+		const mp = this.R.properties.get( m ), fits = p => { const t = p.glsl && p.glsl[ 0 ], has = k => t.includes( '#define ' + k + '\n' ); return t !== undefined && ( m.isRawShaderMaterial === true || has( 'USE_INSTANCING' ) === ( o.isInstancedMesh === true ) && has( 'USE_INSTANCING_COLOR' ) === ( o.isInstancedMesh === true && o.instanceColor !== null ) && has( 'USE_SKINNING' ) === ( o.isSkinnedMesh === true ) && has( 'USE_BATCHING' ) === ( o.isBatchedMesh === true ) ); };
+		if ( mp.currentProgram !== undefined && fits( mp.currentProgram ) ) return mp.currentProgram;
+		if ( mp.programs !== undefined ) for ( const p of [ ...mp.programs.values() ].reverse() ) if ( fits( p ) ) return p;
+		return null;
+
+	}
+
+	get( program ) { // translated, once for each program of WebGL
+
+		let e = this.programs.get( program ); if ( e !== undefined ) return e;
+		const t = performance.now(); e = { id: ++ this.ids, why: null, data: null };
+		try { e.data = translateProgram( program.glsl ); e.why = vet( e.data ); } catch ( x ) { e.why = 'GLSL: ' + x.message; }
+		this.counts.ms += performance.now() - t; this.counts[ e.why === null ? 'translated' : 'refused' ] ++; this.programs.set( program, e ); return e;
+
+	}
+
+	look( m, o, scene ) {
+
+		const p = this.programOf( m, o ); if ( p === null ) return NOT_YET;
+		const e = this.get( p ); if ( e.why !== null ) return e.why;
+		const b = this.broken.get( m ); if ( b !== undefined ) { if ( b.program === p ) return b.why; this.broken.delete( m ); }
+		if ( o.isPoints === true && e.data.vertex.builtins.includes( 'gl_PointSize' ) ) return 'points with a size';
+		if ( o.isBatchedMesh === true ) return 'BatchedMesh'; if ( o.morphTargetInfluences !== undefined && e.data.vertex.textures.some( t => t.name === 'morphTargetsTexture' ) ) return 'morph targets';
+		if ( this.R.localClippingEnabled === true && m.clippingPlanes && m.clippingPlanes.length > 0 || this.R.clippingPlanes.length > 0 ) return 'clippingPlanes';
+		if ( m.wireframe === true ) return 'wireframe';
+		const { uniforms, __version } = this.R.properties.get( m ); if ( __version !== m.version ) return NOT_YET;
+		for ( const s of [ e.data.vertex, e.data.fragment ] ) {
+
+			for ( const t of s.textures ) { const why = this.textureWhy( t, valueOf( uniforms, t.name ), m, scene ); if ( why !== null ) return why; }
+			for ( const g of s.uniforms ) if ( PER_DRAW[ g.name ] === undefined && ! LIGHTS[ g.name ] && uniforms[ g.name ] === undefined ) return `no value for ${ g.name }`;
+			for ( const g of s.packed ) if ( ! LIGHTS[ g.name ] && uniforms[ g.name ] === undefined ) return `no value for ${ g.name }`;
+
+		}
+
+		const early = this.early.get( m ); if ( early !== undefined ) { this.early.delete( m ); for ( const r of early ) r.dispose(); } // three would not ask for their key again
+		return null;
+
+	}
+
+	fail( m, why, program = this.R.properties.get( m ).currentProgram ) { this.failed = why; if ( program ) this.broken.set( m, { why, program } ); }
+
+	textureWhy( t, v, m, scene ) {
+
+		const root = t.name.replace( /\[.*/, '' ); if ( /^(boneTexture|dfgLUT|ltc_[12])$/.test( t.name ) ) return null;
+		if ( LIGHTS[ root ] ) return this.R.shadowMap.type === VSMShadowMap && /Shadow/.test( root ) ? 'VSM shadows' : null;
+		if ( root === 'envMap' && ( m.envMap || scene && scene.environment ) ) v = m.envMap || scene.environment;
+		if ( v && v.isRenderTargetTexture === true && this.stand.has( v ) === false ) return `${ t.name } is drawn by WebGL`;
+		if ( v && v.isVideoTexture === true ) return `${ t.name } is a video`; return null;
+
+	}
+
+	// -- into a WebGPURenderer
+
+	nodeOf( m ) { let n = this.nodes.get( m ); if ( n === undefined ) this.nodes.set( m, n = new this.classes.GLSLNodeMaterial( m ) ); return n; } // which program, it asks when it is built, for the object there
+
+	/** For a caller with a slot for a translator: a node material, or the reason why not. `NOT_YET` is no answer for good: WebGL has to draw it once. */
+	translate( m, o, scene ) { const why = this.look( m, o, scene ); return why === null ? this.nodeOf( m ) : why; }
+
+	install( gpu ) {
+
+		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
+		const nodes = gpu._nodes, { getCustomProgramCacheKey } = nodes, { fromMaterial } = gpu.library, self = this;
+		gpu.library.fromMaterial = function ( m ) { return self.wants( m ) ? self.nodeOf( m ) : fromMaterial.call( gpu.library, m ); };
+		nodes.getCustomProgramCacheKey = function ( m, scene ) { if ( self.wants( m ) === false ) return getCustomProgramCacheKey.call( nodes, m, scene ); const { programs } = self.R.properties.get( m ); return 'glsl' + ( programs === undefined ? '' : [ ...programs.values() ].map( p => p.glsl ? self.get( p ).id : '-' ).join() ); };
+
+	}
+
+	// -- values
+
+	/** Lights as WebGL counts them, with WebGPU's shadow maps. Once a render. */
+	lightState( frame ) {
+
+		const l = this.lightsOf; if ( l.renderId === frame.renderId && l.camera === frame.camera ) return this.lights.state;
+		l.renderId = frame.renderId; l.camera = frame.camera; const list = [ ...frame.renderer.lighting.getNode( frame.scene, frame.camera ).getLights() ];
+		this.lights.setup( list ); this.lights.setupView( list, frame.camera ); return this.lights.state;
+
+	}
+
+	prepare( frame ) { // what setProgram of WebGLRenderer does for a material
+
+		const { material: m, scene } = frame, { uniforms: u } = this.R.properties.get( m ), R = this.R; if ( u === undefined ) return null;
+		if ( scene.fog && m.fog === true && u.fogColor !== undefined ) this.materials.refreshFogUniforms( u, scene.fog );
+		if ( u.dfgLUT !== undefined ) u.dfgLUT.value = getDFGLUT();
+		const flag = m.uniformsNeedUpdate; this.materials.refreshMaterialUniforms( u, m, R.getPixelRatio(), R.domElement.height / R.getPixelRatio(), null ); if ( m.isShaderMaterial ) m.uniformsNeedUpdate = flag; // WebGL may have to see it yet
+		if ( ( m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial ) && m.envMap === null && scene.environment ) u.envMapIntensity.value = scene.environmentIntensity;
+		return u;
+
+	}
+
+}
+
+const blank = t => { t.needsUpdate = true; return t; };
+const valueOf = ( uniforms, name ) => { const m = /^(\w+)(?:\[(\d+)\])?$/.exec( name ), u = uniforms && uniforms[ m[ 1 ] ]; return u === undefined ? undefined : m[ 2 ] === undefined ? u.value : u.value && u.value[ m[ 2 ] ]; };
+
+/** What the translation itself allows, but this host does not. */
+function vet( { vertex, fragment, slots } ) {
+
+	if ( fragment.outputs.length > 1 ) return 'more than one colour';
+	if ( fragment.builtins.includes( 'gl_PointCoord' ) ) return 'gl_PointCoord';
+	if ( slots.length > 14 ) return `${ slots.length } varyings`;
+	for ( const s of [ vertex, fragment ] ) for ( const t of s.textures ) if ( /^(transmissionSamplerMap|transmissionDepthMap|morphTexture|batching\w*Texture|probesSH)/.test( t.name ) ) return t.name;
+	for ( const a of vertex.inputs ) if ( ! COUNT[ a.type ] || /^mat[23]/.test( a.type ) || a.type === 'mat4' && a.name !== 'instanceMatrix' ) return `attribute ${ a.name } of type ${ a.type }`;
+	return null;
+
+}
+
+// Uniforms three sets for each draw, by itself and not through a material
+const PER_DRAW = {
+	glsl_host: ( v, f ) => { const up = f.camera.projectionMatrix.elements[ 5 ] < 0 ? 1 : - 1, t = f.renderer.getRenderTarget(); v.set( up, t === null ? f.renderer.domElement.height : t.height ); }, // x: 1 if row 0 of the picture is its bottom, as in WebGL
+	modelMatrix: ( v, f ) => { v.copy( f.object.matrixWorld ); },
+	modelViewMatrix: ( v, f ) => { v.multiplyMatrices( f.camera.matrixWorldInverse, f.object.matrixWorld ); },
+	normalMatrix: ( v, f ) => { v.getNormalMatrix( _m4.multiplyMatrices( f.camera.matrixWorldInverse, f.object.matrixWorld ) ); },
+	projectionMatrix: ( v, f ) => { const e = v.copy( f.camera.projectionMatrix ).elements; if ( e[ 5 ] < 0 ) for ( let i = 1; i < 16; i += 4 ) e[ i ] = - e[ i ]; if ( f.camera.coordinateSystem === WebGPUCoordinateSystem ) for ( let i = 2; i < 16; i += 4 ) e[ i ] = 2 * e[ i ] - e[ i + 1 ]; },
+	viewMatrix: ( v, f ) => { v.copy( f.camera.matrixWorldInverse ); },
+	cameraPosition: ( v, f ) => { v.setFromMatrixPosition( f.camera.matrixWorld ); },
+	isOrthographic: ( v, f ) => f.camera.isOrthographicCamera === true ? 1 : 0,
+	logDepthBufFC: ( v, f ) => 2 / ( Math.log( f.camera.far + 1 ) / Math.LN2 ),
+	toneMappingExposure: ( v, f, g ) => g.R.toneMappingExposure,
+	receiveShadow: ( v, f ) => f.object.receiveShadow === true ? 1 : 0,
+	bindMatrix: ( v, f ) => { v.copy( f.object.bindMatrix ); }, bindMatrixInverse: ( v, f ) => { v.copy( f.object.bindMatrixInverse ); },
+	center: ( v, f ) => { v.copy( f.object.center ); }
+};
+
+const holder = { vec2: () => new Vector2(), vec3: () => new Vector3(), vec4: () => new Vector4(), mat3: () => new Matrix3(), mat4: () => new Matrix4(), float: () => 0, int: () => 0, uint: () => 0, bool: () => 0 };
+const KEYS = [ [ 'x', 'y', 'z', 'w' ], [ 'r', 'g', 'b', 'a' ] ];
+
+/** Any form of value an app may give a uniform, as numbers into `out`. */
+function numbers( v, n, out, at, from = 0 ) {
+
+	if ( v === null || v === undefined ) return;
+	if ( typeof v === 'number' || typeof v === 'boolean' ) { out[ at ] = Number( v ); return; }
+	const a = v.elements || ( typeof v.length === 'number' ? v : null );
+	if ( a !== null ) { for ( let i = 0; i < n; i ++ ) out[ at + i ] = a[ from + i ]; return; }
+	const k = v.isColor === true ? KEYS[ 1 ] : KEYS[ 0 ]; for ( let i = 0; i < n; i ++ ) if ( v[ k[ i ] ] !== undefined ) out[ at + i ] = v[ k[ i ] ];
+
+}
+
+const _n = new Array( 16 );
+
+function nodeClasses( GPU, glsl ) {
+
+	const { Node, NodeMaterial, UniformNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType } = GPU, { nodeObject, vec3, vec4, float, referenceAttribute } = GPU.TSL;
+
+	// a texture as a binding and no more: where it is read stands in the translated text
+	const bare = C => class extends C {
+
+		setup() {}
+		analyze() {}
+		generate( builder ) { if ( this.compared === true ) this._samplerComparison = true; return UniformNode.prototype.generate.call( this, builder, 'property' ); }
+
+	};
+	const KIND = { '2D': bare( TextureNode ), '2DArray': bare( TextureNode ), Cube: bare( CubeTextureNode ), '3D': bare( Texture3DNode ) };
+
+	/** All uniforms of one program, and their values before each draw. Programs are shared by materials and objects, so all is read from the frame. */
+	class Values extends Node {
+
+		constructor( data ) {
+
+			super( 'void' ); this.updateType = NodeUpdateType.OBJECT; this.data = data; this.single = []; this.draw = []; this.packed = []; this.textures = []; this.nodes = {};
+			const stages = [ data.vertex, data.fragment ], once = ( list, f ) => { const seen = new Set(); for ( const s of stages ) for ( const g of s[ list ] ) if ( ! seen.has( g.name ) ) { seen.add( g.name ); f( g ); } };
+			const add = ( name, type ) => { const n = new UniformNode( holder[ type ](), type === 'bool' ? 'uint' : type ); this.nodes[ name ] = n; return n; };
+			this.draw.push( { node: add( 'glsl_host', 'vec2' ), set: PER_DRAW.glsl_host } );
+			once( 'uniforms', g => { const node = add( g.name, g.type ); if ( PER_DRAW[ g.name ] ) this.draw.push( { node, set: PER_DRAW[ g.name ] } ); else this.single.push( { node, name: g.name, n: COUNT[ g.type ], light: LIGHTS[ g.name ], number: COUNT[ g.type ] === 1 } ); } );
+			once( 'textures', g => { const node = new KIND[ g.shape ]( glsl.empty[ g.shape ] ); node.compared = g.shadow; this.textures.push( { node, ...g, root: g.name.replace( /\[.*/, '' ), index: Number( /\[(\d+)\]/.exec( g.name )?.[ 1 ] ?? - 1 ), light: LIGHTS[ g.name.replace( /\[.*/, '' ) ] } ); this.nodes[ 'texture ' + g.name ] = node; } );
+			this.buffers = stages.map( s => { if ( s.slots === 0 ) return null; const a = new Float32Array( s.slots * 4 ), node = new BufferNode( a, 'vec4', s.slots ); this.packed.push( { a, list: s.packed } ); return node; } );
+			this.last = { renderId: - 1, material: null };
+
+		}
+
+		setup() {} // its parts are built by the stages
+
+		update( frame ) {
+
+			const { material: m, object: o } = frame, { last } = this;
+			for ( const d of this.draw ) { const r = d.set( d.node.value, frame, glsl ); if ( r !== undefined ) d.node.value = r; }
+			if ( o.isSkinnedMesh === true ) { const s = o.skeleton; if ( s.glslFrame !== frame.frameId ) { s.glslFrame = frame.frameId; if ( s.boneTexture === null ) s.computeBoneTexture(); s.update(); } }
+
+			if ( last.renderId !== frame.renderId || last.material !== m || m.uniformsNeedUpdate === true ) { // else another object of the same material in the same picture
+
+				last.renderId = frame.renderId; last.material = m;
+				const u = glsl.prepare( frame ), lights = glsl.lightState( frame ); if ( u === null ) { glsl.fail( m, 'WebGL has let go of it' ); return; }
+
+				for ( const s of this.single ) {
+
+					const v = s.light !== undefined ? lights[ s.light ] : u[ s.name ] === undefined ? undefined : u[ s.name ].value; if ( v === undefined || v === null ) continue;
+					numbers( v, s.n, _n, 0 ); const t = s.node; if ( s.number ) t.value = _n[ 0 ]; else if ( t.value.elements !== undefined ) for ( let i = 0; i < s.n; i ++ ) t.value.elements[ i ] = _n[ i ]; else t.value.fromArray( _n );
+
+				}
+
+				for ( const p of this.packed ) for ( const g of p.list ) {
+
+					const root = LIGHTS[ g.name ] !== undefined ? lights[ LIGHTS[ g.name ] ] : u[ g.name ] && u[ g.name ].value, top = array( g.type );
+					if ( LIGHTS[ g.name ] !== undefined && top !== null && root.length !== top.n ) { glsl.fail( m, 'another number of lights' ); continue; }
+					if ( root === null || root === undefined ) continue;
+					for ( const q of g.parts ) { let v = root; for ( const k of q.path ) v = v === undefined || v === null ? v : v[ k ]; fill( p.a, q, v ); }
+
+				}
+
+				this.bind( u, lights, m, frame );
+
+			}
+
+			for ( const t of this.textures ) if ( t.name === 'boneTexture' ) t.node.value = o.skeleton.boneTexture;
+
+		}
+
+		bind( u, lights, m, { scene } ) {
+
+			for ( const t of this.textures ) {
+
+				if ( t.name === 'boneTexture' ) continue;
+				let v = t.light !== undefined ? t.index < 0 ? lights[ t.light ] : lights[ t.light ][ t.index ] : valueOf( u, t.name );
+				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment ) || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && v.isRenderTargetTexture === true && t.light === undefined ) { const s = glsl.stand.get( v ); if ( s === undefined ) { glsl.fail( m, `${ t.name } is drawn by WebGL` ); continue; } v = s; }
+				if ( v !== null && v !== undefined && v.isTexture !== true && v.texture ) v = v.texture;
+				t.node.value = v || glsl.empty[ t.shape ];
+
+			}
+
+		}
+
+	}
+
+	class Stage extends Node {
+
+		constructor( values, data, stage ) { super( 'vec4' ); this.values = values; this.data = data; this.stage = stage; }
+
+		setup( builder ) {
+
+			const { values, data, stage } = this, d = data[ stage ], { material: m, scene } = builder;
+			values.build( builder ); for ( const k in values.nodes ) values.nodes[ k ].build( builder );
+			if ( stage === 'vertex' ) this.attributes = d.inputs.map( g => { const from = g.name === 'instanceMatrix' ? 'mat4' : g.name === 'instanceColor' && builder.object.isInstancedMesh ? 'vec3' : null; if ( from === null ) return null; const node = referenceAttribute( g.name, from ); node.build( builder ); return node; } );
+			else {
+
+				// the shadow maps are drawn by three's nodes for shadows. One of each light, shared with other materials
+				if ( builder.renderer.shadowMap.enabled === true && d.packed.concat( data.vertex.packed ).some( g => /Shadow/.test( g.name ) ) ) { const { context } = builder, nodes = ( builder.context = { ...context, materialLightings: [] }, builder.lightsNode.getLightNodes( builder ) ); builder.context = context; for ( const n of nodes ) if ( n.light.castShadow === true && n.light.shadow ) { if ( n.shadowNode === null || n.shadowNode === undefined ) n.setupShadow( builder ); if ( n.shadowNode ) n.shadowNode.build( builder ); } }
+				if ( data.pmrem && d.textures.some( t => t.name === 'envMap' ) ) { const source = m.envMap || scene.environment; if ( source ) { values.pmrem = new PMREMNode( glsl.stand.get( source ) || source, vec3( 0, 1, 0 ), float( 0 ) ); values.pmrem.build( builder ); } }
+				values.bind( glsl.R.properties.get( m ).uniforms, glsl.lightState( { renderId: - 2, renderer: builder.renderer, scene, camera: builder.camera } ), m, { scene } ); // their kind decides the text
+
+			}
+
+		}
+
+		analyze() {}
+
+		generate( builder ) {
+
+			const { values, data, stage } = this, d = data[ stage ], at = stage === 'vertex' ? 0 : 1, name = {}, lines = []; let buffer = '';
+			for ( const g of [ { name: 'glsl_host' }, ...d.uniforms ] ) name[ g.name ] = UniformNode.prototype.generate.call( values.nodes[ g.name ], builder, null );
+			if ( values.buffers[ at ] !== null ) buffer = values.buffers[ at ].build( builder );
+
+			const access = d.accesses.map( a => textureAccess( builder, a, values.nodes[ 'texture ' + a.texture ] ) );
+			const code = builder.getCodeFromNode( this, 'code' ); code.code = '// translated from GLSL\n' + d.code.replace( /§\[§/g, buffer + '[' ).replace( /§\]§/g, ']' ).replace( /§(\w+)§/g, ( _, n ) => name[ n ] ) + '\n' + access.join( '\n' ) + '\n';
+			( builder.codes[ stage ] || ( builder.codes[ stage ] = [] ) ).push( code ); const host = name.glsl_host;
+
+			if ( stage === 'vertex' ) {
+
+				if ( d.builtins.includes( 'gl_VertexID' ) ) lines.push( `gl_VertexID = i32( ${ builder.getVertexIndex() } );` );
+				if ( d.builtins.includes( 'gl_InstanceID' ) ) lines.push( `gl_InstanceID = i32( ${ builder.getInstanceIndex() } );` );
+				d.inputs.forEach( ( g, i ) => lines.push( `${ g.code } = ${ this.attributes[ i ] !== null ? this.attributes[ i ].build( builder, g.type === 'mat4' ? 'mat4' : 'vec3' ) : attribute( builder, g ) };` ) );
+				lines.push( `${ d.main }();`, `gl_Position.y *= - ${ host }.x;`, 'gl_Position.z = ( gl_Position.z + gl_Position.w ) * 0.5;' );
+				for ( const s of data.slots ) if ( s.varying ) lines.push( `varyings.${ s.varying } = ${ s.links.length === 1 ? s.links[ 0 ].from : `${ W[ s.type ] }( ${ s.links.map( l => l.from ).join( ', ' ) } )` };` );
+				builder.addFlowCode( '\n' + lines.join( '\n' ) + '\n' ); return 'gl_Position';
+
+			}
+
+			data.slots.forEach( ( s, i ) => { const v = builder.getVaryingFromNode( new Node( s.type ), 'glslVarying' + i, s.type, s.flat ? 'flat' : s.centroid ? 'perspective' : null, s.flat ? 'either' : s.centroid ? 'centroid' : null ); v.needsInterpolation = true; s.varying = v.name; for ( const l of s.links ) lines.push( `${ l.to } = ${ v.name }${ s.links.length === 1 ? '' : '.' + 'xyzw'.slice( l.at, l.at + l.n ) };` ); } );
+			if ( d.builtins.includes( 'gl_FragCoord' ) || d.builtins.includes( 'gl_FragDepth' ) ) { builder.getFragCoord(); if ( d.builtins.includes( 'gl_FragCoord' ) ) lines.push( `gl_FragCoord = vec4<f32>( fragCoord.x, select( ${ host }.y - fragCoord.y, fragCoord.y, ${ host }.x > 0.0 ), fragCoord.zw );` ); if ( d.builtins.includes( 'gl_FragDepth' ) ) lines.push( 'gl_FragDepth = fragCoord.z;' ); }
+			if ( d.builtins.includes( 'gl_FrontFacing' ) ) lines.push( `gl_FrontFacing = ${ builder.getFrontFacing() };` );
+			lines.push( `${ d.main }();` ); if ( d.builtins.includes( 'gl_FragDepth' ) ) lines.push( `${ builder.getFragDepth() } = gl_FragDepth;` );
+			builder.addFlowCode( '\n' + lines.join( '\n' ) + '\n' ); return d.outputs.length > 0 ? d.outputs[ 0 ].code : d.builtins.includes( 'gl_FragColor' ) ? 'gl_FragColor' : 'vec4<f32>( 0.0 )';
+
+		}
+
+	}
+
+	class GLSLNodeMaterial extends NodeMaterial {
+
+		static get type() { return 'GLSLNodeMaterial'; }
+
+		constructor( source ) { super(); for ( const k of Object.keys( source ) ) if ( k in this && k !== 'uuid' && k !== 'onBeforeCompile' && k !== 'customProgramCacheKey' ) this[ k ] = source[ k ]; this.fog = false; }
+
+		setup( builder ) {
+
+			const { context } = builder; context.setupNormal = () => this.setupNormal( builder ); context.setupPositionView = () => this.setupPositionView( builder ); context.setupModelViewProjection = () => this.setupModelViewProjection( builder );
+			const p = glsl.programOf( builder.material, builder.object ), e = p === null ? null : glsl.get( p );
+			if ( e === null || e.why !== null ) { if ( e === null ) glsl.failed = NOT_YET; else glsl.fail( builder.material, e.why, p );
+				 this.fragmentNode = vec4( 0 ); super.setup( builder ); this.fragmentNode = null; return; }
+			const data = { ...e.data, slots: e.data.slots.map( s => ( { ...s } ) ) }, values = new Values( data ), stages = [ new Stage( values, data, 'vertex' ), new Stage( values, data, 'fragment' ) ]; 
+			stages.forEach( s => { builder.addStack(); builder.stack.outputNode = nodeObject( s ); builder.addFlow( s.stage, builder.removeStack() ); } );
+			builder.context.position = null; builder.observer = this.setupObserver( builder ); builder.observer.hasNode = true; // the values are asked for at every draw: the app changes them without a sign
+
+		}
+
+	}
+
+	return { GLSLNodeMaterial };
+
+}
+
+function fill( out, { type, count, at }, v ) {
+
+	const n = COUNT[ type ], cols = /^mat(\d)/.exec( type ), c = cols ? Number( cols[ 1 ] ) : 1, r = n / c, flat = count > 1 && v && typeof v[ 0 ] === 'number';
+	if ( v === null || v === undefined ) return;
+	for ( let i = 0; i < count; i ++ ) { const x = count === 1 ? Array.isArray( v ) && typeof v[ 0 ] === 'object' ? v[ 0 ] : v : flat ? v : v[ i ]; if ( x === undefined ) return; numbers( x, n, _n, 0, flat ? i * n : 0 ); for ( let j = 0; j < c; j ++ ) for ( let k = 0; k < r; k ++ ) out[ ( at + i * c + j ) * 4 + k ] = _n[ j * r + k ]; }
+
+}
+
+/** A vertex attribute as GLSL would see it: numbers of any kind become floats, what is missing ( 0, 0, 0, 1 ). */
+function attribute( builder, g ) {
+
+	const a = builder.geometry.getAttribute( g.name ), n = COUNT[ g.type ], scalar = /^i/.test( g.type ) ? 'i32' : /^u/.test( g.type ) ? 'u32' : 'f32', fixed = builder.material.defaultAttributeValues, rest = a === undefined && fixed && fixed[ g.name ] || [ 0, 0, 0, 1 ];
+	if ( a === undefined ) return n === 1 ? `${ scalar }( ${ rest[ 0 ] } )` : `${ W[ g.type ] }( ${ Array.from( { length: n }, ( _, i ) => `${ scalar }( ${ rest[ i ] ?? 0 } )` ).join( ', ' ) } )`;
+	const type = builder.getTypeFromAttribute( a ), have = Math.min( a.itemSize, 4 ), { name } = builder.getAttribute( g.name, type );
+	if ( type === g.type ) return name;
+	const list = Array.from( { length: n }, ( _, i ) => i < have ? `${ scalar }( ${ have === 1 ? name : name + '.' + 'xyzw'[ i ] } )` : `${ scalar }( ${ i === 3 ? 1 : 0 } )` ); return n === 1 ? list[ 0 ] : `${ W[ g.type ] }( ${ list.join( ', ' ) } )`;
+
+}
+
+/** The function behind one kind of access to one texture. */
+function textureAccess( builder, a, node ) {
+
+	const t = node.value, name = UniformNode_generate( node, builder ), ours = t.isRenderTargetTexture === true || t.isDepthTexture === true; // drawn by WebGPU: its first row is the top, and its cubes are mirrored
+	const head = `fn ${ a.name }( ${ a.params.map( ( p, i ) => `p${ i } : ${ p }` ).join( ', ' ) } ) -> ${ a.result } {`, lod = a.op.startsWith( 'cmp' ) ? 2 : 1, offset = a.op.endsWith( 'offset' ), op = a.op.replace( /^cmp|offset$/g, '' );
+	const size = l => `vec2<i32>( textureDimensions( ${ name }, ${ l } ) )`, layer = a.layered ? `i32( p0.z + 0.5 )` : null;
+	if ( op === 'size' ) return `${ head } return ${ a.layered ? `vec3<i32>( ${ size( 'p0' ) }, i32( textureNumLayers( ${ name } ) ) )` : a.shape === '3D' ? `vec3<i32>( textureDimensions( ${ name }, p0 ) )` : size( 'p0' ) }; }`;
+	const value = s => t.isDepthTexture === true && a.op.startsWith( 'cmp' ) === false ? `vec4<f32>( ${ s }, 0.0, 0.0, 1.0 )` : s;
+	if ( op === 'fetch' ) return `${ head } return ${ value( `textureLoad( ${ name }, ${ a.layered ? 'p0.xy, p0.z' : ours ? `vec2<i32>( p0.x, ${ size( 'p1' ) }.y - 1 - p0.y )` : 'p0' }, p1 )` ) }; }`;
+
+	let uv = a.layered ? 'p0.xy' : 'p0'; if ( ours ) uv = a.shape === 'Cube' ? 'vec3<f32>( - p0.x, p0.yz )' : a.shape === '2D' ? 'vec2<f32>( p0.x, 1.0 - p0.y )' : uv;
+	const args = s => [ name, name + '_sampler', uv, ...( layer === null ? [] : [ layer ] ), ...s ].join( ', ' );
+	if ( a.op.startsWith( 'cmp' ) ) return `${ head } return textureSampleCompareLevel( ${ args( [ 'p1' ] ) } ); }`;
+
+	if ( builder._needsSampler( node ) === false ) { // no filter: the texel itself
+
+		const wrap = ( w, c ) => w === RepeatWrapping ? `fract( ${ c } )` : w === MirroredRepeatWrapping ? `( 1.0 - abs( fract( ${ c } * 0.5 ) * 2.0 - 1.0 ) )` : `clamp( ${ c }, 0.0, 1.0 )`, l = op === 'lod' ? 'i32( p1 + 0.5 )' : '0';
+		if ( a.shape === '3D' ) return `${ head } let d = vec3<i32>( textureDimensions( ${ name }, ${ l } ) ); return textureLoad( ${ name }, clamp( vec3<i32>( floor( p0 * vec3<f32>( d ) ) ), vec3<i32>( 0 ), d - 1 ), ${ l } ); }`;
+		return `${ head } let d = ${ size( l ) }; let u = ${ uv }; let w = vec2<f32>( ${ wrap( t.wrapS, 'u.x' ) }, ${ wrap( t.wrapT, 'u.y' ) } ); return ${ value( `textureLoad( ${ name }, clamp( vec2<i32>( floor( w * vec2<f32>( d ) ) ), vec2<i32>( 0 ), d - 1 ), ${ layer === null ? '' : layer + ', ' }${ l } )` ) }; }`;
+
+	}
+
+	const last = offset ? [ `p${ a.params.length - 1 }` ] : [], depth = t.isDepthTexture === true;
+	if ( op === 'lod' || builder.shaderStage === 'vertex' ) return `${ head } return ${ value( `textureSampleLevel( ${ args( [ op === 'lod' ? depth ? `i32( p${ lod } )` : `p${ lod }` : depth ? '0' : '0.0', ...last ] ) } )` ) }; }`;
+	if ( op === 'bias' ) return `${ head } return textureSampleBias( ${ args( [ 'p1', ...last ] ) } ); }`;
+	if ( op === 'grad' ) return `${ head } return textureSampleGrad( ${ args( [ 'p1', 'p2', ...last ] ) } ); }`;
+	return `${ head } return ${ value( `textureSample( ${ args( last ) } )` ) }; }`;
+
+}
+
+const UniformNode_generate = ( node, builder ) => node.generate( builder, 'property' );
