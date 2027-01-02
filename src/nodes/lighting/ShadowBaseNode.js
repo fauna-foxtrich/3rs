@@ -92,14 +92,20 @@ const _getShadowRenderObjectFunction = ( renderer, shadow, shadowType ) => {
 
 				const { onBeforeShadow } = object; // 3rs
 				if ( onBeforeShadow !== stockBeforeShadow ) recordShown();
-				object.onBeforeShadow( renderer, object, _camera, shadow.camera, geometry, scene.overrideMaterial, group );
+				object.onBeforeShadow( renderer._seen(), object, _camera._app || _camera, shadow.camera, geometry, scene.overrideMaterial, group );
 				if ( onBeforeShadow !== stockBeforeShadow ) userRan();
 
-				renderer.renderObject( object, scene, _camera, geometry, material, group, lightsNode, clippingContext, passId );
+				if ( renderer.facade && object.customDepthMaterial !== undefined ) { // 3rs: behind a WebGLRenderer ( renderers/auto )
+
+					recordShown(); userRan();
+					if ( renderer.facade.glsl.shadow( renderer, object, scene, _camera, geometry, material, group, lightsNode, clippingContext, passId ) === false ) renderer.renderObject( object, scene, _camera, geometry, material, group, lightsNode, clippingContext, passId );
+					userRan();
+
+				} else renderer.renderObject( object, scene, _camera, geometry, material, group, lightsNode, clippingContext, passId );
 
 				const { onAfterShadow } = object; // 3rs
 				if ( onAfterShadow !== stockAfterShadow ) recordShown();
-				object.onAfterShadow( renderer, object, _camera, shadow.camera, geometry, scene.overrideMaterial, group );
+				object.onAfterShadow( renderer._seen(), object, _camera._app || _camera, shadow.camera, geometry, scene.overrideMaterial, group );
 				if ( onAfterShadow !== stockAfterShadow ) userRan();
 
 			}

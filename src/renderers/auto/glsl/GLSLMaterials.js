@@ -169,19 +169,20 @@ export class GLSLMaterials {
 
 		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
 		this.maxBuffers = gpu.backend.device ? gpu.backend.device.limits.maxVertexBuffers : 8;
-		const { renderObject } = gpu, glsl = this;
-		gpu.renderObject = function ( object, scene, camera, geometry, material, ...rest ) { // the shadow of an object with a material of its own for that, as WebGLShadowMap has it
-
-			const own = object.customDepthMaterial, over = scene.overrideMaterial; if ( own === undefined || over === null || over.isShadowPassMaterial !== true || glsl.isPoint( camera, scene ) ) return renderObject.call( this, object, scene, camera, geometry, material, ...rest );
-			own.side = material.shadowSide !== null ? material.shadowSide : SHADOW_SIDE[ material.side ]; own.alphaMap = material.alphaMap; own.alphaTest = material.alphaToCoverage === true ? 0.5 : material.alphaTest; own.map = material.map;
-			own.displacementMap = material.displacementMap; own.displacementScale = material.displacementScale; own.displacementBias = material.displacementBias;
-			glsl.casters.add( own ); const why = glsl.look( own, object, null ); if ( why !== null ) { glsl.failed = why; return; }
-			glsl.counts.shadows ++; scene.overrideMaterial = null; try { renderObject.call( this, object, scene, camera, geometry, own, ...rest ); } finally { scene.overrideMaterial = over; }
-
-		};
 		const nodes = gpu._nodes, { getCustomProgramCacheKey } = nodes, { fromMaterial } = gpu.library, self = this;
 		gpu.library.fromMaterial = function ( m ) { return self.wants( m ) ? self.nodeOf( m ) : fromMaterial.call( gpu.library, m ); };
 		nodes.getCustomProgramCacheKey = function ( m, scene ) { if ( self.wants( m ) === false ) return getCustomProgramCacheKey.call( nodes, m, scene ); const { programs } = self.R.properties.get( m ); return 'glsl' + ( programs === undefined ? '' : [ ...programs.values() ].map( p => p.glsl ? self.get( p ).id : '-' ).join() ); };
+
+	}
+
+	/** The shadow of an object with a material of its own for that, as WebGLShadowMap has it ( nodes/lighting/ShadowBaseNode.js ). False: three's way. Nothing of the renderer is replaced for it: that would read as the user's code, and every list lose its fast paths. */
+	shadow( gpu, object, scene, camera, geometry, material, ...rest ) {
+
+		const own = object.customDepthMaterial, over = scene.overrideMaterial; if ( over === null || over.isShadowPassMaterial !== true || this.isPoint( camera, scene ) ) return false;
+		own.side = material.shadowSide !== null ? material.shadowSide : SHADOW_SIDE[ material.side ]; own.alphaMap = material.alphaMap; own.alphaTest = material.alphaToCoverage === true ? 0.5 : material.alphaTest; own.map = material.map;
+		own.displacementMap = material.displacementMap; own.displacementScale = material.displacementScale; own.displacementBias = material.displacementBias;
+		this.casters.add( own ); const why = this.look( own, object, null ); if ( why !== null ) { this.failed = why; return true; }
+		this.counts.shadows ++; scene.overrideMaterial = null; try { gpu.renderObject( object, scene, camera, geometry, own, ...rest ); } finally { scene.overrideMaterial = over; } return true;
 
 	}
 
