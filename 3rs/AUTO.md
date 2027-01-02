@@ -11,6 +11,8 @@ const renderer = new THREE.WebGLRenderer();
 
 **It has to pay.** Once the shaders are there, 3rs times a few frames in turns, drawn by WebGL and by WebGPU, and keeps the faster way; WebGPU has to win by a tenth. If it does not, WebGL draws the scene, and 3rs looks again when the lights or objects have doubled or halved, or after a minute, each time less often.
 
+**How much memory it may take.** WebGPU has its own copies of geometry, textures and targets. They may take 1 GB; `globalThis.__3RS.auto = { memory: bytes }` sets another limit. A scene that needs more stays on WebGL. If the limit is passed later, everything WebGPU has is freed and WebGL goes on; 3rs tries again only when the scene needs less than half of what it did.
+
 **What you gain.** On an M1 Max at 1920x1080, a scene with 32 lights takes 1.6 ms a frame and not 11.5; one with 64 lights 1.6 and not 40. It costs memory: geometry and textures are on the GPU twice while both are in use.
 
 **To force it, or turn it off.** `auto: { always: true }` uses WebGPU for every scene that it can draw, for tests. Leave `auto` out, or set it to `false`, and nothing of this runs. To leave the code out of your bundle, let the bundler define `__3RS_AUTO__` as `false`.

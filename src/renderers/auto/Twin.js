@@ -2,6 +2,7 @@
 // three/webgpu and ShaderChunk are handed in by attach.js: imported here they would make Rollup cut the built files differently.
 import { Clock } from './Clock.js';
 import { shareUploads } from './uploads.js';
+import { MEMORY, need } from './memory.js';
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
 import { recordShown, userRan } from '../../wasm/record.js';
 import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, PointLight, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
@@ -31,6 +32,7 @@ class Twin {
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
 		this.cameras = new WeakMap(); this.contexts = new Map(); this.mirrors = new WeakMap(); this.maps = new WeakMap(); this.pmrems = new WeakMap(); this.floats = {};
 		this.stumbles = 0; this.pausedUntil = 0;
+		this.undo = [];
 		this.clock = gate.timed ? new Clock( this ) : null;
 		this.count = { built: 0, casters: 0, lent: 0, late: 0, draws: 0, gpu: 0, gl: 0, mixed: 0, bridged: 0, compiled: 0 };
 
@@ -43,6 +45,7 @@ class Twin {
 		await gpu.init(); gpu.maxCompilingPipelines = 4; // sixteen at once freeze the page for seconds
 		if ( gpu.backend.compatibilityMode === true ) throw new Error( 'only a WebGPU compatibility adapter' );
 		this.device = gpu.backend.device;
+		this.held = this.device.held; this.held.twins ++; this.most = this.gate.memory || MEMORY;
 		this.device.onuncapturederror = null; this.failed = e => this.stumble( String( e.error.message ).slice( 0, 300 ) ); this.device.addEventListener( 'uncapturederror', this.failed ); // the device is shared, so all go back
 		gpu.onDeviceLost = () => {}; this.device.lost.then( () => { gpu._isDeviceLost = true; if ( this.dead === undefined ) this.die( 'device lost' ); } ); // also one that somebody has destroyed, of which three says nothing
 		gpu._animation.start = () => {}; // no loop of its own: a frame is a render to the screen
@@ -64,7 +67,7 @@ class Twin {
 		library.fromMaterial = m => m.isLineMaterial === true && lineMaterial( this.GPU, m ) || from.call( library, m ) || new this.GPU.MeshBasicNodeMaterial(); // the picture of this one is thrown away
 
 		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.always = 4 << 20; glsl.install( gpu ); this.uploads = shareUploads( gpu );
-		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; }
+		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; const own = R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; this.undo.push( () => { if ( R[ k ] === own ) R[ k ] = f; } ); }
 	 this.gate.translate = this.gate.translate || ( ( m, o, scene ) => glsl.translate( m, o, scene ) );
 
 		const lists = gpu._renderLists, { get } = lists, none = gpu.lighting.createNode();
@@ -133,7 +136,36 @@ class Twin {
 
 	die( why ) { this.dead = why; this.gate.log.push( 'back to WebGL for good: ' + why ); }
 
-	dispose() { this.dead = 'disposed'; if ( this.clock !== null ) this.clock.dispose(); this.device.removeEventListener( 'uncapturederror', this.failed ); this.ctx.deleteTexture( this.texture ); this.ctx.deleteProgram( this.program ); this.gpu.dispose(); }
+	dispose() { this.dead = 'disposed'; this.held.twins --; for ( const undo of this.undo ) undo(); if ( this.clock !== null ) this.clock.dispose(); this.device.removeEventListener( 'uncapturederror', this.failed ); this.ctx.deleteTexture( this.texture ); this.ctx.deleteProgram( this.program ); this.gpu.dispose(); }
+
+	/** The scenes seen so far that are still there. */
+	met() { const all = []; for ( const r of this.names ) { const a = r.deref(); if ( a !== undefined ) all.push( a ); } return all; }
+
+	/** More memory than it may have: all of it goes, and WebGL draws alone. What is asked for after that comes from a new twin, if one of the scenes fits again. */
+	leave() {
+
+		const { gate, device, held } = this, mb = held.bytes / 2 ** 20;
+		for ( const all of this.met() ) if ( all.ready.size > 0 || all.compiling ) gate.big.set( all.of, this.needs( all.of ) );
+		gate.log.push( `${ mb.toFixed( 0 ) } MB for WebGPU, and ${ ( this.most / 2 ** 20 ).toFixed( 0 ) } are allowed: back to WebGL` );
+		gate.twin = null; this.dispose(); this.GPU.leave( device );
+		let n = 0; gate.start = scene => { const was = gate.big.get( scene ); if ( was === undefined || ++ n % LATER === 0 && this.needs( scene ) < was / 2 ) gate.begin(); };
+
+	}
+
+	needs( scene, gpu = null ) { this.R.getDrawingBufferSize( _v2 ); return need( scene, gpu !== null && this.count.gpu > 0 ? 0 : _v2.x * _v2.y, gpu ); } // ( its canvas is made with the first picture )
+
+	/** Is there room for what this scene needs and WebGPU has not got? One that had none has to become much smaller. */
+	fits( scene, all ) {
+
+		const { big, log } = this.gate, was = big.get( scene );
+		if ( was !== undefined && ++ all.out % LATER !== 0 ) return false;
+		const full = this.needs( scene ); if ( was !== undefined && full >= was / 2 ) return false;
+		const more = this.needs( scene, this.gpu );
+		if ( this.held.bytes + more <= this.most ) { big.delete( scene ); return true; }
+		big.set( scene, full ); log.push( `${ all.scene } needs ${ ( more / 2 ** 20 ).toFixed( 0 ) } MB more for WebGPU, and ${ ( this.most / 2 ** 20 ).toFixed( 0 ) } are allowed: it stays on WebGL` );
+		return false;
+
+	}
 
 	/** A light's map. An app may have a function of its own in place of WebGL's shadowMap.render(), which shows and hides objects for the shadow of each light: it is called here too, light by light. */
 	castShadow( node, frame ) {
@@ -272,6 +304,7 @@ class Twin {
 		const R = this.R, target = R.getRenderTarget(), at = target || SCREEN; this.glsl.drawn( target );
 		if ( this.clock !== null && this.depth === 0 ) this.clock.begin();
 		const wiped = this.clear.get( at ); this.clear.delete( at );
+		if ( this.depth === 0 && this.held.bytes > this.most && this.dead === undefined ) { this.leave(); this.gl.render.call( this.R, scene, camera ); return; }
 		if ( this.depth > 0 ) { if ( this.drawing === true ) this.bad = this.bad || 'render() inside a render'; return this.glRender( scene, camera, at, true ); }
 		if ( this.dead === undefined && ( this.pausedUntil === 0 || performance.now() >= this.pausedUntil ) && scene.isScene === true && camera.isArrayCamera !== true && R.xr.enabled === false && this.gate.worth( scene ) === true ) {
 
@@ -284,7 +317,7 @@ class Twin {
 				const kind = target === null ? 'screen' : target.texture.type + ':' + target.samples + ':' + target.depthBuffer;
 				const why = clears === false ? 'drawn over another picture' : R.clippingPlanes.length > 0 ? 'clippingPlanes' : this.vetTarget( target );
 				if ( why !== null ) known.all.not.add( why );
-				else if ( known.all.ready.has( kind ) ) { if ( this.gpuRender( scene, camera, target, at, known ) === true ) return; } else if ( known.all.compiling === false ) this.warm( scene, camera, target, kind, known );
+				else if ( known.all.ready.has( kind ) ) { if ( this.gpuRender( scene, camera, target, at, known ) === true ) return; } else if ( known.all.compiling === false && this.fits( scene, known.all ) ) this.warm( scene, camera, target, kind, known );
 
 			}
 
@@ -346,7 +379,7 @@ class Twin {
 		if ( k === undefined || k.all.of !== scene ) {
 
 			let all = this.all.get( scene );
-			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], clean: new WeakMap(), not: new Set() }; this.all.set( scene, all ); this.names.push( all ); }
+			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], clean: new WeakMap(), not: new Set(), out: 0 }; this.all.set( scene, all ); this.names.push( new WeakRef( all ) ); }
 			k = { all, why: null, rest: new Set(), inside: new Set(), mixed: new Set(), waiting: new Set(), hidden: new Set(), lights: all.lights, frames: 0, next: 0, out: 0 }; all.lists ++; all.main = k;
 			this.scenes.set( children, k );
 
@@ -725,7 +758,7 @@ class Twin {
 
 	}
 
-report() { return { ...this.count, dead: this.dead, log: this.gate.log, scenes: this.names.map( a => { const k = a.main; return { scene: a.scene, why: k.why, mixed: [ ...k.mixed ], rest: k.rest.size, waiting: k.waiting.size, lists: a.lists, not: [ ...a.not ], gpu: a.gpu, ready: [ ...a.ready ] }; } ) }; }
+report() { return { ...this.count, bytes: this.held.bytes, dead: this.dead, log: this.gate.log, scenes: this.met().map( a => { const k = a.main; return { scene: a.scene, why: k.why, mixed: [ ...k.mixed ], rest: k.rest.size, waiting: k.waiting.size, lists: a.lists, not: [ ...a.not ], gpu: a.gpu, ready: [ ...a.ready ] }; } ) }; }
 
 }
 

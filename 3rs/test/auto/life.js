@@ -10,7 +10,7 @@ const gpuThings = { buffers: new Map(), textures: new Map(), devices: [] }; // a
 	GPUAdapter.prototype.requestDevice = async function ( ...a ) { const d = await requestDevice.apply( this, a ); gpuThings.devices.push( d ); return d; };
 	GPUDevice.prototype.createBuffer = function ( d ) { const x = createBuffer.call( this, d ); gpuThings.buffers.set( x, d.size ); x.from = d.label + ' ' + d.size + ' ' + new Error().stack.split( '\n' ).slice( 2, 5 ).join( ' < ' ); return x; };
 	GPUDevice.prototype.createTexture = function ( d ) { const x = createTexture.call( this, d ); gpuThings.textures.set( x, x.width * x.height * x.depthOrArrayLayers * x.sampleCount * ( /16float/.test( x.format ) ? 8 : 4 ) ); return x; };
-	GPUBuffer.prototype.destroy = function () { gpuThings.buffers.delete( this ); b.call( this ); }; GPUTexture.prototype.destroy = function () { gpuThings.textures.delete( this ); t.call( this ); };
+	{ const { destroy } = GPUDevice.prototype; GPUDevice.prototype.destroy = function () { gpuThings.buffers.clear(); gpuThings.textures.clear(); destroy.call( this ); }; } GPUBuffer.prototype.destroy = function () { gpuThings.buffers.delete( this ); b.call( this ); }; GPUTexture.prototype.destroy = function () { gpuThings.textures.delete( this ); t.call( this ); };
 
 }
 const bytes = () => [ ...gpuThings.buffers.values(), ...gpuThings.textures.values() ].reduce( ( s, x ) => s + x, 0 );
@@ -61,6 +61,18 @@ async function clocked( slow, turned = false ) {
 
 }
 
+async function limited( later ) {
+
+	const same = await plain(), c = scene(), pictures = [], r = make( { ...on, memory: 25e6 } ), log = []; let ok = true;
+	const map = new THREE.DataTexture( new Uint8Array( 2048 * 2048 * 4 ), 2048, 2048 ); map.generateMipmaps = true; map.minFilter = THREE.LinearMipmapLinearFilter; map.needsUpdate = true;
+	const big = new THREE.Mesh( new THREE.BoxGeometry( 0.01, 0.01, 0.01 ), new THREE.MeshStandardMaterial( { map } ) ); big.position.y = 0;
+	const play = async n => { const from = byGPU( r ); for ( let i = 0; i < n; i ++ ) { await turn(); r.render( c.s, c.camera ); } pictures.push( same( read( r ), `picture ${ pictures.length }` ) ); return byGPU( r ) - from; };
+	if ( later ) { ok = await until( r, c ); log.push( `${ bytes() >> 20 } MB at first` ); }
+	c.s.add( big ); await play( 60 ); ok = ok && await play( 30 ) <= 0 && bytes() < 1e6; log.push( `${ bytes() >> 10 } KB with the big one, ${ byGPU( r ) } by WebGPU` );
+	c.s.remove( big ); ok = await until( r, c, () => byGPU( r ) > 2 ) && ok; await play( 3 ); log.push( `${ bytes() >> 20 } MB without it` ); r.dispose(); ok = ok && r._auto.log.some( l => ( later ? / MB for WebGPU,/ : / MB more for WebGPU,/ ).test( l ) ); return { ok, pictures, log: [ ...log, ...r._auto.log ] };
+
+}
+
 export const cases = {
 
 	async 'three/webgpu first, then the switch'() {
@@ -94,6 +106,9 @@ export const cases = {
 	// by the clock ( renderers/auto/Clock.js ): one side is made slow, and the other has to be drawing soon, for good, without a wrong picture on the way
 	async 'by the clock, WebGL is slow'() { return await clocked( 'gl' ); },
 	async 'by the clock, WebGPU is slow, then WebGL'() { return await clocked( 'gpu', true ); },
+	// memory: a big picture ( 22 MB ) in a scene that else needs 7 or 8
+	async 'more memory than is allowed, seen before'() { return await limited( false ); },
+	async 'more memory than is allowed, on the way'() { return await limited( true ); },
 	async 'given up and made anew, eight times'() { // what WebGPU had of it goes with the renderer
 
 		const same = await plain(), c = scene(), pictures = [], left = [], from = bytes(); let ok = true, most = 0;

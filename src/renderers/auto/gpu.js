@@ -1,6 +1,7 @@
 // What attach.js fetches: the twin, and by name all that it uses of three's WebGPU side. Not the namespace: a bundler would have to keep every
 // export of three, and where the app and the twin share a module, in the app's own file.
 export { Twin } from './Twin.js';
+import { countHeld } from './memory.js';
 import { WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, NodeMaterial, Node, UniformNode, ReferenceAttributeNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType } from '../../Three.WebGPU.js';
 import RectAreaLightNode from '../../nodes/lighting/RectAreaLightNode.js';
 import SpotLightNode from '../../nodes/lighting/SpotLightNode.js';
@@ -30,6 +31,9 @@ setLightNodes( nodeOf );
 let device = null;
 export const open = ( renderer, gate ) => device === null ? device = make( renderer, gate ) : device;
 
+/** A twin takes more memory than it may ( Twin.leave ), and is gone: with the last one the device goes, and whatever is still being built on it. */
+GPU.leave = d => { if ( d.held.twins === 0 ) { d.held.left = true; device = null; d.destroy(); } };
+
 /** One device for all renderers of a page. No compatibility adapter: it has less than WebGL here. */
 async function make( renderer, gate ) {
 
@@ -47,8 +51,8 @@ async function make( renderer, gate ) {
 	}
 	const { limits } = adapter, requiredLimits = {};
 	for ( const k of [ 'maxTextureDimension2D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage' ] ) requiredLimits[ k ] = limits[ k ]; // as much as WebGL would take
-	const d = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits } );
-	d.lost.then( i => { device = null; gate.log.push( `the WebGPU device is gone: ${ i.reason } ${ i.message }` ); } );
+	const d = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits } ); countHeld( d );
+	d.lost.then( i => { if ( d.held.left === true ) return; device = null; gate.log.push( `the WebGPU device is gone: ${ i.reason } ${ i.message }` ); } );
 	return d;
 
 }
