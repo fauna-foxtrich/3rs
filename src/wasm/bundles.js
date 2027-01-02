@@ -410,6 +410,9 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 
 }
 
+/** Another render or compute call begins, perhaps in the middle of a list ( a shadow map, for the first object that is lit ): it may run user code, and has a number of its own. */
+export function bundlesNested( renderer ) { if ( run !== null ) judge( renderer ); }
+
 function decline( why ) { bundleCoverage.declined ++; bundleWhy[ why ] ++; return false; }
 
 /** Around a list that is three's: draws inside it are not to be taken. */
@@ -436,7 +439,13 @@ function overdue( r, e ) {
 	const { observer, materialNote: m, geometryNote: g } = e, { renderId } = r.renderer._nodes.nodeFrame, data = observer.renderObjects.get( e.renderObject );
 
 	m.known( renderId );
-	if ( data.materialVersion !== m.threes ) data.materialVersion = m.threes; // ( and looks no further: the geometry's turn is the next )
+	const target = observer.getOutputTargetData( data.outputTarget, e.renderObject.context )._version;
+
+	// it stops at the first thing that is another, so each of these takes a turn of its own ( a geometry put in its place in the frame in which its material changed, say )
+
+	if ( data.materialVersion !== m.threes ) data.materialVersion = m.threes;
+	else if ( data.outputTargetVersion !== target ) data.outputTargetVersion = target;
+	else if ( data.geometryId !== e.geometry.id ) { data.geometryId = e.geometry.id; data.geometryVersion = observer.getGeometryData( e.geometry )._version; }
 	else {
 
 		g.known( renderId );

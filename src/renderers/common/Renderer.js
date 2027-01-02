@@ -3,7 +3,7 @@ import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
-import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume, bundlesSpoil } from '../../wasm/bundles.js';
+import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume, bundlesSpoil, bundlesNested } from '../../wasm/bundles.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
@@ -2104,6 +2104,7 @@ class Renderer {
 
 		userRan(); // 3rs: a render of its own, whoever asked for it
 
+		bundlesNested( this ); // 3rs
 		const previousRenderId = nodeFrame.renderId;
 		const previousRenderContext = this._currentRenderContext;
 		const previousRenderObjectFunction = this._currentRenderObjectFunction;
@@ -3430,6 +3431,7 @@ class Renderer {
 
 		const nodeFrame = this._nodes.nodeFrame;
 
+		bundlesNested( this ); // 3rs
 		const previousRenderId = nodeFrame.renderId;
 
 		//

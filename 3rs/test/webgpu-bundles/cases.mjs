@@ -271,3 +271,6 @@ Object.assign( cases, { textureGoneRecord: program( 2001355 ), textureGoneKey: p
 
 // A callback in the middle of a list changes what later objects have: a map ( three compares a material once in each render ), a geometry ( three draws the object's, not the list's ), the override material.
 Object.assign( cases, { callbackMap: program( 3100369 ), callbackGeometry: program( 3102234 ), callbackOverride: program( 3102422 ), callbackMoved: program( 4300014, true ), callbackVersions: program( 4300065, true ), callbackAttribute: program( 5100273, true ), callbackAttributeWire: program( 5000194, true ) } );
+
+// The geometry and the material of an object change in one frame: three refreshes it for the one, and in the next frame for the other. A callback that runs in the shadow map, which is drawn in the middle of the list.
+Object.assign( cases, { geometryAfterMaterial: program( 5003379, true ), callbackInShadow: program( 5003709, true ) } );
