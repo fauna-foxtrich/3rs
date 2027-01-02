@@ -19,7 +19,7 @@ try {
 		const r = await p.evaluate( ( n, s ) => window.run( n, s ), name, shots !== null ).catch( e => ( { name, error: e.message } ) );
 		if ( r.pictures ) { fs.mkdirSync( shots, { recursive: true } ); r.pictures.forEach( ( d, k ) => fs.writeFileSync( path.join( shots, name.replace( /\W+/g, '-' ) + ( k ? '.twin' : '.webgl' ) + '.png' ), Buffer.from( d, 'base64' ) ) ); }
 		const ok = r.error === undefined && r.ok && r.over16 <= r.edges * r.of; if ( ! ok ) bad ++;
-		console.log( `${ ok ? 'ok  ' : 'BAD ' } ${ name.padEnd( 38 ) } ${ r.error || `${ r.side.padEnd( 4 ) } pixels ${ r.differ } of ${ r.of } differ, ${ r.over2 } by more than 2, ${ r.over16 } by more than 16, at most ${ r.max }${ r.built ? `; ${ r.built } built anew` : '' }${ r.why.length ? '; WebGL for: ' + r.why.join( ', ' ) : '' }${ r.not.length ? '; not: ' + r.not.join( ', ' ) : '' }${ ok && page === 'page' ? '' : '; ' + r.log.join( ' | ' ) }` }` );
+		console.log( `${ ok ? 'ok  ' : 'BAD ' } ${ name.padEnd( 38 ) } ${ r.error || `${ r.side.padEnd( 4 ) } pixels ${ r.differ } of ${ r.of } differ, ${ r.over2 } by more than 2, ${ r.over16 } by more than 16, at most ${ r.max }${ r.dark ? '; ' + r.dark : '' }${ r.built ? `; ${ r.built } built anew` : '' }${ r.why.length ? '; WebGL for: ' + r.why.join( ', ' ) : '' }${ r.not.length ? '; not: ' + r.not.join( ', ' ) : '' }${ ok && page === 'page' ? '' : '; ' + r.log.join( ' | ' ) }` }` );
 
 	}
 
