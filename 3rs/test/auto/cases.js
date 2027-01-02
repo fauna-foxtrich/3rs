@@ -1,6 +1,7 @@
 // Each case: a scene drawn by a plain WebGLRenderer and by one with the twin, until the twin draws; then their canvases, pixel by pixel.
 // make( T, canvas size ) returns { frame( renderer ), want: 'gpu' | 'gl' | 'both', why }: which side has to have drawn the last frame, and the reason if it was not WebGPU
 import * as THREE from 'three';
+import { watch } from './shared.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -156,14 +157,15 @@ for ( const name of [ 'ShaderMaterial', 'onBeforeCompile', 'a sky and a sea of t
 	cases[ name + ', translated' ] = r => { const c = make( r ); delete c.why; delete c.edges; return { ...c, want: /^(shadows made|two halves)/.test( name ) ? 'both' : 'gpu' }; };
 
 }
+const WATCH = new URLSearchParams( location.search ).has( 'shared' );
 window.names = Object.keys( cases );
 window.run = async ( name, pictures ) => {
 
 	const one = async auto => {
 
 		globalThis.__3RS = { auto: auto && { always: true, any: new URLSearchParams( location.search ).has( 'any' ) } };
-		const r = new THREE.WebGLRenderer( { antialias: true, alpha: name === 'alpha' } ), gate = r._auto, c = cases[ name ]( r );
-		const turn = () => new Promise( r => requestAnimationFrame( r ) ); let n = 0;
+		const r = new THREE.WebGLRenderer( { antialias: true, alpha: name === 'alpha' } ), gate = r._auto, c = cases[ name ]( r ), eye = WATCH ? watch( r, () => [] ) : null;
+		const turn = () => new Promise( r => requestAnimationFrame( r ) ).then( () => eye && eye.late() ); let n = 0;
 		const done = () => { if ( ! auto ) return n > 3; if ( gate.twin === null ) return false; const p = gate.twin.report(); return n > 400 || ( c.want === 'gl' ? p.scenes.some( s => s.why !== null || s.not.length > 0 ) : p.scenes.filter( s => s.ready.length ).length >= 1 && p.scenes.every( s => s.why !== null || s.ready.length || s.gpu === 0 && s.scene !== 'x' ) && p.gpu > 2 ) && n > 12; };
 		while ( ! done() ) { n ++; await turn(); c.frame(); if ( auto && gate.log.some( l => /stays on/.test( l ) ) ) break; }
 		if ( auto && c.kinds ) for ( let i = 0; i < 4000 && ! gate.twin.report().scenes.some( s => s.ready.length >= c.kinds ); i ++ ) { await turn(); c.frame(); } // both targets
@@ -171,15 +173,16 @@ window.run = async ( name, pictures ) => {
 		if ( c.late ) { c.late(); if ( c.later ) for ( let i = 0; i < ( auto ? c.later === true ? 5 : c.later : 1 ); i ++ ) { await turn(); c.frame(); } }
 		{ const g = r.getContext(); if ( g.drawingBufferWidth !== r.domElement.width ) gate?.log.push( `drawing buffer ${ g.drawingBufferWidth } of ${ r.domElement.width }` ); if ( g.drawingBufferWidth !== r.domElement.width ) console.warn( `${ auto } ${ g.drawingBufferWidth } of ${ r.domElement.width } lost ${ g.isContextLost() } error ${ g.getError() } n ${ n }` ); } const before = auto && gate.twin ? gate.twin.report() : null; c.frame(); const data = read( r, c ).slice(), after = auto && gate.twin ? gate.twin.report() : null;
 		let dark = null; if ( auto && gate.twin ) { const { backend } = gate.twin.gpu, { draw } = backend; backend.draw = function ( o, ...a ) { const m = o.material; if ( o.lightsNode.hasLights && ( m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial ) && m.isNodeMaterial !== true && ! /directDiffuse/.test( o.getNodeBuilderState().fragmentShader ) ) dark = `${ m.type } drawn by a shader without lights`; return draw.call( this, o, ...a ); }; const was = globalThis.__3RS.off; globalThis.__3RS.off = [ 'batch', 'bundles', 'record' ]; c.frame(); await turn(); c.frame(); globalThis.__3RS.off = was; backend.draw = draw; }
-		const out = { data, n, dark, side: after ? after.mixed > before.mixed ? 'mix' : ( after.gpu > before.gpu ? after.gl > before.gl ? 'both' : 'gpu' : 'gl' ) : 'gl', after, log: gate ? gate.log : [], want: c.want, why: c.why, not: c.not, built: after ? after.built - before.built : 0, same: c.same === undefined || after !== null && after.built - before.built <= c.same, rest: c.rest === undefined || after !== null && after.scenes.some( s => s.rest === c.rest ), lent: c.lent === undefined || after !== null && after.lent > before.lent === c.lent, edges: c.edges || ( c.want === 'mix' ? 0.004 : 0.001 ) }; // the share of pixels that may differ by more than 16: none to speak of where both use one GPU; WebGPU in software sets its edges a little otherwise; and between the two halves of a mixed scene there is one depth for a pixel
+		const out = { data, wrote: eye ? eye.wrote : {}, told: eye ? eye.told() : [], n, dark, side: after ? after.mixed > before.mixed ? 'mix' : ( after.gpu > before.gpu ? after.gl > before.gl ? 'both' : 'gpu' : 'gl' ) : 'gl', after, log: gate ? gate.log : [], want: c.want, why: c.why, not: c.not, built: after ? after.built - before.built : 0, same: c.same === undefined || after !== null && after.built - before.built <= c.same, rest: c.rest === undefined || after !== null && after.scenes.some( s => s.rest === c.rest ), lent: c.lent === undefined || after !== null && after.lent > before.lent === c.lent, edges: c.edges || ( c.want === 'mix' ? 0.004 : 0.001 ) }; // the share of pixels that may differ by more than 16: none to speak of where both use one GPU; WebGPU in software sets its edges a little otherwise; and between the two halves of a mixed scene there is one depth for a pixel
 		if ( c.end ) c.end();
 		r.dispose(); return out;
 
 	};
 	const a = await one( false ), b = await one( true ), d = { differ: 0, over2: 0, over16: 0, max: 0, of: a.data.length / 4 };
 	for ( let i = 0; i < a.data.length; i += 4 ) { let m = 0; for ( let k = 0; k < 4; k ++ ) m = Math.max( m, Math.abs( a.data[ i + k ] - b.data[ i + k ] ) ); if ( m ) d.differ ++; if ( m > 2 ) d.over2 ++; if ( m > 16 ) d.over16 ++; d.max = Math.max( d.max, m ); }
+	const wrote = b.told.filter( k => ! ( k in a.wrote ) ).map( k => `${ k } ${ b.wrote[ k ].n } x ${ b.wrote[ k ].as }` );
 	const why = b.after ? b.after.scenes.map( s => s.why ).filter( Boolean ) : [];
-	return { name, built: b.built, edges: b.edges, dark: b.dark, side: b.side, want: b.want, ok: b.dark === null && b.side === b.want && b.lent && b.same && b.rest && ( b.why === undefined || why.some( w => w.startsWith( b.why ) ) ) && ( b.not === undefined || b.after.scenes.some( s => s.not.includes( b.not ) ) ), why, ...d, log: b.log, not: b.after ? b.after.scenes.flatMap( s => s.not ) : [], pictures: pictures ? [ picture( a.data ), picture( b.data ) ] : null };
+	return { name, wrote, built: b.built, edges: b.edges, dark: b.dark, side: b.side, want: b.want, ok: wrote.length === 0 && b.dark === null && b.side === b.want && b.lent && b.same && b.rest && ( b.why === undefined || why.some( w => w.startsWith( b.why ) ) ) && ( b.not === undefined || b.after.scenes.some( s => s.not.includes( b.not ) ) ), why, ...d, log: b.log, not: b.after ? b.after.scenes.flatMap( s => s.not ) : [], pictures: pictures ? [ picture( a.data ), picture( b.data ) ] : null };
 
 };
 window.ready = true;

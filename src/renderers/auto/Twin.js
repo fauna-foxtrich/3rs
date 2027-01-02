@@ -5,6 +5,7 @@ import { shareUploads } from './uploads.js';
 import { MEMORY, need } from './memory.js';
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
 import { recordShown, userRan } from '../../wasm/record.js';
+import { materialWritten } from '../../wasm/pipestate.js';
 import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, PointLight, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
 
 const SCREEN = {}, RESCAN = 60, SOON = 6, LATER = 300, CLEAN = 200 /* renders */, OWN_SHADOW = 'customDepthMaterial: ', ONLY_SHADOW = 1 << 31; // a layer that only the cameras of shadows see
@@ -75,7 +76,7 @@ class Twin {
 		const library = gpu.library, from = library.fromMaterial;
 		library.fromMaterial = m => m.isLineMaterial === true && lineMaterial( this.GPU, m ) || from.call( library, m ) || new this.GPU.MeshBasicNodeMaterial(); // the picture of this one is thrown away
 
-		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.always = 4 << 20; glsl.install( gpu ); this.uploads = shareUploads( gpu ); gpu.backend.keepsArrays = true;
+		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.always = 4 << 20; glsl.install( gpu ); this.uploads = shareUploads( gpu, this.R ); gpu.backend.keepsArrays = true; gpu.sortsAsWebGL = true;
 		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; const own = R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; this.undo.push( () => { if ( R[ k ] === own ) R[ k ] = f; } ); }
 	 this.gate.translate = this.gate.translate || ( ( m, o, scene ) => glsl.translate( m, o, scene ) );
 
@@ -198,8 +199,17 @@ class Twin {
 		if ( this.gpu.library.getMaterialNodeClass( m.type ) === null ) return m.type + ( m.name ? ' ' + m.name : '' );
 		if ( m.isPointsMaterial === true && ( m.size !== 1 || m.sizeAttenuation === true ) ) return 'size of points';
 		if ( this.R.localClippingEnabled === true && m.clippingPlanes !== null && m.clippingPlanes.length > 0 ) return 'clippingPlanes of a material';
-		for ( const k in m ) { const t = m[ k ]; if ( t !== null && typeof t === 'object' && t.isTexture === true && t.isRenderTargetTexture === true && ! ( k === 'envMap' && t.isPMREMTexture === true && m.isMeshStandardMaterial === true ) ) return 'a render target as ' + k; }
+		for ( const k in m ) { const t = m[ k ]; if ( t !== null && typeof t === 'object' && t.isTexture === true && t.isRenderTargetTexture === true && ! ( k === 'envMap' && t.isPMREMTexture === true && m.isMeshStandardMaterial === true ) ) return 'a render target as ' + k; else if ( t !== null && typeof t === 'object' && t.isTexture === true && this.onlyThere( t ) ) return 'a picture that is let go after the upload'; }
 		return null;
+
+	}
+
+	/** Has WebGL got this texture, and nobody else any more? */
+	onlyThere( t ) {
+
+		if ( t.isRenderTargetTexture === true || t.version === 0 || t.mipmaps && t.mipmaps.length > 0 ) return false;
+		const i = Array.isArray( t.image ) ? t.image[ 0 ] : t.image, { backend } = this.gpu;
+		return ( i === null || i === undefined || i.data === null || i.width === 0 ) && this.R.properties.get( t ).__webglTexture !== undefined && ( backend.has( t ) === false || backend.get( t ).texture === undefined || this.gpu._textures.get( t ).version !== t.version );
 
 	}
 
@@ -214,6 +224,7 @@ class Twin {
 
 		if ( this.broken.has( o ) ) return 'its pipeline failed';
 		if ( o.isLineLoop === true ) return 'LineLoop';
+		if ( o.geometry !== undefined && letGo( o.geometry ) ) return 'arrays that are let go after the upload';
 		if ( o.customDepthMaterial !== undefined || o.customDistanceMaterial !== undefined ) { const why = this.glsl.caster( o, this.points ); if ( why !== null ) return OWN_SHADOW + why; }
 		if ( o.isLight === true && this.glsl.all !== true && this.GPU.knows( o ) === false ) return o.type;
 		return null;
@@ -439,7 +450,7 @@ class Twin {
 		this.sync( target ); this.bad = null; this.offenders.clear(); this.depth ++; this.drawing = true; this.direct = target === null;
 		scene.updateMatrixWorld(); if ( camera.parent === null ) camera.updateMatrixWorld();
 		for ( const l of known.lights ) this.caster( l, known.all ); this.dark = isUnlit( scene.overrideMaterial );
-		let p; const back = this.hide( scene, camera, target, known ); try { p = gpu.compileAsync( scene, this.seen( camera ) ); } finally { back(); this.dark = false; this.depth --; this.drawing = false; }
+		let p; const back = this.hide( scene, camera, target, known ); const whole = asItWas( scene, known.lights ); try { p = gpu.compileAsync( scene, this.seen( camera ) ); } catch ( e ) { whole(); p = Promise.reject( e ); } finally { back(); this.dark = false; this.depth --; this.drawing = false; }
 		p.then( () => {
 
 			known.all.compiling = false;
@@ -462,7 +473,8 @@ class Twin {
 		const calls = gpu.info.render.drawCalls, triangles = gpu.info.render.triangles, auto = scene.matrixWorldAutoUpdate;
 		const asked = this.shadowsFor( known, true ), back = this.hide( scene, camera, target, known ), seen = this.seen( camera ); scene.matrixWorldAutoUpdate = false; this.bad = null; this.offenders.clear(); this.late = false; this.direct = target === null; this.depth ++; this.drawing = true;
 		this.dark = isUnlit( scene.overrideMaterial );
-		try { gpu.render( scene, seen ); } finally { this.dark = false; back(); asked(); this.depth --; this.drawing = false; scene.matrixWorldAutoUpdate = auto; }
+		const whole = asItWas( scene, known.lights );
+		try { gpu.render( scene, seen ); } catch ( e ) { whole(); this.die( 'it threw: ' + ( e && e.stack || e ) ); } finally { this.dark = false; back(); asked(); this.depth --; this.drawing = false; scene.matrixWorldAutoUpdate = auto; } // what the app's own callbacks throw, they throw again for WebGL
 		if ( known.rest.size > 0 && gpu._renderLists.get( scene, seen, gpu.lighting ).transparent.length > 0 ) this.bad = this.bad || 'became transparent';
 		if ( this.dead !== undefined ) return false;
 		if ( this.stopped( scene, known ) ) { // what it stumbled over is WebGL's now: the same frame once more
@@ -503,12 +515,21 @@ class Twin {
 	/** What WebGL will draw is not in WebGPU's picture, but its shadow is. */
 	hide( scene, camera, target, known ) {
 
-		if ( this.layered( target, known ) === false ) return () => {};
+		const own = this.keep( scene.overrideMaterial ); if ( this.layered( target, known ) === false ) return own;
 		const { rest, lights } = known, masks = [], cameras = [], { background } = scene, { mask } = camera.layers, shadows = this.R.shadowMap.enabled;
 		for ( const o of rest ) { masks.push( o.layers.mask ); o.layers.mask = shadows && o.castShadow === true && ( o.layers.mask & mask ) !== 0 ? ONLY_SHADOW : 0; }
 		if ( shadows && rest.size > 0 ) for ( const light of lights ) { const l = ( this.slots.get( light ) || light ).shadow.camera.layers; cameras.push( l.mask ); l.mask = ( ( l.mask & 0xFFFFFFFE ) === 0 ? mask : l.mask ) | ONLY_SHADOW; }
 		scene.background = null; this.mixing = true;
-		return () => { let i = 0; for ( const o of rest ) o.layers.mask = masks[ i ++ ]; i = 0; if ( cameras.length > 0 ) for ( const light of lights ) ( this.slots.get( light ) || light ).shadow.camera.layers.mask = cameras[ i ++ ]; scene.background = background; this.mixing = false; };
+		return () => { let i = 0; for ( const o of rest ) o.layers.mask = masks[ i ++ ]; i = 0; if ( cameras.length > 0 ) for ( const light of lights ) ( this.slots.get( light ) || light ).shadow.camera.layers.mask = cameras[ i ++ ]; scene.background = background; this.mixing = false; own(); };
+
+	}
+
+	/** three writes into `scene.overrideMaterial` what each object's own material has of a few things, and WebGPURenderer leaves the last there. */
+	keep( m ) {
+
+		if ( m === null || m.isNodeMaterial === true ) return none;
+		const was = LENT.map( k => Object.hasOwn( m, k ) ? m[ k ] : none );
+		return () => { LENT.forEach( ( k, i ) => { if ( was[ i ] !== none ) m[ k ] = was[ i ]; else delete m[ k ]; } ); materialWritten( m ); };
 
 	}
 
@@ -784,6 +805,13 @@ report() { return { ...this.count, bytes: this.held.bytes, dead: this.dead, log:
 const variant = o => ( o.isInstancedMesh ? 2 : 0 ) + ( o.isSkinnedMesh ? 1 : 0 );
 const asWebGL = ( a, b ) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.material.id - b.material.id || variant( a.object ) - variant( b.object ) || a.z - b.z || a.id - b.id;
 asWebGL.byMaterial = true; // the kernel sorts so itself ( src/wasm/project.js )
+
+const none = () => {}, LENT = [ '_alphaTest', 'transparent', 'alphaMap', 'displacementMap', 'displacementScale', 'displacementBias', 'colorNode', 'depthNode', 'positionNode' ];
+
+const letGo = ( { index, attributes } ) => { if ( index && index.array === null ) return true; for ( const k in attributes ) { const a = attributes[ k ]; if ( ( a.isInterleavedBufferAttribute === true ? a.data : a ).array === null ) return true; } return false; };
+
+/** three takes these out of a scene while it draws a shadow map or a target of its own, and puts them back at the end: if something throws on the way, we do. */
+const asItWas = ( scene, lights ) => { const { background, environment, overrideMaterial, name } = scene, masks = lights.map( l => l.shadow.camera.layers.mask ); return () => { Object.assign( scene, { background, environment, overrideMaterial, name } ); if ( scene.backgroundNode === null ) scene.backgroundNode = undefined; lights.forEach( ( l, i ) => { l.shadow.camera.layers.mask = masks[ i ]; } ); }; };
 
 const shown = o => { for ( let p = o; p !== null; p = p.parent ) if ( p.visible === false ) return false; return true; };
 

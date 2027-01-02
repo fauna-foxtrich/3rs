@@ -174,6 +174,28 @@ export const cases = {
 		return { ok, pictures, log };
 
 	},
+	async 'arrays and pictures let go after the upload'() { // as three's documents advise to save memory: WebGPU comes later and finds nothing to draw them from. Then they are WebGL's
+
+		const pictures = [], log = []; let ok = true, same = null;
+		const world = () => {
+
+			const c = scene( true, 20 ), g = new THREE.TorusGeometry( 1, 0.3 ), m = new THREE.MeshStandardMaterial( { color: 0xffcc44 } ), o = new THREE.Mesh( g, m ); o.position.set( 0, 0.5, 4 ); g.computeBoundingSphere(); g.computeBoundingBox();
+			for ( const k in g.attributes ) g.attributes[ k ].onUpload( function () { this.array = null; } ); g.index.onUpload( function () { this.array = null; } );
+			const map = new THREE.DataTexture( new Uint8Array( 64 * 64 * 4 ).fill( 200 ), 64, 64 ); map.needsUpdate = true; map.onUpdate = t => { t.image = { data: null, width: 64, height: 64 }; };
+			const p = new THREE.Mesh( new THREE.PlaneGeometry( 1, 1 ), new THREE.MeshBasicMaterial( { map } ) ); p.position.set( - 2, 1.5, 4 ); c.s.add( o, p ); return c;
+
+		};
+		for ( const auto of [ false, on ] ) { const c = world(), r = make( auto ); for ( let i = 0; i < 100; i ++ ) { await turn(); r.render( c.s, c.camera ); } if ( auto === false ) same = off( read( r ) ); else { pictures.push( same( read( r ), 'after 100 renders' ) ); ok = byGPU( r ) > 10; log.push( byGPU( r ), ...r._auto.log, JSON.stringify( r._auto.twin.report().scenes.map( s => [ s.rest, s.mixed ] ) ) ); } r.dispose(); }
+		return { ok, pictures, log };
+
+	},
+	async 'something throws on WebGPU\'s side'() { // the app must not see it, and has its picture in the same frame
+
+		const pictures = [], same = await plain(), c = scene(), r = make( on ); let ok = await until( r, c ); const { gpu } = r._auto.twin, { backend } = gpu, { draw } = backend; let n = 0;
+		backend.draw = function ( ...a ) { if ( ++ n === 40 ) throw new Error( 'a fault of ours' ); return draw.apply( this, a ); }; globalThis.__3RS.off = [ 'bundles', 'record', 'batch' ]; r.render( c.s, c.camera ); pictures.push( same( read( r ), 'that frame' ) ); delete globalThis.__3RS.off;
+		const by = byGPU( r ); for ( let i = 0; i < 5; i ++ ) { await turn(); r.render( c.s, c.camera ); pictures.push( same( read( r ), `${ i } later` ) ); } ok = ok && n >= 40 && byGPU( r ) === by && c.s.overrideMaterial === null; const log = [ ...r._auto.log ]; r.dispose(); return { ok, pictures, log };
+
+	},
 	async 'scenes given up, the renderer stays'() {
 
 		const same = await plain(), r = make( on ), pictures = [], left = []; let ok = true;

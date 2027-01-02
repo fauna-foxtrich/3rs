@@ -49,7 +49,7 @@ function picture( t ) {
 export function need( scene, pixels, gpu = null ) {
 
 	const seen = new Set(); let bytes = pixels * 44; // the canvas: four samples of colour and depth, and what they become
-	const attribute = a => { const b = a && ( a.isInterleavedBufferAttribute === true ? a.data : a ); if ( ! b || b.array === undefined || seen.has( b ) ) return; seen.add( b ); if ( gpu === null || gpu._attributes.has( b ) === false ) bytes += b.array.byteLength; };
+	const attribute = a => { const b = a && ( a.isInterleavedBufferAttribute === true ? a.data : a ); if ( ! b || ! b.array || seen.has( b ) ) return; seen.add( b ); if ( gpu === null || gpu._attributes.has( b ) === false ) bytes += b.array.byteLength; };
 	const texture = t => { if ( ! t || t.isTexture !== true || seen.has( t ) ) return; seen.add( t ); if ( gpu === null || gpu.backend.has( t ) === false || gpu.backend.get( t ).texture === undefined ) bytes += picture( t ); };
 	texture( scene.background ); texture( scene.environment );
 	scene.traverseVisible( o => {
