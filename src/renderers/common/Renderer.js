@@ -1,7 +1,7 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
-import { batchList, batchListEnd, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
+import { batchList, batchFew, batchListEnd, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
@@ -3866,7 +3866,7 @@ class Renderer {
 		this._opaqueOf = null;
 		if ( this._batcher !== null ) { this._batcher.flush(); this._batcher.plan = plan; }
 		if ( plan !== null ) { plan.busy ++; this._batcher.active.push( plan ); }
-		const dull = plan !== null && plan.dull > 0, outerIdle = dull && this._batcher.idle, single = plan === null ? 0 : this._batcher.single; let items = 0, made = plan === null ? 0 : plan.made;
+		const dull = plan !== null ? plan.dull > 0 : this._batcher !== null && batchFew( renderList.length ), outerIdle = this._batcher !== null && this._batcher.idle, single = plan === null ? 0 : this._batcher.single; let items = 0, made = plan === null ? 0 : plan.made;
 
 		try {
 
@@ -3878,7 +3878,7 @@ class Renderer {
 				else {
 
 					const { object, geometry, material, group, clippingContext } = item;
-					if ( dull ) this._batcher.idle = true;
+					if ( this._batcher !== null ) this._batcher.idle = dull;
 					items ++;
 
 					this._currentRenderObjectFunction( object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId );
@@ -3892,8 +3892,8 @@ class Renderer {
 
 		} finally {
 
-			if ( plan !== null ) { this._batcher.active.pop(); if ( dull ) this._batcher.idle = outerIdle; batchListEnd( plan, items, this._batcher.single - single ); }
-			if ( this._batcher !== null ) { if ( outerPlan !== plan ) this._batcher.flush(); this._batcher.plan = outerPlan; }
+			if ( plan !== null ) { this._batcher.active.pop(); batchListEnd( plan, items, this._batcher.single - single ); }
+			if ( this._batcher !== null ) { if ( outerPlan !== plan ) this._batcher.flush(); this._batcher.plan = outerPlan; this._batcher.idle = outerIdle; }
 
 		}
 

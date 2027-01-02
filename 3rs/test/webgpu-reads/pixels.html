@@ -29,7 +29,7 @@ window.play = async ( name, tree, pool, both ) => {
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );
 	// a texture of our own for the canvas: presenting one takes a headless Chrome's software GPU process down
 	const tex = device.createTexture( { size: [ W, H ], format: navigator.gpu.getPreferredCanvasFormat(), usage: 0x10 | 0x4 | 0x1 } ), out = device.createBuffer( { size: 1280 * H, usage: 1 | 8 } );
-	globalThis.__3RS ??= {}; __3RS.webgpuPool = pool; if ( location.hash === '#nobatch' ) __3RS.off = [ 'batch' ];
+	globalThis.__3RS ??= {}; __3RS.webgpuPool = pool; if ( location.hash.startsWith( '#off=' ) ) __3RS.off = location.hash.slice( 5 ).split( ',' ); if ( location.search === '?few' ) __3RS.batchFew = 1;
 	const renderer = new T.WebGPURenderer( { canvas, device, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( W, H, false ); renderer.shadowMap.enabled = true; renderer.setClearColor( 0x203040 );
 	renderer.onError = e => refused.push( { frame, message: 'onError ' + String( e.message ).slice( 0, 300 ) } );
@@ -58,7 +58,7 @@ window.play = async ( name, tree, pool, both ) => {
 		for ( let i = 0; i < px.length; i ++ ) { h = Math.imul( h ^ px[ i ], 16777619 ); if ( px[ i ] !== px[ 0 ] ) blank = false; }
 		let differ; // pixels, and the largest step of a channel
 		if ( tree === '/@stock/' ) stockFrames.px.push( px.slice() );
-		else if ( stockFrames.name === name && stockFrames.px[ f ] !== undefined ) { const was = stockFrames.px[ f ]; differ = { n: 0, most: 0 }; for ( let i = 0; i < px.length; i ++ ) if ( px[ i ] !== was[ i ] ) { differ.n ++; for ( let k = 0; k < 32; k += 8 ) differ.most = Math.max( differ.most, Math.abs( ( px[ i ] >>> k & 255 ) - ( was[ i ] >>> k & 255 ) ) ); } }
+		else if ( stockFrames.name === name && stockFrames.px[ f ] !== undefined ) { const was = stockFrames.px[ f ]; differ = { n: 0, most: 0 }; for ( let i = 0; i < px.length; i ++ ) if ( px[ i ] !== was[ i ] ) { differ.n ++; if ( differ.n < 9 ) ( differ.at ??= [] ).push( `${i % W},${i / W | 0}: ${was[ i ].toString( 16 )} ${px[ i ].toString( 16 )}` ); for ( let k = 0; k < 32; k += 8 ) differ.most = Math.max( differ.most, Math.abs( ( px[ i ] >>> k & 255 ) - ( was[ i ] >>> k & 255 ) ) ); } }
 		out.unmap(); let g = 2166136261;
 		if ( both ) {
 

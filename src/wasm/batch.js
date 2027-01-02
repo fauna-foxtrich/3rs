@@ -511,6 +511,9 @@ export function batchList( list, context, batcher, renderId ) {
 
 }
 
+/** So short a list is drawn one by one: looking for runs costs more than they save ( Mac: 16 objects 0.02 ms more, 64 objects 0.04 less ). */
+export const batchFew = rows => rows < 32 && small() === false;
+
 /** The list is drawn: of `items` rows with an item of their own, `single` were drawn by themselves after all. Then asking for each is not worth it for a while. */
 export function batchListEnd( plan, items, single ) {
 

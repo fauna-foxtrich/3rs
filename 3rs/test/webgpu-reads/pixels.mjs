@@ -4,6 +4,7 @@
 //   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] ( N of each kind ) [--stock DIR] [--real] [--nopool] [--both] [--lists] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --lists: the scenes of ../webgpu-lists too, its cases and --random N of its programs
 //   --batches: only the scenes of batches.mjs, and --random N of its programs ( 60 )
+//   --off a,b: without these paths ( __3RS.off ); --few: each instance a draw of its own ( __3RS.batchFew ): is a difference the order's, the shader's or the instanced draw's?
 //   --nobatch: without instanced draws of ordinary meshes ( WebGPUBatcher.js ). With them a picture may differ in FEW pixels by one step of a channel: counted, and printed
 //   --both: a WebGLRenderer in the same page draws the same scene in turn with the other ( both.mjs ); both pictures are compared
 // Chrome's software adapter, or with --real the machine's own (Mac). CHROME, PUPPETEER_FROM as in bench-webgpu/run.mjs.
@@ -48,7 +49,7 @@ for ( let k = 0; k < names.length; k ++ ) {
 		await browser?.close(); reload = false;
 		last = {}; lastBatches = {}; lastGL = {}; lastRecords = {}; lastPipes = {};
 		browser = await puppeteer.launch( { headless: 'new', args: flags, executablePath: process.env.CHROME || undefined, protocolTimeout: 300000 } );
-		page = await browser.newPage(); await page.goto( `http://127.0.0.1:${port}/@here/pixels.html${args.includes( '--nobatch' ) ? '#nobatch' : ''}` ); await page.waitForFunction( () => window.ready );
+		page = await browser.newPage(); await page.goto( `http://127.0.0.1:${port}/@here/pixels.html${args.includes( '--few' ) ? '?few' : ''}${args.includes( '--nobatch' ) ? '#off=batch' : opt( 'off' ) ? '#off=' + opt( 'off' ) : ''}` ); await page.waitForFunction( () => window.ready );
 
 	}
 
