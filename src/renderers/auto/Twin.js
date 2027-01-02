@@ -1,7 +1,7 @@
 // The WebGPU side of attach.js. A spike: what it declines is in `vet*`, each with its reason in `report()`.
 // three/webgpu and ShaderChunk are handed in by attach.js: imported here they would make Rollup cut the built files differently.
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
-import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
+import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
 
 const SCREEN = {}, RESCAN = 60, SOON = 6, LATER = 300, OWN_SHADOW = 'customDepthMaterial: ', ONLY_SHADOW = 1 << 31; // a layer that only the cameras of shadows see
 const _toGL = /*@__PURE__*/ new Matrix4(), _v2 = new Vector2(), _v2b = new Vector2(), _v4 = new Vector4(), _color = new Color(), _toGPU = /*@__PURE__*/ new Matrix4().set( 1, 0, 0, 0, 0, - 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 ); // depth from 0 to 1, and upside down: the samples of a pixel lie mirrored in y in the two, and so its edges come out as WebGL's
@@ -19,12 +19,13 @@ class Twin {
 		this.gpu.toneMapping = NoToneMapping; this.gpu.outputColorSpace = ColorManagement.workingColorSpace; // done in the materials, as WebGL does: see outputContext
 		this.refused = parameters.outputBufferType !== undefined && parameters.outputBufferType !== UnsignedByteType ? 'outputBufferType' : parameters.reversedDepthBuffer === true ? 'reversedDepthBuffer' : null;
 		this.scenes = new WeakMap(); this.all = new WeakMap(); this.names = []; this.offenders = new Set(); this.late = false; // what is known of each scene
+		this.loans = new WeakMap(); // see lent
 		this.gpuDrew = new WeakMap(); // target -> [ scene, camera ]: its colour came from WebGPU, its depth did not come
 		this.clear = new WeakMap(); // target -> cleared since anything was drawn
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
 		this.cameras = new WeakMap(); this.contexts = new Map(); this.mirrors = new WeakMap(); this.maps = new WeakMap(); this.pmrems = new WeakMap(); this.floats = {};
 		this.stumbles = 0; this.pausedUntil = 0;
-		this.count = { late: 0, draws: 0, gpu: 0, gl: 0, mixed: 0, bridged: 0, compiled: 0 };
+		this.count = { lent: 0, late: 0, draws: 0, gpu: 0, gl: 0, mixed: 0, bridged: 0, compiled: 0 };
 
 	}
 
@@ -55,7 +56,9 @@ class Twin {
 		const library = gpu.library, from = library.fromMaterial;
 		library.fromMaterial = m => m.isLineMaterial === true && lineMaterial( this.GPU, m ) || from.call( library, m ) || new this.GPU.MeshBasicNodeMaterial(); // the picture of this one is thrown away
 
-		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.install( gpu ); this.gate.translate = this.gate.translate || ( ( m, o, scene ) => glsl.translate( m, o, scene ) );
+		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.install( gpu );
+		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; }
+	 this.gate.translate = this.gate.translate || ( ( m, o, scene ) => glsl.translate( m, o, scene ) );
 
 		const nodes = gpu._nodes; // also when compiling, which goes on between frames
 		for ( const k of [ 'updateEnvironment', 'updateBackground' ] ) { const f = nodes[ k ]; nodes[ k ] = scene => { const back = this.lend( scene ); try { return f.call( nodes, scene ); } finally { back(); } }; }
@@ -267,7 +270,38 @@ class Twin {
 
 		if ( this.depth > 0 ) return;
 		const at = this.R.getRenderTarget() || SCREEN, had = this.clear.get( at ) || { color: false, depth: false };
-		this.clear.set( at, { color: had.color || color, depth: had.depth || depth } );
+		this.clear.set( at, { color: had.color || color, depth: had.depth || depth } ); this.touched( at );
+
+	}
+
+	/** WebGL has changed what is in this target: WebGPU's picture of it is not the same any more. */
+	touched( at ) { const drew = this.gpuDrew.get( at ); if ( drew !== undefined ) drew[ 3 ] = false; }
+
+	/** A picture that WebGPU alone has drawn is there on its side too: what reads it needs no copy. Null: it is WebGL's. For a depth, a float texture: WebGPU would compare it, or give one number. */
+	lent( v ) {
+
+		const t = v.renderTarget, drew = t ? this.gpuDrew.get( t ) : undefined;
+		if ( drew === undefined || drew[ 3 ] !== true || t === this.R.getRenderTarget() || v.generateMipmaps === true || ( v.isDepthTexture === true ? t.samples > 0 : t.depthTexture !== null ) ) return null; // with a depth texture the background is WebGL's
+		const m = this.mirror( t ), { backend } = this.gpu, from = backend.get( v.isDepthTexture === true ? this.gpu._textures.get( m ).depthTexture : m.texture ).texture; if ( from === undefined ) return null;
+		let l = this.loans.get( v );
+		if ( l === undefined || l.from !== from ) {
+
+			if ( l !== undefined ) l.end();
+			const own = v.isDepthTexture === true ? this.device.createTexture( { size: [ t.width, t.height ], format: 'r32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING } ) : null, texture = new ExternalTexture( own || from );
+			for ( const k of [ 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy' ] ) texture[ k ] = v[ k ];
+			texture.type = own ? FloatType : v.type; texture.format = own ? RedFormat : RGBAFormat; if ( own ) texture.magFilter = texture.minFilter = NearestFilter;
+			l = { from, own, texture, drew: null, end: () => { texture.dispose(); if ( own ) own.destroy(); } }; if ( this.loans.has( v ) === false ) v.addEventListener( 'dispose', () => { this.loans.get( v )?.end(); this.loans.delete( v ); } ); this.loans.set( v, l );
+
+		}
+		if ( l.own !== null && l.drew !== drew ) {
+
+			const e = this.device.createCommandEncoder(), pipeline = this.packing( 0 ), pass = e.beginRenderPass( { colorAttachments: [ { view: l.own.createView(), loadOp: 'clear', storeOp: 'store' } ] } );
+			pass.setPipeline( pipeline ); pass.setBindGroup( 0, this.device.createBindGroup( { layout: pipeline.getBindGroupLayout( 0 ), entries: [ { binding: 0, resource: from.createView( { aspect: 'depth-only' } ) } ] } ) ); pass.draw( 3 ); pass.end();
+			this.device.queue.submit( [ e.finish() ] ); l.drew = drew;
+
+		}
+		this.count.lent ++;
+		return l.texture;
 
 	}
 
@@ -358,7 +392,7 @@ class Twin {
 		this.count.draws += gpu.info.render.drawCalls - calls;
 		render.calls += gpu.info.render.drawCalls - calls; render.triangles += gpu.info.render.triangles - triangles;
 		R.shadowMap.needsUpdate = false;
-		this.gpuDrew.set( at, [ scene, camera, known ] ); this.count.gpu ++; known.all.gpu ++;
+		this.gpuDrew.set( at, [ scene, camera, known, known.rest.size === 0 && at !== SCREEN ] ); this.count.gpu ++; known.all.gpu ++;
 		return true;
 
 	}
@@ -466,9 +500,10 @@ class Twin {
 
 	}
 
-	packing( samples ) { // one depth for a pixel, in three bytes: the mean of the samples on its nearest surface ( within a twentieth of the distance ). So at the rim of an object, WebGL's are in front of all of the pixel or of none of it
+	packing( samples ) { // samples 0: as it is, for lent(). Else one depth for a pixel, in three bytes: the mean of the samples on its nearest surface ( within a twentieth of the distance ). So at the rim of an object, WebGL's are in front of all of the pixel or of none of it
 
 		const key = 'pack' + samples; if ( this.floats[ key ] !== undefined ) return this.floats[ key ];
+		if ( samples === 0 ) { const module = this.device.createShaderModule( { code: '@group(0) @binding(0) var d : texture_depth_2d; @vertex fn v( @builtin(vertex_index) i : u32 ) -> @builtin(position) vec4f { return vec4f( f32( ( i << 1 ) & 2 ) * 2. - 1., f32( i & 2 ) * 2. - 1., 0., 1. ); } @fragment fn f( @builtin(position) p : vec4f ) -> @location(0) vec4f { return vec4f( textureLoad( d, vec2i( p.xy ), 0 ), 0., 0., 1. ); }' } ); return this.floats[ key ] = this.device.createRenderPipeline( { layout: 'auto', vertex: { module }, fragment: { module, targets: [ { format: 'r32float' } ] } } ); }
 		const many = samples > 1, module = this.device.createShaderModule( { code: `@group(0) @binding(0) var d : texture_depth_${ many ? 'multisampled_' : '' }2d;
 			@vertex fn v( @builtin(vertex_index) i : u32 ) -> @builtin(position) vec4f { return vec4f( f32( ( i << 1 ) & 2 ) * 2. - 1., f32( i & 2 ) * 2. - 1., 0., 1. ); }
 			@fragment fn f( @builtin(position) p : vec4f ) -> @location(0) vec4f { let s = ${ many ? samples : 1 }; var near = 1.; for ( var i = 0; i < s; i ++ ) { near = min( near, textureLoad( d, vec2i( p.xy ), i ) ); }

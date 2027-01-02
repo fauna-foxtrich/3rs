@@ -59,7 +59,7 @@ export class GLSLMaterials {
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
-		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.pointCameras = new WeakMap(); this.draws = new WeakMap(); this.own = () => false; /* caller: is this texture drawn by WebGPU itself */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
+		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.pointCameras = new WeakMap(); this.draws = new WeakMap(); this.own = () => false; /* caller: is this texture drawn by WebGPU itself */ this.lend = () => null; /* caller: what WebGPU can read in place of this picture of a target, now; its rows as in WebGL */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
 
 	}
 
@@ -145,7 +145,9 @@ export class GLSLMaterials {
 
 	copy( v ) { // null: `stand` has it as it is now
 
-		const target = v.renderTarget, n = target ? this.draws.get( target ) || 0 : 0, old = this.stand.get( v ); if ( old !== undefined && ( old.n === undefined || old.n === n ) ) return null;
+		const lent = this.lend( v ); if ( lent !== null ) { this.stand.set( v, { n: - 1, texture: lent } ); return null; }
+		const target = v.renderTarget, n = target ? this.draws.get( target ) || 0 : 0; let old = this.stand.get( v ); if ( old !== undefined && old.n === - 1 ) { this.stand.delete( v ); old = undefined; }
+		 if ( old !== undefined && ( old.n === undefined || old.n === n ) ) return null;
 		const C = { [ RGBAFormat ]: 4, [ RGFormat ]: 2, [ RedFormat ]: 1 }[ v.format ], A = { [ UnsignedByteType ]: Uint8Array, [ HalfFloatType ]: Uint16Array, [ FloatType ]: Float32Array }[ v.type ];
 		if ( ! target || target.isWebGLCubeRenderTarget === true || v.isCubeTexture === true || v.isDepthTexture === true || target.depth > 1 || v.mapping === 306 || C === undefined || A === undefined ) return 'is drawn by WebGL';
 		if ( n > COPIES ) return 'is drawn by WebGL again and again';
@@ -328,7 +330,7 @@ function nodeClasses( GPU, glsl ) {
 
 				if ( t.name === 'boneTexture' ) continue;
 				let v = t.light !== undefined ? t.index < 0 ? lights[ t.light ] : lights[ t.light ][ t.index ] : valueOf( u, t.name );
-				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment )?.texture || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && v.isRenderTargetTexture === true && t.light === undefined && glsl.own( v ) === false ) { const why = glsl.copy( v ); if ( why !== null ) { glsl.fail( m, `${ t.name } ${ why }` ); continue; } v = glsl.stand.get( v ).texture; }
+				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment )?.texture || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && ( v.isRenderTargetTexture === true || v.isDepthTexture === true ) && t.light === undefined && glsl.own( v ) === false ) { const why = glsl.copy( v ); if ( why !== null ) { glsl.failed = `${ t.name } ${ why }`; continue; } /* WebGL drew it this time: no lasting verdict */ v = glsl.stand.get( v ).texture; }
 				if ( v !== null && v !== undefined && v.isTexture !== true && v.texture ) v = v.texture;
 				t.node.value = v || glsl.empty[ t.shape ];
 
