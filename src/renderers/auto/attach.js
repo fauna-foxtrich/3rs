@@ -5,12 +5,11 @@
 // there, and the picture is put into the WebGL framebuffer where WebGL would have drawn it. So nothing has to be decided early, and nothing
 // has to be taken back later: whatever WebGPU cannot do is drawn by WebGL, in the same call of render().
 //
-// This part is in every bundle and does nothing but hand over; the rest ( Twin.js, three/webgpu ) is fetched when the switch is on.
+// This part is in every bundle and does nothing but hand over; the rest ( gpu.js: Twin.js, and of three/webgpu what it uses ) is fetched when the switch is on.
 
 import { Vector2 } from '../../math/Vector2.js';
 import { ShaderChunk } from '../shaders/ShaderChunk.js';
 
-let device = null;
 const chunks = /*@__PURE__*/ Object.entries( ShaderChunk ); // as they are before any app can edit them
 
 export function attachTwin( renderer, parameters ) {
@@ -53,8 +52,9 @@ export function attachTwin( renderer, parameters ) {
 	gate.start = () => {
 
 		gate.start = null; const t = performance.now();
-		Promise.all( [ import( './Twin.js' ), import( '../../Three.WebGPU.js' ), device === null ? device = open( renderer, gate ) : device ] ).then( async ( [ { Twin }, GPU, device ] ) => {
+		import( './gpu.js' ).then( async ( { Twin, GPU, open } ) => {
 
+			const device = await open( renderer, gate );
 			if ( gate.disposed === true ) return;
 			const twin = new Twin( renderer, parameters, gl, gate, GPU, device );
 			await twin.init();
@@ -90,28 +90,5 @@ function load( renderer, gate ) {
 		return s.on;
 
 	};
-
-}
-
-/** One device for all renderers of a page. No compatibility adapter: it has less than WebGL here. */
-async function open( renderer, gate ) {
-
-	const adapter = await navigator.gpu.requestAdapter( { powerPreference: 'high-performance' } );
-	if ( adapter === null ) throw new Error( 'no WebGPU adapter' );
-	const { info } = adapter, g = renderer.getContext(), e = g.getExtension( 'WEBGL_debug_renderer_info' ), name = String( g.getParameter( e === null ? g.RENDERER : e.UNMASKED_RENDERER_WEBGL ) );
-	const software = /swiftshader|llvmpipe|lavapipe|basic render/i, words = [ info.vendor, info.architecture, info.description ].join( ' ' );
-	gate.log.push( `WebGPU on ${ words }; WebGL on ${ name }` );
-	if ( gate.any === false ) { // tests draw in software
-
-		if ( ( info.isFallbackAdapter === true || adapter.isFallbackAdapter === true || software.test( words ) ) ) throw new Error( 'WebGPU is a software renderer here' );
-		const maker = [ /nvidia/i, /\bamd\b|\bati\b|radeon/i, /intel/i, /apple/i, /qualcomm|adreno/i, /\barm\b|mali/i ], a = maker.findIndex( m => m.test( words ) ), b = maker.findIndex( m => m.test( name ) );
-		if ( a !== - 1 && b !== - 1 && a !== b ) throw new Error( 'WebGPU is on another card than WebGL' );
-
-	}
-	const { limits } = adapter, requiredLimits = {};
-	for ( const k of [ 'maxTextureDimension2D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage' ] ) requiredLimits[ k ] = limits[ k ]; // as much as WebGL would take
-	const d = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits } );
-	d.lost.then( () => { device = null; } );
-	return d;
 
 }
