@@ -2,11 +2,27 @@
 // export of three, and where the app and the twin share a module, in the app's own file.
 export { Twin } from './Twin.js';
 import { WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, NodeMaterial, Node, UniformNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType } from '../../Three.WebGPU.js';
+import RectAreaLightNode from '../../nodes/lighting/RectAreaLightNode.js';
+import SpotLightNode from '../../nodes/lighting/SpotLightNode.js';
+import PointLightNode from '../../nodes/lighting/PointLightNode.js';
+import DirectionalLightNode from '../../nodes/lighting/DirectionalLightNode.js';
+import HemisphereLightNode from '../../nodes/lighting/HemisphereLightNode.js';
+import AmbientLightNode from '../../nodes/lighting/AmbientLightNode.js';
 import { nodeObject, vec3, vec4, float, referenceAttribute, output, renderOutput, mix, workingToColorSpace } from '../../Three.Nodes.js';
 
 export const GPU = {
 	WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, Node, NodeMaterial, UniformNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType,
 	TSL: { nodeObject, vec3, vec4, float, referenceAttribute, output, renderOutput, mix, workingToColorSpace }
+};
+
+/** The app's lights are of its own classes, and three asks the class for its node. The file as built has none of them in common with the app ( utils/build/auto.js ). Returns whether there is a node for it: not if another copy of three's WebGPU side gave it one. */
+const LIGHTS = { isRectAreaLight: RectAreaLightNode, isSpotLight: SpotLightNode, isPointLight: PointLightNode, isDirectionalLight: DirectionalLightNode, isHemisphereLight: HemisphereLightNode, isAmbientLight: AmbientLightNode };
+GPU.knows = light => {
+
+	const node = light._lightNode; if ( node !== undefined ) return node.prototype instanceof Node;
+	for ( const k in LIGHTS ) if ( light[ k ] === true ) { Object.getPrototypeOf( light )._lightNode = LIGHTS[ k ]; return true; }
+	return false;
+
 };
 
 let device = null;
@@ -30,7 +46,7 @@ async function make( renderer, gate ) {
 	const { limits } = adapter, requiredLimits = {};
 	for ( const k of [ 'maxTextureDimension2D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage' ] ) requiredLimits[ k ] = limits[ k ]; // as much as WebGL would take
 	const d = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits } );
-	d.lost.then( () => { device = null; } );
+	d.lost.then( i => { device = null; gate.log.push( `the WebGPU device is gone: ${ i.reason } ${ i.message }` ); } );
 	return d;
 
 }

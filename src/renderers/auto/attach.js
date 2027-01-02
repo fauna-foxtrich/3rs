@@ -9,6 +9,7 @@
 
 import { Vector2 } from '../../math/Vector2.js';
 import { ShaderChunk } from '../shaders/ShaderChunk.js';
+import { fetchGPU } from './lazy.js';
 
 const chunks = /*@__PURE__*/ Object.entries( ShaderChunk ); // as they are before any app can edit them
 
@@ -52,7 +53,7 @@ export function attachTwin( renderer, parameters ) {
 	gate.start = () => {
 
 		gate.start = null; const t = performance.now();
-		import( './gpu.js' ).then( async ( { Twin, GPU, open } ) => {
+		fetchGPU().catch( e => { console.warn( '3rs: three.auto.js did not load, WebGL draws everything. ' + e ); throw e; } ).then( async ( { Twin, GPU, open } ) => {
 
 			const device = await open( renderer, gate );
 			if ( gate.disposed === true ) return;

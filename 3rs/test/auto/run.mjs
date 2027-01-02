@@ -1,5 +1,5 @@
 // The twin ( src/renderers/auto ) against plain WebGL: node 3rs/test/auto/run.mjs BUILD [case ...] [--pictures DIR]
-//   BUILD   a folder with a built package: build/three.module.js, three.auto.js, three.webgpu.js ... and examples/jsm
+//   BUILD   a folder with a built package: build/three.module.js, three.auto.js, webgpu.wasm ... and examples/jsm
 // Needs a GPU with WebGPU. CHROME, PUPPETEER_FROM: a browser, and a package.json puppeteer can be had from. GATE_PORT ( 8961 )
 import { createRequire } from 'node:module'; import path from 'node:path'; import http from 'node:http'; import fs from 'node:fs';
 const argv = process.argv.slice( 2 ), i = argv.indexOf( '--pictures' ), shots = i < 0 ? null : argv.splice( i, 2 )[ 1 ], [ build, ...only ] = argv, PORT = Number( process.env.GATE_PORT || 8961 );

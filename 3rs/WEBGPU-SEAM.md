@@ -440,3 +440,17 @@ the WebGL framebuffer or target inside the same `render()`. WebGL draws from the
 - *Tone mapping and colour space* belong to the materials, before blending, as in WebGL (`outputContext`).
 - *The passage* (`texImage2D` of an `OffscreenCanvas`) is tested once with known values; where it gives others (Chrome on Linux over Vulkan gives black), everything stays on WebGL.
 - It costs a millisecond or two a frame, more on large canvases, and memory twice. Worth it only under load: a rule for that is missing here, and so is one for the size of bundles, which grow by the dynamic import even with the switch off.
+
+# WebGPU behind a WebGLRenderer ( the switch )
+
+`globalThis.__3RS.auto = true` before `new WebGLRenderer()`; off by default. `src/renderers/auto`: `attach.js` ( in every app: hand-over, load rule ), `gpu.js` and `Twin.js` ( the WebGPU side ), `glsl/` ( the app's GLSL as WGSL ).
+Cases `node 3rs/test/auto/run.mjs BUILD`, outside apps `wild.mjs`, times `load.mjs`. `CHECK=1` with `wild.mjs` counts for each object by which side it was drawn.
+
+**The file.** A build makes `three.auto.js` ( `utils/build/auto.js` ), got by its address like the `.wasm` files. It has no core of its own: modules that a WebGLRenderer app has anyway are handed over in a table, so ids, caches, the slab and
+`ColorManagement` exist once. Values their module writes again are handed over as functions. A class the app has and the table has not ( lights, built-in materials ) is known by its `is…` flag, never by identity. Where the file cannot be had
+( no `import.meta.url`, nobody copied it ) WebGL draws everything, and the console says so once. Left out by a bundler that defines `__3RS_AUTO__` as `false`. If the page has three/webgpu beside it, the kernel's WebGPU module belongs to whichever drew first.
+
+**A scene in two halves.** What WebGPU cannot draw WebGL draws over and under its picture, by depth. Surfaces with a `polygonOffset` stay with WebGPU: the depth it hands over has the offset in it.
+
+*Known limit*: where an *opaque* object is WebGL's and WebGPU draws something behind it ( a sky that is a mesh ), objects of WebGPU's in front of it have that background in their antialiased rim, not WebGL's object. The case that would show it: "a road with an offset under stripes, a
+sky behind, beside an object of WebGL's" with a road whose material WebGPU cannot draw. Not fixed, no application has shown it.

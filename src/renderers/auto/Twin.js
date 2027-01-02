@@ -157,7 +157,7 @@ class Twin {
 
 		if ( o.isLineLoop === true ) return 'LineLoop';
 		if ( o.customDepthMaterial !== undefined || o.customDistanceMaterial !== undefined ) { const why = this.glsl.caster( o, this.points ); if ( why !== null ) return OWN_SHADOW + why; }
-		if ( o.isLight === true && ! o._lightNode ) return o.type;
+		if ( o.isLight === true && this.GPU.knows( o ) === false ) return o.type;
 		return null;
 
 	}

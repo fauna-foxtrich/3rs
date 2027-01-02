@@ -124,7 +124,8 @@ export function newRecord() {
 // This organ's wasm module, shared with pipestate.js: instantiated at the first render list ( slab.loadOrgan ), so that pages with WebGLRenderer do not have it.
 // While a fetched one is on its way the lists are three's. Everything below asks the kernel only inside a list for which it was there.
 export let kernel = null;
-export function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( kernel = slab.loadOrgan( 'webgpu', WEBGPU_WASM ) ) !== null ); }
+// Two copies of this file can be in a page, three/webgpu and three.auto.js: the module's memory is one, and belongs to the first
+export function kernelHere() { return kernel !== null || ( slab.kernel !== null && slab.loaded.includes( 'webgpu' ) === false && ( kernel = slab.loadOrgan( 'webgpu', WEBGPU_WASM ) ) !== null ); }
 
 // ---- lists of record addresses in wasm memory ----------------------------------------------------
 

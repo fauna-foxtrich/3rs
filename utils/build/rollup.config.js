@@ -1,5 +1,6 @@
 import MagicString from 'magic-string';
 import wasmAsync from '../../3rs/build/wasm-async.mjs'; // 3rs: the built files fetch the wasm modules (3rs/reports/async.md)
+import auto from './auto.js'; // 3rs
 
 function glsl() {
 
@@ -60,15 +61,6 @@ function header() {
 
 }
 
-// 3rs, a spike: what src/renderers/auto/attach.js fetches are the built files beside it. Left to Rollup, it would cut the files anew around them
-function auto() {
-
-	const built = { './gpu.js': './three.auto.js' };
-	return { resolveDynamicImport: ( what, from ) => /auto[\\/]attach\.js$/.test( from ) && built[ what ] ? { id: built[ what ], external: true } : null,
-		resolveId: ( what, from ) => what === '../../Three.WebGPU.js' && from !== undefined && /auto[\\/]gpu\.js$/.test( from ) ? { id: './three.webgpu.js', external: true } : null };
-
-}
-
 /**
  * @type {Array<import('rollup').RollupOptions>}
  */
@@ -79,11 +71,10 @@ const builds = [
 			'three.module.js': 'src/Three.js',
 			'three.nodes.js': 'src/Three.Nodes.js',
 			'three.webgpu.js': 'src/Three.WebGPU.js',
-			'three.auto.js': 'src/renderers/auto/gpu.js', // 3rs, a spike: fetched by three.module.js when __3RS.auto is set
 			'three.tsl.js': 'src/Three.TSL.js',
 		},
 		plugins: [
-			auto(),
+			auto( { plugins: [ glsl(), wasmAsync() ] } ), // 3rs: three.auto.js
 			glsl(),
 			header(),
 			wasmAsync()

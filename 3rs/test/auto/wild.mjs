@@ -1,6 +1,7 @@
 // The apps of 3rs/test/wild with the twin: pictures at the same moments on stock and with it, how far they differ, which side drew, and why WebGL where it did.
 //   WILD=DIR node 3rs/test/auto/wild.mjs APP... [--variants stock,auto] [--here: a Mac, its own Chrome] [--short 900: so many frames]
 //   ... --time 3 [--variants stock,off,auto]: no pictures, but what a frame takes, in so many rounds in turns: over the frames that stock draws and, in all runs with the twin, WebGPU
+// RULE=1: the switch as an app gets it, by the load of the scene; without it WebGPU is asked to draw whatever it can.
 // Two runs of stock differ too where a file came a frame later: --variants stock,stock2,auto shows by how much.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +23,7 @@ for ( const name of rounds ? argv.filter( a => APPS[ a ] ) : [] ) {
 
 		if ( variants.some( v => ! runs.some( r => r.v === v ) ) ) return;
 		fs.writeFileSync( path.join( process.env.WILD, name, 'auto-times.json' ), JSON.stringify( runs ) );
-		const n = Math.min( ...runs.map( r => r.js.length ) ), all = [ ...Array( n ).keys() ].filter( i => runs.every( r => r.v === 'auto' ? r.sides[ i ] && r.sides[ i ][ 0 ] > 0 : r.calls[ i ] > 0 ) );
+		const n = Math.min( ...runs.map( r => r.js.length ) ), all = [ ...Array( n ).keys() ].filter( i => runs.every( r => r.v === 'auto' && ! process.env.RULE ? r.sides[ i ] && r.sides[ i ][ 0 ] > 0 : r.calls[ i ] > 0 ) );
 		console.log( `${ name }: ${ all.length } of ${ n } frames, ${ mean( all.map( i => runs.find( r => r.v === 'stock' ).calls[ i ] ) ).toFixed( 0 ) } draws each in stock` );
 		for ( const k of [ 'done', 'js' ] ) for ( const v of variants ) { const rs = runs.filter( r => r.v === v ).map( r => all.map( i => r[ k ][ i ] ) ); console.log( `   ${ k === 'done' ? 'whole frame' : 'JavaScript ' } ${ v.padEnd( 5 ) } mean ${ mid( rs.map( mean ) ).toFixed( 2 ) } ms ( runs ${ rs.map( r => mean( r ).toFixed( 2 ) ).join( ', ' ) } ), median ${ mid( rs.map( mid ) ).toFixed( 2 ) }` ); }
 
