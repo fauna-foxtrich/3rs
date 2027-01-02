@@ -4,13 +4,12 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, methodSwapped, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, composePlain, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, pass, swapKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { kPlain, kBase, READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, methodSwapped, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, composePlain, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, pass, swapKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
 import { kCastShadow, kReceiveShadow, setCastShadow, setReceiveShadow, shadowRegister } from '../wasm/shadow.js';
 import { Matrix3 } from '../math/Matrix3.js';
-import { kPlain, kBase, joinPlain } from '../wasm/plain.js';
 import { mvDefaultHooks, kMV, kNM, mvHand, nmHand } from '../wasm/mv.js';
 import { generateUUID } from '../math/MathUtils.js';
 import { error, warnOnce } from '../utils.js';
@@ -1001,7 +1000,7 @@ class Object3D extends EventDispatcher {
 			setParent( object, this );
 			kidsOf( this ).push( object );
 			treeChanged( this );
-			if ( object[ kI ] !== undefined ) { if ( this[ kI ] === undefined && this[ kPlain ] !== undefined ) joinPlain( object ); else mark( object, D_W ); }
+			if ( object[ kI ] !== undefined ) { if ( this[ kI ] === undefined && this[ kPlain ] !== undefined ) this[ kPlain ].join( object ); else mark( object, D_W ); }
 
 			object.dispatchEvent( _addedEvent );
 
@@ -1131,7 +1130,7 @@ class Object3D extends EventDispatcher {
 		setParent( object, this );
 		kidsOf( this ).push( object );
 		treeChanged( this );
-		if ( object[ kI ] !== undefined ) { if ( this[ kI ] === undefined && this[ kPlain ] !== undefined ) joinPlain( object ); else mark( object, D_W ); }
+		if ( object[ kI ] !== undefined ) { if ( this[ kI ] === undefined && this[ kPlain ] !== undefined ) this[ kPlain ].join( object ); else mark( object, D_W ); }
 
 		object.updateWorldMatrix( false, true );
 

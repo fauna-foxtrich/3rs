@@ -1732,6 +1732,9 @@ export function composeLocal( o ) {
 
 }
 
+/** On an object given back to three ( plain.js ): { join, given, slot, matrix, matrixWorld, foreign }. kBase marks Object3D.prototype. */
+export const kPlain = /*@__PURE__*/ Symbol( '3rs_plain' ), kBase = /*@__PURE__*/ Symbol( '3rs_base' );
+
 /**
  * matrix.compose( o.position, o.quaternion, o.scale ) for an object that was given back to three ( plain.js ) and whose three are still the views of its slot
  * `h`: the ten numbers from where they are, without ten accessors. False: not so, and three's line runs.

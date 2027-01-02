@@ -32,9 +32,9 @@
 // Switch: globalThis.__3RS = { off: [ 'project' ] } (or off: true), read at every render. The names above switch one part off: three's own walk of that
 // subtree ( loop, clip, bundle ), or of the whole scene ( lod, compile, array ).
 
-import { slab, organOff, worldRead, kOrder } from './slab.js';
+import { kPlain, slab, organOff, worldRead, kOrder } from './slab.js';
 import { kidsOf } from './kids.js';
-import { restTurn, kPlain } from './plain.js';
+import { restTurn } from './plain.js';
 import { coverage as recordCoverage, partCoverage } from './record.js';
 import { stats as animStats } from './anim.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';

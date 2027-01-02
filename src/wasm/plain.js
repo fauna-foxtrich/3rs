@@ -5,7 +5,8 @@
 //
 //   plainTree( root )     every slab-backed object from `root` down, now. Only between two tasks: a pass may be under way with what it takes away
 //   slabTree( root )      the way back: the scene has become another one, and gets a second look
-//   joinPlain( object )   added to a parent that is plain: so is all of it from here on
+//   joinPlain( object )   added to a parent that is plain: so is all of it from here on. Object3D.js finds it in o[ kPlain ]: an application without
+//                         WebGPURenderer has none of this file
 //
 // The fields of cull.js and shadow.js ( visible, layers, geometry ... ) become plain ones too, where the class has them from three.
 //
@@ -14,19 +15,13 @@
 //
 // Switch: __3RS.off 'rest'. Off: no object is ever given back.
 
-import { slab, organOff, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrix, kMatrixWorld, MEM_U8, MEM_U32, MEM_F64, XF_LOCAL, XF_WORLD, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, bumpTopology, treeChanged, settleTRS, giveMatrix, shareWorld } from './slab.js';
+import { slab, organOff, kPlain, kBase, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrix, kMatrixWorld, MEM_U8, MEM_U32, MEM_F64, XF_LOCAL, XF_WORLD, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, bumpTopology, treeChanged, settleTRS, giveMatrix, shareWorld } from './slab.js';
 import { kGeometry, kMaterial, fieldsOfClass } from './cull.js';
 import { kChildren, kParent, kidsOf } from './kids.js';
 import { kMV, kNM } from './mv.js';
 
-/** On an object given back: { slot, matrix, matrixWorld, foreign } */
-export const kPlain = Symbol( '3rs_plain' );
-
 /** objects: given back; returned: taken into the slab again; trees, looks: how often for a whole tree. */
 export const plainStats = { objects: 0, returned: 0, trees: 0, looks: 0 };
-
-/** Marks Object3D.prototype. */
-export const kBase = Symbol( '3rs_base' );
 
 const X_L = 1, X_W = 2, X_C = 4; // handed out (slab.js)
 const S_HELD = 3; // both modelViewMatrix and normalMatrix (mv.js)
@@ -99,7 +94,7 @@ function give( o ) {
 	for ( const name of fieldsOf( o ) ) if ( hasOwn.call( o, name ) === false ) { Object.defineProperty( o, name, { value: o[ name ], writable: true, enumerable: true, configurable: true } ); given.push( name ); }
 	o[ kGeometry ] = o[ kMaterial ] = undefined; // not kept alive by us when it gets another
 
-	o[ kPlain ] = { given, slot: h, matrix: o[ kMatrix ], matrixWorld: o[ kMatrixWorld ], foreign };
+	o[ kPlain ] = { join: joinPlain, given, slot: h, matrix: o[ kMatrix ], matrixWorld: o[ kMatrixWorld ], foreign };
 	h.mw = null; // for whoever has the handle alone ( liveWorld )
 	o[ kI ] = o[ kF ] = o[ kSlot ] = o[ kOrder ] = o[ kForeign ] = o[ kPivot ] = o[ kMatrix ] = o[ kChildren ] = o[ kParent ] = undefined; // ( kMatrixWorld stays: what the accessor gives once `delete o.matrixWorld` has taken the plain one away )
 	plainStats.objects ++;
@@ -167,7 +162,7 @@ function each( root, f ) {
 export function plainTree( root ) { treeChanged( root ); bumpTopology(); each( root, give ); plainStats.trees ++; }
 
 /** `object` is now a child of a plain one. */
-export function joinPlain( object ) { each( object, give ); }
+function joinPlain( object ) { each( object, give ); }
 
 export function slabTree( root ) { each( root, take ); bumpTopology(); }
 
