@@ -81,7 +81,7 @@ const record = [
 	[ 'record: the environment does not matter', O, 'return record.environment === scene.environment &&', 'return true ||' ],
 	[ 'record: nobody looks at the attributes', O, 'if ( note.call === call && note.observer === this && note.wireframe === wireframe ) return false;', 'return false;' ],
 	[ 'record: learned after user code', O, 'if ( epoch !== before || this.hasAnimation ) return;', 'if ( this.hasAnimation ) return;' ],
-	[ 'record: a shared node is three\'s for ever', R, 'facts.nodes.every( known ) === false', 'false' ],
+	[ 'record: a shared node is three\'s for ever', R, 'stillKnown( facts ) === false ) facts = observer', 'false ) facts = observer' ],
 	[ 'record: onBeforeRender is quiet', W, 'if ( onBeforeRender !== stockBeforeRender ) userRan();', '' ],
 	[ 'record: onAfterRender is quiet', W, 'if ( onAfterRender !== stockAfterRender ) userRan();', '' ],
 	[ 'record: a list drawn by user code', W, '( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );', 'true );' ],
