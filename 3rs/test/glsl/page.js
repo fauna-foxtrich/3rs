@@ -14,7 +14,7 @@ window.run = async name => {
 	gpu.backend.device.onuncapturederror = e => log.push( 'WebGPU: ' + e.error.message.split( ' - While' )[ 0 ].slice( 0, 500 ) );
 	const warn = console.error; console.error = ( ...a ) => { log.push( a.map( String ).join( ' ' ).slice( 0, 900 ) ); };
 	const glsl = new GLSLMaterials( GPU, gl ); glsl.all = true; glsl.install( gpu ); const { render } = gl; gl.render = ( ...a ) => { glsl.drawn( gl.getRenderTarget() ); render.apply( gl, a ); };
-	const s = await c( { THREE, gl } ), { scene, camera } = s, target = new THREE.RenderTarget( W, H ), why = [], out = []; if ( gl.shadowMap.enabled ) { gpu.shadowMap.enabled = true; gpu.shadowMap.type = gl.shadowMap.type; }
+	const s = await c( { THREE, gl } ), { scene, camera } = s, target = new THREE.RenderTarget( W, H ), why = [], out = []; if ( gl.shadowMap.enabled ) { gpu.shadowMap.enabled = s.noMaps !== true; gpu.shadowMap.type = gl.shadowMap.type; }
 	const maps = new Map(), swap = to => { for ( const l of lightsOf( scene ) ) { const m = maps.get( l ) || { gl: null, gpu: null }; maps.set( l, m ); const from = to === 'gpu' ? 'gl' : 'gpu'; if ( m.now === from || to === 'gpu' && m.now === undefined ) m[ from ] = l.shadow.map; l.shadow.map = m[ to ]; m.now = to; l.shadow.needsUpdate = true; l.shadow.camera.coordinateSystem = to === 'gpu' ? THREE.WebGPUCoordinateSystem : THREE.WebGLCoordinateSystem; l.shadow.camera.updateProjectionMatrix(); } };
 
 	for ( let k = 0; k < ( s.steps || 1 ); k ++ ) {
