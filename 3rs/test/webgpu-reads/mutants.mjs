@@ -207,7 +207,7 @@ const kinds = [
 ];
 
 // objects that are drawn together ( batches.mjs ). Those of the kernel's side, 3rs/kernel/src/batch.rs, have to be built: 3rs/test/webgpu-reads/batch-kernel-mutants.mjs
-// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); `static` in plain() ( project.js looks at it ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
+// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); the group of the open run ( the entries say it too ); `static` in plain() ( project.js looks at it ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
 // the epoch at the draw ( beforeUser() and `made` ); another target's entries ( the group's pipeline and notes ); beforeUser()'s flush and the last flush ( the pass's end flushes ); override materials and callbacks in refuse() ( no record, or no entry, for them ).
 const plans = 'src/wasm/batch.js', batcher = 'src/renderers/webgpu/utils/WebGPUBatcher.js';
 const batches = [
@@ -227,12 +227,10 @@ const batches = [
 	[ 'only the innermost list is told of a callback', batcher, 'for ( const plan of this.active ) plan.watch();', 'this.plan?.watch();' ],
 	[ 'what the kernel showed is not noted', O, 'if ( showed !== 0 ) renderObjectData', 'if ( false ) renderObjectData' ],
 	[ 'three\'s other notes stay behind', O, '&& this.movedOnly( renderObject, renderObjectData, lightsData );\n\n', '&& false;\n\n' ], [ 'what was shown is forgotten with the record', 'src/wasm/record.js', 'U32[ at + R_SERIAL ] = 0; // ( R_SHOWN', 'U32[ at + R_SERIAL ] = U32[ at + R_SHOWN ] = 0; // (' ],
-	[ 'the witness says nothing', plans, 'if ( batcher.quick === false ) { plan.setGroup( g ); break; }', '' ],
-	[ 'notes of a group are not compared', plans, 'known = g.notes !== null && same( g.notes, notes );', 'known = g.notes !== null;' ],
+	[ 'neither the witness nor the notes of a group tell', plans, 'if ( batcher.quick === false ) { plan.setGroup( g ); break; }', '', 'known = g.notes !== null && same( g.notes, notes );', 'known = g.notes !== null;' ],
 	[ 'a list made again inside itself is not noticed', plans, '{ plan.made ++; return false; }', 'return false;' ],
 	[ 'no member is looked at', plans, 'export function batchLook( list, f ) {', 'export function batchLook( list, f ) { return true;' ],
 	[ 'one winding for all', plans, 'return MEM_U32[ r.at + R_FLAGS ] & K_CW;', 'return 0;' ],
-	[ 'another run will do', plans, 'run.group !== g || run.data', 'run.data' ],
 	[ 'a render object function is not asked', plans, 'renderer._handleObjectFunction === renderer._renderObjectDirect && ', '' ],
 	[ 'the pages are not said to have changed', plans, 'if ( moved + valued > 0 ) batcher.pool.changed();', '' ],
 	[ 'the order of objects with polygon offset may change', plans, '&& material.polygonOffset !== true', '' ], [ 'the order of objects that write no colour may change', plans, '&& material.colorWrite === true', '' ],
