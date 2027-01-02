@@ -14,13 +14,13 @@ import { expandLoops } from './lightLoops.js';
 import { WebGLMaterials } from '../../webgl/WebGLMaterials.js';
 import { WebGLLights } from '../../webgl/WebGLLights.js';
 import { getDFGLUT } from '../../shaders/DFGLUTData.js';
-import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap } from '../../../Three.Core.js';
+import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap, FrontSide, BackSide, DoubleSide } from '../../../Three.Core.js';
 
 const W = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool', vec2: 'vec2<f32>', vec3: 'vec3<f32>', vec4: 'vec4<f32>', ivec2: 'vec2<i32>', ivec3: 'vec3<i32>', ivec4: 'vec4<i32>', uvec2: 'vec2<u32>', uvec3: 'vec3<u32>', uvec4: 'vec4<u32>' };
 const COUNT = { float: 1, int: 1, uint: 1, bool: 1, vec2: 2, ivec2: 2, uvec2: 2, vec3: 3, ivec3: 3, uvec3: 3, vec4: 4, ivec4: 4, uvec4: 4, mat2: 4, mat3: 9, mat4: 16 };
 const LIGHTS = { ambientLightColor: 'ambient', sunLights: 'sun', sunLightShadows: 'sunShadow', sunShadowMap: 'sunShadowMap', sunShadowMatrix: 'sunShadowMatrix', sunShadowCascade: 'sunShadowCascade', directionalLights: 'directional', directionalLightShadows: 'directionalShadow', directionalShadowMap: 'directionalShadowMap', directionalShadowMatrix: 'directionalShadowMatrix',
 	spotLights: 'spot', spotLightShadows: 'spotShadow', spotShadowMap: 'spotShadowMap', spotLightMatrix: 'spotLightMatrix', spotLightMap: 'spotLightMap', rectAreaLights: 'rectArea', ltc_1: 'rectAreaLTC1', ltc_2: 'rectAreaLTC2', pointLights: 'point', pointLightShadows: 'pointShadow', pointShadowMap: 'pointShadowMap', pointShadowMatrix: 'pointShadowMatrix', hemisphereLights: 'hemi' };
-const _m4 = new Matrix4();
+const _m4 = new Matrix4(), SHADOW_SIDE = { [ FrontSide ]: BackSide, [ BackSide ]: FrontSide, [ DoubleSide ]: DoubleSide };
 
 const array = t => { const m = /^(.*)\[(\d+)\]$/.exec( t ); return m && { of: m[ 1 ], n: Number( m[ 2 ] ) }; };
 
@@ -55,17 +55,17 @@ export class GLSLMaterials {
 
 	constructor( GPU, renderer ) {
 
-		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, ms: 0 };
+		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, shadows: 0, ms: 0 };
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
-		this.classes = nodeClasses( GPU, this ); this.stand = new WeakMap(); // texture of WebGL -> one that WebGPU can read
+		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.pointCameras = new WeakMap(); this.stand = new WeakMap(); // texture of WebGL -> one that WebGPU can read
 
 	}
 
 	// -- which text, and can it be drawn
 
-	wants( m ) { return m.isNodeMaterial !== true && m.isShadowPassMaterial !== true && m.isMaterial === true && ( this.all === true || m.isShaderMaterial === true || m.onBeforeCompile !== Material.prototype.onBeforeCompile ); } // all: for tests
+	wants( m ) { return m.isNodeMaterial !== true && m.isShadowPassMaterial !== true && m.isMaterial === true && ( this.all === true || this.casters.has( m ) || m.isShaderMaterial === true || m.onBeforeCompile !== Material.prototype.onBeforeCompile ); } // all: for tests
 
 	programOf( m, o ) { // of the programs WebGL has made for a material, the one for such an object
 
@@ -108,6 +108,22 @@ export class GLSLMaterials {
 
 	}
 
+	/** Can the object's own material for shadows ( customDepthMaterial ) be drawn: null, or why not. `point`: a point light casts shadows in the scene. WebGL has its program once it has drawn such a shadow; until then `failed` says so at the draw. */
+	caster( o, point = false ) {
+
+		if ( o.castShadow !== true || this.R.shadowMap.enabled === false ) return null;
+		if ( point && o.customDistanceMaterial !== undefined ) return 'customDistanceMaterial';
+		const m = o.customDepthMaterial; if ( m === undefined ) return null; if ( m.isNodeMaterial === true ) return 'a node material for shadows'; if ( this.R.shadowMap.type === VSMShadowMap ) return 'VSM shadows';
+		this.casters.add( m ); const why = this.look( m, o, null ); return why === NOT_YET ? null : why;
+
+	}
+
+	isPoint( camera, scene ) { // a camera of a point light's shadow: three takes customDistanceMaterial there
+
+		let is = this.pointCameras.get( camera ); if ( is === undefined ) { is = false; scene.traverse( l => { if ( l.isPointLight === true && l.shadow && l.shadow.camera === camera ) is = true; } ); this.pointCameras.set( camera, is ); } return is;
+
+	}
+
 	fail( m, why, program = this.R.properties.get( m ).currentProgram ) { this.failed = why; if ( program ) this.broken.set( m, { why, program } ); }
 
 	textureWhy( t, v, m, scene ) {
@@ -130,6 +146,16 @@ export class GLSLMaterials {
 	install( gpu ) {
 
 		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
+		const { renderObject } = gpu, glsl = this;
+		gpu.renderObject = function ( object, scene, camera, geometry, material, ...rest ) { // the shadow of an object with a material of its own for that, as WebGLShadowMap has it
+
+			const own = object.customDepthMaterial, over = scene.overrideMaterial; if ( own === undefined || over === null || over.isShadowPassMaterial !== true || glsl.isPoint( camera, scene ) ) return renderObject.call( this, object, scene, camera, geometry, material, ...rest );
+			own.side = material.shadowSide !== null ? material.shadowSide : SHADOW_SIDE[ material.side ]; own.alphaMap = material.alphaMap; own.alphaTest = material.alphaToCoverage === true ? 0.5 : material.alphaTest; own.map = material.map;
+			own.displacementMap = material.displacementMap; own.displacementScale = material.displacementScale; own.displacementBias = material.displacementBias;
+			glsl.casters.add( own ); const why = glsl.look( own, object, null ); if ( why !== null ) { glsl.failed = why; return; }
+			glsl.counts.shadows ++; scene.overrideMaterial = null; try { renderObject.call( this, object, scene, camera, geometry, own, ...rest ); } finally { scene.overrideMaterial = over; }
+
+		};
 		const nodes = gpu._nodes, { getCustomProgramCacheKey } = nodes, { fromMaterial } = gpu.library, self = this;
 		gpu.library.fromMaterial = function ( m ) { return self.wants( m ) ? self.nodeOf( m ) : fromMaterial.call( gpu.library, m ); };
 		nodes.getCustomProgramCacheKey = function ( m, scene ) { if ( self.wants( m ) === false ) return getCustomProgramCacheKey.call( nodes, m, scene ); const { programs } = self.R.properties.get( m ); return 'glsl' + ( programs === undefined ? '' : [ ...programs.values() ].map( p => p.glsl ? self.get( p ).id : '-' ).join() ); };
