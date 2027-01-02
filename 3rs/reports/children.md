@@ -77,3 +77,12 @@ Building and walking (`3rs/bench/children/tree.mjs`, Node on the Mac, ns per obj
 
 All shifts in `src/wasm` are unsigned, and roundings with `& ~` are made unsigned again; `run.mjs` greps for both. `run.mjs --high 2304`
 (and 3000) puts every block above 2 GiB, 2.5 GB of memory: all cases as r187.
+
+## An array replaced and put back
+
+An app that draws a short list of its scene for an effect sets `scene.children` to it, renders, and puts the whole array back, often
+several times a frame. Each time both orders were made again. Now the order of the array that goes is set aside (at most 4 for an
+object, only of 64 objects or more) and taken back with it (`kidsReplaced` in `src/wasm/slab.js`). Meanwhile it is told of every change
+of its tree as the current one is. All are let go when the code that swapped has returned, so a list that stays does not keep the old
+objects, and an app that swaps back only in a later task has its orders made again as before. Inside a pass nothing is set aside. Switch: `__3RS.off` with
+`'asides'`. Test: `3rs/test/children/swap.mjs` (random programs against stock, and how many orders are made).
