@@ -89,6 +89,19 @@ export const cases = {
 
 	},
 
+	'one material on plain, instanced and skinned objects'( { gl } ) {
+
+		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene ); const kept = [], m = new THREE.MeshStandardMaterial( { color: 0xffffff } );
+		m.onBeforeCompile = s => { s.uniforms.uMix = { value: 0.2 }; kept.push( s ); s.fragmentShader = 'uniform float uMix;\n' + s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1, 0.4, 0.9 ), uMix );' ); };
+		const own = new THREE.ShaderMaterial( { uniforms: { k: { value: 0.3 } }, vertexShader: 'varying vec3 vN; void main() { vec4 p = vec4( position, 1.0 ); vN = normal;\n#ifdef USE_INSTANCING\n p = instanceMatrix * p; vN = vN.zxy;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }', fragmentShader: 'uniform float k; varying vec3 vN; void main() { gl_FragColor = vec4( abs( vN ) * ( 1.0 - k ) + k, 1.0 ); }' } );
+		const g = new THREE.BoxGeometry( 0.5, 0.5, 0.5 ), t = new THREE.Matrix4(), put = ( o, x, y ) => { o.position.set( x, y, 0 ); o.castShadow = o.receiveShadow = true; scene.add( o ); return o; }, many = ( mat, colours ) => { const i = new THREE.InstancedMesh( g, mat, 6 ); for ( let k = 0; k < 6; k ++ ) { i.setMatrixAt( k, t.makeTranslation( k % 3 * 0.7, 0, Math.floor( k / 3 ) * 0.7 ) ); if ( colours ) i.setColorAt( k, new THREE.Color().setHSL( k / 6, 1, 0.5 ) ); } return i; };
+		put( new THREE.Mesh( g, m ), - 2.8, - 0.5 ); put( many( m, false ), - 1.8, - 0.5 ); put( many( m, true ), 0.7, - 0.5 ); put( new THREE.Mesh( g, own ), - 2.8, 1 ); put( many( own, false ), - 1.8, 1 );
+		const c = new THREE.BoxGeometry( 0.4, 1.4, 0.4, 1, 6, 1 ), n = c.attributes.position.count, w = new Float32Array( n * 4 ), q = new Uint16Array( n * 4 ); for ( let i = 0; i < n; i ++ ) { const y = c.attributes.position.getY( i ) / 1.4 + 0.5; w.set( [ 1 - y, y, 0, 0 ], i * 4 ); q.set( [ 0, 1, 0, 0 ], i * 4 ); } c.setAttribute( 'skinIndex', new THREE.BufferAttribute( q, 4 ) ); c.setAttribute( 'skinWeight', new THREE.BufferAttribute( w, 4 ) );
+		const a = new THREE.Bone(), b = new THREE.Bone(); a.add( b ); const s = new THREE.SkinnedMesh( c, m ); s.add( a ); s.bind( new THREE.Skeleton( [ a, b ] ) ); put( s, 1.4, 1 );
+		return { scene, camera: camera( 0, 2.5, 7 ), steps: 2, step( k ) { b.rotation.z = 0.4 + k * 0.5; b.position.x = - 0.2; if ( k ) { for ( const s of kept ) s.uniforms.uMix.value = 0.8; own.uniforms.k.value = 0.7; } } };
+
+	},
+
 	'a patched skinned mesh'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene ); const g = new THREE.CylinderGeometry( 0.4, 0.4, 3, 12, 12 ), n = g.attributes.position.count, si = new Uint16Array( n * 4 ), sw = new Float32Array( n * 4 ); for ( let i = 0; i < n; i ++ ) { const y = g.attributes.position.getY( i ) + 1.5, k = Math.min( 2, Math.floor( y ) ); si.set( [ k, k + 1, 0, 0 ], i * 4 ); sw.set( [ 1 - ( y - k ), y - k, 0, 0 ], i * 4 ); } g.setAttribute( 'skinIndex', new THREE.BufferAttribute( si, 4 ) ); g.setAttribute( 'skinWeight', new THREE.BufferAttribute( sw, 4 ) );

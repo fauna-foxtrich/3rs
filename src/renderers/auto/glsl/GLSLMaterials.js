@@ -366,7 +366,7 @@ function fill( out, { type, count, at }, v ) {
 
 	const n = COUNT[ type ], cols = /^mat(\d)/.exec( type ), c = cols ? Number( cols[ 1 ] ) : 1, r = n / c, flat = count > 1 && v && typeof v[ 0 ] === 'number';
 	if ( v === null || v === undefined ) return;
-	for ( let i = 0; i < count; i ++ ) { const x = count === 1 ? v : flat ? v : v[ i ]; if ( x === undefined ) return; numbers( x, n, _n, 0, flat ? i * n : 0 ); for ( let j = 0; j < c; j ++ ) for ( let k = 0; k < r; k ++ ) out[ ( at + i * c + j ) * 4 + k ] = _n[ j * r + k ]; }
+	for ( let i = 0; i < count; i ++ ) { const x = count === 1 ? Array.isArray( v ) && typeof v[ 0 ] === 'object' ? v[ 0 ] : v : flat ? v : v[ i ]; if ( x === undefined ) return; numbers( x, n, _n, 0, flat ? i * n : 0 ); for ( let j = 0; j < c; j ++ ) for ( let k = 0; k < r; k ++ ) out[ ( at + i * c + j ) * 4 + k ] = _n[ j * r + k ]; }
 
 }
 
