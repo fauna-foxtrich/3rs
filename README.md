@@ -31,7 +31,14 @@ What it does not check: pixels and speed on a real GPU (the `--full` mode exists
 
 **Browsers.** It is tested in Chrome, Firefox 162, Safari 26.4 (on a Mac) and Node: in each browser, 21 of three's examples come out as three draws them, pixel for pixel. The times below are Chrome's; with 10,000 objects, Firefox and Safari need 0.4 to 0.6 of three's main-thread time when they share a material; when each has its own, Firefox needs 0.8 and Safari 0.9. Phones are not tested.
 
-**`WebGPURenderer`** has not been ported: it is three's JavaScript, reading our objects. Since release 7 it takes 5 to 40% less JavaScript time than r187 in six scenes on an M1 Max (release 4 took 5 to 19% more). On the real GPU, 10,000 meshes with a material each go from 29 to 21 ms a frame and 10,000 moving ones from 40.5 to 38; 10,000 static ones do not change, because Chrome's GPU process sets that pace. Ten scenes give the same WebGPU calls as r187. Not checked: pixels, WebXR, compute, other browsers and GPUs ([`webgpu-loss.md`](3rs/reports/webgpu-loss.md)).
+**`WebGPURenderer`** runs on the Rust core since release 12: the walk over the scene, the sort, the uniform blocks, the values of materials and the state of pipelines ([`WEBGPU-SEAM.md`](3rs/WEBGPU-SEAM.md)). Whole frames on an M1 Max in Chrome, 1280 × 720, as a fraction of three's own `WebGPURenderer` ( lower is faster ):
+
+| 10,000 meshes | still | camera moves | all move |
+|---|---|---|---|
+| one shared material | 0.48 | 0.67 | 0.47 |
+| a material each | 0.88 | 0.90 | 0.72 |
+
+With 500 meshes it is 0.60 to 0.94 when they share a material; with a material each, 0.74 when all move and 0.98 to 1.06 otherwise, so no gain or a small loss. Measured on the branch that comes next, with its new part switched off. An app whose GPU is the limit gains nothing: one real WebGPU app was about 10% slower with ours. Of the 218 WebGPU examples that three's own screenshot test covers, 217 were drawn by both on Chrome's software adapter, and so were our own random scene programs: we found no difference that three does not also show against itself, but one example (`webgpu_gaussian_splat`) is never steady enough to judge. Not checked: WebXR, phones, other browsers. Apps that ask for `WebGLRenderer` still get WebGL: moving them to WebGPU by themselves is what we work on now.
 
 ### Known problems (release 11, 2026-12-25)
 
@@ -46,7 +53,7 @@ Smaller differences are in [`3rs/TEST-DEVIATIONS.md`](3rs/TEST-DEVIATIONS.md).
 
 With many objects, yes: about 1.5 times as fast over our benchmark scenes, most of which draw hundreds or thousands of meshes. **With few objects, no, not yet.** Every `render()` call pays a small fixed cost, and every object some bookkeeping. Scenes of up to 24 objects now go to three's own code, and still cost more than in three: measured before that change, an empty scene took 1.36 of its time and five meshes 1.31. A mixed test scene of 60 objects takes 0.78.
 
-**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **Since release 11 two of them get much faster, most change little, and two are slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, so lower is faster; the median of four to six rounds. Our test harness hides a cost of about 3 µs per `render()` call that a real page pays in release 11, about 2% more for cuberun; the fix is written and comes with the next release:
+**Real apps.** We put 3rs in place of r188 in seven open-source games, viewers and a CAD program ([`wild.md`](3rs/reports/wild.md)). All behave and draw exactly as on r188. **Since release 11 two of them get much faster, most change little, and two are slower.** The page's JavaScript per frame on an M1 Max, as a fraction of r188's, so lower is faster; the median of four to six rounds:
 
 | app | draws a frame | release 10 | release 11 |
 |---|---|---|---|
@@ -57,9 +64,11 @@ With many objects, yes: about 1.5 times as fast over our benchmark scenes, most 
 | chili3d (CAD, a whole 3D printer) | 1,359 | 1.03 | 0.98: 0.71 while the mouse hovers, 1.04 while the camera turns |
 | three-fps (game) | 118 | 1.03 | 0.99 |
 | three-gltf-viewer | 20 | 1.13 | **1.06** |
-| cuberun (game, many small post-processing passes) | 37 | 1.14 | **1.12** |
+| cuberun (game, many small post-processing passes) | 37 | 1.14 | **1.12** (1.19 when measured again) |
 
 The building gains from meshes with arrays of materials and from glass, which the fast path now takes; minecraft from raycasts that skip what cannot be hit. minecraft's `render()` by itself got slower, 0.65 ms against 0.49 in three, and we can explain only part of that. The two that lose are small scenes, and that is what we work on next.
+
+**Five larger apps**, measured on 2027-01-01 with the same WebGL code ( whole frame, M1 Max, as a fraction of r188's ): Blockbench 0.86, Jungle Trail 0.95, Leonida 1.00, Voxel Musou 1.01, Valdrada 1.04 ( two rounds only ). Two causes of losses are known. A scene that holds an object of the app's own with `isLOD = true` and an `update()` goes through three's own walk, whole. And an app that replaces `scene.children` by another list and puts it back, several times a frame, makes us rebuild our order each time: in one game the frame took 1.6 times as long as with r188. Since the fix for the second ( our order comes back with the array ) it takes 1.2 times as long there.
 
 **Whole frame**, on a real GPU (Apple M1 Max, Chrome 159, Metal), rAF to rAF, release 11 against pristine three.js r188 in its own process; time as a fraction of stock's, so lower is faster ([`r188-mac.md`](3rs/reports/r188-mac.md)).
 
