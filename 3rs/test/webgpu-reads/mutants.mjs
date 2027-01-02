@@ -49,7 +49,6 @@ const pool = [
 	[ 'chunks behind a gap are lost', P, 'for ( let i = 0; i < l; i ++ ) {\n\n				if ( dirty', 'for ( let i = 0, one = 0; i < l && one < 1; i ++ ) {\n\n				if ( dirty[ i ] === 1 ) one ++;\n				if ( dirty' ],
 	[ 'a run ends one chunk early', P, 'end = k + 1;', 'end = k;' ],
 	[ 'the submit does not wait for the writes', B, 'if ( this.uniformPool !== null ) this.uniformPool.flush();\n\n		submit( this.device, renderContextData', 'submit( this.device, renderContextData' ],
-	[ 'nor does the one of compute', B, 'if ( this.uniformPool !== null ) this.uniformPool.flush();\n\n		submit( this.device, groupData', 'submit( this.device, groupData' ],
 	[ 'a buffer somebody asked for starts empty', P, 'backend.device.queue.writeBuffer( block.own', 'if ( false ) backend.device.queue.writeBuffer( block.own' ],
 	[ 'what users write to it is not seen', P, 'if ( this.detached.size > 0 ) this.copy();', '' ],
 	[ 'three does not write to it any more', 'src/renderers/webgpu/utils/WebGPUBindingUtils.js', 'if ( data.own === null ) return;', 'return;' ],
@@ -209,6 +208,7 @@ const kinds = [
 ];
 
 // patterns of applications ( wraps.mjs ). Not here: a page of uniforms for each render context ( writes between passes cost time, not pixels ),
+// the submit of a compute group does not write the pages ( likewise time; with 'pool-contexts' off it has to ),
 // userRan() for a render in there ( the note of what ran has the number of the render too ), CF_LOD taken from a LOD with an accessor of its own ( what the accessor says is in CF_VISIBLE by then, and the kernel's levels are three's ),
 // the fields of an object taken into the slab again ( a plain one is taken in by adoptFields too ), worldWritten() in isCurrent() ( no code of the user's has been found that runs within such a refresh ), joinPlain() ( without it such an object is driven by three's code all the same )
 const L = 'src/wasm/plain.js', K = 'src/wasm/cull.js', J = 'src/wasm/project.js';

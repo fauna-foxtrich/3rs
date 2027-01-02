@@ -220,7 +220,7 @@ class WebGPUUniformPool {
 
 	}
 
-	/** Before a submit whose commands may read uniforms. */
+	/** Before a submit whose commands may read a page: that of a render, and of a compute group only if its blocks are in pages too. */
 	flush() {
 
 		const { queue } = this.backend.device;
