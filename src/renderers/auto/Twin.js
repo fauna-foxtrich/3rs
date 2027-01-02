@@ -18,7 +18,7 @@ class Twin {
 		this.gpu._getFallback = null; // no WebGPU: no twin
 		this.gpu.toneMapping = NoToneMapping; this.gpu.outputColorSpace = ColorManagement.workingColorSpace; // done in the materials, as WebGL does: see outputContext
 		this.refused = parameters.outputBufferType !== undefined && parameters.outputBufferType !== UnsignedByteType ? 'outputBufferType' : parameters.reversedDepthBuffer === true ? 'reversedDepthBuffer' : null;
-		this.scenes = new WeakMap(); this.lights = new WeakMap(); this.names = []; this.offenders = new Set(); this.late = false; // what is known of each scene
+		this.scenes = new WeakMap(); this.all = new WeakMap(); this.names = []; this.offenders = new Set(); this.late = false; // what is known of each scene
 		this.gpuDrew = new WeakMap(); // target -> [ scene, camera ]: its colour came from WebGPU, its depth did not come
 		this.clear = new WeakMap(); // target -> cleared since anything was drawn
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
@@ -156,18 +156,19 @@ class Twin {
 
 	scan( scene, known ) {
 
-		this.scanned = scene; known.lights.length = 0; known.rest.clear(); known.inside.clear(); known.mixed.clear();
+		this.scanned = scene; known.lights.length = 0; known.lit = []; known.rest.clear(); known.inside.clear(); known.mixed.clear(); known.hidden.clear();
 		if ( this.gate.chunksEdited() ) return 'ShaderChunk edited';
 		if ( scene.overrideMaterial !== null ) { const why = this.vetMaterial( scene.overrideMaterial ); if ( why !== null ) return why; }
 		let why = null; const seen = new Set(), all = [];
 		scene.traverse( o => {
 
 			if ( why !== null ) return;
-			if ( o.isLight === true && o.shadow !== undefined ) known.lights.push( o );
+			if ( o.isLight === true ) { known.lit.push( o ); if ( o.shadow !== undefined ) known.lights.push( o ); }
 			let own = this.vetObject( o );
 			if ( o.material !== undefined ) { all.push( o ); for ( const m of [ o.material ].flat() ) if ( m ) { seen.add( m ); own = own || this.vetMaterial( m, o ); } }
 			if ( own === null ) { known.waiting.delete( o ); return; }
 			if ( own === NOT_YET && known.waiting.has( o ) === false ) return; // hidden, or out of view: WebGPU stumbles over it when it comes into view, and then WebGL draws it once ( again )
+			if ( o.material !== undefined && shown( o ) === false ) { known.hidden.add( o ); return; } // it does not hold the others back before it is seen
 			if ( o.material === undefined || own === 'transmission' ) why = own; else { known.rest.add( o ); known.mixed.add( own ); if ( own === 'customDepthMaterial' && o.castShadow === true && this.R.shadowMap.enabled ) why = 'a shadow by a material of its own'; }
 
 		} );
@@ -227,15 +228,14 @@ class Twin {
 		if ( this.dead === undefined && ( this.pausedUntil === 0 || performance.now() >= this.pausedUntil ) && scene.isScene === true && camera.isArrayCamera !== true && R.xr.enabled === false && this.gate.worth( scene ) === true ) {
 
 			const known = this.known( scene );
-			if ( ++ known.seen === 3 ) this.names.push( known );
-			if ( known.why === null && known.seen > 2 ) { // not for a list of children made for one render
+			if ( known.why === null ) { // not for a list of children made for one render
 
 				// drawn over what is there: WebGPU has not got that
 				const clears = ( R.autoClear === true && R.autoClearColor === true || wiped !== undefined && wiped.color ) && ( R.autoClear === true && R.autoClearDepth === true || wiped !== undefined && wiped.depth );
 				const kind = target === null ? 'screen' : target.texture.type + ':' + target.samples + ':' + target.depthBuffer;
 				const why = clears === false ? 'drawn over another picture' : R.clippingPlanes.length > 0 ? 'clippingPlanes' : this.vetTarget( target );
-				if ( why !== null ) known.not.add( why );
-				else if ( known.ready.has( kind ) ) { if ( this.gpuRender( scene, camera, target, at, known ) === true ) return; } else if ( known.compiling === false ) this.warm( scene, camera, target, kind, known );
+				if ( why !== null ) known.all.not.add( why );
+				else if ( known.all.ready.has( kind ) ) { if ( this.gpuRender( scene, camera, target, at, known ) === true ) return; } else if ( known.all.compiling === false ) this.warm( scene, camera, target, kind, known );
 
 			}
 
@@ -261,11 +261,13 @@ class Twin {
 
 	known( scene ) {
 
-		const { children } = scene; let k = this.scenes.get( children ); // some apps put another list in for a render: what is known belongs to the list
-		if ( k === undefined ) {
+		// some apps put another list of children in for a render, a new one each time: what is known of objects belongs to the list, the rest to the scene
+		const { children } = scene; let k = this.scenes.get( children );
+		if ( k === undefined || k.all.of !== scene ) {
 
-			let lights = this.lights.get( scene ); if ( lights === undefined ) this.lights.set( scene, lights = [] );
-			k = { scene: scene.name || 'scene ' + scene.id, seen: 0, why: null, not: new Set(), ready: new Set(), compiling: false, tries: 0, rest: new Set(), inside: new Set(), mixed: new Set(), waiting: new Set(), lights, frames: 0, next: 0, falls: 0, gpu: 0 };
+			let all = this.all.get( scene );
+			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, not: new Set() }; this.all.set( scene, all ); this.names.push( all ); }
+			k = { all, why: null, rest: new Set(), inside: new Set(), mixed: new Set(), waiting: new Set(), hidden: new Set(), lights: all.lights, frames: 0, next: 0 }; all.lists ++; all.main = k;
 			this.scenes.set( children, k );
 
 		}
@@ -275,10 +277,10 @@ class Twin {
 
 	glRender( scene, camera, at, nested ) {
 
-		const lights = nested ? undefined : this.lights.get( scene );
+		const all = nested ? undefined : this.all.get( scene );
 		this.count.gl ++; if ( ! nested ) this.gpuDrew.delete( at );
 		const draw = () => this.gl.render.call( this.R, scene, camera );
-		if ( lights === undefined ) { this.depth ++; try { draw(); } finally { this.depth --; } } else this.glScene( scene, { lights }, true, draw );
+		if ( all === undefined ) { this.depth ++; try { draw(); } finally { this.depth --; } } else this.glScene( scene, all, true, draw );
 
 	}
 
@@ -303,23 +305,24 @@ class Twin {
 
 		const why = known.why = this.scan( scene, known );
 		if ( why !== null ) return;
-		known.compiling = true; const from = performance.now(), { gpu } = this;
+		known.all.compiling = true; const from = performance.now(), { gpu } = this;
 		this.sync( target ); this.bad = null; this.offenders.clear(); this.depth ++; this.drawing = true; this.direct = target === null;
 		scene.updateMatrixWorld(); if ( camera.parent === null ) camera.updateMatrixWorld();
 		let p; const back = this.hide( scene, camera, target, known ); try { p = gpu.compileAsync( scene, this.seen( camera ) ); } finally { back(); this.depth --; this.drawing = false; }
 		p.then( () => {
 
-			known.compiling = false;
-			if ( this.stopped( scene, known ) ) { if ( ++ known.tries > 8 ) known.why = known.why || 'compiled 8 times'; } else { known.ready.add( kind ); this.count.compiled ++; this.gate.log.push( `${ known.scene } compiled for ${ kind } in ${ ( performance.now() - from ).toFixed( 0 ) } ms` ); }
+			known.all.compiling = false;
+			if ( this.stopped( scene, known ) ) { if ( ++ known.all.tries > 8 ) known.why = known.why || 'compiled 8 times'; } else { known.all.ready.add( kind ); this.count.compiled ++; this.gate.log.push( `${ known.all.scene } compiled for ${ kind } in ${ ( performance.now() - from ).toFixed( 0 ) } ms` ); }
 			this.bad = null;
 
-		}, e => { known.compiling = false; known.why = 'compile: ' + e.message; } );
+		}, e => { known.all.compiling = false; known.why = 'compile: ' + e.message; } );
 
 	}
 
 	gpuRender( scene, camera, target, at, known, again = 0 ) {
 
 		const { gpu, R } = this;
+		if ( known.hidden.size > 0 ) for ( const o of known.hidden ) if ( shown( o ) ) { known.next = 0; break; }
 		if ( known.frames ++ >= known.next ) { known.why = this.scan( scene, known ); known.next = known.frames + ( known.waiting.size > 0 ? SOON : RESCAN ); if ( known.why !== null ) return false; }
 		if ( scene.matrixWorldAutoUpdate === true ) scene.updateMatrixWorld();
 		if ( camera.parent === null && camera.matrixWorldAutoUpdate === true ) camera.updateMatrixWorld();
@@ -333,7 +336,7 @@ class Twin {
 		if ( this.stopped( scene, known ) ) { // what it stumbled over is WebGL's now: the same frame once more
 
 			if ( known.why === null && again < 2 ) return this.gpuRender( scene, camera, target, at, known, again + 1 );
-			if ( known.why === null && ++ known.falls > 20 ) known.why = 'falls back again and again';
+			if ( known.why === null && ++ known.all.falls > 20 ) known.why = 'falls back again and again';
 			return false;
 
 		}
@@ -344,7 +347,7 @@ class Twin {
 		this.count.draws += gpu.info.render.drawCalls - calls;
 		render.calls += gpu.info.render.drawCalls - calls; render.triangles += gpu.info.render.triangles - triangles;
 		R.shadowMap.needsUpdate = false;
-		this.gpuDrew.set( at, [ scene, camera, known ] ); this.count.gpu ++; known.gpu ++;
+		this.gpuDrew.set( at, [ scene, camera, known ] ); this.count.gpu ++; known.all.gpu ++;
 		return true;
 
 	}
@@ -359,7 +362,7 @@ class Twin {
 		if ( why === null ) return false;
 		for ( const o of this.offenders ) known.waiting.add( o );
 		known.why = this.scan( scene, known ); known.next = known.frames + SOON;
-		const { log } = this.gate, line = `${ known.scene }: ${ why }${ known.why === null ? '' : '; WebGL for good: ' + known.why }`; if ( log.length < 200 ) log.push( line );
+		const { log } = this.gate, line = `${ known.all.scene }: ${ why }${ known.why === null ? '' : '; WebGL for good: ' + known.why }`; if ( log.length < 200 ) log.push( line );
 		return true;
 
 	}
@@ -413,10 +416,9 @@ class Twin {
 		if ( side === undefined ) { side = this.side = new Scene(); side.matrixAutoUpdate = side.matrixWorldAutoUpdate = false; }
 		side.name = scene.name; side.background = scene.background; side.backgroundBlurriness = scene.backgroundBlurriness; side.backgroundIntensity = scene.backgroundIntensity; side.backgroundRotation = scene.backgroundRotation;
 		side.environment = scene.environment; side.environmentIntensity = scene.environmentIntensity; side.environmentRotation = scene.environmentRotation; side.fog = scene.fog;
-		const shown = o => { for ( let p = o; p !== null; p = p.parent ) if ( p.visible === false ) return false; return true; };
 		side.children.length = 0; let light = false;
 		for ( const o of rest ) if ( rest.has( o.parent ) === false && shown( o ) ) { side.children.push( o ); light = light || [ o.material ].flat().some( lit ); }
-		if ( light ) scene.traverseVisible( o => { if ( o.isLight === true && inside.has( o ) === false ) side.children.push( o ); } );
+		if ( light ) for ( const o of known.lit ) if ( inside.has( o ) === false && shown( o ) ) side.children.push( o );
 		side.children.push( this.layer( target ) );
 		const masks = []; for ( const o of inside ) if ( o.isLight !== true ) { masks.push( o.layers.mask ); o.layers.mask = 0; } // children of an object on this side that are on the other
 		this.glScene( scene, known, light && R.shadowMap.enabled, () => this.gl.render.call( R, side, camera ), true );
@@ -615,13 +617,15 @@ class Twin {
 
 	}
 
-	report() { return { ...this.count, dead: this.dead, log: this.gate.log, scenes: this.names.map( k => ( { scene: k.scene, why: k.why, mixed: [ ...k.mixed ], rest: k.rest.size, waiting: k.waiting.size, not: [ ...k.not ], gpu: k.gpu, ready: [ ...k.ready ] } ) ) }; }
+report() { return { ...this.count, dead: this.dead, log: this.gate.log, scenes: this.names.map( a => { const k = a.main; return { scene: a.scene, why: k.why, mixed: [ ...k.mixed ], rest: k.rest.size, waiting: k.waiting.size, lists: a.lists, not: [ ...a.not ], gpu: a.gpu, ready: [ ...a.ready ] }; } ) }; }
 
 }
 
 // WebGL's order of opaque objects goes by material before distance. It shows where one leaves its depth but no colour, or two lie in one plane
 const variant = o => ( o.isInstancedMesh ? 2 : 0 ) + ( o.isSkinnedMesh ? 1 : 0 );
 const asWebGL = ( a, b ) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.material.id - b.material.id || variant( a.object ) - variant( b.object ) || a.z - b.z || a.id - b.id;
+
+const shown = o => { for ( let p = o; p !== null; p = p.parent ) if ( p.visible === false ) return false; return true; };
 
 const isNormal = m => m.isMeshNormalMaterial === true || m.isMeshNormalNodeMaterial === true;
 
