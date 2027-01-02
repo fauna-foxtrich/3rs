@@ -95,6 +95,13 @@ export const cases = {
 const read = ( r, c ) => { if ( c.read ) return c.read(); const g = r.getContext(), d = new Uint8Array( g.drawingBufferWidth * g.drawingBufferHeight * 4 ); g.bindFramebuffer( g.FRAMEBUFFER, null ); g.readPixels( 0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, d ); return d; };
 const picture = d => { const c = document.createElement( 'canvas' ), n = d.length / 4, w = n === 64 * 64 ? 64 : n === W * H ? W : W * 1.5, h = n / w, x = c.getContext( '2d' ), i = x.createImageData( w, h ); c.width = w; c.height = h; for ( let y = 0; y < h; y ++ ) i.data.set( d.subarray( y * w * 4, ( y + 1 ) * w * 4 ), ( h - 1 - y ) * w * 4 ); for ( let k = 3; k < i.data.length; k += 4 ) i.data[ k ] = 255; x.putImageData( i, 0, 0 ); return c.toDataURL().split( ',' )[ 1 ]; };
 
+// GLSL of the app's own: once drawn by WebGL into WebGPU's picture, and once translated
+for ( const name of [ 'ShaderMaterial', 'onBeforeCompile', 'a sky and a sea of their own', 'glass panes on both sides', 'two halves into a half float target', 'one that fades later', 'a ShaderMaterial that casts a shadow', 'onBeforeCompile in the shadow', 'shadows made in a render of their own' ] ) {
+
+	const make = cases[ name ]; cases[ name ] = r => { if ( r._auto ) r._auto.translate = m => m.type; return make( r ); };
+	cases[ name + ', translated' ] = r => { const c = make( r ); delete c.why; delete c.edges; return { ...c, want: /^(shadows made|two halves)/.test( name ) ? 'both' : 'gpu' }; };
+
+}
 window.names = Object.keys( cases );
 window.run = async ( name, pictures ) => {
 

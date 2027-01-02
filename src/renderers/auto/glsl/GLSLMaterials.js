@@ -115,7 +115,7 @@ export class GLSLMaterials {
 		const root = t.name.replace( /\[.*/, '' ); if ( /^(boneTexture|dfgLUT|ltc_[12])$/.test( t.name ) ) return null;
 		if ( LIGHTS[ root ] ) return this.R.shadowMap.type === VSMShadowMap && /Shadow/.test( root ) ? 'VSM shadows' : null;
 		if ( root === 'envMap' && ( m.envMap || scene && scene.environment ) ) v = m.envMap || scene.environment;
-		if ( v && v.isRenderTargetTexture === true && this.stand.has( v ) === false ) return `${ t.name } is drawn by WebGL`;
+		if ( v && ( v.isRenderTargetTexture === true || v.isDepthTexture === true ) && this.stand.has( v ) === false ) return `${ t.name } is drawn by WebGL`;
 		if ( v && v.isVideoTexture === true ) return `${ t.name } is a video`; return null;
 
 	}
