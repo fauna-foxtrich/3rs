@@ -94,6 +94,7 @@ export class GLSLMaterials {
 		if ( o.isBatchedMesh === true ) return 'BatchedMesh'; if ( o.morphTargetInfluences !== undefined && e.data.vertex.textures.some( t => t.name === 'morphTargetsTexture' ) ) return 'morph targets';
 		if ( this.R.localClippingEnabled === true && m.clippingPlanes && m.clippingPlanes.length > 0 || this.R.clippingPlanes.length > 0 ) return 'clippingPlanes';
 		if ( m.wireframe === true ) return 'wireframe';
+		const { position } = o.geometry.attributes; if ( position ) for ( const g of e.data.vertex.inputs ) { const a = o.geometry.getAttribute( g.name ); if ( a && a.count < position.count && ( a.isInterleavedBufferAttribute ? a.data : a ).meshPerAttribute === undefined ) return `attribute ${ g.name } ends before the vertices do`; } // WebGL reads zeros there, WebGPU draws nothing at all
 		const plan = this.plan( e.data, o.geometry, o ); if ( typeof plan === 'string' ) return plan;
 		const { uniforms, __version } = this.R.properties.get( m ); if ( __version !== m.version ) return NOT_YET;
 		for ( const s of [ e.data.vertex, e.data.fragment ] ) {
