@@ -170,6 +170,13 @@ export const cases = {
 
 	},
 
+	'a shadow map that nobody has drawn yet'( { gl } ) {
+
+		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene ); scene.traverse( l => { if ( l.isDirectionalLight ) l.shadow.autoUpdate = l.shadow.needsUpdate = false; } ); grid( scene, [ new THREE.MeshStandardMaterial( { color: 0x44aa66 } ), new THREE.MeshPhongMaterial( { color: 0xaa4466 } ) ] );
+		return { scene, camera: camera(), noMaps: true };
+
+	},
+
 	'a patched skinned mesh'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene ); const g = new THREE.CylinderGeometry( 0.4, 0.4, 3, 12, 12 ), n = g.attributes.position.count, si = new Uint16Array( n * 4 ), sw = new Float32Array( n * 4 ); for ( let i = 0; i < n; i ++ ) { const y = g.attributes.position.getY( i ) + 1.5, k = Math.min( 2, Math.floor( y ) ); si.set( [ k, k + 1, 0, 0 ], i * 4 ); sw.set( [ 1 - ( y - k ), y - k, 0, 0 ], i * 4 ); } g.setAttribute( 'skinIndex', new THREE.BufferAttribute( si, 4 ) ); g.setAttribute( 'skinWeight', new THREE.BufferAttribute( sw, 4 ) );

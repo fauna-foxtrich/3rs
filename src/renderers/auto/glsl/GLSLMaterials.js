@@ -14,7 +14,7 @@ import { expandLoops } from './lightLoops.js';
 import { WebGLMaterials } from '../../webgl/WebGLMaterials.js';
 import { WebGLLights } from '../../webgl/WebGLLights.js';
 import { getDFGLUT } from '../../shaders/DFGLUTData.js';
-import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, InterleavedBuffer, InstancedInterleavedBuffer, InterleavedBufferAttribute, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap, BackSide, DoubleSide, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, HalfFloatType, FloatType, NoToneMapping, ColorManagement } from '../../../Three.Core.js';
+import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, InterleavedBuffer, InstancedInterleavedBuffer, InterleavedBufferAttribute, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap, BackSide, DoubleSide, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, HalfFloatType, FloatType, NoToneMapping, ColorManagement, DepthTexture, LessEqualCompare } from '../../../Three.Core.js';
 
 const W = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool', vec2: 'vec2<f32>', vec3: 'vec3<f32>', vec4: 'vec4<f32>', ivec2: 'vec2<i32>', ivec3: 'vec3<i32>', ivec4: 'vec4<i32>', uvec2: 'vec2<u32>', uvec3: 'vec3<u32>', uvec4: 'vec4<u32>' };
 const COUNT = { float: 1, int: 1, uint: 1, bool: 1, vec2: 2, ivec2: 2, uvec2: 2, vec3: 3, ivec3: 3, uvec3: 3, vec4: 4, ivec4: 4, uvec4: 4, mat2: 4, mat3: 9, mat4: 16 };
@@ -59,6 +59,7 @@ export class GLSLMaterials {
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
+		this.noShadow = blank( new DepthTexture( 1, 1 ) ); this.noShadow.compareFunction = LessEqualCompare; // for a shadow map that is not there yet: as WebGLUniforms has it
 		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.packs = new WeakMap(); this.maxBuffers = 8; this.lightOfCamera = new WeakMap(); this.draws = new WeakMap(); this.always = 0; /* a picture of at most so many bytes is read back however often it is drawn: WebGL waits for the GPU then */ this.own = () => false; /* caller: is this texture drawn by WebGPU itself */ this.lend = () => null; /* caller: what WebGPU can read in place of this picture of a target, now, its rows as in WebGL; or null */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
 
 	}
@@ -76,8 +77,9 @@ export class GLSLMaterials {
 
 	programOf( m, o ) { // of the programs WebGL has made for a material, the one for such an object
 
-		const mp = this.R.properties.get( m ), fits = p => { const t = p.glsl && p.glsl[ 0 ], has = k => t.includes( '#define ' + k + '\n' ); return t !== undefined && ( m.isRawShaderMaterial === true || has( 'USE_INSTANCING' ) === ( o.isInstancedMesh === true ) && has( 'USE_INSTANCING_COLOR' ) === ( o.isInstancedMesh === true && o.instanceColor !== null ) && has( 'USE_SKINNING' ) === ( o.isSkinnedMesh === true ) && has( 'USE_BATCHING' ) === ( o.isBatchedMesh === true ) ); };
-		const side = p => { const t = p.glsl[ 1 ], has = k => t.includes( '#define ' + k + '\n' ); return has( 'DOUBLE_SIDED' ) === ( m.side === DoubleSide ) && has( 'FLIP_SIDED' ) === ( m.side === BackSide ); }; // what is seen through from both sides, WebGL draws twice, with a program for the back and one for the front
+		const mp = this.R.properties.get( m ), colours = o.isInstancedMesh === true && o.instanceColor !== null;
+		const fits = p => { const t = traits( p ); return t !== null && ( m.isRawShaderMaterial === true || t.instancing === ( o.isInstancedMesh === true ) && t.colours === colours && t.skinning === ( o.isSkinnedMesh === true ) && t.batching === ( o.isBatchedMesh === true ) ); };
+		const side = p => { const t = traits( p ); return t.double === ( m.side === DoubleSide ) && t.back === ( m.side === BackSide ); }; // what is seen through from both sides, WebGL draws twice, with a program for the back and one for the front
 		const writes = m.isRawShaderMaterial === true || this.casters.has( m ) ? null : this.writes( m ); // one program for the screen ( sRGB, tone mapped ), another for a target
 		const all = [ mp.currentProgram, ...( mp.programs !== undefined ? [ ...mp.programs.values() ].reverse() : [] ) ].filter( p => p !== undefined && fits( p ) && ( writes === null || p.writes === writes ) ); return all.find( side ) || all[ 0 ] || null;
 
@@ -249,8 +251,8 @@ export class GLSLMaterials {
 	/** Lights as WebGL counts them, with WebGPU's shadow maps. Once a render. */
 	lightState( frame ) {
 
-		const l = this.lightsOf; if ( l.renderId === frame.renderId && l.camera === frame.camera ) return this.lights.state;
-		l.renderId = frame.renderId; l.camera = frame.camera; const list = [ ...frame.renderer.lighting.getNode( frame.scene, frame.camera ).getLights() ];
+		const l = this.lightsOf; if ( l.renderId === frame.renderId && l.camera === frame.camera && l.scene === frame.scene ) return this.lights.state;
+		l.renderId = frame.renderId; l.camera = frame.camera; l.scene = frame.scene; const list = [ ...frame.renderer.lighting.getNode( frame.scene, frame.camera ).getLights() ];
 		this.lights.setup( list ); this.lights.setupView( list, frame.camera ); return this.lights.state;
 
 	}
@@ -265,6 +267,24 @@ export class GLSLMaterials {
 		return u;
 
 	}
+
+}
+
+const TRAITS = new WeakMap();
+
+/** What a program of WebGL is for, by its defines. Read once: the text is long, and this is asked for each object in each picture. */
+function traits( program ) {
+
+	let t = TRAITS.get( program );
+	if ( t === undefined ) {
+
+		const has = ( stage, k ) => program.glsl[ stage ].includes( '#define ' + k + '\n' );
+		t = program.glsl === undefined ? null : { instancing: has( 0, 'USE_INSTANCING' ), colours: has( 0, 'USE_INSTANCING_COLOR' ), skinning: has( 0, 'USE_SKINNING' ), batching: has( 0, 'USE_BATCHING' ), double: has( 1, 'DOUBLE_SIDED' ), back: has( 1, 'FLIP_SIDED' ) };
+		TRAITS.set( program, t );
+
+	}
+
+	return t;
 
 }
 
@@ -347,7 +367,7 @@ function nodeClasses( GPU, glsl ) {
 			const add = ( name, type ) => { const n = new UniformNode( holder[ type ](), type === 'bool' ? 'uint' : type ); this.nodes[ name ] = n; return n; };
 			this.draw.push( { node: add( 'glsl_host', 'vec2' ), set: PER_DRAW.glsl_host } );
 			once( 'uniforms', g => { const node = add( g.name, g.type ); if ( PER_DRAW[ g.name ] ) this.draw.push( { node, set: PER_DRAW[ g.name ] } ); else this.single.push( { node, name: g.name, n: COUNT[ g.type ], light: LIGHTS[ g.name ], number: COUNT[ g.type ] === 1 } ); } );
-			once( 'textures', g => { const node = new KIND[ g.shape ]( glsl.empty[ g.shape ] ); node.compared = g.shadow; this.textures.push( { node, ...g, root: g.name.replace( /\[.*/, '' ), index: Number( /\[(\d+)\]/.exec( g.name )?.[ 1 ] ?? - 1 ), light: LIGHTS[ g.name.replace( /\[.*/, '' ) ] } ); this.nodes[ 'texture ' + g.name ] = node; } );
+			once( 'textures', g => { const node = new KIND[ g.shape ]( g.shadow === true && g.shape === '2D' ? glsl.noShadow : glsl.empty[ g.shape ] ); node.compared = g.shadow; this.textures.push( { node, ...g, root: g.name.replace( /\[.*/, '' ), index: Number( /\[(\d+)\]/.exec( g.name )?.[ 1 ] ?? - 1 ), light: LIGHTS[ g.name.replace( /\[.*/, '' ) ] } ); this.nodes[ 'texture ' + g.name ] = node; } );
 			this.buffers = stages.map( s => { if ( s.slots === 0 ) return null; const a = new Float32Array( s.slots * 4 ), node = new BufferNode( a, 'vec4', s.slots ); this.packed.push( { a, list: s.packed } ); return node; } );
 			this.last = { renderId: - 1, material: null };
 
@@ -400,7 +420,7 @@ function nodeClasses( GPU, glsl ) {
 				let v = t.light !== undefined ? t.index < 0 ? lights[ t.light ] : lights[ t.light ][ t.index ] : valueOf( u, t.name );
 				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.environment( m, scene ); v = this.pmrem._texture.value; } else if ( v && ( v.isRenderTargetTexture === true || v.isDepthTexture === true ) && t.light === undefined && glsl.own( v ) === false ) { const why = glsl.copy( v ); if ( why !== null ) { glsl.failed = `${ t.name } ${ why }`; continue; } /* WebGL drew it this time: no lasting verdict */ v = glsl.stand.get( v ).texture; }
 				if ( v !== null && v !== undefined && v.isTexture !== true && v.texture ) v = v.texture;
-				t.node.value = v || glsl.empty[ t.shape ];
+				t.node.value = v || ( t.shadow === true && t.shape === '2D' ? glsl.noShadow : glsl.empty[ t.shape ] );
 
 			}
 
