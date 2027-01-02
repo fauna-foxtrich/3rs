@@ -328,7 +328,7 @@ Materials are looked at, not listened to: an accessor over a field that is there
 **Order.** Neighbours in stock's order may always be joined. Across others only if no pixel can have equal depths: the bounding spheres, made larger by eight steps of the depth buffer, touch neither directly nor through others. What touches
 things of another group stays in stock's order. Not with a logarithmic depth buffer, polygon offset, displacement, `colorWrite` off ( but for depth passes, below ), `frustumCulled` off or depth functions other than `Less` and `LessEqual`.
 
-**All parts together.** 10,000 objects, Apple M-series, whole frame in ms, median of three rounds in turns ( `bench-batch/run.mjs --only stock,with --frames 100`, 2027-01-02 ). Own: a material for each object.
+**All parts together.** 10,000 objects, Apple M-series, whole frame in ms, median of three rounds in turns ( `bench-batch/run.mjs --only stock,with --frames 100`, 2027-01-02 ). Own: a material for each object. The two rows with a shadow map were measured later the same day, on 9ca658fe ( before it 12.7 and 22.6 ).
 
 | | stock | here | |
 |---|---|---|---|
@@ -339,8 +339,8 @@ things of another group stays in stock's order. Not with a logarithmic depth buf
 | all move and change colour, own materials | 46.6 | **12.0** | 3.9 × |
 | still, 100 geometries | 20.8 | **2.8** | 7.4 × |
 | all move, 100 geometries | 46.6 | **9.2** | 5.1 × |
-| still, a shadow map | 34.5 | **12.7** | 2.7 × |
-| all move, a shadow map | 77.1 | **22.6** | 3.4 × |
+| still, a shadow map | 34.9 | **3.3** | 11 × |
+| all move, a shadow map | 76.8 | **9.1** | 8.4 × |
 | still, own materials, 256 lights | 93.3 | **5.2** | 18 × |
 | the 256 lights move, own materials | 78.4 | **5.5** | 14 × |
 

@@ -38,7 +38,7 @@ What it does not check: pixels and speed on a real GPU (the `--full` mode exists
 | one shared material, still / all move | 20.1 / 42.1 | 1.4 / 5.4 | 14 × / 7.8 × |
 | a material each, still / all move | 22.4 / 44.3 | 4.8 / 11.3 | 4.6 × / 3.9 × |
 | 100 geometries, still / all move | 20.8 / 46.6 | 2.8 / 9.2 | 7.4 × / 5.1 × |
-| with a shadow map, still / all move | 34.5 / 77.1 | 12.7 / 22.6 | 2.7 × / 3.4 × |
+| with a shadow map, still / all move | 34.9 / 76.8 | 3.3 / 9.1 | 11 × / 8.4 × |
 | 256 lights, still / the lights move | 93.3 / 78.4 | 5.2 / 5.5 | 18 × / 14 × |
 
 These are scenes made to choke: small ones gain much less, and with 500 meshes of a material each we measured anything from 0.74 to 1.06 of three's time (before the one-call drawing). Blended objects, node materials and objects with callbacks are drawn one by one. Pictures are no longer compared for identity but for what one would see: here a few pixels differ by 1 or 2 of 255, and with many lights a few pixels of an outline by more. An app whose GPU is the limit, and not because of its lights, gains little or nothing: one real WebGPU game takes 25.8 ms a frame with ours and 26.3 with three's ( it was 30.3 before we learned its habits, [`webgpu-apps.md`](3rs/reports/webgpu-apps.md) ), and where only its JavaScript is timed it is still about a tenth slower. Of the 218 WebGPU examples that three's own screenshot test covers, 216 come out the same on Chrome's software adapter; the other two (`webgpu_gaussian_splat`, `webgpu_compute_birds`) are not steady in three either. Our random scene programs show nothing missing or wrong, also on an RTX 3060. Not checked: WebXR, phones, other browsers.
