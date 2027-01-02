@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 const W = 480, H = 320, any = new URLSearchParams( location.search ).has( 'any' ), turn = () => new Promise( r => requestAnimationFrame( r ) ), on = { always: true, any };
 const gpuThings = { buffers: new Map(), textures: new Map(), devices: [] }; // alive, with their bytes
-{
+if ( globalThis.GPUAdapter !== undefined ) {
 
 	const { requestDevice } = GPUAdapter.prototype, { createBuffer, createTexture } = GPUDevice.prototype, b = GPUBuffer.prototype.destroy, t = GPUTexture.prototype.destroy;
 	GPUAdapter.prototype.requestDevice = async function ( ...a ) { const d = await requestDevice.apply( this, a ); gpuThings.devices.push( d ); return d; };
