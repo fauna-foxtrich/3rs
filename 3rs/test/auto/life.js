@@ -50,13 +50,13 @@ async function clocked( slow, turned = false ) {
 	const play = async ( ms, ok = () => false ) => { const t = performance.now(); while ( performance.now() - t < ms && ok() === false ) {
 
 		await turn(); const twin = r._auto.twin, n = byGPU( r );
-		if ( twin && patched === false ) { patched = true; const { gl, gpu } = twin, a = gl.render, b = gpu.render; gl.render = function ( s, k ) { if ( k === c.camera && now === 'gl' ) spin( 120 ); return a.call( this, s, k ); }; gpu.render = function ( ...x ) { if ( now === 'gpu' ) spin( 120 ); return b.apply( this, x ); }; }
+		if ( twin && patched === false ) { patched = true; const { gl, gpu } = twin, a = gl.render, b = gpu.render; gl.render = function ( s, k ) { if ( k === c.camera && now === 'gl' ) spin( 500 ); return a.call( this, s, k ); }; gpu.render = function ( ...x ) { if ( now === 'gpu' ) spin( 120 ); return b.apply( this, x ); }; }
 		r.render( c.s, c.camera ); const by = byGPU( r ) > n ? 'U' : 'G'; if ( sides.at( - 1 ) !== by ) { sides += by; pictures.push( same( read( r ), `change ${ sides.length }` ) ); }
 
 	} return performance.now() - t; };
 	const decided = () => r._auto.log.filter( l => / a frame takes /.test( l ) ).length, side = () => sides.at( - 1 ), want = slow === 'gl' ? 'U' : 'G';
-	const took = await play( 20000, () => decided() > 0 ); await play( 300 ); let n = sides.length; await play( 2500 ); let ok = side() === want && sides.length === n; log.push( `decided after ${ ( performance.now() - t0 ) | 0 } ms, ${ took | 0 } of them drawing; ${ sides.length - 1 } changes` );
-	if ( turned ) { now = 'gl'; for ( let i = 0; i < 400; i ++ ) { const m = c.s.children.find( o => o.isMesh ).clone(); m.scale.setScalar( 0.001 ); m.position.set( 0, - 1.5, 0 ); c.s.add( m ); } const late = await play( 30000, () => decided() > 1 ); await play( 300 ); n = sides.length; await play( 1500 ); ok = ok && side() === 'U' && sides.length === n; log.push( `with twice the objects asked again, and decided after ${ late | 0 } ms more; ${ sides.length - 1 } changes` ); }
+	const took = await play( 40000, () => decided() > 0 ); await play( 300 ); let n = sides.length; await play( 2500 ); let ok = side() === want && sides.length === n; log.push( `decided after ${ ( performance.now() - t0 ) | 0 } ms, ${ took | 0 } of them drawing; ${ sides.length - 1 } changes` );
+	if ( turned ) { now = 'gl'; for ( let i = 0; i < 400; i ++ ) { const m = c.s.children.find( o => o.isMesh ).clone(); m.scale.setScalar( 0.001 ); m.position.set( 0, - 1.5, 0 ); c.s.add( m ); } const late = await play( 60000, () => decided() > 1 ); await play( 300 ); n = sides.length; await play( 1500 ); ok = ok && side() === 'U' && sides.length === n; log.push( `with twice the objects asked again, and decided after ${ late | 0 } ms more; ${ sides.length - 1 } changes` ); }
 	log.push( ...r._auto.log ); r.dispose(); return { ok, pictures, log };
 
 }

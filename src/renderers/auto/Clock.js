@@ -14,7 +14,7 @@ const AGAIN = 60000, SOON = 5000; // ms to the next look, and the least if the s
 const LOOK = 30; // renders between two counts of lights and objects
 
 const middle = a => { const s = a.slice().sort( ( x, y ) => x - y ), m = s.length >> 1; return s.length & 1 ? s[ m ] : ( s[ m - 1 ] + s[ m ] ) / 2; };
-const other = ( a, b ) => Math.max( a, b ) >= 2 * Math.min( a, b ) && Math.abs( a - b ) > 4;
+const less = ( a, b ) => a * 2 <= b && b - a > 4; // a is at most half of b
 
 function count( scene ) {
 
@@ -47,7 +47,7 @@ export class Clock {
 	/** May WebGPU draw this render, for which it has all? `all`: what is known of the scene ( Twin.js ). */
 	allows( all, scene ) {
 
-		const now = performance.now(), c = all.clock || ( all.clock = { on: null, size: null, next: 0, last: 0, tries: 0, calm: 0, n: 0 } );
+		const now = performance.now(), c = all.clock || ( all.clock = { on: null, far: false, cost: 0, size: null, next: 0, last: 0, tries: 0, calm: 0, n: 0 } );
 		if ( this.trial !== null ) {
 
 			if ( this.trial.all === all ) { this.trial.asked = now; if ( this.frame !== null ) this.frame.its = true; return this.trial.turn % 2 === 1; }
@@ -58,11 +58,11 @@ export class Clock {
 		if ( c.on !== null && now < c.next ) {
 
 			if ( ++ c.n % LOOK !== 0 || now - c.last < SOON * 2 ** c.tries ) return c.on;
-			const n = count( scene ); if ( other( n.lights, c.size.lights ) === false && other( n.objects, c.size.objects ) === false ) return c.on;
+			const n = count( scene ); if ( less( n.lights, c.size.lights ) === false && less( n.objects, c.size.objects ) === false && ( c.far || less( c.size.lights, n.lights ) === false && less( c.size.objects, n.objects ) === false ) ) return c.on; // far ahead: more of anything does not change that
 
 		}
 		if ( this.trial !== null || c.calm < 8 || all.ready.size === 0 ) return c.on !== false;
-		c.size = count( scene ); this.trial = { all, c, turn: 0, asked: now, since: now, n: 0, good: [], any: [], turns: [] }; // WebGL first: it is what is on the screen
+		c.size = count( scene ); this.trial = { all, c, turn: 0, slow: 0, asked: now, since: now, n: 0, good: [], any: [], turns: [] }; // WebGL first: it is what is on the screen
 		return false;
 
 	}
@@ -103,6 +103,11 @@ export class Clock {
 	note( f, ms, now ) {
 
 		const t = this.trial;
+		if ( t.turn === 0 && t.c.on === true && ms > 3 * t.c.cost && ++ t.slow === 2 ) { // as far behind as it was: two such frames are enough
+
+			t.c.last = now; t.c.next = Infinity; t.c.far = true; t.c.tries = Math.min( t.c.tries + 1, 8 ); this.trial = null; return;
+
+		}
 		if ( ++ t.n <= SKIP ) { t.since = now; return; }
 		t.any.push( ms ); if ( f.things === true ) t.good.push( ms );
 		if ( t.good.length < TURN && t.n < LONGEST && ! ( now - t.since > PATIENCE && t.any.length >= 3 ) ) return;
@@ -112,7 +117,7 @@ export class Clock {
 		const side = i => middle( t.turns.filter( ( _, k ) => k % 2 === i ).flat() ), gl = side( 0 ), gpu = side( 1 ), far = gpu < gl * FAR, clear = far || gl < gpu * FAR;
 		if ( t.turn === 2 && clear === false ) return;
 		const { c, all } = t, was = c.on; this.trial = null; c.on = gl > 0 && gpu > 0 ? gpu < gl * FASTER : was !== false; // ( a page whose clock stands still, for a test )
-		c.last = now; c.next = c.on && far ? Infinity : now + AGAIN * 2 ** c.tries; c.tries = Math.min( c.tries + 1, 8 );
+		c.far = c.on && far; c.cost = gpu; c.last = now; c.next = c.on && far ? Infinity : now + AGAIN * 2 ** c.tries; c.tries = Math.min( c.tries + 1, 8 );
 		const { log } = this.twin.gate; if ( was !== c.on || log.length < 100 ) log.push( `${ all.scene }: a frame takes ${ gl.toFixed( 1 ) } ms by WebGL, ${ gpu.toFixed( 1 ) } by WebGPU: ${ c.on ? 'WebGPU' : 'WebGL' }` );
 
 	}
