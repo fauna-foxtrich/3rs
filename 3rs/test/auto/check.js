@@ -16,6 +16,7 @@
 		t.gpuRender = function ( scene, camera, target, at, known, again ) {
 
 			if ( again ) { gpu.clear(); gl.clear(); return gpuRender.call( this, scene, camera, target, at, known, again ); }
+			const was = new Set(); scene.traverseVisible( o => { if ( o.count !== 0 ) was.add( o ); } ); // what an onBeforeRender() shows or fills is drawn a frame later, in stock too
 			gpu.clear(); gl.clear(); on = true; let r; try { r = gpuRender.call( this, scene, camera, target, at, known ); } finally { on = false; }
 			if ( r !== true ) return r;
 			sum.pictures ++; const inside = planes( camera );
@@ -26,7 +27,7 @@
 
 					const g = o.geometry, n = g.index ? g.index.count : g.attributes.position ? g.attributes.position.count : 0, e = o.matrixWorld.elements, s = o.isSprite ? null : o.boundingSphere || g.boundingSphere;
 					const c = s && ! o.isInstancedMesh && ! o.isBatchedMesh && ! o.isSkinnedMesh ? s.center : { x: 0, y: 0, z: 0 }, at = k => e[ k ] * c.x + e[ 4 + k ] * c.y + e[ 8 + k ] * c.z + e[ 12 + k ];
-					const sure = n > 0 && g.drawRange.count > 0 && o.count !== 0 && g.instanceCount !== 0 && ( Array.isArray( o.material ) === false || g.groups.length > 0 ) && ( s || o.isSprite || o.frustumCulled === false ) && ( o.frustumCulled === false || ( o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh ? false : inside( at( 0 ), at( 1 ), at( 2 ) ) ) );
+					const sure = was.has( o ) && n > 0 && g.drawRange.count > 0 && o.count !== 0 && g.instanceCount !== 0 && ( Array.isArray( o.material ) === false || g.groups.length > 0 ) && ( s || o.isSprite || o.frustumCulled === false ) && ( o.frustumCulled === false || ( o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh ? false : inside( at( 0 ), at( 1 ), at( 2 ) ) ) );
 					sum.objects ++;
 					if ( gpu.has( o ) && gl.has( o ) ) note( sum.both, o, '' ); else if ( sure && ! gpu.has( o ) && ! gl.has( o ) ) note( sum.neither, o, ( known.rest.has( o ) ? ', WebGL\'s' : ', WebGPU\'s' ) + ( known.waiting.has( o ) ? ', waiting' : '' ) );
 
