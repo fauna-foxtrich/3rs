@@ -449,7 +449,7 @@ class Twin {
 
 			const color = target === null ? { canvas: this.canvas, map: canvasTexture( this.canvas, false ) } : this.passage( half ), depth = this.passage( false );
 			const material = new ShaderMaterial( { uniforms: { map: { value: color.map }, depth: { value: depth.map } }, vertexShader: 'void main() { gl_Position = vec4( position.xy, 0., 1. ); }',
-				fragmentShader: 'uniform sampler2D map; uniform highp sampler2D depth; void main() { ivec2 p = ivec2( gl_FragCoord.xy ); gl_FragColor = texelFetch( map, p, 0 ); if ( gl_FragColor.a == 0. ) discard; gl_FragDepth = dot( floor( texelFetch( depth, p, 0 ).rgb * 255. + 0.5 ), vec3( 65536., 256., 1. ) ) / 16777215.; }',
+				fragmentShader: 'uniform sampler2D map; uniform highp sampler2D depth; void main() { ivec2 p = ivec2( gl_FragCoord.xy ); gl_FragColor = texelFetch( map, p, 0 ); gl_FragDepth = dot( floor( texelFetch( depth, p, 0 ).rgb * 255. + 0.5 ), vec3( 65536., 256., 1. ) ) / 16777215.; if ( gl_FragColor.a == 0. && gl_FragDepth == 1. ) discard; }',
 				blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, toneMapped: false } );
 			const quad = new Mesh( new PlaneGeometry( 2, 2 ), material ); quad.frustumCulled = false; quad.renderOrder = Infinity; quad.layers.mask = - 1;
 			l = this.floats[ key ] = { color, depth, quad };
