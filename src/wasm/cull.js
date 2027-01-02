@@ -1060,9 +1060,9 @@ export function cullProject( scene, camera, sortObjects, customSort, list, state
 // cullProject past its declines: kept apart, so that the part every render runs is small (a page's pace runs it cold)
 function cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, frame, depth, tbl, ord ) {
 
-	let c = scene[ kCull ];
+	let c = ord.cache !== null ? ord.cache : scene[ kCull ];
 
-	if ( c === undefined ) {
+	if ( c === undefined || ( ord.cache === null && ord.fresh === true ) ) { // fresh: the scene's other list is set aside with its own (slab.js kidsReplaced)
 
 		c = scene[ kCull ] = {
 			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false,
@@ -1072,7 +1072,7 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 
 	}
 
-	ord.cache = c; ord.lapse = lapse;
+	ord.cache = scene[ kCull ] = c; ord.lapse = lapse;
 	const tp = _prof ? performance.now() : 0; // _prof: as the last render saw __3RS.prof
 	if ( c.ordStamp !== ord.stamp ) derive( c, ord );
 	if ( _prof ) cullStats.msDerive += performance.now() - tp; // derive alone

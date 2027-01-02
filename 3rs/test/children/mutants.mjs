@@ -19,7 +19,7 @@ const MUTANTS = [ // what is broken, file, from, to
 	[ 'an array read after the build is not listed', S, 'if ( c.version === allOrders || c.busy !== 0 ) listKids( c.kids, o, children, - 1 );', ';' ],
 	[ 'it is listed in the order of its own object only', S, 'if ( c.version === allOrders || c.busy !== 0 ) listKids( c.kids, o, children, - 1 );', 'if ( a === o && ( c.version === allOrders || c.busy !== 0 ) ) listKids( c.kids, o, children, - 1 );' ],
 	[ 'reading children does not count as holding them', O, 'get() { if ( QUIET !== this && ( FLAG_BYTES[ this[ kF ] + 1 ] & 4 ) === 0 ) holdKids( this ); return', 'get() { return' ],
-	[ 'children = array is not reported', O, 'this[ kChildren ] = v;\n\t\t\t\ttreeChanged( this );', 'this[ kChildren ] = v;' ],
+	[ 'children = array is not reported', O, 'kidsReplaced( this, was, v );', '' ],
 	[ 'parent = object is not reported', O, 'treeChanged( this );\n\t\t\t\tthis[ kParent ] = v;\n\t\t\t\ttreeChanged( this );', 'this[ kParent ] = v;' ],
 	[ 'only the new parent hears of it', O, 'treeChanged( this );\n\t\t\t\tthis[ kParent ] = v;', 'this[ kParent ] = v;' ],
 	[ 'a parent below its own child is taken for a normal one', O, 'noteLoop( this );', '', 'the pass keeps the version its parent had when it began, so a parent that moved in it is seen anyway; from one that did not move the result is the same' ],

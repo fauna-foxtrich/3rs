@@ -1520,6 +1520,7 @@ function listExposed( o, h, world ) {
 
 		const c = a[ kOrder ];
 		if ( c !== undefined && c.version === allOrders ) { listMirror( c.late, o, h, world, - 1 ); if ( doubt ) c.late.doubt = true; }
+		if ( asides !== null ) for ( const { c } of asidesOf( a ) ) if ( c.version === allOrders ) { listMirror( c.late, o, h, world, - 1 ); if ( doubt ) c.late.doubt = true; }
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: let the orders be rebuilt instead
 		if ( isBarrier( a, a.parent ) ) return; // the passes from further up do not compute what is below it (see walkListed)
 		a = a.parent;
@@ -1947,7 +1948,8 @@ export function treeChanged( o ) {
 	for ( let a = o; a !== null && a !== undefined; a = a.parent ) {
 
 		const c = a[ kOrder ];
-		if ( c !== undefined && c.version !== 0 ) { c.version = 0; if ( _lapsed.push( c ) === 1 ) queueMicrotask( dropLapsed ); }
+		if ( c !== undefined && c.version !== 0 ) lapse( c );
+		if ( asides !== null ) for ( const r of asidesOf( a ) ) r.c.version = 0;
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: rebuild them all instead
 
 	}
@@ -1972,6 +1974,8 @@ export function noteLoop( o ) {
 // rebuilt let go of their objects, and a visibility cache that no render has renewed of its own (cull.js lapse).
 let _lapsed = [];
 
+function lapse( c ) { c.version = 0; if ( _lapsed.push( c ) === 1 ) queueMicrotask( dropLapsed ); }
+
 function dropLapsed() {
 
 	const a = _lapsed;
@@ -1984,6 +1988,84 @@ function dropLapsed() {
 		if ( c.lapse !== null ) c.lapse( c );
 
 	}
+
+}
+
+// ---- a children array replaced and put back -----------------------------------------------------
+// `scene.children = some; renderer.render( scene, camera ); scene.children = all;`, as an app does it that draws a part of its
+// scene for an effect, several times a frame: both orders would be made again each time. So the order of the array that goes
+// is set aside, and taken back with it. Meanwhile it hears of every change of its tree as the current one does (treeChanged,
+// holdKids, listExposed: an object it lists has the root above it, whether the array of the moment names it or not), and
+// kidsMoved looks at its arrays when it is used again. Only what is swapped back before the code that did it returns is
+// found again: a list that stays would else keep the objects of the old one. Switch: __3RS.off with 'asides'.
+//   asides   null (as a rule: one test is all that others pay), or for each root, by its slot, its orders set aside: { arr, c }
+let asides = null;
+const NONE = [];
+const ASIDES_MAX = 4; // for a root
+const ASIDE_MIN = CFG.alwaysWasm === true || CFG.smallScenes === true ? 1 : 64; // of fewer objects an order is as quickly made
+const _raw = new WeakSet(); // the records: not what a deep Proxy makes of one (Vue's reactive state), which would then be kept in its place
+export const asideStats = { kept: 0, back: 0, evicted: 0 };
+
+function asidesOf( o ) { const l = asides.get( o[ kI ] ); return l === undefined ? NONE : l; }
+
+/** `o.children` was `was`, and is `now`. */
+export function kidsReplaced( o, was, now ) {
+
+	const c = o[ kOrder ];
+	// no order yet; a pass or a walk is under way, which goes on with its record (buildOrder, holdKids); not its own slot (lent)
+	if ( c === undefined || pass.depth > 0 || inUse( c ) || _raw.has( c ) === false || hasOwn.call( o, kI ) === false || organOff( 'asides' ) ) { treeChanged( o ); return; }
+
+	const i = o[ kI ], l = asides !== null ? asidesOf( o ) : NONE, j = l.findIndex( r => r.arr === now );
+	const keep = c.version === allOrders && c.odd === false && c.count >= ASIDE_MIN;
+	let back = null;
+
+	if ( j !== - 1 ) { const r = l.splice( j, 1 )[ 0 ]; if ( r.c.version === allOrders ) back = r.c; else letGo( r.c ); }
+
+	if ( keep === true ) {
+
+		if ( asides === null ) { asides = new Map(); queueMicrotask( dropAsides ); }
+		if ( l === NONE ) asides.set( i, [ { arr: was, c } ] ); else {
+
+			if ( l.length === ASIDES_MAX ) { // the one that is quickest made again
+
+				let k = 0;
+				for ( let q = 1; q < l.length; q ++ ) if ( cost( l[ q ].c ) < cost( l[ k ].c ) ) k = q;
+				letGo( l.splice( k, 1 )[ 0 ].c );
+				asideStats.evicted ++;
+
+			}
+
+			l.push( { arr: was, c } );
+
+		}
+
+		asideStats.kept ++;
+
+	} else if ( c.version !== 0 ) lapse( c );
+
+	// what was made of it holds (the stamp is its own again), but for the matrices: other passes may have been through its objects
+	if ( back !== null ) { o[ kOrder ] = back; back.quietEpoch = - 1; asideStats.back ++; } else if ( keep === true ) { o[ kOrder ] = record( null ); o[ kOrder ].fresh = true; }
+	treeChanged( o.parent ); // those above have both lists in one order
+
+}
+
+function inUse( c ) { for ( let p = c; p !== null; p = p.prev ) if ( p.busy !== 0 ) return true; return false; }
+function cost( c ) { return c.version === allOrders ? c.count : 0; }
+
+// an order that will not be used again: it holds no object and no memory
+function letGo( c ) {
+
+	c.version = 0; c.objs.length = 0; c.barriers = null; c.kids = kidList(); c.ex = c.late = null; c.prev = null;
+	if ( c.lapse !== null ) c.lapse( c );
+	if ( c.seg.ptr !== 0 ) { free( c.seg.ptr ); c.seg.ptr = 0; c.seg.cap = 0; }
+
+}
+
+function dropAsides() {
+
+	const a = asides;
+	asides = null;
+	for ( const l of a.values() ) for ( const r of l ) letGo( r.c );
 
 }
 
@@ -2299,6 +2381,7 @@ export function holdKids( o ) {
 	for ( let a = o; a !== null && a !== undefined; a = a.parent ) {
 
 		for ( let c = a[ kOrder ]; c !== undefined && c !== null; c = c.prev ) if ( c.version === allOrders || c.busy !== 0 ) listKids( c.kids, o, children, - 1 );
+		if ( asides !== null ) for ( const r of asidesOf( a ) ) if ( r.c.version === allOrders ) listKids( r.c.kids, o, children, - 1 );
 		if ( ++ n > 64 ) { allOrders ++; return; }
 
 	}
@@ -2397,6 +2480,15 @@ export function swapKids( o ) {
 
 }
 
+function record( prev ) {
+
+	const c = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, fresh: false, busy: 0 };
+	segRegistry.register( c, c.seg );
+	_raw.add( c );
+	return c;
+
+}
+
 function buildOrder( root, c ) {
 
 	const isNew = c === undefined;
@@ -2407,8 +2499,7 @@ function buildOrder( root, c ) {
 		let prev = isNew ? null : c;
 		for ( let p = c, n = 0; p !== null && p !== undefined; p = p.prev ) if ( ++ n === 8 ) p.prev = null;
 
-		c = root[ kOrder ] = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, busy: 0 };
-		segRegistry.register( c, c.seg );
+		c = root[ kOrder ] = record( prev );
 		if ( root[ kForeign ] === false ) ownsTransform( root, true );
 
 	}
