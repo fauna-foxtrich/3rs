@@ -53,6 +53,10 @@ const arrayOf = ( T, xs ) => { const c = new T.ArrayCamera( xs.map( ( x, i ) => 
 const inClip = ( T, ...o ) => { const g = new T.ClippingGroup(); g.clippingPlanes = [ new T.Plane( new T.Vector3( 0, 1, 0 ), 0.5 ) ]; g.add( ...o ); return g; };
 const compiles = ( r, scene, camera ) => { r.compileAsync( scene, camera ).catch( () => {} ); }; // its walk is over when it returns
 
+// WebGLRenderer's order of opaque objects, as src/renderers/auto asks for it: by the mark this tree knows it, stock calls it
+const variant = o => ( o.isInstancedMesh ? 2 : 0 ) + ( o.isSkinnedMesh ? 1 : 0 );
+const webglOrder = ( a, b ) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.material.id - b.material.id || variant( a.object ) - variant( b.object ) || a.z - b.z || a.id - b.id; webglOrder.byMaterial = true;
+
 // name: [ program, expected ]    expected: 'kernel' (every render of the scene but the first two), 'three' (declined, whole), 'mixed' (no claim)
 export const cases = {
 
@@ -106,6 +110,8 @@ export const cases = {
 
 	// ---- the user's pipeline and sort functions
 	sortFunctions: [ T => ( { ...base( T, 24, ( K, i ) => K.list[ i % 8 ] ), start( r ) { r.setOpaqueSort( ( a, b ) => b.id - a.id ); }, middle( r, f ) { if ( f === 3 ) { r.setTransparentSort( ( a, b ) => a.id - b.id ); r.setOpaqueSort( null ); } } } ), 'kernel' ],
+	materialFirst: [ T => { const b = base( T, 60, ( K, i ) => i % 7 === 3 ? [ K.list[ 2 ], K.list[ 0 ], K.list[ 1 ] ] : K.list[ i * 5 % 9 ] ), i = new T.InstancedMesh( b.K.geos[ 0 ], b.K.list[ 0 ], 2 ), s = skinned( T, b.K.list[ 0 ] ); for ( const k of [ 0, 1 ] ) i.setMatrixAt( k, new T.Matrix4().makeTranslation( k, 2, 1 ) ); b.scene.add( i, s, new T.Sprite( new T.SpriteMaterial( { transparent: false } ) ) ); return { ...b, start( r ) { r.setOpaqueSort( webglOrder ); }, frame( f ) { b.m[ f * 3 ].position.z -= 2; b.m[ f + 9 ].material = b.K.list[ f % 3 ]; b.m[ 20 ].renderOrder = f % 2; }, middle( r, f ) { if ( f === 4 ) r.setOpaqueSort( null ); } }; }, 'kernel' ],
+	materialFirstOwnCode: [ T => { const b = base( T, 24, ( K, i ) => K.list[ i * 5 % 9 ] ); b.m[ 4 ].intersectsFrustum = () => true; b.scene.add( inClip( T, b.m[ 8 ], b.m[ 9 ] ) ); return { ...b, start( r ) { r.setOpaqueSort( webglOrder ); } }; }, 'kernel' ],
 	unsorted: [ T => ( { ...base( T, 24, ( K, i ) => K.list[ i % 8 ] ), noZ: true, start( r ) { r.sortObjects = false; } } ), 'kernel' ],
 	userPipeline: [ T => ( { ...base( T ), start( r ) { r.drawingPipeline = new T.StandardDrawingPipeline(); } } ), 'three' ],
 	subclassedPipeline: [ T => ( { ...base( T ), start( r ) { r.drawingPipeline = new ( class extends T.StandardDrawingPipeline { isCulled( o, c ) { return o.id % 3 === 0 || super.isCulled( o, c ); } } )(); } } ), 'three' ],
@@ -186,6 +192,6 @@ export const program = seed => ( T, { say, compile = true } ) => {
 	const view = chance( 0.15 ) ? arrayOf( T, Array.from( { length: 1 + int( 3 ) }, () => rnd() * 16 - 8 ) ) : camera, compiled = chance( 0.15 );
 	for ( const l of lods ) if ( chance( 0.4 ) ) l.transition = true;
 	const byUser = chance( 0.1 ), unsorted = chance( 0.08 );
-	return { scene, camera: view, lods, middle( r, f ) { if ( compiled && compile && f % 3 === 1 ) compiles( r, scene, view ); }, noZ: unsorted, options: { reversedDepthBuffer: chance( 0.25 ) }, K, start( r ) { if ( byUser ) r.setOpaqueSort( ( a, b ) => a.material.id - b.material.id || a.z - b.z ); r.sortObjects = ! unsorted; }, frame() { for ( let i = int( 6 ); i > 0; i -- ) act()(); } };
+	return { scene, camera: view, lods, middle( r, f ) { if ( compiled && compile && f % 3 === 1 ) compiles( r, scene, view ); }, noZ: unsorted, options: { reversedDepthBuffer: chance( 0.25 ) }, K, start( r ) { if ( byUser ) r.setOpaqueSort( ( a, b ) => a.material.id - b.material.id || a.z - b.z ); else if ( seed % 3 === 1 ) r.setOpaqueSort( webglOrder ); r.sortObjects = ! unsorted; }, frame() { for ( let i = int( 6 ); i > 0; i -- ) act()(); } };
 
 };

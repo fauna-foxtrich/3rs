@@ -614,7 +614,7 @@ export class DrawItems {
 		U32[ this.GEO + r ] = 0; U32[ this.MAT + r ] = 0;
 		I32[ this.GROUP + r ] = group === null ? - 1 : ( geometry !== null && typeof geometry === 'object' && Array.isArray( geometry.groups ) ? geometry.groups.indexOf( group ) : - 1 );
 		U32[ this.OID + r ] = item.id;
-		U8[ this.LF + r ] = list | FL_ESC; U8[ this.VAR + r ] = item.materialVariant;
+		U8[ this.LF + r ] = list | FL_ESC; U8[ this.VAR + r ] = item.materialVariant ?? ( item.object.isInstancedMesh ? 2 : 0 ) + ( item.object.isSkinnedMesh ? 1 : 0 ); // ( WebGPURenderer's items have none )
 		const side = this.side;
 		while ( side.length < r ) side.push( undefined ); // dense
 		side[ r ] = item;

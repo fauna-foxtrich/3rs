@@ -1362,6 +1362,14 @@ class NodeMaterialObserver {
 	notesOf( renderObject ) {
 
 		const data = this.renderObjects.get( renderObject ), record = data?.record, r = renderObject._record;
+		if ( this.hasNode ) { // in a shadow map: shadowTurn()
+
+			if ( record === undefined || r.disposed !== disposedTextures ) return null;
+			_notes.length = 0; _notes.push( this, record.geometry, record.geometryVersion );
+			return _notes;
+
+		}
+
 		if ( record === undefined || record.lights === undefined || r.lendable || record.outputTarget !== data.outputTarget || ( r.disposed !== disposedTextures ) ) return null;
 		if ( r.row !== null && r.row.structure !== record.materialStructure ) return null; // the material has changed in a way that three does not see: its next refresh shows it
 
