@@ -44,7 +44,7 @@ making or rebuilding a render object; `texture.onUpdate`. It is meant to move to
 changes are therefore read again; matrices it moves show in the version in any case.
 
 **What declines** (three's code, whole; the record is forgotten and learned again at the next refresh): everything with an object update we do not know (materials with nodes of their own: "Node materials" below); glass (`transmission`: its node writes per object); velocity; bundles; `highPrecision`; an override material that is lent numbers or maps of the object's own
-(`alphaTest`, `alphaMap`, displacement: `LENT`); what "Parts" below says; matrices that user code holds, own accessors and Proxies that answer with another matrix;
+(`alphaTest`, `alphaMap`, displacement: `LENT`); what "Parts" below says; matrices that user code has written since (`worldIsSlabs`), own accessors and Proxies that answer with another matrix;
 NaN; objects without a slot; the first object of each builder state in each render.
 
 **three's side stays readable.** While a record is ahead, `binding.values` and `binding.buffer` fill themselves when read, and so do the pool's words. The observer's
@@ -65,7 +65,7 @@ matrix (computed, compared, as bytes) and for the front face.
 | `QUICK`, `groups` | the object has buffers, arrays, storage or video textures of its own | as `QUICK`; its own bind groups by `Bindings._update` |
 
 *Uniform values that user code sets* are read at each draw, as in three, so it does not matter when they are set. *Callbacks* run in three's own loop. After them, before the matrices are
-written, `holds()` asks again: same turn, same world version, matrix not handed out or replaced, and the two shared nodes still show what the kernel said (a callback may write into them, or a render inside it
+written, `holds()` asks again: same turn, same world version, matrix not written or replaced, and the two shared nodes still show what the kernel said (a callback may write into them, or a render inside it
 leave another object in the node frame). If not, the turn is given back and three writes the bindings from the nodes, which show what they would in three.
 *Learning* asks that the block's normal matrix belongs to its world matrix: a callback between the two may have moved the object.
 
@@ -75,7 +75,7 @@ functions. All others count as the user's: `NODES`, and the epoch moves. That in
 Switches (`__3RS.off`), all on: `record-nodes` (everything here), `record-nodes-quick`, `record-nodes-shared` (states sync each other), `record-nodes-groups`, `record-nodes-loud` (objects with callbacks per object). Counters: `nodeCoverage`.
 Checks: cases `nod*`, programs `randomNodes*`, `mutants.mjs --nodes`; `nodes-census.mjs` counts what three's examples ask for.
 
-*Declines, whole*: no world matrix in the block (`highPrecision`), bundles, NaN, matrices in user hands, objects without a slot, the first draw of a render object.
+*Declines, whole*: no world matrix in the block (`highPrecision`), bundles, NaN, matrices written by the user, objects without a slot, the first draw of a render object.
 *Beside "Parts" below*: a shadow material always takes the shadow turn, never this one. Skins, morphs, instances and batches with user nodes get `NODES`, never `QUICK`; the assist only while they have no record.
 *Not the same as three*: an accessor on an object that a reference reads is called as often as in three, but a shared node read inside it may be one object behind; a 0 in the normal matrix may be a -0 in three.
 
@@ -167,6 +167,29 @@ that could live in the kernel. *Stays*: it calls WebGPU, calls user code, or han
 
 What nearly all of it waits for is the same: **materials and render objects as rows in wasm memory** (values, versions, pipeline state). Materials have three rows: what the lists and the WebGL path need (id and flags: `materialSpace` in `render.js`), the pipeline state (`pipestate.js`) and the uniform values (`recordValues.js`). Render objects have records, without their versions. Then find, compare, and plan become one kernel
 pass over a list, and JavaScript keeps hooks, creation, uploads and the WebGPU calls. In order of what it unlocks: the record's address in the list's rows; the draw plan.
+
+## What applications do to the renderer
+
+An application that the parts cannot help must not pay for them. Patterns that used to switch a part off for the whole scene, or to make it work for nothing, and what is done now.
+Cases: `3rs/test/webgpu-reads/wraps.mjs`; each has mutants (`mutants.mjs --wraps`). Bench: `:app=` scenes of `3rs/bench-webgpu` (`apps.js`).
+
+| the application | before | now | switch |
+|---|---|---|---|
+| has a function of its own in the place of `renderer.renderObject` | no records in that list | records as ever, but what is read once per user epoch is read at every object (`gapRan`), and the shared nodes are brought up to date before its code runs (`recordShown`). Whether the updates of this render have run goes by a second count, `renders`, which only a render or a `compute()` moves; functions put into nodes, and groups to be written again, are looked at each time. The pipeline states stay three's | `record-wrapped` |
+| has read `object.matrixWorld` | the object's record was off for good | the sixteen numbers are compared with the slab's at the object's turn (`worldIsSlabs`); only a matrix that was written is three's | `record-held` |
+| has accessors of its own over `visible`, `layers`, a group's `renderOrder` | the projection was three's for the whole scene | three walks that object with all below it, at its place in the order | `project-own` |
+| exchanges `updateMatrixWorld` of a class for the length of a render | every order of every tree was made again, twice a frame | an order notes the methods it was made with, and is good again when they are back | `method-swaps` |
+| draws several passes with uniforms written in between | one page of uniforms for all passes: a write to it between two passes keeps the GPU from overlapping them | pages belong to a render target (not to a render context: three has one of those per format, which all passes of a chain of filters share); the blocks of kernels keep a buffer each, and the submit of a compute group writes no page | `pool-contexts` (read at init) |
+
+**Letting go.** Each part watches whether anything comes of its work, leaves the thing to three for a while if not, and tries again:
+
+- *A draw record* learned four times on end and never good for a draw: not learned for 16 refreshes, then for more, 256 at most (`recordRests`, `record-backoff`; `coverage.rests`).
+- *A render list* without one answer in 32 draws of it: three's, without a look at its objects, for 64 (`recordList`; `coverage.idle`). Then every object is tried again.
+- *The state of a material* that was another one at each of eight looks: not read for 128 draws (`pipestate-backoff`).
+- *The projection* of a scene declined 32 times on end: not tried for 128 (`project-backoff`; `projectStats.rests`).
+- *The slab itself* (`src/wasm/plain.js`, `rest`): after 240 renders in which fewer than one draw in sixteen objects was answered for, and the projection declined or had to make a new order each time, all objects of the tree
+  are given back: plain properties with the same matrices and arrays in them, as with the matrix organ off. So are the fields of the cull and shadow organs (`visible`, `layers`, `geometry` ...). What stays are the views `position`, `quaternion`, `scale`. Objects with an accessor
+  of the user's on one of these names stay in the slab. The scene is taken back when it has half or twice as many objects ( counted every 512 renders ), and in any case after 8192, and gets another chance.
 
 # The lists: projection and sort
 

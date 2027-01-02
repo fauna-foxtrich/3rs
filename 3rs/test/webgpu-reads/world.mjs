@@ -18,7 +18,7 @@ export const load = tree => import( pathToFileURL( path.join( tree, 'src/Three.W
 
 // mode, see the stub: 'record' or 'resolve'. pool: with the uniform pool (3rs/reports/webgpu-plan.md), for 'resolve' only
 // webgl2: the renderer's fallback backend, on the recording WebGL2 context of the first-touch suite
-export async function play( T, program, { frames = 6, webgl2 = false, mode = 'record', pool = false } = {} ) {
+export async function play( T, program, { frames = 6, webgl2 = false, mode = 'record', pool = false, before = null } = {} ) {
 
 	const stub = makeStub( mode ), log = stub.log;
 	const canvas = { width: 320, height: 180, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: () => null };
@@ -38,11 +38,12 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 		const q = rafs; rafs = []; for ( const r of q ) r( f * 16 );
 		await null; // between two frames of a page the microtasks run
 		log.push( 'frame ' + f );
-		try { P.frame?.( f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { log.push( 'THROWS ' + e.message ); if ( process.env.STACK ) console.log( e.stack ); }
+		try { P.frame?.( f ); before?.( P.scene, f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { log.push( 'THROWS ' + e.message ); if ( process.env.STACK ) console.log( e.stack ); }
 
 	}
 
 	P.end?.(); await null;
+	const ids = new Map(); for ( let i = 0; i < log.length; i ++ ) if ( log[ i ].includes( 'renderContext_' ) ) log[ i ] = log[ i ].replace( /renderContext_\d+/g, id => { if ( ids.has( id ) === false ) ids.set( id, 'renderContext_' + ids.size ); return ids.get( id ); } ); // counted across programs: one that throws on one side would have all after it differ
 	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null;
 	return log;
 

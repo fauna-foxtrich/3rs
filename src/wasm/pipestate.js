@@ -19,7 +19,7 @@ const FIELDS = 27, BYTES = 480, CHUNK = 32; // see record.rs, struct State
 const S_KINDS = 2, S_NEXT = 6; // u32 words; the values as f64 from word 6
 
 /** Objects of which three's own code need not look / looks. */
-export const pipeCoverage = { handled: 0, declined: 0, rows: 0 };
+export const pipeCoverage = { handled: 0, declined: 0, rows: 0, rests: 0 };
 
 const free = [];
 const left = /*@__PURE__*/ new FinalizationRegistry( at => free.push( at ) );
@@ -28,7 +28,7 @@ const contexts = new WeakMap(); // render context -> Context
 
 class Row {
 
-	constructor( at ) { this.at = at; this.epoch = NaN; this.number = 0; }
+	constructor( at ) { this.at = at; this.epoch = NaN; this.number = 0; this.vain = 0; this.wait = 0; }
 
 }
 
@@ -103,7 +103,19 @@ export function materialState( material ) {
 	if ( listKnown() === false || organOff( 'pipestate' ) ) return 0;
 	const row = rowOf( material );
 	if ( row === null ) return 0;
-	if ( row.epoch !== epoch ) { row.number = read( material, row ); row.epoch = epoch; pipeCoverage.rows ++; }
+
+	if ( row.epoch !== epoch ) {
+
+		// a material that was another one at each of the last looks is left to three for a while ( switch: 'pipestate-backoff' )
+
+		if ( row.wait > 0 && organOff( 'pipestate-backoff' ) === false ) { row.wait --; pipeCoverage.rests ++; return 0; }
+
+		const was = row.number;
+		row.number = read( material, row ); row.epoch = epoch; pipeCoverage.rows ++;
+		if ( row.number === was && was !== 0 ) row.vain = 0; else if ( ++ row.vain >= 8 ) { row.vain = 6; row.wait = 128; }
+
+	}
+
 	return row.number;
 
 }

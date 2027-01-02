@@ -2,7 +2,7 @@
 // common tool and opened in Chrome: does it build, do the kernel and the fetched modules (geom, data) run, is the result right.
 //   node 3rs/test/bundlers/run.mjs --tools DIR [--three src|DIR] [--need kernel] [--only 'vite build,esbuild iife']
 //   --tools DIR   where these are installed (nothing of three's needs them):
-//                 npm i vite@8.4.5 webpack@5.114.2 esbuild@0.28.2 rollup @rollup/plugin-node-resolve parcel@2.16.4 @lezer/lr@1.4.2 @lezer/common@1.2.3
+//                 npm i vite@8.4.5 vite6@npm:vite@6.4.6 vite7@npm:vite@7 webpack@5.114.2 esbuild@0.28.2 rollup @rollup/plugin-node-resolve parcel@2.16.4 @lezer/lr@1.4.2 @lezer/common@1.2.3
 //                 (parcel 2.16.4 fails on every project with a newer @lezer/lr)
 //   --three       src (default): this tree's src/; or a directory of built files (three.module.js and what it needs)
 //   --need kernel the kernel must have run in every build, also where nothing copies the .wasm files (else it is only listed)
@@ -21,7 +21,7 @@ const opt = ( name, fallback = null ) => { const i = process.argv.indexOf( '--' 
 const tools = path.resolve( opt( 'tools' ) || '.' ), three = opt( 'three', 'src' ), only = opt( 'only' ), port = Number( process.env.GATE_PORT || 8779 );
 const load = async name => { const m = createRequire( path.join( tools, 'x.js' ) ); let f; try { f = m.resolve( name ); } catch ( e ) { throw new Error( `${ name } is not installed in ${ tools } (--tools, see the top of this file)` ); } return import( pathToFileURL( f ).href ); };
 const rollup = ( await load( 'rollup' ) ).rollup, resolve = ( await load( '@rollup/plugin-node-resolve' ) ).default, esbuild = await load( 'esbuild' ), webpack = ( await load( 'webpack' ) ).default;
-const vite = await import( pathToFileURL( path.join( tools, 'node_modules/vite/dist/node/index.js' ) ).href );
+const viteOf = name => import( pathToFileURL( path.join( tools, 'node_modules', name, 'dist/node/index.js' ) ).href ), vite = await viteOf( 'vite' );
 
 // the project
 const work = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-bundlers-' ) ), app = path.join( work, 'app' ), pkg = path.join( app, 'node_modules/three' );
@@ -50,12 +50,43 @@ const RIGHT = '19812 1.0000000330356165 240575 240575'; // stock r187
 const bundle = format => async out => { const b = await rollup( { input: path.join( app, 'app.js' ), plugins: [ resolve() ], onwarn() {} } ); await b.write( { file: path.join( out, 'app.js' ), format, name: 'App' } ); fs.writeFileSync( path.join( out, 'index.html' ), page( 'app.js', format === 'es' ) ); };
 const esb = format => async out => { await esbuild.build( { entryPoints: [ path.join( app, 'app.js' ) ], bundle: true, format, outfile: path.join( out, 'app.js' ), logLevel: 'silent' } ); fs.writeFileSync( path.join( out, 'index.html' ), page( 'app.js', format === 'esm' ) ); };
 
+// Vite's development server. Up to 7 it bundles three into <cacheDir>/deps/ and leaves the .wasm files where they are (slab.js, fetched()).
+// how: 'own' as a project has it (node_modules/.vite), 'apart' with a cacheDir elsewhere, 'above' a workspace whose packages,
+// Vite among them, are in the node_modules/ above the project, 'base' with a base path
+const dev = ( name, how = 'own' ) => async out => {
+
+	let dir = app, from = path.join( tools, 'node_modules', name );
+	const config = { logLevel: 'silent', server: { port: port - 1, strictPort: true } };
+	if ( how === 'apart' ) config.cacheDir = path.join( out, 'cache' );
+	if ( how === 'base' ) config.base = '/some/base/';
+	if ( how === 'above' ) {
+
+		dir = path.join( out, 'packages/web' );
+		fs.mkdirSync( dir, { recursive: true } );
+		fs.cpSync( path.join( app, 'node_modules' ), path.join( out, 'node_modules' ), { recursive: true, filter: f => ! f.includes( '.vite' ) } );
+		for ( const f of [ 'index.html', 'app.js', 'package.json' ] ) fs.copyFileSync( path.join( app, f ), path.join( dir, f ) );
+		fs.writeFileSync( path.join( out, 'package.json' ), '{"private":true,"workspaces":["packages/*"]}' );
+		await promisify( execFile )( 'sh', [ '-c', 'for d in "$1"/* "$1"/@*; do [ "${d##*/}" = three ] || cp -al "$d" "$2"/ 2>/dev/null || cp -a "$d" "$2"/; done', 'sh', path.join( tools, 'node_modules' ), path.join( out, 'node_modules' ) ] ); // links where the disk allows
+		from = path.join( out, 'node_modules', name );
+
+	} else fs.rmSync( path.join( app, 'node_modules/.vite' ), { recursive: true, force: true } );
+
+	const { createServer } = await import( pathToFileURL( path.join( from, 'dist/node/index.js' ) ).href );
+	const s = await createServer( { root: dir, configFile: false, ...config } );
+	await s.listen();
+	s.path = how === 'base' ? '/some/base/' : '/';
+	return s;
+
+};
+
 // name: [ build( out ), does the tool copy new URL( './x.wasm', import.meta.url ) ]
 const TOOLS = {
 	'rollup esm': [ bundle( 'es' ), false ], 'rollup iife': [ bundle( 'iife' ), false ], 'rollup umd': [ bundle( 'umd' ), false ],
 	'esbuild esm': [ esb( 'esm' ), false ], 'esbuild iife': [ esb( 'iife' ), false ],
 	'vite build': [ out => vite.build( { root: app, base: './', logLevel: 'silent', build: { outDir: out, emptyOutDir: true } } ), true ],
-	'vite dev': [ async out => { const s = await vite.createServer( { root: app, logLevel: 'silent', cacheDir: path.join( out, 'cache' ), server: { port: port - 1, strictPort: true } } ); await s.listen(); return s; }, true ],
+	'vite dev': [ dev( 'vite', 'apart' ), true ], 'vite dev above': [ dev( 'vite', 'above' ), true ],
+	'vite 6 dev': [ dev( 'vite6' ), true ], 'vite 6 dev apart': [ dev( 'vite6', 'apart' ), true ], 'vite 6 dev above': [ dev( 'vite6', 'above' ), true ], 'vite 6 dev base': [ dev( 'vite6', 'base' ), true ],
+	'vite 7 dev': [ dev( 'vite7' ), true ], 'vite 7 dev above': [ dev( 'vite7', 'above' ), true ],
 	'webpack 5': [ async out => { const s = await promisify( webpack )( { mode: 'production', context: app, entry: './app.js', output: { path: out, filename: 'app.js' }, performance: false } ); if ( s.hasErrors() ) throw new Error( s.toJson().errors[ 0 ].message ); fs.writeFileSync( path.join( out, 'index.html' ), page( 'app.js', false ) ); }, true ],
 	'parcel': [ out => promisify( execFile )( path.join( tools, 'node_modules/.bin/parcel' ), [ 'build', 'index.html', '--dist-dir', out, '--public-url', './', '--no-cache' ], { cwd: app, env: { ...process.env, CI: '1' } } ), true ],
 	'import map': [ async out => { fs.cpSync( app, out, { recursive: true } ); fs.writeFileSync( path.join( out, 'index.html' ), page( 'app.js', true, `<script type="importmap">{"imports":{"three":"./node_modules/three/${ entry.slice( 2 ) }"}}</script>` ) ); }, true ]
@@ -95,12 +126,12 @@ function report( name, r, copies ) {
 for ( const [ name, [ build, copies ] ] of Object.entries( TOOLS ) ) {
 
 	if ( only !== null && only.split( ',' ).includes( name ) === false ) continue;
-	const out = path.join( work, name.replace( ' ', '-' ) );
+	const out = path.join( work, name.replaceAll( ' ', '-' ) );
 	fs.mkdirSync( out );
-	let dev;
-	try { dev = await build( out ); } catch ( e ) { bad ++; console.log( `FAIL ${ name.padEnd( 20 ) } DOES NOT BUILD: ${ String( e.stderr || e.message ).slice( 0, 300 ) }` ); continue; }
+	let s;
+	try { s = await build( out ); } catch ( e ) { bad ++; console.log( `FAIL ${ name.padEnd( 20 ) } DOES NOT BUILD: ${ String( e.stderr || e.message ).slice( 0, 300 ) }` ); continue; }
 	serving = out;
-	if ( name === 'vite dev' ) { report( name, await open( `http://localhost:${ port - 1 }/` ), copies ); await dev.close(); } else report( name, await open( `http://localhost:${ port }/` ), copies );
+	if ( /^vite.* dev/.test( name ) ) { report( name, await open( `http://localhost:${ port - 1 }${ s.path }` ), copies ); await s.close(); } else report( name, await open( `http://localhost:${ port }/` ), copies );
 	if ( name === 'rollup iife' ) report( name + ' file://', await open( pathToFileURL( path.join( out, 'index.html' ) ).href ), false );
 
 }
