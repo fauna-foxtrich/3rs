@@ -1302,7 +1302,7 @@ class Renderer {
 
 				compilingPipelines.add( promise );
 
-				while ( compilingPipelines.size >= _maxCompilingPipelines ) await Promise.race( compilingPipelines );
+				while ( compilingPipelines.size >= ( this.maxCompilingPipelines || _maxCompilingPipelines ) ) await Promise.race( compilingPipelines );
 
 			} else {
 
@@ -1549,7 +1549,7 @@ class Renderer {
 
 				compilingPipelines.add( promise );
 
-				while ( compilingPipelines.size >= _maxCompilingPipelines ) await Promise.race( compilingPipelines );
+				while ( compilingPipelines.size >= ( this.maxCompilingPipelines || _maxCompilingPipelines ) ) await Promise.race( compilingPipelines );
 
 			} else {
 

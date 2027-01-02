@@ -36,6 +36,31 @@ export const cases = {
 
 	},
 
+	'shadows by materials of their own'( { gl } ) { // leaves that move and have holes, and so do their shadows; of a sun and of a spot light
+
+		const scene = world( gl ), kept = []; gl.shadowMap.enabled = true; const l = sun( scene, true ); l.intensity = 1.5; ground( scene );
+		const spot = new THREE.SpotLight( 0x88bbff, 120, 20, Math.PI / 4, 0.3 ); spot.position.set( - 4, 5, 2 ); spot.castShadow = true; spot.shadow.mapSize.set( 1024, 1024 ); spot.shadow.bias = - 0.002; scene.add( spot );
+		const holes = noise( 64, ( x, y ) => [ 90, 200, 80, Math.hypot( x % 0.5 - 0.25, y % 0.5 - 0.25 ) < 0.17 ? 0 : 255 ] ), move = { value: 0.2 };
+		const wave = s => { s.uniforms.uMove = move; kept.push( s ); s.vertexShader = 'uniform float uMove;\n' + s.vertexShader.replace( '#include <begin_vertex>', '#include <begin_vertex>\n transformed.x += sin( position.y * 4.0 + uMove * 5.0 ) * 0.25;' ); };
+		const own = () => { const m = new THREE.MeshDepthMaterial( { depthPacking: THREE.RGBADepthPacking } ); m.onBeforeCompile = wave; return m; }, m = new THREE.MeshStandardMaterial( { map: holes, alphaTest: 0.5, side: THREE.DoubleSide } ); m.onBeforeCompile = wave;
+		const a = new THREE.Mesh( new THREE.PlaneGeometry( 1.8, 2, 4, 30 ), m ); a.position.set( - 1.2, 0.2, 0 ); a.customDepthMaterial = own(); scene.add( a );
+		const i = new THREE.InstancedMesh( new THREE.PlaneGeometry( 0.6, 1.4, 1, 20 ), m, 6 ), t = new THREE.Object3D(); for ( let k = 0; k < 6; k ++ ) { t.position.set( 0.6 + k * 0.5, - 0.4, k % 2 - 0.5 ); t.rotation.y = k; t.updateMatrix(); i.setMatrixAt( k, t.matrix ); } i.customDepthMaterial = own(); scene.add( i );
+		const drop = new THREE.Mesh( new THREE.SphereGeometry( 0.4 ), new THREE.MeshStandardMaterial( { color: 0xcc5544 } ) ); drop.position.set( 0, 1.2, 1 ); drop.customDepthMaterial = new THREE.ShaderMaterial( { vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4( position * vec3( 2.0, 0.5, 2.0 ), 1.0 ); }', fragmentShader: 'void main() { gl_FragColor = vec4( 1.0 ); }' } ); scene.add( drop );
+		for ( const o of [ a, i, drop ] ) o.castShadow = o.receiveShadow = true;
+		return { scene, camera: camera( 2, 4, 7 ), steps: 3, step( k ) { move.value = 0.2 + k * 0.4; if ( k === 2 ) drop.position.x = - 2.5; } };
+
+	},
+
+	'pictures drawn once by WebGL'( { gl } ) { // an app's noise and ground maps, drawn at the start into targets, one of them anew later
+
+		const scene = world( gl ), bake = ( w, h, type, code, mips ) => { const t = new THREE.WebGLRenderTarget( w, h, { type, depthBuffer: false, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping } ), s = new THREE.Scene(), c = new THREE.Camera(), m = new THREE.ShaderMaterial( { uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }', fragmentShader: 'uniform float k; varying vec2 vUv; void main() { ' + code + ' }' } ); s.add( new THREE.Mesh( new THREE.PlaneGeometry( 2, 2 ), m ) ); const draw = k => { m.uniforms.k.value = k; gl.setRenderTarget( t ); gl.render( s, c ); gl.setRenderTarget( null ); }; draw( 0 ); return { t, draw }; };
+		const A = bake( 128, 64, THREE.UnsignedByteType, 'gl_FragColor = vec4( vUv.y > 0.7 ? vec3( 1.0, 0.2, 0.1 ) : vec3( vUv, k ), vUv.x < 0.3 && vUv.y < 0.3 ? 0.0 : 1.0 );', true ), B = bake( 32, 32, THREE.HalfFloatType, 'gl_FragColor = vec4( 2.0 * vUv.x, step( 0.5, vUv.y ), k, 1.0 );', false ); sun( scene );
+		const patched = new THREE.MeshStandardMaterial( { map: A.t.texture, alphaTest: 0.5, side: THREE.DoubleSide } ); patched.onBeforeCompile = s => { s.uniforms.uB = { value: B.t.texture }; s.fragmentShader = 'uniform sampler2D uB;\n' + s.fragmentShader.replace( '#include <emissivemap_fragment>', 'totalEmissiveRadiance += texture2D( uB, vMapUv * 2.0 ).rgb * 0.3;' ); };
+		for ( let i = 0; i < 2; i ++ ) { const o = new THREE.Mesh( new THREE.PlaneGeometry( 3, 3 ), patched ); o.position.x = i * 3.2 - 1.6; scene.add( o ); }
+		return { scene, camera: camera( 0, 1, 7 ), steps: 3, drawn: [ A.t, B.t ], step( k ) { if ( k === 2 ) { A.draw( 1 ); B.draw( 1 ); } } };
+
+	},
+
 	'patches inside the lighting'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );
