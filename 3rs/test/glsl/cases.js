@@ -82,6 +82,16 @@ export const cases = {
 
 	},
 
+	'a texture that changes in parts'( { gl } ) { // some rows before WebGL draws, others before WebGPU does: both renderers have to end up with all of them; the last rows are out of sight until the end
+
+		const scene = world( gl ), N = 32, data = new Uint8Array( N * N * 4 ).fill( 255 ), map = new THREE.DataTexture( data, N, N ); map.colorSpace = THREE.SRGBColorSpace; map.repeat.y = 0.8; map.needsUpdate = true; sun( scene );
+		const m = new THREE.MeshStandardMaterial( { map } ); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.3;' ); };
+		const rows = ( from, r, g, b ) => { for ( let i = from * N; i < ( from + 4 ) * N; i ++ ) data.set( [ r, g, b, 255 ], i * 4 ); for ( let y = from; y < from + 4; y ++ ) map.addUpdateRange( y * N * 4, N * 4 ); map.needsUpdate = true; };
+		scene.add( new THREE.Mesh( new THREE.PlaneGeometry( 5, 5 ), m ) );
+		return { scene, camera: camera( 0, 0, 6 ), steps: 4, step( k ) { if ( k > 0 ) rows( k * 8 - 8, 255, 40 * k, 0 ); if ( k === 3 ) map.repeat.y = 1; }, between( k ) { if ( k === 1 ) rows( 28, 0, 0, 255 ); } };
+
+	},
+
 	'more attributes than vertex buffers'( { gl } ) { // eleven of them, and with instances, and one shader for two geometries; WebGPU has eight buffers
 
 		const scene = world( gl ), names = [ 'aA', 'aB', 'aC', 'aD', 'aE', 'aF', 'aG' ]; gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );

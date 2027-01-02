@@ -77,6 +77,19 @@ export function shareUploads( gpu ) {
 
 	};
 
+	// Textures: WebGPU always sends the whole picture, but clears the ranges of it too. WebGL has to know up to which version.
+
+	const textures = gpu._textures, { updateTexture } = textures;
+
+	textures.updateTexture = function ( texture, options ) {
+
+		const { version } = texture, news = texture.updateRanges !== undefined && texture.updateRanges.length > 0 && texture.source.dataReady === true;
+
+		updateTexture.call( this, texture, options );
+		if ( news && texture.updateRanges.length === 0 ) texture.taken = version;
+
+	};
+
 	return counts;
 
 }
