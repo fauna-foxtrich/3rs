@@ -13,7 +13,7 @@ const renderer = new THREE.WebGLRenderer();
 
 **To force it, or turn it off.** `auto: { always: true }` uses WebGPU for every scene that it can draw, for tests. Leave `auto` out, or set it to `false`, and nothing of this runs. To leave the code out of your bundle, let the bundler define `__3RS_AUTO__` as `false`.
 
-**Files.** Vite, webpack and Parcel copy what is needed. Plain Rollup and esbuild do not: copy `three.auto.js` and the `.wasm` files from `node_modules/three/build/` to the folder of your bundle. If `three.auto.js` is missing, WebGL draws everything and the console says so once.
+**Files.** Vite, webpack and Parcel copy what is needed. Plain Rollup and esbuild do not: copy `three.auto.js` and the `.wasm` files from `node_modules/three/build/` to the folder of your bundle. If `three.auto.js` is missing, WebGL draws everything and the console says so once. The same holds if you bundle `three/src` itself.
 
 **What stays on WebGL:**
 

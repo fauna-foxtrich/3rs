@@ -5,6 +5,7 @@
 //                 npm i vite@8.4.5 vite6@npm:vite@6.4.6 vite7@npm:vite@7 webpack@5.114.2 esbuild@0.28.2 rollup @rollup/plugin-node-resolve parcel@2.16.4 @lezer/lr@1.4.2 @lezer/common@1.2.3
 //                 (parcel 2.16.4 fails on every project with a newer @lezer/lr)
 //   --three       src (default): this tree's src/; or a directory of built files (three.module.js and what it needs)
+//                 From src/ the switch to WebGPU never comes, and that is right: an import() there would forbid one output file, as Rollup makes for an iife. Ask for it with a built one.
 //   --need kernel the kernel must have run in every build, also where nothing copies the .wasm files (else it is only listed)
 // Exits 1 if a build fails, a result is wrong, a page throws, geom, data or three.auto.js ( the switch to WebGPU ) does not run where the tool copies assets, or --need is not met.
 import fs from 'node:fs';
@@ -121,7 +122,7 @@ async function open( url ) {
 let bad = 0;
 function report( name, r, copies ) {
 
-	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', copies && /stays on WebGL.*(three\.auto|URL|import)|^none/.test( r.auto ) ? 'THE SWITCH DID NOT COME' : '', /^undefined/.test( r.auto ) ? 'THE SWITCH SAYS NOTHING' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
+	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', copies && three !== 'src' && /stays on WebGL.*(three\.auto|URL|import)|^none/.test( r.auto ) ? 'THE SWITCH DID NOT COME' : '', /^undefined/.test( r.auto ) ? 'THE SWITCH SAYS NOTHING' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
 	if ( wrong.length > 0 ) bad ++;
 	console.log( `${ wrong.length > 0 ? 'FAIL' : 'ok  ' } ${ name.padEnd( 20 ) } kernel ${ r.kernel ? 'yes' : 'no ' }  geom ${ r.geom ? 'yes' : 'no ' }  data ${ r.data ? 'yes' : 'no ' }  switch: ${ r.auto }  ${ [ ...wrong, ...r.said ].join( '; ' ) }` );
 
