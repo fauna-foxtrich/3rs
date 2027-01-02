@@ -61,6 +61,18 @@ export const cases = {
 
 	},
 
+	'more attributes than vertex buffers'( { gl } ) { // eleven of them, and with instances, and one shader for two geometries; WebGPU has eight buffers
+
+		const scene = world( gl ), names = [ 'aA', 'aB', 'aC', 'aD', 'aE', 'aF', 'aG' ]; gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );
+		const m = new THREE.MeshStandardMaterial( { vertexColors: true, map: checks( true ) } ); m.onBeforeCompile = s => { s.vertexShader = 'attribute float aA; attribute vec2 aB; attribute vec3 aC; attribute vec4 aD; attribute float aE; attribute vec2 aF; attribute vec4 aG; varying vec4 vSum;\n' + s.vertexShader.replace( '#include <begin_vertex>', '#include <begin_vertex>\n transformed += normal * aA * 0.3; vSum = vec4( aB, aC.z, aD.w ) * 0.5 + vec4( aE, aF, aG.w ) * 0.5;' ); s.fragmentShader = 'varying vec4 vSum;\n' + s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix( diffuseColor.rgb, vSum.rgb, 0.6 ) * vSum.a;' ); };
+		const full = ( g, k ) => { const n = g.attributes.position.count, add = ( name, size, f, B = THREE.Float32BufferAttribute ) => { const a = []; for ( let i = 0; i < n; i ++ ) for ( let c = 0; c < size; c ++ ) a.push( f( i, c ) ); g.setAttribute( name, B === THREE.Float32BufferAttribute ? new B( a, size ) : new B( new Uint8Array( a ), size, true ) ); }; add( 'color', 3, ( i, c ) => 0.5 + 0.5 * Math.sin( i * 0.1 + c ) ); names.forEach( ( name, j ) => add( name, [ 1, 2, 3, 3, 1, 2, 4 ][ j ], ( i, c ) => j % 2 ? 128 + 127 * Math.sin( i * 0.2 * k + c + j ) : 0.5 + 0.5 * Math.cos( i * 0.15 * k + c * 2 + j ), j % 2 ? THREE.Uint8BufferAttribute : THREE.Float32BufferAttribute ) ); return g; };
+		const a = new THREE.Mesh( full( new THREE.SphereGeometry( 0.8, 24, 16 ), 1 ), m ), b = new THREE.Mesh( full( new THREE.BoxGeometry( 1.2, 1.2, 1.2, 4, 4, 4 ), 3 ), m ); a.position.x = - 2; b.position.x = 0.2;
+		const i = new THREE.InstancedMesh( full( new THREE.TorusGeometry( 0.4, 0.15, 10, 20 ), 2 ), m, 3 ), t = new THREE.Object3D(); for ( let k = 0; k < 3; k ++ ) { t.position.set( 2, k - 0.6, 0 ); t.updateMatrix(); i.setMatrixAt( k, t.matrix ); }
+		for ( const o of [ a, b, i ] ) { o.castShadow = o.receiveShadow = true; scene.add( o ); }
+		return { scene, camera: camera( 0, 2, 7 ), steps: 3, step( k ) { if ( k === 1 ) { const x = a.geometry.attributes.aA; x.array.fill( 1 ); x.needsUpdate = true; const y = b.geometry.attributes.aE; y.array.fill( 0 ); y.needsUpdate = true; } if ( k === 2 ) b.geometry.setAttribute( 'aA', new THREE.Float32BufferAttribute( new Float32Array( b.geometry.attributes.position.count ).fill( - 0.8 ), 1 ) ); } };
+
+	},
+
 	'patches inside the lighting'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );
