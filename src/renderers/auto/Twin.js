@@ -216,7 +216,7 @@ class Twin {
 
 		const { rest, inside } = known;
 		if ( scene.overrideMaterial !== null ) return 'with an overrideMaterial';
-		for ( const o of all ) for ( const m of [ o.material ].flat() ) if ( m && ( m.transparent === true || m.depthWrite === false || m.depthTest === false || m.blending !== NormalBlending && m.blending !== NoBlending || m.polygonOffset === true ) ) rest.add( o );
+		for ( const o of all ) for ( const m of [ o.material ].flat() ) if ( m && ( m.transparent === true || m.depthWrite === false || m.depthTest === false || m.blending !== NormalBlending && m.blending !== NoBlending ) ) rest.add( o );
 		if ( rest.size === all.length ) return 'nothing is left for WebGPU';
 		for ( const o of rest ) {
 
