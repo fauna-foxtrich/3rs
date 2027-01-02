@@ -31,14 +31,17 @@ What it does not check: pixels and speed on a real GPU (the `--full` mode exists
 
 **Browsers.** It is tested in Chrome, Firefox 162, Safari 26.4 (on a Mac) and Node: in each browser, 21 of three's examples come out as three draws them, pixel for pixel. The times below are Chrome's; with 10,000 objects, Firefox and Safari need 0.4 to 0.6 of three's main-thread time when they share a material; when each has its own, Firefox needs 0.8 and Safari 0.9. Phones are not tested.
 
-**`WebGPURenderer`** runs on the Rust core since release 12: the walk over the scene, the sort, the uniform blocks, the values of materials and the state of pipelines ([`WEBGPU-SEAM.md`](3rs/WEBGPU-SEAM.md)). Whole frames on an M1 Max in Chrome, 1280 × 720, as a fraction of three's own `WebGPURenderer` ( lower is faster ):
+**`WebGPURenderer`** runs on the Rust core since release 12: the walk over the scene, the sort, the uniform blocks, the values of materials and the state of pipelines. Since then it also draws many objects with one call, replays what has not changed, and lets each pixel look only at the lights near it ([`WEBGPU-SEAM.md`](3rs/WEBGPU-SEAM.md)). Whole frames with 10,000 objects on an M1 Max in Chrome, in ms:
 
-| 10,000 meshes | still | camera moves | all move |
+| | three's `WebGPURenderer` | here | |
 |---|---|---|---|
-| one shared material | 0.48 | 0.67 | 0.47 |
-| a material each | 0.88 | 0.90 | 0.72 |
+| one shared material, still / all move | 20.1 / 42.1 | 1.4 / 5.4 | 14 × / 7.8 × |
+| a material each, still / all move | 22.4 / 44.3 | 4.8 / 11.3 | 4.6 × / 3.9 × |
+| 100 geometries, still / all move | 20.8 / 46.6 | 2.8 / 9.2 | 7.4 × / 5.1 × |
+| with a shadow map, still / all move | 34.5 / 77.1 | 12.7 / 22.6 | 2.7 × / 3.4 × |
+| 256 lights, still / the lights move | 93.3 / 78.4 | 5.2 / 5.5 | 18 × / 14 × |
 
-With 500 meshes it is 0.60 to 0.94 when they share a material; with a material each, 0.74 when all move and 0.98 to 1.06 otherwise, so no gain or a small loss. Measured on the branch that comes next, with its new part switched off. An app whose GPU is the limit gains little or nothing: one real WebGPU game takes 25.8 ms a frame with ours and 26.3 with three's ( it was 30.3 before we learned its habits, [`webgpu-apps.md`](3rs/reports/webgpu-apps.md) ), and where only its JavaScript is timed it is still about a tenth slower. Of the 218 WebGPU examples that three's own screenshot test covers, 217 were drawn by both on Chrome's software adapter, and so were our own random scene programs: we found no difference that three does not also show against itself, but one example (`webgpu_gaussian_splat`) is never steady enough to judge. Not checked: WebXR, phones, other browsers. Apps that ask for `WebGLRenderer` still get WebGL: moving them to WebGPU by themselves is what we work on now.
+These are scenes made to choke: small ones gain much less, and with 500 meshes of a material each we measured anything from 0.74 to 1.06 of three's time (before the one-call drawing). Blended objects, node materials and objects with callbacks are drawn one by one. Pictures are no longer compared for identity but for what one would see: here a few pixels differ by 1 or 2 of 255, and with many lights a few pixels of an outline by more. An app whose GPU is the limit, and not because of its lights, gains little or nothing: one real WebGPU game takes 25.8 ms a frame with ours and 26.3 with three's ( it was 30.3 before we learned its habits, [`webgpu-apps.md`](3rs/reports/webgpu-apps.md) ), and where only its JavaScript is timed it is still about a tenth slower. Of the 218 WebGPU examples that three's own screenshot test covers, 216 come out the same on Chrome's software adapter; the other two (`webgpu_gaussian_splat`, `webgpu_compute_birds`) are not steady in three either. Our random scene programs show nothing missing or wrong, also on an RTX 3060. Not checked: WebXR, phones, other browsers. Apps that ask for `WebGLRenderer` still get WebGL: moving them to WebGPU by themselves is what we work on now.
 
 ### Known problems (release 11, 2026-12-25)
 
