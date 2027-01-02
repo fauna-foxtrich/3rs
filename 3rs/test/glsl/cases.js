@@ -162,6 +162,14 @@ export const cases = {
 
 	},
 
+	'on the screen and in a target'( { gl } ) { // one material, two programs: WebGL writes sRGB, tone mapped, to the screen and plain numbers into a target, and drew into the target last
+
+		const scene = world( gl ); gl.toneMapping = THREE.ACESFilmicToneMapping; sun( scene ); ground( scene ); const m = new THREE.MeshStandardMaterial( { color: 0x336622 } ); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.7 + 0.3 * sin( vViewPosition.x * 9.0 );' ); };
+		grid( scene, [ m, new THREE.ShaderMaterial( { vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: 'varying vec2 vUv; void main() { gl_FragColor = vec4( vUv * 0.3, 0.1, 1.0 );\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' } ) ] );
+		const t = new THREE.WebGLRenderTarget( 64, 64, { type: THREE.HalfFloatType } ), c = camera(); return { scene, camera: c, steps: 2, between() { gl.setRenderTarget( t ); gl.render( scene, c ); gl.setRenderTarget( null ); } };
+
+	},
+
 	'a patched skinned mesh'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene ); const g = new THREE.CylinderGeometry( 0.4, 0.4, 3, 12, 12 ), n = g.attributes.position.count, si = new Uint16Array( n * 4 ), sw = new Float32Array( n * 4 ); for ( let i = 0; i < n; i ++ ) { const y = g.attributes.position.getY( i ) + 1.5, k = Math.min( 2, Math.floor( y ) ); si.set( [ k, k + 1, 0, 0 ], i * 4 ); sw.set( [ 1 - ( y - k ), y - k, 0, 0 ], i * 4 ); } g.setAttribute( 'skinIndex', new THREE.BufferAttribute( si, 4 ) ); g.setAttribute( 'skinWeight', new THREE.BufferAttribute( sw, 4 ) );
