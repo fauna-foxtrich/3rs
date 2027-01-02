@@ -240,6 +240,7 @@ export class GLSLMaterials {
 		gpu._glsl = this; /* see ShadowBaseNode */ this.gpu = gpu; this.maxBuffers = gpu.backend.device ? gpu.backend.device.limits.maxVertexBuffers : 8;
 		const nodes = gpu._nodes, { getCustomProgramCacheKey } = nodes, { fromMaterial } = gpu.library, self = this;
 		gpu.library.fromMaterial = function ( m ) { return self.wants( m ) ? self.nodeOf( m ) : fromMaterial.call( gpu.library, m ); };
+		const { _createNodeBuilder } = nodes; nodes._createNodeBuilder = function ( r, m ) { const own = r.material; if ( m !== own && self.wants( own ) ) { const why = 'its shader could not be built', p = self.programOf( own, r.object ); self.fail( own, why, p || undefined ); if ( p !== null ) self.get( p ).why = why; /* other materials share it */ } return _createNodeBuilder.call( nodes, r, m ); }; // three draws something plain then
 		nodes.getCustomProgramCacheKey = function ( m, scene ) { if ( self.wants( m ) === false ) return getCustomProgramCacheKey.call( nodes, m, scene ); const { programs } = self.R.properties.get( m ); return 'glsl' + self.writes( m ) + ( programs === undefined ? '' : [ ...programs.values() ].map( p => p.glsl ? self.get( p ).id : '-' ).join() ); };
 
 	}
