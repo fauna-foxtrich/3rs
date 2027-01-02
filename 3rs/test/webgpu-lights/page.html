@@ -6,13 +6,13 @@ window.play = async ( name, tree, seed = 7 ) => {
 
 	rafs = [];
 	const [ program, , options = {}, lights = { on: 4, off: 2 }, off = [] ] = cases[ name ]; // most cases are about the picture, not about the threshold
-	globalThis.__3RS ??= {}; if ( location.hash === '#bundles' ) { __3RS.smallScenes = true; __3RS.bundleTuning = { chunk: 8, least: 1, shortest: 1, again: 1, young: 0, page: 2 }; } __3RS.lights = lights; __3RS.off = off; delete __3RS.lightStats;
+	globalThis.__3RS ??= {}; if ( location.hash === '#bundles' ) { __3RS.smallScenes = true; __3RS.bundleTuning = { chunk: 8, least: 1, shortest: 1, again: 1, young: 0, page: 2 }; } __3RS.lights = lights; if ( location.search.includes( 'few' ) ) __3RS.batchFew = 1; __3RS.off = [ ...off, ...( new URLSearchParams( location.search ).get( 'off' )?.split( ',' ) ?? [] ) ]; delete __3RS.lightStats;
 	const T = { ...await import( tree + 'src/Three.WebGPU.js' ) }; T.TSL = T.TSL ?? await import( tree + 'src/Three.TSL.js' );
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits: options.limits ?? {} } ), errors = [], frames = []; let loops = 0, late = 0, varyings = 0;
 	// in the loop over the lights nothing may ask for derivatives, also not by sampling a texture that has mipmaps without saying the level
 	const make = device.createShaderModule; device.createShaderModule = function ( d ) { if ( d.code.includes( '@fragment' ) ) varyings = Math.max( varyings, [ ...d.code.matchAll( /@location\( *\d+ *\) *v_/g ) ].length ); const at = d.code.indexOf( 'clusteredLights' ) < 0 ? - 1 : d.code.lastIndexOf( 'for ( var' ); if ( at > 0 ) { let n = 0, e = d.code.indexOf( '{', at ); do { const c = d.code[ e ++ ]; n += c === '{' ? 1 : c === '}' ? - 1 : 0; } while ( n > 0 && e < d.code.length ); for ( const m of d.code.slice( at, e ).matchAll( /.*(textureSample(?!Level|Grad)|dpdx|dpdy|fwidth).*/g ) ) errors.push( 'DERIVATIVE IN THE LOOP: ' + m[ 0 ].trim().slice( 0, 160 ) ); loops ++; } return make.call( this, d ); };
 	const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
-	const tex = device.createTexture( { size: [ W, H ], format: 'rgba8unorm', usage: 0x10 | 0x4 | 0x1 } ), out = device.createBuffer( { size: 1280 * H, usage: 1 | 8 } );
+	const tex = device.createTexture( { size: [ W, H ], format: navigator.gpu.getPreferredCanvasFormat(), usage: 0x10 | 0x4 | 0x1 } ), out = device.createBuffer( { size: 1280 * H, usage: 1 | 8 } );
 	device.onuncapturederror = e => errors.push( e.error.message.slice( 0, 300 ) );
 	const renderer = new T.WebGPURenderer( { canvas, device, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false, ...options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( W, H, false ); renderer.shadowMap.enabled = true; renderer.setClearColor( 0x101418 );
@@ -24,7 +24,7 @@ window.play = async ( name, tree, seed = 7 ) => {
 	try {
 
 		const P = program( T, { renderer, rnd, stock: tree === '/@stock/' } );
-		const pipeline = device.createRenderPipeline; device.createRenderPipeline = function ( d ) { late ++; return pipeline.call( this, d ); };
+		const pipeline = device.createRenderPipeline; device.createRenderPipeline = function ( d ) { if ( ! d.label.startsWith( 'batch_' ) ) late ++; /* those for many objects come when there are many */ return pipeline.call( this, d ); };
 		if ( P.before ) { await countersOf( tree ); await P.before(); late = 0; }
 		for ( let f = 0; f < FRAMES; f ++ ) {
 

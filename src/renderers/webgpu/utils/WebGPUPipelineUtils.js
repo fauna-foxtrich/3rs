@@ -258,10 +258,12 @@ class WebGPUPipelineUtils {
 			{ program: fragmentProgram, module: fragmentModule.module }
 		];
 		const pipelineLabel = _renderPipelineDescriptor.label;
+		const remember = backend.batcher === null ? null : { ..._renderPipelineDescriptor, multisample: { ..._renderPipelineDescriptor.multisample } }; // 3rs: for WebGPUBatcher.js
 
 		if ( promises === null ) {
 
 			pipelineData.pipeline = device.createRenderPipeline( _renderPipelineDescriptor );
+			if ( remember !== null ) backend.batcher.remember( pipelineData.pipeline, remember, bindGroupLayouts, vertexProgram.code, fragmentProgram.code );
 
 			_renderPipelineDescriptor.reset();
 
@@ -309,6 +311,7 @@ class WebGPUPipelineUtils {
 						try {
 
 							pipelineData.pipeline = await pipelinePromise;
+							if ( remember !== null ) backend.batcher.remember( pipelineData.pipeline, remember, bindGroupLayouts, vertexProgram.code, fragmentProgram.code );
 
 						} catch ( err ) {
 

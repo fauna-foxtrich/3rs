@@ -1,9 +1,10 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
-import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
+import { MATRIX, epoch, userRan, between, gapRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
+import { batchList, batchFew, batchListEnd, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
-import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume, bundlesSpoil, bundlesNested } from '../../wasm/bundles.js';
+import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume, bundlesSpoil } from '../../wasm/bundles.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
@@ -197,6 +198,9 @@ class Renderer {
 		 * @type {Backend}
 		 */
 		this.backend = backend;
+
+		this._opaqueOf = null; // 3rs: the list whose opaque items are drawn next
+		this._batcher = null; // 3rs: draws neighbours together, if the backend has one ( src/renderers/webgpu/utils/WebGPUBatcher.js )
 
 		/**
 		 * Whether the renderer should automatically clear the current rendering target
@@ -1021,6 +1025,8 @@ class Renderer {
 			//
 
 			this._initialized = true;
+			this._batcher = backend.batcher ?? null; // 3rs
+			if ( this._batcher !== null ) batchesWanted();
 
 			resolve( this );
 
@@ -2113,7 +2119,6 @@ class Renderer {
 
 		userRan(); // 3rs: a render of its own, whoever asked for it
 
-		bundlesNested( this ); // 3rs
 		const previousRenderId = nodeFrame.renderId;
 		const previousRenderContext = this._currentRenderContext;
 		const previousRenderObjectFunction = this._currentRenderObjectFunction;
@@ -2342,7 +2347,7 @@ class Renderer {
 		} = renderList;
 
 		if ( bundles.length > 0 ) this._renderBundles( bundles, sceneRef, lightsNode );
-		if ( this.opaque === true && opaqueObjects.length > 0 ) this._renderObjects( opaqueObjects, camera, sceneRef, lightsNode );
+		if ( this.opaque === true && opaqueObjects.length > 0 ) { this._opaqueOf = this._batcher !== null ? renderList : null; this._renderObjects( opaqueObjects, camera, sceneRef, lightsNode ); } // 3rs: _opaqueOf
 		if ( this.transparent === true && transparentObjects.length > 0 ) this._renderTransparents( transparentObjects, transparentDoublePassObjects, camera, sceneRef, lightsNode );
 
 		// finish render pass
@@ -3440,7 +3445,6 @@ class Renderer {
 
 		const nodeFrame = this._nodes.nodeFrame;
 
-		bundlesNested( this ); // 3rs
 		const previousRenderId = nodeFrame.renderId;
 
 		//
@@ -3448,6 +3452,7 @@ class Renderer {
 		this.info.calls ++;
 		this.info.compute.calls ++;
 		this.info.compute.frameCalls ++;
+		if ( between ) userRan(); // 3rs: updates that come once a render may have run for this one since
 		this.info.beginCompute( computeNodes );
 
 		nodeFrame.renderId = this.info.calls;
@@ -3874,17 +3879,45 @@ class Renderer {
 
 		const outer = recordList( this._currentRenderContext, renderList, ( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );
 
+		// 3rs: what is drawn together ( src/wasm/batch.js ). `done`: rows of the list, where a Batch is one item for many
+
+		const owner = this._opaqueOf, plan = owner === null ? null : batchList( owner, this._currentRenderContext, this._batcher ), outerPlan = this._batcher === null ? null : this._batcher.plan;
+		this._opaqueOf = null;
+		if ( this._batcher !== null ) { this._batcher.flush(); this._batcher.plan = plan; }
+		if ( plan !== null ) { plan.busy ++; this._batcher.active.push( plan ); }
+		const dull = plan !== null ? plan.dull > 0 : this._batcher !== null && batchFew( renderList.length ), outerIdle = this._batcher !== null && this._batcher.idle, single = plan === null ? 0 : this._batcher.single; let items = 0, made = plan === null ? 0 : plan.made;
 		const was = bundlesPause();
 
-		if ( bundlesList( this, this._currentRenderObjectFunction, renderList, camera, scene, lightsNode, passId ) === false ) for ( let i = 0, il = renderList.length; i < il; i ++ ) {
+		try {
 
-			const { object, geometry, material, group, clippingContext } = renderList[ i ];
+			if ( bundlesList( this, this._currentRenderObjectFunction, renderList, camera, scene, lightsNode, passId, plan ) === false ) for ( let i = 0, il = renderList.length, rows = plan === null ? 0 : il + plan.hidden, done = 0; i < il; i ++ ) {
 
-			this._currentRenderObjectFunction( object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId );
+				const { object, geometry, material, group, clippingContext, isBatch } = renderList[ i ];
+
+				if ( isBatch === true ) done += batchDraw( renderList[ i ], this, camera, scene, lightsNode, passId );
+				else {
+
+					if ( this._batcher !== null ) this._batcher.idle = dull;
+					items ++;
+
+					this._currentRenderObjectFunction( object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId );
+					done ++;
+
+				}
+
+				if ( plan !== null && plan.made !== made ) { made = plan.made; i = done - 1; il = rows; } // a render inside this one has made the list again, item by item; three goes on to where it ended before
+
+			}
+
+		} finally {
+
+			bundlesResume( was );
+			if ( plan !== null ) { this._batcher.active.pop(); batchListEnd( plan, items, this._batcher.single - single ); }
+			if ( this._batcher !== null ) { if ( outerPlan !== plan ) this._batcher.flush(); this._batcher.plan = outerPlan; this._batcher.idle = outerIdle; }
 
 		}
 
-		bundlesResume( was );
+		if ( this._batcher !== null ) this._batcher.flush(); // 3rs
 		recordListEnd( outer );
 
 	}
@@ -4144,7 +4177,7 @@ class Renderer {
 		//
 
 		const { onBeforeRender } = object; // 3rs
-		if ( onBeforeRender !== stockBeforeRender ) recordShown();
+		if ( onBeforeRender !== stockBeforeRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.beforeUser(); }
 		object.onBeforeRender( this._seen(), scene, camera._app || camera, geometry, material, group );
 		if ( onBeforeRender !== stockBeforeRender ) userRan();
 
@@ -4247,7 +4280,7 @@ class Renderer {
 		//
 
 		const { onAfterRender } = object; // 3rs
-		if ( onAfterRender !== stockAfterRender ) recordShown();
+		if ( onAfterRender !== stockAfterRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.beforeUser(); }
 		object.onAfterRender( this._seen(), scene, camera._app || camera, geometry, material, group );
 		if ( onAfterRender !== stockAfterRender ) userRan();
 
@@ -4288,6 +4321,9 @@ class Renderer {
 	 */
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
+		const wrapped = between; // 3rs: the user's function may have run since the last object ( src/wasm/record.js )
+		if ( wrapped ) gapRan();
+
 		if ( lightsNode._clustered && this._currentRenderBundle === null ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
 
 		let renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
@@ -4313,6 +4349,7 @@ class Renderer {
 		let refreshType = this._nodes.needsRefresh( renderObject );
 
 		if ( refreshType !== RenderObjectRefreshType.NONE && refreshType !== MATRIX && refreshType !== QUICK ) recordShown(); // 3rs
+		const quick = refreshType === RenderObjectRefreshType.NONE || refreshType === MATRIX; // 3rs
 
 		if ( refreshType === RenderObjectRefreshType.FULL ) {
 
@@ -4374,7 +4411,9 @@ class Renderer {
 
 		if ( this._pipelines.isReady( renderObject ) ) {
 
-			if ( taking === false || bundlesTake( renderObject ) === false ) this.backend.draw( renderObject, this.info ); // 3rs: ( src/wasm/bundles.js )
+			if ( taking && bundlesTake( renderObject, quick ) ) { /* 3rs: drawn with others ( src/wasm/bundles.js ) */ }
+			else if ( this._batcher !== null && this._batcher.idle === false ) this._batcher.draw( renderObject, this.info, quick ); // 3rs: src/renderers/webgpu/utils/WebGPUBatcher.js
+			else { if ( this._batcher !== null ) this._batcher.flush(); this.backend.draw( renderObject, this.info ); }
 
 			if ( refreshType !== RenderObjectRefreshType.NONE ) {
 
@@ -4389,6 +4428,8 @@ class Renderer {
 			this.backend.get( this._currentRenderBundle ).version = - 1;
 
 		}
+
+		if ( wrapped ) recordShown(); // 3rs: and may run now
 
 	}
 

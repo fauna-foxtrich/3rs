@@ -3,6 +3,9 @@
 // accepts nor what a shader reads.
 //   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] ( N of each kind ) [--stock DIR] [--real] [--nopool] [--both] [--lists] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --lists: the scenes of ../webgpu-lists too, its cases and --random N of its programs
+//   --batches: only the scenes of batches.mjs, and --random N of its programs ( 60 )
+//   --off a,b: without these paths ( __3RS.off ); --few: each instance a draw of its own ( __3RS.batchFew ): is a difference the order's, the shader's or the instanced draw's?
+//   --nobatch: without instanced draws of ordinary meshes ( WebGPUBatcher.js ). With them a picture may differ in FEW pixels by STEP of 255: counted, and printed ( where colours change steeply, a last bit of the depth or of a coordinate is more than one step )
 //   --both: a WebGLRenderer in the same page draws the same scene in turn with the other ( both.mjs ); both pictures are compared
 // Chrome's software adapter, or with --real the machine's own (Mac). CHROME, PUPPETEER_FROM as in bench-webgpu/run.mjs.
 import { createRequire } from 'node:module';
@@ -16,6 +19,8 @@ import { valueCases } from './values.mjs';
 import { nodeCases } from './nodes.mjs';
 import { pipeCases } from './pipestate.mjs';
 import { kindCases } from './kinds.mjs';
+import { batchCases } from './batches.mjs';
+import { wrapCases } from './wraps.mjs';
 import { poolCases, disposedWhileDrawn } from './pool.mjs';
 import { cases as listCases } from '../webgpu-lists/programs.mjs';
 import { bothCases, webglDiffers } from './both.mjs';
@@ -26,9 +31,11 @@ const stock = opt( 'stock' ) ?? pristine();
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 'package.json' ) )( 'puppeteer' );
 const srv = await serve( { '/@here/': here + '/', '/@lists/': path.resolve( here, '../webgpu-lists' ) + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': path.resolve( opt( 'tree', root ) ) + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
-const lists = args.includes( '--lists' ), both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( valueCases ), ...Object.keys( pipeCases ), ...Object.keys( kindCases ), ...Object.keys( nodeCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ), ...( lists ? Object.keys( listCases ).filter( n => n !== 'compiled' ).map( n => 'lists_' + n ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomValues', 'randomRecord', 'randomPipe', 'randomMeet', 'randomKinds', 'randomNodes', ...( lists ? [ 'randomLists' ] : [] ) ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+const lists = args.includes( '--lists' ), both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( valueCases ), ...Object.keys( pipeCases ), ...Object.keys( kindCases ), ...Object.keys( nodeCases ), ...Object.keys( wrapCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ), ...( lists ? Object.keys( listCases ).filter( n => n !== 'compiled' ).map( n => 'lists_' + n ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomValues', 'randomRecord', 'randomPipe', 'randomMeet', 'randomKinds', 'randomNodes', 'randomWraps', ...( lists ? [ 'randomLists' ] : [] ) ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+if ( args.includes( '--batches' ) ) names.splice( 0, Infinity, ...Object.keys( batchCases ), ...Array.from( { length: + opt( 'random', 60 ) }, ( _, i ) => 'randomBatch' + ( + opt( 'seed', 1 ) + i ) ) );
 const nopool = args.includes( '--nopool' ), kernel = {}, records = {}, pipes = {}; // what the page's kernel took ( project.js, record.js, pipestate.js ), summed over the browsers
 const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
+const FEW = 20, STEP = 8, near = { frames: 0, pixels: 0, most: 0 }, batched = {}; let lastBatches = {}, lates = 0;
 let unsteady = 0, bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords, lastPipes, reload = true;
 
 // a page in which nothing is drawn any more finds everything the same: before it is closed it has to draw a scene that is known to show
@@ -41,15 +48,21 @@ for ( let k = 0; k < names.length; k ++ ) {
 
 		if ( ! reload ) await still();
 		await browser?.close(); reload = false;
-		last = {}; lastGL = {}; lastRecords = {}; lastPipes = {};
+		last = {}; lastBatches = {}; lastGL = {}; lastRecords = {}; lastPipes = {};
 		browser = await puppeteer.launch( { headless: 'new', args: flags, executablePath: process.env.CHROME || undefined, protocolTimeout: 300000 } );
-		page = await browser.newPage(); await page.goto( `http://127.0.0.1:${port}/@here/pixels.html` ); await page.waitForFunction( () => window.ready );
+		page = await browser.newPage(); await page.goto( `http://127.0.0.1:${port}/@here/pixels.html${args.includes( '--few' ) ? '?few' : ''}${args.includes( '--nobatch' ) ? '#off=batch' : opt( 'off' ) ? '#off=' + opt( 'off' ) : ''}` ); await page.waitForFunction( () => window.ready );
 
 	}
 
 	const name = names[ k ], one = here => page.evaluate( ( n, t, p, w ) => window.play( n, t, p, w ), name, here ? '/@new/' : '/@stock/', here && ! nopool, both ), a = await one( false ), b = await one( true );
 	adapter = a.adapter; frames += a.hashes.length; blank += a.hashes.filter( h => h.blank ).length; moved += new Set( a.hashes.map( h => h.hash ) ).size - 1;
-	const at = a.hashes.findIndex( ( h, i ) => h.hash !== b.hashes[ i ].hash );
+	const isNear = h => h.differ !== undefined && h.differ.n <= FEW && h.differ.most <= STEP && b.batches?.batches > 0 && ! args.includes( '--nobatch' );
+	for ( const h of b.hashes ) if ( h.differ?.n > 0 && isNear( h ) ) { near.frames ++; near.pixels += h.differ.n; near.most = Math.max( near.most, h.differ.n ); }
+	// a frame in the middle of which a callback changed a material ( batches.mjs, late ): what of it shows already may differ, the frames after it not
+	const isLate = i => a.late.includes( i ) && b.batches?.batches > 0 && ! both && ! args.includes( '--nobatch' );
+	a.hashes.forEach( ( h, i ) => { if ( isLate( i ) && h.hash !== b.hashes[ i ].hash ) lates ++; } );
+	const at = a.hashes.findIndex( ( h, i ) => h.hash !== b.hashes[ i ].hash && ! isLate( i ) && ! ( isNear( b.hashes[ i ] ) && ! both ) );
+	if ( b.batches ) { for ( const k of [ 'batches', 'objects', 'singles', 'variants' ] ) { batched[ k ] = ( batched[ k ] ?? 0 ) + b.batches[ k ] - ( lastBatches[ k ] ?? 0 ); } lastBatches = b.batches; if ( b.batches.error ) console.log( name, 'a shader for many was refused:', b.batches.error ); }
 
 	if ( b.kernel !== null ) { for ( const i in b.kernel ) kernel[ i ] = ( kernel[ i ] ?? 0 ) + b.kernel[ i ] - ( last[ i ] ?? 0 ); last = b.kernel; }
 	if ( b.records !== null ) { for ( const i in b.records ) records[ i ] = ( records[ i ] ?? 0 ) + b.records[ i ] - ( lastRecords[ i ] ?? 0 ); lastRecords = b.records; }
@@ -91,12 +104,13 @@ for ( let k = 0; k < names.length; k ++ ) {
 
 	}
 
-	if ( at >= 0 || only.length ) { bad ++; console.log( name, at >= 0 ? 'DIFFERENT at frame ' + at + ': ' + a.hashes[ at ].hash + ', here ' + b.hashes[ at ].hash : 'same', 'refused in stock', a.refused.slice( 0, 2 ), 'here only', only.slice( 0, 2 ) ); }
+	if ( at >= 0 || only.length ) { bad ++; console.log( name, at >= 0 ? 'DIFFERENT at frame ' + at + ': ' + a.hashes[ at ].hash + ', here ' + b.hashes[ at ].hash + ' ' + JSON.stringify( b.hashes[ at ].differ ) : 'same', 'refused in stock', a.refused.slice( 0, 2 ), 'here only', only.slice( 0, 2 ) ); }
 
 }
 
 if ( ! reload ) await still();
 console.log( `${names.length} programs, ${frames} frames, ${moved} times another picture than the frame before, ${blank} empty; ${lost} with frames that stock loses; ${unsteady ? unsteady + ' whose WebGL picture is not steady in stock; ' : ''}${bad} bad. ${adapter}` );
+console.log( 'batches:', JSON.stringify( batched ), 'a few pixels a little off:', JSON.stringify( near ), 'another picture in a frame whose callback changed a material:', lates );
 console.log( 'projections:', JSON.stringify( kernel ), 'records:', JSON.stringify( records ), 'pipelines:', JSON.stringify( pipes ), both ? 'WebGL: ' + JSON.stringify( webgl ) : '' );
 const idle = ! args.includes( '--only' ) && ( ! ( kernel.handled >= 4 * ( kernel.declined - kernel.small ) ) || ! ( kernel.sorts > 0 ) || ! ( kernel.shadows > 0 ) || ! ( records.moved > 0 ) || ! ( pipes.handled > 0 ) || ! ( records.handled > records.declined ) || ( both && ! ( webgl.handled > webgl.drawn / 2 && webgl.drawn > 0 ) ) ); if ( idle ) console.log( 'THE KERNEL TOOK TOO FEW' );
 await browser.close(); srv.close(); process.exit( bad || idle || moved === 0 ? 1 : 0 );

@@ -4,6 +4,7 @@
 // o.device: 'stub' (no GPU, no Dawn: JavaScript only) | 'real' (navigator.gpu: whatever adapter the browser gives; adds gpu = render() start to
 // queue done). One frame per requestAnimationFrame: three advances its node frame there, and shadows are drawn once per node frame.
 import { makeStub } from './stub.js';
+import { habits } from './apps.js';
 
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
 const low = a => Float64Array.from( a ).sort()[ Math.floor( a.length / 5 ) ]; // 20th percentile: on a shared box the median holds other people's work
@@ -81,6 +82,7 @@ function scene( T, kind, N, { shadow, moved, bundle, flag, held, calls } ) {
 window.setup = async function ( { prefix, kind, n, opts, device, width = 1280, height = 720 } ) {
 
 	if ( opts.pool ) ( globalThis.__3RS ??= {} ).webgpuPool = true; // the uniform pool (3rs/reports/webgpu-plan.md)
+	if ( opts.off ) ( globalThis.__3RS ??= {} ).off = opts.off.split( '+' ); // without these fast paths:   :off=record-wrapped+rest
 	const live = window.live = new Map(); // GPU buffers alive -> bytes; a finalizer would not tell, so only destroy() takes one out
 	if ( device === 'real' ) { const c = GPUDevice.prototype.createBuffer, d = GPUBuffer.prototype.destroy; GPUDevice.prototype.createBuffer = function ( x ) { const b = c.call( this, x ); live.set( b, x.size ); return b; }; GPUBuffer.prototype.destroy = function () { live.delete( this ); return d.call( this ); }; }
 	const groups = window.groups = new WeakMap(); // bind group -> what it was made of
@@ -109,6 +111,7 @@ window.setup = async function ( { prefix, kind, n, opts, device, width = 1280, h
 	if ( opts.pool && ! renderer.backend.uniformPool ) throw new Error( 'no pool' );
 	const built = scene( T, kind, n, opts );
 	const W = window.W = { T, prefix, renderer, stub, errors, f: 0, ...built };
+	if ( opts.app ) habits( W, opts.app.split( '+' ) );
 	W.frame = () => { W.mutate( W.f ++ ); W.renderer.render( W.S, W.camera ); };
 	W.queue = renderer.backend.device.queue;
 	return true;

@@ -1,8 +1,10 @@
 // The organ "lights" ( src/wasm/lights.js ) against stock three on a WebGPU adapter: the same scenes, frame by frame, pixel by pixel; the counters must say
 // that the organ did, or did not, what the case is about.
-//   node 3rs/test/webgpu-lights/run.mjs [--only a,b] [--seeds N] [--real] [--tree DIR] [--stock DIR] [--log] [--bundles]      Exit 1 on a difference beyond the limits.
+//   node 3rs/test/webgpu-lights/run.mjs [--only a,b] [--seeds N] [--real] [--tree DIR] [--stock DIR] [--log] [--bundles] [--off a,b] [--few] ( each object by itself, by the shader for many )      Exit 1 on a difference beyond the limits.
 // --bundles: small scenes are replayed from bundles too ( src/wasm/bundles.js ); how many draws were is said at the end.
 // Limits: no component off by more than 1 of 255, in at most 0.5% of the pixels ( sums in another order round otherwise ).
+// On Apple's Metal the case `instanced` goes beyond them now and then: in one of the frames 1 to 3 some 30 pixels on the outlines of the instanced spheres change by
+// up to 42, and stay so. Stock against stock does it too ( one seed of 14, the same pixels; here more often ), with batches and bundles on or off. Not settled further.
 // Chrome's software adapter, or with --real the machine's own. CHROME, PUPPETEER_FROM as in ../webgpu-reads/pixels.mjs.
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -21,7 +23,7 @@ const names = opt( 'only' ) ? opt( 'only' ).split( ',' ) : Object.keys( cases );
 for ( let k = 0; k < names.length; k ++ ) for ( let seed = 7; seed < 7 + + opt( 'seeds', 1 ); seed ++ ) {
 
 	// a fresh browser now and then, and after a reversed depth buffer ( ../webgpu-reads/pixels.mjs )
-	if ( count ++ % 15 === 0 || names[ k - 1 ] === 'reversed' ) { await browser?.close(); browser = await puppeteer.launch( { headless: 'new', args: flags, executablePath: process.env.CHROME || undefined, protocolTimeout: 120000 } ); page = await browser.newPage(); page.on( 'pageerror', e => console.log( 'pageerror', String( e ).slice( 0, 300 ) ) ); await page.goto( `http://127.0.0.1:${port}/@here/page.html${args.includes( '--bundles' ) ? '#bundles' : ''}` ); await page.waitForFunction( () => window.ready ); }
+	if ( count ++ % 15 === 0 || names[ k - 1 ] === 'reversed' ) { await browser?.close(); browser = await puppeteer.launch( { headless: 'new', args: flags, executablePath: process.env.CHROME || undefined, protocolTimeout: 120000 } ); page = await browser.newPage(); page.on( 'pageerror', e => console.log( 'pageerror', String( e ).slice( 0, 300 ) ) ); await page.goto( `http://127.0.0.1:${port}/@here/page.html?${opt( 'off' ) ? 'off=' + opt( 'off' ) : ''}${args.includes( '--few' ) ? '&few' : ''}${args.includes( '--bundles' ) ? '#bundles' : ''}` ); await page.waitForFunction( () => window.ready ); }
 
 	const name = names[ k ], want = cases[ name ][ 1 ]; let r; try { r = await page.evaluate( ( n, s ) => window.compare( n, s ), name, seed ); } catch ( e ) { bad ++; console.log( name, 'FAILED', e.message.slice( 0, 200 ) ); count = 0; continue; }
 	if ( r.stats?.replayed > 0 ) replays ++; // ( counted since the page was loaded )

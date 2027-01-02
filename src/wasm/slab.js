@@ -191,9 +191,43 @@ function syncBytes( src ) {
 // import.meta.url. A server without application/wasm, and one that answers with a web page: compile from the bytes, or fail.
 async function compileLater( src ) {
 
-	const url = src(), r = await fetch( url );
-	if ( ! r.ok ) throw new Error( url + ': HTTP ' + r.status );
+	const r = await fetched( src() );
 	return typeof WebAssembly.compileStreaming === 'function' && r.headers.get( 'content-type' ) === 'application/wasm' ? WebAssembly.compileStreaming( r ) : WebAssembly.compile( await r.arrayBuffer() );
+
+}
+
+// Vite up to 7 bundles the packages of a project, in development, into <cacheDir>/deps/ and leaves the .wasm files behind, and
+// answers a file it does not have with the app's page and 200. So a page is no answer; and where the address is in such a folder
+// (or is what 3rs/build/wasm-async.mjs made of it) the module is looked for in the package itself: in the project's own node_modules/,
+// then in the one Vite was installed in, above the project in a workspace, whose place on disk the text of Vite's client tells.
+// Everything asked for is on the page's own development server. Tests: 3rs/test/bundlers ("vite 6 dev" and on).
+async function fetched( url ) {
+
+	const good = async u => { const r = await fetch( u ); return r.ok && /^text\/html/.test( r.headers.get( 'content-type' ) ) === false ? r : ( lost = lost || r, null ); };
+	let lost = null, r = await good( url );
+	if ( r !== null ) return r;
+
+	const path = url.pathname, deps = /\/deps\/[^/]+$/.test( path ), own = path.lastIndexOf( '/node_modules/' ), name = path.slice( path.lastIndexOf( '/' ) );
+
+	if ( /^http/.test( url.protocol ) && ( deps || own >= 0 ) ) {
+
+		const top = /^(.*?)\/(?:node_modules|@fs|\.vite)\//.exec( path ), base = url.origin + ( top !== null ? top[ 1 ] : '' );
+		const homes = deps ? [ '/three/build', '/three/src/wasm' ] : [ path.slice( own + 13, path.lastIndexOf( '/' ) ) ];
+		const look = async root => { for ( const home of homes ) if ( r === null ) r = await good( root + '/node_modules' + home + name ); };
+
+		await look( base );
+
+		if ( r === null ) {
+
+			const client = await good( base + '/@vite/client' ), dir = client && /["'][^"']*\/@fs(\/[^"']*?)\/node_modules\//.exec( await client.text() );
+			if ( dir ) await look( base + '/@fs' + dir[ 1 ] );
+
+		}
+
+	}
+
+	if ( r === null ) throw new Error( url + ( lost.ok ? ': a page, not a module' : ': HTTP ' + lost.status ) );
+	return r;
 
 }
 
@@ -1539,7 +1573,9 @@ export let worldsHanded = 0;
 export function exposeWorld( o ) {
 
 	if ( o[ kForeign ] === null ) { U8[ o[ kF ] + 1 ] |= X_W; return; } // pending: three's code keeps it; remembered for takeOver
-	const h = o[ kSlot ], f = h.f, xb = U8[ f + 1 ];
+	const h = o[ kSlot ];
+	if ( h === undefined ) return; // no slot, and its own matrixWorld deleted ( plain.js )
+	const f = h.f, xb = U8[ f + 1 ];
 	const v = U32[ ( f - 8 ) >>> 2 ];
 	if ( v !== h.wv ) { out16( o[ kMatrixWorld ].elements, h.x + XF_WORLD ); h.wv = v; }
 	U8[ f + 1 ] = xb | X_W;
@@ -1693,6 +1729,22 @@ export function composeLocal( o ) {
 
 	U8[ ANY ] = 1;
 
+	return true;
+
+}
+
+/** On an object given back to three ( plain.js ): { join, given, slot, matrix, matrixWorld, foreign }. kBase marks Object3D.prototype. */
+export const kPlain = /*@__PURE__*/ Symbol( '3rs_plain' ), kBase = /*@__PURE__*/ Symbol( '3rs_base' );
+
+/**
+ * matrix.compose( o.position, o.quaternion, o.scale ) for an object that was given back to three ( plain.js ) and whose three are still the views of its slot
+ * `h`: the ten numbers from where they are, without ten accessors. False: not so, and three's line runs.
+ */
+export function composePlain( h, o, matrix ) {
+
+	const p = o.position, q = o.quaternion, s = o.scale, x = h.x;
+	if ( h.t !== null || p[ kO ] !== x + XF_POS || q[ kO ] !== x + XF_QUAT || s[ kO ] !== x + XF_SCALE || p[ kH ] !== h || q[ kH ] !== h || s[ kH ] !== h || matrix.compose !== Matrix4.prototype.compose ) return false;
+	composeInto( matrix.elements, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
 	return true;
 
 }
@@ -1872,17 +1924,32 @@ export function worldRead( o ) {
 let _name = false; // the reader wants to know which matrix it is, not its numbers
 
 /**
- * Is `o.matrixWorld`, asked by its public name as in worldRead, the seam's matrix of the handle `h` = o[ kSlot ], and in nobody else's
- * hands? Then its numbers are those of the slab; the Matrix4 itself may be behind.
+ * Is `o.matrixWorld`, asked by its public name as in worldRead, the seam's matrix of the handle `h` = o[ kSlot ], with the numbers of the slab? In nobody
+ * else's hands it may be behind them: then it is as good as they are. One that the application has read ( most do, of most objects ) may have been written
+ * since: its sixteen numbers are compared, which costs a small part of what three does for a draw. Switch: 'record-held'.
  */
 export function worldIsSlabs( o, h ) {
 
 	const own = h.mw;
-	if ( own === null || ( U8[ h.f + 1 ] & X_W ) !== 0 ) return false;
+	if ( own === null ) return false;
 	READING = o; _name = true;
 	let m = null;
 	try { m = o.matrixWorld; } finally { READING = null; _name = false; }
-	return m === own && ( U8[ h.f + 1 ] & X_W ) === 0; // ( a Proxy may ask the object itself: handed out )
+	return m === own && ( ( U8[ h.f + 1 ] & X_W ) === 0 || ( organOff( 'record-held' ) === false && worldHeld( m.elements, h.x + XF_WORLD ) ) ); // ( a Proxy may ask the object itself: handed out )
+
+}
+
+/** Has somebody who holds the seam's matrix of `h` written it, and the slab does not know yet? */
+export function worldWritten( h ) { return ( U8[ h.f + 1 ] & X_W ) !== 0 && h.mw !== null && worldHeld( h.mw.elements, h.x + XF_WORLD ) === false; }
+
+/** Is the seam's matrix of `h` in place, with the numbers of the slab? */
+export function worldUnwritten( h ) { return h.mw !== null && worldHeld( h.mw.elements, h.x + XF_WORLD ); }
+
+function worldHeld( e, b ) {
+
+	return e[ 12 ] === F64[ b + 12 ] && e[ 13 ] === F64[ b + 13 ] && e[ 14 ] === F64[ b + 14 ] && e[ 0 ] === F64[ b ] && e[ 1 ] === F64[ b + 1 ] && e[ 2 ] === F64[ b + 2 ] &&
+		e[ 3 ] === F64[ b + 3 ] && e[ 4 ] === F64[ b + 4 ] && e[ 5 ] === F64[ b + 5 ] && e[ 6 ] === F64[ b + 6 ] && e[ 7 ] === F64[ b + 7 ] && e[ 8 ] === F64[ b + 8 ] &&
+		e[ 9 ] === F64[ b + 9 ] && e[ 10 ] === F64[ b + 10 ] && e[ 11 ] === F64[ b + 11 ] && e[ 15 ] === F64[ b + 15 ];
 
 }
 
@@ -1950,6 +2017,27 @@ let epoch = 1; // bumped whenever ANY was found set: "something changed since"
 
 /** Every cached order everywhere is rebuilt at its next use. Prefer treeChanged( o ). */
 export function bumpTopology() { topoVersion ++; allOrders ++; }
+
+// A class gets another updateMatrixWorld for a while ( an application's render: its own matrices are ready, so for its length nothing is to be updated ) and then
+// its own again. Which children are driven from JS depends on that, the order itself does not: an order notes the methods it was built with, and is good
+// for a matrix pass while they are the same. `methods`: 0 as long as every class has those it had before its first change. Switch: 'method-swaps'.
+let methods = 0, _methodsNext = 0, _away = 0;
+const _firstMethods = new WeakMap(); // class prototype -> name -> the method it had
+
+/** `proto[ name ]` was `was` and is `now`. False: the caller has every order made again. */
+export function methodSwapped( proto, name, was, now ) {
+
+	let first = _firstMethods.get( proto );
+	if ( first === undefined ) _firstMethods.set( proto, first = new Map() );
+	if ( first.has( name ) === false ) first.set( name, was );
+	const own = first.get( name );
+	_away += ( now === own ? 0 : 1 ) - ( was === own ? 0 : 1 );
+	topoVersion ++;
+	methods = _away === 0 ? 0 : ++ _methodsNext;
+	return organOff( 'method-swaps' ) === false;
+
+}
+
 /** Changes whenever any object anywhere is added, removed, given a pivot or a replaced matrix. */
 export function topologyVersion() { return topoVersion; }
 
@@ -2499,7 +2587,7 @@ export function swapKids( o ) {
 
 function record( prev ) {
 
-	const c = { prev, kids: null, odd: false, version: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, fresh: false, busy: 0 };
+	const c = { prev, kids: null, odd: false, version: 0, methods: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, fresh: false, busy: 0 };
 	segRegistry.register( c, c.seg );
 	_raw.add( c );
 	return c;
@@ -2563,7 +2651,7 @@ function buildInto( root, c, isNew ) {
 	}
 
 	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
-	c.version = allOrders; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.odd = _odd;
+	c.version = allOrders; c.methods = methods; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.odd = _odd;
 	c.barriers = nb > 0 ? _barriers : null;
 	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null; c.bq = _partial ? unlisted( _bat, _bend, _bup ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
@@ -2607,12 +2695,21 @@ export function orderOf( root ) {
 
 	if ( root[ kI ] === undefined || lent( root ) ) return null;
 	const c = root[ kOrder ];
+	return ( c === undefined || c.version !== allOrders || c.methods !== methods || VERIFY_TOPOLOGY || kidsMoved( c ) ) ? buildOrder( root, c ) : c;
+
+}
+
+/** The same for a reader to whom it is all one which children are driven from JS ( `barriers`, `covered` ). */
+export function orderOfAny( root ) {
+
+	if ( root[ kI ] === undefined || lent( root ) ) return null;
+	const c = root[ kOrder ];
 	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) ) ? buildOrder( root, c ) : c;
 
 }
 
 /** Is `c`, a record orderOf() gave, still what it would give? For code that asks between two calls of user code. */
-export function orderHolds( c ) { return c.version === allOrders && VERIFY_TOPOLOGY === false && kidsMoved( c ) === false; }
+export function orderHolds( c ) { return c.version === allOrders && c.methods === methods && VERIFY_TOPOLOGY === false && kidsMoved( c ) === false; }
 
 // ---- world-space bounding spheres: see world_sphere in 3rs/kernel/src/lib.rs ----------------------
 
@@ -2715,7 +2812,7 @@ export function updateTree( root, force, viaUWM ) {
 	}
 
 	let c = root[ kOrder ];
-	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) || c.late.doubt === true || ( c.barriers !== null && ( c.late.m.length > 0 || c.kids.late > 0 ) ) ) {
+	if ( c === undefined || c.version !== allOrders || c.methods !== methods || VERIFY_TOPOLOGY || kidsMoved( c ) || c.late.doubt === true || ( c.barriers !== null && ( c.late.m.length > 0 || c.kids.late > 0 ) ) ) {
 
 		c = buildOrder( root, c );
 		if ( root[ kForeign ] !== false ) { // it came out only now that the root is three's own code's
@@ -2849,7 +2946,7 @@ export function updateTree( root, force, viaUWM ) {
 
 			// its code changed the tree, or the arrays: the rest goes as three's own loops would go on (also where it got hold of
 			// an array for the first time: once per array, the next pass knows it)
-			if ( c.version !== allOrders || root[ kOrder ].stamp !== stamp || c.odd === true || kids.i.length !== nk || kids.run !== run || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false ) ) {
+			if ( c.version !== allOrders || c.methods !== methods || root[ kOrder ].stamp !== stamp || c.odd === true || kids.i.length !== nk || kids.run !== run || ( nk > 0 && kidsHold( c, bend[ j ], j + 1 < nb ? bat[ j + 1 ] : count, j + 1 ) === false ) ) {
 
 				c.quietEpoch = - 1;
 				c.busy ++; // the record is read between calls that may run user code

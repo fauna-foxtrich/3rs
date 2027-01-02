@@ -59,7 +59,8 @@
 // pass (cullHeldRecheck) and before each replan of the submit replay (cullHeldRows); F1, 3rs/reports/held-matrix.md.
 
 import { kidsOf } from './kids.js';
-import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, kidsThen, pass, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
+import { touchColumn, touched } from './touch.js';
+import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, orderOfAny, kidsThen, pass, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, beforeUserCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync, kindsFacts, kindsGeometry } from './cullkinds.js';
 import { Layers } from '../core/Layers.js';
@@ -304,7 +305,7 @@ export function bindGeometry( o, g ) {
 	if ( p === undefined || borrows( o, o[ kGeometry ], g ) ) { own( o, 'geometry', g ); return; }
 	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
-	writes ++;
+	writes ++; if ( touchColumn !== null ) touched( o );
 	if ( noted === false ) note();
 	_geos[ geoAt ++ & ( RECENT - 1 ) ] = g;
 	const r = geometryRecord( g ); // may grow the memory: the arrays are read after it
@@ -326,7 +327,7 @@ export function bindMaterial( o, m ) {
 	const p = o[ kC ];
 	if ( p === undefined || borrows( o, o[ kMaterial ], m ) ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
-	writes ++;
+	writes ++; if ( touchColumn !== null ) touched( o );
 	if ( noted === false ) note();
 	_mats[ matAt ++ & ( RECENT - 1 ) ] = m;
 	const r = materialRecord( m );
@@ -399,6 +400,9 @@ function own4( proto, j ) {
 	return d !== undefined && d.get === accessors[ j ];
 
 }
+
+/** The fields of cull.js and shadow.js, and `geometry` and `material`, that objects of this class get from three's own accessors ( plain.js ). */
+export function fieldsOfClass( proto ) { return SHADOWABLE.filter( ( name, j ) => own4( proto, j ) ).concat( DRAWN.filter( name => ownDrawn( proto, name ) ) ); }
 
 // is what the class answers for `geometry` and `material` three's own? (troika's Text derives its material in a getter)
 function ownDrawn( proto, name ) {
@@ -517,13 +521,17 @@ function classify( o, p ) {
 
 }
 
+// three's, as a bundle is ( cull.rs: a K_GROUP with CF2_SUB and without CF2_MESH )
+function isApart( p ) { return U8[ p + R_KIND ] === K_GROUP && ( U8[ p + R_CF2 ] & ( CF2_SUB | CF2_MESH ) ) === CF2_SUB && ( U8[ p + R_CF ] & CF_LOD ) === 0; }
+function setApart( p ) { U8[ p + R_KIND ] = K_GROUP; U8[ p + R_CF2 ] = U8[ p + R_CF2 ] & ~ ( CF2_MESH | CF2_REC | CF2_LIGHT ) | CF2_SUB; U8[ p + R_CF ] &= ~ CF_LOD; }
+
 function derive( c, ord ) {
 
 	const count = ord.count, objs = ord.objs, at = ord.ptr >>> 2;
 	if ( c.rec === null || c.rec.length < count ) c.rec = new Uint32Array( count + ( count >>> 3 ) );
 	const rec = c.rec, fastPos = c.fastPos, fastFlags = c.fastFlags;
 	const lods = [], lodPos = [], lodFlags = [], lodWorld = [];
-	let stock = false, esc = 0, sub = 0, subEnd = 0, clip = 0, clipEnd = 0, clips = null;
+	let stock = false, hard = false, own = null, esc = 0, sub = 0, subEnd = 0, clip = 0, clipEnd = 0, clips = null;
 	fastPos.length = 0; fastFlags.length = 0; c.fastE = c.fastB = null;
 
 	for ( let k = 0; k < count; k ++ ) {
@@ -542,7 +550,12 @@ function derive( c, ord ) {
 
 		}
 
-		if ( ( cf & ( CF_ODD | CF_LAYERS | CF_SHADOW ) ) !== 0 ) stock = true;
+		if ( ( cf & ( CF_ODD | CF_LAYERS | CF_SHADOW ) ) !== 0 ) {
+
+			stock = true;
+			if ( k === 0 || ( cf & CF_ODD ) !== 0 ) hard = true; else ( own || ( own = [] ) ).push( p );
+
+		}
 
 		if ( ( cf & CF_LOD ) !== 0 ) { lods.push( objs[ k ] ); lodPos.push( k ); lodFlags.push( META.ptr( slot ) + 12 ); lodWorld.push( objs[ k ][ kSlot ].x + XF_WORLD ); }
 		else if ( U8[ p + R_KIND ] >= K_FAST ) {
@@ -558,7 +571,7 @@ function derive( c, ord ) {
 	c.ordStamp = ord.stamp;
 	c.lods = lods.length > 0 ? lods : null;
 	c.lodPos = lodPos; c.lodFlags = lodFlags; c.lodWorld = lodWorld; c.lodObjs = null; c.lodRecs = null;
-	c.stock = stock;
+	c.stock = stock; c.hard = hard; c.own = own;
 	c.escKinds = esc;
 	c.sub = sub; c.clip = clip; c.clips = clips;
 	c.bindVersion = 0;
@@ -1112,7 +1125,7 @@ export function cullCommon( scene, camera, sortObjects, customSort, list, state,
 	_pending = false; _lodDone = null; _heldOrd = null; _lodLog.length = 0; _fillAt = - 1;
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
 
-	const ord = ex === null || scene[ kC ] === undefined || ( lent( scene ) === false && kidsOf( scene ).length === 0 ) ? null : orderOf( scene );
+	const ord = ex === null || scene[ kC ] === undefined || ( lent( scene ) === false && kidsOf( scene ).length === 0 ) ? null : orderOfAny( scene );
 	if ( ord === null || ord.partial === true || ord.count <= TINY ) { how.coverage.declined ++; if ( ord === null || ord.count <= TINY ) how.stats.small ++; return 0; }
 	if ( how.array !== null && how.roomFor( how.array._count ) === false ) { how.coverage.declined ++; return 0; }
 	return cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, 0, depth, tbl, ord, how );
@@ -1128,7 +1141,7 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 	if ( c === undefined || ( ord.cache === null && ord.fresh === true ) ) { // fresh: the scene's other list is set aside with its own (slab.js kidsReplaced)
 
 		c = scene[ kCull ] = {
-			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false,
+			ordStamp: - 1, rec: null, lods: null, lodPos: null, lodFlags: null, lodWorld: null, lodObjs: null, lodRecs: null, stock: false, hard: false, own: null,
 			fastPos: [], fastFlags: [], fastE: null, fastB: null, held: 0, handed: 0, escKinds: 0, sub: 0, clip: 0, clips: null, mostlyStock: false,
 			bindVersion: 0, geos: [], bmats: [], geoSlot: [], matSlot: [], geoms: [], geomSph: [], geomSt: [], geomDr: [], geomFl: [], mats: [], matFl: [], matSt: [], kinds: kindsNew()
 		};
@@ -1140,8 +1153,22 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 	if ( c.ordStamp !== ord.stamp ) derive( c, ord );
 	if ( _prof ) cullStats.msDerive += performance.now() - tp; // derive alone
 
+	// objects that answer for `visible`, `layers` or `renderOrder` themselves ( an accessor of the user's ): for WebGPURenderer three walks those, with all below
+	// them, at their place; the rest is the kernel's. Whether such an object is visible is for three to ask: in the record it always is ( the user's accessor
+	// may write through to three's ).
+	let stock = c.stock;
+
+	if ( stock === true && how !== null && c.hard === false && organOff( 'project-own' ) === false ) {
+
+		if ( c.own.some( p => isApart( p ) === false ) ) { c.own.forEach( setApart ); derive( c, ord ); }
+		for ( let i = 0; i < c.own.length; i ++ ) U8[ c.own[ i ] + R_CF ] |= CF_VISIBLE;
+		how.stats.own += c.own.length;
+		stock = false;
+
+	}
+
 	// most of it in bundles and clipping groups, which are three's own there: what is synced below would be for nothing
-	if ( c.stock === true || ( how !== null && ( ( how.run & R_CLIP ) !== 0 ? c.sub : c.sub + c.clip ) * 2 >= ord.count ) ) { cullStats.stock ++; cov.declined ++; return 0; }
+	if ( stock === true || ( how !== null && ( ( how.run & R_CLIP ) !== 0 ? c.sub : c.sub + c.clip ) * 2 >= ord.count ) ) { cullStats.stock ++; cov.declined ++; return 0; }
 
 	if ( c.bindVersion !== bindVersion && collect( c, ord, scene ) === false ) { cullStats.stock ++; cov.declined ++; return 0; }
 	if ( _prof ) cullStats.msPre += performance.now() - tp; // derive and collect (before msSync's span)
@@ -1183,7 +1210,7 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 		try { all = updateLods( c, ord, camera, how !== null, how === null ? 0 : how.run ); } finally { ord.busy --; }
 		if ( all === false ) { undoLods( - 1 ); t.drop(); cullStats.stock ++; cov.declined ++; return 0; }
 
-		if ( _lodDone !== null && ( orderOf( scene ) !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) ) {
+		if ( _lodDone !== null && ( ( how === null ? orderOf( scene ) : orderOfAny( scene ) ) !== ord || c.ordStamp !== ord.stamp || c.bindVersion !== bindVersion ) ) {
 
 			// code of the user's in there (a level's own `visible`) changed the tree, or gave an object another geometry or material: three's walk makes this list, without calling those again
 			t.drop(); userCode(); undoLods( - 1 );
@@ -1294,7 +1321,7 @@ function cullTaken( scene, camera, sortObjects, customSort, list, state, objects
 
 		// one of its items has got a property of the user's own over three's accessor (Object.defineProperty, a Proxy's trap) since it was
 		// classified: check() has marked it, and this scene is three's from now on
-		c.stock = true; undoLods( - 1 ); renderUnsync( depth ); t.drop();
+		c.ordStamp = - 1; undoLods( - 1 ); renderUnsync( depth ); t.drop(); // ( derive() finds the mark )
 		cullStats.stock ++; cov.declined ++;
 		return 0;
 
@@ -1965,6 +1992,8 @@ export function cullBlind( c, k ) { U8[ c.rec[ k ] + R_CF ] |= CF_SHADOW; }
 // Is the object of record r one that WebGPURenderer's own code walks with all below it, in a run with these flags? (cull.rs)
 function whole( r, run ) { const b = U8[ r + R_CF2 ]; return ( b & CF2_SUB ) !== 0 && ( U8[ r + R_KIND ] === K_GROUP ? ( b & CF2_MESH ) === 0 || ( run & R_CLIP ) === 0 : ( run & R_LOOP ) === 0 ); }
 export function cullSub( c, k, run ) { return whole( c.rec[ k ], run ); }
+/** Is it three's because it answers for a field itself? */
+export function cullOwn( c, k ) { return ( U8[ c.rec[ k ] + R_CF ] & ( CF_SHADOW | CF_LAYERS ) ) !== 0; }
 
 /**
  * A bundle's inside, from project.js's fill, after the scene's own rows are done with: the walk of [ k + 1, end ) of the order that render has synced,

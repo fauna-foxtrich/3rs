@@ -19,7 +19,7 @@ const FIELDS = 27, BYTES = 480, CHUNK = 32; // see record.rs, struct State
 const S_KINDS = 2, S_NEXT = 6; // u32 words; the values as f64 from word 6
 
 /** Objects of which three's own code need not look / looks. */
-export const pipeCoverage = { handled: 0, declined: 0, rows: 0 };
+export const pipeCoverage = { handled: 0, declined: 0, rows: 0, rests: 0 };
 
 const free = [];
 const left = /*@__PURE__*/ new FinalizationRegistry( at => free.push( at ) );
@@ -28,7 +28,7 @@ const contexts = new WeakMap(); // render context -> Context
 
 class Row {
 
-	constructor( at ) { this.at = at; this.epoch = NaN; this.number = 0; }
+	constructor( at ) { this.at = at; this.epoch = NaN; this.number = 0; this.was = null; this.vain = 0; this.wait = 0; }
 
 }
 
@@ -100,11 +100,49 @@ function read( m, row ) {
 
 export function materialState( material ) {
 
-	if ( listKnown() === false || organOff( 'pipestate' ) ) return 0;
+	return listKnown() === false ? 0 : materialNumber( material );
+
+}
+
+/** The same, for a list that is about to be drawn ( src/wasm/batch.js ). */
+export function materialNumber( material ) {
+
+	if ( organOff( 'pipestate' ) ) return 0;
 	const row = rowOf( material );
 	if ( row === null ) return 0;
-	if ( row.epoch !== epoch ) { row.number = read( material, row ); row.epoch = epoch; pipeCoverage.rows ++; }
+
+	if ( row.epoch !== epoch ) {
+
+		// a material that was another one at each of the last looks is left to three for a while ( switch: 'pipestate-backoff' )
+
+		if ( row.wait > 0 && organOff( 'pipestate-backoff' ) === false ) { row.wait --; pipeCoverage.rests ++; return 0; }
+
+		if ( row.number !== 0 && row.was !== null && unchanged( material, row.was ) ) row.vain = 0; else {
+
+			const was = row.number;
+			row.number = read( material, row ); row.was = row.number === 0 ? null : _v.slice();
+			if ( row.number === was && was !== 0 ) row.vain = 0; else if ( ++ row.vain >= 8 ) { row.vain = 6; row.wait = 128; }
+
+		}
+
+		row.epoch = epoch; pipeCoverage.rows ++;
+
+	}
+
 	return row.number;
+
+}
+
+// what read() found, field by field: most materials are as they were, and there can be ten thousand
+function unchanged( m, v ) {
+
+	return v[ 0 ] === m.version && v[ 1 ] === m.transparent && v[ 2 ] === m.blending && v[ 3 ] === m.premultipliedAlpha &&
+		v[ 4 ] === m.blendSrc && v[ 5 ] === m.blendDst && v[ 6 ] === m.blendEquation && v[ 7 ] === m.blendSrcAlpha && v[ 8 ] === m.blendDstAlpha && v[ 9 ] === m.blendEquationAlpha &&
+		v[ 10 ] === m.colorWrite && v[ 11 ] === m.depthWrite && v[ 12 ] === m.depthTest && v[ 13 ] === m.depthFunc &&
+		v[ 14 ] === m.stencilWrite && v[ 15 ] === m.stencilFunc && v[ 16 ] === m.stencilFail && v[ 17 ] === m.stencilZFail && v[ 18 ] === m.stencilZPass &&
+		v[ 19 ] === m.stencilFuncMask && v[ 20 ] === m.stencilWriteMask &&
+		v[ 21 ] === m.polygonOffset && v[ 22 ] === m.polygonOffsetFactor && v[ 23 ] === m.polygonOffsetUnits &&
+		v[ 24 ] === m.side && v[ 25 ] === m.alphaToCoverage && v[ 26 ] === m.wireframe;
 
 }
 

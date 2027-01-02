@@ -12,7 +12,7 @@
 // 'record-nodes-groups' ( of these, objects with buffers or arrays ), 'record-nodes-loud' ( objects with per-object callbacks of the user's ). Nothing runs on import.
 
 import {
-	SAME, MOVED, ASK, coverage, epoch, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, recordSettle, assistEnd, known,
+	SAME, MOVED, ASK, coverage, epoch, renders, between, userRan, current, disposedTextures, newRecord, recordTurn, recordForget, recordPublish, recordRefreshed, recordShows, recordShown, recordSettle, recordRests, assistEnd, known,
 	R_SLOT, R_VERSION, R_FLAGS, R_RESULT, R_RVERSION, R_PARTS, R_DST, R_HALF, K_HALF, K_KNOWN, K_NORMAL, K_DUE, P_NORMAL
 } from './record.js';
 import { valuesLearn } from './recordValues.js';
@@ -131,7 +131,7 @@ export function nodesTurn( renderObject, nodeFrame ) {
 	r.turn ++;
 
 	const { sync } = facts;
-	return facts.quick && r.quick && sync.render === nodeFrame.renderId && sync.epoch === epoch && ( sync.observer === observer || organOff( 'record-nodes-shared' ) === false ) && sharedWritten( r ) && organOff( 'record-nodes-quick' ) === false ? QUICK : NODES;
+	return facts.quick && r.quick && sync.render === nodeFrame.renderId && ( sync.epoch === epoch || ( between && sync.renders === renders && stillSo( facts ) ) ) && ( sync.observer === observer || organOff( 'record-nodes-shared' ) === false ) && sharedWritten( r ) && organOff( 'record-nodes-quick' ) === false ? QUICK : NODES;
 
 }
 
@@ -152,7 +152,7 @@ function syncOf( nodeFrame, facts ) {
 	if ( all === undefined ) _syncs.set( nodeFrame, all = new Map() );
 	const key = facts.once.sort().join();
 	let sync = all.get( key );
-	if ( sync === undefined ) all.set( key, sync = { render: - 1, epoch: - 1, observer: null } );
+	if ( sync === undefined ) all.set( key, sync = { render: - 1, epoch: - 1, renders: - 1, observer: null } );
 	return sync;
 
 }
@@ -180,7 +180,7 @@ function showNormal( r ) {
 function back( renderObject, r, turn ) {
 
 	nodeCoverage.back ++;
-	if ( r.turn === turn && r.known ) { coverage.declined ++; if ( MEM_U32[ r.at + R_RESULT ] === SAME ) { coverage.handled --; coverage.same --; } }
+	if ( r.turn === turn && r.known ) { coverage.declined ++; if ( MEM_U32[ r.at + R_RESULT ] === SAME ) { coverage.handled --; coverage.same --; r.gain --; } }
 	recordForget( renderObject );
 
 }
@@ -249,7 +249,7 @@ function advance( r ) {
 	U32[ at + R_RESULT ] = SAME;
 	U32[ at + R_FLAGS ] ^= K_HALF;
 	r.cw = true;
-	coverage.handled ++; coverage.moved ++;
+	coverage.handled ++; coverage.moved ++; r.gain ++;
 
 }
 
@@ -379,7 +379,7 @@ export function nodesRefreshed( renderObject, nodeFrame, before, ran, whole, nes
 	if ( facts.loud || nodeFrame.ran !== ran ) userRan();
 
 	if ( nodeFrame.again === true ) nodeFrame.again = false;
-	else if ( facts.quick && nested === false ) { sync.render = nodeFrame.renderId; sync.epoch = epoch; sync.observer = observer; }
+	else if ( facts.quick && nested === false ) { sync.render = nodeFrame.renderId; sync.epoch = epoch; sync.renders = renders; sync.observer = observer; }
 
 	const r = renderObject._record;
 	if ( whole && ( r === null || r.known === false ) ) learn( renderObject, facts );
@@ -397,7 +397,7 @@ function learn( renderObject, facts ) {
 
 	const { object } = renderObject, h = object[ kSlot ];
 	if ( object.isSprite === true && organOff( 'record-sprites' ) ) return;
-	if ( facts.world === null || renderObject.bundle !== null || h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false || renderObject.getMonitor().nodesOdd === true ) return;
+	if ( facts.world === null || renderObject.bundle !== null || h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false || renderObject.getMonitor().nodesOdd === true || recordRests( renderObject._record ) ) return;
 
 	let r = renderObject._record;
 
@@ -449,7 +449,7 @@ function learn( renderObject, facts ) {
 
 	r.block = pooled ? block : null;
 	r.handle = h; r.data = _nothing; r.disposed = disposedTextures;
-	r.cw = false; r.parts = 0; r.known = true;
+	r.cw = false; r.parts = 0; r.gain = 0; r.known = true;
 	coverage.learned ++; nodeCoverage.learned ++;
 	current.push( at * 4 );
 

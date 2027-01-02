@@ -24,16 +24,23 @@
 //   sort functions          the user's                                                            the walk is the kernel's, the sort three's
 //   drawingPipeline         a subclass, one the user has set, or a method replaced                declined
 //
+//   own accessors           `visible`, `layers`, a group's `renderOrder` asked by their names         three walks that object's subtree. 'project-own'
+//
 // With sortObjects off three leaves a stale z in the items, which nobody reads; here it is 0.
 //
 // Shadow maps are nested render() calls with the shadow's camera: they come through here like any other.
 // Switch: globalThis.__3RS = { off: [ 'project' ] } (or off: true), read at every render. The names above switch one part off: three's own walk of that
 // subtree ( loop, clip, bundle ), or of the whole scene ( lod, compile, array ).
 
-import { slab, organOff, worldRead } from './slab.js';
+import { kPlain, slab, organOff, worldRead, kOrder } from './slab.js';
 import { kidsOf } from './kids.js';
+import { restTurn } from './plain.js';
+import { coverage as recordCoverage, partCoverage } from './record.js';
+import { stats as animStats } from './anim.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
-import { cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
+import { coverage as cullCoverage, TINY, cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullOwn, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
+import { touched } from './touch.js';
+import { batchScan, batchSingles, batchLook, batchNot, batchReady, batchFill } from './batch.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
 import { DoubleSide } from '../constants.js';
@@ -42,9 +49,9 @@ import { error } from '../utils.js';
 /** Unit: one render's projection. handled: by the kernel (it may leave single objects to three); declined: three's project(), whole. */
 export const coverage = { handled: 0, declined: 0 };
 /** items: made from kernel rows; stock: positions three's code decided; resumes: walks three finished; sorts: lists in the kernel's order; small: scenes under TINY
- * (quads), among the declined; blind: scenes given up because an object answers for itself; clips, loops, records, arrays, compiles: groups entered, LineLoops, bundles recorded from
- * kernel rows, ArrayCamera and compileAsync projections. */
-export const projectStats = { items: 0, stock: 0, subtrees: 0, resumes: 0, sorts: 0, shadows: 0, small: 0, blind: 0, clips: 0, loops: 0, records: 0, arrays: 0, compiles: 0 };
+ * (quads), among the declined; blind: scenes given up because an object answers for itself; clips, loops, records, arrays, compiles, own: groups entered, LineLoops, bundles recorded from
+ * kernel rows, ArrayCamera and compileAsync projections, objects left to three because they answer for a field themselves; plain: renders of scenes that were given back to three ( plain.js ), among the declined; rests: renders not looked at, since nothing had come of it for long. */
+export const projectStats = { items: 0, stock: 0, subtrees: 0, resumes: 0, sorts: 0, shadows: 0, small: 0, blind: 0, clips: 0, loops: 0, records: 0, arrays: 0, compiles: 0, together: 0, own: 0, plain: 0, rests: 0 };
 
 const FL_KIND = 64, FL_SPRITE = 128; // cull.rs
 const kOwn = Symbol( '3rs_ownPipeline' );
@@ -118,6 +125,11 @@ function putFrusta( array ) {
 
 const HOW = { coverage, stats: projectStats, lods: true, run: 0, array: null, roomFor, putFrusta, flags, listOf, check, fill }, HOW_SHADOW = { ...HOW, lods: false };
 
+const kIdle = Symbol( '3rs_projectIdle' ), kIdleShadow = Symbol( '3rs_projectIdleShadow' ), VAIN = 32;
+
+// is the scene better off with three's own objects? ( src/wasm/plain.js )
+function turn( scene, used ) { if ( scene[ kOrder ] === undefined || scene[ kOrder ].count > TINY ) restTurn( scene, used, recordCoverage.handled + partCoverage.assisted + animStats.skeletonWasm + cullCoverage.handled ); }
+
 /**
  * 3RS-HOOK (Renderer._renderScene), between beginRenderList and finishRenderList. Returns 0 if nothing was done (the caller
  * runs three's project and sort), 1 if the list is filled in the order of the walk (three's sort follows), 2 if it is sorted too.
@@ -129,11 +141,27 @@ export function projectScene( renderer, scene, camera, list, clippingContext, co
 	const pipeline = renderer.drawingPipeline, array = camera.isArrayCamera === true;
 	if ( ( array ? organOff( 'project-array' ) : !! camera.isArrayCamera ) || isStock( pipeline ) === false ) { coverage.declined ++; return 0; }
 
+	if ( scene[ kPlain ] !== undefined ) { coverage.declined ++; projectStats.plain ++; if ( clippingContext.shadowPass !== true ) restTurn( scene, false, 0 ); return 0; } // its objects are three's for now: no look at them at all
+
+	// Nothing came of it for VAIN renders on end ( most of the scene is three's to walk ): three's at once for a while, then another look. Switch: 'project-backoff'
+	const of = clippingContext.shadowPass === true ? kIdleShadow : kIdle; let idle = scene[ of ];
+	if ( idle !== undefined && idle.wait > 0 && organOff( 'project-backoff' ) === false ) { idle.wait --; coverage.declined ++; projectStats.rests ++; if ( clippingContext.shadowPass !== true ) turn( scene, false ); return 0; }
+
 	userCode(); // for a WebGLRenderer whose render this one may be inside of: what it has synced is written over here
 	const shadow = clippingContext.shadowPass === true, n = coverage.handled, how = shadow ? HOW_SHADOW : HOW;
 	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_ARRAY : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
 	how.array = array ? pipeline._frustumArray : null;
+	_renderer = renderer; _camera = camera;
 	const r = cullCommon( scene, camera, renderer.sortObjects === true, compile || !! ( renderer._opaqueSort || renderer._transparentSort ), list, pipeline, clippingContext, pipeline._frustum, pipeline._projScreenMatrix, renderer._callDepth, how );
+
+	if ( shadow === false ) turn( scene, coverage.handled !== n ); // ( the shadow maps of a render go by the order it has just made )
+
+	if ( coverage.handled !== n ) { if ( idle !== undefined ) idle.vain = 0; } else {
+
+		if ( idle === undefined ) idle = scene[ of ] = { vain: 0, wait: 0 };
+		if ( ++ idle.vain >= VAIN ) { idle.vain = VAIN - 2; idle.wait = 128; }
+
+	}
 
 	if ( coverage.handled !== n ) {
 
@@ -292,12 +320,39 @@ function ownCodeBelow( ord, k, o, camera, renderer ) {
 // objects that made items it is seen here; for hidden and culled ones it is not (3rs/TEST-DEVIATIONS.md, organ cull).
 function check( c, ord, t ) {
 
+	// of the objects that are drawn together only some get a look in each list ( src/wasm/batch.js, LOOK )
+	batchNot( t.owner );
+	const together = slab.U32[ cullParams + 9 ] !== 0 && slab.U32[ cullParams + 16 ] !== 0 && t.n === t.nk && c.clips === null && batchScan( c, ord, t, t.owner, _renderer, _camera, slab.U32[ cullParams + 3 ] );
 	const U32 = slab.U32, U8 = slab.U8, F64 = slab.F64, gen = slab.generation, objs = ord.objs;
+
+	const same = e => {
+
+		const k = U32[ t.OPOS + e ], o = objs[ k ];
+
+		if ( o.visible === false || o.layers !== o[ kLayers ] || o.renderOrder !== F64[ t.RO + e ] ||
+			( ( U8[ t.LF + e ] & FL_SPRITE ) === 0 && ( o.geometry !== c.geos[ k ] || o.material !== c.bmats[ k ] ) ) || slab.generation !== gen ) {
+
+			cullBlind( c, k );
+			projectStats.blind ++;
+			return false;
+
+		}
+
+	};
+
+	if ( together ) {
+
+		let odd = false; // what no setter reports
+		const ok = batchSingles( t.owner, same ) && batchLook( t.owner, e => { const o = objs[ U32[ t.OPOS + e ] ]; if ( o.count !== 1 || o.static === true ) { touched( o ); odd = true; } return same( e ); } );
+		return ok && odd ? check( c, ord, t ) : ok || batchNot( t.owner );
+
+	}
 
 	for ( let e = 0, n = t.n, last = - 1; e < n; e ++ ) {
 
 		const lf = U8[ t.LF + e ], k = U32[ t.OPOS + e ];
 		if ( ( lf & LF_LIST ) === LIST_NONE || k === last ) continue;
+		if ( c.own !== null && cullOwn( c, k ) ) continue; // three asks it
 		last = k;
 		const o = objs[ k ];
 
@@ -318,6 +373,8 @@ function check( c, ord, t ) {
 
 function visit( object, camera, groupOrder, sortObjects, list, pipeline, clippingContext ) { pipeline.project( object, camera, groupOrder, list, clippingContext ); }
 
+let _renderer = null, _camera = null; // whose list is being made
+
 let _pos = new Uint32Array( 256 ); // where fill put each kernel row's item in its list
 const _tmp = [];
 
@@ -333,6 +390,22 @@ function fill( c, ord, t, camera, sortObjects, byRust, list, pipeline, clippingC
 	if ( _pos.length < nvis ) _pos = new Uint32Array( Math.max( nvis, _pos.length * 2 ) );
 
 	const run = U32[ cullParams + 3 ], bundles = organOff( 'project-bundle' ) === false && pipeline.renderer.backend.beginBundle !== undefined;
+	if ( batchReady( list ) ) {
+
+		let items = 0;
+		batchFill( list, clippingContext, e => {
+
+			const lf = U8[ t.LF + e ], k = U32[ t.OPOS + e ], o = objs[ k ], group = ( lf & FL_KIND ) === 0 || U32[ t.GROUP + e ] === NO_SLOT ? null : GEOS[ k ].groups[ U32[ t.GROUP + e ] ];
+			const sprite = ( lf & FL_SPRITE ) !== 0, material = sprite ? o.material : MATS[ k ];
+			list.pushItem( U32[ t.OID + e ], o, sprite ? o.geometry : GEOS[ k ], group === null ? material : material[ group.materialIndex ], F64[ t.GO + e ], F64[ t.RO + e ], F64[ t.Z + e ], group, clippingContext, ( lf & LF_LIST ) !== 0, ( lf & FL_TWO_PASS ) !== 0 );
+			items ++;
+
+		} );
+		projectStats.items += nvis; projectStats.sorts ++; projectStats.together += nvis - items;
+		return 2;
+
+	}
+
 	const clips = c.clips !== null && ( run & R_CLIP ) !== 0 ? new Clips( ord, c.clips, clippingContext, camera ) : null;
 	let context = clippingContext, pending = null;
 

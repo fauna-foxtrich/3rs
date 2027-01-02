@@ -1,7 +1,8 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordSynced, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, recordShowed, disposedTextures } from '../../../wasm/record.js';
 import { valuesSame, valuesTurn, wasLent } from '../../../wasm/recordValues.js';
+import { touchColumn } from '../../../wasm/touch.js';
 import { Euler } from '../../../math/Euler.js';
 import { Matrix4 } from '../../../math/Matrix4.js';
 import { RenderObjectRefreshType, DynamicDrawUsage } from '../../../constants.js';
@@ -95,6 +96,8 @@ const refreshUniforms = [
  * @type {WeakMap<LightsNode,Object>}
  */
 const _lightsCache = new WeakMap();
+
+const _notes = []; // 3rs: notesOf()
 
 /**
  * Holds the material data for comparison.
@@ -190,6 +193,7 @@ class NodeMaterialObserver {
 		this.assistFacts = undefined;
 		this.syncedRender = - 1;
 		this.syncedEpoch = - 1;
+		this.syncedRenders = - 1;
 
 	}
 
@@ -747,6 +751,10 @@ class NodeMaterialObserver {
 
 		}
 
+		// 3rs: drawn without us meanwhile, with other values ( src/wasm/batch.js )
+
+		if ( touchColumn !== null && renderObject._record !== null && recordShowed( renderObject._record ) ) renderObjectData.materialVersion = - 1;
+
 		// a version mismatch means the material has changed since this render object was last refreshed
 
 		if ( renderObjectData.materialVersion !== materialData._version ) {
@@ -1191,7 +1199,7 @@ class NodeMaterialObserver {
 	 */
 	known( renderObject, data, lightsData, renderId ) {
 
-		if ( this.syncedRender === renderId && this.syncedEpoch === epoch && this.movedOnly( renderObject, data, lightsData ) && recordTextures( renderObject ) ) {
+		if ( recordSynced( this, renderObject, renderId ) && this.movedOnly( renderObject, data, lightsData ) && recordTextures( renderObject ) ) {
 
 			const r = renderObject._record;
 			if ( r.row !== null ) valuesTurn( r ); else recordTransforms( renderObject );
@@ -1276,7 +1284,7 @@ class NodeMaterialObserver {
 
 		const { record } = this.renderObjects.get( renderObject ), { geometry, object } = renderObject;
 
-		if ( this.syncedRender === nodeFrame.renderId && this.syncedEpoch === epoch && record.geometry === geometry && this.needsVelocity( nodeFrame.renderer ) === false &&
+		if ( recordSynced( this, renderObject, nodeFrame.renderId ) && record.geometry === geometry && this.needsVelocity( nodeFrame.renderer ) === false &&
 			this.getNote( _geometryNotes, geometry ).version === record.geometryVersion && this.sameInstances( object, record ) && recordScalars( renderObject ) ) {
 
 			if ( turn === MOVED ) return MATRIX;
@@ -1341,6 +1349,30 @@ class NodeMaterialObserver {
 			record.environmentVersion = this.getTextureData( scene.environment )._version;
 
 		}
+
+	}
+
+	/**
+	 * All that movedOnly() and recordTextures() compare for an object the kernel answers for, except what is its own or its material's:
+	 * objects with the same notes may be answered for together ( src/wasm/batch.js ).
+	 *
+	 * @param {RenderObject} renderObject - The render object.
+	 * @return {?Array} The notes, in an array that is used again; null if there are none.
+	 */
+	notesOf( renderObject ) {
+
+		const data = this.renderObjects.get( renderObject ), record = data?.record, r = renderObject._record;
+		if ( record === undefined || record.lights === undefined || r.lendable || record.outputTarget !== data.outputTarget || ( r.disposed !== disposedTextures ) ) return null;
+		if ( r.row !== null && r.row.structure !== record.materialStructure ) return null; // the material has changed in a way that three does not see: its next refresh shows it
+
+		const n = _notes, { environment: e } = record; n.length = 0;
+		n.push( this, record.geometry, record.geometryVersion, record.width, record.height, record.outputTarget, e );
+		if ( e !== null ) { const { x, y, z, order } = record.environmentRotation; n.push( record.environmentIntensity, record.environmentVersion, x, y, z, order ); }
+		for ( const l of record.lights ) n.push( l.map, l.cacheVersion, l.shadowMapWidth, l.shadowMapHeight );
+		for ( const b of r.textures ) n.push( b.texture, b.version );
+		for ( const u of r.numbers ) n.push( r.binding.values[ u.offset ] );
+
+		return n;
 
 	}
 
@@ -1568,6 +1600,7 @@ class NodeMaterialObserver {
 
 			if ( turn === SAME && refreshType === RenderObjectRefreshType.NONE && renderObject._record.row !== null && this.known( renderObject, renderObjectData, lightsData, renderId ) ) return MATRIX;
 
+			if ( turn === SAME ) renderObject._record.gain --; // it was of no use
 			refreshType = RenderObjectRefreshType.FULL;
 
 		}

@@ -59,7 +59,7 @@ const guards = [
 	[ 'the scene: lights with maps', B, 'now.push( l.map, l.cacheVersion, l.shadowMapWidth, l.shadowMapHeight )', 'now.push( 0 )' ],
 	// the kernel's answers
 	[ 'the kernel refuses in vain', B, 'if ( refused === 0 ) return 0;', 'return 0;' ],
-	[ 'refused ones lose their place', B, 'three( r, f, list[ end - n + k ] );', 'three( r, f, list[ end - n + k + 1 ] ?? list[ end - n + k ] );' ],
+	[ 'refused ones lose their place', B, 'three( r, f, items[ i ] );', 'three( r, f, items[ i + 1 ] ?? items[ i ] );' ],
 	[ 'what they showed is not told', B, 'if ( moved > 0 ) recordShows( queue[ first + last ].renderObject );', '' ],
 	[ 'the front face', B, '( backend.get( renderObject ).frontFaceCW === true ? 1 : 0 )', '2' ],
 	// the chunks
@@ -100,8 +100,8 @@ const guards = [
 	[ 'a page is wanted once', P, 'for ( let i = 0; i < this.wanted.length; i ++ ) this.wanted[ i ].wanted = false;', '' ],
 	[ 'a buffer in user hands is not copied', B, 'if ( pool.detached.size > 0 ) copyDetached( lane, device, pool );', '' ],
 	[ 'a block in user hands stays good', P, '.good = false', '.good = true' ],
-	[ 'values lack what the kernel did', C, 'parts = r.parts | MEM_U32[ at + R_BEHIND ];', 'parts = r.parts;' ],
-	[ 'only the first read is brought up to date', C, 'if ( r.auto ) binding._ahead = r;', '' ],
+	[ 'values lack what the kernel did', C, 'parts = r.parts | MEM_U32[ at + R_BEHIND ]', 'parts = r.parts' ],
+	[ 'only the first read is brought up to date', C, 'if ( stays ) binding._ahead = r;', '' ],
 	[ 'a handle of a disposed object', B, '	e.good = false;\n	leave( e );\n\n}\n\n// ---- the draw', '	leave( e );\n\n}\n\n// ---- the draw' ],
 	// notes
 	[ 'notes: a texture', N, 'if ( t.version !== this.versions[ i ] ) { this.versions[ i ] = t.version; same = false; }', '' ],

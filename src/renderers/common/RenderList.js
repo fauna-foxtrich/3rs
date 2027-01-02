@@ -1,3 +1,4 @@
+import { batchMade } from '../../wasm/batch.js'; // 3rs
 import { DoubleSide } from '../../constants.js';
 
 const _emptyArray = /*@__PURE__*/ Object.freeze( [] );
@@ -223,6 +224,7 @@ class RenderList {
 	 */
 	begin() {
 
+		batchMade( this ); // 3rs
 		this.renderItemsIndex = 0;
 
 		this.opaque.length = 0;

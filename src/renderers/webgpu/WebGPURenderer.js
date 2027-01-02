@@ -3,6 +3,8 @@ import WebGLBackend from '../webgl-fallback/WebGLBackend.js';
 import WebGPUBackend from './WebGPUBackend.js';
 import StandardNodeLibrary from './nodes/StandardNodeLibrary.js';
 import { warn } from '../../utils.js';
+import { organOff } from '../../wasm/slab.js'; // 3rs
+import { countMeshes } from '../../wasm/touch.js'; // 3rs
 /*
 const debugHandler = {
 
@@ -80,6 +82,7 @@ class WebGPURenderer extends Renderer {
 		} else {
 
 			BackendClass = WebGPUBackend;
+			if ( globalThis.__3RS?.webgpuPool !== false && organOff( 'batch' ) === false ) countMeshes(); // 3rs
 
 			parameters.getFallback = () => {
 

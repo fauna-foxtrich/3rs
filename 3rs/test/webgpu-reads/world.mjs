@@ -20,19 +20,19 @@ export const load = tree => import( pathToFileURL( path.join( tree, 'src/Three.W
 // mode, see the stub: 'record', 'resolve', or 'draws': the log then has passes of logical draws in place of calls ( ../webgpu-draws ); wrap( device, declare ) may stand between the renderer and the device.
 // pool: with the uniform pool (3rs/reports/webgpu-plan.md), for 'resolve' only
 // webgl2: the renderer's fallback backend, on the recording WebGL2 context of the first-touch suite
-export async function play( T, program, { frames = 6, webgl2 = false, mode = 'record', pool = false, wrap = null } = {} ) {
+export async function play( T, program, { frames = 6, webgl2 = false, mode = 'record', pool = false, wrap = null, before = null } = {} ) {
 
 	let told = null; const stub = makeStub( mode, mode === 'draws' ? ( ...a ) => told.seen( ...a ) : null ), log = stub.log;
 	if ( mode === 'draws' ) { told = makeExpander( log ); wrap?.( stub.device, told.declare ); }
 	( globalThis.__3RS ??= {} ).declareDraws = told?.declare; // how the renderer says what a draw of many objects stands for
 	const canvas = { width: 320, height: 180, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: () => null };
 	stub.context.canvas = canvas; rafs = [];
+	( globalThis.__3RS ??= {} ).webgpuPool = pool; // read by the constructor and init()
 	const calls = { push: e => log.push( e.join( ' ' ) ) };
 	const renderer = new T.WebGPURenderer( webgl2 ? { canvas, context: makeGL( calls, canvas ), forceWebGL: true, antialias: false, ...program.options } : { canvas, device: stub.device, context: stub.context, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( 320, 180, false );
 	renderer.shadowMap.enabled = true;
 	renderer.onError = e => log.push( 'ERROR ' + e.message );
-	( globalThis.__3RS ??= {} ).webgpuPool = pool; // read by init()
 	await renderer.init();
 	const num = x => Object.is( x, - 0 ) ? 0 : x; // (three's own -0 differ nowhere on the GPU)
 	const say = ( ...a ) => log.push( 'user ' + a.map( v => v && v.isMatrix4 ? Array.from( v.elements, x => Math.fround( num( x ) ) ).join( ' ' ) : String( v ) ).join( ' ' ) );
@@ -42,12 +42,13 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 		const q = rafs; rafs = []; for ( const r of q ) r( f * 16 );
 		await null; // between two frames of a page the microtasks run
 		log.push( 'frame ' + f );
-		try { P.frame?.( f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { log.push( 'THROWS ' + e.message ); if ( process.env.STACK ) console.log( e.stack ); }
+		try { P.frame?.( f ); before?.( P.scene, f ); renderer.render( P.scene, P.camera ); P.after?.( f ); } catch ( e ) { log.push( 'THROWS ' + e.message ); if ( process.env.STACK ) console.log( e.stack ); }
 
 	}
 
 	P.end?.(); await null;
-	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null; log.stats = told?.stats;
+	const ids = new Map(); for ( let i = 0; i < log.length; i ++ ) if ( typeof log[ i ] === 'string' && log[ i ].includes( 'renderContext_' ) ) log[ i ] = log[ i ].replace( /renderContext_\d+/g, id => { if ( ids.has( id ) === false ) ids.set( id, 'renderContext_' + ids.size ); return ids.get( id ); } ); // counted across programs: one that throws on one side would have all after it differ
+	log.scene = P.scene; log.late = P.late; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null; log.stats = told?.stats;
 	return log;
 
 }

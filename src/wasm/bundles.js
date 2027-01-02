@@ -22,10 +22,11 @@
 
 import { slab, organOff, worldIsSlabs, kSlot, MEM_U32 } from './slab.js';
 import { stockBeforeRender, stockAfterRender } from './mv.js';
-import { epoch, kernel, current, coverage, recordShows, recordSettle, disposedTextures, recordTextures, texturesAre, R_VERSION } from './record.js';
+import { epoch, kernel, listKnown, listHelped, coverage, recordShows, recordSettle, disposedTextures, recordTextures, texturesAre, R_VERSION } from './record.js';
 import { valuesChanged } from './recordValues.js';
 import { contextState } from './pipestate.js';
 import { materialNote, geometryNote } from './bundleNotes.js';
+import { batchDraw, planStats, ENOUGH } from './batch.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 import { CustomBlending } from '../constants.js';
 
@@ -37,7 +38,9 @@ const YOUNG = tuning.young ?? 2; // times that a list is three's at first
 const RESTS = tuning.rests ?? true;
 const TRIES = 3; // to learn what the block of a still object shows, without a refresh
 const BUDGET = 8; // bundles recorded per list and frame
-const I_WORDS = 7, I_STILL = 6; // of an Item, see record.rs
+const OFFERS = 1024; // objects offered to src/wasm/batch.js likewise
+const AGAIN_OFFERS = 128; // frames until what is left in a list is offered again
+const I_WORDS = 6; // of an Item, see record.rs
 
 /** `lists` drawn here, `declined` whole ( `why` ). Turns: `kept` ( of these `moved` ) and `slow`, three's ( `changed` ). Draws: `replayed` from bundles, `single`. Bundles `recorded`, `dropped`. */
 export const bundleCoverage = { lists: 0, declined: 0, kept: 0, moved: 0, slow: 0, replayed: 0, single: 0, recorded: 0, dropped: 0, replays: 0 };
@@ -88,7 +91,6 @@ class Key {
 		this.vertex = null; this.vertexBuffers = null;
 		this.count = 0; this.first = 0; this.instances = 0;
 		this.triangles = 0; this.lines = 0; this.points = 0;
-		this.judged = - 1;
 
 	}
 
@@ -238,6 +240,7 @@ class Lane {
 		this.age = 0; this.rest = 0; this.pause = 1; this.bad = 0;
 		this.list = 0; this.size = 0; // of Items, for bundle_turn
 		this.idle = 0;
+		this.news = 0; this.offered = 0; this.entered = 0; this.offersAt = 0; // `offers`
 
 	}
 
@@ -330,7 +333,7 @@ class Run {
 
 	constructor() {
 
-		this.outer = null; this.renderer = null; this.backend = null; this.plan = null; this.lane = null; this.context = null; this.scene = null; this.camera = null; this.lightsNode = null;
+		this.outer = null; this.renderer = null; this.backend = null; this.plan = null; this.lane = null; this.context = null; this.scene = null; this.camera = null; this.lightsNode = null; this.batches = null;
 		this.queue = []; this.keys = []; this.length = 0; // entries whose draws have been taken, in order, and what was drawn of each ( one may be here several times, with other groups )
 		this.batch = 0; this.from = 0; // those at the end of it that the kernel has not had yet
 		this.takes = 0; this.taken = null; this.direct = false;
@@ -346,11 +349,12 @@ const runs = []; let depth = 0;
 /** Is the draw of the next render object to be handed to bundlesTake? */
 export let taking = false;
 
-/** The list, by three's `f` where something has changed. False: not here. */
-export function bundlesList( renderer, f, list, camera, scene, lightsNode, passId ) {
+/** The list, by three's `f` where something has changed. False: not here. `batches`: its plan in src/wasm/batch.js; items that are a Batch are drawn there, and what three draws may join one. */
+export function bundlesList( renderer, f, list, camera, scene, lightsNode, passId, batches = null ) {
 
 	if ( list.length < LEAST ) { if ( list.length > 0 ) bundleWhy.short ++; return false; }
-	if ( current === null || organOff( 'bundles' ) ) return false;
+	if ( batches !== null ) batches.few = 0;
+	if ( listKnown() === false || organOff( 'bundles' ) ) return false;
 	const { backend } = renderer, pool = backend.uniformPool, context = renderer._currentRenderContext;
 	if ( backend.isWebGPUBackend !== true || ! pool || slab.growth === 'resizable' ) return decline( 'pool' );
 	if ( Object.hasOwn( backend, 'draw' ) ) return decline( 'hooked' ); // somebody wants to see every draw
@@ -363,11 +367,9 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 	if ( lane === undefined ) { plan.lanes.set( list, lane = new Lane() ); laneRegistry.register( list, lane ); }
 	if ( lane.age < YOUNG ) { lane.age ++; return decline( 'young' ); }
 	if ( lane.rest > 0 ) { lane.rest --; return decline( 'rest' ); }
+	if ( batches !== null ) batches.few = ENOUGH;
 
 	const { renderId } = renderer._nodes.nodeFrame;
-
-	const judgedBefore = judgedRender;
-	if ( judgedRender !== renderId ) { judged.length = looked.length = 0; judging ++; judgedRender = renderId; }
 
 	if ( plan.render !== renderId ) { // ( what is still pending is of a render that threw )
 
@@ -383,15 +385,16 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 	bundleCoverage.lists ++;
 	const r = runs[ depth ] ?? ( runs[ depth ] = new Run() ), outer = run;
 	depth ++;
-	r.outer = outer; r.renderer = renderer; r.backend = backend; r.plan = plan; r.lane = lane; r.context = context; r.scene = scene; r.camera = camera; r.lightsNode = lightsNode;
+	r.outer = outer; r.renderer = renderer; r.backend = backend; r.plan = plan; r.lane = lane; r.context = context; r.batches = batches; r.scene = scene; r.camera = camera; r.lightsNode = lightsNode;
 	r.length = 0; r.batch = 0; r.from = 0; r.budget = BUDGET; r.direct = false;
 	run = r; taking = false;
+	if ( renderer._batcher !== null ) renderer._batcher.idle = true;
 
 	try {
 
 		const slow = draw( r, f, list );
 		flush( r );
-		if ( outer !== null ) judge( renderer );
+		if ( batches !== null && ( lane.news !== renderer._batcher.news || -- lane.offersAt < 0 ) ) offers( r, list );
 
 		// nearly all of it three's, again and again: not worth looking for a while
 
@@ -400,8 +403,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 	} finally {
 
 		run = outer; depth --; taking = false;
-		if ( outer !== null ) { judged.length = looked.length = 0; judging ++; judgedRender = judgedBefore; } // back in the render around it
-		r.outer = r.renderer = r.backend = r.plan = r.lane = r.context = r.scene = r.camera = r.lightsNode = r.taken = null;
+		r.outer = r.renderer = r.backend = r.plan = r.lane = r.context = r.scene = r.camera = r.lightsNode = r.taken = r.batches = null;
 		r.queue.fill( null, 0, Math.min( list.length + 8, r.queue.length ) );
 
 	}
@@ -410,63 +412,38 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 
 }
 
-/** Another render or compute call begins, perhaps in the middle of a list ( a shadow map, for the first object that is lit ): it may run user code, and has a number of its own. */
-export function bundlesNested( renderer ) { if ( run !== null ) judge( renderer ); }
-
 function decline( why ) { bundleCoverage.declined ++; bundleWhy[ why ] ++; return false; }
 
 /** Around a list that is three's: draws inside it are not to be taken. */
 export function bundlesPause() { const was = taking; taking = false; return was; }
 export function bundlesResume( was ) { taking = was; }
 
-// three compares a material or a geometry once in each render, with the first object that has it and has not moved, and looks at attributes once, with the first that has moved: what a callback changes after that shows in the next. Objects of
-// ours had them looked at too, and found the same; before user code runs, or the number of the render is another's, three has to know.
-const judged = [], looked = []; let judgedRender = - 1, judging = 0;
-
-function judge( renderer ) {
-
-	const { renderId } = renderer._nodes.nodeFrame;
-	for ( let i = 0; i < judged.length; i ++ ) judged[ i ].known( renderId );
-	for ( let i = 0; i < looked.length; i ++ ) looked[ i ]._geometries.updateForRender( looked[ i ] );
-	judged.length = looked.length = 0; judging ++;
-
-}
-
-// three notes the versions of an object's material and geometry when it finds it unmoved. If it has changed while it moved, three refreshes it once more the first time it stands still: that
-// changes nothing of its draw, but three has looked at its attributes, and has the versions.
-function overdue( r, e ) {
-
-	const { observer, materialNote: m, geometryNote: g } = e, { renderId } = r.renderer._nodes.nodeFrame, data = observer.renderObjects.get( e.renderObject );
-
-	m.known( renderId );
-	const target = observer.getOutputTargetData( data.outputTarget, e.renderObject.context )._version;
-
-	// it stops at the first thing that is another, so each of these takes a turn of its own ( a geometry put in its place in the frame in which its material changed, say )
-
-	if ( data.materialVersion !== m.threes ) data.materialVersion = m.threes;
-	else if ( data.outputTargetVersion !== target ) data.outputTargetVersion = target;
-	else if ( data.geometryId !== e.geometry.id ) { data.geometryId = e.geometry.id; data.geometryVersion = observer.getGeometryData( e.geometry )._version; }
-	else {
-
-		g.known( renderId );
-		MEM_U32[ e.at + I_STILL ] = 1;
-		if ( data.geometryVersion === g.threes ) return;
-		data.geometryVersion = g.threes;
-
-	}
-
-	looked.push( e.renderObject );
-
-}
-
 function draw( r, f, renderList ) {
 
-	const { plan, lane, queue, keys } = r, { table } = plan, { renderId } = r.renderer._nodes.nodeFrame, l = renderList.length, changed = bundleChanged;
-	let slow = 0;
+	const { plan, lane, queue, keys } = r, { table } = plan, { batches, renderer } = r, { renderId } = renderer._nodes.nodeFrame, changed = bundleChanged;
+	const rows = batches === null ? 0 : renderList.length + batches.hidden;
+	let slow = 0, l = renderList.length, done = 0, made = batches === null ? 0 : batches.made; // done: rows of the list, where a Batch is one item for many
 
-	for ( let i = 0; i < l; i ++ ) {
+	let i = 0;
 
-		const { object } = renderList[ i ], item = renderList[ i ], h = object[ kSlot ];
+	for ( ; i < l; i ++ ) {
+
+		const item = renderList[ i ];
+
+		if ( item.isBatch === true ) {
+
+			if ( r.batch > 0 ) slow += turns( r, f, renderList, i );
+			flush( r );
+			done += batchDraw( item, renderer, r.camera, r.scene, r.lightsNode, null );
+			renderer._batcher.flush(); renderer._batcher.idle = true;
+			slowTurns ++;
+			if ( batches.made !== made ) again();
+			continue;
+
+		}
+
+		const { object } = item, h = object[ kSlot ];
+		done ++;
 		let e = h === undefined ? undefined : table[ h.i ], why = 'fresh';
 
 		if ( e !== undefined && ( e.next === null || ( e.material === item.material && e.slotGroup === item.group ) || ( e = other( e, item ) ) !== null ) && e.good === true ) {
@@ -502,12 +479,45 @@ function draw( r, f, renderList ) {
 		if ( r.batch > 0 ) slow += turns( r, f, renderList, i );
 		changed[ why ] ++; slow ++;
 		three( r, f, item );
+		if ( batches !== null && batches.made !== made ) again();
 
 	}
 
 	if ( r.batch > 0 ) slow += turns( r, f, renderList, l );
 	bundleCoverage.slow += slow;
 	return slow;
+
+	// a render inside this one has made the list again, item by item
+
+	function again() { made = batches.made; i = done - 1; l = rows; lane.room( l ); }
+
+}
+
+// A shader for many is ready: objects that stay as they are can be drawn together from now on. Some of them in each frame.
+function offers( r, list ) {
+
+	const { lane, renderer: { _batcher: batcher } } = r, { table } = r.plan, l = list.length, from = lane.offered, before = planStats.entered;
+	let row = 0, n = 0, i = 0;
+
+	for ( ; i < l && n < OFFERS; i ++ ) {
+
+		const item = list[ i ]; // ( by rows: the list grows shorter as they join )
+		if ( item.isBatch === true ) { row += item.rows; continue; }
+		if ( row ++ < from ) continue;
+		n ++;
+		const h = item.object[ kSlot ];
+		let e = h === undefined ? undefined : table[ h.i ];
+		if ( e !== undefined && e.next !== null ) e = other( e, item );
+		if ( e !== undefined && e !== null && e.good && e.object === item.object && e.material === item.material && e.scene === r.plan.version && e.materialNote.version === e.materialVersion && e.materialNote.epoch === epoch ) batcher.offer( e.renderObject, true );
+
+	}
+
+	lane.entered += planStats.entered - before;
+	if ( i < l ) { lane.offered = row; return; }
+
+	lane.offered = 0;
+	if ( lane.entered < ENOUGH ) { lane.news = batcher.news; lane.offersAt = AGAIN_OFFERS; } // the whole list has been asked and nothing came of it
+	lane.entered = 0;
 
 }
 
@@ -531,35 +541,23 @@ function turns( r, f, list, end ) {
 	bundleCoverage.kept += n - refused; bundleCoverage.moved += moved;
 	coverage.handled += n - refused; coverage.moved += moved; coverage.same += n - refused - moved;
 	if ( moved > 0 ) recordShows( queue[ first + last ].renderObject );
-	for ( let i = first; i < first + n; i ++ ) { // what three would have looked at with them: see `judge`
-
-		const e = queue[ i ], { at, key, materialNote: m, geometryNote: g } = e, still = MEM_U32[ at + I_STILL ];
-
-		if ( still === 3 ) overdue( r, e );
-		else if ( m.judged === judging && g.judged === judging && key.judged === judging ) continue;
-		else if ( still === 1 ) {
-
-			if ( m.judged !== judging ) { m.judged = judging; judged.push( m ); }
-			if ( g.judged !== judging ) { g.judged = judging; judged.push( g ); }
-
-		} else if ( key.judged !== judging ) { key.judged = judging; looked.push( e.renderObject ); }
-
-	}
-
 	if ( refused === 0 ) return 0;
 
 	// NaN, a matrix in user hands, another front face: three's, in their place
 
 	const at = Array.from( MEM_U32.subarray( out + 2, out + 2 + refused ) ), rest = queue.slice( first, r.length ), were = r.keys.slice( first, r.length ), shows = moved > 0 && last > at[ refused - 1 ] ? rest[ last ].renderObject : null;
+	const items = at.map( k => list[ end - n + k ] );
 	let from = 0;
 	r.length = first;
 
-	for ( const k of at ) {
+	for ( let i = 0; i < at.length; i ++ ) {
+
+		const k = at[ i ];
 
 		for ( ; from < k; from ++ ) put( r, rest[ from ], were[ from ] );
 		from = k + 1;
 		bundleChanged.kernel ++;
-		three( r, f, list[ end - n + k ] );
+		three( r, f, items[ i ] );
 
 	}
 
@@ -577,7 +575,6 @@ function three( r, f, item ) {
 	if ( object.onBeforeRender !== stockBeforeRender || object.onAfterRender !== stockAfterRender ) { // may do anything with the pass: what was before it has to be in there
 
 		flush( r );
-		judge( renderer );
 		f.call( renderer, object, scene, camera, geometry, material, group, lightsNode, clippingContext, null );
 		return;
 
@@ -622,7 +619,7 @@ function learn( r, e, item ) {
 
 	if ( record.disposed !== disposedTextures && texturesAre( record.maps, r.renderer._textures ) ) record.disposed = disposedTextures;
 
-	const lights = observer.lightsAsked( r.lightsNode, renderId );
+	const lights = observer.lightsAsked( renderObject.lightsNode, renderId ); // ( not the render's: that of many lights is another, src/wasm/lights.js )
 	if ( lights === null || observer.movedOnly( renderObject, data, lights ) === false || recordTextures( renderObject ) === false ) { bundleShy.asked ++; return; }
 	if ( record.row !== null && ( valuesChanged( record ) || MEM_U32[ record.mem.values + 2 ] !== record.row.number ) ) { bundleShy.values ++; return; } // ( V_SEEN: three left the block as it is: it is stale, there as here )
 
@@ -638,7 +635,13 @@ function learn( r, e, item ) {
 
 	e.record = record; e.handle = h; e.geometry = geometry; e.material = material; e.slotGroup = group; if ( group !== null ) { e.start = group.start; e.count = group.count; }
 	e.clip = clip; e.clipKey = clip.cacheKey; e.receive = object.receiveShadow; e.copies = object.count; e.observer = observer; e.scene = plan.version; e.looks = looksOf( plan, record );
-	U32[ at + I_STILL ] = 2; // `overdue`
+
+	// three notes one change of an object each time it looks, though it refreshes all of it: it may be long before it looks at this one again, and then has to know what the block shows
+
+	data.materialVersion = observer.materialOnce( material, renderId );
+	data.outputTargetVersion = observer.getOutputTargetData( data.outputTarget, renderObject.context )._version;
+	data.geometryId = geometry.id; data.geometryVersion = observer.geometryOnce( geometry, renderId );
+
 	e.materialNote = m; e.materialVersion = m.version; e.geometryNote = g; e.geometryVersion = g.version;
 
 	record.auto = true;
@@ -692,7 +695,7 @@ export function bundlesForget( renderObject ) {
 // ---- the draw of one object ----------------------------------------------------------------------
 
 /** True: it is drawn with the others, or there is nothing to draw. */
-export function bundlesTake( renderObject ) {
+export function bundlesTake( renderObject, quick ) {
 
 	const r = run, { backend, context } = r, { object, material, geometry } = renderObject;
 	r.takes ++;
@@ -719,6 +722,7 @@ export function bundlesTake( renderObject ) {
 	if ( e.block === null && e.unseen ) bundlesRead( e );
 	r.taken = e;
 	put( r, e, e.key );
+	if ( r.batches !== null ) r.renderer._batcher.offer( renderObject, quick );
 	return true;
 
 }
@@ -843,7 +847,7 @@ function flush( r ) {
 			if ( c.copies ) { const { items } = c, U32 = MEM_U32; for ( let i = 0; i < l; i ++ ) U32[ items + i ] = queue[ start + i ].at * 4; lane.pending.push( c ); }
 			const { render } = info;
 			render.drawCalls += c.draws; render.triangles += c.triangles; render.lines += c.lines; render.points += c.points;
-			bundleCoverage.replayed += l;
+			bundleCoverage.replayed += l; listHelped();
 
 		} else {
 

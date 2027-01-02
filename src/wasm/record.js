@@ -12,7 +12,7 @@
 //
 // The plain values of materials: src/wasm/recordValues.js. Nothing runs on import. Memory: 552 bytes per render object, in chunks that are reused and not given back.
 
-import { slab, organOff, worldIsSlabs, worldRead, liveHandle, kLive, kSlot, MEM_U32, MEM_F64, MEM_F32, XF_WORLD } from './slab.js';
+import { slab, organOff, worldIsSlabs, worldWritten, worldRead, liveHandle, kLive, kSlot, MEM_U32, MEM_F64, MEM_F32, XF_WORLD } from './slab.js';
 import { Matrix4 } from '../math/Matrix4.js';
 import ModelNode, { modelNormalMatrix } from '../nodes/accessors/ModelNode.js';
 import { materialEnvIntensity, materialEnvRotation, materialRefractionRatio } from '../nodes/accessors/MaterialProperties.js';
@@ -26,8 +26,8 @@ import { R_VALUES, valuesFind, valuesLearn, valuesDue, valuesFree, valuesList, v
 import { WEBGPU_WASM } from './webgpu.wasm.js';
 
 // u32 words of a record, see record.rs
-export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_BEHIND = 137, R_WORDS = 138;
-export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
+export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_BEHIND = 137, R_SERIAL = 138, R_SHOWN = 139, R_WORDS = 140;
+export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16, K_USED = 32;
 export const P_WORLD = 1, P_NORMAL = 2;
 const CHUNK = 64;
 
@@ -37,7 +37,7 @@ export const SAME = 1, MOVED = 2, ASK = 3; // ( 0: not computed )
 export const MATRIX = 3;
 
 /** Turns of objects outside bundles: answered by the kernel / by three. `same` + `moved` = `handled`; `again`: run a second time, at the turn. */
-export const coverage = { handled: 0, declined: 0, same: 0, moved: 0, learned: 0, again: 0 };
+export const coverage = { handled: 0, declined: 0, same: 0, moved: 0, learned: 0, again: 0, rests: 0, idle: 0 };
 
 // what else than plain objects in plain passes the kernel answers for: a switch each ( __3RS.off: 'record-shadow' and so on ), read once per list
 const on = { shadow: true, instances: true, skins: true, sprites: true, materials: true };
@@ -48,7 +48,20 @@ export const partCoverage = { shadow: 0, instances: 0, sprites: 0, assisted: 0, 
 
 /** Moves whenever code that can be the user's has run inside a render: what was checked before is not known any more. */
 export let epoch = 0;
-export function userRan() { epoch = ( epoch + 1 ) | 0; }
+export function userRan() { epoch = ( epoch + 1 ) | 0; renders = ( renders + 1 ) | 0; }
+
+// An application may put a function of its own in the place of `renderer.renderObject`, or give one to setRenderObjectFunction(): to skip objects, to change what is
+// drawn, to count. Then code of the user's runs between any two objects, and all that is read per epoch is read again at each. What is left of one question is
+// whether the updates that come once a render have run: nothing between two objects undoes that but a render or a compute() of its own, which call userRan(),
+// and another function put into a node, which is looked at ( facts.nodes, stillSo ). So they go by a count of their own. Switch: 'record-wrapped'.
+/** Moves as `epoch` does, but not for the code between two objects of a list. */
+export let renders = 0;
+/** Is that so in the list being drawn? */
+export let between = false;
+/** At an object of such a list, before anything is looked at. */
+export function gapRan() { epoch = ( epoch + 1 ) | 0; }
+/** Such lists. */
+export const wrapped = { lists: 0 };
 
 /** Counts disposed textures: a bind group may name one. */
 let disposed = 0;
@@ -56,7 +69,7 @@ export function textureGone() { disposed ++; }
 export { disposed as disposedTextures };
 
 const free = [];
-const left = /*@__PURE__*/ new FinalizationRegistry( mem => { MEM_U32[ mem.at + R_FLAGS ] = 0; valuesFree( mem ); free.push( mem.at ); } ); // a renderer that was dropped, not disposed
+const left = /*@__PURE__*/ new FinalizationRegistry( mem => { MEM_U32[ mem.at + R_FLAGS ] = MEM_U32[ mem.at + R_SERIAL ] = 0; valuesFree( mem ); free.push( mem.at ); } ); // a renderer that was dropped, not disposed
 
 class Record {
 
@@ -79,10 +92,12 @@ class Record {
 		this.others = this.shared = null; this.groups = null; this.simple = this.own = this.quick = false; this.turn = 0; this.owner = null; // node materials: src/wasm/recordNodes.js
 		this.scalars = null; // shadow pass: [ property, value ] of the numbers in the block
 		this.fresh = false; // assist: the kernel's current half is what the block shows
+		this.gain = 0; this.vain = 0; this.wait = 0; // back-off: recordRests
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 		this.mem = { at, values: 0, bytes: 0 }; // what goes back when it is dropped; `values`: what the block shows of its material ( u32 index, src/wasm/recordValues.js )
 		this.row = null; // the material's; null: three's way, with the observer's notes
 		this.auto = false; // the kernel publishes it unseen ( src/wasm/bundles.js ): what `values` lacks is in R_BEHIND too
+		this.joined = false; // likewise: it is in the plan of a list ( src/wasm/batch.js )
 		this.lendable = false; // it shows values that an override material is lent
 
 	}
@@ -100,7 +115,7 @@ export function newRecord() {
 	}
 
 	const r = new Record( free.pop() );
-	MEM_U32[ r.at + R_VALUES ] = MEM_U32[ r.at + R_BEHIND ] = 0;
+	MEM_U32[ r.at + R_VALUES ] = MEM_U32[ r.at + R_BEHIND ] = MEM_U32[ r.at + R_SERIAL ] = 0;
 	left.register( r, r.mem, r );
 	return r;
 
@@ -109,13 +124,13 @@ export function newRecord() {
 // This organ's wasm module, shared with pipestate.js: instantiated at the first render list ( slab.loadOrgan ), so that pages with WebGLRenderer do not have it.
 // While a fetched one is on its way the lists are three's. Everything below asks the kernel only inside a list for which it was there.
 export let kernel = null;
-function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( kernel = slab.loadOrgan( 'webgpu', WEBGPU_WASM ) ) !== null ); }
+export function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( kernel = slab.loadOrgan( 'webgpu', WEBGPU_WASM ) ) !== null ); }
 
 // ---- lists of record addresses in wasm memory ----------------------------------------------------
 
 class List {
 
-	constructor() { this.at = 0; this.size = 0; this.count = 0; this.rows = []; this.pass = 0; } // ( the last two: src/wasm/recordValues.js )
+	constructor() { this.at = 0; this.size = 0; this.count = 0; this.rows = []; this.pass = 0; this.between = false; this.had = 0; this.vain = 0; this.wait = 0; this.trial = false; } // ( the last two: src/wasm/recordValues.js )
 
 	push( address ) {
 
@@ -147,15 +162,16 @@ const registry = /*@__PURE__*/ new FinalizationRegistry( list => { if ( list.siz
 export let current = null; // the list being drawn; null: three's way
 
 /** Is a list being drawn in which every call of user code moves the epoch? */
-export function listKnown() { return current !== null; }
+export function listKnown() { return current !== null && between === false; }
 
-/** Before a render list is drawn. `known`: by three's own function. Returns what recordListEnd wants back. */
+/** Before a render list is drawn. `known`: by three's own function; if not, every object of it comes through one of the user's. Returns what recordListEnd wants back. */
 export function recordList( context, renderList, known ) {
 
 	const outer = current;
-	current = null;
+	if ( outer !== null ) outer.between = between;
+	current = null; between = false;
 	assist = null;
-	if ( known === false || kernelHere() === false || organOff( 'record' ) ) { userRan(); return outer; }
+	if ( ( known === false && organOff( 'record-wrapped' ) ) || kernelHere() === false || organOff( 'record' ) ) { userRan(); return outer; }
 	for ( const part in on ) on[ part ] = organOff( 'record-' + part ) === false;
 
 	let of = lists.get( context );
@@ -169,7 +185,16 @@ export function recordList( context, renderList, known ) {
 
 	}
 
+	// Nothing of this list was the kernel's for IDLE draws of it on end: it is three's, whole, for a while. Then every object is tried again. Switch: 'record-backoff'
+	if ( list.wait > 0 ) {
+
+		if ( organOff( 'record-backoff' ) === false ) { list.wait --; coverage.idle ++; if ( list.wait === 0 ) list.trial = true; userRan(); return outer; }
+		list.wait = 0;
+
+	}
+
 	valuesList( list );
+	list.had = coverage.handled + partCoverage.assisted;
 
 	if ( list.count > 0 ) {
 
@@ -179,7 +204,8 @@ export function recordList( context, renderList, known ) {
 	}
 
 	list.count = 0;
-	current = list;
+	current = list; between = known === false;
+	if ( between ) { wrapped.lists ++; userRan(); }
 	return outer;
 
 }
@@ -190,7 +216,25 @@ const shadowFunctions = /*@__PURE__*/ new WeakSet();
 export function shadowFunction( f ) { shadowFunctions.add( f ); return f; }
 export function isShadowFunction( f ) { return shadowFunctions.has( f ) && organOff( 'record-shadow' ) === false; }
 
-export function recordListEnd( outer ) { recordShown(); if ( current === null ) userRan(); current = outer; }
+const IDLE = 32;
+
+/** Draws of this list were replayed ( src/wasm/bundles.js ): it is worth going on, even if no record helps. */
+export function listHelped() { if ( current !== null ) current.had = - 1; }
+
+export function recordListEnd( outer ) {
+
+	recordShown();
+
+	if ( current !== null ) {
+
+		if ( coverage.handled + partCoverage.assisted !== current.had ) current.vain = 0; else if ( ++ current.vain >= IDLE ) { current.vain = IDLE - 4; current.wait = 64; }
+		current.trial = false;
+
+	}
+
+	if ( current === null || between ) userRan(); current = outer; between = outer !== null && outer.between;
+
+}
 
 // ---- the turn ------------------------------------------------------------------------------------
 
@@ -216,17 +260,20 @@ export function recordTurn( renderObject ) {
 
 	const result = MEM_U32[ at + R_RESULT ];
 	if ( result === ASK ) { coverage.declined ++; return ASK; }
-	if ( result === SAME ) { coverage.handled ++; coverage.same ++; } // ( MOVED: in recordPublish or recordRefuse )
+	if ( result === SAME ) { coverage.handled ++; coverage.same ++; r.gain ++; } // ( MOVED: in recordPublish or recordRefuse )
 	return result;
 
 }
+
+/** The number of the material's values that the object showed when it was last drawn without JavaScript ( src/wasm/batch.js ), once; 0: three's own notes are right. */
+export function recordShowed( r ) { if ( MEM_U32[ r.at + R_SHOWN ] === 0 ) return false; MEM_U32[ r.at + R_SHOWN ] = 0; return true; }
 
 /** The textures and numbers of a moved object that nobody else looks at ( an environment map's ) are the ones its bind groups have. */
 export function recordTextures( renderObject ) {
 
 	const r = renderObject._record, { textures, numbers } = r;
 	if ( r.disposed !== disposed ) return false;
-	for ( let i = 0; i < textures.length; i ++ ) { const b = textures[ i ], t = b.texture; if ( b.textureNode.value !== t || t.version !== b.version ) return false; }
+	for ( let i = 0; i < textures.length; i ++ ) { const b = textures[ i ], t = b.texture; if ( t === null || b.textureNode.value !== t || t.version !== b.version ) return false; }
 	if ( numbers.length > 0 ) { const a = r.binding.values; for ( let i = 0; i < numbers.length; i ++ ) { const u = numbers[ i ], { node } = u.nodeUniform; if ( a[ u.offset ] !== ( node._valueNow === undefined ? u.getValue() : node._valueNow() ) ) return false; } }
 	return true;
 
@@ -259,7 +306,7 @@ export function recordPublish( renderObject, backend ) {
 
 	if ( moved ) {
 
-		coverage.handled ++; coverage.moved ++;
+		coverage.handled ++; coverage.moved ++; r.gain ++;
 		MEM_U32[ at + R_VERSION ] = MEM_U32[ at + R_RVERSION ];
 		MEM_U32[ at + R_RESULT ] = SAME;
 		r.cw = true;
@@ -312,8 +359,8 @@ export function recordSettle() {
 /** `binding.values` or `binding.buffer` is asked for while the record is ahead of them. */
 export function catchUp( binding ) {
 
-	const r = binding._ahead, { at, world, normal } = r, F64 = MEM_F64, parts = r.parts | MEM_U32[ at + R_BEHIND ];
-	if ( r.auto && parts === 0 && ( r.row === null || valuesBehind( r ) === false ) ) return;
+	const r = binding._ahead, { at, world, normal } = r, F64 = MEM_F64, parts = r.parts | MEM_U32[ at + R_BEHIND ], stays = r.auto || r.joined;
+	if ( stays && parts === 0 && ( r.row === null || valuesBehind( r ) === false ) ) return;
 	binding._ahead = null; r.parts = MEM_U32[ at + R_BEHIND ] = 0;
 
 	const a = binding.values, b = binding.buffer;
@@ -322,7 +369,7 @@ export function catchUp( binding ) {
 	if ( ( parts & P_WORLD ) !== 0 ) for ( let i = 0, o = world.offset; i < 16; i ++ ) b[ o + i ] = a[ o + i ] = F64[ from + i ];
 	if ( ( parts & P_NORMAL ) !== 0 ) for ( let i = 0; i < 9; i ++ ) { const o = normal.offset + ( i / 3 | 0 ) * 4 + i % 3; b[ o ] = a[ o ] = F64[ from + 16 + i ]; }
 	if ( r.row !== null ) valuesCatchUp( r, a, b );
-	if ( r.auto ) binding._ahead = r;
+	if ( stays ) binding._ahead = r;
 
 }
 
@@ -376,6 +423,18 @@ export function recordShown() {
 
 }
 
+/** Learning costs about as much as it saves at one draw. An object that was learned some times on end, and each time something else had changed before the
+ * next draw, is left to three for a while, longer each time, 256 refreshes at most. Switch: 'record-backoff'. */
+export function recordRests( r ) {
+
+	if ( r === null || r.vain < 4 || ( current !== null && current.trial ) || organOff( 'record-backoff' ) ) return false;
+	if ( r.wait === 0 ) r.wait = r.vain < 8 ? 1 << r.vain : 256;
+	if ( -- r.wait === 0 ) return false;
+	coverage.rests ++;
+	return true;
+
+}
+
 // ---- three takes over, and gives back --------------------------------------------------------------
 
 /** three compares and writes from here on: the observer's matrix is the one the block shows. */
@@ -385,6 +444,7 @@ export function recordForget( renderObject ) {
 	if ( r === null || r.known === false ) return;
 
 	r.known = false; r.auto = false;
+	if ( r.gain > 0 || ( MEM_U32[ r.at + R_FLAGS ] & K_USED ) !== 0 ) r.vain = 0; else r.vain ++;
 	const { at, data } = r, F64 = MEM_F64, e = data.worldMatrix.elements;
 	const from = ( at + R_HALF >>> 1 ) + ( MEM_U32[ at + R_FLAGS ] & K_HALF ) * 25;
 	for ( let i = 0; i < 16; i ++ ) e[ i ] = F64[ from + i ];
@@ -398,7 +458,7 @@ export function recordForget( renderObject ) {
 export function recordRefuse( renderObject ) { coverage.declined ++; recordForget( renderObject ); }
 
 /** SAME, but something else has changed or may have. */
-export function recordTakeBack( renderObject ) { coverage.handled --; coverage.same --; recordRefuse( renderObject ); }
+export function recordTakeBack( renderObject ) { coverage.handled --; coverage.same --; renderObject._record.gain --; recordRefuse( renderObject ); }
 
 /** Shadow pass: every number of the block is what the shadow material says at this turn ( some are the drawn object's own material's, lent to it ). */
 export function recordScalars( renderObject ) {
@@ -422,7 +482,7 @@ let assist = null; // the record of the object three is refreshing now
 let took = 0; // P_WORLD, P_NORMAL: what of it three has used
 let began = null, beganAt = 0; // the object three is refreshing whole, and its slot's version when that began
 
-const isCurrent = r => MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( r.handle.f - 8 ) >>> 2 ];
+const isCurrent = r => MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( r.handle.f - 8 ) >>> 2 ] && worldWritten( r.handle ) === false;
 
 function wantsAssist( { object, bundle } ) {
 
@@ -602,8 +662,17 @@ function takeOver( r, h ) {
 
 }
 
+/** The record is in no plan any more: the kernel leaves it alone. */
+export function recordLeave( binding ) {
+
+	const r = binding._ahead;
+	if ( r !== null && r.joined ) { catchUp( binding ); binding._ahead = null; r.joined = false; MEM_U32[ r.at + R_SERIAL ] = 0; }
+
+}
+
 function free1( r ) {
 
+	MEM_U32[ r.at + R_SERIAL ] = MEM_U32[ r.at + R_SHOWN ] = 0;
 	MEM_U32[ r.at + R_FLAGS ] = 0;
 	MEM_U32[ r.at + R_RESULT ] = 0;
 	left.unregister( r );
@@ -642,13 +711,13 @@ function classify( state, watched ) {
 	for ( const n of state.updateBeforeNodes ) if ( n.updateBeforeType === OBJECT ) return null;
 	for ( const n of state.updateAfterNodes ) if ( n.updateAfterType === OBJECT ) return null;
 
-	const facts = { world: null, normal: null, uniforms: new Set(), properties: [], matrices: [], nodes: [], environment: false, center: false, propertyOf: new Map(), odd: false };
+	const facts = { world: null, normal: null, uniforms: new Set(), properties: [], matrices: [], nodes: [], updates: [], environment: false, center: false, propertyOf: new Map(), odd: false };
 
 	for ( const n of state.updateNodes ) {
 
 		if ( n.updateType !== OBJECT ) continue;
 		if ( known( n ) === false ) return null;
-		facts.nodes.push( n );
+		facts.nodes.push( n ); facts.updates.push( n.update, n.updateReference );
 
 		if ( n === modelNormalMatrix ) facts.normal = n;
 		else if ( n === materialEnvIntensity || n === materialEnvRotation ) { facts.uniforms.add( n ); facts.environment = true; }
@@ -688,15 +757,57 @@ export function recordRefreshed( renderObject, nodeFrame, before, ran, whole, ne
 
 	// user code may have put a callback of its own into one of the nodes since: whoever it is from, the epoch has moved, and this comes before the next moved object
 
-	if ( facts !== null && ( observer.syncedRender !== nodeFrame.renderId || observer.syncedEpoch !== epoch ) && facts.nodes.every( known ) === false ) facts = observer.recordFacts = null;
+	if ( facts !== null && ( observer.syncedRender !== nodeFrame.renderId || observer.syncedEpoch !== epoch ) && stillKnown( facts ) === false ) facts = observer.recordFacts = null;
 
 	if ( facts === null || nodeFrame.ran !== ran ) userRan();
 
 	if ( nodeFrame.again === true ) nodeFrame.again = false; // an update that three tries again at the next object
-	else if ( facts !== null && nested === false ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; }
+	else if ( facts !== null && nested === false ) { observer.syncedRender = nodeFrame.renderId; observer.syncedEpoch = epoch; observer.syncedRenders = renders; }
 
 	if ( whole && facts !== null ) observer.learn( renderObject, before );
 	assistEnd( renderObject, whole );
+
+}
+
+/** Have the updates that come once a render run, and are the uniforms of the render written, for the objects with these nodes? */
+export function recordSynced( observer, renderObject, renderId ) {
+
+	if ( observer.syncedRender !== renderId ) return false;
+	if ( observer.syncedEpoch === epoch ) return true;
+	if ( between === false || observer.syncedRenders !== renders ) return false;
+	const { recordFacts: facts } = observer;
+	if ( facts === null || facts === undefined ) return false;
+	if ( stillKnown( facts ) === false ) return false;
+
+	const r = renderObject._record;
+	if ( r === null || r.bindings !== renderObject.getBindings() ) return false;
+	if ( r.shared === null ) r.shared = sharedOf( r.bindings );
+
+	for ( let i = 0; i < r.shared.length; i ++ ) { // ( `group.needsUpdate = true`: written at the next object three refreshes )
+
+		const b = r.shared[ i ], g = b.groupData;
+		if ( g === undefined || g.of !== b || g.version !== b.groupNode.version ) return false;
+
+	}
+
+	return true;
+
+}
+
+/** known(), for each of the nodes, at the price of a comparison. */
+function stillKnown( { nodes, updates } ) {
+
+	for ( let i = 0; i < nodes.length; i ++ ) { const n = nodes[ i ]; if ( n.update !== updates[ i * 2 ] || n.updateReference !== updates[ i * 2 + 1 ] ) return false; }
+	return true;
+
+}
+
+/** What an object's bindings share with others and is written once a render. */
+function sharedOf( bindings ) {
+
+	const shared = [];
+	for ( const group of bindings ) for ( const b of group.bindings ) { const { groupNode } = b; if ( groupNode !== undefined && groupNode.shared === true && groupNode.updateType !== NodeUpdateType.OBJECT ) shared.push( b ); }
+	return shared;
 
 }
 
@@ -710,6 +821,8 @@ const LENT = [ 'alphaTest', 'alphaMap', 'displacementMap', 'displacementScale', 
  */
 export function recordLearn( renderObject, watched, data, material, backend, late = false ) {
 
+	if ( current === null ) return false; // a list that is three's, or that rests
+
 	const { object, scene } = renderObject;
 	const sprite = object.isSprite === true && on.sprites && object.center.isVector2 === true, instances = object.isInstancedMesh === true;
 	if ( renderObject.bundle !== null || ( object.isMesh !== true && object.isLine !== true && object.isPoints !== true && sprite === false ) ||
@@ -717,7 +830,7 @@ export function recordLearn( renderObject, watched, data, material, backend, lat
 	if ( instances && ( on.instances === false || object.morphTexture !== null || ( material !== null && renderObject.getMonitor().hasDynamicInstancing( object ) ) ) ) return false;
 
 	const h = object[ kSlot ];
-	if ( h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false ) return false;
+	if ( h === undefined || h.wv < 0 || worldIsSlabs( object, h ) === false || recordRests( renderObject._record ) ) return false;
 
 	const facts = factsOf( renderObject, watched );
 	if ( facts === null || facts.world === null || facts.odd === true ) return false;
@@ -737,7 +850,7 @@ export function recordLearn( renderObject, watched, data, material, backend, lat
 		if ( found === null ) { facts.odd = true; return false; }
 		if ( r === null && ( r = newRecord() ) === null ) return false;
 		renderObject._record = r;
-		r.bindings = renderObject.getBindings();
+		r.bindings = renderObject.getBindings(); r.shared = null;
 		r.binding = found.binding; r.world = found.world; r.normal = found.normal; r.maps = found.maps; r.numbers = found.numbers;
 
 	}
@@ -772,7 +885,7 @@ export function recordLearn( renderObject, watched, data, material, backend, lat
 
 	for ( const n of facts.matrices ) if ( own( late ? valueFor( n._textureNode, facts, material ) : n._textureOf() ) === false ) return false;
 
-	if ( late ) for ( const b of r.maps ) if ( b.version === - 1 && r.maps.some( c => c.isSampledTexture === true && c.texture === b.texture && c.generation === b.texture.version ) ) b.version = b.texture.version;
+	if ( late ) for ( const b of r.maps ) if ( b.texture !== null && b.version === - 1 && r.maps.some( c => c.isSampledTexture === true && c.texture === b.texture && c.generation === b.texture.version ) ) b.version = b.texture.version;
 
 	for ( const b of r.maps ) {
 
@@ -799,7 +912,8 @@ export function recordLearn( renderObject, watched, data, material, backend, lat
 	valuesLearn( r, row, base );
 	r.lendable = lendable;
 	r.handle = h; r.data = data; r.textures = textures; r.disposed = disposed;
-	r.cw = false; r.parts = 0; r.known = true;
+	r.cw = false; r.parts = 0; r.gain = 0; r.known = true;
+	r.joined = false; U32[ at + R_BEHIND ] = U32[ at + R_SERIAL ] = 0; // ( R_SHOWN stays: three's notes are still behind )
 	coverage.learned ++;
 	current.push( at * 4 );
 	return true;
