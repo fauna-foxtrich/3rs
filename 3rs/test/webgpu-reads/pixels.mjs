@@ -3,6 +3,7 @@
 // accepts nor what a shader reads.
 //   node 3rs/test/webgpu-reads/pixels.mjs [--only a,b] [--random N --seed S] ( N of each kind ) [--stock DIR] [--real] [--nopool] [--both] [--lists] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --lists: the scenes of ../webgpu-lists too, its cases and --random N of its programs
+//   --batches: only the scenes of batches.mjs, and --random N of its programs ( 60 )
 //   --nobatch: without instanced draws of ordinary meshes ( WebGPUBatcher.js ). With them a picture may differ in FEW pixels by one step of a channel: counted, and printed
 //   --both: a WebGLRenderer in the same page draws the same scene in turn with the other ( both.mjs ); both pictures are compared
 // Chrome's software adapter, or with --real the machine's own (Mac). CHROME, PUPPETEER_FROM as in bench-webgpu/run.mjs.
@@ -17,6 +18,7 @@ import { valueCases } from './values.mjs';
 import { nodeCases } from './nodes.mjs';
 import { pipeCases } from './pipestate.mjs';
 import { kindCases } from './kinds.mjs';
+import { batchCases } from './batches.mjs';
 import { poolCases, disposedWhileDrawn } from './pool.mjs';
 import { cases as listCases } from '../webgpu-lists/programs.mjs';
 import { bothCases, webglDiffers } from './both.mjs';
@@ -28,6 +30,7 @@ const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || root, 
 const srv = await serve( { '/@here/': here + '/', '/@lists/': path.resolve( here, '../webgpu-lists' ) + '/', '/@stock/': path.resolve( stock ) + '/', '/@new/': path.resolve( opt( 'tree', root ) ) + '/' }, port );
 const flags = [ '--mute-audio', '--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog' ]; if ( ! args.includes( '--real' ) ) flags.push( '--use-webgpu-adapter=swiftshader' );
 const lists = args.includes( '--lists' ), both = args.includes( '--both' ), names = [ ...Object.keys( cases ), ...Object.keys( recordCases ), ...Object.keys( valueCases ), ...Object.keys( pipeCases ), ...Object.keys( kindCases ), ...Object.keys( nodeCases ), ...Object.keys( poolCases ), ...( both ? Object.keys( bothCases ) : [] ), ...( lists ? Object.keys( listCases ).filter( n => n !== 'compiled' ).map( n => 'lists_' + n ) : [] ) ].concat( Array.from( { length: + opt( 'random', 0 ) }, ( _, i ) => [ 'random', 'randomValues', 'randomRecord', 'randomPipe', 'randomMeet', 'randomKinds', 'randomNodes', ...( lists ? [ 'randomLists' ] : [] ) ].map( n => n + ( + opt( 'seed', 1 ) + i ) ) ).flat() ).filter( n => ! args.includes( '--only' ) || opt( 'only' ).split( ',' ).includes( n ) || n.startsWith( 'random' ) );
+if ( args.includes( '--batches' ) ) names.splice( 0, Infinity, ...Object.keys( batchCases ), ...Array.from( { length: + opt( 'random', 60 ) }, ( _, i ) => 'randomBatch' + ( + opt( 'seed', 1 ) + i ) ) );
 const nopool = args.includes( '--nopool' ), kernel = {}, records = {}, pipes = {}; // what the page's kernel took ( project.js, record.js, pipestate.js ), summed over the browsers
 const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
 const FEW = 20, near = { frames: 0, pixels: 0, most: 0 }, batched = {}; let lastBatches = {};

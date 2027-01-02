@@ -15,13 +15,12 @@ const key = m => m.position.toArray().map( Math.fround ).join(); // ( not by m.m
 const scene = ( seed, out ) => ( T ) => {
 
 	const r = random( seed * 2654435761 >>> 0 ), scene = new T.Scene(), ortho = r() < 0.25, far = r() < 0.3, camera = ortho ? new T.OrthographicCamera( - 9, 9, 6, - 6, 0.5, 500 ) : new T.PerspectiveCamera( 50, 16 / 9, far ? 0.01 : 0.5, far ? 1e5 : 200 );
-	const n = 20 + Math.floor( r() * 40 ), gap = 0.5 + r() * 2.2, flat = r() < 0.3, away = far ? 300 : 0;
+	const n = 20 + Math.floor( r() * 40 ), gap = 0.5 + r() * 2.2, flat = r() < 0.3, still = r() < 0.3, away = far ? still ? 30 : 300 : 0; // still: only the camera moves, away from where the depth buffer can tell them apart
 	camera.position.z = ortho || far ? 30 : 16; scene.add( new T.DirectionalLight() );
 	const G = [ new T.BoxGeometry(), new T.SphereGeometry( 0.5, 6, 5 ), new T.TetrahedronGeometry( 0.7 ), new T.PlaneGeometry( 1, 1 ) ], shared = new T.MeshStandardMaterial(), odd = new T.MeshStandardMaterial( [ { polygonOffset: true, polygonOffsetFactor: - 1 }, { colorWrite: false }, { depthFunc: T.GreaterDepth } ][ Math.floor( r() * 3 ) ] ), odds = r() < 0.5 ? 0.03 : 0.3;
 	const meshes = []; out.meshes = meshes; out.camera = camera; out.odd = odd; out.eyes = [];
 	for ( let i = 0; i < n; i ++ ) { const m = new T.Mesh( G[ Math.floor( r() * 4 ) ], r() < odds ? odd : shared ); m.position.set( ( i % 8 - 3.5 ) * gap + r() * 0.2, ( Math.floor( i / 8 ) - 3 ) * gap, ( flat ? 0 : r() * 3 ) - away ); m.scale.setScalar( 0.4 + r() * 0.8 ); meshes.push( m ); scene.add( m ); }
 	if ( r() < 0.3 ) { const g = new T.Mesh( G[ 3 ], shared ); g.scale.setScalar( 50 ); g.position.z = r() * 3 - 0.3 - away; scene.add( g ); meshes.push( g ); }
-	const still = r() < 0.3; // only the camera moves
 	return { scene, camera, frame( f ) { if ( f > 2 && still ) camera.position.z += far ? 150 : 1; if ( f > 2 && ! still ) for ( const m of meshes ) if ( r() < 0.3 ) m.position.x += r() * 0.4 - 0.2; }, after( f ) { out.eyes[ f ] = camera.position.clone(); out[ f ] = new Map( meshes.map( m => [ key( m ), { s: m.geometry.boundingSphere.clone().applyMatrix4( new T.Matrix4().compose( m.position, m.quaternion, m.scale ) ), m } ] ) ); } };
 
 };
