@@ -1,5 +1,6 @@
 // The WebGPU side of attach.js. A spike: what it declines is in `vet*`, each with its reason in `report()`.
 // three/webgpu and ShaderChunk are handed in by attach.js: imported here they would make Rollup cut the built files differently.
+import { Clock } from './Clock.js';
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
 import { recordShown, userRan } from '../../wasm/record.js';
 import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, PointLight, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
@@ -29,6 +30,7 @@ class Twin {
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
 		this.cameras = new WeakMap(); this.contexts = new Map(); this.mirrors = new WeakMap(); this.maps = new WeakMap(); this.pmrems = new WeakMap(); this.floats = {};
 		this.stumbles = 0; this.pausedUntil = 0;
+		this.clock = gate.timed ? new Clock( this ) : null;
 		this.count = { built: 0, casters: 0, lent: 0, late: 0, draws: 0, gpu: 0, gl: 0, mixed: 0, bridged: 0, compiled: 0 };
 
 	}
@@ -130,7 +132,7 @@ class Twin {
 
 	die( why ) { this.dead = why; this.gate.log.push( 'back to WebGL for good: ' + why ); }
 
-	dispose() { this.dead = 'disposed'; this.device.removeEventListener( 'uncapturederror', this.failed ); this.ctx.deleteTexture( this.texture ); this.ctx.deleteProgram( this.program ); this.gpu.dispose(); }
+	dispose() { this.dead = 'disposed'; if ( this.clock !== null ) this.clock.dispose(); this.device.removeEventListener( 'uncapturederror', this.failed ); this.ctx.deleteTexture( this.texture ); this.ctx.deleteProgram( this.program ); this.gpu.dispose(); }
 
 	/** A light's map. An app may have a function of its own in place of WebGL's shadowMap.render(), which shows and hides objects for the shadow of each light: it is called here too, light by light. */
 	castShadow( node, frame ) {
@@ -267,13 +269,14 @@ class Twin {
 	render( scene, camera ) {
 
 		const R = this.R, target = R.getRenderTarget(), at = target || SCREEN; this.glsl.drawn( target );
+		if ( this.clock !== null && this.depth === 0 ) this.clock.begin();
 		const wiped = this.clear.get( at ); this.clear.delete( at );
 		if ( this.depth > 0 ) { if ( this.drawing === true ) this.bad = this.bad || 'render() inside a render'; return this.glRender( scene, camera, at, true ); }
 		if ( this.dead === undefined && ( this.pausedUntil === 0 || performance.now() >= this.pausedUntil ) && scene.isScene === true && camera.isArrayCamera !== true && R.xr.enabled === false && this.gate.worth( scene ) === true ) {
 
 			const known = this.known( scene );
 			if ( known.why !== null && ++ known.out % LATER === 0 ) known.why = null; // what the app has changed may have cured it
-			if ( known.why === null ) {
+			if ( known.why === null && ( this.clock === null || this.clock.allows( known.all, scene ) === true ) ) {
 
 				// drawn over what is there: WebGPU has not got that
 				const clears = ( R.autoClear === true && R.autoClearColor === true || wiped !== undefined && wiped.color ) && ( R.autoClear === true && R.autoClearDepth === true || wiped !== undefined && wiped.depth );
@@ -305,7 +308,7 @@ class Twin {
 	}
 
 	/** WebGL has changed what is in this target: WebGPU's picture of it is not the same any more. */
-	touched( at ) { const drew = this.gpuDrew.get( at ); if ( drew !== undefined ) drew[ 3 ] = false; }
+	touched( at ) { if ( at !== SCREEN ) this.glsl.changed( at ); const drew = this.gpuDrew.get( at ); if ( drew !== undefined ) drew[ 3 ] = false; }
 
 	/** A picture that WebGPU alone has drawn is there on its side too: what reads it needs no copy. Null: it is WebGL's. For a depth, a float texture: WebGPU would compare it, or give one number. */
 	lent( v ) {

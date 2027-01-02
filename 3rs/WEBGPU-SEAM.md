@@ -429,7 +429,7 @@ the user's (the walk is the kernel's, the sort three's); from the first user cod
 
 # WebGPU behind a WebGLRenderer ( the switch )
 
-`globalThis.__3RS.auto = true` before `new WebGLRenderer()`; off by default. `src/renderers/auto`: `attach.js` ( in every app: hand-over, load rule ), `gpu.js` and `Twin.js` ( the WebGPU side ), `glsl/` ( the app's GLSL as WGSL ).
+`globalThis.__3RS.auto = true` before `new WebGLRenderer()`; off by default. `src/renderers/auto`: `attach.js` ( in every app: hand-over, load rule ), `gpu.js` and `Twin.js` ( the WebGPU side ), `Clock.js` ( times whole frames in turns and keeps the faster side; not with `{ always: true }`, but with `{ always: true, clock: true }` ), `glsl/` ( the app's GLSL as WGSL ).
 Cases `node 3rs/test/auto/run.mjs BUILD`, outside apps `wild.mjs`, times `load.mjs`. `CHECK=1` with `wild.mjs` counts for each object by which side it was drawn. `run.mjs BUILD --page life`: two copies of three/webgpu, a lost GPU, renderers given up. For users: `AUTO.md`.
 
 **The file.** A build makes `three.auto.js` ( `utils/build/auto.js` ), got by its address like the `.wasm` files. It has no core of its own: modules that a WebGLRenderer app has anyway are handed over in a table, so ids, caches, the slab and

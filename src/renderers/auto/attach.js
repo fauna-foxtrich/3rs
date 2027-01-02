@@ -1,4 +1,4 @@
-// 3rs, a spike, OFF unless globalThis.__3RS.auto is true when the WebGLRenderer is made ( for tests: { always: true }, whatever the load; { any: true }, also with WebGPU in software ).
+// 3rs, a spike, OFF unless globalThis.__3RS.auto is true when the WebGLRenderer is made ( for tests: { always: true }, whatever the load; { any: true }, also with WebGPU in software; { always: true, clock: true }, but by the clock ).
 //
 // An app's `new WebGLRenderer()` stays a WebGLRenderer: its canvas, its context, its render targets and its state are WebGL's, and WebGL draws
 // from the first tick. Beside it a WebGPURenderer is made on a canvas of its own that nobody sees. A scene that it can draw as WebGL would is drawn
@@ -15,7 +15,7 @@ const chunks = /*@__PURE__*/ Object.entries( ShaderChunk ); // as they are befor
 
 export function attachTwin( renderer, parameters ) {
 
-	const gl = { render: renderer.render, clear: renderer.clear, dispose: renderer.dispose }, { auto } = globalThis.__3RS, gate = { twin: null, log: [], start: null, any: auto.any === true };
+	const gl = { render: renderer.render, clear: renderer.clear, dispose: renderer.dispose }, { auto } = globalThis.__3RS, gate = { twin: null, log: [], start: null, any: auto.any === true, timed: auto.always !== true || auto.clock === true };
 	gate.worth = auto.always === true ? () => true : load( renderer, gate );
 
 	// wrapped at once: an app, or a tool, that puts its own function round render() keeps its place outside
