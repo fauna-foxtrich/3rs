@@ -6,8 +6,9 @@
 //                 (parcel 2.16.4 fails on every project with a newer @lezer/lr)
 //   --three       src (default): this tree's src/; or a directory of built files (three.module.js and what it needs)
 //                 From src/ the switch to WebGPU never comes, and that is right: an import() there would forbid one output file, as Rollup makes for an iife. Ask for it with a built one.
+//   ARGS          flags for Chrome in place of the software renderer's
 //   --need kernel the kernel must have run in every build, also where nothing copies the .wasm files (else it is only listed)
-// Exits 1 if a build fails, a result is wrong, a page throws, geom, data or three.auto.js ( the switch to WebGPU ) does not run where the tool copies assets, or --need is not met.
+// Exits 1 if a build fails, a result is wrong, a page throws, geom, data, three.auto.js ( the switch to WebGPU ) or its webgpu.wasm does not come where the tool copies assets, or --need is not met.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -87,7 +88,7 @@ const dev = ( name, how = 'own' ) => async out => {
 // name: [ build( out ), does the tool copy new URL( './x.wasm', import.meta.url ) ]
 const TOOLS = {
 	'rollup esm': [ bundle( 'es' ), false ], 'rollup iife': [ bundle( 'iife' ), false ], 'rollup umd': [ bundle( 'umd' ), false ],
-	'esbuild iife told': [ async out => { await esb( 'iife' )( out ); if ( three !== 'src' ) fs.copyFileSync( path.join( pkg, 'build/three.auto.js' ), path.join( out, 'apart.js' ) ); fs.writeFileSync( path.join( out, 'index.html' ), page( 'app.js', false, '<script>AUTO = { url: "./apart.js" }</script>' ) ); }, false, true ], // the app says where three.auto.js is
+	'esbuild iife told': [ async out => { await esb( 'iife' )( out ); if ( three !== 'src' ) { fs.copyFileSync( path.join( pkg, 'build/three.auto.js' ), path.join( out, 'apart.js' ) ); fs.copyFileSync( path.join( pkg, 'build/webgpu.wasm' ), path.join( out, 'webgpu.wasm' ) ); } fs.writeFileSync( path.join( out, 'index.html' ), page( 'app.js', false, '<script>AUTO = { url: "./apart.js" }</script>' ) ); }, false, true, true ], // the app says where three.auto.js is; webgpu.wasm is beside it
 	'esbuild esm': [ esb( 'esm' ), false ], 'esbuild iife': [ esb( 'iife' ), false ],
 	'vite build': [ out => vite.build( { root: app, base: './', logLevel: 'silent', build: { outDir: out, emptyOutDir: true } } ), true ],
 	'vite dev': [ dev( 'vite', 'apart' ), true ], 'vite dev above': [ dev( 'vite', 'above' ), true ],
@@ -102,34 +103,37 @@ let serving = null;
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = http.createServer( ( q, r ) => { const f = path.join( serving, q.url === '/' ? 'index.html' : decodeURIComponent( q.url.split( '?' )[ 0 ] ) ); fs.readFile( f, ( e, d ) => { r.writeHead( e ? 404 : 200, { 'content-type': type[ path.extname( f ) ] || 'application/octet-stream' } ); r.end( e ? '' : d ); } ); } ).listen( port );
 const puppeteer = createRequire( path.join( root, 'package.json' ) )( 'puppeteer' );
-const browser = await puppeteer.launch( { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome', headless: true, args: [ '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist' ] } );
+const browser = await puppeteer.launch( { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome', headless: true, args: [ '--no-sandbox', ...( process.env.ARGS || '--use-angle=swiftshader --enable-unsafe-swiftshader' ).split( ' ' ), '--enable-unsafe-webgpu', '--ignore-gpu-blocklist' ] } );
+const GPU_WASM = three === 'src' ? null : fs.readFileSync( path.join( three, 'webgpu.wasm' ) );
 const count = fs.readFileSync( path.join( root, '3rs/gate/pages/kernel-calls.js' ), 'utf8' );
 
 async function open( url ) {
 
-	const p = await browser.newPage(), said = [];
+	const p = await browser.newPage(), said = []; await p.setCacheEnabled( false ); // ( a 304 has no body )
 	let threw = false;
 	p.on( 'console', m => { if ( /^3rs/.test( m.text() ) ) said.push( m.text().slice( 0, 110 ) ); } );
+	let wasm = 'not asked for'; p.on( 'response', async r => { if ( /\.wasm/.test( r.url() ) === false ) return; const d = r.ok() ? await r.buffer().catch( () => null ) : null; if ( d !== null && GPU_WASM !== null && GPU_WASM.equals( d ) ) wasm = 'yes'; else if ( /webgpu[^/]*\.wasm/.test( r.url() ) && wasm !== 'yes' ) wasm = 'no'; if ( process.env.SHOW ) console.log( '   ', r.status(), r.headers()[ 'content-type' ], r.url() ); } ); // by its bytes: webpack gives it another name
 	p.on( 'pageerror', e => { threw = true; said.push( 'THROWN ' + String( e.message ).slice( 0, 110 ) ); } );
 	await p.evaluateOnNewDocument( count );
 	await p.goto( url );
 	await p.waitForFunction( () => window.result, { timeout: 20000 } ).catch( () => {} );
+	for ( let i = 0; i < 30 && GPU_WASM !== null && wasm !== 'yes'; i ++ ) { if ( await p.evaluate( () => /ready/.test( window.auto ) ) === false ) break; await new Promise( r => setTimeout( r, 100 ) ); }
 	const { result, ran, auto } = await p.evaluate( () => ( { result: window.result, ran: window.__kernelCalls.take(), auto: String( window.auto ) } ) );
 	await p.close();
-	return { result, kernel: ran.cull > 0, geom: ran.geom > 0, data: ran.data > 0, auto: auto.slice( 0, 160 ), said, threw };
+	return { result, kernel: ran.cull > 0, geom: ran.geom > 0, data: ran.data > 0, auto: auto.slice( 0, 160 ), wasm, said, threw };
 
 }
 
 let bad = 0;
-function report( name, r, copies, comes = copies ) {
+function report( name, r, copies, comes = copies, wasm = copies ) {
 
-	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', comes && three !== 'src' && /stays on WebGL.*(three\.auto|URL|import)|^none/.test( r.auto ) ? 'THE SWITCH DID NOT COME' : '', /^undefined/.test( r.auto ) ? 'THE SWITCH SAYS NOTHING' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
+	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', comes && three !== 'src' && /stays on WebGL.*(three\.auto|URL|import)|^none/.test( r.auto ) ? 'THE SWITCH DID NOT COME' : '', wasm && three !== 'src' && r.wasm !== 'yes' && /no WebGPU|no adapter/.test( r.auto ) === false ? 'WEBGPU.WASM DID NOT COME' : '', /^undefined/.test( r.auto ) ? 'THE SWITCH SAYS NOTHING' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
 	if ( wrong.length > 0 ) bad ++;
-	console.log( `${ wrong.length > 0 ? 'FAIL' : 'ok  ' } ${ name.padEnd( 20 ) } kernel ${ r.kernel ? 'yes' : 'no ' }  geom ${ r.geom ? 'yes' : 'no ' }  data ${ r.data ? 'yes' : 'no ' }  switch: ${ r.auto }  ${ [ ...wrong, ...r.said ].join( '; ' ) }` );
+	console.log( `${ wrong.length > 0 ? 'FAIL' : 'ok  ' } ${ name.padEnd( 20 ) } kernel ${ r.kernel ? 'yes' : 'no ' }  geom ${ r.geom ? 'yes' : 'no ' }  data ${ r.data ? 'yes' : 'no ' }  webgpu.wasm ${ r.wasm }  switch: ${ r.auto }  ${ [ ...wrong, ...r.said ].join( '; ' ) }` );
 
 }
 
-for ( const [ name, [ build, copies, comes = copies ] ] of Object.entries( TOOLS ) ) {
+for ( const [ name, [ build, copies, comes = copies, wasm = copies ] ] of Object.entries( TOOLS ) ) {
 
 	if ( only !== null && only.split( ',' ).includes( name ) === false ) continue;
 	const out = path.join( work, name.replaceAll( ' ', '-' ) );
@@ -137,7 +141,7 @@ for ( const [ name, [ build, copies, comes = copies ] ] of Object.entries( TOOLS
 	let s;
 	try { s = await build( out ); } catch ( e ) { bad ++; console.log( `FAIL ${ name.padEnd( 20 ) } DOES NOT BUILD: ${ String( e.stderr || e.message ).slice( 0, 300 ) }` ); continue; }
 	serving = out;
-	if ( /^vite.* dev/.test( name ) ) { report( name, await open( `http://localhost:${ port - 1 }${ s.path }` ), copies, comes ); await s.close(); } else report( name, await open( `http://localhost:${ port }/` ), copies, comes );
+	if ( /^vite.* dev/.test( name ) ) { report( name, await open( `http://localhost:${ port - 1 }${ s.path }` ), copies, comes, wasm ); await s.close(); } else report( name, await open( `http://localhost:${ port }/` ), copies, comes, wasm );
 	if ( name === 'rollup iife' ) report( name + ' file://', await open( pathToFileURL( path.join( out, 'index.html' ) ).href ), false );
 
 }

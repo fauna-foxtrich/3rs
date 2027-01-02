@@ -4,6 +4,17 @@ const _lut = [ '00', '01', '02', '03', '04', '05', '06', '07', '08', '09', '0a',
 
 let _seed = 1234567;
 
+// 3rs: what WebGPU makes for itself behind a WebGLRenderer ( src/renderers/auto ) must not take numbers from the app's Math.random(): an app with a fixed sequence would get another world
+let _own = null, _ownDepth = 0, _ownState = 0;
+
+function ownNumbers( on ) {
+
+	_ownDepth += on ? 1 : - 1;
+	if ( _ownState === 0 ) _ownState = Date.now() | 1;
+	_own = _ownDepth > 0 ? () => { _ownState = _ownState + 0x6D2B79F5 | 0; let t = Math.imul( _ownState ^ _ownState >>> 15, 1 | _ownState ); t = t + Math.imul( t ^ t >>> 7, 61 | t ) ^ t; return ( ( t ^ t >>> 14 ) >>> 0 ) / 4294967296; } : null;
+
+}
+
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -18,10 +29,10 @@ function generateUUID() {
 
 	// http://stackoverflow.com/questions/105034/how-to-create-a-guid-uuid-in-javascript/21963136#21963136
 
-	const d0 = Math.random() * 0xffffffff | 0;
-	const d1 = Math.random() * 0xffffffff | 0;
-	const d2 = Math.random() * 0xffffffff | 0;
-	const d3 = Math.random() * 0xffffffff | 0;
+	const d0 = ( _own === null ? Math.random() : _own() ) * 0xffffffff | 0;
+	const d1 = ( _own === null ? Math.random() : _own() ) * 0xffffffff | 0;
+	const d2 = ( _own === null ? Math.random() : _own() ) * 0xffffffff | 0;
+	const d3 = ( _own === null ? Math.random() : _own() ) * 0xffffffff | 0;
 	const uuid = _lut[ d0 & 0xff ] + _lut[ d0 >> 8 & 0xff ] + _lut[ d0 >> 16 & 0xff ] + _lut[ d0 >> 24 & 0xff ] + '-' +
 			_lut[ d1 & 0xff ] + _lut[ d1 >> 8 & 0xff ] + '-' + _lut[ d1 >> 16 & 0x0f | 0x40 ] + _lut[ d1 >> 24 & 0xff ] + '-' +
 			_lut[ d2 & 0x3f | 0x80 ] + _lut[ d2 >> 8 & 0xff ] + '-' + _lut[ d2 >> 16 & 0xff ] + _lut[ d2 >> 24 & 0xff ] +
@@ -713,6 +724,7 @@ const MathUtils = {
 };
 
 export {
+	ownNumbers,
 	DEG2RAD,
 	RAD2DEG,
 	generateUUID,

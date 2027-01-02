@@ -2,6 +2,7 @@
 // export of three, and where the app and the twin share a module, in the app's own file.
 export { Twin } from './Twin.js';
 import { countHeld } from './memory.js';
+import { kernelHere } from '../../wasm/record.js';
 import { WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, NodeMaterial, Node, UniformNode, ReferenceAttributeNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType } from '../../Three.WebGPU.js';
 import RectAreaLightNode from '../../nodes/lighting/RectAreaLightNode.js';
 import SpotLightNode from '../../nodes/lighting/SpotLightNode.js';
@@ -49,6 +50,7 @@ async function make( renderer, gate ) {
 		if ( a !== - 1 && b !== - 1 && a !== b ) throw new Error( 'WebGPU is on another card than WebGL' );
 
 	}
+	kernelHere(); // sends for webgpu.wasm: it comes while the device does, not at the first picture
 	const { limits } = adapter, requiredLimits = {};
 	for ( const k of [ 'maxTextureDimension2D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage' ] ) requiredLimits[ k ] = limits[ k ]; // as much as WebGL would take
 	const d = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ], requiredLimits } ); countHeld( d );
