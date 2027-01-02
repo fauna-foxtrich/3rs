@@ -153,7 +153,9 @@ class EnvironmentNode extends LightingNode {
 
 			envNode.updateReference( state );
 
-			return envNode.getValueFromReference();
+			const texture = envNode.getValueFromReference(), { lendEnvironment } = state.renderer;
+
+			return lendEnvironment !== undefined && texture ? lendEnvironment( texture ) : texture; // 3rs: one that WebGL filtered ( renderers/auto/Twin.js )
 
 		}
 

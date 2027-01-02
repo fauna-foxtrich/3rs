@@ -36,6 +36,7 @@ class Twin {
 		this.device.onuncapturederror = null; this.failed = e => this.die( 'WebGPU error: ' + String( e.error.message ).slice( 0, 300 ) ); this.device.addEventListener( 'uncapturederror', this.failed ); // the device is shared, so all go back
 		gpu.onDeviceLost = () => { gpu._isDeviceLost = true; this.die( 'device lost' ); };
 		gpu._animation.start = () => {}; // no loop of its own: a frame is a render to the screen
+		gpu.lendEnvironment = t => t.isPMREMTexture === true ? this.pmrem( t ) : t;
 		gpu.facade = this; // what onBeforeRender and the like are handed ( Renderer.js )
 
 		// an object or material met for the first time
@@ -111,7 +112,7 @@ class Twin {
 		if ( m.transmission > 0 ) return 'transmission';
 		if ( m.isPointsMaterial === true && ( m.size !== 1 || m.sizeAttenuation === true ) ) return 'size of points';
 		if ( this.R.localClippingEnabled === true && m.clippingPlanes !== null && m.clippingPlanes.length > 0 ) return 'clippingPlanes of a material';
-		for ( const k in m ) { const t = m[ k ]; if ( t !== null && typeof t === 'object' && t.isTexture === true && t.isRenderTargetTexture === true ) return 'a render target as ' + k; }
+		for ( const k in m ) { const t = m[ k ]; if ( t !== null && typeof t === 'object' && t.isTexture === true && t.isRenderTargetTexture === true && ! ( k === 'envMap' && t.isPMREMTexture === true && m.isMeshStandardMaterial === true ) ) return 'a render target as ' + k; }
 		return null;
 
 	}
