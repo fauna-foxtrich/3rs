@@ -20,7 +20,7 @@ pub struct Entry {
     pub dirty: u32,  // address of the page's dirty byte for the block
     pub serial: u32, // the record's then: it may belong to another object by now, or show another block
     pub free: u32,   // 1: an ordinary surface inside its bounding sphere, which may change places with others that do not touch it
-    pub pad: u32,
+    pub held: u32, // the scan for which JavaScript has found a matrix that user code holds unwritten
 }
 
 #[repr(C)]
@@ -53,6 +53,7 @@ pub struct Params {
     pub count: u32,      // out: runs
     pub moved: u32,      // out, of batch_take
     pub valued: u32,
+    pub held: u32, // out, of batch_scan: rows whose matrix user code holds
 }
 
 const NONE: u32 = u32::MAX;
@@ -73,13 +74,19 @@ unsafe fn entry(p: &Params, j: usize) -> Option<&'static mut Entry> {
 
 /// The group row `j` can be drawn with, its record run and compared; or NONE.
 #[inline(always)]
-unsafe fn group(p: &Params, j: usize) -> (u32, u32) {
+unsafe fn group(p: &Params, j: usize, held: &mut u32) -> (u32, u32) {
     if let Some(e) = entry(p, j) {
         let g = &*p.groups.add(e.group as usize);
         let m = &mut *(e.material as usize as *mut Cell);
         let r = &mut *(e.record as usize as *mut Record);
-        if r.serial == e.serial && g.stamp != 0 && g.stamp == e.since && m.stamp == e.stamp && r.flags & K_KNOWN != 0 && crate::handed_out(r.slot as usize) & X_W == 0 {
-            // ( a matrix that user code holds may have been written: only JavaScript can see that, worldIsSlabs )
+        if r.serial == e.serial && g.stamp != 0 && g.stamp == e.since && m.stamp == e.stamp && r.flags & K_KNOWN != 0 {
+            // a matrix that user code holds may have been written: only JavaScript can see that ( batch.js, lookAtHeld )
+            if crate::handed_out(r.slot as usize) & X_W != 0 {
+                *held += 1;
+                if e.held != p.scan {
+                    return (NONE, 0);
+                }
+            }
             m.used = p.scan;
             // ( the second look at a list, just before the draw: the numbers are there )
             if r.result != S_MOVED || r.rversion != (*crate::meta(r.slot as usize)).wv {
@@ -100,8 +107,9 @@ pub unsafe extern "C" fn batch_scan(p: *mut Params, from: usize, to: usize) -> u
     let p = &mut *p;
     let mut n = 0usize;
     let mut members = 0u32;
+    let mut held = 0u32;
     let mut j = from;
-    let mut next = if from < to { group(p, from) } else { (NONE, 0) };
+    let mut next = if from < to { group(p, from, &mut held) } else { (NONE, 0) };
     while j < to {
         let start = j;
         let g = next.0;
@@ -111,7 +119,7 @@ pub unsafe extern "C" fn batch_scan(p: *mut Params, from: usize, to: usize) -> u
             if j == to {
                 break;
             }
-            next = group(p, j);
+            next = group(p, j, &mut held);
             if next.0 != g {
                 break;
             }
@@ -133,6 +141,7 @@ pub unsafe extern "C" fn batch_scan(p: *mut Params, from: usize, to: usize) -> u
         n += 1;
     }
     p.count = n as u32;
+    p.held = held;
     members
 }
 
@@ -236,7 +245,7 @@ pub unsafe extern "C" fn batch_order(p: *mut Params, o: *mut Order, n: usize) ->
     mix(o.flat.to_bits());
     let mut j = 0;
     while j < n {
-        let (mut g, _) = group(p, j);
+        let (mut g, _) = group(p, j, &mut 0);
         let mut moved = 0;
         if g != NONE {
             let s = *p.slots.add(*perm.add(j) as usize) as usize;

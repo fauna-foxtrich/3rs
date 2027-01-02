@@ -42,7 +42,7 @@ window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames,
 		const px = await R.readRenderTargetPixelsAsync( rt, 0, 0, 1280, 720 ); let b = ''; for ( let i = 0; i < px.length; i += 8192 ) b += String.fromCharCode( ...px.subarray( i, i + 8192 ) );
 		const s = tree.includes( 'new' ) ? ( await import( tree + 'src/renderers/webgpu/utils/WebGPUBatcher.js' ) ).batchStats : null;
 		const pl = tree.includes( 'new' ) ? ( await import( tree + 'src/wasm/batch.js' ) ).planStats : null, plans = pl && { ...pl };
-		return { frame: ( done.at( - 1 ) - done[ k ] ) / ( done.length - 1 - k ), js: mean( js ), app: mean( apps ), draws: R.info.render.drawCalls, batches: s && { ...s }, plans, lit: tree.includes( 'new' ) ? { ...__3RS.lightStats } : null, bundles: tree.includes( 'new' ) ? { ...( await import( tree + 'src/wasm/bundles.js' ) ).bundleCoverage } : null, errors: errors.slice( 0, 2 ), px: btoa( b ) };
+		return { frame: ( done.at( - 1 ) - done[ k ] ) / ( done.length - 1 - k ), js: mean( js ), app: mean( apps ), draws: R.info.render.drawCalls, batches: s && { ...s }, plans, lit: tree.includes( 'new' ) ? { ...__3RS.lightStats } : null, bundles: tree.includes( 'new' ) ? await import( tree + 'src/wasm/bundles.js' ).then( m => ( { ...m.bundleCoverage, changed: m.bundleChanged, shy: m.bundleShy, why: m.bundleWhy } ) ) : null, errors: errors.slice( 0, 2 ), px: btoa( b ) };
 
 	};
 	const l = R.backend.device.limits; return Object.fromEntries( [ 'maxStorageBuffersPerShaderStage', 'maxStorageBuffersInVertexStage', 'maxStorageBuffersInFragmentStage', 'maxStorageBufferBindingSize', 'maxBufferSize', 'minUniformBufferOffsetAlignment', 'minStorageBufferOffsetAlignment', 'maxInterStageShaderVariables', 'maxBindGroups' ].map( k => [ k, l[ k ] ] ) );

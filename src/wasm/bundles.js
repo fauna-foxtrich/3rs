@@ -26,7 +26,7 @@ import { epoch, kernel, listKnown, listHelped, coverage, recordShows, recordSett
 import { valuesChanged } from './recordValues.js';
 import { contextState } from './pipestate.js';
 import { materialNote, geometryNote } from './bundleNotes.js';
-import { batchDraw, planStats } from './batch.js';
+import { batchDraw, planStats, ENOUGH } from './batch.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 import { CustomBlending } from '../constants.js';
 
@@ -240,7 +240,7 @@ class Lane {
 		this.age = 0; this.rest = 0; this.pause = 1; this.bad = 0;
 		this.list = 0; this.size = 0; // of Items, for bundle_turn
 		this.idle = 0;
-		this.news = 0; this.offered = 0; this.entered = - 1; this.offersAt = 0; // `offers`
+		this.news = 0; this.offered = 0; this.entered = 0; this.offersAt = 0; // `offers`
 
 	}
 
@@ -353,6 +353,7 @@ export let taking = false;
 export function bundlesList( renderer, f, list, camera, scene, lightsNode, passId, batches = null ) {
 
 	if ( list.length < LEAST ) { if ( list.length > 0 ) bundleWhy.short ++; return false; }
+	if ( batches !== null ) batches.few = 0;
 	if ( listKnown() === false || organOff( 'bundles' ) ) return false;
 	const { backend } = renderer, pool = backend.uniformPool, context = renderer._currentRenderContext;
 	if ( backend.isWebGPUBackend !== true || ! pool || slab.growth === 'resizable' ) return decline( 'pool' );
@@ -366,6 +367,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 	if ( lane === undefined ) { plan.lanes.set( list, lane = new Lane() ); laneRegistry.register( list, lane ); }
 	if ( lane.age < YOUNG ) { lane.age ++; return decline( 'young' ); }
 	if ( lane.rest > 0 ) { lane.rest --; return decline( 'rest' ); }
+	if ( batches !== null ) batches.few = ENOUGH;
 
 	const { renderId } = renderer._nodes.nodeFrame;
 
@@ -494,7 +496,7 @@ function draw( r, f, renderList ) {
 // A shader for many is ready: objects that stay as they are can be drawn together from now on. Some of them in each frame.
 function offers( r, list ) {
 
-	const { lane, renderer: { _batcher: batcher } } = r, { table } = r.plan, l = list.length, from = lane.offered;
+	const { lane, renderer: { _batcher: batcher } } = r, { table } = r.plan, l = list.length, from = lane.offered, before = planStats.entered;
 	let row = 0, n = 0, i = 0;
 
 	for ( ; i < l && n < OFFERS; i ++ ) {
@@ -510,11 +512,12 @@ function offers( r, list ) {
 
 	}
 
+	lane.entered += planStats.entered - before;
 	if ( i < l ) { lane.offered = row; return; }
 
 	lane.offered = 0;
-	if ( planStats.entered === lane.entered ) { lane.news = batcher.news; lane.offersAt = AGAIN_OFFERS; } // the whole list has been asked and nothing came of it
-	lane.entered = planStats.entered;
+	if ( lane.entered < ENOUGH ) { lane.news = batcher.news; lane.offersAt = AGAIN_OFFERS; } // the whole list has been asked and nothing came of it
+	lane.entered = 0;
 
 }
 
@@ -616,7 +619,7 @@ function learn( r, e, item ) {
 
 	if ( record.disposed !== disposedTextures && texturesAre( record.maps, r.renderer._textures ) ) record.disposed = disposedTextures;
 
-	const lights = observer.lightsAsked( r.lightsNode, renderId );
+	const lights = observer.lightsAsked( renderObject.lightsNode, renderId ); // ( not the render's: that of many lights is another, src/wasm/lights.js )
 	if ( lights === null || observer.movedOnly( renderObject, data, lights ) === false || recordTextures( renderObject ) === false ) { bundleShy.asked ++; return; }
 	if ( record.row !== null && ( valuesChanged( record ) || MEM_U32[ record.mem.values + 2 ] !== record.row.number ) ) { bundleShy.values ++; return; } // ( V_SEEN: three left the block as it is: it is stale, there as here )
 

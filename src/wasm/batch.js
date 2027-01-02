@@ -13,7 +13,7 @@
 // second and the last of its objects are drawn three's way ( shared uniforms are written, attributes looked at, nodes left as in stock ), and the kernel
 // moves what has changed of all between into the uniform pool's pages. If anything is not as expected, all of them are drawn three's way.
 
-import { slab, organOff, slabStats, XF_WORLD, MEM_U32, MEM_F32 } from './slab.js';
+import { slab, organOff, slabStats, kSlot, worldUnwritten, HANDED_WORLD, XF_WORLD, MEM_U32, MEM_F32 } from './slab.js';
 import { epoch, kernel, kernelHere, current, listKnown, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL } from './record.js';
 import { rowRead } from './recordValues.js';
 import { materialNumber } from './pipestate.js';
@@ -23,12 +23,13 @@ import { touchColumn, setTouchColumn, touched } from './touch.js';
 import { LessDepth, LessEqualDepth, UnsignedShortType } from '../constants.js';
 import { Object3D } from '../core/Object3D.js';
 
-const E_RECORD = 0, E_ID = 1, E_TOUCH = 2, E_MATERIAL = 3, E_STAMP = 4, E_GROUP = 5, E_SINCE = 6, E_ITEM = 7, E_DIRTY = 8, E_SERIAL = 9, E_FREE = 10, E_WORDS = 12;
+const E_RECORD = 0, E_ID = 1, E_TOUCH = 2, E_MATERIAL = 3, E_STAMP = 4, E_GROUP = 5, E_SINCE = 6, E_ITEM = 7, E_DIRTY = 8, E_SERIAL = 9, E_FREE = 10, E_HELD = 11, E_WORDS = 12;
 const O_CAMERA = 0, O_SQUARE = 3, O_FLAT = 4, O_COUNTS = 9, O_SPHERES = 10, O_PARENT = 11, O_GROUP = 12, O_NEXT = 13, O_SAVED = 14, O_HEADS = 15, O_MASK = 16, O_WORDS = 17;
-const P_PERM = 0, P_SLOTS = 1, P_IDS = 2, P_ENTRIES = 3, P_ROOM = 4, P_GROUPS = 5, P_COLUMN = 6, P_SCAN = 7, P_FEW = 8, P_ITEMS = 9, P_RUNS = 10, P_COUNT = 11, P_MOVED = 12, P_VALUED = 13, P_WORDS = 14;
+const P_PERM = 0, P_SLOTS = 1, P_IDS = 2, P_ENTRIES = 3, P_ROOM = 4, P_GROUPS = 5, P_COLUMN = 6, P_SCAN = 7, P_FEW = 8, P_ITEMS = 9, P_RUNS = 10, P_COUNT = 11, P_MOVED = 12, P_VALUED = 13, P_HELD = 14, P_WORDS = 15;
 const C_USED = 1, C_WORDS = 4;
 const NONE = 0xffffffff, GROUPS = 1024, CELLS = 256;
 const FEW = 8; // shorter runs are not worth a Batch: three of its objects are drawn three's way
+export const ENOUGH = 80; // the same where src/wasm/bundles.js would draw them ( Mac: a Batch costs 13 us more than bundles, and saves 0.13 us for each object that stands still, 0.3 if it moves )
 const WAIT = 32; // scans until the next try, where changing the order has not helped
 const EMPTY = 4; // lists without a batch, one after the other, until only every WAITth is looked at
 const KEEP = 1024; // scans for which a list that was made again while it was drawn keeps stock's order
@@ -124,6 +125,8 @@ class Plan {
 		this.mem = { params: 0, entries: 0, groups: 0, rows: 0, order: 0 }; // byte addresses
 		this.room = 0; // entries
 		this.rows = 0; // room for so many rows of a list
+		this.few = 0; // ENOUGH, if bundles draw the rest of the list
+		this.held = 0; // rows whose matrix user code holds, at the last scan
 		this.dull = 0; // times that the list is drawn until its single items are offered to the batcher again
 		this.empty = 0; // scans that found nothing, one after the other; from EMPTY on, negative: lists that are not looked at
 		this.orders = 0; this.wait = 0; // likewise of `order`; scans until the order is looked at again
@@ -360,10 +363,12 @@ export function batchScan( c, ord, t, list, renderer, camera, run ) {
 
 	const { U32 } = slab, p = plan.mem.params >>> 2;
 	U32[ p + P_PERM ] = t.PERM * 4; U32[ p + P_SLOTS ] = t.OSLOT * 4; U32[ p + P_IDS ] = t.OID * 4; U32[ p + P_ENTRIES ] = plan.mem.entries; U32[ p + P_ROOM ] = plan.room; U32[ p + P_GROUPS ] = plan.mem.groups;
-	U32[ p + P_COLUMN ] = touchColumn.id; U32[ p + P_SCAN ] = plan.scan; U32[ p + P_FEW ] = small() ? 4 : FEW; U32[ p + P_ITEMS ] = plan.mem.rows; U32[ p + P_RUNS ] = plan.mem.rows + plan.rows * 4;
+	U32[ p + P_COLUMN ] = touchColumn.id; U32[ p + P_SCAN ] = plan.scan; U32[ p + P_FEW ] = small() ? 4 : plan.few || FEW; U32[ p + P_ITEMS ] = plan.mem.rows; U32[ p + P_RUNS ] = plan.mem.rows + plan.rows * 4;
 
 	slab.crossings ++; planStats.scans ++;
+	if ( plan.held > 0 ) lookAtHeld( plan, ord, t );
 	let members = kernel.batch_scan( plan.mem.params, 0, opaque );
+	plan.held = MEM_U32[ p + P_HELD ];
 
 	if ( opaque - members > opaque / 8 && plan.groups.length > 1 && plan.scan > plan.keep && organOff( 'batch-order' ) === false ) {
 
@@ -386,6 +391,20 @@ export function batchScan( c, ord, t, list, renderer, camera, run ) {
 	plan.table = t; plan.objects = ord.objs; plan.geometries = c.geos; plan.materials = c.bmats; plan.opaque = opaque; plan.rest = rest;
 	planStats.members += members;
 	return plan.ready = true;
+
+}
+
+/** An application that has read `object.matrixWorld` may write into it, and no setter tells: its numbers are compared with the slab's. ( After that, in this list: seen by the next. ) */
+function lookAtHeld( plan, ord, t ) {
+
+	const { U8, U32 } = slab, at = ( plan.mem.entries >>> 2 ) + E_HELD;
+
+	for ( let e = 0; e < t.n; e ++ ) {
+
+		const slot = U32[ t.OSLOT + e ], h = ord.objs[ U32[ t.OPOS + e ] ][ kSlot ];
+		if ( slot < plan.room && h !== undefined && ( U8[ h.f + 1 ] & HANDED_WORLD ) !== 0 && worldUnwritten( h ) ) MEM_U32[ at + slot * E_WORDS ] = plan.scan;
+
+	}
 
 }
 

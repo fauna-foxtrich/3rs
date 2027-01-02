@@ -13,7 +13,7 @@ const mutants = [
 	[ 'a material that has changed still holds', ' && m.stamp == e.stamp', '' ],
 	[ 'one winding for all', ' && r.flags & K_CW == g.cw', '' ],
 	[ 'values are not compared', '                compare(r);\n', '' ],
-	[ 'a matrix in the application\'s hands is as it was', ' && crate::handed_out(r.slot as usize) & X_W == 0', '' ],
+	[ 'a matrix in the application\'s hands is as it was', 'if e.held != p.scan {', 'if false {' ],
 	[ 'pages are not marked', '*(e.dirty as usize as *mut u8) = 1;', '' ],
 	[ 'what was shown is not noted', 'r.shown = 1;', '' ],
 	[ 'the places of a run are those of the row before', '*p.items.add(j) = next.1;', '*p.items.add(j) = if j > from { *p.items.add(j - 1) } else { next.1 };' ],

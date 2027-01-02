@@ -318,7 +318,7 @@ in some compatibility devices ); no bind group left; the block is not in the poo
 | lights, environment, textures, size of the target | the second object of each batch is asked by three's rules, for all |
 | code of the user's in the middle of a list | the epoch: the rest of the batch is scanned again |
 | slot or record given to another object | `object.id`, the record's serial number |
-| a matrix that user code holds ( it has read `matrixWorld` ) | not by the kernel: such an object is the bundles' |
+| a matrix that user code holds ( it has read `matrixWorld` ) | its sixteen numbers are compared with the slab's before the scan ( `lookAtHeld` ): 0.1 us |
 | an accessor of the user's own put over one of ours | a look at each member: all of a list up to 1024, else 256 in each list, in turn |
 
 What a callback changes in a material while the list is being drawn may show in that frame or in the next, where stock has a rule of its own for each object ( refreshed for another reason or not ). From the next frame on all is as in stock; `batches.mjs` leaves such frames out ( `late` ).
@@ -327,6 +327,8 @@ Materials are looked at, not listened to: an accessor over a field that is there
 
 **Order.** Neighbours in stock's order may always be joined. Across others only if no pixel can have equal depths: the bounding spheres, made larger by eight steps of the depth buffer, touch neither directly nor through others. What touches
 things of another group stays in stock's order. Not with a logarithmic depth buffer, polygon offset, displacement, `colorWrite` off, `frustumCulled` off or depth functions other than `Less` and `LessEqual`.
+
+**How many make a batch.** At least 8, and where bundles would draw them 80 (`ENOUGH`): three of its objects are drawn three's way.
 
 **Back-off.** Lists under 32 rows are drawn one by one, those under 64 have no plan. Where three quarters of a list stand alone they are not offered to the batcher for 32 lists; where four scans found nothing only each 32nd is scanned; likewise the order.
 

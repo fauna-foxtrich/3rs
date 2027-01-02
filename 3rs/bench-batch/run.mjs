@@ -13,6 +13,7 @@ const scenes = {
 	t16: { N: 16, move: 'm' }, t32: { N: 32, move: 'm' }, t64: { N: 64, move: 'm' }, t64geos: { N: 64, geos: 16, move: 'm' }, h1geos: { N: 100, geos: 50, move: 'm' }, k1geos: { N: 1000, geos: 500, move: 'm' },
 	geosStill: { N: 10000, geos: 100 }, geosMoving: { N: 10000, geos: 100, move: 'm' }, geosOwn: { N: 10000, geos: 100, own: true, move: 'm' },
 	readStill: { N: 10000, read: true }, readMoving: { N: 10000, read: true, move: 'm' },
+	lightsGeos: { N: 10000, lights: 256, own: true, geos: 1000, move: 'ml' },
 	lightsStill: { N: 10000, lights: 256, own: true }, lightsMove: { N: 10000, lights: 256, own: true, move: 'l' }, lightsAll: { N: 10000, lights: 256, own: true, move: 'ml' }, lightsShared: { N: 10000, lights: 256, move: 'l' }
 };
 const ways = { stock: { tree: '/@stock/' }, without: { tree: '/@new/', off: [ 'batch' ] }, with: { tree: '/@new/', off: [] }, bundles: { tree: '/@new/', off: [ 'batch' ] }, batches: { tree: '/@new/', off: [ 'bundles' ] }, before: { tree: '/@new/', off: [ 'batch', 'bundles', 'lights' ] }, dark: { tree: '/@new/', off: [ 'lights' ] },
@@ -29,7 +30,7 @@ for ( const name of opt( 'scenes', Object.keys( scenes ).join() ).split( ',' ) )
 		try {
 
 			const p = await b.newPage(); p.on( 'pageerror', e => console.log( 'pageerror', String( e ).slice( 0, 300 ) ) ); await p.goto( `http://127.0.0.1:${port}/@bench/page.html` ); await p.waitForFunction( () => window.ready );
-			const limits = await p.evaluate( o => window.setup( o ), { ...scenes[ name ], ...ways[ way ], frames: + opt( 'frames', 120 ) } ); if ( args.includes( '--limits' ) ) console.log( JSON.stringify( limits ) );
+			const limits = await p.evaluate( o => window.setup( o ), { ...scenes[ name ], ...( opt( 'geos', null ) ? { geos: + opt( 'geos' ) } : {} ), ...ways[ way ], frames: + opt( 'frames', 120 ) } ); if ( args.includes( '--limits' ) ) console.log( JSON.stringify( limits ) );
 			const cdp = args.includes( '--profile' ) ? await p.createCDPSession() : null;
 			if ( cdp ) { await cdp.send( 'Profiler.enable' ); await cdp.send( 'Profiler.start' ); }
 			const r = await p.evaluate( () => window.go() );
@@ -47,7 +48,7 @@ for ( const name of opt( 'scenes', Object.keys( scenes ).join() ).split( ',' ) )
 		} catch ( e ) { console.log( 'FAILED', name, way, String( e.message ).slice( 0, 300 ) ); } finally { await b.close(); }
 
 	}
-	for ( const way in all ) { const a = all[ way ], f = v => med( v ).toFixed( 2 ) + ( args.includes( '--raw' ) ? ' [' + v.map( x => x.toFixed( 2 ) ).join( ' ' ) + ']' : '' ); console.log( name.padEnd( 13 ), way.padEnd( 8 ), 'frame', f( a.frame ), ' js', f( a.js ), ' app', f( a.app ), way === 'stock' ? '' : ` pixels ${a.differ} by ${a.most}`, a.batches && way === 'with' ? JSON.stringify( a.batches ) + JSON.stringify( a.plans ) : '' ); }
+	for ( const way in all ) { const a = all[ way ], f = v => med( v ).toFixed( 2 ) + ( args.includes( '--raw' ) ? ' [' + v.map( x => x.toFixed( 2 ) ).join( ' ' ) + ']' : '' ); console.log( name.padEnd( 13 ), way.padEnd( 8 ), 'frame', f( a.frame ), ' js', f( a.js ), ' app', f( a.app ), way === 'stock' ? '' : ` pixels ${a.differ} by ${a.most}`, a.batches && way === 'with' ? JSON.stringify( a.batches ) + JSON.stringify( a.plans ) : '', args.includes( '--counts' ) && a.bundles ? JSON.stringify( a.bundles ) + JSON.stringify( a.lit ) : '' ); }
 
 }
 srv.close();
