@@ -16,6 +16,7 @@ const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf
 const here = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '../../..' ), tree = path.resolve( opt( 'tree', here ) );
 ( globalThis.__3RS ??= {} ).smallScenes = true; // read at load: scenes of a dozen nodes go through the kernel's walk
 if ( args.includes( '--off' ) ) __3RS.off = opt( 'off' ).split( ',' );
+else __3RS.off = [ 'batch-list' ]; // here every row has an item of its own, to be compared with three's; lists with batches in them: webgpu-reads, --batches and batch-order.mjs
 const S = await load( pristine() ), N = await load( tree );
 const { coverage, projectStats: stats } = await import( pathToFileURL( path.join( tree, 'src/wasm/project.js' ) ).href );
 const webgl2 = args.includes( '--webgl2' ), only = opt( 'only', null )?.split( ',' );

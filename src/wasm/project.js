@@ -22,6 +22,7 @@
 //   compileAsync            the lists are not sorted                                              as with a sort function of the user's. 'project-compile'
 //   ArrayCamera             a frustum per sub-camera, kept for the backend                        R_ARRAY: seen by one of them. 'project-array'
 //   sort functions          the user's                                                            the walk is the kernel's, the sort three's
+//   … marked `byMaterial`   WebGLRenderer's order of opaque objects ( renderers/auto )            R_MATERIAL: the kernel's sort. 'project-material'
 //   drawingPipeline         a subclass, one the user has set, or a method replaced                declined
 //
 //   own accessors           `visible`, `layers`, a group's `renderOrder` asked by their names         three walks that object's subtree. 'project-own'
@@ -38,7 +39,7 @@ import { restTurn } from './plain.js';
 import { coverage as recordCoverage, partCoverage } from './record.js';
 import { stats as animStats } from './anim.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
-import { coverage as cullCoverage, TINY, cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullOwn, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, kLayers, kStock } from './cull.js';
+import { coverage as cullCoverage, TINY, cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, stockKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullOwn, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, R_MATERIAL, kLayers, kStock } from './cull.js';
 import { touched } from './touch.js';
 import { batchScan, batchSingles, batchLook, batchNot, batchReady, batchFill, shadowOdd } from './batch.js';
 import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
@@ -149,10 +150,11 @@ export function projectScene( renderer, scene, camera, list, clippingContext, co
 
 	userCode(); // for a WebGLRenderer whose render this one may be inside of: what it has synced is written over here
 	const shadow = clippingContext.shadowPass === true, n = coverage.handled, how = shadow ? HOW_SHADOW : HOW;
-	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_ARRAY : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
+	const { _opaqueSort: opaqueSort } = renderer, byMaterial = opaqueSort !== null && opaqueSort !== undefined && opaqueSort.byMaterial === true && organOff( 'project-material' ) === false, ownSort = !! opaqueSort && byMaterial === false; // the switch's sort function ( renderers/auto ): WebGL's order, which the kernel knows
+	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_ARRAY : 0 ) | ( byMaterial ? R_MATERIAL : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
 	how.array = array ? pipeline._frustumArray : null;
 	_renderer = renderer; _camera = camera;
-	const r = cullCommon( scene, camera, renderer.sortObjects === true, compile || !! ( renderer._opaqueSort || renderer._transparentSort ), list, pipeline, clippingContext, pipeline._frustum, pipeline._projScreenMatrix, renderer._callDepth, how );
+	const r = cullCommon( scene, camera, renderer.sortObjects === true, compile || ownSort || !! renderer._transparentSort, list, pipeline, clippingContext, pipeline._frustum, pipeline._projScreenMatrix, renderer._callDepth, how );
 
 	if ( shadow === false ) turn( scene, coverage.handled !== n ); // ( the shadow maps of a render go by the order it has just made )
 
@@ -485,7 +487,7 @@ function order( list, t ) {
 
 	if ( slab.U32[ cullParams + 9 ] === 0 || t.n !== t.nk ) { // three decided some positions: all rows are sorted now, its items' among them
 
-		if ( ensureKeys( t.n ) === false ) return 1;
+		if ( ( ( slab.U32[ cullParams + 3 ] & R_MATERIAL ) !== 0 ? stockKeys( t ) : ensureKeys( t.n ) ) === false ) return 1;
 		sortTable( t.n, l0, 0, l2 );
 
 	}

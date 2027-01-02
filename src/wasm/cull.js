@@ -114,7 +114,7 @@ const FL_KIND = 64, FL_SPRITE = 128; // cull.rs: main-list rows written from a c
 const K_NONE = 0, K_GROUP = 1, K_FAST = 2, K_ESC = 3;
 const R_Z = 1, R_SORT = 2, R_REVERSED = 4, R_COMMON = 8;
 /** Run flags project.js sets by its switches ( cull.rs ). */
-export const R_CLIP = 16, R_LOOP = 32, R_NOCULL = 64, R_ARRAY = 128;
+export const R_CLIP = 16, R_LOOP = 32, R_NOCULL = 64, R_ARRAY = 128, R_MATERIAL = 256;
 // render seam S7b: renders (stamps) a shadow walk's request for geometry facts holds (ord.shadowFacts, set by shadow.js)
 const SHADOW_FACTS_SPAN = 8;
 
@@ -1984,7 +1984,7 @@ function sortTable( n, l0, l1, l2 ) {
 }
 
 // What project.js needs of this module's state (live bindings, all read only).
-export { P_U32 as cullParams, bANY as cullAny, writes as cullWrites, _runs as cullRuns, ensureKeys, sortTable, undoLods, ownTest, ownBounds };
+export { P_U32 as cullParams, bANY as cullAny, writes as cullWrites, _runs as cullRuns, ensureKeys, stockKeys, sortTable, undoLods, ownTest, ownBounds };
 /** The order position whose object three's code has in hand (undoLods). */
 export function cullFillAt( k ) { _fillAt = k; }
 /** The object at position k answers for itself: its scene is three's (derive). */
