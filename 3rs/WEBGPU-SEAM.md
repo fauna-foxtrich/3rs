@@ -179,7 +179,7 @@ Cases: `3rs/test/webgpu-reads/wraps.mjs`; each has mutants (`mutants.mjs --wraps
 | has read `object.matrixWorld` | the object's record was off for good | the sixteen numbers are compared with the slab's at the object's turn (`worldIsSlabs`); only a matrix that was written is three's | `record-held` |
 | has accessors of its own over `visible`, `layers`, a group's `renderOrder` | the projection was three's for the whole scene | three walks that object with all below it, at its place in the order | `project-own` |
 | exchanges `updateMatrixWorld` of a class for the length of a render | every order of every tree was made again, twice a frame | an order notes the methods it was made with, and is good again when they are back | `method-swaps` |
-| draws several passes with uniforms written in between | one page of uniforms for all passes: a write to it between two passes keeps the GPU from overlapping them | pages belong to a render target (not to a render context: three has one of those per format, which all passes of a chain of filters share) | `pool-contexts` (read at init) |
+| draws several passes with uniforms written in between | one page of uniforms for all passes: a write to it between two passes keeps the GPU from overlapping them | pages belong to a render target (not to a render context: three has one of those per format, which all passes of a chain of filters share); the blocks of kernels keep a buffer each, and the submit of a compute group writes no page | `pool-contexts` (read at init) |
 
 **Letting go.** Each part watches whether anything comes of its work, leaves the thing to three for a while if not, and tries again:
 
