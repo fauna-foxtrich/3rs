@@ -27,8 +27,7 @@ pub struct Entry {
 pub struct Cell {
     pub stamp: u32, // moves with everything of the material that is not a plain value of the block
     pub used: u32,  // the scan that last met it
-    pub taken: u32, // the list ( Plan.drawn ) in which objects with it that had not moved were last drawn without JavaScript
-    pub pad: u32,
+    pub pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -54,7 +53,6 @@ pub struct Params {
     pub count: u32,      // out: runs
     pub moved: u32,      // out, of batch_take
     pub valued: u32,
-    pub drawn: u32,
 }
 
 const NONE: u32 = u32::MAX;
@@ -148,16 +146,7 @@ pub unsafe extern "C" fn batch_take(p: *mut Params, from: usize, to: usize) {
         let e = &*p.entries.add(*p.slots.add(*p.perm.add(j) as usize) as usize);
         let r = &mut *(e.record as usize as *mut Record);
         let mut wrote = 0u8;
-        if r.result != S_MOVED {
-            // three would have looked at the material now, and noted that the object shows it ( of one that has moved it looks at nothing else )
-            (*(e.material as usize as *mut Cell)).taken = p.drawn;
-            if r.values != 0 {
-                let v = &*(r.values as usize as *const Values);
-                r.shown = v.seen;
-                r.looks += (v.changed[0] | v.changed[1] | r.owed == 0) as u32;
-                r.owed = 0;
-            }
-        } else {
+        if r.result == S_MOVED {
             r.version = r.rversion;
             r.result = S_SAME;
             r.flags ^= K_HALF;
@@ -165,15 +154,12 @@ pub unsafe extern "C" fn batch_take(p: *mut Params, from: usize, to: usize) {
             put(r);
             p.moved += 1;
             wrote = 1;
-            if r.values != 0 {
-                let c = (*(r.values as usize as *const Values)).changed;
-                r.owed |= (c[0] | c[1] != 0) as u32;
-            }
         }
         if r.values != 0 {
             let v = r.values as usize as *mut Values;
             let c = (*v).changed;
             if c[0] | c[1] != 0 {
+                r.shown = 1;
                 (*v).changed = [0; 2];
                 (*v).behind[0] |= c[0];
                 (*v).behind[1] |= c[1];

@@ -47,7 +47,7 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 	}
 
 	P.end?.(); await null;
-	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null; log.stats = told?.stats;
+	log.scene = P.scene; log.late = P.late; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null; log.stats = told?.stats;
 	return log;
 
 }

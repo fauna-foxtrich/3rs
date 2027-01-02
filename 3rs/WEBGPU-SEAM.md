@@ -194,6 +194,8 @@ in some compatibility devices ); no bind group left; the block is not in the poo
 | slot or record given to another object | `object.id`, the record's serial number |
 | an accessor of the user's own put over one of ours | a look at each member: all of a list up to 1024, else 256 in each list, in turn |
 
+What a callback changes in a material while the list is being drawn may show in that frame or in the next, where stock has a rule of its own for each object ( refreshed for another reason or not ). From the next frame on all is as in stock; `batches.mjs` leaves such frames out ( `late` ).
+
 Materials are looked at, not listened to: an accessor over a field that is there makes the material a slow object ( 16 us each to install, reads 2.4 times as slow ), and adds nothing for materials that do not change.
 
 **Order.** Neighbours in stock's order may always be joined. Across others only if no pixel can have equal depths: the bounding spheres, made larger by eight steps of the depth buffer, touch neither directly nor through others. What touches

@@ -14,7 +14,7 @@
 // moves what has changed of all between into the uniform pool's pages. If anything is not as expected, all of them are drawn three's way.
 
 import { slab, organOff, slabStats, XF_WORLD, MEM_U32, MEM_F32 } from './slab.js';
-import { epoch, kernel, kernelHere, current, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL, R_LOOKS, R_OWED } from './record.js';
+import { epoch, kernel, kernelHere, current, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL } from './record.js';
 import { rowRead } from './recordValues.js';
 import { materialNumber } from './pipestate.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS } from './render.js';
@@ -25,8 +25,8 @@ import { Object3D } from '../core/Object3D.js';
 
 const E_RECORD = 0, E_ID = 1, E_TOUCH = 2, E_MATERIAL = 3, E_STAMP = 4, E_GROUP = 5, E_SINCE = 6, E_ITEM = 7, E_DIRTY = 8, E_SERIAL = 9, E_FREE = 10, E_WORDS = 12;
 const O_CAMERA = 0, O_SQUARE = 3, O_FLAT = 4, O_ROWS = 8, O_COUNTS = 9, O_SPHERES = 10, O_PARENT = 11, O_GROUP = 12, O_NEXT = 13, O_SAVED = 14, O_HEADS = 15, O_MASK = 16, O_WORDS = 17;
-const P_PERM = 0, P_SLOTS = 1, P_IDS = 2, P_ENTRIES = 3, P_ROOM = 4, P_GROUPS = 5, P_COLUMN = 6, P_SCAN = 7, P_FEW = 8, P_ITEMS = 9, P_RUNS = 10, P_COUNT = 11, P_MOVED = 12, P_VALUED = 13, P_DRAWN = 14, P_WORDS = 15;
-const C_STAMP = 0, C_USED = 1, C_TAKEN = 2, C_WORDS = 4;
+const P_PERM = 0, P_SLOTS = 1, P_IDS = 2, P_ENTRIES = 3, P_ROOM = 4, P_GROUPS = 5, P_COLUMN = 6, P_SCAN = 7, P_FEW = 8, P_ITEMS = 9, P_RUNS = 10, P_COUNT = 11, P_MOVED = 12, P_VALUED = 13, P_WORDS = 14;
+const C_STAMP = 0, C_USED = 1, C_WORDS = 4;
 const NONE = 0xffffffff, GROUPS = 1024, CELLS = 256;
 const FEW = 8; // shorter runs are not worth a Batch: three of its objects are drawn three's way
 const WAIT = 32; // scans until the next try, where changing the order has not helped
@@ -90,7 +90,7 @@ function plain( object ) { return object.onBeforeRender === onBeforeRender && ob
 
 class Cell {
 
-	constructor( at, row ) { this.at = at; this.row = row; this.epoch = NaN; this.number = 0; this.structure = 0; this.values = 0; this.drawn = 0; this.made = 0; }
+	constructor( at, row ) { this.at = at; this.row = row; this.epoch = NaN; this.number = 0; this.structure = 0; this.made = 0; }
 
 }
 
@@ -132,7 +132,7 @@ class Plan {
 		this.heard = heard;
 		this.ready = false; // a scan for the list that is being made
 		this.busy = 0; this.made = 0; // the list is being drawn; how often it was made again meanwhile
-		this.drawn = this.seen = 0; this.watched = false; this.renderId = 0; // the how-manieth time the list is drawn; code of the user's has run meanwhile
+		this.watched = false; // code of the user's has run meanwhile
 		this.lights = []; // met on the walk
 		this.table = null; this.objects = null; this.geometries = null; this.materials = null;
 		this.pool = []; this.used = 0; // of Batch
@@ -201,33 +201,21 @@ class Plan {
 	look( cell ) {
 
 		const { row } = cell, good = rowRead( row ), number = good ? materialNumber( row.material ) : 0;
-		const late = cell.drawn === this.drawn && cell.values !== row.number; // it was another one when this list was begun: whether an object shows that is for three's rules ( watch )
-		cell.epoch = epoch; cell.values = row.number; cell.drawn = this.drawn;
-		if ( number === 0 || late || cell.number !== number || cell.structure !== row.structure ) { cell.number = number; cell.structure = row.structure; MEM_U32[ cell.at ] = stamp(); }
+		cell.epoch = epoch;
+		if ( number === 0 || cell.number !== number || cell.structure !== row.structure ) { cell.number = number; cell.structure = row.structure; MEM_U32[ cell.at ] = stamp(); }
 
 	}
 
 	lookAtMaterials() {
 
-		if ( this.epoch === epoch && this.seen === this.drawn ) return;
-		this.epoch = epoch; this.seen = this.drawn;
-		for ( const cell of this.cells.values() ) if ( cell.epoch !== epoch ) this.look( cell ); else cell.drawn = this.drawn;
+		if ( this.epoch === epoch ) return;
+		this.epoch = epoch;
+		for ( const cell of this.cells.values() ) if ( cell.epoch !== epoch ) this.look( cell );
 
 	}
 
-	/**
-	 * Code of the user's comes next, in the middle of the list. three looks at each material once in each render, at the first object with it: if that
-	 * has been drawn, a change made now shows with those objects only that are refreshed for another reason. So: what are the materials before it,
-	 * and which of them has three not looked at only because the kernel drew their objects?
-	 */
-	watch() {
-
-		if ( this.watched ) return;
-		this.watched = true;
-		this.lookAtMaterials();
-		for ( const { at, row } of this.cells.values() ) if ( MEM_U32[ at + C_TAKEN ] === this.drawn && row.good ) row.observer.lookOnce( row.material, this.renderId );
-
-	}
+	/** Code of the user's comes next, in the middle of the list. */
+	watch() { this.watched = true; }
 
 	sweep() {
 
@@ -295,10 +283,7 @@ class Plan {
 		MEM_U32[ at + E_RECORD ] = r.at * 4; MEM_U32[ at + E_SERIAL ] = MEM_U32[ r.at + R_SERIAL ]; MEM_U32[ at + E_ID ] = object.id; MEM_U32[ at + E_TOUCH ] = MEM_U32[ touchColumn.at( slot ) ];
 		MEM_U32[ at + E_MATERIAL ] = cell.at * 4; MEM_U32[ at + E_STAMP ] = MEM_U32[ cell.at ]; MEM_U32[ at + E_GROUP ] = g.index; MEM_U32[ at + E_SINCE ] = g.stamp;
 		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 ); MEM_U32[ at + E_FREE ] = free( renderObject ) ? 1 : 0;
-		if ( r.noted === 0 ) r.noted = cell.values;
-		MEM_U32[ r.at + R_OWED ] = r.noted === cell.values ? 0 : 1;
-		MEM_U32[ r.at + R_LOOKS ] = 0; // ( looks made before a change do not count: after one all enter again )
-		r.joined = r.behind = true; r.binding._ahead = r;
+		r.joined = true; r.binding._ahead = r;
 		planStats.entered ++;
 
 	}
@@ -488,7 +473,7 @@ export function batchFill( list, context, push ) {
 // ---- the list is drawn ( Renderer._renderObjects ) ---------------------------------------------------
 
 /** The plan of a list that is about to be drawn, or null. `list`: the RenderList whose opaque items these are. */
-export function batchList( list, context, batcher, renderId ) {
+export function batchList( list, context, batcher ) {
 
 	if ( batching === 0 || batcher === null || current === null || kernelHere() === false || organOff( 'batch-list' ) ) return null;
 	let plan = list[ kPlan ];
@@ -505,7 +490,7 @@ export function batchList( list, context, batcher, renderId ) {
 
 	const slots = slabStats().next;
 	if ( plan.room < slots ) { let room = 1024; while ( room < slots ) room *= 2; if ( plan.memory( 'entries', room * E_WORDS * 4 ) === false ) return null; plan.room = room; }
-	plan.watched = false; plan.renderId = renderId; MEM_U32[ ( plan.mem.params >>> 2 ) + P_DRAWN ] = plan.drawn = stamp();
+	plan.watched = false;
 	if ( plan.context !== context ) { plan.clear(); plan.context = context; } // ( a list is drawn into several targets in turn: no batches without JavaScript )
 	return plan;
 

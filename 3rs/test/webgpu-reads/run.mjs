@@ -53,6 +53,7 @@ if ( off ) globalThis.__3RS.off = [ 'record' ]; else if ( without ) globalThis._
 if ( args.includes( '--no-pipestate' ) ) ( ( globalThis.__3RS ??= {} ).off ??= [] ).push( 'pipestate' );
 const pipesOn = ! off && ! args.includes( '--no-pipestate' ) && ! args.includes( '--webgl2' ); // WebGL has no such pipelines
 const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: args.includes( '--draws' ) ? 'draws' : pool ? 'resolve' : 'record' };
+let graces = 0;
 const draws = how.mode === 'draws', tally = {}, order = opt( 'order', 'exact' ), fast = opt( 'fast', null ), did = {}; if ( draws && how.webgl2 || ! draws && fast ) throw new Error( '--draws is for the WebGPU backend, --fast for --draws' );
 const batching = draws && ! args.includes( '--no-batch' ); if ( ! batching ) ( globalThis.__3RS.off ??= [] ).push( 'batch' ); // batches are other calls than stock's: only what is drawn can be compared
 if ( batching && order !== 'free' ) ( globalThis.__3RS.off ??= [] ).push( 'batch-order' );
@@ -104,6 +105,7 @@ for ( const [ name, c ] of all ) {
 
 	}
 
+	if ( draws && a.late?.length > 0 ) for ( const l of [ a, b ] ) { let f = - 1; const stay = l.filter( e => { if ( typeof e === 'string' && e.startsWith( 'frame ' ) ) f ++; return a.late.includes( f ) === false || e?.kind !== 'pass'; } ); l.splice( 0, Infinity, ...stay ); graces ++; } // batches.mjs
 	const unlike = draws ? compare( a, b, { order, tally } ) : null, i = draws ? - 1 : differ( a, b ); n ++;
 	if ( unlike !== null ) { bad ++; console.log( `${name} DIFFERENT ${unlike}` ); }
 	for ( const k in b.stats ) did[ k ] = ( did[ k ] ?? 0 ) + b.stats[ k ];
@@ -123,11 +125,12 @@ for ( const [ name, c ] of all ) {
 if ( draws ) console.log( `logical draws: ${tally.draws} in both, ${tally.free} of them free to change places; order ${order === 'free' ? `relaxed in ${tally.runs} runs, ${tally.moved} draws elsewhere than in stock` : 'exact'}; ${tally.refused} of destroyed buffers in stock only. Here: ${JSON.stringify( did )}` );
 if ( pool && ! draws ) { console.log( `uniform writes: ${writes[ 0 ]} -> ${writes[ 1 ]}, ${pooled} by the pool; ${refused} draws of destroyed buffers in stock only` ); if ( pooled === 0 ) { bad ++; console.log( 'the pool never ran' ); } }
 if ( project !== null ) { const { coverage: c, projectStats: p } = project; console.log( `projections: ${c.handled} by the kernel ( ${p.shadows} shadow maps ), ${c.declined} three's ( ${p.small} of them quads ); ${p.items} items from its rows, ${p.stock} positions three's, ${p.resumes} walks finished by three, ${p.sorts} sorted` ); if ( ! only && ( c.handled < 4 * ( c.declined - p.small ) || p.sorts === 0 || p.shadows === 0 ) ) { bad ++; console.log( 'the projection went to three too often' ); } }
+if ( graces ) console.log( `${graces / 2} programs with frames that were not compared, because a callback changed a material in the middle of a list ( batches.mjs, late )` );
 console.log( `records: ${coverage.handled} turns answered by the kernel ( ${coverage.moved} moved ), ${coverage.declined} by three` );
 console.log( `node materials: ${nodeCoverage.quick} turns quick, ${nodeCoverage.nodes} with three's nodes ( ${nodeCoverage.loud} with callbacks per object ), ${nodeCoverage.back} given back, ${nodeCoverage.declined} three's` );
 if ( off ? coverage.handled > 0 : coverage.handled === 0 && floors ) { bad ++; console.log( 'the switch does not work' ); }
 if ( pipeCoverage !== null ) { console.log( `pipelines: ${pipeCoverage.handled} objects answered for by numbers, ${pipeCoverage.declined} looked at by three; ${pipeCoverage.rows} material rows read` ); if ( pipesOn ? pipeCoverage.handled === 0 && floors : pipeCoverage.handled > 0 ) { bad ++; console.log( 'the switch does not work' ); } }
-const ofPart = { nodes: nodeCoverage.quick + nodeCoverage.nodes, 'nodes-quick': nodeCoverage.quick, 'nodes-groups': nodeCoverage.groups, 'nodes-loud': nodeCoverage.loud, 'nodes-shared': 0 }[ without ] ?? partCoverage[ without ];
+const ofPart = { nodes: nodeCoverage.quick + nodeCoverage.nodes, 'nodes-quick': nodeCoverage.quick, 'nodes-groups': nodeCoverage.groups, 'nodes-loud': nodeCoverage.loud, 'nodes-shared': 0, batch: batchStats?.batches, 'batch-list': planStats?.taken, 'batch-order': planStats?.placed }[ without ] ?? partCoverage[ without ];
 if ( without && ( ofPart !== 0 || coverage.handled === 0 ) ) { bad ++; console.log( 'the switch of the part does not work' ); }
 console.log( 'parts:', Object.entries( partCoverage ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
 if ( planStats !== null && batching && pool ) console.log( 'without JavaScript of their own:', JSON.stringify( planStats ) );

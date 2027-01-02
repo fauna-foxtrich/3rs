@@ -26,9 +26,7 @@ pub struct Record {
     pub values: u32,          // address of its Values (0: none)
     pub pad: u32,             // P_*: shown since it was drawn with others, and not in `binding.values` (batch.rs)
     pub serial: u32,          // another one each time it is entered in a plan; 0: in none (batch.rs)
-    pub shown: u32,           // the number of the material's row when batch.rs drew the object last without that it had moved; 0: three knows itself
-    pub looks: u32,           // how many times so since three looked itself, its material being as before: each time three would have noted one other change (NodeMaterialObserver.equals)
-    pub owed: u32,            // 1: its material has changed while it moved, which three notes at the next such look
+    pub shown: u32,           // 1: values of its material have been written by batch.rs, of which three's notes do not know
 }
 
 /// The plain values of a material as one builder state reads them (src/wasm/recordValues.js, V_*). Followed by two halves of `Layout::size` f64: what

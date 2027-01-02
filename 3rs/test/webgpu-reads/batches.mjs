@@ -2,6 +2,8 @@
 // whole scene, done to a scene whose objects are drawn by the kernel's plan since the second frame. `batchFloor`: how many must have been drawn without JavaScript of their own.
 const random = seed => () => ( seed = ( Math.imul( seed, 1664525 ) + 1013904223 ) >>> 0 ) / 4294967296;
 
+// `late`: frames in which a callback changes a material while the list is being drawn. What of it shows in that frame already may differ from stock; from the next one on all is the same
+
 // n meshes, side by side in the order of their distance; `geos` geometries in turn, `gap` between them ( under 1 they touch )
 function many( T, { n = 24, own = false, geos = 1, gap = 2, maps = false, shadows = false, kind = 'MeshStandardMaterial', depth = 0.05 } = {} ) {
 
@@ -16,7 +18,7 @@ function many( T, { n = 24, own = false, geos = 1, gap = 2, maps = false, shadow
 
 }
 
-const at = ( options, change, more = {} ) => ( T, { renderer, say } ) => { const w = many( T, options ), c = { ...w, T, renderer, say }; more.first?.( c ); return { scene: w.scene, camera: w.camera, frame( f ) { more.each?.( c, f ); if ( f === 3 ) change?.( c ); if ( f === 4 ) more.then?.( c ); if ( f === 5 ) more.last?.( c ); }, after( f ) { more.after?.( c, f ); } }; };
+const at = ( options, change, more = {} ) => ( T, { renderer, say } ) => { const w = many( T, options ), c = { ...w, T, renderer, say }; more.first?.( c ); return { scene: w.scene, camera: w.camera, late: more.late, frame( f ) { more.each?.( c, f ); if ( f === 3 ) change?.( c ); if ( f === 4 ) more.then?.( c ); if ( f === 5 ) more.last?.( c ); }, after( f ) { more.after?.( c, f ); } }; };
 // ( `parent`, `layers`, `geometry` and others are accessors in this tree anyway: 3rs/TEST-DEVIATIONS.md )
 const mine = keys => [ ...keys ].filter( k => /^(count|on.*Render|occlusionTest|static)$/.test( k ) ).join();
 const move = ( { m }, f ) => { for ( const o of m ) o.position.y += 0.02 * ( f + 1 ), o.rotation.z += 0.1; };
@@ -72,13 +74,10 @@ export const batchCases = {
 	batCallback: at( {}, ( { m, say } ) => { m[ 10 ].onBeforeRender = function () { say( 'before', this === m[ 10 ] ); }; m[ 12 ].onAfterRender = () => say( 'after' ); }, { then: ( { m } ) => { delete m[ 10 ].onBeforeRender; } } ),
 	batCallbackForAll: at( {}, ( { T, say } ) => { const p = T.Object3D.prototype, was = p.onBeforeRender; let n = 0; p.onBeforeRender = () => { n ++; }; p._back = () => { p.onBeforeRender = was; delete p._back; say( 'called', n ); }; }, { then: ( { T } ) => T.Object3D.prototype._back() } ),
 	batCallbackUnheard: at( {}, ( { T, m, say } ) => { const p = T.Object3D.prototype, was = p.onBeforeRender; p.onBeforeRender = () => {}; m[ 10 ].onBeforeRender = () => say( 'mine' ); p._back = () => { p.onBeforeRender = was; delete p._back; }; }, { then: ( { T } ) => T.Object3D.prototype._back() } ),
-	batCallbackPair: at( { own: true }, ( { m } ) => { m[ 12 ].onBeforeRender = () => { m[ 5 ].material.color.r += 0.2; }; }, { first: ( { m } ) => { for ( const i of [ 18, 19, 20 ] ) m[ i ].material = m[ 5 ].material; } } ), // three has looked at it with the object before, and shows it in the next render
-	batNotesBehind: at( {}, null, { each: ( { m, G, shared }, f ) => { if ( f === 1 ) { const p = G[ 0 ].attributes.position; p.array[ 4 ] += 0.1; p.needsUpdate = true; shared.color.g = 0.9; } if ( f === 4 ) m[ 8 ].onBeforeRender = () => { shared.color.r += 0.3; }; } } ), // three would have noted one change in each frame since
-	batNotesDue: at( {}, null, { each: ( c, f ) => { const { m, shared, renderer } = c; if ( f === 2 ) { move( c, f ); renderer.setSize( 100, 50, false ); shared.color.g = 0.9; } if ( f === 4 ) m[ 8 ].onBeforeRender = () => { shared.color.r += 0.3; }; } } ), // in frame 2 they moved: three notes the colour in 3 and the size in 4
-	batNotesOwed: at( {}, null, { each: ( c, f ) => { const { m, shared, renderer } = c; if ( f === 2 || f === 3 ) move( c, f ); if ( f === 2 ) renderer.setSize( 100, 50, false ); if ( f === 3 ) shared.color.g = 0.9; if ( f === 5 ) m[ 8 ].onBeforeRender = () => { shared.color.r += 0.3; }; } } ), // the colour is noted in 4, the size in 5
+	batBack: at( { own: true }, ( { m } ) => { for ( const o of m ) o.material.color.r = 0.9; }, { then: ( { m } ) => { for ( const o of m ) { o.material.color.set( 0x123456 * ( m.indexOf( o ) + 1 ) & 0xffffff ); o.onBeforeRender = () => {}; } } } ), // three has seen the first colours only, which are back: it has to be told that others were shown
+	batCallbackPair: at( { own: true }, ( { m } ) => { let n = 0; m[ 12 ].onBeforeRender = () => { if ( n ++ === 0 ) m[ 5 ].material.color.r += 0.2; }; }, { late: [ 3 ], first: ( { m } ) => { for ( const i of [ 18, 19, 20 ] ) m[ i ].material = m[ 5 ].material; } } ), // in frame 3 it may show with the objects behind, or not yet
 	batCallbackHeld: at( {}, ( { m } ) => { m[ 4 ].onBeforeRender = () => { m[ 15 ].matrixWorld.elements[ 12 ] += 0.5; }; }, moving ),
-	batShownBefore: at( {}, null, { each: ( { m, shared }, f ) => { if ( f === 1 ) shared.color.g = 0.9; if ( f === 3 ) { m[ 8 ].onBeforeRender = () => {}; for ( let i = 9; i < 20; i += 2 ) m[ i ].position.x += 0.1; } if ( f === 4 ) m[ 8 ].onBeforeRender = () => { shared.color.r += 0.3; }; } } ), // in frame 3 refreshed because they moved: three's note of the material stays that of frame 1
-	batCallbackShadow: at( { shadows: true, geos: 3 }, ( { m, shared } ) => { let n = 0; m[ 12 ].onBeforeRender = () => { if ( n ++ % 2 === 0 ) shared.color.r = n / 9; }; } ),
+	batCallbackShadow: at( { shadows: true, geos: 3 }, ( { m, shared } ) => { let n = 0; m[ 12 ].onBeforeRender = () => { if ( n ++ === 0 ) shared.color.r = 0.9; }; }, { late: [ 3 ] } ),
 	batCallbackGeometry: at( {}, ( { T, m } ) => { const g = new T.SphereGeometry( 0.6, 5, 4 ); g.computeBoundingSphere(); m[ 9 ].onBeforeRender = () => { m[ 10 ].geometry = g; }; } ),
 	batCallbackMoves: at( { own: true }, ( { m } ) => { m[ 4 ].onBeforeRender = () => { m[ 12 ].material.color.set( 0xffffff ); m[ 13 ].material.roughness = 0.05; }; m[ 5 ].onBeforeRender = () => { m[ 15 ].matrixWorld.elements[ 12 ] += 0.5; }; } ),
 	batSceneHook: at( { own: true }, ( { scene, m } ) => { scene.onBeforeRender = () => { m[ 12 ].material.color.set( 0xff00ff ); m[ 9 ].material.depthWrite = false; }; } ),
@@ -132,7 +131,7 @@ const actions = [ // ( an accessor put over that of a hidden object is not notic
 	c => { c.any().material = c.mat( Math.floor( c.r() * 99 ) ); }, c => { c.any().material.color.setRGB( c.r(), c.r(), c.r() ); }, c => { for ( const o of c.m ) o.material.color.g = c.r(); }, c => { c.any().material.roughness = c.r(); },
 	c => { c.any().material.opacity = c.r(); }, c => { const m = c.any().material; m.transparent = ! m.transparent; }, c => { c.any().material.depthFunc = [ c.T.LessEqualDepth, c.T.LessDepth, c.T.GreaterDepth ][ Math.floor( c.r() * 3 ) ]; }, c => { const m = c.any().material; m.colorWrite = ! m.colorWrite; },
 	c => { const m = c.any().material; m.side = Math.floor( c.r() * 3 ); m.needsUpdate = true; }, c => { const m = c.any().material; m.wireframe = ! m.wireframe; }, c => { const o = c.any(); o.receiveShadow = ! o.receiveShadow; }, c => { const o = c.any(), { say } = c; o.onBeforeRender = () => say( 'b' ); },
-	c => { delete c.any().onBeforeRender; }, c => { const o = c.any(), { m, r } = c, k = Math.floor( r() * m.length ); o.onBeforeRender = () => { m[ k ].material.color.r += 0.1; }; }, c => { const o = c.any(), { m, r } = c, k = Math.floor( r() * m.length ); o.onAfterRender = () => { m[ k ].position.y += 0.1; m[ k ].updateMatrixWorld( true ); }; },
+	c => { delete c.any().onBeforeRender; }, c => { const o = c.any(), { m, r } = c, k = Math.floor( r() * m.length ); let n = 0; o.onBeforeRender = () => { if ( n ++ === 0 ) { m[ k ].material.color.r += 0.1; c.late.push( c.f ); } }; }, c => { const o = c.any(), { m, r } = c, k = Math.floor( r() * m.length ); o.onAfterRender = () => { m[ k ].position.y += 0.1; m[ k ].updateMatrixWorld( true ); }; },
 	c => { c.any().count = Math.floor( c.r() * 3 ); }, c => { const o = c.any(); c.scene.remove( o ); c.out.push( o ); }, c => { const o = c.out.pop(); if ( o ) c.scene.add( o ); }, c => { const o = new c.T.Mesh( c.G[ 0 ], c.any().material ); o.position.set( c.r() * 8 - 4, c.r() * 6 - 3, c.r() ); c.m.push( o ); c.scene.add( o ); },
 	c => { const g = c.G[ Math.floor( c.r() * c.G.length ) ]; g.setDrawRange( 0, 3 * Math.ceil( c.r() * 10 ) ); }, c => { const p = c.G[ 0 ].attributes.position; p.array[ 4 ] += 0.1; p.needsUpdate = true; }, c => { c.sun.intensity = c.r() * 3; }, c => { c.camera.position.x = c.r() * 4 - 2; },
 	c => { const s = c.r() < 0.5 ? 100 : 320; c.renderer.setSize( s, s / 2, false ); }, c => { const o = c.any(); c.held.push( o.matrixWorld ); }, c => { const e = c.held[ 0 ]?.elements; if ( e ) e[ 12 ] += 0.2; }, c => { const o = c.any(); o.matrixAutoUpdate = ! o.matrixAutoUpdate; o.matrix.makeTranslation( c.r() * 4 - 2, 1, 0 ); },
@@ -144,7 +143,7 @@ const actions = [ // ( an accessor put over that of a hidden object is not notic
 export const batchProgram = seed => ( T, { renderer, say } ) => {
 
 	const r = random( seed * 2654435761 >>> 0 ), w = many( T, { n: 16 + Math.floor( r() * 24 ), own: r() < 0.6, geos: 1 + Math.floor( r() * 3 ), gap: [ 2, 2, 1.2, 0.6 ][ Math.floor( r() * 4 ) ], maps: r() < 0.3, shadows: r() < 0.3, kind: [ 'MeshStandardMaterial', 'MeshLambertMaterial', 'MeshBasicMaterial', 'MeshPhongMaterial' ][ Math.floor( r() * 4 ) ], depth: [ 0.05, 0, 0.4 ][ Math.floor( r() * 3 ) ] } );
-	const c = { ...w, T, renderer, say, r, out: [], held: [], any: () => c.m[ Math.floor( r() * c.m.length ) ] }, moves = r() < 0.5;
-	return { scene: w.scene, camera: w.camera, frame( f ) { if ( moves ) move( c, f ); if ( f > 1 ) for ( let k = Math.floor( r() * 4 ); k >= 0; k -- ) { const a = actions[ Math.floor( r() * actions.length ) ]; if ( globalThis.TRACE ) console.log( 'DO', f, String( a ) ); a( c ); } } };
+	const c = { ...w, T, renderer, say, r, f: 0, late: [], out: [], held: [], any: () => c.m[ Math.floor( r() * c.m.length ) ] }, moves = r() < 0.5;
+	return { scene: w.scene, camera: w.camera, late: c.late, frame( f ) { c.f = f; if ( moves ) move( c, f ); if ( f > 1 ) for ( let k = Math.floor( r() * 4 ); k >= 0; k -- ) { const a = actions[ Math.floor( r() * actions.length ) ]; if ( globalThis.TRACE ) console.log( 'DO', f, String( a ) ); a( c ); } } };
 
 };

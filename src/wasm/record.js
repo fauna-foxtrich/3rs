@@ -25,7 +25,7 @@ import { R_VALUES, valuesFind, valuesLearn, valuesDue, valuesFree, valuesList, v
 import { WEBGPU_WASM } from './webgpu.wasm.js';
 
 // u32 words of a record, see record.rs
-export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_AHEAD = 137, R_SERIAL = 138, R_SHOWN = 139, R_LOOKS = 140, R_OWED = 141, R_WORDS = 142;
+export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_AHEAD = 137, R_SERIAL = 138, R_SHOWN = 139, R_WORDS = 140;
 export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
 export const P_WORLD = 1, P_NORMAL = 2;
 const CHUNK = 64;
@@ -81,8 +81,6 @@ class Record {
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 		this.mem = { at, values: 0, bytes: 0 }; // what goes back when it is dropped; `values`: what the block shows of its material ( u32 index, src/wasm/recordValues.js )
 		this.row = null; // the material's; null: three's way, with the observer's notes
-		this.behind = false; // it has once been in a plan: three's notes may be behind what it shows ( R_SHOWN )
-		this.noted = 0; // number of the material's values that three has noted last
 		this.joined = false; // it is in the plan of a list: the kernel may move it on without a word ( src/wasm/batch.js )
 		this.lendable = false; // it shows values that an override material is lent
 
@@ -223,8 +221,7 @@ export function recordTurn( renderObject ) {
 }
 
 /** The number of the material's values that the object showed when it was last drawn without JavaScript ( src/wasm/batch.js ), once; 0: three's own notes are right. */
-export function recordShowed( r ) { const n = MEM_U32[ r.at + R_SHOWN ]; if ( n !== 0 ) MEM_U32[ r.at + R_SHOWN ] = 0; return n; }
-export function recordLooks( r ) { const n = MEM_U32[ r.at + R_LOOKS ]; MEM_U32[ r.at + R_LOOKS ] = MEM_U32[ r.at + R_OWED ] = 0; return n; }
+export function recordShowed( r ) { if ( MEM_U32[ r.at + R_SHOWN ] === 0 ) return false; MEM_U32[ r.at + R_SHOWN ] = 0; return true; }
 
 /** The textures and numbers of a moved object that nobody else looks at ( an environment map's ) are the ones its bind groups have. */
 export function recordTextures( renderObject ) {
@@ -268,7 +265,6 @@ export function recordPublish( renderObject, backend ) {
 		MEM_U32[ at + R_VERSION ] = MEM_U32[ at + R_RVERSION ];
 		MEM_U32[ at + R_RESULT ] = SAME;
 		r.cw = true;
-		if ( valued ) MEM_U32[ at + R_OWED ] = 1;
 
 	} else if ( valued === false ) return;
 
@@ -617,7 +613,7 @@ export function recordLeave( binding ) {
 
 function free1( r ) {
 
-	MEM_U32[ r.at + R_SERIAL ] = MEM_U32[ r.at + R_SHOWN ] = MEM_U32[ r.at + R_LOOKS ] = MEM_U32[ r.at + R_OWED ] = 0;
+	MEM_U32[ r.at + R_SERIAL ] = MEM_U32[ r.at + R_SHOWN ] = 0;
 	MEM_U32[ r.at + R_FLAGS ] = 0;
 	MEM_U32[ r.at + R_RESULT ] = 0;
 	left.unregister( r );
