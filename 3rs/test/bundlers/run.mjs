@@ -43,7 +43,7 @@ async function main() {
 	const g = new SphereGeometry( 1, 100, 100 ); g.computeBoundingSphere(); scene.add( new Mesh( g, new MeshBasicMaterial() ) );
 	renderer.render( scene, camera ); renderer.render( scene, camera );
 	const after = bytes();
-	globalThis.__3RS = { ...globalThis.__3RS, auto: { always: true, any: true } }; // the switch to WebGPU ( src/renderers/auto ): does its file come, and if not, does WebGL go on?
+	globalThis.__3RS = { ...globalThis.__3RS, auto: { always: true, any: true, ...globalThis.AUTO } }; // the switch to WebGPU ( src/renderers/auto ): does its file come, and if not, does WebGL go on?
 	const other = new WebGLRenderer(), gate = other._auto; other.setSize( 64, 64 ); other.render( scene, camera );
 	for ( let i = 0; i < 50 && gate && ! gate.log.some( l => /^(ready|stays|no WebGPU)/.test( l ) ); i ++ ) await new Promise( r => setTimeout( r, 100 ) );
 	other.render( scene, camera ); window.auto = gate ? gate.log.slice( 2 ).join( " | " ) || gate.log.at( - 1 ) : 'none'; delete globalThis.__3RS.auto;
@@ -87,6 +87,7 @@ const dev = ( name, how = 'own' ) => async out => {
 // name: [ build( out ), does the tool copy new URL( './x.wasm', import.meta.url ) ]
 const TOOLS = {
 	'rollup esm': [ bundle( 'es' ), false ], 'rollup iife': [ bundle( 'iife' ), false ], 'rollup umd': [ bundle( 'umd' ), false ],
+	'esbuild iife told': [ async out => { await esb( 'iife' )( out ); if ( three !== 'src' ) fs.copyFileSync( path.join( pkg, 'build/three.auto.js' ), path.join( out, 'apart.js' ) ); fs.writeFileSync( path.join( out, 'index.html' ), page( 'app.js', false, '<script>AUTO = { url: "./apart.js" }</script>' ) ); }, false, true ], // the app says where three.auto.js is
 	'esbuild esm': [ esb( 'esm' ), false ], 'esbuild iife': [ esb( 'iife' ), false ],
 	'vite build': [ out => vite.build( { root: app, base: './', logLevel: 'silent', build: { outDir: out, emptyOutDir: true } } ), true ],
 	'vite dev': [ dev( 'vite', 'apart' ), true ], 'vite dev above': [ dev( 'vite', 'above' ), true ],
@@ -120,15 +121,15 @@ async function open( url ) {
 }
 
 let bad = 0;
-function report( name, r, copies ) {
+function report( name, r, copies, comes = copies ) {
 
-	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', copies && three !== 'src' && /stays on WebGL.*(three\.auto|URL|import)|^none/.test( r.auto ) ? 'THE SWITCH DID NOT COME' : '', /^undefined/.test( r.auto ) ? 'THE SWITCH SAYS NOTHING' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
+	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', comes && three !== 'src' && /stays on WebGL.*(three\.auto|URL|import)|^none/.test( r.auto ) ? 'THE SWITCH DID NOT COME' : '', /^undefined/.test( r.auto ) ? 'THE SWITCH SAYS NOTHING' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
 	if ( wrong.length > 0 ) bad ++;
 	console.log( `${ wrong.length > 0 ? 'FAIL' : 'ok  ' } ${ name.padEnd( 20 ) } kernel ${ r.kernel ? 'yes' : 'no ' }  geom ${ r.geom ? 'yes' : 'no ' }  data ${ r.data ? 'yes' : 'no ' }  switch: ${ r.auto }  ${ [ ...wrong, ...r.said ].join( '; ' ) }` );
 
 }
 
-for ( const [ name, [ build, copies ] ] of Object.entries( TOOLS ) ) {
+for ( const [ name, [ build, copies, comes = copies ] ] of Object.entries( TOOLS ) ) {
 
 	if ( only !== null && only.split( ',' ).includes( name ) === false ) continue;
 	const out = path.join( work, name.replaceAll( ' ', '-' ) );
@@ -136,7 +137,7 @@ for ( const [ name, [ build, copies ] ] of Object.entries( TOOLS ) ) {
 	let s;
 	try { s = await build( out ); } catch ( e ) { bad ++; console.log( `FAIL ${ name.padEnd( 20 ) } DOES NOT BUILD: ${ String( e.stderr || e.message ).slice( 0, 300 ) }` ); continue; }
 	serving = out;
-	if ( /^vite.* dev/.test( name ) ) { report( name, await open( `http://localhost:${ port - 1 }${ s.path }` ), copies ); await s.close(); } else report( name, await open( `http://localhost:${ port }/` ), copies );
+	if ( /^vite.* dev/.test( name ) ) { report( name, await open( `http://localhost:${ port - 1 }${ s.path }` ), copies, comes ); await s.close(); } else report( name, await open( `http://localhost:${ port }/` ), copies, comes );
 	if ( name === 'rollup iife' ) report( name + ' file://', await open( pathToFileURL( path.join( out, 'index.html' ) ).href ), false );
 
 }

@@ -27,7 +27,8 @@ class Twin {
 		this.scenes = new WeakMap(); this.all = new WeakMap(); this.names = []; this.offenders = new Set(); this.late = false; // what is known of each scene
 		this.loans = new WeakMap(); // see lent
 		this.slots = new Map(); this.dark = false; this.turn = 0; // see caster
-		this.gpuDrew = new WeakMap(); // target -> [ scene, camera ]: its colour came from WebGPU, its depth did not come
+		this.gpuDrew = new WeakMap(); // target -> [ scene, camera, known, lent, did its depth come too? ]: its colour came from WebGPU
+		this.deep = new WeakSet(); // targets whose depth a later render has asked for
 		this.clear = new WeakMap(); // target -> cleared since anything was drawn
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
 		this.cameras = new WeakMap(); this.contexts = new Map(); this.mirrors = new WeakMap(); this.maps = new WeakMap(); this.pmrems = new WeakMap(); this.floats = {};
@@ -323,9 +324,9 @@ class Twin {
 
 		}
 		const over = this.gpuDrew.get( at );
-		if ( over !== undefined && R.autoClear !== true && ! ( wiped !== undefined && wiped.depth ) && over[ 0 ] !== scene && usesDepth( scene ) ) { // it may want the depth of what WebGPU drew: that is drawn again, here
+		if ( over !== undefined && R.autoClear !== true && ! ( wiped !== undefined && wiped.depth ) && over[ 4 ] === false && over[ 0 ] !== scene && usesDepth( scene ) ) { // it may want the depth of what WebGPU drew: that is drawn again, here, and from now on the depth comes too
 
-			const known = over[ 2 ]; known.why = 'its depth is used by a later render';
+			this.deep.add( at ); if ( this.gate.log.length < 200 ) this.gate.log.push( `${ over[ 2 ].all.scene }: its depth is used by a later render, and comes along from now on` );
 			const auto = R.autoClear; R.autoClear = true; this.glRender( over[ 0 ], over[ 1 ], at, false ); R.autoClear = auto;
 
 		}
@@ -461,13 +462,13 @@ class Twin {
 		this.count.draws += gpu.info.render.drawCalls - calls;
 		render.calls += gpu.info.render.drawCalls - calls; render.triangles += gpu.info.render.triangles - triangles;
 		R.shadowMap.needsUpdate = false;
-		this.gpuDrew.set( at, [ scene, camera, known, known.rest.size === 0 && at !== SCREEN ] ); this.count.gpu ++; known.all.gpu ++;
+		this.gpuDrew.set( at, [ scene, camera, known, known.rest.size === 0 && at !== SCREEN, this.layered( target, known ) ] ); this.count.gpu ++; known.all.gpu ++;
 		return true;
 
 	}
 
 	/** Does WebGPU's picture come as an object in a render of WebGL's? If WebGL draws a part, or if the app wants the depth too. */
-	layered( target, { rest } ) { return rest.size > 0 || target !== null && target.depthTexture !== null; }
+	layered( target, { rest } ) { return rest.size > 0 || target !== null && target.depthTexture !== null || this.deep.has( target || SCREEN ); }
 
 	/** Was there something that WebGPU cannot draw? Then the objects are sorted anew, with those on WebGL's side. */
 	stopped( scene, known ) {

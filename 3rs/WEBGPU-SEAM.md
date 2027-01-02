@@ -445,7 +445,7 @@ target inside the same `render()`. WebGL draws from the first tick, and again in
 - *Lights* get their node by their kind ( `lightNodeOf.js` ): the class may have none, or one of another copy of three/webgpu on the page.
 - *A lost device* ends it for this renderer. The browser tells a frame later; a renderer made afterwards gets a new device.
 
-**A scene in two halves.** What WebGPU cannot draw WebGL draws over and under its picture, by depth. Surfaces with a `polygonOffset` stay with WebGPU: the depth it hands over has the offset in it.
+**A scene in two halves.** What WebGPU cannot draw WebGL draws over and under its picture, by depth. Surfaces with a `polygonOffset` stay with WebGPU: the depth it hands over has the offset in it. The same way serves an app that draws something else over the picture later and wants its depth (water, a gizmo): a target with a `depthTexture` has the depth from the start; for any other, the first such frame is drawn again by WebGL, and from then on the depth comes along.
 
 *Known limit*: where an *opaque* object is WebGL's and WebGPU draws something behind it ( a sky that is a mesh ), objects of WebGPU's in front of it have that background in their antialiased rim, not WebGL's object. The case that would show it: "a road with an offset under stripes, a
 sky behind, beside an object of WebGL's" with a road whose material WebGPU cannot draw. Not fixed, no application has shown it.

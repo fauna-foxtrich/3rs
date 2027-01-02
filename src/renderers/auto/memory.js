@@ -1,7 +1,9 @@
 // 3rs: what WebGPU may take beside WebGL, whose geometry and textures stay where they are: nothing is shared. An app sets it with
 // `globalThis.__3RS.auto = { memory: bytes }`. Asked before a scene's first upload, by what it will need, and at every render after, by what is there.
 
-export const MEMORY = 2 ** 30;
+// Both numbers are judgement. What apps were seen to take at 1920x1080: most under 0.3 GB, the largest that gains 0.8 GB. `deviceMemory` ( GB, rounded, at most 8; not in every browser ) is the
+// machine's memory, and the nearest a page can come to that of its GPU.
+export const MEMORY = /*@__PURE__*/ ( () => globalThis.navigator !== undefined && globalThis.navigator.deviceMemory <= 4 ? 2 ** 29 : 1.5 * 2 ** 30 )();
 
 /** Counts what a device has made and not destroyed: `device.held.bytes`. ( three's own count leaves out the samples of targets, and the pages that the blocks of uniforms share. ) */
 export function countHeld( device ) {
