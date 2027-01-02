@@ -1,5 +1,6 @@
 // The apps of 3rs/test/wild with the twin: pictures at the same moments on stock and with it, how far they differ, which side drew, and why WebGL where it did.
-//   WILD=DIR node 3rs/test/auto/wild.mjs APP... [--variants stock,auto] [--here: a Mac, its own Chrome]
+//   WILD=DIR node 3rs/test/auto/wild.mjs APP... [--variants stock,auto] [--here: a Mac, its own Chrome] [--short 900: so many frames]
+//   ... --time 3 [--variants stock,off,auto]: no pictures, but what a frame takes, in so many rounds in turns: over the frames that stock draws and, in all runs with the twin, WebGPU
 // Two runs of stock differ too where a file came a frame later: --variants stock,stock2,auto shows by how much.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +11,26 @@ const { PNG } = createRequire( path.join( import.meta.dirname, '../../../package
 // elsewhere: WebGL on the GPU, WebGPU in software ( in Chrome on Linux a picture passes from one to the other this way only ): what is drawn by which, not how fast
 const linux = p => p.launch( { executablePath: '/opt/google/chrome/chrome', headless: 'new', protocolTimeout: 0, env: { PATH: '/usr/bin:/bin', HOME: fs.mkdtempSync( '/tmp/auto-' ) }, args: [ '--enable-unsafe-webgpu', '--use-angle=gl-egl', '--use-gl=angle', ...CHROME ] } );
 const argv = process.argv.slice( 2 ), i = argv.indexOf( '--variants' ), variants = i < 0 ? [ 'stock', 'auto' ] : argv[ i + 1 ].split( ',' );
-for ( const name of argv.filter( a => APPS[ a ] ) ) {
+if ( process.env.UNTIL ) { const left = Number( process.env.UNTIL ) * 1000 - Date.now(); setTimeout( () => { console.log( 'over the time' ); process.kill( process.pid, 'SIGTERM' ); }, left ); } // with its Chrome
+const rounds = argv.includes( '--time' ) ? Number( argv[ argv.indexOf( '--time' ) + 1 ] ) : 0;
+const mean = a => a.reduce( ( s, x ) => s + x, 0 ) / a.length, mid = a => a.toSorted( ( x, y ) => x - y )[ a.length >> 1 ];
+for ( const name of rounds ? argv.filter( a => APPS[ a ] ) : [] ) {
+
+	const runs = [];
+	for ( let round = 0; round < rounds; round ++ ) for ( let i = 0; i < variants.length; i ++ ) {
+
+		const v = variants[ ( i + round ) % variants.length ], t = Date.now(), r = await session( name, APPS[ name ], v, null, here ? chrome : linux, true );
+		runs.push( { v, js: r.js, done: r.done, calls: r.calls, sides: r.sides } );
+		console.log( `   ${ v }: ${ r.js.length } frames, ${ ( ( Date.now() - t ) / 1000 ).toFixed( 0 ) } s` + ( r.auto || [] ).map( a => a.scenes ? '; ' + a.log.slice( 0, 4 ).join( ' | ' ) + '; ' + a.scenes.map( s => `${ s.why || 'WebGPU ' + s.gpu }${ s.rest ? ` ( ${ s.rest } objects by WebGL: ${ s.mixed.join( ', ' ) } )` : '' }` ).join( '; ' ).slice( 0, 500 ) : '; ' + a.join( ' | ' ) ).join( '' ) + r.notes.filter( n => /BROKE|pageerror/.test( n ) ).join( ' ' ) );
+
+	}
+	fs.writeFileSync( path.join( process.env.WILD, name, 'auto-times.json' ), JSON.stringify( runs ) );
+	const n = Math.min( ...runs.map( r => r.js.length ) ), all = [ ...Array( n ).keys() ].filter( i => runs.every( r => r.v === 'auto' ? r.sides[ i ] && r.sides[ i ][ 0 ] > 0 : r.calls[ i ] > 0 ) );
+	console.log( `${ name }: ${ all.length } of ${ n } frames, ${ mean( all.map( i => runs.find( r => r.v === 'stock' ).calls[ i ] ) ).toFixed( 0 ) } draws each in stock` );
+	for ( const k of [ 'done', 'js' ] ) for ( const v of variants ) { const rs = runs.filter( r => r.v === v ).map( r => all.map( i => r[ k ][ i ] ) ); console.log( `   ${ k === 'done' ? 'whole frame' : 'JavaScript ' } ${ v.padEnd( 5 ) } mean ${ mid( rs.map( mean ) ).toFixed( 2 ) } ms ( runs ${ rs.map( r => mean( r ).toFixed( 2 ) ).join( ', ' ) } ), median ${ mid( rs.map( mid ) ).toFixed( 2 ) }` ); }
+
+}
+for ( const name of rounds ? [] : argv.filter( a => APPS[ a ] ) ) {
 
 	const shots = path.join( process.env.WILD, name, 'shots' ), res = {}; fs.mkdirSync( shots, { recursive: true } );
 	for ( const v of variants ) {
@@ -18,7 +38,7 @@ for ( const name of argv.filter( a => APPS[ a ] ) ) {
 		const t = Date.now(), r = res[ v ] = await session( name, APPS[ name ], v, shots, here ? chrome : linux, false, process.env.DEBUG ? async page => { const t = setInterval( () => Promise.race( [ page.evaluate( () => JSON.stringify( [ ECO.js?.length, ECO.sums?.length, ECO.pending?.(), ECO.sides?.slice( - 3 ), ECO.auto?.(), ECO.out.slice( - 2 ) ] ) ), new Promise( r => setTimeout( r, 8000, 'the page is busy' ) ) ] ).then( s => console.log( String( s ).slice( 0, 700 ) ), () => {} ), 10000 ); return () => clearInterval( t ); } : null );
 		const drew = ( r.sides || [] ).reduce( ( n, [ gpu, gl ] ) => { n[ gpu && gl ? 2 : gpu ? 0 : gl ? 1 : 3 ] ++; return n; }, [ 0, 0, 0, 0 ] );
 		console.log( `${ name } ${ v }: ${ r.frames } frames, ${ Math.round( ( Date.now() - t ) / 1000 ) } s, ${ Object.keys( r.shots ).length } pictures${ r.sides ? `; frames by WebGPU ${ drew[ 0 ] }, both ${ drew[ 2 ] }, WebGL ${ drew[ 1 ] }, none or not ready ${ drew[ 3 ] }` : '' }` );
-		for ( const a of r.auto || [] ) console.log( '   ' + ( Array.isArray( a ) ? a.join( ' | ' ) : `${ a.gpu } renders by WebGPU, ${ a.gl } by WebGL${ a.dead ? ', DEAD: ' + a.dead : '' }; ${ a.log.slice( 0, 12 ).join( ' | ' ).slice( 0, 900 ) }\n      ` + a.scenes.map( s => `${ s.scene }: ${ s.why || 'WebGPU ' + s.gpu + ' times' }${ s.not.length ? ' ( not when ' + s.not.join( ', ' ) + ' )' : '' }` ).join( '; ' ).slice( 0, 1200 ) ) );
+		for ( const a of r.auto || [] ) console.log( '   ' + ( Array.isArray( a ) ? a.join( ' | ' ) : `${ a.gpu } renders by WebGPU, ${ a.gl } by WebGL${ a.dead ? ', DEAD: ' + a.dead : '' }; ${ a.log.slice( 0, 12 ).join( ' | ' ).slice( 0, 900 ) }\n      ` + a.scenes.map( s => `${ s.scene }: ${ s.why || 'WebGPU ' + s.gpu + ' times' }${ s.rest ? ` with ${ s.rest } objects by WebGL: ${ s.mixed.join( ', ' ) }` : '' }${ s.not.length ? ' ( not when ' + s.not.join( ', ' ) + ' )' : '' }` ).join( '; ' ).slice( 0, 1200 ) ) );
 		for ( const l of [ ...r.out.filter( l => /^(error|rejection|throw|console\.(error|warn))/.test( l ) ).slice( 0, 6 ), ...r.notes.filter( l => /BROKE|pageerror/.test( l ) ) ] ) console.log( '   ' + l.slice( 0, 300 ) );
 
 	}

@@ -102,7 +102,7 @@ export async function session( name, app, variant, shots, launch = null, timed =
 		let seen = null;
 		const p = {
 			page, variant, call, width, height,
-			tick: async ( n = 1 ) => { for ( let i = n; i > 0; i -= 120 ) await call( 'play', Math.min( i, 120 ) ); frame += n; if ( frame >= SHORT && ! timed ) throw SHORT; },
+			tick: async ( n = 1 ) => { for ( let i = n; i > 0; i -= 120 ) await call( 'play', Math.min( i, 120 ) ); frame += n; if ( frame >= SHORT ) throw SHORT; },
 			key: async ( code, frames = 1 ) => { await call( 'key', code, true ); await p.tick( frames ); await call( 'key', code, false ); await p.tick( 1 ); },
 			down: code => call( 'key', code, true ), up: code => call( 'key', code, false ),
 			move: ( x, y ) => call( 'move', x, y ), turn: ( x, y ) => call( 'turn', x, y ), press: b => call( 'button', true, b ), release: b => call( 'button', false, b ), wheel: d => call( 'wheel', d ),

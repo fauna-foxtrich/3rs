@@ -88,7 +88,7 @@ window.run = async ( name, pictures ) => {
 		const done = () => { if ( ! auto ) return n > 3; if ( gate.twin === null ) return false; const p = gate.twin.report(); return n > 400 || ( c.want === 'gl' ? p.scenes.some( s => s.why !== null || s.not.length > 0 ) : p.scenes.filter( s => s.ready.length ).length >= 1 && p.scenes.every( s => s.why !== null || s.ready.length || s.gpu === 0 && s.scene !== 'x' ) && p.gpu > 2 ) && n > 12; };
 		while ( ! done() ) { n ++; await turn(); c.frame(); if ( auto && gate.log.some( l => /stays on/.test( l ) ) ) break; }
 		for ( let i = 0; i < 40; i ++ ) { await turn(); c.frame(); }
-		if ( c.late ) { c.late(); if ( c.later ) for ( let i = 0; i < ( auto ? 30 : 1 ); i ++ ) { await turn(); c.frame(); } }
+		if ( c.late ) { c.late(); if ( c.later ) for ( let i = 0; i < ( auto ? 5 : 1 ); i ++ ) { await turn(); c.frame(); } }
 		const before = auto && gate.twin ? gate.twin.report() : null; c.frame(); const data = read( r, c ).slice(), after = auto && gate.twin ? gate.twin.report() : null;
 		const out = { data, n, side: after ? after.mixed > before.mixed ? 'mix' : ( after.gpu > before.gpu ? after.gl > before.gl ? 'both' : 'gpu' : 'gl' ) : 'gl', after, log: gate ? gate.log : [], want: c.want, why: c.why, not: c.not, edges: c.edges || 0.005 }; // the share of pixels that may differ by more than 16: the samples of a pixel lie elsewhere, so edges do
 		if ( c.end ) c.end();
