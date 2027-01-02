@@ -212,7 +212,7 @@ for ( const list of [ mutants, pool, record, recordPool, notes, values, valuesPo
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
 fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true } ); fs.copyFileSync( path.join( root, 'package.json' ), path.join( tmp, 'package.json' ) );
-const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
+const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how, ...( process.argv.includes( '--draws' ) ? [ '--draws' ] : [] ) ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
 const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
 if ( process.argv.includes( '--pipestate' ) ) lists.splice( 0, lists.length, [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ] );
 else if ( process.argv.includes( '--kinds' ) ) lists.splice( 0, lists.length, [ kinds, process.argv.includes( '--short' ) ? [ '--only', Object.keys( kindCases ).join() ] : [ '--random', '30' ] ] );

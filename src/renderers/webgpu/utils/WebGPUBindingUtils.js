@@ -182,6 +182,7 @@ class WebGPUBindingUtils {
 
 		}
 
+		if ( bindingsData.entry !== undefined && bindingsData.group !== bindGroupGPU ) bindingsData.entry.good = false; // 3rs: src/wasm/bundles.js
 		bindingsData.group = bindGroupGPU;
 
 	}
@@ -309,7 +310,7 @@ class WebGPUBindingUtils {
 	 * @param {GPUBindGroupLayout} layoutGPU - The GPU bind group layout.
 	 * @return {GPUBindGroup} The GPU bind group.
 	 */
-	createBindGroup( bindGroup, layoutGPU ) {
+	createBindGroup( bindGroup, layoutGPU, place = null ) { // 3rs: `place`: another one for the object's uniform block
 
 		const backend = this.backend;
 		const device = backend.device;
@@ -325,7 +326,7 @@ class WebGPUBindingUtils {
 
 				const bindingData = backend.get( binding );
 
-				const resource = bindingData instanceof PooledBlock ?
+				const resource = place !== null ? place : bindingData instanceof PooledBlock ?
 					{ buffer: bindingData.page.buffer, offset: bindingData.offset, size: bindingData.size } : { buffer: bindingData.buffer };
 
 				_bindGroupDescriptor.entries.push( { binding: bindingPoint, resource } );

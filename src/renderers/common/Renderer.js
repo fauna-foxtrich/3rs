@@ -3,6 +3,7 @@ import Animation from './Animation.js';
 import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
+import { taking, bundlesList, bundlesTake, bundlesPause, bundlesResume, bundlesSpoil, bundlesNested } from '../../wasm/bundles.js';
 import { stockBeforeRender, stockAfterRender } from '../../wasm/mv.js';
 import { materialWritten } from '../../wasm/pipestate.js';
 import RenderObjects from './RenderObjects.js';
@@ -44,6 +45,7 @@ import { reference } from '../../nodes/accessors/ReferenceNode.js';
 import { highpModelNormalViewMatrix, highpModelViewMatrix } from '../../nodes/accessors/ModelNode.js';
 import { context } from '../../nodes/core/ContextNode.js';
 import { error, warn, warnOnce, yieldToMain } from '../../utils.js';
+import { choose, clusteredFor, crowded } from '../../wasm/lights.js'; // 3rs: last. Earlier, three's shared nodes would be made in another order, and its shaders be written otherwise
 
 const _scene = /*@__PURE__*/ new Scene();
 const _drawingBufferSize = /*@__PURE__*/ new Vector2();
@@ -914,6 +916,7 @@ class Renderer {
 				const material = scene.overrideMaterial || object.material;
 
 				const renderObject = this._objects.get( object, material, scene, camera, renderList.lightsNode, renderContext, renderContext.clippingContext );
+				if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs
 
 				const { fragmentShader, vertexShader } = renderObject.getNodeBuilderState();
 
@@ -1173,6 +1176,7 @@ class Renderer {
 			}
 
 			this.drawingPipeline.finishRenderList( renderList );
+			choose( this, sceneRef, camera, renderList.lightsNode ); // 3rs
 
 			//
 
@@ -1213,6 +1217,7 @@ class Renderer {
 
 			if ( this.opaque === true && opaqueObjects.length > 0 ) this._renderObjects( opaqueObjects, camera, sceneRef, lightsNode );
 			if ( this.transparent === true && transparentObjects.length > 0 ) this._renderTransparents( transparentObjects, transparentDoublePassObjects, camera, sceneRef, lightsNode );
+			lightsNode._clustered = null; // 3rs: each item has its node
 
 		} finally {
 
@@ -1267,7 +1272,9 @@ class Renderer {
 
 			try {
 
-				const renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
+				let renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
+				if ( item.lightsNode.isClusteredLights === true && crowded( renderObject, item.lightsNode, this.backend ) ) renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode.three, item.renderContext, item.clippingContext, item.passId ); // 3rs
+				if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs
 				renderObject.drawRange = item.object.geometry.drawRange;
 				renderObject.group = item.group;
 
@@ -2106,6 +2113,7 @@ class Renderer {
 
 		userRan(); // 3rs: a render of its own, whoever asked for it
 
+		bundlesNested( this ); // 3rs
 		const previousRenderId = nodeFrame.renderId;
 		const previousRenderContext = this._currentRenderContext;
 		const previousRenderObjectFunction = this._currentRenderObjectFunction;
@@ -2249,6 +2257,7 @@ class Renderer {
 		if ( projected === 0 ) this.drawingPipeline.project( scene, camera, 0, renderList, renderContext.clippingContext );
 
 		this.drawingPipeline.finishRenderList( renderList );
+		const clusteredBefore = choose( this, scene, camera, renderList.lightsNode ); // 3rs
 
 		if ( this.sortObjects === true && projected !== 2 ) {
 
@@ -2351,6 +2360,7 @@ class Renderer {
 		this._currentRenderBundle = previousRenderBundle;
 
 		this.lighting.finishRender( scene );
+		lightsNode._clustered = clusteredBefore; // 3rs
 
 		//
 
@@ -3430,6 +3440,7 @@ class Renderer {
 
 		const nodeFrame = this._nodes.nodeFrame;
 
+		bundlesNested( this ); // 3rs
 		const previousRenderId = nodeFrame.renderId;
 
 		//
@@ -3863,7 +3874,9 @@ class Renderer {
 
 		const outer = recordList( this._currentRenderContext, renderList, ( this._currentRenderObjectFunction === this.renderObject || isShadowFunction( this._currentRenderObjectFunction ) ) && this.renderObject === Renderer.prototype.renderObject );
 
-		for ( let i = 0, il = renderList.length; i < il; i ++ ) {
+		const was = bundlesPause();
+
+		if ( bundlesList( this, this._currentRenderObjectFunction, renderList, camera, scene, lightsNode, passId ) === false ) for ( let i = 0, il = renderList.length; i < il; i ++ ) {
 
 			const { object, geometry, material, group, clippingContext } = renderList[ i ];
 
@@ -3871,6 +3884,7 @@ class Renderer {
 
 		}
 
+		bundlesResume( was );
 		recordListEnd( outer );
 
 	}
@@ -4274,7 +4288,11 @@ class Renderer {
 	 */
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
-		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
+		if ( lightsNode._clustered && this._currentRenderBundle === null ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
+
+		let renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
+		if ( lightsNode.isClusteredLights === true && crowded( renderObject, lightsNode, this.backend ) ) renderObject = this._objects.get( object, material, scene, camera, lightsNode.three, this._currentRenderContext, clippingContext, passId ); // 3rs
+		if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs: three's from here ( src/wasm/bundles.js )
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;
 
@@ -4356,7 +4374,7 @@ class Renderer {
 
 		if ( this._pipelines.isReady( renderObject ) ) {
 
-			this.backend.draw( renderObject, this.info );
+			if ( taking === false || bundlesTake( renderObject ) === false ) this.backend.draw( renderObject, this.info ); // 3rs: ( src/wasm/bundles.js )
 
 			if ( refreshType !== RenderObjectRefreshType.NONE ) {
 
@@ -4388,6 +4406,8 @@ class Renderer {
 	 * @param {string} [passId] - An optional ID for identifying the pass.
 	 */
 	_createObjectPipeline( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
+
+		if ( lightsNode._clustered ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
 
 		// Store work items instead of promises - will be processed sequentially.
 		// The side is stored since the renderer might have changed it temporarily.

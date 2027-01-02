@@ -24,7 +24,7 @@ pub struct Record {
     pub half: [[f64; W + N]; 2],
     pub bytes: [f32; W + 12], // the next world matrix, and the normal matrix as three columns of vec4 (the fourth is never written)
     pub values: u32,          // address of its Values (0: none)
-    pub pad: u32,
+    pub behind: u32,          // P_*: shown since bundle_turn published it, and not yet in `binding.values` (the glue's)
 }
 
 /// The plain values of a material as one builder state reads them (src/wasm/recordValues.js, V_*). Followed by two halves of `Layout::size` f64: what
@@ -293,6 +293,83 @@ pub unsafe extern "C" fn record_put(list: *const u32, n: usize) {
         }
         i += 1;
     }
+}
+
+/// Organ "bundles" (src/wasm/bundles.js): what the kernel needs of an object that is drawn from a list whose draws are known. I_* there.
+#[repr(C)]
+pub struct Item {
+    pub record: u32,
+    pub block: u32, // address of its uniform block in the pool's page (0: it is not copied to a position)
+    pub size: u32,  // bytes of it, a multiple of 16
+    pub dirty: u32, // address of the page's bytes for the chunks the block lies in
+    pub chunks: u32,
+    pub face: u32, // the front face its pipeline has: 1 clockwise, 0 not, 2 it has none
+    pub still: u32, // bit 0: its last turn found it where it was. Bit 1 is the glue's
+}
+
+/// The turns of `n` objects of which nothing but the matrix can have changed. `list`: addresses of Items.
+/// Moved ones are published, into the page. `out`: how many moved, the last of them, then the refused ones. Returns how many those are.
+#[no_mangle]
+pub unsafe extern "C" fn bundle_turn(list: *const u32, n: usize, out: *mut u32) -> usize {
+    let (mut moved, mut last, mut refused) = (0, 0, 0);
+    let mut i = 0;
+    while i < n {
+        let it = &mut *(*list.add(i) as usize as *mut Item);
+        let r = &mut *(it.record as usize as *mut Record);
+        let was = r.version;
+        run(r);
+        let other = r.rversion != was && it.face != 2 && (r.flags & K_CW != 0) != (it.face == 1);
+        if (r.result != S_SAME && r.result != S_MOVED) || other {
+            *out.add(2 + refused) = i as u32;
+            refused += 1;
+        } else if r.result == S_MOVED {
+            r.version = r.rversion;
+            r.result = S_SAME;
+            r.flags ^= K_HALF | K_DUE;
+            r.behind |= r.parts;
+            put(r);
+            core::ptr::write_bytes(it.dirty as usize as *mut u8, 1, it.chunks as usize);
+            moved += 1;
+            last = i as u32;
+            it.still &= !1;
+        } else {
+            it.still |= 1;
+        }
+        i += 1;
+    }
+    *out = moved;
+    *out.add(1) = last;
+    refused
+}
+
+/// Copies the blocks of `n` Items to the positions from `to` on, `stride` bytes each; `dirty` has a byte for each position. 1: one of them is not what it was.
+#[no_mangle]
+pub unsafe extern "C" fn bundle_put(list: *const u32, n: usize, mut to: *mut u32, stride: usize, dirty: *mut u8) -> u32 {
+    use core::arch::wasm32::*;
+    let mut any = 0;
+    let mut i = 0;
+    while i < n {
+        let it = &*(*list.add(i) as usize as *const Item);
+        if it.block != 0 {
+            let (mut a, mut b) = (it.block as usize as *const v128, to as *mut v128);
+            let end = a.byte_add(it.size as usize);
+            let mut d = u32x4_splat(0);
+            while a != end {
+                let v = v128_load(a);
+                d = v128_or(d, v128_xor(v, v128_load(b)));
+                v128_store(b, v);
+                a = core::hint::black_box(a.add(1));
+                b = b.add(1);
+            }
+            if v128_any_true(d) {
+                *dirty.add(i) = 1;
+                any = 1;
+            }
+        }
+        to = to.byte_add(stride);
+        i += 1;
+    }
+    any
 }
 
 /// Organ "pipestate" (src/wasm/pipestate.js): what of a material its pipelines depend on. `kinds`: two bits a value, for what is not a number.

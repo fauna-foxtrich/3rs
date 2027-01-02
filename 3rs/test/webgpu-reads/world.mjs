@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeStub } from '../../bench-webgpu/stub.js';
+import { makeExpander } from '../webgpu-draws/expand.mjs';
 import { makeGL } from '../first-touch/gl.mjs';
 
 let rafs = [];
@@ -16,11 +17,14 @@ for ( const k of [ 'ImageBitmap', 'HTMLImageElement', 'HTMLCanvasElement', 'HTML
 
 export const load = tree => import( pathToFileURL( path.join( tree, 'src/Three.WebGPU.js' ) ).href );
 
-// mode, see the stub: 'record' or 'resolve'. pool: with the uniform pool (3rs/reports/webgpu-plan.md), for 'resolve' only
+// mode, see the stub: 'record', 'resolve', or 'draws': the log then has passes of logical draws in place of calls ( ../webgpu-draws ); wrap( device, declare ) may stand between the renderer and the device.
+// pool: with the uniform pool (3rs/reports/webgpu-plan.md), for 'resolve' only
 // webgl2: the renderer's fallback backend, on the recording WebGL2 context of the first-touch suite
-export async function play( T, program, { frames = 6, webgl2 = false, mode = 'record', pool = false } = {} ) {
+export async function play( T, program, { frames = 6, webgl2 = false, mode = 'record', pool = false, wrap = null } = {} ) {
 
-	const stub = makeStub( mode ), log = stub.log;
+	let told = null; const stub = makeStub( mode, mode === 'draws' ? ( ...a ) => told.seen( ...a ) : null ), log = stub.log;
+	if ( mode === 'draws' ) { told = makeExpander( log ); wrap?.( stub.device, told.declare ); }
+	( globalThis.__3RS ??= {} ).declareDraws = told?.declare; // how the renderer says what a draw of many objects stands for
 	const canvas = { width: 320, height: 180, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: () => null };
 	stub.context.canvas = canvas; rafs = [];
 	const calls = { push: e => log.push( e.join( ' ' ) ) };
@@ -43,7 +47,7 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 	}
 
 	P.end?.(); await null;
-	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null;
+	log.scene = P.scene; log.counts = stub.counts; log.pool = renderer.backend.uniformPool ?? null; log.stats = told?.stats;
 	return log;
 
 }

@@ -1,6 +1,8 @@
 // WebGPURenderer: what user code may do to an object while it is drawn, on r187 and on this tree, call for call.
 //   node 3rs/test/webgpu-reads/run.mjs [--only name,name] [--random 200 [--seed 1]] [--webgl2] [--pool] [--tree DIR] [--log]     Exit 1 on any difference.
 //   --pool: this tree with the uniform pool on; uniform bytes are then compared as each draw of each submit reads them, not write by write (stub.js, 'resolve')
+//   --draws [--order free]: not the calls are compared but what they draw, one logical draw per object ( 3rs/WEBGPU-SEAM.md, "The draw oracle" ). With or without --pool.
+//     --fast batch|gather|bundle[,…]: the toy fast path of ../webgpu-draws stands between this tree and the device, so that its calls are others than stock's
 //   --no-record: with the draw records off ( the pipeline states with them ); --no-pipestate: only those; --coverage: what the kernel answered for, case by case ( 3rs/WEBGPU-SEAM.md )
 //   --late N: the module of the draw records ( webgpu.wasm ) is not there for the first N render lists, as when it is fetched
 //   --meet: of the random programs only those of meet.mjs
@@ -20,6 +22,8 @@ import { meetProgram } from './meet.mjs';
 import { kindCases, kindProgram, kindFloor } from './kinds.mjs';
 import { valueCases, valueProgram, valueFloor } from './values.mjs';
 import { load, play, differ } from './world.mjs';
+import { compare } from '../webgpu-draws/compare.mjs';
+import { fastPath } from '../webgpu-draws/fastpath.mjs';
 import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
 const args = process.argv.slice( 2 ), opt = ( k, d ) => { const i = args.indexOf( '--' + k ); return i < 0 ? d : args[ i + 1 ]; };
@@ -44,9 +48,11 @@ if ( late > 0 ) { const load = slab.loadOrgan; slab.loadOrgan = ( name, src ) =>
 const off = args.includes( '--no-record' );
 const without = opt( 'off', null ); // one part of the draw records, see kinds.mjs
 if ( off ) globalThis.__3RS.off = [ 'record' ]; else if ( without ) globalThis.__3RS.off = [ 'record-' + without ];
+( globalThis.__3RS.off ??= [] ).push( 'bundles' ); // its calls are others on purpose: ../webgpu-bundles compares what they draw
 if ( args.includes( '--no-pipestate' ) ) ( ( globalThis.__3RS ??= {} ).off ??= [] ).push( 'pipestate' );
 const pipesOn = ! off && ! args.includes( '--no-pipestate' ) && ! args.includes( '--webgl2' ); // WebGL has no such pipelines
-const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: pool ? 'resolve' : 'record' };
+const pool = args.includes( '--pool' ), how = { webgl2: args.includes( '--webgl2' ), mode: args.includes( '--draws' ) ? 'draws' : pool ? 'resolve' : 'record' };
+const draws = how.mode === 'draws', tally = {}, order = opt( 'order', 'exact' ), fast = opt( 'fast', null ), did = {}; if ( draws && how.webgl2 || ! draws && fast ) throw new Error( '--draws is for the WebGPU backend, --fast for --draws' );
 const REFUSED = 'ERROR destroyed uniform buffer in a submit;';
 let pooled = 0, refused = 0, writes = [ 0, 0 ], bad = 0, n = 0, threw = 0;
 const all = Object.entries( pool ? { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases, ...poolCases } : { ...cases, ...recordCases, ...pipeCases, ...kindCases, ...nodeCases, ...valueCases } ), first = + opt( 'seed', 1 );
@@ -55,8 +61,10 @@ if ( args.includes( '--values' ) ) for ( let i = all.length - 1; i >= 0; i -- ) 
 if ( args.includes( '--meet' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if ( ! all[ i ][ 0 ].startsWith( 'randomMeet' ) ) all.splice( i, 1 );
 for ( const [ name, c ] of all ) {
 
+	if ( /gather/.test( fast ) && name === 'nodNestedOnce' ) continue; // all its objects lie on each other ( stock's shared nodes in a render inside a render ), and the toy moves them without asking: the oracle says so, rightly
+	if ( fast && ! pool && name === 'disposals' ) continue; // the toy would copy from a uniform buffer that is destroyed before the submit ( stock submits it too, and loses the frame )
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
-	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, b = await play( N, c, { ...how, pool } ), moved = coverage.moved - was.moved;
+	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, b = await play( N, c, { ...how, pool, wrap: fast && ( ( device, declare ) => fastPath( device, { do: fast.split( ',' ), declare, did } ) ) } ), moved = coverage.moved - was.moved;
 	const nodes = Object.fromEntries( Object.entries( nodeCoverage ).map( ( [ k, v ] ) => [ k, v - had[ k ] ] ) );
 	if ( args.includes( '--coverage' ) && nodes.nodes + nodes.quick + nodes.declined > 0 ) console.log( name, 'nodes:', Object.entries( nodes ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
 	if ( nodeFloor[ name ] !== undefined && ! off && ! without && [ nodes.quick, nodes.quick + nodes.nodes, moved ].some( ( v, i ) => v < nodeFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'of node materials the kernel answered for', nodes.quick, 'quick,', nodes.nodes, 'other turns,', moved, 'moved only' ); }
@@ -73,22 +81,24 @@ for ( const [ name, c ] of all ) {
 		// ( a pass whose render threw stays open until the next disposal: WebGPUUniformPool.destroy )
 		// between two frames nothing may be under way, and what is free must be on a page that lives: else memory grows, or a later draw reads nothing
 
-		const { open, leaving, free, pages, detached } = b.pool, threwToo = [ a, b ].every( x => x.some( l => l.startsWith( 'THROWS' ) ) ), wrong = [ open.size && ! threwToo && 'open ' + open.size, leaving.length && 'leaving ' + leaving.length, [ ...free.values() ].flat().some( s => ! pages.includes( s.page ) ) && 'free slots without a page', pages.some( p => p.used < 0 ) && 'more given back than taken', [ ...detached ].some( d => ! pages.includes( d.page ) ) && 'a detached block without a page' ].filter( Boolean );
+		const { open, leaving, free, pages, detached } = b.pool, threwToo = [ a, b ].every( x => x.some( l => typeof l === 'string' && l.startsWith( 'THROWS' ) ) ), wrong = [ open.size && ! threwToo && 'open ' + open.size, leaving.length && 'leaving ' + leaving.length, [ ...free.values() ].flat().some( s => ! pages.includes( s.page ) ) && 'free slots without a page', pages.some( p => p.used < 0 ) && 'more given back than taken', [ ...detached ].some( d => ! pages.includes( d.page ) ) && 'a detached block without a page' ].filter( Boolean );
 		if ( wrong.length ) { bad ++; console.log( name, 'the case itself leaves the pool with', wrong.join( ', ' ) ); }
 
 		// disposed while drawn: three submits a destroyed buffer, WebGPU refuses the submit and the frame is lost. A slot of a page is still
 		// there and holds what stock would have shown
 
-		if ( disposedWhileDrawn[ name ] !== undefined && ( ! a.some( l => l.startsWith( REFUSED ) ) || b.some( l => l.startsWith( REFUSED ) ) ) ) { bad ++; console.log( name, 'is not the known difference any more ( TEST-DEVIATIONS.md )' ); }
+		if ( ! draws && disposedWhileDrawn[ name ] !== undefined && ( ! a.some( l => l.startsWith( REFUSED ) ) || b.some( l => l.startsWith( REFUSED ) ) ) ) { bad ++; console.log( name, 'is not the known difference any more ( TEST-DEVIATIONS.md )' ); }
 		// ( the bytes are compared all the same, those of random programs too; a draw refused here must be refused in stock as often )
 
 		const strip = l => { let t = 0; while ( l !== undefined && l.startsWith( REFUSED ) ) { l = l.slice( REFUSED.length ); t ++; } return [ l, t ]; };
-		for ( let k = 0; k < a.length; k ++ ) { const [ x, s ] = strip( a[ k ] ), [ y, t ] = strip( b[ k ] ); if ( s === 0 || t > s ) continue; a[ k ] = x; b[ k ] = y; if ( s > t ) refused ++; }
+		if ( ! draws ) for ( let k = 0; k < a.length; k ++ ) { const [ x, s ] = strip( a[ k ] ), [ y, t ] = strip( b[ k ] ); if ( s === 0 || t > s ) continue; a[ k ] = x; b[ k ] = y; if ( s > t ) refused ++; }
 
 	}
 
-	const i = differ( a, b ); n ++;
-	const odd = a.find( l => /^(THROWS|ERROR)/.test( l ) );
+	const unlike = draws ? compare( a, b, { order, tally } ) : null, i = draws ? - 1 : differ( a, b ); n ++;
+	if ( unlike !== null ) { bad ++; console.log( `${name} DIFFERENT ${unlike}` ); }
+	for ( const k in b.stats ) did[ k ] = ( did[ k ] ?? 0 ) + b.stats[ k ];
+	const odd = a.find( l => typeof l === 'string' && /^(THROWS|ERROR)/.test( l ) );
 	if ( odd && name.startsWith( 'random' ) ) threw ++; else if ( odd && odd !== 'THROWS mine' ) { bad ++; console.log( name, 'the case itself fails in r187:', odd ); }
 	if ( i >= 0 ) { bad ++; console.log( `${name} DIFFERENT at ${i} of ${a.length}, frame ${a.slice( 0, i ).filter( l => l.startsWith( 'frame ' ) ).length - 1}\n  r187: ${String( a[ i ] ).slice( 0, 260 )}\n  here: ${String( b[ i ] ).slice( 0, 260 )}` ); } else if ( args.includes( '--log' ) ) console.log( name, 'same', a.length );
 
@@ -101,7 +111,8 @@ for ( const [ name, c ] of all ) {
 
 }
 
-if ( pool ) { console.log( `uniform writes: ${writes[ 0 ]} -> ${writes[ 1 ]}, ${pooled} by the pool; ${refused} draws of destroyed buffers in stock only` ); if ( pooled === 0 ) { bad ++; console.log( 'the pool never ran' ); } }
+if ( draws ) console.log( `logical draws: ${tally.draws} in both, ${tally.free} of them free to change places; order ${order === 'free' ? `relaxed in ${tally.runs} runs, ${tally.moved} draws elsewhere than in stock` : 'exact'}; ${tally.refused} of destroyed buffers in stock only. Here: ${JSON.stringify( did )}` );
+if ( pool && ! draws ) { console.log( `uniform writes: ${writes[ 0 ]} -> ${writes[ 1 ]}, ${pooled} by the pool; ${refused} draws of destroyed buffers in stock only` ); if ( pooled === 0 ) { bad ++; console.log( 'the pool never ran' ); } }
 if ( project !== null ) { const { coverage: c, projectStats: p } = project; console.log( `projections: ${c.handled} by the kernel ( ${p.shadows} shadow maps ), ${c.declined} three's ( ${p.small} of them quads ); ${p.items} items from its rows, ${p.stock} positions three's, ${p.resumes} walks finished by three, ${p.sorts} sorted` ); if ( ! only && ( c.handled < 4 * ( c.declined - p.small ) || p.sorts === 0 || p.shadows === 0 ) ) { bad ++; console.log( 'the projection went to three too often' ); } }
 console.log( `records: ${coverage.handled} turns answered by the kernel ( ${coverage.moved} moved ), ${coverage.declined} by three` );
 console.log( `node materials: ${nodeCoverage.quick} turns quick, ${nodeCoverage.nodes} with three's nodes ( ${nodeCoverage.loud} with callbacks per object ), ${nodeCoverage.back} given back, ${nodeCoverage.declined} three's` );

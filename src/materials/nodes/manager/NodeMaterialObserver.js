@@ -1141,6 +1141,12 @@ class NodeMaterialObserver {
 
 	}
 
+	geometryNote( geometry ) {
+
+		return this.getNote( _geometryNotes, geometry );
+
+	}
+
 	/**
 	 * Is the matrix all that has changed since the record was made? ( Or values of the material that are in wasm memory: src/wasm/recordValues.js )
 	 *
@@ -1304,8 +1310,9 @@ class NodeMaterialObserver {
 	 *
 	 * @param {RenderObject} renderObject - The render object.
 	 * @param {number} before - The epoch when the refresh began.
+	 * @param {boolean} [late=false] - Whether three has found nothing to refresh ( `recordLearn` ).
 	 */
-	learn( renderObject, before ) {
+	learn( renderObject, before, late = false ) {
 
 		if ( epoch !== before || this.hasAnimation ) return;
 		if ( this.hasNode ) { if ( renderObject.material.isShadowPassMaterial === true ) this.learnShadow( renderObject ); return; }
@@ -1313,7 +1320,7 @@ class NodeMaterialObserver {
 		const data = this.renderObjects.get( renderObject ), { material, geometry, scene, context } = renderObject;
 		if ( data === undefined ) return;
 
-		if ( recordLearn( renderObject, this.refreshUniforms, data, material, renderObject.renderer.backend ) === false ) return;
+		if ( recordLearn( renderObject, this.refreshUniforms, data, material, renderObject.renderer.backend, late ) === false ) return;
 
 		let { record } = data;
 		if ( record === undefined ) record = data.record = { environmentRotation: new Euler() };
@@ -1408,6 +1415,38 @@ class NodeMaterialObserver {
 		this.getLightsData( lightsNode.getBuiltinLights(), cached.lightsData );
 
 		return cached.lightsData;
+
+	}
+
+	/**
+	 * The same, if somebody has asked in this render. To ask earlier than three does would be seen: lights may change after that.
+	 *
+	 * @param {LightsNode} lightsNode - The lights node.
+	 * @param {number} renderId - The render ID.
+	 * @return {?Array<Object>} The lights, or null.
+	 */
+	lightsAsked( lightsNode, renderId ) {
+
+		const cached = _lightsCache.get( lightsNode );
+		return cached !== undefined && cached.renderId === renderId ? cached.lightsData : null;
+
+	}
+
+	// 3rs: what `equals` does once per render, for the notes of src/wasm/bundles.js. Return the version.
+
+	materialOnce( material, renderId ) {
+
+		const data = this.getMaterialData( material );
+		if ( data._renderId !== renderId ) { data._renderId = renderId; if ( this.equalsMaterialData( material, data ) === false ) data._version ++; }
+		return data._version;
+
+	}
+
+	geometryOnce( geometry, renderId ) {
+
+		const data = this.getGeometryData( geometry );
+		if ( data._renderId !== renderId ) { data._renderId = renderId; if ( this.equalsGeometryData( geometry, data ) === false ) data._version ++; }
+		return data._version;
 
 	}
 
