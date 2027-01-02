@@ -27,12 +27,12 @@ export async function play( T, program, { frames = 6, webgl2 = false, mode = 're
 	( globalThis.__3RS ??= {} ).declareDraws = told?.declare; // how the renderer says what a draw of many objects stands for
 	const canvas = { width: 320, height: 180, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: () => null };
 	stub.context.canvas = canvas; rafs = [];
+	( globalThis.__3RS ??= {} ).webgpuPool = pool; // read by the constructor and init()
 	const calls = { push: e => log.push( e.join( ' ' ) ) };
 	const renderer = new T.WebGPURenderer( webgl2 ? { canvas, context: makeGL( calls, canvas ), forceWebGL: true, antialias: false, ...program.options } : { canvas, device: stub.device, context: stub.context, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( 320, 180, false );
 	renderer.shadowMap.enabled = true;
 	renderer.onError = e => log.push( 'ERROR ' + e.message );
-	( globalThis.__3RS ??= {} ).webgpuPool = pool; // read by init()
 	await renderer.init();
 	const num = x => Object.is( x, - 0 ) ? 0 : x; // (three's own -0 differ nowhere on the GPU)
 	const say = ( ...a ) => log.push( 'user ' + a.map( v => v && v.isMatrix4 ? Array.from( v.elements, x => Math.fround( num( x ) ) ).join( ' ' ) : String( v ) ).join( ' ' ) );

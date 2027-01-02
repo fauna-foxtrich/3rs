@@ -295,7 +295,7 @@ class Plan {
 		MEM_U32[ at + E_RECORD ] = r.at * 4; MEM_U32[ at + E_SERIAL ] = MEM_U32[ r.at + R_SERIAL ]; MEM_U32[ at + E_ID ] = object.id; MEM_U32[ at + E_TOUCH ] = MEM_U32[ touchColumn.at( slot ) ];
 		MEM_U32[ at + E_MATERIAL ] = cell.at * 4; MEM_U32[ at + E_STAMP ] = MEM_U32[ cell.at ]; MEM_U32[ at + E_GROUP ] = g.index; MEM_U32[ at + E_SINCE ] = g.stamp;
 		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 ); MEM_U32[ at + E_FREE ] = free( renderObject ) ? 1 : 0;
-		r.joined = true; r.binding._ahead = r;
+		r.joined = r.behind = true; r.binding._ahead = r;
 		planStats.entered ++;
 
 	}
@@ -544,6 +544,7 @@ export function batchDraw( b, renderer, camera, scene, lightsNode, passId ) {
 			if ( looks ++ === LOOKS ) return 0;
 			plan.lookAtMaterials();
 			b.epoch = epoch; at = 0;
+			if ( plan.watched ) for ( let i = j; i < end; i ++ ) { const o = objects[ slab.U32[ t.OPOS + slab.U32[ t.PERM + i ] ] ]; if ( o.count !== 1 || o.static === true ) touched( o ); } // a callback of the user's has run since the list was begun ( touch.js: not every mesh reports these )
 			slab.crossings ++;
 			const few = ( plan.mem.params >>> 2 ) + P_FEW, was = MEM_U32[ few ];
 			MEM_U32[ few ] = 1;

@@ -747,11 +747,13 @@ class NodeMaterialObserver {
 		// 3rs: an object that was drawn without us meanwhile showed the material as it was then ( src/wasm/batch.js )
 
 		const r = renderObject._record;
+		let shown = false; // all but its material is as in a refresh that three's notes below, one at a time, may not have caught up with yet
 
-		if ( r !== null && r.joined === true && asked && r.row !== null ) {
+		if ( r !== null && r.behind === true && r.row !== null && renderObjectData.record !== undefined ) {
 
 			const showed = recordShowed( r );
 			if ( showed !== 0 ) renderObjectData.materialVersion = showed === materialData._number && renderObjectData.record.materialStructure === materialData._structure ? materialData._version : - 1;
+			shown = showed !== 0 && asked && this.movedOnly( renderObject, renderObjectData, lightsData );
 
 		}
 
@@ -773,7 +775,7 @@ class NodeMaterialObserver {
 
 			renderObjectData.outputTargetVersion = outputTargetData._version;
 
-			return false;
+			if ( shown === false ) return false;
 
 		}
 
@@ -806,7 +808,7 @@ class NodeMaterialObserver {
 
 			renderObjectData.geometryVersion = geometryData._version;
 
-			return false;
+			if ( shown === false ) return false;
 
 		}
 
@@ -895,7 +897,7 @@ class NodeMaterialObserver {
 					lightData.shadowMapWidth = currentLightData.shadowMapWidth;
 					lightData.shadowMapHeight = currentLightData.shadowMapHeight;
 
-					return false;
+					if ( shown === false ) return false;
 
 				}
 
@@ -919,7 +921,7 @@ class NodeMaterialObserver {
 				renderObjectData.environmentRotation.copy( scene.environmentRotation );
 				renderObjectData.environmentVersion = environmentVersion;
 
-				return false;
+				if ( shown === false ) return false;
 
 			}
 

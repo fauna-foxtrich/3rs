@@ -81,6 +81,7 @@ class Record {
 		this.parts = 0; // what binding.values, and perhaps binding.buffer, does not have yet
 		this.mem = { at, values: 0, bytes: 0 }; // what goes back when it is dropped; `values`: what the block shows of its material ( u32 index, src/wasm/recordValues.js )
 		this.row = null; // the material's; null: three's way, with the observer's notes
+		this.behind = false; // it has once been in a plan: three's notes may be behind what it shows ( R_SHOWN )
 		this.joined = false; // it is in the plan of a list: the kernel may move it on without a word ( src/wasm/batch.js )
 		this.lendable = false; // it shows values that an override material is lent
 
@@ -613,7 +614,7 @@ export function recordLeave( binding ) {
 
 function free1( r ) {
 
-	MEM_U32[ r.at + R_SERIAL ] = 0;
+	MEM_U32[ r.at + R_SERIAL ] = MEM_U32[ r.at + R_SHOWN ] = 0;
 	MEM_U32[ r.at + R_FLAGS ] = 0;
 	MEM_U32[ r.at + R_RESULT ] = 0;
 	left.unregister( r );
@@ -803,7 +804,7 @@ export function recordLearn( renderObject, watched, data, material, backend ) {
 	r.lendable = lendable;
 	r.handle = h; r.data = data; r.textures = textures; r.disposed = disposed;
 	r.cw = false; r.parts = 0; r.known = true;
-	r.joined = false; U32[ at + R_AHEAD ] = U32[ at + R_SERIAL ] = U32[ at + R_SHOWN ] = 0;
+	r.joined = false; U32[ at + R_AHEAD ] = U32[ at + R_SERIAL ] = 0; // ( R_SHOWN stays: three's notes are still behind )
 	coverage.learned ++;
 	current.push( at * 4 );
 	return true;

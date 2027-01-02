@@ -207,7 +207,7 @@ const kinds = [
 ];
 
 // objects that are drawn together ( batches.mjs ). Those of the kernel's side, 3rs/kernel/src/batch.rs, have to be built: 3rs/test/webgpu-reads/batch-kernel-mutants.mjs
-// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
+// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); `static` in plain() ( project.js looks at it ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
 // the epoch at the draw ( beforeUser() and `made` ); another target's entries ( the group's pipeline and notes ); beforeUser()'s flush and the last flush ( the pass's end flushes ); override materials and callbacks in refuse() ( no record, or no entry, for them ).
 const plans = 'src/wasm/batch.js', batcher = 'src/renderers/webgpu/utils/WebGPUBatcher.js';
 const batches = [
@@ -217,8 +217,8 @@ const batches = [
 	[ 'receiveShadow is not reported', 'src/wasm/shadow.js', 'if ( touchColumn !== null ) touched( o );', '' ],
 	[ 'callbacks are not reported', plans, 'value( v ) ); touched( this ); planStats', 'value( v ) ); planStats' ],
 	[ 'count is not reported', 'src/wasm/touch.js', 'this[ kCount ] = v; touched( this );', 'this[ kCount ] = v;' ],
+	[ 'count is not looked at after code of the user\'s', plans, 'if ( plan.watched ) for', 'if ( false ) for' ],
 	[ 'callbacks given while nobody listened are not noticed', plans, 'if ( back ) heard ++;', '' ],
-	[ 'a static object joins', plans, '&& object.static !== true && object.count === 1;', '&& object.count === 1;' ],
 	[ 'a material may change its structure', plans, '|| cell.structure !== row.structure ) {', ') {' ],
 	[ 'a material may change its state', plans, 'number === 0 || late || cell.number !== number ||', 'late ||' ],
 	[ 'a material that changes in the middle of a list shows at once', plans, 'const late = cell.drawn === this.drawn &&', 'const late = false &&' ],
@@ -226,6 +226,7 @@ const batches = [
 	[ 'three is not told of materials the kernel drew', plans, 'row.observer.lookOnce( row.material, this.renderId )', 'void 0' ],
 	[ 'only the innermost list is told of a callback', batcher, 'for ( const plan of this.active ) plan.watch();', 'this.plan?.watch();' ],
 	[ 'what the kernel showed is not noted', O, 'if ( showed !== 0 ) renderObjectData', 'if ( false ) renderObjectData' ],
+	[ 'three\'s other notes stay behind', O, '&& this.movedOnly( renderObject, renderObjectData, lightsData );\n\n', '&& false;\n\n' ], [ 'what was shown is forgotten with the record', 'src/wasm/record.js', 'U32[ at + R_SERIAL ] = 0; // ( R_SHOWN', 'U32[ at + R_SERIAL ] = U32[ at + R_SHOWN ] = 0; // (' ],
 	[ 'the witness says nothing', plans, 'if ( batcher.quick === false ) { plan.setGroup( g ); break; }', '' ],
 	[ 'notes of a group are not compared', plans, 'known = g.notes !== null && same( g.notes, notes );', 'known = g.notes !== null;' ],
 	[ 'a list made again inside itself is not noticed', plans, '{ plan.made ++; return false; }', 'return false;' ],
