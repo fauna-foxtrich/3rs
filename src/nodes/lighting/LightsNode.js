@@ -1,3 +1,4 @@
+import { lightNodeOf } from './lightNodeOf.js'; // 3rs
 import Node from '../core/Node.js';
 import { property, vec3 } from '../tsl/TSLBase.js';
 import { hashArray } from '../core/NodeUtils.js';
@@ -264,7 +265,7 @@ class LightsNode extends Node {
 
 				if ( lightNode === null ) {
 
-					const lightNodeClass = light._lightNode;
+					const lightNodeClass = lightNodeOf( light ); // 3rs
 
 					if ( lightNodeClass === undefined ) {
 

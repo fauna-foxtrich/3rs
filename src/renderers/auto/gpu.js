@@ -8,6 +8,7 @@ import PointLightNode from '../../nodes/lighting/PointLightNode.js';
 import DirectionalLightNode from '../../nodes/lighting/DirectionalLightNode.js';
 import HemisphereLightNode from '../../nodes/lighting/HemisphereLightNode.js';
 import AmbientLightNode from '../../nodes/lighting/AmbientLightNode.js';
+import { setLightNodes } from '../../nodes/lighting/lightNodeOf.js';
 import { nodeObject, vec3, vec4, float, referenceAttribute, output, renderOutput, mix, workingToColorSpace } from '../../Three.Nodes.js';
 
 export const GPU = {
@@ -15,15 +16,16 @@ export const GPU = {
 	TSL: { nodeObject, vec3, vec4, float, referenceAttribute, output, renderOutput, mix, workingToColorSpace }
 };
 
-/** The app's lights are of its own classes, and three asks the class for its node. The file as built has none of them in common with the app ( utils/build/auto.js ). Returns whether there is a node for it: not if another copy of three's WebGPU side gave it one. */
-const LIGHTS = { isRectAreaLight: RectAreaLightNode, isSpotLight: SpotLightNode, isPointLight: PointLightNode, isDirectionalLight: DirectionalLightNode, isHemisphereLight: HemisphereLightNode, isAmbientLight: AmbientLightNode };
-GPU.knows = light => {
+/** The app's lights are of its own classes, and three asks the class for its node. The file as built has none of them in common with the app ( utils/build/auto.js ), and another copy of three/webgpu on the page may have given them its own: so the node goes by the kind of light. */
+const nodeOf = light => {
 
-	const node = light._lightNode; if ( node !== undefined ) return node.prototype instanceof Node;
-	for ( const k in LIGHTS ) if ( light[ k ] === true ) { Object.getPrototypeOf( light )._lightNode = LIGHTS[ k ]; return true; }
-	return false;
+	const node = light._lightNode; if ( node !== undefined && node.prototype instanceof Node ) return node;
+	return light.isPointLight === true ? PointLightNode : light.isSpotLight === true ? SpotLightNode : light.isDirectionalLight === true ? DirectionalLightNode : light.isHemisphereLight === true ? HemisphereLightNode : light.isAmbientLight === true ? AmbientLightNode : light.isRectAreaLight === true ? RectAreaLightNode : undefined;
 
 };
+
+GPU.knows = light => nodeOf( light ) !== undefined;
+setLightNodes( nodeOf );
 
 let device = null;
 export const open = ( renderer, gate ) => device === null ? device = make( renderer, gate ) : device;

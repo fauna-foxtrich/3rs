@@ -41,7 +41,7 @@ class Twin {
 		if ( gpu.backend.compatibilityMode === true ) throw new Error( 'only a WebGPU compatibility adapter' );
 		this.device = gpu.backend.device;
 		this.device.onuncapturederror = null; this.failed = e => this.stumble( String( e.error.message ).slice( 0, 300 ) ); this.device.addEventListener( 'uncapturederror', this.failed ); // the device is shared, so all go back
-		gpu.onDeviceLost = () => { gpu._isDeviceLost = true; this.die( 'device lost' ); };
+		gpu.onDeviceLost = () => {}; this.device.lost.then( () => { gpu._isDeviceLost = true; if ( this.dead === undefined ) this.die( 'device lost' ); } ); // also one that somebody has destroyed, of which three says nothing
 		gpu._animation.start = () => {}; // no loop of its own: a frame is a render to the screen
 		gpu.lendEnvironment = t => t.isPMREMTexture === true ? this.pmrem( t ) : t;
 		gpu.facade = this; // what onBeforeRender and the like are handed ( Renderer.js )
