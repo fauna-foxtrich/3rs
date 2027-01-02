@@ -9,8 +9,8 @@
 // - Only blocks of node uniforms that belong to one object (or compute node). Shared ones (camera, lights), arrays, storage: as before.
 // - Code that asks for a block's own buffer, `renderer.backend.get( binding ).buffer`, gets one (detach). Three then writes to that
 //   buffer at once, as before, and before each submit it is copied into the slot: what user code wrote there is seen by every draw.
-// - A page is for one render context. Passes that read one buffer, with a writeBuffer() to it in between, cannot overlap on the GPU: on a tile-based one
-//   (Apple's) the vertex work of a pass then waits for the fragment work of the one before. In three no two contexts share a block, so none do here. The blocks
+// - A page is for one render target ( without one: for the render context. three's contexts are per format, so the passes of a chain of filters share one ). Passes that read one buffer, with a writeBuffer() to it in between, cannot overlap on the GPU: on a tile-based one
+//   (Apple's) the vertex work of a pass then waits for the fragment work of the one before. In three each object has its own. The blocks
 //   of compute nodes keep a buffer each, for the same reason. Switch: __3RS.off 'pool-contexts' ( all in the same pages, compute nodes' too ), read at init.
 // - A slot that is given back is used again only after the submit of the outermost pass: commands already recorded may read it.
 
@@ -126,8 +126,8 @@ class WebGPUUniformPool {
 		this.pages = [];
 		this.free = new Map(); // stride, and the number of the group -> slots { page, offset }
 		this.apart = organOff( 'pool-contexts' ) === false;
-		this.groups = new WeakMap(); // render context -> { id, last }: the page that is being filled
-		this.all = { id: 0, last: null }; // the group of everything, if not apart, and of what is made outside any context
+		this.groups = new WeakMap(); // render target or context -> { id, last, stays }: the page that is being filled, and whether it stays when nobody uses it
+		this.all = { id: 0, last: null, stays: true }; // the group of everything, if not apart, and of what is made outside any context
 		this.groupCount = 1;
 		this.leaving = [];
 		this.detached = new Set(); // blocks with a buffer of their own
@@ -148,8 +148,9 @@ class WebGPUUniformPool {
 		if ( context === null || context === undefined ) return this.all;
 		if ( context.isRenderContext !== true ) return null;
 
-		let group = this.groups.get( context );
-		if ( group === undefined ) this.groups.set( context, group = { id: this.groupCount ++, last: null } );
+		const key = context.renderTarget ?? context; // an application may make targets without end: their pages go with their last block
+		let group = this.groups.get( key );
+		if ( group === undefined ) this.groups.set( key, group = { id: this.groupCount ++, last: null, stays: key === context } );
 		return group;
 
 	}
@@ -290,12 +291,13 @@ class WebGPUUniformPool {
 
 		this.leaving.length = 0;
 
-		// pages nobody uses, but for the last one of each group
+		// pages nobody uses, but for the last one of a context
 
 		for ( let i = this.pages.length - 1; i >= 0; i -- ) {
 
 			const page = this.pages[ i ];
-			if ( page.used > 0 || page.group.last === page ) continue;
+			if ( page.used > 0 || ( page.group.last === page && page.group.stays ) ) continue;
+			if ( page.group.last === page ) page.group.last = null;
 
 			this.pages.splice( i, 1 );
 			for ( const [ key, free ] of this.free ) this.free.set( key, free.filter( slot => slot.page !== page ) );
