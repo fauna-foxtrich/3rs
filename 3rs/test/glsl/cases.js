@@ -208,6 +208,23 @@ export const cases = {
 
 	},
 
+	'one texture in two places, and two in another material'( { gl } ) { // one program for both, built for the first
+
+		const scene = world( gl ); sun( scene ); const a = checks( true ), b = bumps(), glow = s => { s.fragmentShader = s.fragmentShader.replace( '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 0.5;' ); };
+		const m = [ [ a, a ], [ a, b ], [ b, a ], [ b, b ] ].map( ( [ map, emissiveMap ] ) => { const m = new THREE.MeshStandardMaterial( { map, emissiveMap, emissive: 0xffffff } ); m.onBeforeCompile = glow; return m; } ); grid( scene, m );
+		return { scene, camera: camera(), steps: 2, step( k ) { if ( k === 1 ) m[ 0 ].emissiveMap = b; } };
+
+	},
+
+	'compiled by WebGL and not drawn by it yet'( { gl } ) { // a thin layer over a wall, its picture repeated
+
+		const scene = world( gl ); sun( scene ); ground( scene );
+		const map = noise( 64, ( x, y ) => [ 90 * x, 50, 30, Math.hypot( x - 0.5, y - 0.5 ) < 0.3 ? 160 : 0 ] ); map.repeat.set( 3, 2 ); const layer = new THREE.MeshStandardMaterial( { map, transparent: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: - 2, polygonOffsetUnits: - 2 } ); layer.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <map_fragment>', '#include <map_fragment>\n diffuseColor.a *= 0.9;' ); };
+		const g = new THREE.BoxGeometry( 4, 2.5, 1 ); scene.add( new THREE.Mesh( g, new THREE.MeshStandardMaterial( { color: 0xbbaa99 } ) ), new THREE.Mesh( g, layer ) );
+		return { scene, camera: camera(), ahead: true };
+
+	},
+
 	'a patched skinned mesh'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene ); const g = new THREE.CylinderGeometry( 0.4, 0.4, 3, 12, 12 ), n = g.attributes.position.count, si = new Uint16Array( n * 4 ), sw = new Float32Array( n * 4 ); for ( let i = 0; i < n; i ++ ) { const y = g.attributes.position.getY( i ) + 1.5, k = Math.min( 2, Math.floor( y ) ); si.set( [ k, k + 1, 0, 0 ], i * 4 ); sw.set( [ 1 - ( y - k ), y - k, 0, 0 ], i * 4 ); } g.setAttribute( 'skinIndex', new THREE.BufferAttribute( si, 4 ) ); g.setAttribute( 'skinWeight', new THREE.BufferAttribute( sw, 4 ) );
