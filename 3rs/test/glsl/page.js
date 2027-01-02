@@ -10,7 +10,7 @@ window.run = async name => {
 
 	const c = cases[ name ], log = [], gl = new THREE.WebGLRenderer( { antialias: false, preserveDrawingBuffer: true } ); gl.setPixelRatio( 1 ); gl.setSize( W, H );
 	gl.debug.onShaderError = ( g, p, v, f ) => log.push( 'WebGL: ' + g.getShaderInfoLog( v ) + g.getShaderInfoLog( f ) );
-	const gpu = new GPU.WebGPURenderer( { antialias: false } ); await gpu.init(); gpu.setPixelRatio( 1 ); gpu.setSize( W, H ); gpu.toneMapping = THREE.NoToneMapping; gpu.outputColorSpace = THREE.LinearSRGBColorSpace;
+	const gpu = new GPU.WebGPURenderer( { antialias: false, powerPreference: 'high-performance' } ); await gpu.init(); gpu.setPixelRatio( 1 ); gpu.setSize( W, H ); gpu.toneMapping = THREE.NoToneMapping; gpu.outputColorSpace = THREE.LinearSRGBColorSpace;
 	gpu.backend.device.onuncapturederror = e => log.push( 'WebGPU: ' + e.error.message.split( ' - While' )[ 0 ].slice( 0, 500 ) );
 	const warn = console.error; console.error = ( ...a ) => { log.push( a.map( String ).join( ' ' ).slice( 0, 900 ) ); };
 	const glsl = new GLSLMaterials( GPU, gl ); glsl.all = true; glsl.install( gpu );
@@ -34,4 +34,5 @@ window.run = async name => {
 	const code = glsl.counts; gl.dispose(); gpu.dispose(); return { out, why, log: [ ...new Set( log ) ].slice( 0, 6 ), counts: code };
 
 };
+window.adapters = async () => { const g = new OffscreenCanvas( 1, 1 ).getContext( 'webgl2' ); let a = null; for ( let i = 0; i < 3 && a === null; i ++ ) a = await navigator.gpu.requestAdapter( { powerPreference: 'high-performance' } ); return [ g.getParameter( g.getExtension( 'WEBGL_debug_renderer_info' ).UNMASKED_RENDERER_WEBGL ), a === null ? 'none' : a.info.vendor + ' ' + a.info.architecture ]; }; // in software, one of them: then noise by sin() differs
 window.names = Object.keys( cases ); window.ready = true;

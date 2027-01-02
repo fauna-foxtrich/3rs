@@ -4,12 +4,13 @@ import http from 'node:http'; import fs from 'node:fs'; import path from 'node:p
 const root = path.join( import.meta.dirname, '../../..' ), argv = process.argv.slice( 2 ), i = argv.indexOf( '--pictures' ), shots = i < 0 ? null : argv.splice( i, 2 )[ 1 ], PORT = Number( process.env.GATE_PORT || 8962 ), puppeteer = createRequire( path.join( root, 'package.json' ) )( 'puppeteer' );
 const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm' };
 const server = http.createServer( ( q, r ) => { const f = path.join( root, path.normalize( decodeURIComponent( q.url.split( '?' )[ 0 ] ) ) ); fs.readFile( f, ( e, d ) => { r.statusCode = e ? 404 : 200; r.setHeader( 'Content-Type', TYPES[ path.extname( f ) ] || 'application/octet-stream' ); r.end( d ); } ); } ).listen( PORT, '127.0.0.1' );
-const b = await puppeteer.launch( { headless: 'new', protocolTimeout: 120000, executablePath: process.env.CHROME || '/opt/google/chrome/chrome', args: [ '--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', ...( process.platform === 'linux' ? [ '--use-angle=vulkan', '--enable-features=Vulkan' ] : [] ), ...( process.env.ARGS || '' ).split( ' ' ).filter( Boolean ) ] } );
+const b = await puppeteer.launch( { headless: 'new', protocolTimeout: 120000, executablePath: process.env.CHROME || '/opt/google/chrome/chrome', args: [ '--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', ...( process.platform === 'linux' ? [ '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface' ] : [] ), ...( process.env.ARGS || '' ).split( ' ' ).filter( Boolean ) ] } );
 let bad = 0;
 try {
 
 	const p = await b.newPage(); p.on( 'pageerror', e => console.log( 'pageerror ' + e.message ) ); p.on( 'console', m => { if ( process.env.LOG && ! /404/.test( m.text() ) ) console.log( '   ' + m.text().slice( 0, 600 ) ); } );
 	await p.goto( `http://127.0.0.1:${ PORT }/3rs/test/glsl/page.html` ); await p.waitForFunction( () => window.ready, { timeout: 60000 } );
+	console.log( 'WebGL: %s\nWebGPU: %s', ...await p.evaluate( () => window.adapters() ) );
 	for ( const name of ( await p.evaluate( () => window.names ) ).filter( n => argv.length === 0 || argv.some( a => n.includes( a ) ) ) ) {
 
 		const r = await p.evaluate( n => window.run( n ).catch( e => { throw new Error( e.stack ); } ), name ).catch( e => ( { out: [], why: [], log: [ e.message ], counts: {} } ) ), file = name.replace( /\W+/g, '-' );
