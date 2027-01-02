@@ -2096,7 +2096,7 @@ class WebGPUBackend extends Backend {
 
 		groupData.passEncoderGPU.end();
 
-		if ( this.uniformPool !== null ) this.uniformPool.flush();
+		if ( this.uniformPool !== null && this.uniformPool.apart === false ) this.uniformPool.flush(); // 3rs: no kernel reads a page: a write to one here would have the kernel wait for the passes that do
 
 		submit( this.device, groupData.cmdEncoderGPU.finish() );
 

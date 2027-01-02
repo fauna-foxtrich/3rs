@@ -131,7 +131,9 @@ class Bindings extends DataMap {
 
 			}
 
-			this._createBindings( bindings );
+			const pool = this.backend.uniformPool ?? null; // 3rs: a kernel's blocks are in no page ( WebGPUUniformPool.js ), also where they are made ahead of time
+			if ( pool !== null ) pool.kernels = true;
+			try { this._createBindings( bindings ); } finally { if ( pool !== null ) pool.kernels = false; }
 
 			computeNodeData.initialized = true;
 			computeNodeData.bindings = bindings;

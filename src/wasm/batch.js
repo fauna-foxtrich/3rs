@@ -14,7 +14,7 @@
 // moves what has changed of all between into the uniform pool's pages. If anything is not as expected, all of them are drawn three's way.
 
 import { slab, organOff, slabStats, XF_WORLD, MEM_U32, MEM_F32 } from './slab.js';
-import { epoch, kernel, kernelHere, current, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL } from './record.js';
+import { epoch, kernel, kernelHere, current, listKnown, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL } from './record.js';
 import { rowRead } from './recordValues.js';
 import { materialNumber } from './pipestate.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS } from './render.js';
@@ -484,7 +484,7 @@ export function batchFill( list, context, push ) {
 /** The plan of a list that is about to be drawn, or null. `list`: the RenderList whose opaque items these are. */
 export function batchList( list, context, batcher ) {
 
-	if ( batching === 0 || batcher === null || current === null || kernelHere() === false || organOff( 'batch-list' ) ) return null;
+	if ( batching === 0 || batcher === null || listKnown() === false || kernelHere() === false || organOff( 'batch-list' ) ) return null;
 	let plan = list[ kPlan ];
 
 	if ( plan === undefined ) {

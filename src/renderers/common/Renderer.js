@@ -1,6 +1,6 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
-import { MATRIX, epoch, userRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
+import { MATRIX, epoch, userRan, between, gapRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { batchList, batchFew, batchListEnd, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
@@ -3443,6 +3443,7 @@ class Renderer {
 		this.info.calls ++;
 		this.info.compute.calls ++;
 		this.info.compute.frameCalls ++;
+		if ( between ) userRan(); // 3rs: updates that come once a render may have run for this one since
 		this.info.beginCompute( computeNodes );
 
 		nodeFrame.renderId = this.info.calls;
@@ -3882,12 +3883,11 @@ class Renderer {
 
 			if ( bundlesList( this, this._currentRenderObjectFunction, renderList, camera, scene, lightsNode, passId, plan ) === false ) for ( let i = 0, il = renderList.length, rows = plan === null ? 0 : il + plan.hidden, done = 0; i < il; i ++ ) {
 
-				const item = renderList[ i ];
+				const { object, geometry, material, group, clippingContext, isBatch } = renderList[ i ];
 
-				if ( item.isBatch === true ) done += batchDraw( item, this, camera, scene, lightsNode, passId );
+				if ( isBatch === true ) done += batchDraw( renderList[ i ], this, camera, scene, lightsNode, passId );
 				else {
 
-					const { object, geometry, material, group, clippingContext } = item;
 					if ( this._batcher !== null ) this._batcher.idle = dull;
 					items ++;
 
@@ -4312,6 +4312,9 @@ class Renderer {
 	 */
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, clippingContext, passId ) {
 
+		const wrapped = between; // 3rs: the user's function may have run since the last object ( src/wasm/record.js )
+		if ( wrapped ) gapRan();
+
 		if ( lightsNode._clustered && this._currentRenderBundle === null ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
 
 		let renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
@@ -4416,6 +4419,8 @@ class Renderer {
 			this.backend.get( this._currentRenderBundle ).version = - 1;
 
 		}
+
+		if ( wrapped ) recordShown(); // 3rs: and may run now
 
 	}
 

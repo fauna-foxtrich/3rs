@@ -1,6 +1,6 @@
 // An ordinary app: N meshes, each its own Mesh, on one tree of three. See run.mjs for the scenes and what is measured.
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
-window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames, few, shadow = false, lights = 0 } ) => {
+window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames, few, shadow = false, lights = 0, read = false } ) => {
 
 	( globalThis.__3RS ??= {} ).off = off; if ( few ) __3RS.batchFew = few;
 	const T = await import( tree + 'src/Three.WebGPU.js' );
@@ -31,6 +31,7 @@ window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames,
 	const q = R.backend.device.queue, mean = v => v.reduce( ( x, y ) => x + y, 0 ) / v.length; let f = 0;
 	window.go = async () => {
 
+		if ( read ) { R.render( S, cam ); window.held = meshes.map( m => m.matrixWorld ); } // as applications do: the matrices are in its hands from here
 		for ( let i = 0; i < 60; i ++ ) { await raf(); app( f ++ ); R.render( S, cam ); if ( i % 4 === 3 ) await q.onSubmittedWorkDone(); }
 		const done = [], js = [], apps = [];
 		await new Promise( end => { let i = 0; const g = () => { if ( i ++ >= frames ) return end(); const x = performance.now(); app( f ++ ); const y = performance.now(); R.render( S, cam ); const e = performance.now(); js.push( e - x ); apps.push( y - x ); q.onSubmittedWorkDone().then( () => done.push( performance.now() ) ); requestAnimationFrame( g ); }; requestAnimationFrame( g ); } );

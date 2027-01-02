@@ -4,7 +4,7 @@
 //! lights), and a number for each thing that could have changed since. An entry holds only while every number is the current one.
 //! Anything else is not decided here: the row goes three's way.
 
-use crate::record::{compare, put, put_values, run, Record, Values, K_CW, K_HALF, K_KNOWN, S_MOVED, S_SAME};
+use crate::record::{compare, put, put_values, run, Record, Values, K_CW, K_HALF, K_KNOWN, K_USED, S_MOVED, S_SAME, X_W};
 
 /// src/wasm/batch.js, E_*
 #[repr(C)]
@@ -78,10 +78,11 @@ unsafe fn group(p: &Params, j: usize) -> (u32, u32) {
         let g = &*p.groups.add(e.group as usize);
         let m = &mut *(e.material as usize as *mut Cell);
         let r = &mut *(e.record as usize as *mut Record);
-        if r.serial == e.serial && g.stamp != 0 && g.stamp == e.since && m.stamp == e.stamp && r.flags & K_KNOWN != 0 {
+        if r.serial == e.serial && g.stamp != 0 && g.stamp == e.since && m.stamp == e.stamp && r.flags & K_KNOWN != 0 && crate::handed_out(r.slot as usize) & X_W == 0 {
+            // ( a matrix that user code holds may have been written: only JavaScript can see that, worldIsSlabs )
             m.used = p.scan;
             // ( the second look at a list, just before the draw: the numbers are there )
-            if r.result != S_MOVED || r.rversion != (*crate::meta(r.slot as usize)).wv || crate::handed_out(r.slot as usize) & crate::record::X_W != 0 {
+            if r.result != S_MOVED || r.rversion != (*crate::meta(r.slot as usize)).wv {
                 run(r);
             }
             if (r.result == S_SAME || r.result == S_MOVED) && r.flags & K_CW == g.cw {
@@ -146,6 +147,7 @@ pub unsafe extern "C" fn batch_take(p: *mut Params, from: usize, to: usize) {
         let e = &*p.entries.add(*p.slots.add(*p.perm.add(j) as usize) as usize);
         let r = &mut *(e.record as usize as *mut Record);
         let mut wrote = 0u8;
+        r.flags |= K_USED;
         if r.result == S_MOVED {
             r.version = r.rversion;
             r.result = S_SAME;

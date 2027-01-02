@@ -55,12 +55,13 @@ pub const K_HALF: u32 = 1; // which half is current
 pub const K_KNOWN: u32 = 2; // learned, and three has not refreshed the object since
 const K_NORMAL: u32 = 4; // the block has a normal matrix
 pub const K_CW: u32 = 8; // the next world matrix mirrors (determinantAffine() < 0)
+pub const K_USED: u32 = 32; // a draw has been answered for without JavaScript since it was learned ( record.js, recordForget )
 const K_DUE: u32 = 16; // published, and not yet copied to `dst`
 
 const S_NONE: u32 = 0;
 pub const S_SAME: u32 = 1;
 pub const S_MOVED: u32 = 2;
-const S_ASK: u32 = 3; // three has to look: user code holds the matrix, or there is a NaN
+const S_ASK: u32 = 3; // three has to look: there is a NaN. ( A matrix that user code holds: worldIsSlabs() in slab.js, at the object's turn )
 
 const P_WORLD: u32 = 1;
 const P_NORMAL: u32 = 2;
@@ -127,10 +128,6 @@ pub unsafe fn run(r: &mut Record) {
     let i = r.slot as usize;
     let v = (*crate::meta(i)).wv;
     r.rversion = v;
-    if crate::handed_out(i) & X_W != 0 {
-        r.result = S_ASK;
-        return;
-    }
     if v == r.version {
         r.result = S_SAME;
         return;
@@ -329,7 +326,11 @@ pub unsafe extern "C" fn bundle_turn(list: *const u32, n: usize, out: *mut u32) 
             // ( `shown`: in a batch it has shown values that the note of its material may not have seen )
             *out.add(2 + refused) = i as u32;
             refused += 1;
-        } else if r.result == S_MOVED {
+            i += 1;
+            continue;
+        }
+        r.flags |= K_USED;
+        if r.result == S_MOVED {
             r.version = r.rversion;
             r.result = S_SAME;
             r.flags ^= K_HALF | K_DUE;

@@ -1,6 +1,6 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, recordShowed, disposedTextures } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordSynced, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, recordShowed, disposedTextures } from '../../../wasm/record.js';
 import { valuesSame, valuesTurn, wasLent } from '../../../wasm/recordValues.js';
 import { touchColumn } from '../../../wasm/touch.js';
 import { Euler } from '../../../math/Euler.js';
@@ -193,6 +193,7 @@ class NodeMaterialObserver {
 		this.assistFacts = undefined;
 		this.syncedRender = - 1;
 		this.syncedEpoch = - 1;
+		this.syncedRenders = - 1;
 
 	}
 
@@ -1198,7 +1199,7 @@ class NodeMaterialObserver {
 	 */
 	known( renderObject, data, lightsData, renderId ) {
 
-		if ( this.syncedRender === renderId && this.syncedEpoch === epoch && this.movedOnly( renderObject, data, lightsData ) && recordTextures( renderObject ) ) {
+		if ( recordSynced( this, renderObject, renderId ) && this.movedOnly( renderObject, data, lightsData ) && recordTextures( renderObject ) ) {
 
 			const r = renderObject._record;
 			if ( r.row !== null ) valuesTurn( r ); else recordTransforms( renderObject );
@@ -1283,7 +1284,7 @@ class NodeMaterialObserver {
 
 		const { record } = this.renderObjects.get( renderObject ), { geometry, object } = renderObject;
 
-		if ( this.syncedRender === nodeFrame.renderId && this.syncedEpoch === epoch && record.geometry === geometry && this.needsVelocity( nodeFrame.renderer ) === false &&
+		if ( recordSynced( this, renderObject, nodeFrame.renderId ) && record.geometry === geometry && this.needsVelocity( nodeFrame.renderer ) === false &&
 			this.getNote( _geometryNotes, geometry ).version === record.geometryVersion && this.sameInstances( object, record ) && recordScalars( renderObject ) ) {
 
 			if ( turn === MOVED ) return MATRIX;
@@ -1599,6 +1600,7 @@ class NodeMaterialObserver {
 
 			if ( turn === SAME && refreshType === RenderObjectRefreshType.NONE && renderObject._record.row !== null && this.known( renderObject, renderObjectData, lightsData, renderId ) ) return MATRIX;
 
+			if ( turn === SAME ) renderObject._record.gain --; // it was of no use
 			refreshType = RenderObjectRefreshType.FULL;
 
 		}

@@ -9,15 +9,19 @@
 // - Only blocks of node uniforms that belong to one object (or compute node). Shared ones (camera, lights), arrays, storage: as before.
 // - Code that asks for a block's own buffer, `renderer.backend.get( binding ).buffer`, gets one (detach). Three then writes to that
 //   buffer at once, as before, and before each submit it is copied into the slot: what user code wrote there is seen by every draw.
+// - A page is for one render target ( without one: for the render context. three's contexts are per format, so the passes of a chain of filters share one ). Passes that read one buffer, with a writeBuffer() to it in between, cannot overlap on the GPU: on a tile-based one
+//   (Apple's) the vertex work of a pass then waits for the fragment work of the one before. In three each object has its own. The blocks
+//   of compute nodes keep a buffer each, for the same reason. Switch: __3RS.off 'pool-contexts' ( all in the same pages, compute nodes' too ), read at init.
 // - A slot that is given back is used again only after the submit of the outermost pass: commands already recorded may read it.
 
-import { slab } from '../../../wasm/slab.js';
+import { slab, organOff } from '../../../wasm/slab.js';
 import { recordSettle, recordLeave } from '../../../wasm/record.js';
 
 const CHUNK = 1024; // what is dirty is noted per chunk
 const GAP = 8; // so many clean chunks are written along rather than starting another writeBuffer()
 const FIRST_PAGE = 16384, LAST_PAGE = 1048576;
 const LARGEST = 1024; // a larger block has a buffer of its own
+const STRIDES = 65536; // more than any stride
 
 // freed with the page, at the latest
 function allocate( page, size ) {
@@ -36,14 +40,15 @@ function allocate( page, size ) {
 
 class Page {
 
-	constructor( device, size, index, base = - 1 ) {
+	constructor( device, size, index, group, base = - 1 ) {
 
 		this.size = size;
+		this.group = group; // whose blocks it has
 		this.buffer = device.createBuffer( { label: 'uniformPage_' + index, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | ( base < 0 ? 0 : GPUBufferUsage.COPY_SRC ) } );
 
 		// with batches ( WebGPUBatcher.js ): its place among all pages, and the chunks that have changed since they were copied there
 		this.base = base;
-		this.stale = base < 0 ? null : new Uint8Array( size / CHUNK );
+		this.stale = base < 0 ? null : new Uint8Array( size / CHUNK ).fill( 1 ); // ( where another page was that is gone )
 
 		// the copy lies in the kernel's memory, which writes matrices into it ( src/wasm/record.js ). 0: there is no room, or a GPU may not read from it
 		this.address = slab.growth === 'resizable' ? 0 : allocate( this, size );
@@ -160,7 +165,12 @@ class WebGPUUniformPool {
 		this.backend = backend;
 		this.align = backend.device.limits.minUniformBufferOffsetAlignment;
 		this.pages = [];
-		this.free = new Map(); // stride -> slots { page, offset }
+		this.free = new Map(); // stride, and the number of the group -> slots { page, offset }
+		this.apart = organOff( 'pool-contexts' ) === false;
+		this.groups = new WeakMap(); // render target or context -> { id, last, stays }: the page that is being filled, and whether it stays when nobody uses it
+		this.all = { id: 0, last: null, stays: true }; // the group of everything, if not apart, and of what is made outside any context
+		this.groupCount = 1;
+		this.kernels = false; // the blocks that are being made are a compute node's ( Bindings.getForCompute )
 		this.leaving = [];
 		this.detached = new Set(); // blocks with a buffer of their own
 		this.open = new Set(); // render contexts and compute groups begun and not submitted ( by identity: one whose render threw is begun again )
@@ -187,6 +197,25 @@ class WebGPUUniformPool {
 
 	}
 
+	/** Whose page a block made now goes into. Null: into none. */
+	group() {
+
+		if ( this.apart === false ) return this.all;
+		if ( this.kernels ) return null;
+
+		let context = null;
+		for ( const c of this.open ) context = c; // the innermost
+		if ( context === null ) context = this.backend.renderer._currentRenderContext; // ( compileAsync )
+		if ( context === null || context === undefined ) return this.all;
+		if ( context.isRenderContext !== true ) return null;
+
+		const key = context.renderTarget ?? context; // an application may make targets without end: their pages go with their last block
+		let group = this.groups.get( key );
+		if ( group === undefined ) this.groups.set( key, group = { id: this.groupCount ++, last: null, stays: key === context } );
+		return group;
+
+	}
+
 	/** Gives the binding a slot. false: it is not one for the pool. */
 	create( binding ) {
 
@@ -194,8 +223,11 @@ class WebGPUUniformPool {
 		const size = binding.byteLength;
 		if ( size === 0 || size > LARGEST ) return false;
 
+		const group = this.group();
+		if ( group === null ) return false;
+
 		// with batches a slot is an element of an array, and its stride one of few
-		const stride = this.batcher === null ? Math.ceil( size / this.align ) * this.align : 2 ** Math.ceil( Math.log2( Math.max( size, this.align ) ) ), free = this.free.get( stride );
+		const stride = this.batcher === null ? Math.ceil( size / this.align ) * this.align : 2 ** Math.ceil( Math.log2( Math.max( size, this.align ) ) ), free = this.free.get( stride + group.id * STRIDES );
 		let page, offset;
 
 		if ( free !== undefined && free.length > 0 ) {
@@ -206,14 +238,15 @@ class WebGPUUniformPool {
 
 		} else {
 
-			page = this.pages[ this.pages.length - 1 ];
+			page = group.last;
 
-			if ( page !== undefined && this.batcher !== null ) page.top = Math.ceil( page.top / stride ) * stride;
+			if ( page !== null && this.batcher !== null ) page.top = Math.ceil( page.top / stride ) * stride;
 
-			if ( page === undefined || page.top + stride > page.size ) {
+			if ( page === null || page.top + stride > page.size ) {
 
-				const bytes = page === undefined ? FIRST_PAGE : Math.min( LAST_PAGE, page.size * 4 );
-				page = new Page( this.backend.device, bytes, this.count ++, this.batcher === null ? - 1 : this._base( bytes ) );
+				const bytes = page === null ? FIRST_PAGE : Math.min( LAST_PAGE, page.size * 4 );
+				page = new Page( this.backend.device, bytes, this.count ++, group, this.batcher === null ? - 1 : this._base( bytes ) );
+				group.last = page;
 				this.pages.push( page );
 
 			}
@@ -255,7 +288,7 @@ class WebGPUUniformPool {
 	/** The kernel has written into pages, and marked where. */
 	changed() { for ( const page of this.pages ) if ( page.marksAt !== 0 ) page.isDirty = true; }
 
-	/** Before a submit whose commands may read uniforms. */
+	/** Before a submit whose commands may read a page: that of a render, and of a compute group only if its blocks are in pages too. */
 	flush() {
 
 		const { queue } = this.backend.device;
@@ -344,8 +377,9 @@ class WebGPUUniformPool {
 
 			}
 
-			let free = this.free.get( stride );
-			if ( free === undefined ) this.free.set( stride, free = [] );
+			const key = stride + page.group.id * STRIDES;
+			let free = this.free.get( key );
+			if ( free === undefined ) this.free.set( key, free = [] );
 			free.push( { page, offset } );
 			page.used --;
 
@@ -353,15 +387,16 @@ class WebGPUUniformPool {
 
 		this.leaving.length = 0;
 
-		// pages nobody uses, but for the last one
+		// pages nobody uses, but for the last one of a context
 
-		for ( let i = this.pages.length - 2; i >= 0; i -- ) {
+		for ( let i = this.pages.length - 1; i >= 0; i -- ) {
 
 			const page = this.pages[ i ];
-			if ( page.used > 0 ) continue;
+			if ( page.used > 0 || ( page.group.last === page && page.group.stays ) ) continue;
+			if ( page.group.last === page ) page.group.last = null;
 
 			this.pages.splice( i, 1 );
-			for ( const [ stride, free ] of this.free ) this.free.set( stride, free.filter( slot => slot.page !== page ) );
+			for ( const [ key, free ] of this.free ) this.free.set( key, free.filter( slot => slot.page !== page ) );
 			page.destroy();
 
 		}
@@ -405,7 +440,7 @@ class WebGPUUniformPool {
 	dispose() {
 
 		if ( this.batcher !== null ) this.batcher.dispose();
-		for ( const page of this.pages ) if ( page.used === 0 ) page.destroy();
+		for ( const page of this.pages ) if ( page.used === 0 ) { page.destroy(); if ( page.group.last === page ) page.group.last = null; }
 		this.pages = this.pages.filter( page => page.used > 0 );
 		this.free.clear();
 

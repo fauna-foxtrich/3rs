@@ -22,7 +22,7 @@
 
 import { slab, organOff, worldIsSlabs, kSlot, MEM_U32 } from './slab.js';
 import { stockBeforeRender, stockAfterRender } from './mv.js';
-import { epoch, kernel, current, coverage, recordShows, recordSettle, disposedTextures, recordTextures, texturesAre, R_VERSION } from './record.js';
+import { epoch, kernel, listKnown, listHelped, coverage, recordShows, recordSettle, disposedTextures, recordTextures, texturesAre, R_VERSION } from './record.js';
 import { valuesChanged } from './recordValues.js';
 import { contextState } from './pipestate.js';
 import { materialNote, geometryNote } from './bundleNotes.js';
@@ -353,7 +353,7 @@ export let taking = false;
 export function bundlesList( renderer, f, list, camera, scene, lightsNode, passId, batches = null ) {
 
 	if ( list.length < LEAST ) { if ( list.length > 0 ) bundleWhy.short ++; return false; }
-	if ( current === null || organOff( 'bundles' ) ) return false;
+	if ( listKnown() === false || organOff( 'bundles' ) ) return false;
 	const { backend } = renderer, pool = backend.uniformPool, context = renderer._currentRenderContext;
 	if ( backend.isWebGPUBackend !== true || ! pool || slab.growth === 'resizable' ) return decline( 'pool' );
 	if ( Object.hasOwn( backend, 'draw' ) ) return decline( 'hooked' ); // somebody wants to see every draw
@@ -844,7 +844,7 @@ function flush( r ) {
 			if ( c.copies ) { const { items } = c, U32 = MEM_U32; for ( let i = 0; i < l; i ++ ) U32[ items + i ] = queue[ start + i ].at * 4; lane.pending.push( c ); }
 			const { render } = info;
 			render.drawCalls += c.draws; render.triangles += c.triangles; render.lines += c.lines; render.points += c.points;
-			bundleCoverage.replayed += l;
+			bundleCoverage.replayed += l; listHelped();
 
 		} else {
 

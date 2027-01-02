@@ -12,6 +12,7 @@ const scenes = {
 	shadowStill: { N: 10000, shadow: true }, shadowMoving: { N: 10000, shadow: true, move: 'm' }, shadowOwn: { N: 10000, own: true, shadow: true, move: 'm' },
 	t16: { N: 16, move: 'm' }, t32: { N: 32, move: 'm' }, t64: { N: 64, move: 'm' }, t64geos: { N: 64, geos: 16, move: 'm' }, h1geos: { N: 100, geos: 50, move: 'm' }, k1geos: { N: 1000, geos: 500, move: 'm' },
 	geosStill: { N: 10000, geos: 100 }, geosMoving: { N: 10000, geos: 100, move: 'm' }, geosOwn: { N: 10000, geos: 100, own: true, move: 'm' },
+	readStill: { N: 10000, read: true }, readMoving: { N: 10000, read: true, move: 'm' },
 	lightsStill: { N: 10000, lights: 256, own: true }, lightsMove: { N: 10000, lights: 256, own: true, move: 'l' }, lightsAll: { N: 10000, lights: 256, own: true, move: 'ml' }, lightsShared: { N: 10000, lights: 256, move: 'l' }
 };
 const ways = { stock: { tree: '/@stock/' }, without: { tree: '/@new/', off: [ 'batch' ] }, with: { tree: '/@new/', off: [] }, bundles: { tree: '/@new/', off: [ 'batch' ] }, batches: { tree: '/@new/', off: [ 'bundles' ] }, before: { tree: '/@new/', off: [ 'batch', 'bundles', 'lights' ] }, dark: { tree: '/@new/', off: [ 'lights' ] },
