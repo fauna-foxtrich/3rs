@@ -42,7 +42,7 @@ import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSI
 import { coverage as cullCoverage, TINY, cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, stockKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullOwn, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, R_MATERIAL, kLayers, kStock } from './cull.js';
 import { touched } from './touch.js';
 import { batchScan, batchSingles, batchLook, batchNot, batchReady, batchFill, shadowOdd } from './batch.js';
-import StandardDrawingPipeline from '../renderers/common/StandardDrawingPipeline.js';
+import StandardDrawingPipeline, { sortSphere } from '../renderers/common/StandardDrawingPipeline.js';
 import { Vector4 } from '../math/Vector4.js';
 import { DoubleSide } from '../constants.js';
 import { error } from '../utils.js';
@@ -257,10 +257,8 @@ function projectOne( object, camera, groupOrder, sortObjects, list, pipeline, cl
 
 			if ( sortObjects === true ) {
 
-				if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
-
 				_v4
-					.copy( geometry.boundingSphere.center )
+					.copy( sortSphere( object, geometry, pipeline.renderer ).center )
 					.applyMatrix4( worldRead( object ) )
 					.applyMatrix4( projScreenMatrix );
 

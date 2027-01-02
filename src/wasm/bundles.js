@@ -787,7 +787,7 @@ function describe( r, e, params ) {
 
 		plan.keys.set( id, key = new Key( id ) );
 		key.pipeline = pipeline; key.count = count; key.first = first; key.instances = instances;
-		key.index = index; key.indexBuffer = indexBuffer; if ( index !== null ) key.indexFormat = index.array instanceof Uint16Array ? 'uint16' : 'uint32';
+		key.index = index; key.indexBuffer = indexBuffer; if ( index !== null ) key.indexFormat = index.array.BYTES_PER_ELEMENT < 4 ? 'uint16' : 'uint32';
 		key.vertex = vertex.slice(); key.vertexBuffers = vertex.map( v => backend.get( v ).buffer );
 		key.groups = data.map( ( d, i ) => i === slot ? null : d );
 		key.slot = slot; key.layout = layout; key.rest = layout === null ? '' : idOf( layout ) + '/' + block.size + '/' + rest; key.size = slot === - 1 ? 0 : block.size;

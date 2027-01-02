@@ -232,7 +232,7 @@ class WebGPUUtils {
 
 		if ( geometry.index !== null && object.isLine === true && object.isLineSegments !== true ) {
 
-			return ( geometry.index.array instanceof Uint16Array ) ? GPUIndexFormat.Uint16 : GPUIndexFormat.Uint32;
+			return ( geometry.index.array.BYTES_PER_ELEMENT < 4 ) ? GPUIndexFormat.Uint16 : GPUIndexFormat.Uint32;
 
 		}
 

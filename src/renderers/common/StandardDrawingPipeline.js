@@ -236,10 +236,8 @@ class StandardDrawingPipeline {
 
 					if ( renderer.sortObjects === true ) {
 
-						if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
-
 						_vector4
-							.copy( geometry.boundingSphere.center )
+							.copy( sortSphere( object, geometry, renderer ).center ) // 3rs
 							.applyMatrix4( worldRead( object ) )
 							.applyMatrix4( this._projScreenMatrix );
 
@@ -339,6 +337,15 @@ class StandardDrawingPipeline {
 		}
 
 	}
+
+}
+
+/** 3rs: the sphere whose centre an object is sorted by. WebGPURenderer takes the geometry's; WebGLRenderer that of the object, if it has one ( skins, instances ), and never makes the other. */
+export function sortSphere( object, geometry, renderer ) {
+
+	const of = renderer.sortsAsWebGL === true && object.boundingSphere !== undefined ? object : geometry;
+	if ( of.boundingSphere === null ) of.computeBoundingSphere();
+	return of.boundingSphere;
 
 }
 
