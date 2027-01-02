@@ -188,3 +188,17 @@ Checks: `node 3rs/test/webgpu-lists/run.mjs [--webgl2] [--random N] [--off part,
 **Still three's, whole:** a drawing pipeline of the user's or with a method replaced; scenes of at most 24 nodes (`TINY`); scenes of which half or more is in bundles; LODs with an
 `update()` of the user's; objects with accessors of their own over `visible`, `layers` or a Group's `renderOrder`. **In part:** a bundle in a bundle (three walks that subtree); sort functions of
 the user's (the walk is the kernel's, the sort three's); from the first user code in the walk that may have changed something, the rest of it.
+
+## Behind an unchanged WebGLRenderer (`renderers/auto`, a spike)
+
+Switch: `globalThis.__3RS.auto = true` before the renderer is made. Off by default; off, `attachTwin` is never called. Counters and reasons: `renderer._auto.twin.report()`.
+Checks: `test/auto/run.mjs` (pixels against the same app without it), `mutants.mjs` (each guard), `wild.mjs` (the apps of `test/wild`), `load.mjs` (many lights, many objects: where it pays).
+
+**Nothing has to be chosen.** The app keeps a real `WebGLRenderer`: canvas, context, listeners, state, render targets, readback. Beside it a `WebGPURenderer` draws on a canvas nobody sees, and its picture enters
+the WebGL framebuffer or target inside the same `render()`. WebGL draws from the first tick, and again in any call that WebGPU cannot do; the shaders are made between frames meanwhile.
+
+- *Mixed scenes*: what WebGPU cannot draw (own shaders, `onBeforeCompile`, sized points, transparent objects beside them) is drawn by WebGL over WebGPU's picture and depth. There is one depth for a pixel, so a rim between the two can differ. Not with shadows across the halves.
+- *Upside down*: the samples of a pixel lie mirrored in y in the two APIs. The twin draws upside down, so edges are WebGL's. With it turn the front face (`WebGPUPipelineUtils`; not for fat lines, laid out on the screen), `dFdy` (`WGSLNodeBuilder`) and a picture as background (`NodeManager`).
+- *Tone mapping and colour space* belong to the materials, before blending, as in WebGL (`outputContext`).
+- *The passage* (`texImage2D` of an `OffscreenCanvas`) is tested once with known values; where it gives others (Chrome on Linux over Vulkan gives black), everything stays on WebGL.
+- It costs a millisecond or two a frame, more on large canvases, and memory twice. Worth it only under load: a rule for that is missing here, and so is one for the size of bundles, which grow by the dynamic import even with the switch off.
