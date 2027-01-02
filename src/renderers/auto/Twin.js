@@ -728,6 +728,7 @@ report() { return { ...this.count, dead: this.dead, log: this.gate.log, scenes: 
 // WebGL's order of opaque objects goes by material before distance. It shows where one leaves its depth but no colour, or two lie in one plane
 const variant = o => ( o.isInstancedMesh ? 2 : 0 ) + ( o.isSkinnedMesh ? 1 : 0 );
 const asWebGL = ( a, b ) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.material.id - b.material.id || variant( a.object ) - variant( b.object ) || a.z - b.z || a.id - b.id;
+asWebGL.byMaterial = true; // the kernel sorts so itself ( src/wasm/project.js )
 
 const shown = o => { for ( let p = o; p !== null; p = p.parent ) if ( p.visible === false ) return false; return true; };
 

@@ -163,7 +163,7 @@ export class GLSLMaterials {
 
 		const buffers = new Map(); for ( const g of data.vertex.inputs ) { const own = g.name === 'instanceMatrix' || g.name === 'instanceColor' && o.isInstancedMesh === true, a = own ? o[ g.name ] : geometry.getAttribute( g.name ); if ( a ) { const b = a.isInterleavedBufferAttribute === true ? a.data : a, free = own === false && b === a && /^(float|vec\d)$/.test( g.type ) && g.name !== 'position'; buffers.set( b, free && ! buffers.has( b ) ? g : null ); } }
 		const over = buffers.size - this.maxBuffers; if ( over <= 0 ) return null;
-		for ( const instanced of [ false, true ] ) { const free = [ ...buffers ].filter( ( [ b, g ] ) => g !== null && ( b.isInstancedBufferAttribute === true ) === instanced && ( b.meshPerAttribute || 1 ) === 1 ).sort( ( [ a, g ], [ b, h ] ) => COUNT[ g.type ] - COUNT[ h.type ] || ( g.name < h.name ? - 1 : 1 ) ); if ( free.length > over ) return { instanced, inputs: free.slice( 0, over + 1 ).map( ( [ , g ] ) => g ) }; }
+		for ( const instanced of [ false, true ] ) { const free = [ ...buffers ].filter( ( [ b, g ] ) => g !== null && ( b.isInstancedBufferAttribute === true ) === instanced && ( b.meshPerAttribute || 1 ) === 1 ).sort( ( [ , g ], [ , h ] ) => COUNT[ g.type ] - COUNT[ h.type ] || ( g.name < h.name ? - 1 : 1 ) ); if ( free.length > over ) return { instanced, inputs: free.slice( 0, over + 1 ).map( ( [ , g ] ) => g ) }; }
 		return `${ buffers.size } vertex buffers`;
 
 	}
