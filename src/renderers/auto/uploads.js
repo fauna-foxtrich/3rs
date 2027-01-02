@@ -43,7 +43,7 @@ class Owed {
  * is marked as dynamic at every render, changed or not. Such an app says `needsUpdate`, or WebGL would not see it either.
  * `globalThis.__3RS.off = [ 'uploads' ]`, read here, leaves everything as it is.
  */
-export function shareUploads( gpu, R ) {
+export function shareUploads( gpu, R = null ) {
 
 	const counts = { settled: 0, spared: 0 }, cfg = globalThis.__3RS, off = cfg === undefined ? undefined : cfg.off; // in this form: 3rs/build/release.mjs takes other reads of it out
 	if ( off === true || Array.isArray( off ) && off.includes( 'uploads' ) ) return counts;
@@ -92,6 +92,7 @@ export function shareUploads( gpu, R ) {
 
 	// A shader of the app's may read a target that WebGL has drawn: WebGPU sets such a texture up too, and says that it is new. WebGL would believe it, and clear its own.
 
+	if ( R === null ) return counts; // no WebGL beside it
 	const { updateRenderTarget } = textures, versions = [];
 
 	textures.updateRenderTarget = function ( target, level ) {
