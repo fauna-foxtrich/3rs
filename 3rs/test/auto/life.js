@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 const W = 480, H = 320, any = new URLSearchParams( location.search ).has( 'any' ), turn = () => new Promise( r => requestAnimationFrame( r ) ), on = { always: true, any };
 const gpuThings = { buffers: new Map(), textures: new Map(), devices: [] }; // alive, with their bytes
-{
+if ( globalThis.GPUAdapter !== undefined ) {
 
 	const { requestDevice } = GPUAdapter.prototype, { createBuffer, createTexture } = GPUDevice.prototype, b = GPUBuffer.prototype.destroy, t = GPUTexture.prototype.destroy;
 	GPUAdapter.prototype.requestDevice = async function ( ...a ) { const d = await requestDevice.apply( this, a ); gpuThings.devices.push( d ); return d; };
@@ -114,6 +114,86 @@ export const cases = {
 		const same = await plain(), c = scene(), pictures = [], left = [], from = bytes(); let ok = true, most = 0;
 		for ( let i = 0; i < 8; i ++ ) { const r = make( on ); ok = await until( r, c ) && ok; pictures.push( same( read( r ), 'number ' + i ) ); most = Math.max( most, bytes() - from ); r.dispose(); r.forceContextLoss(); await turn(); left.push( bytes() - from ); }
 		return { ok: ok && left.at( - 1 ) <= left[ 0 ] + 64 /* three leaves 8 bytes a renderer: how mipmaps are turned */ && left[ 0 ] < most * 0.05, pictures, log: [ `at most ${ most >> 10 } KiB of WebGPU's, left after each ${ left.map( x => x >> 10 ).join( ', ' ) } KiB ( ${ left.at( - 1 ) - left[ 0 ] } bytes more at the end ); buffers ${ gpuThings.buffers.size }, textures ${ gpuThings.textures.size }, devices ${ gpuThings.devices.length }`, ...[ ...gpuThings.buffers.keys() ].slice( - 2 ).map( b => b.from ) ] };
+
+	},
+	async 'an app with a fixed sequence of random numbers'() { // the same world with the switch and without, also for what comes while WebGPU draws. Not for what WebGL would have made something of its own for at that moment, and now need not: the shadow map of a new light, the texture of morph targets, an environment (AUTO.md)
+
+		const { random } = Math, worlds = [], pictures = [], log = []; let ok = true, same = null;
+		for ( const auto of [ null, false, on ] ) { // the first: what three makes once for a page
+
+			let seed = 12345, taken = 0; Math.random = () => { taken ++; seed = ( Math.imul( seed, 1664525 ) + 1013904223 ) >>> 0; return seed / 4294967296; };
+			try {
+
+				const c = scene(), r = make( auto ), world = []; r.toneMapping = THREE.NeutralToneMapping;
+				if ( auto ) ok = await until( r, c ); else for ( let i = 0; i < 8; i ++ ) { await turn(); r.render( c.s, c.camera ); }
+				const n = byGPU( r );
+				const come = [
+					() => new THREE.Mesh( new THREE.SphereGeometry( 0.3 ), new THREE.MeshPhongMaterial( { color: Math.random() * 0xffffff } ) ),
+					() => new THREE.SpotLight( 0xffffff, 20 ), () => new THREE.PointLight( 0xffffff, 5 ),
+					() => new THREE.LineSegments( new THREE.EdgesGeometry( new THREE.BoxGeometry() ), new THREE.LineBasicMaterial() ),
+					() => new THREE.InstancedMesh( new THREE.BoxGeometry( 0.1, 0.1, 0.1 ), new THREE.MeshLambertMaterial(), 3 ).clone(),
+					() => { const b = [ new THREE.Bone(), new THREE.Bone() ], g = new THREE.CylinderGeometry( 0.1, 0.1, 1 ), k = g.attributes.position.count; g.setAttribute( 'skinIndex', new THREE.Uint16BufferAttribute( new Uint16Array( k * 4 ), 4 ) ); g.setAttribute( 'skinWeight', new THREE.Float32BufferAttribute( new Float32Array( k * 4 ).map( ( _, i ) => i % 4 ? 0 : 1 ), 4 ) ); const m = new THREE.SkinnedMesh( g, new THREE.MeshStandardMaterial() ); m.add( ...b ); m.bind( new THREE.Skeleton( b ) ); return m; },
+					() => new THREE.Sprite( new THREE.SpriteMaterial( { color: 0xff8800 } ) )
+				];
+				for ( const make of come ) { const o = make(); o.position.set( Math.random() * 4 - 2, 1 + Math.random(), 2 + Math.random() ); c.s.add( o ); for ( let i = 0; i < 12; i ++ ) { await turn(); r.render( c.s, c.camera ); world.push( [ come.indexOf( make ), taken, Math.random() ] ); taken = 0; } }
+				if ( auto ) { for ( let i = 0; i < 60; i ++ ) { await turn(); r.render( c.s, c.camera ); } log.push( `${ byGPU( r ) - n } by WebGPU`, ...r._auto.log ); ok = ok && byGPU( r ) - n > 60; }
+				if ( auto === null ) { r.dispose(); c.free(); continue; }
+				if ( same === null ) same = off( read( r ) ); else pictures.push( same( read( r ), 'the two worlds' ) );
+				worlds.push( world ); r.dispose(); c.free();
+
+			} finally { Math.random = random; }
+
+		}
+		const at = worlds[ 0 ].findIndex( ( w, i ) => w[ 2 ] !== worlds[ 1 ][ i ][ 2 ] ); if ( at >= 0 ) { ok = false; log.unshift( `other numbers from frame ${ at } on: ` + worlds[ 0 ].map( ( w, i ) => w[ 1 ] === worlds[ 1 ][ i ][ 1 ] ? '' : `${ w[ 0 ] }/${ i % 12 }: ${ w[ 1 ] } without, ${ worlds[ 1 ][ i ][ 1 ] } with` ).filter( Boolean ).join( '; ' ) ); }
+		return { ok, pictures, log };
+
+	},
+	async 'small integers stay the app\'s'() { // WebGPU has no such numbers and takes wider ones: the app's arrays must not be changed for that, nor what it writes to them be lost, nor WebGL find another kind when it draws again
+
+		const pictures = [], log = []; let ok = true, sames = null;
+		const world = () => {
+
+			const c = scene(), bones = [ new THREE.Bone(), new THREE.Bone() ], g = new THREE.CylinderGeometry( 0.3, 0.3, 3, 12, 8 ), n = g.attributes.position.count; bones[ 1 ].position.x = 1; bones[ 1 ].rotation.z = 0.6;
+			const skin = new Uint16Array( n * 4 ), few = new Uint8Array( g.index.array ), three = new Uint8Array( n * 3 ).fill( 1 );
+			for ( let i = 0; i < n; i ++ ) skin[ i * 4 ] = g.attributes.position.getY( i ) > 0 ? 1 : 0;
+			g.setIndex( new THREE.BufferAttribute( few, 1 ) ); g.setAttribute( 'skinIndex', new THREE.BufferAttribute( skin, 4 ) ); g.setAttribute( 'skinWeight', new THREE.Float32BufferAttribute( new Float32Array( n * 4 ).map( ( _, i ) => i % 4 ? 0 : 1 ), 4 ) );
+			g.setAttribute( 'color', new THREE.BufferAttribute( three, 3 ) );
+			const m = new THREE.SkinnedMesh( g, new THREE.MeshStandardMaterial( { color: 0xffcc44, vertexColors: true } ) ); m.add( ...bones ); m.position.set( 1, 0.5, 3.5 ); m.frustumCulled = false; m.bind( new THREE.Skeleton( bones, [ new THREE.Matrix4(), new THREE.Matrix4() ] ) ); c.s.add( m );
+			return { ...c, skin, few, three, g, whole: () => g.index.array === few && g.attributes.skinIndex.array === skin && g.attributes.color.array === three && skin instanceof Uint16Array };
+
+		};
+		const steps = [ w => w, w => { for ( let i = 0; i < w.skin.length; i += 4 ) w.skin[ i ] = 1 - w.skin[ i ]; w.g.attributes.skinIndex.needsUpdate = true; }, w => { w.few.fill( 0, 0, 60 ); w.g.index.needsUpdate = true; }, w => { const o = new THREE.Mesh( new THREE.SphereGeometry( 0.3 ), new THREE.MeshPhysicalMaterial( { transmission: 1 } ) ); o.position.set( - 2, 2, 3 ); w.s.add( o ); } ];
+		for ( const auto of [ false, on ] ) {
+
+			const w = world(), r = make( auto ); if ( auto ) ok = await until( r, w );
+			const seen = []; for ( const step of steps ) { const n = byGPU( r ); step( w ); for ( let i = 0; i < 10; i ++ ) { await turn(); r.render( w.s, w.camera ); } seen.push( read( r ) ); if ( auto ) log.push( byGPU( r ) - n ); }
+			if ( auto === false ) sames = seen.map( off ); else { seen.forEach( ( d, i ) => pictures.push( sames[ i ]( d, `step ${ i }` ) ) ); if ( w.whole() === false ) { ok = false; log.push( 'another array in the app\'s attribute' ); } ok = ok && log[ 1 ] >= 10 && log[ 3 ] === 0; log.push( ...r._auto.log ); }
+			r.dispose(); w.free();
+
+		}
+		return { ok, pictures, log };
+
+	},
+	async 'arrays and pictures let go after the upload'() { // as three's documents advise to save memory: WebGPU comes later and finds nothing to draw them from. Then they are WebGL's
+
+		const pictures = [], log = []; let ok = true, same = null;
+		const world = () => {
+
+			const c = scene( true, 20 ), g = new THREE.TorusGeometry( 1, 0.3 ), m = new THREE.MeshStandardMaterial( { color: 0xffcc44 } ), o = new THREE.Mesh( g, m ); o.position.set( 0, 0.5, 4 ); g.computeBoundingSphere(); g.computeBoundingBox();
+			for ( const k in g.attributes ) g.attributes[ k ].onUpload( function () { this.array = null; } ); g.index.onUpload( function () { this.array = null; } );
+			const map = new THREE.DataTexture( new Uint8Array( 64 * 64 * 4 ).fill( 200 ), 64, 64 ); map.needsUpdate = true; map.onUpdate = t => { t.image = { data: null, width: 64, height: 64 }; };
+			const p = new THREE.Mesh( new THREE.PlaneGeometry( 1, 1 ), new THREE.MeshBasicMaterial( { map } ) ); p.position.set( - 2, 1.5, 4 ); c.s.add( o, p ); return c;
+
+		};
+		for ( const auto of [ false, on ] ) { const c = world(), r = make( auto ); for ( let i = 0; i < 100; i ++ ) { await turn(); r.render( c.s, c.camera ); } if ( auto === false ) same = off( read( r ) ); else { pictures.push( same( read( r ), 'after 100 renders' ) ); ok = byGPU( r ) > 10; log.push( byGPU( r ), ...r._auto.log, JSON.stringify( r._auto.twin.report().scenes.map( s => [ s.rest, s.mixed ] ) ) ); } r.dispose(); }
+		return { ok, pictures, log };
+
+	},
+	async 'something throws on WebGPU\'s side'() { // the app must not see it, and has its picture in the same frame
+
+		const pictures = [], same = await plain(), c = scene(), r = make( on ); let ok = await until( r, c ); const { gpu } = r._auto.twin, { backend } = gpu, { draw } = backend; let n = 0;
+		backend.draw = function ( ...a ) { if ( ++ n === 40 ) throw new Error( 'a fault of ours' ); return draw.apply( this, a ); }; globalThis.__3RS.off = [ 'bundles', 'record', 'batch' ]; r.render( c.s, c.camera ); pictures.push( same( read( r ), 'that frame' ) ); delete globalThis.__3RS.off;
+		const by = byGPU( r ); for ( let i = 0; i < 5; i ++ ) { await turn(); r.render( c.s, c.camera ); pictures.push( same( read( r ), `${ i } later` ) ); } ok = ok && n >= 40 && byGPU( r ) === by && c.s.overrideMaterial === null; const log = [ ...r._auto.log ]; r.dispose(); return { ok, pictures, log };
 
 	},
 	async 'scenes given up, the renderer stays'() {

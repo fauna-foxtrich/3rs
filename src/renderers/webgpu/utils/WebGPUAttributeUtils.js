@@ -30,6 +30,15 @@ const typeArraysToVertexFormatPrefixForItemSize1 = new Map( [
 	[ Float32Array, 'float32' ]
 ] );
 
+/** 3rs: the kind of array that goes to the GPU for a vertex attribute. With `backend.keepsArrays` ( renderers/auto: WebGL draws from the same attributes, and the app writes to them ) integers are widened in a copy, and `attribute.array` stays as it is. */
+function arrayTypeOf( attribute, backend ) {
+
+	const type = attribute.array.constructor;
+	if ( backend.keepsArrays !== true || attribute.normalized !== false || attribute.isInterleavedBufferAttribute === true ) return type;
+	return type === Int16Array || type === Int8Array ? Int32Array : type === Uint16Array || type === Uint8Array ? Uint32Array : type;
+
+}
+
 const _tail = new Uint8Array( 4 );
 
 const _UintArrays = { 1: Uint8Array, 2: Uint16Array, 4: Uint32Array, 8: BigUint64Array };
@@ -187,7 +196,11 @@ class WebGPUAttributeUtils {
 
 			}
 
-			bufferAttribute.array = array;
+			if ( backend.keepsArrays === true && ( usage & GPUBufferUsage.STORAGE ) === 0 ) {
+
+				if ( array !== bufferAttribute.array ) bufferData._widened = array.constructor;
+
+			} else bufferAttribute.array = array;
 
 			let paddedItemSize;
 
@@ -268,6 +281,8 @@ class WebGPUAttributeUtils {
 		const buffer = backend.get( bufferAttribute ).buffer;
 
 		let array = bufferAttribute.array;
+
+		if ( bufferData._widened !== undefined && array.constructor !== bufferData._widened ) array = new bufferData._widened( array );
 
 		const itemSize = bufferData._itemSize;
 		const paddedItemSize = bufferData._paddedItemSize;
@@ -381,7 +396,7 @@ class WebGPUAttributeUtils {
 		for ( let slot = 0; slot < attributes.length; slot ++ ) {
 
 			const geometryAttribute = attributes[ slot ];
-			const bytesPerElement = geometryAttribute.array.BYTES_PER_ELEMENT;
+			const bytesPerElement = arrayTypeOf( geometryAttribute, this.backend ).BYTES_PER_ELEMENT;
 			const bufferAttribute = this.backend.getBufferAttribute( geometryAttribute );
 
 			let vertexBufferLayout = vertexBuffers.get( bufferAttribute );
@@ -634,7 +649,7 @@ class WebGPUAttributeUtils {
 	_getVertexFormat( geometryAttribute ) {
 
 		const { itemSize, normalized } = geometryAttribute;
-		const ArrayType = geometryAttribute.array.constructor;
+		const ArrayType = arrayTypeOf( geometryAttribute, this.backend );
 
 		let format;
 

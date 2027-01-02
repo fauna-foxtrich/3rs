@@ -5,7 +5,7 @@ if ( q.has( 'auto' ) ) globalThis.__3RS = { auto: { always: true } };
 document.write( `<script type="importmap">{"imports":{"three":"${ B }/three.module.js"}}<` + '/script>' );
 </script>
 <script type="module">
-// an ordinary app with WebGLRenderer, heavy in one way: ?what=lights64 or objects5000
+// an ordinary app with WebGLRenderer, heavy in one way: ?what=lights64, objects5000 ( a tenth of them moves ), still5000 ( the camera moves ), moving5000 ( all of them ) or various5000 ( the camera moves, 60 geometries and 300 materials )
 const direct = q.has( 'direct' ), T = await import( direct ? B + '/three.webgpu.js' : 'three' ); // direct: an app written for WebGPURenderer
 const [ , what, n ] = q.get( 'what' ).match( /([a-z]+)(\d+)/ ), N = Number( n ), W = 1920, H = 1080;
 const R = direct ? new T.WebGPURenderer( { antialias: ! q.has( 'noaa' ) } ) : new T.WebGLRenderer( { antialias: ! q.has( 'noaa' ) } ); if ( direct ) await R.init(); R.setSize( W, H ); document.body.append( R.domElement ); const gl = direct ? null : R.getContext();
@@ -19,8 +19,9 @@ if ( what === 'lights' ) {
 
 } else {
 
-	S.add( new T.HemisphereLight( 0xffffff, 0x404040, 1 ), new T.DirectionalLight( 0xffffff, 2 ) ); const g = new T.BoxGeometry( .3, .6, .3 ), ms = Array.from( { length: 8 }, () => new T.MeshStandardMaterial( { color: new T.Color().setHSL( rnd(), .7, .5 ), roughness: .6 } ) );
-	for ( let i = 0; i < N; i ++ ) { const o = new T.Mesh( g, ms[ i % 8 ] ); o.position.set( rnd() * 60 - 30, rnd() * 6, rnd() * 60 - 30 ); S.add( o ); if ( i % 10 === 0 ) step.push( f => { o.rotation.y = f * .03 + i; } ); }
+	S.add( new T.HemisphereLight( 0xffffff, 0x404040, 1 ), new T.DirectionalLight( 0xffffff, 2 ) ); const many = what === 'various', gs = Array.from( { length: many ? 60 : 1 }, ( _, i ) => many && i % 2 ? new T.CylinderGeometry( .1 + i * .002, .2, .6, 6 + i % 9 ) : new T.BoxGeometry( .3, .6 + i * .005, .3 ) ), ms = Array.from( { length: many ? 300 : 8 }, () => new T.MeshStandardMaterial( { color: new T.Color().setHSL( rnd(), .7, .5 ), roughness: .6 } ) );
+	for ( let i = 0; i < N; i ++ ) { const o = new T.Mesh( gs[ i % gs.length ], ms[ i % ms.length ] ); o.position.set( rnd() * 60 - 30, rnd() * 6, rnd() * 60 - 30 ); S.add( o ); if ( what === 'objects' && i % 10 === 0 || what === 'moving' ) step.push( f => { o.rotation.y = f * .03 + i; } ); }
+	if ( what === 'still' || many ) step.push( f => { cam.position.set( Math.sin( f * .01 ) * 38, 18, Math.cos( f * .01 ) * 38 ); cam.lookAt( 0, 0, 0 ); } );
 
 }
 let f = 0; const px = new Uint8Array( 4 ), draw = () => { f ++; for ( const s of step ) s( f ); R.render( S, cam ); }, end = () => direct ? R.backend.device.queue.onSubmittedWorkDone() : gl.readPixels( 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px ), raf = () => new Promise( r => requestAnimationFrame( r ) );

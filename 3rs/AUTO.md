@@ -15,11 +15,13 @@ const renderer = new THREE.WebGLRenderer();
 
 **What you gain.** On an M1 Max at 1920x1080, a scene with 32 lights takes 1.6 ms a frame and not 11.5; one with 64 lights 1.6 and not 40. It costs memory: geometry and textures are on the GPU twice while both are in use.
 
-**Random numbers.** What WebGPU needs of its own takes numbers from `Math.random()`, as every three.js object does for its `uuid`. An app that puts a function with a fixed sequence in its place, to build the same world each time, gets another world with the switch on.
+**Random numbers.** WebGPU's side takes none from `Math.random()`: an app that puts a function with a fixed sequence in its place, to build the same world each time, gets that world with the switch on, too. One limit: three takes numbers for what `WebGLRenderer` makes for itself, when it first needs it. If the shadow map of a new light, the texture of morph targets or an environment is first needed while WebGPU draws, WebGL does not make it then, and the numbers after that are others.
 
 **To force it, or turn it off.** `auto: { always: true }` uses WebGPU for every scene that it can draw, for tests. Leave `auto` out, or set it to `false`, and nothing of this runs. To leave the code out of your bundle, let the bundler define `__3RS_AUTO__` as `false`.
 
-**Files.** Vite, webpack and Parcel copy what is needed, but for `webgpu.wasm`, which `three.auto.js` looks for beside itself: without it the picture is the same and some of the speed is missing, and the console says so. Copy it there by hand. Plain Rollup and esbuild do not: copy `three.auto.js` and the `.wasm` files from `node_modules/three/build/` to the folder of your bundle. A bundle that is not a module (esbuild's `iife`) does not know its own address: say where the file is with `globalThis.__3RS = { auto: { url: './three.auto.js' } }`, relative to the page. The url is tried first wherever it is given. If `three.auto.js` is missing, WebGL draws everything and the console says so once. The same holds if you bundle `three/src` itself.
+**The app's objects.** Both renderers draw from the same geometries, textures and materials, and none of them is changed for WebGPU. Arrays and pictures that an app lets go after the upload ( `attribute.onUpload()`, `texture.onUpdate` ) are not there for WebGPU any more: WebGL draws those objects.
+
+**Files.** Vite, webpack and Parcel copy what is needed. Plain Rollup and esbuild do not: copy `three.auto.js` and the `.wasm` files from `node_modules/three/build/` to the folder of your bundle. A bundle that is not a module (esbuild's `iife`) does not know its own address: say where the file is with `globalThis.__3RS = { auto: { url: './three.auto.js' } }`, relative to the page. The url is tried first wherever it is given. If `three.auto.js` is missing, WebGL draws everything and the console says so once. The same holds if you bundle `three/src` itself.
 
 **What stays on WebGL:**
 

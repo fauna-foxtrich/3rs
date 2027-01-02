@@ -436,7 +436,7 @@ class WebGPUBatcher {
 
 		if ( run.index !== null && sets.index !== run.index ) {
 
-			pass.setIndexBuffer( run.indexGPU, run.index.array instanceof Uint16Array ? 'uint16' : 'uint32' );
+			pass.setIndexBuffer( run.indexGPU, run.index.array.BYTES_PER_ELEMENT < 4 ? 'uint16' : 'uint32' );
 			sets.index = run.index;
 
 		}
