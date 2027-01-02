@@ -34,7 +34,7 @@ const lists = args.includes( '--lists' ), both = args.includes( '--both' ), name
 if ( args.includes( '--batches' ) ) names.splice( 0, Infinity, ...Object.keys( batchCases ), ...Array.from( { length: + opt( 'random', 60 ) }, ( _, i ) => 'randomBatch' + ( + opt( 'seed', 1 ) + i ) ) );
 const nopool = args.includes( '--nopool' ), kernel = {}, records = {}, pipes = {}; // what the page's kernel took ( project.js, record.js, pipestate.js ), summed over the browsers
 const webgl = { drawn: 0, threw: 0, handled: 0, declined: 0 };
-const FEW = 20, STEP = 8, near = { frames: 0, pixels: 0, most: 0 }, batched = {}; let lastBatches = {};
+const FEW = 20, STEP = 8, near = { frames: 0, pixels: 0, most: 0 }, batched = {}; let lastBatches = {}, lates = 0;
 let unsteady = 0, bad = 0, frames = 0, blank = 0, moved = 0, lost = 0, browser, page, adapter, last, lastGL, lastRecords, lastPipes, reload = true;
 
 // a page in which nothing is drawn any more finds everything the same: before it is closed it has to draw a scene that is known to show
@@ -57,7 +57,10 @@ for ( let k = 0; k < names.length; k ++ ) {
 	adapter = a.adapter; frames += a.hashes.length; blank += a.hashes.filter( h => h.blank ).length; moved += new Set( a.hashes.map( h => h.hash ) ).size - 1;
 	const isNear = h => h.differ !== undefined && h.differ.n <= FEW && h.differ.most <= STEP && b.batches?.batches > 0 && ! args.includes( '--nobatch' );
 	for ( const h of b.hashes ) if ( h.differ?.n > 0 && isNear( h ) ) { near.frames ++; near.pixels += h.differ.n; near.most = Math.max( near.most, h.differ.n ); }
-	const at = a.hashes.findIndex( ( h, i ) => h.hash !== b.hashes[ i ].hash && ! ( isNear( b.hashes[ i ] ) && ! both ) );
+	// a frame in the middle of which a callback changed a material ( batches.mjs, late ): what of it shows already may differ, the frames after it not
+	const isLate = i => a.late.includes( i ) && b.batches?.batches > 0 && ! both && ! args.includes( '--nobatch' );
+	a.hashes.forEach( ( h, i ) => { if ( isLate( i ) && h.hash !== b.hashes[ i ].hash ) lates ++; } );
+	const at = a.hashes.findIndex( ( h, i ) => h.hash !== b.hashes[ i ].hash && ! isLate( i ) && ! ( isNear( b.hashes[ i ] ) && ! both ) );
 	if ( b.batches ) { for ( const k of [ 'batches', 'objects', 'singles', 'variants' ] ) { batched[ k ] = ( batched[ k ] ?? 0 ) + b.batches[ k ] - ( lastBatches[ k ] ?? 0 ); } lastBatches = b.batches; if ( b.batches.error ) console.log( name, 'a shader for many was refused:', b.batches.error ); }
 
 	if ( b.kernel !== null ) { for ( const i in b.kernel ) kernel[ i ] = ( kernel[ i ] ?? 0 ) + b.kernel[ i ] - ( last[ i ] ?? 0 ); last = b.kernel; }
@@ -106,7 +109,7 @@ for ( let k = 0; k < names.length; k ++ ) {
 
 if ( ! reload ) await still();
 console.log( `${names.length} programs, ${frames} frames, ${moved} times another picture than the frame before, ${blank} empty; ${lost} with frames that stock loses; ${unsteady ? unsteady + ' whose WebGL picture is not steady in stock; ' : ''}${bad} bad. ${adapter}` );
-console.log( 'batches:', JSON.stringify( batched ), 'a few pixels a little off:', JSON.stringify( near ) );
+console.log( 'batches:', JSON.stringify( batched ), 'a few pixels a little off:', JSON.stringify( near ), 'another picture in a frame whose callback changed a material:', lates );
 console.log( 'projections:', JSON.stringify( kernel ), 'records:', JSON.stringify( records ), 'pipelines:', JSON.stringify( pipes ), both ? 'WebGL: ' + JSON.stringify( webgl ) : '' );
 const idle = ! args.includes( '--only' ) && ( ! ( kernel.handled >= 4 * ( kernel.declined - kernel.small ) ) || ! ( kernel.sorts > 0 ) || ! ( kernel.shadows > 0 ) || ! ( records.moved > 0 ) || ! ( pipes.handled > 0 ) || ! ( records.handled > records.declined ) || ( both && ! ( webgl.handled > webgl.drawn / 2 && webgl.drawn > 0 ) ) ); if ( idle ) console.log( 'THE KERNEL TOOK TOO FEW' );
 await browser.close(); srv.close(); process.exit( bad || idle || moved === 0 ? 1 : 0 );

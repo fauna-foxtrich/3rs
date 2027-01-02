@@ -78,7 +78,7 @@ window.play = async ( name, tree, pool, both ) => {
 	const records = tree === '/@new/' ? await import( tree + 'src/wasm/record.js' ).catch( () => null ) : null;
 	const pipes = tree === '/@new/' ? await import( tree + 'src/wasm/pipestate.js' ).catch( () => null ) : null;
 	const batches = tree === '/@new/' ? await import( tree + 'src/renderers/webgpu/utils/WebGPUBatcher.js' ).catch( () => null ) : null;
-	return { batches: batches && JSON.parse( JSON.stringify( batches.batchStats ) ), hashes, refused, errors, webgl, reversed: program.options?.reversedDepthBuffer === true, pipes: pipes && { ...pipes.pipeCoverage }, records: records && { ...records.coverage }, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
+	return { batches: batches && JSON.parse( JSON.stringify( batches.batchStats ) ), hashes, late: P.late ?? [], refused, errors, webgl, reversed: program.options?.reversedDepthBuffer === true, pipes: pipes && { ...pipes.pipeCoverage }, records: records && { ...records.coverage }, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
 
 };
 window.ready = true;
