@@ -77,8 +77,9 @@ export class GLSLMaterials {
 
 	programOf( m, o ) { // of the programs WebGL has made for a material, the one for such an object
 
-		const mp = this.R.properties.get( m ), fits = p => { const t = p.glsl && p.glsl[ 0 ], has = k => t.includes( '#define ' + k + '\n' ); return t !== undefined && ( m.isRawShaderMaterial === true || has( 'USE_INSTANCING' ) === ( o.isInstancedMesh === true ) && has( 'USE_INSTANCING_COLOR' ) === ( o.isInstancedMesh === true && o.instanceColor !== null ) && has( 'USE_SKINNING' ) === ( o.isSkinnedMesh === true ) && has( 'USE_BATCHING' ) === ( o.isBatchedMesh === true ) ); };
-		const side = p => { const t = p.glsl[ 1 ], has = k => t.includes( '#define ' + k + '\n' ); return has( 'DOUBLE_SIDED' ) === ( m.side === DoubleSide ) && has( 'FLIP_SIDED' ) === ( m.side === BackSide ); }; // what is seen through from both sides, WebGL draws twice, with a program for the back and one for the front
+		const mp = this.R.properties.get( m ), colours = o.isInstancedMesh === true && o.instanceColor !== null;
+		const fits = p => { const t = traits( p ); return t !== null && ( m.isRawShaderMaterial === true || t.instancing === ( o.isInstancedMesh === true ) && t.colours === colours && t.skinning === ( o.isSkinnedMesh === true ) && t.batching === ( o.isBatchedMesh === true ) ); };
+		const side = p => { const t = traits( p ); return t.double === ( m.side === DoubleSide ) && t.back === ( m.side === BackSide ); }; // what is seen through from both sides, WebGL draws twice, with a program for the back and one for the front
 		const writes = m.isRawShaderMaterial === true || this.casters.has( m ) ? null : this.writes( m ); // one program for the screen ( sRGB, tone mapped ), another for a target
 		const all = [ mp.currentProgram, ...( mp.programs !== undefined ? [ ...mp.programs.values() ].reverse() : [] ) ].filter( p => p !== undefined && fits( p ) && ( writes === null || p.writes === writes ) ); return all.find( side ) || all[ 0 ] || null;
 
@@ -265,6 +266,24 @@ export class GLSLMaterials {
 		return u;
 
 	}
+
+}
+
+const TRAITS = new WeakMap();
+
+/** What a program of WebGL is for, by its defines. Read once: the text is long, and this is asked for each object in each picture. */
+function traits( program ) {
+
+	let t = TRAITS.get( program );
+	if ( t === undefined ) {
+
+		const has = ( stage, k ) => program.glsl[ stage ].includes( '#define ' + k + '\n' );
+		t = program.glsl === undefined ? null : { instancing: has( 0, 'USE_INSTANCING' ), colours: has( 0, 'USE_INSTANCING_COLOR' ), skinning: has( 0, 'USE_SKINNING' ), batching: has( 0, 'USE_BATCHING' ), double: has( 1, 'DOUBLE_SIDED' ), back: has( 1, 'FLIP_SIDED' ) };
+		TRAITS.set( program, t );
+
+	}
+
+	return t;
 
 }
 
