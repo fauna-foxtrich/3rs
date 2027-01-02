@@ -36,7 +36,7 @@
 import { kPlain, slab, organOff, worldRead, kOrder } from './slab.js';
 import { kidsOf } from './kids.js';
 import { restTurn } from './plain.js';
-import { coverage as recordCoverage, partCoverage } from './record.js';
+import { coverage as recordCoverage, partCoverage, hooks } from './record.js';
 import { stats as animStats } from './anim.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS, FL_TWO_PASS, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, NO_SLOT, userEpoch, userCode } from './render.js';
 import { coverage as cullCoverage, TINY, cullCommon, resume, cullParams, cullAny, cullWrites, cullRuns, ensureKeys, stockKeys, sortTable, undoLods, ownTest, ownBounds, cullFillAt, cullSub, cullBlind, cullOwn, cullInside, R_CLIP, R_LOOP, R_NOCULL, R_ARRAY, R_MATERIAL, kLayers, kStock } from './cull.js';
@@ -124,8 +124,9 @@ function putFrusta( array ) {
 
 }
 
-const HOW = { coverage, stats: projectStats, lods: true, run: 0, array: null, roomFor, putFrusta, flags, listOf, check, fill }, HOW_SHADOW = { ...HOW, lods: false };
+const HOW = { coverage, stats: projectStats, lods: true, run: 0, seen: 0, array: null, roomFor, putFrusta, flags, listOf, check, fill }, HOW_SHADOW = { ...HOW, lods: false };
 
+let _seen = 0, _hooks = 0;
 const kIdle = Symbol( '3rs_projectIdle' ), kIdleShadow = Symbol( '3rs_projectIdleShadow' ), VAIN = 32;
 
 // is the scene better off with three's own objects? ( src/wasm/plain.js )
@@ -136,6 +137,10 @@ function turn( scene, used ) { if ( scene[ kOrder ] === undefined || scene[ kOrd
  * runs three's project and sort), 1 if the list is filled in the order of the walk (three's sort follows), 2 if it is sorted too.
  */
 export function projectScene( renderer, scene, camera, list, clippingContext, compile = false ) {
+
+	// One shadow map after the other, as the faces of a cube, with no hook of the user's and no other render in between: the children arrays the user has
+	// got hold of are compared once. Switch: 'project-seen'
+	if ( clippingContext.shadowPass !== true || hooks !== _hooks ) { _hooks = hooks; _seen ++; }
 
 	if ( slab.kernel === null || slab.kernel === undefined || organOff( 'project' ) || ( compile === true && organOff( 'project-compile' ) ) ) return 0;
 	if ( kidsOf( scene ).length === 0 ) { coverage.declined ++; projectStats.small ++; return 0; } // the quads of post-processing
@@ -152,6 +157,7 @@ export function projectScene( renderer, scene, camera, list, clippingContext, co
 	const shadow = clippingContext.shadowPass === true, n = coverage.handled, how = shadow ? HOW_SHADOW : HOW;
 	const { _opaqueSort: opaqueSort } = renderer, byMaterial = opaqueSort !== null && opaqueSort !== undefined && opaqueSort.byMaterial === true && organOff( 'project-material' ) === false, ownSort = !! opaqueSort && byMaterial === false; // the switch's sort function ( renderers/auto ): WebGL's order, which the kernel knows
 	how.run = ( organOff( 'project-clip' ) ? 0 : R_CLIP ) | ( organOff( 'project-loop' ) ? 0 : R_LOOP ) | ( array ? R_ARRAY : 0 ) | ( byMaterial ? R_MATERIAL : 0 ); // a render inside this one, before the run, has it declined ( userEpoch )
+	how.seen = shadow && organOff( 'project-seen' ) === false ? _seen : 0;
 	how.array = array ? pipeline._frustumArray : null;
 	_renderer = renderer; _camera = camera;
 	const r = cullCommon( scene, camera, renderer.sortObjects === true, compile || ownSort || !! renderer._transparentSort, list, pipeline, clippingContext, pipeline._frustum, pipeline._projScreenMatrix, renderer._callDepth, how );

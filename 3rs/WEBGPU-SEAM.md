@@ -427,6 +427,8 @@ Checks: `node 3rs/test/webgpu-lists/run.mjs [--webgl2] [--random N] [--off part,
 | `ArrayCamera` | `project-array` | `arrays` | on | seen by one of its frustums (`R_ARRAY`) |
 | `compileAsync` | `project-compile` | `compiles` | on | the walk without the sort |
 | `LOD.transition` | `project-lod` | none | on | `updateLods`: the band and its progress |
+| several shadow maps one after the other | `project-seen` | none | on | `children` arrays the user has read are compared once, not for each face of a cube. Any hook (`record.js`, `hooks`) or other render in between has them compared again |
+| `scene.children = lights.concat( some )` | `borrowed` (slab.js) | `asideStats.borrowed`, `.back` | on | objects that hang further down in the same tree are listed in the root's order (`partial`, but not `short`): for these projections only. The root keeps up to four such orders and takes one back for an array that names the same objects, whichever array it is; a change of the tree lets go of them |
 
 **Still three's, whole:** a drawing pipeline of the user's or with a method replaced; scenes of at most 24 nodes (`TINY`); scenes of which half or more is in bundles; LODs with an
 `update()` of the user's; objects with accessors of their own over `visible`, `layers` or a Group's `renderOrder`. **In part:** a bundle in a bundle (three walks that subtree); sort functions of

@@ -49,6 +49,58 @@ export function base( T, n = 12, mat = null ) {
 
 }
 
+function lending( T, { twice = false, dup = false, above = false, elsewhere = false, edited = false, held = false, auto = false } = {} ) {
+
+	const b = base( T, 24, ( K, i ) => K.list[ i % 8 ] ), { m, scene } = b, g = new T.Group(), h = new T.Group(), k = new T.Group(), p = new T.PointLight(), away = new T.Scene(), target = new T.RenderTarget( 64, 64 );
+	g.add( m[ 0 ], h, p ); h.add( m[ 1 ], m[ 2 ] ); k.add( m[ 3 ], m[ 4 ] ); scene.add( g, k ); g.position.x = 1; h.position.y = 1; h.renderOrder = 2; away.add( m[ 20 ] );
+	void scene.children;
+	const late = new T.Mesh( b.K.geos[ 1 ], b.K.list[ 0 ] ); late.name = 'late';
+
+	return { ...b, frame( f ) {
+
+		if ( f === 1 ) m[ 2 ].visible = false; // below one that is lent
+		if ( f === 2 ) h.add( late );
+		if ( f === 3 ) m[ 5 ].material = b.K.list[ 1 ];
+		if ( f === 4 ) { k.remove( m[ 3 ] ); h.position.y = - 1; }
+		if ( f === 3 && held ) h.children.reverse(); // read for the first time, while the orders of the last frame are kept
+		if ( f === 5 ) m[ 4 ].layers.set( 2 );
+
+	}, middle( r, f ) {
+
+		if ( f === 0 ) r.render( scene, b.camera );
+		const was = scene.children, lights = [ b.light, p ], lists = [ lights.concat( m[ 5 ], h ), lights.concat( m[ 4 ], m[ 6 ], h ), lights.concat( m[ 5 ], h ) ];
+		if ( twice ) for ( const l of lists ) l.push( p );
+		if ( dup ) lists[ 1 ].push( m[ 4 ] );
+		if ( above ) lists[ 1 ].push( m[ 1 ] );
+		if ( elsewhere ) { lists[ 1 ].push( m[ 20 ] ); if ( f === 3 ) m[ 20 ].add( new T.Mesh( b.K.geos[ 0 ], b.K.list[ 0 ] ) ); }
+		if ( f === 4 ) lists[ 1 ].reverse();
+		scene.matrixWorldAutoUpdate = auto;
+
+		for ( const [ i, l ] of lists.entries() ) {
+
+			scene.children = l; r.setRenderTarget( target ); r.render( scene, b.camera );
+			if ( edited && i > 0 && f !== 2 ) { l.splice( 2, 1 ); r.render( scene, b.camera ); l.push( m[ 7 ] ); } // edited, drawn, edited and taken away
+
+		}
+
+		r.setRenderTarget( null ); scene.children = was; scene.matrixWorldAutoUpdate = true;
+
+	} };
+
+}
+
+function cubes( T, edits = false, between = false ) {
+
+	const b = base( T, 24, ( K, i ) => K.list[ i % 2 ] ), g = new T.Group(), ls = [ 0, 1 ].map( i => { const l = new T.PointLight( 0xffffff, 3 ); l.castShadow = true; l.shadow.mapSize.set( 32, 32 ); l.position.set( i * 4 - 2, 1, 2 ); return l; } );
+	g.add( b.m[ 1 ], b.m[ 2 ], b.m[ 3 ], b.m[ 4 ] ); b.scene.add( g, ...ls ); b.scene.traverse( o => { if ( o.isMesh ) o.castShadow = o.receiveShadow = true; } );
+	void b.scene.children; const kids = g.children; let n = 0;
+	if ( edits ) b.m[ 5 ].onBeforeShadow = () => { if ( n ++ % 4 === 1 ) kids.push( kids.shift() ); };
+	const other = new T.Scene(), q = new T.RenderTarget( 8, 8 ); other.add( new T.Mesh( b.K.geos[ 0 ], b.K.list[ 0 ] ) );
+	if ( between ) b.m[ 0 ].onBeforeRender = r => { const t = r.getRenderTarget(); kids.reverse(); r.setRenderTarget( q ); r.render( other, b.camera ); r.setRenderTarget( t ); };
+	return { ...b, frame( f ) { ls[ 0 ].position.y = f; if ( f === 2 ) kids.reverse(); if ( f === 4 ) g.remove( b.m[ 2 ] ); } };
+
+}
+
 const arrayOf = ( T, xs ) => { const c = new T.ArrayCamera( xs.map( ( x, i ) => { const c = new T.PerspectiveCamera( 30, 1, 0.1, 100 ); c.viewport = new T.Vector4( i * 100, 0, 100, 180 ); c.position.set( x, 0, 14 ); c.updateMatrixWorld(); return c; } ) ); c.position.z = 14; return c; };
 const inClip = ( T, ...o ) => { const g = new T.ClippingGroup(); g.clippingPlanes = [ new T.Plane( new T.Vector3( 0, 1, 0 ), 0.5 ) ]; g.add( ...o ); return g; };
 const compiles = ( r, scene, camera ) => { r.compileAsync( scene, camera ).catch( () => {} ); }; // its walk is over when it returns
@@ -107,6 +159,20 @@ export const cases = {
 	bundleBeforeUserCode: [ T => { const b = base( T, 14, ( K, i ) => K.list[ i % 6 ] ), g = new T.BundleGroup(); g.add( b.m[ 0 ], b.m[ 1 ], b.m[ 2 ] ); b.scene.children.splice( 3, 0, g ); g.parent = b.scene; b.m[ 9 ].intersectsFrustum = () => { b.m[ 1 ].visible = ! b.m[ 1 ].visible; return true; }; return { ...b, frame() { g.needsUpdate = true; } }; }, 'kernel' ],
 	compiled: [ T => { const b = base( T, 24, ( K, i ) => K.list[ i % 12 ] ); b.scene.add( inClip( T, b.m[ 3 ], b.m[ 4 ] ) ); return { ...b, middle( r, f ) { if ( f % 2 === 0 ) compiles( r, b.scene, b.camera ); } }; }, 'kernel' ],
 	mostlyBundled: [ T => { const b = base( T ), g = new T.BundleGroup(); g.add( ...b.m.slice( 2 ) ); b.scene.add( g ); return b; }, 'three' ],
+
+	// ---- objects that hang further down, lent to the scene for a picture of their own, by a new array each time ( slab.js: borrowed, keepBorrowed )
+	lentLists: [ T => lending( T ), 'kernel' ],
+	lentTwice: [ T => lending( T, { twice: true } ), 'kernel' ], // a light without children may be named twice
+	lentMeshTwice: [ T => lending( T, { dup: true } ), 'mixed' ],
+	lentAndAbove: [ T => lending( T, { above: true } ), 'mixed' ], // the object and what is above it: three draws it twice
+	lentFromElsewhere: [ T => lending( T, { elsewhere: true } ), 'mixed' ], // changes over there are not reported here
+	lentEdited: [ T => lending( T, { edited: true } ), 'kernel' ],
+	lentHeld: [ T => lending( T, { held: true } ), 'kernel' ],
+	lentMoving: [ T => lending( T, { auto: true } ), 'kernel' ],
+	// ---- the faces of a cube of shadows, and a hook that edits an array in place between two of them
+	cubeOfShadows: [ T => cubes( T ), 'kernel' ],
+	cubeHookEdits: [ T => cubes( T, true ), 'kernel' ],
+	cubesBetween: [ T => cubes( T, false, true ), 'kernel' ],
 
 	// ---- the user's pipeline and sort functions
 	sortFunctions: [ T => ( { ...base( T, 24, ( K, i ) => K.list[ i % 8 ] ), start( r ) { r.setOpaqueSort( ( a, b ) => b.id - a.id ); }, middle( r, f ) { if ( f === 3 ) { r.setTransparentSort( ( a, b ) => a.id - b.id ); r.setOpaqueSort( null ); } } } ), 'kernel' ],

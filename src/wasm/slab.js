@@ -1555,6 +1555,7 @@ function listExposed( o, h, world ) {
 		const c = a[ kOrder ];
 		if ( c !== undefined && c.version === allOrders ) { listMirror( c.late, o, h, world, - 1 ); if ( doubt ) c.late.doubt = true; }
 		if ( asides !== null ) for ( const { c } of asidesOf( a ) ) if ( c.version === allOrders ) { listMirror( c.late, o, h, world, - 1 ); if ( doubt ) c.late.doubt = true; }
+		if ( _kept === true && a[ kKept ] !== undefined ) for ( const { c: k } of a[ kKept ] ) if ( k !== c && k.version === allOrders ) { listMirror( k.late, o, h, world, - 1 ); if ( doubt ) k.late.doubt = true; }
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: let the orders be rebuilt instead
 		if ( isBarrier( a, a.parent ) ) return; // the passes from further up do not compute what is below it (see walkListed)
 		a = a.parent;
@@ -2055,6 +2056,7 @@ export function treeChanged( o ) {
 		const c = a[ kOrder ];
 		if ( c !== undefined && c.version !== 0 ) lapse( c );
 		if ( asides !== null ) for ( const r of asidesOf( a ) ) r.c.version = 0;
+		if ( _kept === true && a[ kKept ] !== undefined ) dropKept( a );
 		if ( ++ n > 64 ) { allOrders ++; return; } // very deep: rebuild them all instead
 
 	}
@@ -2109,7 +2111,7 @@ const NONE = [];
 const ASIDES_MAX = 4; // for a root
 const ASIDE_MIN = CFG.alwaysWasm === true || CFG.smallScenes === true ? 1 : 64; // of fewer objects an order is as quickly made
 const _raw = new WeakSet(); // the records: not what a deep Proxy makes of one (Vue's reactive state), which would then be kept in its place
-export const asideStats = { kept: 0, back: 0, evicted: 0 };
+export const asideStats = { kept: 0, back: 0, evicted: 0, borrowed: 0 };
 
 function asidesOf( o ) { const l = asides.get( o[ kI ] ); return l === undefined ? NONE : l; }
 
@@ -2122,11 +2124,14 @@ export function kidsReplaced( o, was, now ) {
 
 	const i = o[ kI ], l = asides !== null ? asidesOf( o ) : NONE, j = l.findIndex( r => r.arr === now );
 	const keep = c.version === allOrders && c.odd === false && c.count >= ASIDE_MIN;
+	const own = keep === true && c.partial === true && c.short === false; // objects lent to `o`
+	if ( own === true ) keepBorrowed( o, c );
 	let back = null;
 
 	if ( j !== - 1 ) { const r = l.splice( j, 1 )[ 0 ]; if ( r.c.version === allOrders ) back = r.c; else letGo( r.c ); }
+	if ( back === null ) { back = backBorrowed( o, now ); if ( back === c ) return; }
 
-	if ( keep === true ) {
+	if ( own === true ) asideStats.borrowed ++; else if ( keep === true ) {
 
 		if ( asides === null ) { asides = new Map(); queueMicrotask( dropAsides ); }
 		if ( l === NONE ) asides.set( i, [ { arr: was, c } ] ); else {
@@ -2154,6 +2159,39 @@ export function kidsReplaced( o, was, now ) {
 
 }
 
+// The same with another array each time: `scene.children = lights.concat( some )`, every frame. An order with objects lent to its root is kept by the root for
+// the next array that names the same ones ( `names`, in the same sequence ). It holds no object that the tree of the root does not: a change of that tree that
+// reaches the root lets go of it ( treeChanged ). `asides` are for the one array, and end with the code that runs.
+const kKept = Symbol( '3rs_keptOrders' );
+
+let _kept = false; // has any root some?
+
+function keepBorrowed( o, c ) {
+
+	const l = o[ kKept ] || ( o[ kKept ] = [] ), e = c.kids.i.indexOf( o[ kI ] );
+	_kept = true;
+	if ( e === - 1 || l.some( r => r.c === c ) ) return;
+	if ( l.length === ASIDES_MAX ) { const { c } = l.shift(); if ( inUse( c ) ) c.version = 0; else letGo( c ); }
+	l.push( { names: c.kids.snap[ e ], c } ); // ( not the array as it is now: that may have been edited since )
+
+}
+
+function backBorrowed( o, now ) {
+
+	const l = o[ kKept ];
+	if ( l === undefined || Array.isArray( now ) === false ) return null;
+	const j = l.findIndex( r => r.c.version === allOrders && inUse( r.c ) === false && sameKids( now, r.names ) );
+	if ( j === - 1 ) return null;
+	const r = l.splice( j, 1 )[ 0 ], e = r.c.kids.i.indexOf( o[ kI ] );
+	if ( e === - 1 ) { letGo( r.c ); return null; }
+	l.push( r ); // the last is the youngest
+	r.c.kids.arr[ e ] = now;
+	return r.c;
+
+}
+
+function dropKept( o ) { for ( const { c } of o[ kKept ] ) if ( c !== o[ kOrder ] ) { if ( inUse( c ) ) c.version = 0; else letGo( c ); } o[ kKept ] = undefined; }
+
 function inUse( c ) { for ( let p = c; p !== null; p = p.prev ) if ( p.busy !== 0 ) return true; return false; }
 function cost( c ) { return c.version === allOrders ? c.count : 0; }
 
@@ -2179,7 +2217,7 @@ const OUT_U = wasmBroken ? 0 : _map.outU >>> 2;
 const segRegistry = new FinalizationRegistry( seg => free( seg.ptr ) );
 
 let _scratch = new Uint32Array( 3 << 11 );
-let _n = 0, _barriers = null, _bat = null, _bend = null, _bup = null, _ex = null, _objs = null, _partial = false, _kids = null, _odd = false;
+let _n = 0, _barriers = null, _bat = null, _bend = null, _bup = null, _ex = null, _objs = null, _partial = false, _kids = null, _odd = false, _short = false;
 let _base3D = null;
 let _baseUMW, _baseUWM, _baseUM; // Object3D.prototype.updateMatrixWorld / updateWorldMatrix: a node that overrides either is driven from JS
 
@@ -2389,7 +2427,7 @@ function walk( o, parentPos, isNew ) {
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
-		if ( child === null || child === undefined ) { _barriers.push( child ); _bat.push( _n ); _bup.push( k, c ); _bend.push( _n ); _partial = true; continue; } // three calls it, and throws, at this point of the pass
+		if ( child === null || child === undefined ) { _barriers.push( child ); _bat.push( _n ); _bup.push( k, c ); _bend.push( _n ); _partial = _short = true; continue; } // three calls it, and throws, at this point of the pass
 
 		const fresh = isNew || ( child[ kForeign ] === false && ( child[ kSlot ].t !== null || I32[ ( child[ kF ] - 12 ) >>> 2 ] !== i ) );
 		if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true );
@@ -2404,7 +2442,8 @@ function walk( o, parentPos, isNew ) {
 			// positions are in the order for the other readers; the matrix pass steps over them.
 			_barriers.push( child );
 			_bat.push( _n ); _bup.push( k, c );
-			if ( child[ kI ] !== undefined && child[ kParent ] === o ) walkListed( child, k, fresh ); else _partial = true;
+			if ( child[ kI ] !== undefined && child[ kParent ] === o ) walkListed( child, k, fresh );
+			else { _partial = true; if ( k === 0 && borrowed( child, o, children ) ) walkListed( child, k, fresh ); else _short = true; }
 			_bend.push( _n );
 
 		} else {
@@ -2421,6 +2460,39 @@ function walk( o, parentPos, isNew ) {
 
 }
 
+// `scene.children = lights.concat( some );`: objects that hang further down in the same tree, lent to the scene for one picture. Three draws what the array
+// names, whoever the parent is. Such an object may be listed in the order of `root`, for the readers that draw ( `short` is false then, `partial` true ), if
+// what changes below it is reported to `root`, which is above it, and if it is listed once: not itself twice, nor also below another that is listed. ( A light
+// without children may come twice, as often as three would count it. ) Switch: 'borrowed'
+let _listed = null;
+
+function borrowed( child, root, children ) {
+
+	if ( child[ kI ] === undefined || lent( child ) || organOff( 'borrowed' ) ) return false;
+
+	if ( _listed === null ) {
+
+		_listed = new Set( children );
+		if ( _listed.size !== children.length ) { const seen = new Set(); for ( const o of children ) { if ( seen.has( o ) && aLight( o ) === false ) { _listed = NONE_LISTED; break; } seen.add( o ); } }
+
+	}
+
+	if ( _listed === NONE_LISTED ) return false;
+
+	for ( let p = child[ kParent ], n = 0; p !== null && p !== undefined; p = p.parent ) {
+
+		if ( p === root ) return true;
+		if ( ++ n > 64 || ( _listed.has( p ) && aLight( child ) === false ) ) return false;
+
+	}
+
+	return false;
+
+}
+
+const NONE_LISTED = new Set();
+function aLight( o ) { return o !== null && o !== undefined && o.isLight === true && kidsOf( o ).length === 0; }
+
 // below a barrier: listed, nothing else
 function walkListed( o, parentPos, isNew ) {
 
@@ -2431,7 +2503,7 @@ function walkListed( o, parentPos, isNew ) {
 	for ( let c = 0, l = children.length; c < l; c ++ ) {
 
 		const child = children[ c ];
-		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child[ kParent ] === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true ); if ( _given !== null ) checkGiven( child ); walkListed( child, k, fresh ); } else _partial = true;
+		if ( child !== null && child !== undefined && child[ kI ] !== undefined && child[ kParent ] === o ) { const fresh = isNew || child[ kSlot ].t !== null; if ( fresh && child[ kForeign ] === false ) ownsTransform( child, true ); if ( _given !== null ) checkGiven( child ); walkListed( child, k, fresh ); } else _partial = _short = true;
 
 	}
 
@@ -2487,6 +2559,7 @@ export function holdKids( o ) {
 
 		for ( let c = a[ kOrder ]; c !== undefined && c !== null; c = c.prev ) if ( c.version === allOrders || c.busy !== 0 ) listKids( c.kids, o, children, - 1 );
 		if ( asides !== null ) for ( const r of asidesOf( a ) ) if ( r.c.version === allOrders ) listKids( r.c.kids, o, children, - 1 );
+		if ( _kept === true && a[ kKept ] !== undefined ) for ( const r of a[ kKept ] ) if ( r.c !== a[ kOrder ] && r.c.version === allOrders ) listKids( r.c.kids, o, children, - 1 );
 		if ( ++ n > 64 ) { allOrders ++; return; }
 
 	}
@@ -2587,7 +2660,7 @@ export function swapKids( o ) {
 
 function record( prev ) {
 
-	const c = { prev, kids: null, odd: false, version: 0, methods: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, fresh: false, busy: 0 };
+	const c = { prev, kids: null, odd: false, version: 0, methods: 0, seen: 0, stamp: 0, ptr: 0, count: 0, covered: 0, objs: [], partial: false, short: false, seg: { ptr: 0, cap: 0 }, barriers: null, bat: null, bend: null, bup: null, bu: null, bq: null, ex: null, late: null, quietEpoch: - 1, quietForce: 0, rootPwv: 0, shadowFacts: 0, cache: null, lapse: null, fresh: false, busy: 0 };
 	segRegistry.register( c, c.seg );
 	_raw.add( c );
 	return c;
@@ -2611,7 +2684,7 @@ function buildOrder( root, c ) {
 
 	// A getter or a Proxy of the user's may run in the walk, and update another tree: that build has these variables for
 	// itself and gives them back. Whatever happens they are let go of: they hold the scene.
-	const n0 = _n, b0 = _barriers, bat0 = _bat, bend0 = _bend, bup0 = _bup, ex0 = _ex, objs0 = _objs, p0 = _partial, k0 = _kids, d0 = _odd, s0 = _scratch;
+	const n0 = _n, b0 = _barriers, bat0 = _bat, bend0 = _bend, bup0 = _bup, ex0 = _ex, objs0 = _objs, p0 = _partial, k0 = _kids, d0 = _odd, h0 = _short, l0 = _listed, s0 = _scratch;
 	if ( objs0 !== null ) _scratch = new Uint32Array( 3 << 11 );
 
 	try {
@@ -2621,7 +2694,7 @@ function buildOrder( root, c ) {
 	} finally {
 
 		unquiet();
-		_n = n0; _barriers = b0; _bat = bat0; _bend = bend0; _bup = bup0; _ex = ex0; _objs = objs0; _partial = p0; _kids = k0; _odd = d0;
+		_n = n0; _barriers = b0; _bat = bat0; _bend = bend0; _bup = bup0; _ex = ex0; _objs = objs0; _partial = p0; _kids = k0; _odd = d0; _short = h0; _listed = l0;
 		if ( objs0 !== null ) _scratch = s0;
 
 	}
@@ -2630,7 +2703,7 @@ function buildOrder( root, c ) {
 
 function buildInto( root, c, isNew ) {
 
-	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false; _kids = c.kids = kidList(); _odd = _again = false;
+	_n = 0; _barriers = []; _bat = []; _bend = []; _bup = []; _ex = mirrorList(); _objs = c.objs; _partial = false; _kids = c.kids = kidList(); _odd = _again = _short = false; _listed = null;
 	if ( _shared !== null ) checkShared( root );
 
 	walk( root, 0, isNew );
@@ -2651,7 +2724,7 @@ function buildInto( root, c, isNew ) {
 	}
 
 	U32.set( _scratch.subarray( 0, 3 * count ), c.seg.ptr >>> 2 );
-	c.version = allOrders; c.methods = methods; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.odd = _odd;
+	c.version = allOrders; c.methods = methods; c.stamp = ++ orderStamp; c.ptr = c.seg.ptr; c.count = count; c.partial = _partial; c.short = _short; c.odd = _odd;
 	c.barriers = nb > 0 ? _barriers : null;
 	c.bat = _bat; c.bend = _bend; c.bup = _bup; c.bu = nb > 0 ? new Uint32Array( nb ) : null; c.bq = _partial ? unlisted( _bat, _bend, _bup ) : null;
 	c.ex = _ex; c.late = mirrorList(); // handed-out matrices of the objects in the order, and those handed out since it was built
@@ -2699,12 +2772,18 @@ export function orderOf( root ) {
 
 }
 
-/** The same for a reader to whom it is all one which children are driven from JS ( `barriers`, `covered` ). */
-export function orderOfAny( root ) {
+/**
+ * The same for a reader to whom it is all one which children are driven from JS ( `barriers`, `covered` ). `seen`, if not 0: nothing of the user's
+ * has run since the last call with this number, so the arrays were looked at then ( the faces of a cube of shadows: project.js ).
+ */
+export function orderOfAny( root, seen = 0 ) {
 
 	if ( root[ kI ] === undefined || lent( root ) ) return null;
-	const c = root[ kOrder ];
-	return ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) ) ? buildOrder( root, c ) : c;
+	let c = root[ kOrder ];
+	if ( c !== undefined && c.version === allOrders && seen !== 0 && c.seen === seen && c.odd === false && VERIFY_TOPOLOGY === false ) return c;
+	if ( c === undefined || c.version !== allOrders || VERIFY_TOPOLOGY || kidsMoved( c ) ) c = buildOrder( root, c );
+	c.seen = seen;
+	return c;
 
 }
 

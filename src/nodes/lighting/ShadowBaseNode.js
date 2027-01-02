@@ -1,4 +1,4 @@
-import { shadowFunction, userRan, recordShown } from '../../wasm/record.js'; // 3rs
+import { shadowFunction, userRan, hookRan, recordShown } from '../../wasm/record.js'; // 3rs
 import { Object3D } from '../../core/Object3D.js';
 import Node from '../core/Node.js';
 import NodeMaterial from '../../materials/nodes/NodeMaterial.js';
@@ -93,7 +93,7 @@ const _getShadowRenderObjectFunction = ( renderer, shadow, shadowType ) => {
 				const { onBeforeShadow } = object; // 3rs
 				if ( onBeforeShadow !== stockBeforeShadow ) recordShown();
 				object.onBeforeShadow( renderer._seen(), object, _camera._app || _camera, shadow.camera, geometry, scene.overrideMaterial, group );
-				if ( onBeforeShadow !== stockBeforeShadow ) userRan();
+				if ( onBeforeShadow !== stockBeforeShadow ) hookRan();
 
 				if ( renderer._glsl !== undefined && ( object.customDepthMaterial !== undefined || material.transparent === true || material.alphaToCoverage === true || material.alphaMap || material.displacementMap ) ) { // 3rs: behind a WebGLRenderer ( renderers/auto )
 
@@ -106,7 +106,7 @@ const _getShadowRenderObjectFunction = ( renderer, shadow, shadowType ) => {
 				const { onAfterShadow } = object; // 3rs
 				if ( onAfterShadow !== stockAfterShadow ) recordShown();
 				object.onAfterShadow( renderer._seen(), object, _camera._app || _camera, shadow.camera, geometry, scene.overrideMaterial, group );
-				if ( onAfterShadow !== stockAfterShadow ) userRan();
+				if ( onAfterShadow !== stockAfterShadow ) hookRan();
 
 			}
 

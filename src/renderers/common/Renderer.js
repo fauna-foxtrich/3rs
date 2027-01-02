@@ -1,6 +1,6 @@
 import { projectScene, ownPipeline } from '../../wasm/project.js';
 import Animation from './Animation.js';
-import { MATRIX, epoch, userRan, between, gapRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
+import { MATRIX, epoch, userRan, hookRan, between, gapRan, assistBegin, isShadowFunction, recordList, recordListEnd, recordPublish, recordRefreshed, recordShows, recordShown } from '../../wasm/record.js';
 import { batchList, batchFew, batchListEnd, batchDraw, batchesWanted } from '../../wasm/batch.js'; // 3rs
 import { NODES, QUICK, nodesUpdate, nodesBindings, nodesFirst, nodesQuick, nodesRefreshed, nodesLoud } from '../../wasm/recordNodes.js';
 import { valuesLent } from '../../wasm/recordValues.js';
@@ -4179,7 +4179,7 @@ class Renderer {
 		const { onBeforeRender } = object; // 3rs
 		if ( onBeforeRender !== stockBeforeRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.beforeUser(); }
 		object.onBeforeRender( this._seen(), scene, camera._app || camera, geometry, material, group );
-		if ( onBeforeRender !== stockBeforeRender ) userRan();
+		if ( onBeforeRender !== stockBeforeRender ) hookRan();
 
 		//
 
@@ -4282,7 +4282,7 @@ class Renderer {
 		const { onAfterRender } = object; // 3rs
 		if ( onAfterRender !== stockAfterRender ) { recordShown(); if ( this._batcher !== null ) this._batcher.beforeUser(); }
 		object.onAfterRender( this._seen(), scene, camera._app || camera, geometry, material, group );
-		if ( onAfterRender !== stockAfterRender ) userRan();
+		if ( onAfterRender !== stockAfterRender ) hookRan();
 
 	}
 

@@ -1126,8 +1126,8 @@ export function cullCommon( scene, camera, sortObjects, customSort, list, state,
 	_pending = false; _lodDone = null; _heldOrd = null; _lodLog.length = 0; _fillAt = - 1;
 	if ( _stale.length > 0 ) { for ( let j = 0, l = _stale.length; j < l; j ++ ) U8[ _stale[ j ] + R_CF ] &= ~ CF_STALE; _stale.length = 0; }
 
-	const ord = ex === null || scene[ kC ] === undefined || ( lent( scene ) === false && kidsOf( scene ).length === 0 ) ? null : orderOfAny( scene );
-	if ( ord === null || ord.partial === true || ord.count <= TINY ) { how.coverage.declined ++; if ( ord === null || ord.count <= TINY ) how.stats.small ++; return 0; }
+	const ord = ex === null || scene[ kC ] === undefined || ( lent( scene ) === false && kidsOf( scene ).length === 0 ) ? null : orderOfAny( scene, how.seen );
+	if ( ord === null || ord.short === true || ord.count <= TINY ) { how.coverage.declined ++; if ( ord === null || ord.count <= TINY ) how.stats.small ++; return 0; }
 	if ( how.array !== null && how.roomFor( how.array._count ) === false ) { how.coverage.declined ++; return 0; }
 	return cullTaken( scene, camera, sortObjects, customSort, list, state, objects, frustum, projScreenMatrix, 0, depth, tbl, ord, how );
 

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' );
-const P = 'src/wasm/project.js', C = 'src/wasm/cull.js', X = 'src/wasm/cullkinds.js', L = 'src/renderers/common/RenderList.js', K = '3rs/kernel/src/cull.rs';
+const P = 'src/wasm/project.js', C = 'src/wasm/cull.js', X = 'src/wasm/cullkinds.js', L = 'src/renderers/common/RenderList.js', K = '3rs/kernel/src/cull.rs', S = 'src/wasm/slab.js';
 const mutants = [
 	// the glue
 	[ 'transmission is not transparent', P, "if ( m.transparent !== true && transmissive === false ) {", 'if ( m.transparent !== true ) {' ],
@@ -24,6 +24,13 @@ const mutants = [
 	[ 'three walks on without the clipping groups', P, 'clips === null ? visit : clips.visit( k )', 'visit' ],
 	[ 'three walks on in the innermost one', P, 'i < pos.length && pos[ i ] <= at', 'i < pos.length' ],
 	[ "three's positions without their clipping group", P, '		if ( clips !== null ) context = clips.of( k );\n', '' ],
+	// objects lent to the root, orders kept for the next array, the faces of a cube ( not here, no difference in these lists: an object listed twice, and below
+	// another that is listed; the names of a kept order: its arrays are compared once more before it is used )
+	[ 'whatever is lent is listed', S, 'if ( p === root ) return true;', 'return true;' ],
+	[ 'a kept order hears of no change', S, 'if ( _kept === true && a[ kKept ] !== undefined ) dropKept( a );', '' ],
+	[ 'a kept order hears of no array held', S, 'if ( r.c !== a[ kOrder ] && r.c.version === allOrders ) listKids', 'if ( false ) listKids' ],
+	[ 'a kept order goes by the old array', S, 'r.c.kids.arr[ e ] = now;', '' ],
+	[ 'hooks between shadow maps are not counted', P, ' || hooks !== _hooks', '' ],
 	// bundles
 	[ 'a bundle begun again does not count its occlusion test', P, 'list._lastOcclusionObject = null; pipeline', 'pipeline' ],
 	[ 'a bundle is culled', P, 'cullInside( c, ord, k, end, groupOrder, list, R_NOCULL )', 'cullInside( c, ord, k, end, groupOrder, list, 0 )' ],

@@ -50,6 +50,10 @@ export const partCoverage = { shadow: 0, instances: 0, sprites: 0, assisted: 0, 
 export let epoch = 0;
 export function userRan() { epoch = ( epoch + 1 ) | 0; renders = ( renders + 1 ) | 0; }
 
+/** The same after a hook of the user's ( onBeforeRender, onBeforeShadow ... ), which may have edited a children array in place ( slab.js: orderOfAny ). */
+export let hooks = 0;
+export function hookRan() { hooks ++; userRan(); }
+
 // An application may put a function of its own in the place of `renderer.renderObject`, or give one to setRenderObjectFunction(): to skip objects, to change what is
 // drawn, to count. Then code of the user's runs between any two objects, and all that is read per epoch is read again at each. What is left of one question is
 // whether the updates that come once a render have run: nothing between two objects undoes that but a render or a compute() of its own, which call userRan(),
@@ -59,7 +63,7 @@ export let renders = 0;
 /** Is that so in the list being drawn? */
 export let between = false;
 /** At an object of such a list, before anything is looked at. */
-export function gapRan() { epoch = ( epoch + 1 ) | 0; }
+export function gapRan() { epoch = ( epoch + 1 ) | 0; hooks ++; }
 /** Such lists. */
 export const wrapped = { lists: 0 };
 
