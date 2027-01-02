@@ -753,6 +753,8 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 	fragmentShader = replaceLightNums( fragmentShader, parameters );
 	fragmentShader = replaceClippingPlaneNums( fragmentShader, parameters );
 
+	const looped = globalThis.__3RS !== undefined && globalThis.__3RS.keepGLSL === true ? [ vertexShader, fragmentShader ] : null; // 3rs: for renderers/auto/glsl, which needs the loops over lights as loops
+
 	vertexShader = unrollLoops( vertexShader );
 	fragmentShader = unrollLoops( fragmentShader );
 
@@ -988,6 +990,7 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 	this.cacheKey = cacheKey;
 	this.usedTimes = 1;
 	this.program = program;
+	if ( looped !== null ) this.glsl = [ versionString + prefixVertex + looped[ 0 ], versionString + prefixFragment + looped[ 1 ] ]; // 3rs
 	this.vertexShader = glVertexShader;
 	this.fragmentShader = glFragmentShader;
 
