@@ -19,7 +19,7 @@ M1 Max, headless Chrome, 1080p, a floor and 400 instanced boxes, `bench-lights/r
 - *First frame*: 256 lights 680 ms (up to 5 s with a cold shader cache), ours 70 ms. RTX 3060, 1024 lights: 36 s and 0.4 s.
 - First draft: one grid, 65,536 entries or 256 per light, overflow to "everywhere". 1024 lights of range 15: 542 everywhere, 10.8 ms of JavaScript. With wide cells: 10, and 1.6 ms.
 - Found on the way: a storage buffer is not uploaded on a SHARED refresh (still objects, moving lights); three's plain materials have no `lights` field (the first "identical" pictures had never used the grid); bump and specular maps were sampled inside the loop, and WGSL refused one of the shaders; the position of an import changes the text of three's shaders.
-- Size: +9.8 kB minified, +4.5 kB gzip on `Three.WebGPU.js` (0.9%). Static: a render is synchronous, and arriving late would build all materials twice.
+- Size: +11.8 kB minified, +5.0 kB gzip on `Three.WebGPU.js` (1.1%; the first round alone 9.8 and 4.5). Static: a render is synchronous, and arriving late would build all materials twice.
 
 ## Second round: what reaches everywhere, JavaScript, limits
 

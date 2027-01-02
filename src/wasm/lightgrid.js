@@ -10,7 +10,7 @@
 export const NX = 32, NY = 16, NZ = 24, WIDE = 4, WX = NX / WIDE, WY = NY / WIDE, WZ = NZ / WIDE;
 export const ALL = 0, EMPTY = 1, FIRST = 2, FIRST_WIDE = FIRST + NX * NY * NZ, CELLS = FIRST_WIDE + WX * WY * WZ;
 const PER_LIGHT = 256; // more cells than this: the wide ones
-const MOST_WIDE = ( WX * WY * WZ ) >> 1; // more of those than this: everywhere
+const MOST_WIDE = ( WX * WY * WZ ) >>> 1; // more of those than this: everywhere
 
 // one light in `lights`, as f64 ( view space )
 export const STRIDE = 18, POS = 0, DISTANCE = 3, COLOR = 4, DECAY = 7, DIR = 8, SPOT = 11, CONE = 12, PENUMBRA = 13, CENTER = 14, RADIUS = 17; // RADIUS < 0: reaches everywhere
@@ -58,7 +58,7 @@ const edges = /*@__PURE__*/ new Float64Array( 2 * NZ ); // the depths between wh
 let rects = /*@__PURE__*/ new Int32Array( 7 * 1024 ), every = /*@__PURE__*/ new Uint8Array( 256 ), places = /*@__PURE__*/ new Uint32Array( 256 );
 
 /** The number of vec4 a buffer needs for so many lights. */
-export const sizeFor = lights => HEADER + lights * RECORD + ( CELLS >> 1 ) + Math.ceil( lights * ( 2 + PER_LIGHT ) / 4 );
+export const sizeFor = lights => HEADER + lights * RECORD + ( CELLS >>> 1 ) + Math.ceil( lights * ( 2 + PER_LIGHT ) / 4 );
 
 /**
  * Writes the lights and the lists of all cells into `F`. Returns how many floats of it count.
