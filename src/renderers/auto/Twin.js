@@ -1,10 +1,16 @@
 // The WebGPU side of attach.js. A spike: what it declines is in `vet*`, each with its reason in `report()`.
 // three/webgpu and ShaderChunk are handed in by attach.js: imported here they would make Rollup cut the built files differently.
+import { Clock } from './Clock.js';
+import { shareUploads } from './uploads.js';
+import { MEMORY, need } from './memory.js';
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
+import { recordShown, userRan } from '../../wasm/record.js';
 import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, PointLight, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
 
 const SCREEN = {}, RESCAN = 60, SOON = 6, LATER = 300, CLEAN = 200 /* renders */, OWN_SHADOW = 'customDepthMaterial: ', ONLY_SHADOW = 1 << 31; // a layer that only the cameras of shadows see
 const _toGL = /*@__PURE__*/ new Matrix4(), _v2 = new Vector2(), _v2b = new Vector2(), _v4 = new Vector4(), _color = new Color(), _toGPU = /*@__PURE__*/ new Matrix4().set( 1, 0, 0, 0, 0, - 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 ); // depth from 0 to 1, and upside down: the samples of a pixel lie mirrored in y in the two, and so its edges come out as WebGL's
+
+const writesNothing = m => m.colorWrite === false && m.depthWrite === false;
 
 class Twin {
 
@@ -21,11 +27,15 @@ class Twin {
 		this.scenes = new WeakMap(); this.all = new WeakMap(); this.names = []; this.offenders = new Set(); this.late = false; // what is known of each scene
 		this.loans = new WeakMap(); // see lent
 		this.slots = new Map(); this.dark = false; this.turn = 0; // see caster
-		this.gpuDrew = new WeakMap(); // target -> [ scene, camera ]: its colour came from WebGPU, its depth did not come
+		this.gpuDrew = new WeakMap(); // target -> [ scene, camera, known, lent, did its depth come too? ]: its colour came from WebGPU
+		this.broken = new WeakSet(); // objects whose pipeline failed
+		this.deep = new WeakSet(); // targets whose depth a later render has asked for
 		this.clear = new WeakMap(); // target -> cleared since anything was drawn
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
 		this.cameras = new WeakMap(); this.contexts = new Map(); this.mirrors = new WeakMap(); this.maps = new WeakMap(); this.pmrems = new WeakMap(); this.floats = {};
 		this.stumbles = 0; this.pausedUntil = 0;
+		this.undo = [];
+		this.clock = gate.timed ? new Clock( this ) : null;
 		this.count = { built: 0, casters: 0, lent: 0, late: 0, draws: 0, gpu: 0, gl: 0, mixed: 0, bridged: 0, compiled: 0 };
 
 	}
@@ -37,8 +47,9 @@ class Twin {
 		await gpu.init(); gpu.maxCompilingPipelines = 4; // sixteen at once freeze the page for seconds
 		if ( gpu.backend.compatibilityMode === true ) throw new Error( 'only a WebGPU compatibility adapter' );
 		this.device = gpu.backend.device;
+		this.held = this.device.held; this.held.twins ++; this.most = this.gate.memory || MEMORY;
 		this.device.onuncapturederror = null; this.failed = e => this.stumble( String( e.error.message ).slice( 0, 300 ) ); this.device.addEventListener( 'uncapturederror', this.failed ); // the device is shared, so all go back
-		gpu.onDeviceLost = () => { gpu._isDeviceLost = true; this.die( 'device lost' ); };
+		gpu.onDeviceLost = () => {}; this.device.lost.then( () => { gpu._isDeviceLost = true; if ( this.dead === undefined ) this.die( 'device lost' ); } ); // also one that somebody has destroyed, of which three says nothing
 		gpu._animation.start = () => {}; // no loop of its own: a frame is a render to the screen
 		gpu.lendEnvironment = t => t.isPMREMTexture === true ? this.pmrem( t ) : t;
 		gpu.facade = this; // what onBeforeRender and the like are handed ( Renderer.js )
@@ -53,16 +64,23 @@ class Twin {
 
 		};
 		const pipelines = gpu._pipelines, { isReady } = pipelines; // three leaves out what is still being compiled for another render: no picture to show
-		pipelines.isReady = o => { const is = isReady.call( pipelines, o ); if ( is === false ) this.late = true; return is; };
+		pipelines.isReady = o => {
+
+			const is = isReady.call( pipelines, o );
+			if ( gpu.backend.pipelineFailed !== true || ! o.pipeline || gpu.backend.get( o.pipeline ).error !== true ) { if ( is === false ) this.late = true; return is; }
+			this.broken.add( o.object ); this.offenders.add( o.object ); // three would leave it out from now on
+			this.bad = this.bad || `WebGPU built no pipeline for ${ o.material.name || o.material.type } of ${ o.object.name || o.object.type + ' ' + o.object.id } ( ${ o.context.textures === null ? 'screen' : o.context.width + 'x' + o.context.height }, the console has the error )`; return false;
+
+		};
 		const library = gpu.library, from = library.fromMaterial;
 		library.fromMaterial = m => m.isLineMaterial === true && lineMaterial( this.GPU, m ) || from.call( library, m ) || new this.GPU.MeshBasicNodeMaterial(); // the picture of this one is thrown away
 
-		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.install( gpu );
-		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; }
+		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.always = 4 << 20; glsl.install( gpu ); this.uploads = shareUploads( gpu );
+		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; const own = R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; this.undo.push( () => { if ( R[ k ] === own ) R[ k ] = f; } ); }
 	 this.gate.translate = this.gate.translate || ( ( m, o, scene ) => glsl.translate( m, o, scene ) );
 
 		const lists = gpu._renderLists, { get } = lists, none = gpu.lighting.createNode();
-		lists.get = ( ...a ) => { const l = get.apply( lists, a ); if ( l.twin !== true ) { l.twin = true; const push = l.pushLight; l.pushLight = light => { if ( this.dark === false ) push.call( l, this.slots.get( light ) || light ); }; } return l; };
+		lists.get = ( ...a ) => { const l = get.apply( lists, a ); if ( l.twin !== true ) { l.twin = true; const push = l.pushLight; l.pushLight = light => { if ( this.dark === false && this.GPU.knows( light ) === true ) push.call( l, this.slots.get( light ) || light ); }; } return l; };
 		this.unlit = m => isUnlit( m ) ? none : null; // for lights.js: what no light falls on is not built anew when a light comes or goes
 
 		const nodes = gpu._nodes; // also when compiling, which goes on between frames
@@ -127,18 +145,57 @@ class Twin {
 
 	die( why ) { this.dead = why; this.gate.log.push( 'back to WebGL for good: ' + why ); }
 
-	dispose() { this.dead = 'disposed'; this.device.removeEventListener( 'uncapturederror', this.failed ); this.ctx.deleteTexture( this.texture ); this.ctx.deleteProgram( this.program ); this.gpu.dispose(); }
+	dispose() { this.dead = 'disposed'; this.held.twins --; for ( const undo of this.undo ) undo(); if ( this.clock !== null ) this.clock.dispose(); this.device.removeEventListener( 'uncapturederror', this.failed ); this.ctx.deleteTexture( this.texture ); this.ctx.deleteProgram( this.program ); this.gpu.dispose(); }
+
+	/** The scenes seen so far that are still there. */
+	met() { const all = []; for ( const r of this.names ) { const a = r.deref(); if ( a !== undefined ) all.push( a ); } return all; }
+
+	/** More memory than it may have: all of it goes, and WebGL draws alone. What is asked for after that comes from a new twin, if one of the scenes fits again. */
+	leave() {
+
+		const { gate, device, held } = this, mb = held.bytes / 2 ** 20;
+		for ( const all of this.met() ) if ( all.ready.size > 0 || all.compiling ) gate.big.set( all.of, this.needs( all.of ) );
+		gate.log.push( `${ mb.toFixed( 0 ) } MB for WebGPU, and ${ ( this.most / 2 ** 20 ).toFixed( 0 ) } are allowed: back to WebGL` );
+		gate.twin = null; this.dispose(); this.GPU.leave( device );
+		let n = 0; gate.start = scene => { const was = gate.big.get( scene ); if ( was === undefined || ++ n % LATER === 0 && this.needs( scene ) < was / 2 ) gate.begin(); };
+
+	}
+
+	needs( scene, gpu = null ) { this.R.getDrawingBufferSize( _v2 ); return need( scene, gpu !== null && this.count.gpu > 0 ? 0 : _v2.x * _v2.y, gpu ); } // ( its canvas is made with the first picture )
+
+	/** Is there room for what this scene needs and WebGPU has not got? One that had none has to become much smaller. */
+	fits( scene, all ) {
+
+		const { big, log } = this.gate, was = big.get( scene );
+		if ( was !== undefined && ++ all.out % LATER !== 0 ) return false;
+		const full = this.needs( scene ); if ( was !== undefined && full >= was / 2 ) return false;
+		const more = this.needs( scene, this.gpu );
+		if ( this.held.bytes + more <= this.most ) { big.delete( scene ); return true; }
+		big.set( scene, full ); log.push( `${ all.scene } needs ${ ( more / 2 ** 20 ).toFixed( 0 ) } MB more for WebGPU, and ${ ( this.most / 2 ** 20 ).toFixed( 0 ) } are allowed: it stays on WebGL` );
+		return false;
+
+	}
+
+	/** A light's map. An app may have a function of its own in place of WebGL's shadowMap.render(), which shows and hides objects for the shadow of each light: it is called here too, light by light. */
+	castShadow( node, frame ) {
+
+		const map = this.R.shadowMap, { light } = node; if ( map.render === map._render || map.render.__3rsObserver === true ) { node.renderShadow( frame ); return; }
+		let done = false; map._instead = lights => { if ( lights.includes( light ) ) { done = true; recordShown(); userRan(); node.renderShadow( frame ); } };
+		recordShown(); try { map.render( [ light ], frame.scene, frame.camera._app || frame.camera ); } finally { map._instead = null; userRan(); }
+		if ( done === false ) node.renderShadow( frame );
+
+	}
 
 	// ---- what WebGPU is not given
 
 	// what one object can be taken out for, and drawn by WebGL into the same picture ( see mix )
 	vetMaterial( m, o ) {
 
-		if ( m.isShaderMaterial === true && m.isLineMaterial !== true || m.onBeforeCompile !== Material.prototype.onBeforeCompile ) return this.translate( m, o );
+		if ( m.transmission > 0 ) return 'transmission';
+		if ( this.glsl.all === true && m.isNodeMaterial !== true && m.isLineMaterial !== true || m.isShaderMaterial === true && m.isLineMaterial !== true || m.onBeforeCompile !== Material.prototype.onBeforeCompile ) return this.translate( m, o );
 		if ( m.isLineMaterial === true ) return m.worldUnits || m.alphaToCoverage ? 'LineMaterial with worldUnits or alphaToCoverage' : null;
 		if ( m.onBeforeCompile !== Material.prototype.onBeforeCompile ) return 'onBeforeCompile';
 		if ( this.gpu.library.getMaterialNodeClass( m.type ) === null ) return m.type + ( m.name ? ' ' + m.name : '' );
-		if ( m.transmission > 0 ) return 'transmission';
 		if ( m.isPointsMaterial === true && ( m.size !== 1 || m.sizeAttenuation === true ) ) return 'size of points';
 		if ( this.R.localClippingEnabled === true && m.clippingPlanes !== null && m.clippingPlanes.length > 0 ) return 'clippingPlanes of a material';
 		for ( const k in m ) { const t = m[ k ]; if ( t !== null && typeof t === 'object' && t.isTexture === true && t.isRenderTargetTexture === true && ! ( k === 'envMap' && t.isPMREMTexture === true && m.isMeshStandardMaterial === true ) ) return 'a render target as ' + k; }
@@ -155,9 +212,10 @@ class Twin {
 
 	vetObject( o ) {
 
+		if ( this.broken.has( o ) ) return 'its pipeline failed';
 		if ( o.isLineLoop === true ) return 'LineLoop';
 		if ( o.customDepthMaterial !== undefined || o.customDistanceMaterial !== undefined ) { const why = this.glsl.caster( o, this.points ); if ( why !== null ) return OWN_SHADOW + why; }
-		if ( o.isLight === true && this.GPU.knows( o ) === false ) return o.type;
+		if ( o.isLight === true && this.glsl.all !== true && this.GPU.knows( o ) === false ) return o.type;
 		return null;
 
 	}
@@ -166,9 +224,17 @@ class Twin {
 	judge( scene, known ) {
 
 		const why = this.scan( scene, known, known.frames > 1 ), waits = why !== null && known.waiting.size > 0;
-		known.why = waits ? null : why; known.next = waits ? 0 : known.frames + ( known.waiting.size > 0 ? SOON : RESCAN );
+		this.leaves( known, waits ? null : why ); known.next = waits ? 0 : known.frames + ( known.waiting.size > 0 ? SOON : RESCAN );
 		if ( waits ) known.waiting.clear();
 		return why === null;
+
+	}
+
+	/** The reason why WebGL draws a scene, or null. Each is in the log once. */
+	leaves( known, why ) {
+
+		const { all } = known, { log } = this.gate; known.why = why;
+		if ( why !== null && all.said.has( why ) === false && log.length < 200 ) { all.said.add( why ); log.push( `${ all.scene }: WebGL draws it: ${ why }` ); }
 
 	}
 
@@ -177,7 +243,7 @@ class Twin {
 		// a list that an app puts together anew for each render holds the same things as the one before: what has just been found good is not walked again
 		const { all: { clean } } = known, kind = ( scene.fog !== null ? 1 : 0 ) + ( scene.environment !== null ? 2 : 0 ) + ( scene.overrideMaterial !== null ? 4 : 0 ), good = []; let skipped = 0;
 		this.scanned = scene; known.lights.length = 0; known.lit = []; known.rest.clear(); known.inside.clear(); known.mixed.clear(); known.hidden.clear();
-		if ( this.gate.chunksEdited() ) return 'ShaderChunk edited';
+		if ( this.glsl.all !== true && this.gate.chunksEdited() ) this.glsl.all = true; // then what counts is the text WebGL has made of each material, three's own too
 		if ( scene.overrideMaterial !== null ) { const why = this.vetMaterial( scene.overrideMaterial ); if ( why !== null ) return why; }
 		this.points = false; for ( const c of scene.children ) if ( c.isLight === true || clean.has( c ) === false ) c.traverseVisible( l => { if ( l.isPointLight === true && l.castShadow === true ) this.points = true; } );
 		let why = null; const seen = new Set(), all = [];
@@ -204,8 +270,8 @@ class Twin {
 		if ( skipped > 0 && ( why !== null || known.rest.size > 0 ) ) return this.scan( scene, known, true ); // then all count
 		if ( why === null && known.rest.size > 0 ) { why = this.mixable( scene, known, all ); if ( why !== null ) why = [ ...known.mixed ].join( ', ' ) + ' ( ' + why + ' )'; }
 		if ( why !== null ) return why;
-		if ( scene.fog !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( m.premultipliedAlpha === true && m.fog === true ) return 'premultipliedAlpha in fog';
-		if ( scene.environment !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( ( m.isMeshLambertMaterial || m.isMeshPhongMaterial ) && ! m.envMap ) return 'scene.environment on MeshLambertMaterial or MeshPhongMaterial';
+		if ( scene.fog !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( m.premultipliedAlpha === true && m.fog === true && this.glsl.wants( m ) === false ) return 'premultipliedAlpha in fog';
+		if ( scene.environment !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( ( m.isMeshLambertMaterial || m.isMeshPhongMaterial ) && ! m.envMap && this.glsl.wants( m ) === false ) return 'scene.environment on MeshLambertMaterial or MeshPhongMaterial';
 		for ( const c of good ) clean.set( c, { kind, turn: this.turn } );
 		return null;
 
@@ -216,12 +282,12 @@ class Twin {
 
 		const { rest, inside } = known;
 		if ( scene.overrideMaterial !== null ) return 'with an overrideMaterial';
-		for ( const o of all ) for ( const m of [ o.material ].flat() ) if ( m && ( m.transparent === true || m.depthWrite === false || m.depthTest === false || m.blending !== NormalBlending && m.blending !== NoBlending ) ) rest.add( o );
+		for ( const o of all ) for ( const m of [ o.material ].flat() ) if ( m && writesNothing( m ) === false && ( m.transparent === true || m.depthWrite === false || m.depthTest === false || m.blending !== NormalBlending && m.blending !== NoBlending ) ) rest.add( o );
 		if ( rest.size === all.length ) return 'nothing is left for WebGPU';
 		for ( const o of rest ) {
 
 			const ms = [ o.material ].flat();
-			if ( ms.some( m => m.transparent === false && m.depthTest === false ) ) return 'without a depth test';
+			if ( ms.some( m => m.transparent === false && m.depthTest === false && writesNothing( m ) === false ) ) return 'without a depth test';
 			for ( const c of o.children ) c.traverse( d => { if ( d.isLight === true || d.material !== undefined && rest.has( d ) === false ) inside.add( d ); } );
 			for ( let p = o.parent; p !== null; p = p.parent ) if ( p.isGroup === true && p.renderOrder !== 0 ) return 'renderOrder of a group';
 
@@ -254,28 +320,30 @@ class Twin {
 	render( scene, camera ) {
 
 		const R = this.R, target = R.getRenderTarget(), at = target || SCREEN; this.glsl.drawn( target );
+		if ( this.clock !== null && this.depth === 0 ) this.clock.begin();
 		const wiped = this.clear.get( at ); this.clear.delete( at );
+		if ( this.depth === 0 && this.held.bytes > this.most && this.dead === undefined ) { this.leave(); this.gl.render.call( this.R, scene, camera ); return; }
 		if ( this.depth > 0 ) { if ( this.drawing === true ) this.bad = this.bad || 'render() inside a render'; return this.glRender( scene, camera, at, true ); }
 		if ( this.dead === undefined && ( this.pausedUntil === 0 || performance.now() >= this.pausedUntil ) && scene.isScene === true && camera.isArrayCamera !== true && R.xr.enabled === false && this.gate.worth( scene ) === true ) {
 
 			const known = this.known( scene );
 			if ( known.why !== null && ++ known.out % LATER === 0 ) known.why = null; // what the app has changed may have cured it
-			if ( known.why === null ) {
+			if ( known.why === null && ( this.clock === null || this.clock.allows( known.all, scene ) === true ) ) {
 
 				// drawn over what is there: WebGPU has not got that
 				const clears = ( R.autoClear === true && R.autoClearColor === true || wiped !== undefined && wiped.color ) && ( R.autoClear === true && R.autoClearDepth === true || wiped !== undefined && wiped.depth );
 				const kind = target === null ? 'screen' : target.texture.type + ':' + target.samples + ':' + target.depthBuffer;
 				const why = clears === false ? 'drawn over another picture' : R.clippingPlanes.length > 0 ? 'clippingPlanes' : this.vetTarget( target );
-				if ( why !== null ) known.all.not.add( why );
-				else if ( known.all.ready.has( kind ) ) { if ( this.gpuRender( scene, camera, target, at, known ) === true ) return; } else if ( known.all.compiling === false ) this.warm( scene, camera, target, kind, known );
+				if ( why !== null ) { if ( known.all.not.has( why ) === false ) { known.all.not.add( why ); if ( this.gate.log.length < 200 ) this.gate.log.push( `${ known.all.scene }: WebGL draws those renders: ${ why }` ); } }
+				else if ( known.all.ready.has( kind ) ) { if ( this.gpuRender( scene, camera, target, at, known ) === true ) return; } else if ( known.all.compiling === false && this.fits( scene, known.all ) ) this.warm( scene, camera, target, kind, known );
 
 			}
 
 		}
 		const over = this.gpuDrew.get( at );
-		if ( over !== undefined && R.autoClear !== true && ! ( wiped !== undefined && wiped.depth ) && over[ 0 ] !== scene && usesDepth( scene ) ) { // it may want the depth of what WebGPU drew: that is drawn again, here
+		if ( over !== undefined && R.autoClear !== true && ! ( wiped !== undefined && wiped.depth ) && over[ 4 ] === false && over[ 0 ] !== scene && usesDepth( scene ) ) { // it may want the depth of what WebGPU drew: that is drawn again, here, and from now on the depth comes too
 
-			const known = over[ 2 ]; known.why = 'its depth is used by a later render';
+			this.deep.add( at ); if ( this.gate.log.length < 200 ) this.gate.log.push( `${ over[ 2 ].all.scene }: its depth is used by a later render, and comes along from now on` );
 			const auto = R.autoClear; R.autoClear = true; this.glRender( over[ 0 ], over[ 1 ], at, false ); R.autoClear = auto;
 
 		}
@@ -292,7 +360,7 @@ class Twin {
 	}
 
 	/** WebGL has changed what is in this target: WebGPU's picture of it is not the same any more. */
-	touched( at ) { const drew = this.gpuDrew.get( at ); if ( drew !== undefined ) drew[ 3 ] = false; }
+	touched( at ) { if ( at !== SCREEN ) this.glsl.changed( at ); const drew = this.gpuDrew.get( at ); if ( drew !== undefined ) drew[ 3 ] = false; }
 
 	/** A picture that WebGPU alone has drawn is there on its side too: what reads it needs no copy. Null: it is WebGL's. For a depth, a float texture: WebGPU would compare it, or give one number. */
 	lent( v ) {
@@ -329,7 +397,7 @@ class Twin {
 		if ( k === undefined || k.all.of !== scene ) {
 
 			let all = this.all.get( scene );
-			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], clean: new WeakMap(), not: new Set() }; this.all.set( scene, all ); this.names.push( all ); }
+			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], clean: new WeakMap(), not: new Set(), said: new Set(), out: 0 }; this.all.set( scene, all ); this.names.push( new WeakRef( all ) ); }
 			k = { all, why: null, rest: new Set(), inside: new Set(), mixed: new Set(), waiting: new Set(), hidden: new Set(), lights: all.lights, frames: 0, next: 0, out: 0 }; all.lists ++; all.main = k;
 			this.scenes.set( children, k );
 
@@ -375,10 +443,10 @@ class Twin {
 		p.then( () => {
 
 			known.all.compiling = false;
-			if ( this.stopped( scene, known ) ) { if ( ++ known.all.tries > 8 ) known.why = known.why || 'compiled 8 times'; } else { known.all.ready.add( kind ); this.count.compiled ++; this.gate.log.push( `${ known.all.scene } compiled for ${ kind } in ${ ( performance.now() - from ).toFixed( 0 ) } ms` ); }
+			if ( this.stopped( scene, known ) ) { if ( ++ known.all.tries > 8 ) this.leaves( known, known.why || 'compiled 8 times' ); } else { known.all.ready.add( kind ); this.count.compiled ++; this.gate.log.push( `${ known.all.scene } compiled for ${ kind } in ${ ( performance.now() - from ).toFixed( 0 ) } ms` ); }
 			this.bad = null;
 
-		}, e => { known.all.compiling = false; known.why = 'compile: ' + e.message; } );
+		}, e => { known.all.compiling = false; this.leaves( known, 'compile: ' + e.message ); } );
 
 	}
 
@@ -400,7 +468,7 @@ class Twin {
 		if ( this.stopped( scene, known ) ) { // what it stumbled over is WebGL's now: the same frame once more
 
 			if ( known.why === null && known.next > known.frames && again < 2 ) return this.gpuRender( scene, camera, target, at, known, again + 1 );
-			if ( known.why === null && known.next > known.frames && ++ known.all.falls > 20 ) known.why = 'falls back again and again';
+			if ( known.why === null && known.next > known.frames && ++ known.all.falls > 20 ) this.leaves( known, 'falls back again and again' );
 			return false;
 
 		}
@@ -411,13 +479,13 @@ class Twin {
 		this.count.draws += gpu.info.render.drawCalls - calls;
 		render.calls += gpu.info.render.drawCalls - calls; render.triangles += gpu.info.render.triangles - triangles;
 		R.shadowMap.needsUpdate = false;
-		this.gpuDrew.set( at, [ scene, camera, known, known.rest.size === 0 && at !== SCREEN ] ); this.count.gpu ++; known.all.gpu ++;
+		this.gpuDrew.set( at, [ scene, camera, known, known.rest.size === 0 && at !== SCREEN, this.layered( target, known ) ] ); this.count.gpu ++; known.all.gpu ++;
 		return true;
 
 	}
 
 	/** Does WebGPU's picture come as an object in a render of WebGL's? If WebGL draws a part, or if the app wants the depth too. */
-	layered( target, { rest } ) { return rest.size > 0 || target !== null && target.depthTexture !== null; }
+	layered( target, { rest } ) { return rest.size > 0 || target !== null && target.depthTexture !== null || this.deep.has( target || SCREEN ); }
 
 	/** Was there something that WebGPU cannot draw? Then the objects are sorted anew, with those on WebGL's side. */
 	stopped( scene, known ) {
@@ -427,7 +495,7 @@ class Twin {
 		for ( const o of this.offenders ) known.waiting.add( o );
 		known.all.clean = new WeakMap();
 		if ( this.judge( scene, known ) === true ) known.next = known.frames + SOON;
-		const { log } = this.gate, line = `${ known.all.scene }: ${ why }${ known.why === null ? '' : '; WebGL for good: ' + known.why }`; if ( log.length < 200 ) log.push( line );
+		const { log } = this.gate, line = `${ known.all.scene }: ${ why }`; if ( log.length < 200 ) log.push( line );
 		return true;
 
 	}
@@ -467,7 +535,7 @@ class Twin {
 			if ( to === undefined ) {
 
 				to = new PointLight(); to.castShadow = true; to.matrixAutoUpdate = to.matrixWorldAutoUpdate = false; to.of = { light: null, size: shadow.mapSize.x };
-				to.shadow.camera.coordinateSystem = WebGPUCoordinateSystem; this.mine( to.shadow ).inside = true; this.glsl.pointCameras.set( to.shadow.camera, true ); slots.push( to );
+				to.shadow.camera.coordinateSystem = WebGPUCoordinateSystem; this.mine( to.shadow ).inside = true; this.glsl.lightOfCamera.set( to.shadow.camera, to ); slots.push( to );
 
 			} else this.slots.delete( to.of.light );
 			to.of.light = light; this.slots.set( light, to ); this.mine( shadow ).gpuOwes = true; this.count.casters ++;
@@ -708,13 +776,14 @@ class Twin {
 
 	}
 
-report() { return { ...this.count, dead: this.dead, log: this.gate.log, scenes: this.names.map( a => { const k = a.main; return { scene: a.scene, why: k.why, mixed: [ ...k.mixed ], rest: k.rest.size, waiting: k.waiting.size, lists: a.lists, not: [ ...a.not ], gpu: a.gpu, ready: [ ...a.ready ] }; } ) }; }
+report() { return { ...this.count, bytes: this.held.bytes, dead: this.dead, log: this.gate.log, scenes: this.met().map( a => { const k = a.main; return { scene: a.scene, why: k.why, mixed: [ ...k.mixed ], rest: k.rest.size, waiting: k.waiting.size, lists: a.lists, not: [ ...a.not ], gpu: a.gpu, ready: [ ...a.ready ] }; } ) }; }
 
 }
 
 // WebGL's order of opaque objects goes by material before distance. It shows where one leaves its depth but no colour, or two lie in one plane
 const variant = o => ( o.isInstancedMesh ? 2 : 0 ) + ( o.isSkinnedMesh ? 1 : 0 );
 const asWebGL = ( a, b ) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.material.id - b.material.id || variant( a.object ) - variant( b.object ) || a.z - b.z || a.id - b.id;
+asWebGL.byMaterial = true; // the kernel sorts so itself ( src/wasm/project.js )
 
 const shown = o => { for ( let p = o; p !== null; p = p.parent ) if ( p.visible === false ) return false; return true; };
 

@@ -15,6 +15,7 @@ import Lighting from '../renderers/common/Lighting.js';
 import { AttributeType } from '../renderers/common/Constants.js';
 import StorageBufferAttribute from '../renderers/common/StorageBufferAttribute.js';
 import LightsNode from '../nodes/lighting/LightsNode.js';
+import { lightNodeOf } from '../nodes/lighting/lightNodeOf.js';
 import PointLightNode, { directPointLight } from '../nodes/lighting/PointLightNode.js';
 import SpotLightNode from '../nodes/lighting/SpotLightNode.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
@@ -47,7 +48,7 @@ const _v = /*@__PURE__*/ new Vector3(), _t = /*@__PURE__*/ new Vector3();
 function isPlain( light ) {
 
 	if ( light.castShadow === true || light.colorNode ) return false;
-	return light._lightNode === PointLightNode || ( light._lightNode === SpotLightNode && ! light.map );
+	const node = lightNodeOf( light ); return node === PointLightNode || ( node === SpotLightNode && ! light.map );
 
 }
 
@@ -90,6 +91,7 @@ class ClusteredLights extends LightsNode {
 		this.fits = new WeakSet(); // what has been looked at: NodeBuilderStates
 		this.plain = []; // the lights in the buffer, by id: three adds them up in this order
 		this.others = [];
+		this.all = [];
 		this.values = values; // light -> what three's light node would show in this frame
 		this.lights = new Float64Array( 0 );
 		this.capacity = 0;
@@ -115,7 +117,9 @@ class ClusteredLights extends LightsNode {
 
 		}
 
-		return super.setLights( lights );
+		// a copy, as the two lists above are: three's array is that of the render list, which another render may have emptied by the time compileAsync builds a shader
+		const { all } = this; all.length = 0; for ( const light of lights ) all.push( light );
+		return super.setLights( all );
 
 	}
 

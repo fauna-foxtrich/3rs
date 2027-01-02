@@ -85,8 +85,10 @@ function table( rows, home ) {
 import { fetched } from ${ JSON.stringify( path.join( SRC, 'wasm/slab.js' ) ) }; // it knows where Vite leaves files behind
 function address() { const u = new URL( './three.auto.js', import.meta.url ); ${ where } }
 const get = u => import( /* webpackIgnore: true */ /* @vite-ignore */ u );
+const usual = () => new Promise( r => r( address() ) ).then( u => get( u ).catch( () => fetched( new URL( u ) ).then( r => get( r.url ) ) ) );
+const told = () => { const { url } = globalThis.__3RS.auto; return url === undefined ? usual() : new Promise( r => r( new URL( url, globalThis.document !== undefined ? document.baseURI : location.href ).href ) ).then( get ).catch( e => { console.warn( '3rs: __3RS.auto.url: ' + e ); return usual(); } ); }; // the app may say where the file is: some bundles have no import.meta.url
 let gpu = null; // one for all renderers of the page
-export function fetchGPU() { return gpu = gpu || new Promise( r => r( address() ) ).then( u => get( u ).catch( () => fetched( new URL( u ) ).then( r => get( r.url ) ) ) ).then( () => globalThis[ Symbol.for( '3rs.auto' ) ]( [ ${ rows.map( ( r, i ) => r.live ? `() => v${ i }` : `v${ i }` ).join( ', ' ) } ] ) ); }
+export function fetchGPU() { return gpu = gpu || told().then( () => globalThis[ Symbol.for( '3rs.auto' ) ]( [ ${ rows.map( ( r, i ) => r.live ? `() => v${ i }` : `v${ i }` ).join( ', ' ) } ] ) ); }
 `;
 
 }

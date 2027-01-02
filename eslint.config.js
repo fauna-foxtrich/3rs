@@ -53,6 +53,7 @@ export default [
 				...globals.browser,
 				...globals.node,
 				...globals.es2017,
+				__3RS_AUTO__: 'readonly', // 3rs: a bundler may define it ( 3rs/AUTO.md )
 				__THREE_DEVTOOLS__: 'readonly',
 				potpack: 'readonly',
 				fflate: 'readonly',

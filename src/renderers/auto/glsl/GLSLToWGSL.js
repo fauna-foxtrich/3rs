@@ -175,10 +175,10 @@ class Translator {
 
 				this.p += 2; this.put( '{', this.block( () => {
 
-					this.statement(); let body;
+					this.statement();
 					const test = this.capture( () => { if ( this.k[ this.p ] !== ';' ) { const c = this.expression(); this.out.push( `if ( ! ( ${ c.c } ) ) { break; }` ); } } ); this.need( ';' );
 					const step = this.capture( () => { if ( this.k[ this.p ] !== ')' ) this.expression( true, true ); } ); this.need( ')' );
-					body = this.block( () => this.statement() );
+					const body = this.block( () => this.statement() );
 					this.out.push( 'loop {', ...test, ...body ); if ( step.length ) this.put( 'continuing {', step ); this.out.push( '}' );
 
 				} ) ); return;

@@ -990,7 +990,13 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 	this.cacheKey = cacheKey;
 	this.usedTimes = 1;
 	this.program = program;
-	if ( looped !== null ) this.glsl = [ versionString + prefixVertex + looped[ 0 ], versionString + prefixFragment + looped[ 1 ] ]; // 3rs
+	if ( looped !== null ) { // 3rs
+
+		this.glsl = [ versionString + prefixVertex + looped[ 0 ], versionString + prefixFragment + looped[ 1 ] ];
+		this.writes = parameters.outputColorSpace + ':' + parameters.toneMapping;
+
+	}
+
 	this.vertexShader = glVertexShader;
 	this.fragmentShader = glFragmentShader;
 

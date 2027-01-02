@@ -271,7 +271,7 @@ class WebGPUPipelineUtils {
 
 				if ( err !== null ) {
 
-					pipelineData.error = true;
+					pipelineData.error = backend.pipelineFailed = true; // 3rs: renderers/auto/Twin.js asks
 
 					error( `WebGPURenderer: Render pipeline creation failed (${ pipelineLabel }): ${ err.message }` );
 
@@ -325,7 +325,7 @@ class WebGPUPipelineUtils {
 
 					if ( errorScope !== null || asyncError !== null ) {
 
-						pipelineData.error = true;
+						pipelineData.error = backend.pipelineFailed = true; // 3rs: renderers/auto/Twin.js asks
 
 						const reason = ( errorScope && errorScope.message ) || ( asyncError && asyncError.message ) || 'unknown';
 						error( `WebGPURenderer: Async render pipeline creation failed (${ pipelineLabel }): ${ reason }` );

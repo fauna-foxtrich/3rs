@@ -54,7 +54,7 @@ APPS[ 'server-survival' ] = {
 APPS[ 'minecraft' ] = {
 	repo: 'https://github.com/vyse12138/minecraft-threejs', commit: 'ead87efbd95eb2092a1b341b7c3cc6c78187904d', licence: 'MIT', three: 'r137', tool: 'Vite 2',
 	install: 'npx --yes yarn@1.22.22 install --frozen-lockfile --ignore-scripts --non-interactive --network-concurrency 2', build: 'node_modules/.bin/vite build --sourcemap', dist: 'dist',
-	workers: /^generate/, workerReplies: true, sparse: true,
+	workers: /^generate/, workerReplies: true, sparse: 'screen',
 	// since r155 lights are in physical units and a point light fades with the square of the distance: these stand 870 away
 	port: [ [ 'src/core/index.ts', 'THREE.PointLight(0xffffff, 0.5)', 'THREE.PointLight(0xffffff, 0.5 * Math.PI, 0, 0)' ], [ 'src/core/index.ts', 'THREE.PointLight(0xffffff, 0.2)', 'THREE.PointLight(0xffffff, 0.2 * Math.PI, 0, 0)' ], [ 'src/core/index.ts', 'THREE.AmbientLight(0x404040)', 'THREE.AmbientLight(0x404040, Math.PI)' ],
 		// since r152 an InstancedMesh is culled and picked by a sphere of its own, worked out once: who changes the matrices has to say so
@@ -91,7 +91,7 @@ APPS[ 'fps' ] = {
 	repo: 'https://github.com/mohsenheydari/three-fps', commit: '625a18c2240687796a0440190cfe3dd7f3ce45a2', licence: 'MIT', three: 'r127', tool: 'webpack 5',
 	install: 'npx --yes yarn@1.22.22 install --frozen-lockfile --ignore-scripts --non-interactive --network-concurrency 2', build: 'NODE_OPTIONS=--openssl-legacy-provider node_modules/.bin/webpack --mode production', dist: 'build',
 	upgrade: 'npx --yes yarn@1.22.22 upgrade webpack@5.97.1 three-pathfinding@1.3.0 --ignore-scripts --non-interactive --network-concurrency 2', // the locked webpack 5.30 cannot parse r188 ( static {} ), the app asks for ^5.14; three-pathfinding 0.14 calls Color.convertGammaToLinear when it is loaded, gone since r136 or so
-	sparse: true,
+	sparse: 'screen',
 	patch: [ [ 'src/entry.js', '_APP = new FPSGameApp()', 'globalThis.APP = _APP = new FPSGameApp()' ], [ 'src/entry.js', 'Mutant Punch.fbx', 'mutant punch.fbx' ] ], // so that the session can aim; and a file name in the wrong case
 	port: [ ...[ 'libs/stats.module', 'loaders/FBXLoader', 'loaders/GLTFLoader', 'loaders/OBJLoader' ].map( f => [ 'src/entry.js', `jsm/${ f }'`, `jsm/${ f }.js'` ] ),
 		[ 'src/entry.js', "{  SkeletonUtils } from 'three/examples/jsm/utils/SkeletonUtils'", "* as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'" ],
@@ -171,7 +171,7 @@ APPS[ 'o3dv' ] = {
 
 // ---- 4b. the same viewer with a real building: Schependomlaan, 49 MB of IFC ( buildingSMART's community samples, CC BY 4.0 ), read by web-ifc
 APPS[ 'o3dv-building' ] = {
-	...APPS.o3dv, like: 'o3dv', size: [ 1600, 900 ], sparse: true, redraw: () => { dispatchEvent( new Event( 'resize' ) ); },
+	...APPS.o3dv, like: 'o3dv', size: [ 1600, 900 ], sparse: 'screen', redraw: () => { dispatchEvent( new Event( 'resize' ) ); },
 	fetch: [ [ 'building.ifc', 'https://raw.githubusercontent.com/ThatOpen/engine_web-ifc/6c1656c5e4b976381fad8a196dc645ef6ad0d92d/tests/ifcfiles/public/schependomlaan.ifc' ],
 		[ 'web-ifc-api-iife.js', 'https://registry.npmjs.org/web-ifc/-/web-ifc-0.0.68.tgz' ], [ 'web-ifc.wasm', 'https://registry.npmjs.org/web-ifc/-/web-ifc-0.0.68.tgz' ] ],
 	hosts: { 'https://cdn.jsdelivr.net/npm/web-ifc@0.0.68/': 'extra/', 'https://building/': 'extra/' },
@@ -234,7 +234,7 @@ APPS[ 'cuberun' ] = {
 	// webpack 4 cannot read r188 and fiber 6 and drei 5 use what it no longer has: the oldest releases that do
 	upgrade: 'rm yarn.lock; npx --yes yarn@1.22.22 add react@18.2.0 react-dom@18.2.0 react-scripts@5.0.1 @react-three/fiber@8.17.10 @react-three/drei@9.121.4 --ignore-scripts --non-interactive --network-concurrency 2',
 	hosts: { 'https://www.gstatic.com/draco/versioned/decoders/1.4.0/': 'three/examples/jsm/libs/draco/gltf/' },
-	workerReplies: true, calm: 8, size: [ 1280, 720 ], sparse: true, // calm: React works in tasks of its own
+	workerReplies: true, calm: 8, size: [ 1280, 720 ], sparse: 'screen', // calm: React works in tasks of its own
 	patch: [ [ 'src/state/useStore.js', 'export { useStore, mutation }', 'globalThis.GAME = { useStore, mutation }\nexport { useStore, mutation }' ], [ cube( 'Cubes' ), 'return temp\n', 'return globalThis.CUBES = temp\n' ], [ cube( 'FixedCubes' ), 'return temp\n', 'return globalThis.FIXED = temp\n' ] ], // so that the session can see where it steers
 	port: [ ...[ 'Ship', 'Cubes', 'FixedCubes', 'Ground', 'Hyperspace', 'Arch' ].map( f => [ cube( f ), BUFFERS, '<$1$2Geometry' ] ),
 		...[ 'Cubes', 'FixedCubes' ].map( f => [ cube( f ), '<instancedMesh ', '<instancedMesh frustumCulled={false} ' ] ), // as in r129; now culled by a sphere worked out once
@@ -271,7 +271,7 @@ APPS[ 'chili3d' ] = {
 	repo: 'https://github.com/xiangechen/chili3d', commit: '8719c3c693ec7b5e862414b0ca336e72ae8f0406', licence: 'AGPL-3.0', three: 'r187', tool: 'Rspack 2',
 	install: 'npm ci --ignore-scripts', build: 'npx rspack build --devtool source-map', dist: 'dist',
 	fetch: [ [ 'legacy.step', 'https://raw.githubusercontent.com/VoronDesign/Voron-Legacy/f89a32d7e21395170373096b9fd7d5918b2facdd/CAD/VORON_Legacy_Assembly.step' ] ],
-	hosts: { 'https://machine/': 'extra/' }, path: '/?url=/__0/legacy.step', size: [ 1600, 900 ], sparse: true, loose: true, redraw: () => { ECO.move( 760, 600 ); }, // it draws when the mouse moves
+	hosts: { 'https://machine/': 'extra/' }, path: '/?url=/__0/legacy.step', size: [ 1600, 900 ], sparse: 'screen', loose: true, redraw: () => { ECO.move( 760, 600 ); }, // it draws when the mouse moves
 	async play( p ) {
 
 		const say = () => p.note( 'state', () => [ document.body.innerText.match( /Errors: \d+/ )?.[ 0 ], document.querySelector( '[class*=property]' )?.innerText.slice( 0, 200 ) ] );

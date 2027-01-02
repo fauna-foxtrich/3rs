@@ -392,9 +392,13 @@ class ShadowNode extends ShadowBaseNode {
 
 		}
 
-		shadow.camera.coordinateSystem = camera.coordinateSystem;
-		shadow.camera._reversedDepth = renderer.reversedDepthBuffer;
-		shadow.camera.updateProjectionMatrix();
+		if ( ! renderer.facade || renderer.facade.mine( shadow ).inside === true ) { // 3rs: else the camera is WebGL's now ( compileAsync() builds between its renders ), and the twin sets it for each render of WebGPU's
+
+			shadow.camera.coordinateSystem = camera.coordinateSystem;
+			shadow.camera._reversedDepth = renderer.reversedDepthBuffer;
+			shadow.camera.updateProjectionMatrix();
+
+		}
 
 		// VSM
 
@@ -722,7 +726,7 @@ class ShadowNode extends ShadowBaseNode {
 		// The scene was already updated by the enclosing render.
 		scene.matrixWorldAutoUpdate = false;
 
-		this.renderShadow( frame );
+		if ( renderer.facade ) renderer.facade.castShadow( this, frame ); else this.renderShadow( frame ); // 3rs: behind a WebGLRenderer ( renderers/auto )
 
 		scene.matrixWorldAutoUpdate = currentMatrixWorldAutoUpdate;
 

@@ -1,4 +1,4 @@
-// 3rs, a spike, OFF unless globalThis.__3RS.auto is true when the WebGLRenderer is made ( for tests: { always: true }, whatever the load; { any: true }, also with WebGPU in software ).
+// 3rs, a spike, OFF unless globalThis.__3RS.auto is true when the WebGLRenderer is made ( for tests: { always: true }, whatever the load; { any: true }, also with WebGPU in software; { always: true, clock: true }, but by the clock ).
 //
 // An app's `new WebGLRenderer()` stays a WebGLRenderer: its canvas, its context, its render targets and its state are WebGL's, and WebGL draws
 // from the first tick. Beside it a WebGPURenderer is made on a canvas of its own that nobody sees. A scene that it can draw as WebGL would is drawn
@@ -15,14 +15,14 @@ const chunks = /*@__PURE__*/ Object.entries( ShaderChunk ); // as they are befor
 
 export function attachTwin( renderer, parameters ) {
 
-	const gl = { render: renderer.render, clear: renderer.clear, dispose: renderer.dispose }, { auto } = globalThis.__3RS, gate = { twin: null, log: [], start: null, any: auto.any === true };
+	const gl = { render: renderer.render, clear: renderer.clear, dispose: renderer.dispose }, { auto } = globalThis.__3RS, gate = { twin: null, log: [], start: null, any: auto.any === true, timed: auto.always !== true || auto.clock === true, memory: auto.memory, big: new WeakMap() }; // big: scenes that have no room
 	gate.worth = auto.always === true ? () => true : load( renderer, gate );
 
 	// wrapped at once: an app, or a tool, that puts its own function round render() keeps its place outside
 	renderer.render = function ( scene, camera ) {
 
 		if ( gate.twin !== null ) return gate.twin.render( scene, camera );
-		if ( gate.start !== null && scene.isScene === true && renderer.getRenderTarget()?.isWebGLCubeRenderTarget !== true && gate.worth( scene ) ) gate.start();
+		if ( gate.start !== null && scene.isScene === true && renderer.getRenderTarget()?.isWebGLCubeRenderTarget !== true && gate.worth( scene ) ) gate.start( scene );
 		gl.render.call( renderer, scene, camera );
 
 	};
@@ -50,7 +50,7 @@ export function attachTwin( renderer, parameters ) {
 	gate.chunksEdited = () => chunks.some( ( [ k, v ] ) => ShaderChunk[ k ] !== v );
 
 	// at the first render(): a renderer that never draws, or only makes an environment, costs nothing
-	gate.start = () => {
+	gate.start = gate.begin = () => {
 
 		gate.start = null; const t = performance.now();
 		fetchGPU().catch( e => { console.warn( '3rs: three.auto.js did not load, WebGL draws everything. ' + e ); throw e; } ).then( async ( { Twin, GPU, open } ) => {
