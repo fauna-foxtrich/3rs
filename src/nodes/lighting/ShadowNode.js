@@ -544,7 +544,7 @@ class ShadowNode extends ShadowBaseNode {
 		}
 
 		this.shadowMap = shadowMap;
-		if ( renderer.facade !== undefined ) renderer.facade.shadowMade( this.shadow, shadowMap ); // 3rs: behind a WebGLRenderer, what the app sees is WebGL's ( renderers/auto/Twin.js )
+		if ( renderer.facade ) renderer.facade.shadowMade( this.shadow, shadowMap ); // 3rs: behind a WebGLRenderer, what the app sees is WebGL's ( renderers/auto/Twin.js )
 		else {
 
 			this.shadow.map = shadowMap;

@@ -85,7 +85,7 @@ class ClusteredLights extends LightsNode {
 		super();
 		this.isClusteredLights = true;
 		this.on = false; // the last choice of its scene at this depth
-		this.three = null; // the node of three's that this one stands in for
+		this._three = null; // the node of three's that this one stands in for. The underscore keeps it, and the ids of all its lights, out of the cache key ( Node._getChildren )
 		this.full = new WeakMap(); // materials that leave no room for the buffer -> their version
 		this.fits = new WeakSet(); // what has been looked at: NodeBuilderStates
 		this.plain = []; // the lights in the buffer, by id: three adds them up in this order
@@ -321,7 +321,8 @@ function suits( material, library ) {
 /** The node a draw of this render takes instead of three's `lightsNode`, whose `_clustered` is set. */
 export function clusteredFor( lightsNode, material, library ) {
 
-	const ours = lightsNode._clustered;
+	const ours = lightsNode._clustered, dark = ours.facade ? ours.facade.unlit( material ) : null;
+	if ( dark !== null ) return dark; // behind a WebGLRenderer ( renderers/auto/Twin.js )
 	if ( suits( material, library ) && ours.full.get( material ) !== material.version ) return ours;
 	coverage.materials ++;
 	return lightsNode;
@@ -415,7 +416,7 @@ export function choose( renderer, scene, camera, lightsNode ) {
 	}
 
 	node.on = true;
-	node.three = lightsNode;
+	node._three = lightsNode; node.facade = renderer.facade;
 	node.setLights( lights );
 	lightsNode._clustered = node;
 	coverage.handled ++;

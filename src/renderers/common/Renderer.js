@@ -1273,7 +1273,7 @@ class Renderer {
 			try {
 
 				let renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode, item.renderContext, item.clippingContext, item.passId );
-				if ( item.lightsNode.isClusteredLights === true && crowded( renderObject, item.lightsNode, this.backend ) ) renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode.three, item.renderContext, item.clippingContext, item.passId ); // 3rs
+				if ( item.lightsNode.isClusteredLights === true && crowded( renderObject, item.lightsNode, this.backend ) ) renderObject = this._objects.get( item.object, item.material, item.scene, item.camera, item.lightsNode._three, item.renderContext, item.clippingContext, item.passId ); // 3rs
 				if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs
 				renderObject.drawRange = item.object.geometry.drawRange;
 				renderObject.group = item.group;
@@ -4291,7 +4291,7 @@ class Renderer {
 		if ( lightsNode._clustered && this._currentRenderBundle === null ) lightsNode = clusteredFor( lightsNode, material, this.library ); // 3rs
 
 		let renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, clippingContext, passId );
-		if ( lightsNode.isClusteredLights === true && crowded( renderObject, lightsNode, this.backend ) ) renderObject = this._objects.get( object, material, scene, camera, lightsNode.three, this._currentRenderContext, clippingContext, passId ); // 3rs
+		if ( lightsNode.isClusteredLights === true && crowded( renderObject, lightsNode, this.backend ) ) renderObject = this._objects.get( object, material, scene, camera, lightsNode._three, this._currentRenderContext, clippingContext, passId ); // 3rs
 		if ( renderObject._entry !== null && renderObject._entry.good ) bundlesSpoil( renderObject._entry ); // 3rs: three's from here ( src/wasm/bundles.js )
 		renderObject.drawRange = object.geometry.drawRange;
 		renderObject.group = group;

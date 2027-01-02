@@ -1,7 +1,7 @@
 // The WebGPU side of attach.js. A spike: what it declines is in `vet*`, each with its reason in `report()`.
 // three/webgpu and ShaderChunk are handed in by attach.js: imported here they would make Rollup cut the built files differently.
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
-import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
+import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, PointLight, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
 
 const SCREEN = {}, RESCAN = 60, SOON = 6, LATER = 300, OWN_SHADOW = 'customDepthMaterial: ', ONLY_SHADOW = 1 << 31; // a layer that only the cameras of shadows see
 const _toGL = /*@__PURE__*/ new Matrix4(), _v2 = new Vector2(), _v2b = new Vector2(), _v4 = new Vector4(), _color = new Color(), _toGPU = /*@__PURE__*/ new Matrix4().set( 1, 0, 0, 0, 0, - 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 ); // depth from 0 to 1, and upside down: the samples of a pixel lie mirrored in y in the two, and so its edges come out as WebGL's
@@ -20,12 +20,13 @@ class Twin {
 		this.refused = parameters.outputBufferType !== undefined && parameters.outputBufferType !== UnsignedByteType ? 'outputBufferType' : parameters.reversedDepthBuffer === true ? 'reversedDepthBuffer' : null;
 		this.scenes = new WeakMap(); this.all = new WeakMap(); this.names = []; this.offenders = new Set(); this.late = false; // what is known of each scene
 		this.loans = new WeakMap(); // see lent
+		this.slots = new Map(); this.dark = false; // see caster
 		this.gpuDrew = new WeakMap(); // target -> [ scene, camera ]: its colour came from WebGPU, its depth did not come
 		this.clear = new WeakMap(); // target -> cleared since anything was drawn
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
 		this.cameras = new WeakMap(); this.contexts = new Map(); this.mirrors = new WeakMap(); this.maps = new WeakMap(); this.pmrems = new WeakMap(); this.floats = {};
 		this.stumbles = 0; this.pausedUntil = 0;
-		this.count = { lent: 0, late: 0, draws: 0, gpu: 0, gl: 0, mixed: 0, bridged: 0, compiled: 0 };
+		this.count = { built: 0, casters: 0, lent: 0, late: 0, draws: 0, gpu: 0, gl: 0, mixed: 0, bridged: 0, compiled: 0 };
 
 	}
 
@@ -48,7 +49,7 @@ class Twin {
 
 			const [ , , , o, m ] = a, why = o.isQuadMesh === true || m.isNodeMaterial === true ? null : this.vetObject( o ) || this.vetMaterial( m, o );
 			if ( why !== null ) { this.bad = this.bad || why; this.offenders.add( o ); }
-			return create.apply( gpu._objects, a );
+			if ( m.isShadowPassMaterial !== true ) this.count.built ++; return create.apply( gpu._objects, a );
 
 		};
 		const pipelines = gpu._pipelines, { isReady } = pipelines; // three leaves out what is still being compiled for another render: no picture to show
@@ -59,6 +60,10 @@ class Twin {
 		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.install( gpu );
 		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; }
 	 this.gate.translate = this.gate.translate || ( ( m, o, scene ) => glsl.translate( m, o, scene ) );
+
+		const lists = gpu._renderLists, { get } = lists, none = gpu.lighting.createNode();
+		lists.get = ( ...a ) => { const l = get.apply( lists, a ); if ( l.twin !== true ) { l.twin = true; const push = l.pushLight; l.pushLight = light => { if ( this.dark === false ) push.call( l, this.slots.get( light ) || light ); }; } return l; };
+		this.unlit = m => isUnlit( m ) ? none : null; // for lights.js: what no light falls on is not built anew when a light comes or goes
 
 		const nodes = gpu._nodes; // also when compiling, which goes on between frames
 		for ( const k of [ 'updateEnvironment', 'updateBackground' ] ) { const f = nodes[ k ]; nodes[ k ] = scene => { const back = this.lend( scene ); try { return f.call( nodes, scene ); } finally { back(); } }; }
@@ -312,7 +317,7 @@ class Twin {
 		if ( k === undefined || k.all.of !== scene ) {
 
 			let all = this.all.get( scene );
-			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, not: new Set() }; this.all.set( scene, all ); this.names.push( all ); }
+			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], not: new Set() }; this.all.set( scene, all ); this.names.push( all ); }
 			k = { all, why: null, rest: new Set(), inside: new Set(), mixed: new Set(), waiting: new Set(), hidden: new Set(), lights: all.lights, frames: 0, next: 0, out: 0 }; all.lists ++; all.main = k;
 			this.scenes.set( children, k );
 
@@ -353,7 +358,8 @@ class Twin {
 		known.all.compiling = true; const from = performance.now(), { gpu } = this;
 		this.sync( target ); this.bad = null; this.offenders.clear(); this.depth ++; this.drawing = true; this.direct = target === null;
 		scene.updateMatrixWorld(); if ( camera.parent === null ) camera.updateMatrixWorld();
-		let p; const back = this.hide( scene, camera, target, known ); try { p = gpu.compileAsync( scene, this.seen( camera ) ); } finally { back(); this.depth --; this.drawing = false; }
+		for ( const l of known.lights ) this.caster( l, known.all ); this.dark = isUnlit( scene.overrideMaterial );
+		let p; const back = this.hide( scene, camera, target, known ); try { p = gpu.compileAsync( scene, this.seen( camera ) ); } finally { back(); this.dark = false; this.depth --; this.drawing = false; }
 		p.then( () => {
 
 			known.all.compiling = false;
@@ -375,7 +381,8 @@ class Twin {
 		gpu._animation.updateFrame(); // WebGL reads lights, fog and the like at each render, not once a frame
 		const calls = gpu.info.render.drawCalls, triangles = gpu.info.render.triangles, auto = scene.matrixWorldAutoUpdate;
 		const asked = this.shadowsFor( known, true ), back = this.hide( scene, camera, target, known ), seen = this.seen( camera ); scene.matrixWorldAutoUpdate = false; this.bad = null; this.offenders.clear(); this.late = false; this.direct = target === null; this.depth ++; this.drawing = true;
-		try { gpu.render( scene, seen ); } finally { back(); asked(); this.depth --; this.drawing = false; scene.matrixWorldAutoUpdate = auto; }
+		this.dark = isUnlit( scene.overrideMaterial );
+		try { gpu.render( scene, seen ); } finally { this.dark = false; back(); asked(); this.depth --; this.drawing = false; scene.matrixWorldAutoUpdate = auto; }
 		if ( known.rest.size > 0 && gpu._renderLists.get( scene, seen, gpu.lighting ).transparent.length > 0 ) this.bad = this.bad || 'became transparent';
 		if ( this.dead !== undefined ) return false;
 		if ( this.stopped( scene, known ) ) { // what it stumbled over is WebGL's now: the same frame once more
@@ -418,9 +425,9 @@ class Twin {
 		if ( this.layered( target, known ) === false ) return () => {};
 		const { rest, lights } = known, masks = [], cameras = [], { background } = scene, { mask } = camera.layers, shadows = this.R.shadowMap.enabled;
 		for ( const o of rest ) { masks.push( o.layers.mask ); o.layers.mask = shadows && o.castShadow === true && ( o.layers.mask & mask ) !== 0 ? ONLY_SHADOW : 0; }
-		if ( shadows && rest.size > 0 ) for ( const { shadow } of lights ) { const l = shadow.camera.layers; cameras.push( l.mask ); l.mask = ( ( l.mask & 0xFFFFFFFE ) === 0 ? mask : l.mask ) | ONLY_SHADOW; }
+		if ( shadows && rest.size > 0 ) for ( const light of lights ) { const l = ( this.slots.get( light ) || light ).shadow.camera.layers; cameras.push( l.mask ); l.mask = ( ( l.mask & 0xFFFFFFFE ) === 0 ? mask : l.mask ) | ONLY_SHADOW; }
 		scene.background = null; this.mixing = true;
-		return () => { let i = 0; for ( const o of rest ) o.layers.mask = masks[ i ++ ]; i = 0; if ( cameras.length > 0 ) for ( const { shadow } of lights ) shadow.camera.layers.mask = cameras[ i ++ ]; scene.background = background; this.mixing = false; };
+		return () => { let i = 0; for ( const o of rest ) o.layers.mask = masks[ i ++ ]; i = 0; if ( cameras.length > 0 ) for ( const light of lights ) ( this.slots.get( light ) || light ).shadow.camera.layers.mask = cameras[ i ++ ]; scene.background = background; this.mixing = false; };
 
 	}
 
@@ -435,22 +442,47 @@ class Twin {
 	/** ShadowNode.js has made a map of WebGPU's. */
 	shadowMade( shadow, map ) { const mine = this.mine( shadow ); mine.gpuOwes = true; if ( mine.inside ) { shadow.map = map; shadow.needsUpdate = true; } else mine.map = map; }
 
-	/** Each side has its own shadow maps, and the app asks once: what one side has redrawn, the other owes ( gpuOwes, glOwes ). Sets the lights' requests for a render by one side; the function it returns puts them back. */
-	shadowsFor( { lights }, gpu, draws = true, again = false ) {
+	/** A point light with a shadow goes to WebGPU as a stand-in that stays when the app gives the shadow to another light: WebGPURenderer has the light in the key of every object, and would build them all anew. ( WebGL's programs only know how many there are. ) Null: not such a light. */
+	caster( light, all ) {
 
-		const { shadowMap } = this.R, global = shadowMap.enabled && ( shadowMap.autoUpdate === true || shadowMap.needsUpdate === true ), was = [];
-		if ( shadowMap.enabled === true ) for ( const { shadow, castShadow } of lights ) {
+		if ( light.isPointLight !== true || light.castShadow !== true ) return null;
+		const { shadow } = light, { slots } = all; let to = this.slots.get( light );
+		if ( to !== undefined && to.of.size !== shadow.mapSize.x ) { this.slots.delete( light ); to.of.light = null; to = undefined; }
+		if ( to === undefined ) {
 
-			if ( castShadow === false ) continue;
-			const mine = this.mine( shadow );
-			if ( gpu ) { mine.glOwes = mine.glOwes || shadow.map === null; side( shadow, mine, WebGPUCoordinateSystem ); }
-			const { autoUpdate, needsUpdate } = shadow, asks = again === false && global && ( autoUpdate || needsUpdate ), mineOwes = gpu ? 'gpuOwes' : 'glOwes';
-			if ( asks ) mine.gpuOwes = mine.glOwes = true;
-			was.push( { shadow, mine, mineOwes, autoUpdate, needsUpdate, asks } );
-			shadow.autoUpdate = false; shadow.needsUpdate = draws && mine[ mineOwes ];
+			to = slots.find( ( { of } ) => of.size === shadow.mapSize.x && ( of.light === null || of.light.castShadow !== true || all.lights.includes( of.light ) === false ) );
+			if ( to === undefined ) {
+
+				to = new PointLight(); to.castShadow = true; to.matrixAutoUpdate = to.matrixWorldAutoUpdate = false; to.of = { light: null, size: shadow.mapSize.x };
+				to.shadow.camera.coordinateSystem = WebGPUCoordinateSystem; this.mine( to.shadow ).inside = true; this.glsl.pointCameras.set( to.shadow.camera, true ); slots.push( to );
+
+			} else this.slots.delete( to.of.light );
+			to.of.light = light; this.slots.set( light, to ); this.mine( shadow ).gpuOwes = true; this.count.casters ++;
 
 		}
-		return () => { for ( const w of was ) { if ( gpu ) side( w.shadow, w.mine, WebGLCoordinateSystem ); if ( draws ) w.mine[ w.mineOwes ] = w.shadow.needsUpdate; w.shadow.autoUpdate = w.autoUpdate; w.shadow.needsUpdate = w.asks ? false : w.needsUpdate; } };
+		to.color.copy( light.color ); to.intensity = light.intensity; to.distance = light.distance; to.decay = light.decay; to.layers.mask = light.layers.mask; to.matrixWorld.copy( light.matrixWorld );
+		const s = to.shadow, c = s.camera, { near, far } = shadow.camera; for ( const k of [ 'intensity', 'bias', 'normalBias', 'radius', 'blurSamples', 'filterNode' ] ) s[ k ] = shadow[ k ];
+		s.mapSize.copy( shadow.mapSize ); c.layers.mask = shadow.camera.layers.mask; if ( c.near !== near || c.far !== ( light.distance || far ) ) { c.near = near; c.far = light.distance || far; c.updateProjectionMatrix(); }
+		return to;
+
+	}
+
+	/** Each side has its own shadow maps, and the app asks once: what one side has redrawn, the other owes ( gpuOwes, glOwes ). Sets the lights' requests for a render by one side; the function it returns puts them back. */
+	shadowsFor( { lights, all }, gpu, draws = true, again = false ) {
+
+		const { shadowMap } = this.R, global = shadowMap.enabled && ( shadowMap.autoUpdate === true || shadowMap.needsUpdate === true ), was = [];
+		if ( shadowMap.enabled === true ) for ( const light of lights ) {
+
+			if ( light.castShadow === false ) continue;
+			const { shadow } = light, slot = gpu ? this.caster( light, all ) : null, s = slot === null ? shadow : slot.shadow, mine = this.mine( shadow );
+			if ( gpu ) { mine.glOwes = mine.glOwes || shadow.map === null; if ( slot === null ) side( shadow, mine, WebGPUCoordinateSystem ); }
+			const { autoUpdate, needsUpdate } = shadow, asks = again === false && global && ( autoUpdate || needsUpdate ), mineOwes = gpu ? 'gpuOwes' : 'glOwes';
+			if ( asks ) mine.gpuOwes = mine.glOwes = true;
+			was.push( { shadow, s, mine, mineOwes, autoUpdate, needsUpdate, asks } );
+			s.autoUpdate = false; s.needsUpdate = draws && ( mine[ mineOwes ] || slot !== null && s.needsUpdate );
+
+		}
+		return () => { for ( const w of was ) { if ( gpu && w.s === w.shadow ) side( w.shadow, w.mine, WebGLCoordinateSystem ); if ( draws ) w.mine[ w.mineOwes ] = w.s.needsUpdate; w.shadow.autoUpdate = w.autoUpdate; w.shadow.needsUpdate = w.asks ? false : w.needsUpdate; } };
 
 	}
 
@@ -684,6 +716,7 @@ function side( shadow, mine, system ) {
 
 }
 
+const isUnlit = m => m !== null && m.isNodeMaterial !== true && ( m.isMeshBasicMaterial || m.isLineBasicMaterial || m.isPointsMaterial || m.isSpriteMaterial || m.isMeshDepthMaterial || m.isMeshDistanceMaterial || m.isMeshNormalMaterial || m.isMeshMatcapMaterial || m.isShaderMaterial && m.lights !== true ) === true;
 const lit = m => m.isMeshLambertMaterial || m.isMeshToonMaterial || m.isMeshPhongMaterial || m.isMeshStandardMaterial || m.isShadowMaterial || m.isShaderMaterial === true && m.lights === true;
 
 function canvasTexture( canvas, half ) {
