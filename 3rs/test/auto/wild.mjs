@@ -46,6 +46,7 @@ for ( const name of rounds ? [] : argv.filter( a => APPS[ a ] ) ) {
 		const drew = ( r.sides || [] ).reduce( ( n, [ gpu, gl ] ) => { n[ gpu && gl ? 2 : gpu ? 0 : gl ? 1 : 3 ] ++; return n; }, [ 0, 0, 0, 0 ] );
 		console.log( `${ name } ${ v }: ${ r.frames } frames, ${ Math.round( ( Date.now() - t ) / 1000 ) } s, ${ Object.keys( r.shots ).length } pictures${ r.sides ? `; frames by WebGPU ${ drew[ 0 ] }, both ${ drew[ 2 ] }, WebGL ${ drew[ 1 ] }, none or not ready ${ drew[ 3 ] }` : '' }` );
 		for ( const a of r.auto || [] ) console.log( '   ' + ( Array.isArray( a ) ? a.join( ' | ' ) : `${ a.gpu } renders by WebGPU, ${ a.gl } by WebGL${ a.dead ? ', DEAD: ' + a.dead : '' }; ${ a.log.slice( 0, 12 ).join( ' | ' ).slice( 0, 900 ) }\n      ` + a.scenes.map( s => `${ s.scene }: ${ s.why || 'WebGPU ' + s.gpu + ' times' }${ s.rest ? ` with ${ s.rest } objects by WebGL: ${ s.mixed.join( ', ' ) }` : '' }${ s.not.length ? ' ( not when ' + s.not.join( ', ' ) + ' )' : '' }` ).join( '; ' ).slice( 0, 1200 ) ) );
+		for ( const { check: c } of r.auto || [] ) if ( c ) console.log( `   each object by one side: ${ c.pictures } pictures, ${ c.objects } objects; by neither ${ JSON.stringify( c.neither ) }; by both ${ JSON.stringify( c.both ) }` );
 		for ( const l of [ ...r.out.filter( l => /^(error|rejection|throw|console\.(error|warn))/.test( l ) ).slice( 0, 6 ), ...r.notes.filter( l => /BROKE|pageerror/.test( l ) ) ] ) console.log( '   ' + l.slice( 0, 300 ) );
 
 	}

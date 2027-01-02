@@ -74,9 +74,9 @@ const TIMED = `;Object.defineProperty( globalThis, 'crossOriginIsolated', { valu
 // with CALM set, the random numbers are all but the same: a game takes the same course, whatever else draws some in between
 const CALM = ';( () => { let n = 0; Math.random = () => 0.37 + 1e-9 * ( ++ n % 1e6 ); } )();';
 const AUTO = `;( () => { const E = ECO, gates = [], tick = E.tick; globalThis.__3RS.auto = { always: true }; E.sides = []; const seen = [ 0, 0 ];
-	( globalThis.__THREE_DEVTOOLS__ ||= new EventTarget() ).addEventListener( 'observe', ( { detail: o } ) => { if ( o._auto ) gates.push( o._auto ); } );
-	E.tick = async ( ...a ) => { const p = tick( ...a ); let gpu = 0, gl = 0; for ( const g of gates ) if ( g.twin ) { gpu += g.twin.count.gpu; gl += g.twin.count.gl; } E.sides.push( [ gpu - seen[ 0 ], gl - seen[ 1 ] ] ); seen[ 0 ] = gpu; seen[ 1 ] = gl; return p; };
-	E.auto = () => gates.map( g => g.twin ? g.twin.report() : g.log ); } )();`;
+	( globalThis.__THREE_DEVTOOLS__ ||= new EventTarget() ).addEventListener( 'observe', ( { detail: o } ) => { if ( o._auto ) { gates.push( o._auto ); o._auto.of = o; } } );
+	E.tick = async ( ...a ) => { if ( globalThis.__autoWatch ) for ( const g of gates ) __autoWatch( g.of ); const p = tick( ...a ); let gpu = 0, gl = 0; for ( const g of gates ) if ( g.twin ) { gpu += g.twin.count.gpu; gl += g.twin.count.gl; } E.sides.push( [ gpu - seen[ 0 ], gl - seen[ 1 ] ] ); seen[ 0 ] = gpu; seen[ 1 ] = gl; return p; };
+	E.auto = () => gates.map( g => g.twin ? { ...g.twin.report(), check: globalThis.__autoCheck && __autoCheck() } : g.log ); } )();` + ( process.env.CHECK ? 'globalThis.__3RS.off = [ "bundles", "submit" ];\n' + fs.readFileSync( path.join( here, '../auto/check.js' ), 'utf8' ) + ( process.env.DROP ? '\nglobalThis.__autoDrop = ' + process.env.DROP : '' ) : '' ); // CHECK=1: each object drawn by exactly one side?
 
 export async function session( name, app, variant, shots, launch = null, timed = false, watch = null ) { // launch( TMP ): another browser; timed: nothing recorded, nothing drawn less, every frame's time taken; watch( page ) before the play, and what it returns after
 
