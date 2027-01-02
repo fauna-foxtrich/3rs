@@ -132,8 +132,8 @@ export class GLSLMaterials {
 
 		const root = t.name.replace( /\[.*/, '' ); if ( /^(boneTexture|dfgLUT|ltc_[12])$/.test( t.name ) ) return null;
 		if ( LIGHTS[ root ] ) return this.R.shadowMap.type === VSMShadowMap && /Shadow/.test( root ) ? 'VSM shadows' : null;
-		if ( root === 'envMap' && ( m.envMap || scene && scene.environment ) ) v = m.envMap || scene.environment;
-		if ( v && v.isRenderTargetTexture === true && this.own( v ) === false ) { const why = this.copy( v ); if ( why !== null ) return `${ t.name } ${ why }`; }
+		if ( root === 'envMap' && ( m.envMap || scene && scene.environment ) ) { v = m.envMap || scene.environment; if ( v.isPMREMTexture === true && this.gpu && this.gpu.lendEnvironment ) return null; }
+		if ( v && ( v.isRenderTargetTexture === true || v.isDepthTexture === true ) && this.own( v ) === false ) { const why = this.copy( v ); if ( why !== null ) return `${ t.name } ${ why }`; }
 		if ( v && v.isVideoTexture === true ) return `${ t.name } is a video`; return null;
 
 	}
@@ -158,6 +158,8 @@ export class GLSLMaterials {
 
 	// -- into a WebGPURenderer
 
+	environment( m, scene ) { const t = m.envMap || scene.environment; return t.isPMREMTexture === true && this.gpu.lendEnvironment ? this.gpu.lendEnvironment( t ) : t; } // gpu.lendEnvironment: the caller's, for what WebGL's PMREMGenerator made
+
 	nodeOf( m ) { let n = this.nodes.get( m ); if ( n === undefined ) this.nodes.set( m, n = new this.classes.GLSLNodeMaterial( m ) ); return n; } // which program, it asks when it is built, for the object there
 
 	/** For a caller with a slot for a translator: a node material, or the reason why not. `NOT_YET` is no answer for good: WebGL has to draw it once. */
@@ -166,7 +168,7 @@ export class GLSLMaterials {
 	install( gpu ) {
 
 		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
-		this.maxBuffers = gpu.backend.device ? gpu.backend.device.limits.maxVertexBuffers : 8;
+		this.gpu = gpu; this.maxBuffers = gpu.backend.device ? gpu.backend.device.limits.maxVertexBuffers : 8;
 		const { renderObject } = gpu, glsl = this;
 		gpu.renderObject = function ( object, scene, camera, geometry, material, ...rest ) { // the shadow of an object with a material of its own for that, as WebGLShadowMap has it
 
@@ -328,7 +330,7 @@ function nodeClasses( GPU, glsl ) {
 
 				if ( t.name === 'boneTexture' ) continue;
 				let v = t.light !== undefined ? t.index < 0 ? lights[ t.light ] : lights[ t.light ][ t.index ] : valueOf( u, t.name );
-				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment )?.texture || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && v.isRenderTargetTexture === true && t.light === undefined && glsl.own( v ) === false ) { const why = glsl.copy( v ); if ( why !== null ) { glsl.fail( m, `${ t.name } ${ why }` ); continue; } v = glsl.stand.get( v ).texture; }
+				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.environment( m, scene ); v = this.pmrem._texture.value; } else if ( v && ( v.isRenderTargetTexture === true || v.isDepthTexture === true ) && t.light === undefined && glsl.own( v ) === false ) { const why = glsl.copy( v ); if ( why !== null ) { glsl.fail( m, `${ t.name } ${ why }` ); continue; } v = glsl.stand.get( v ).texture; }
 				if ( v !== null && v !== undefined && v.isTexture !== true && v.texture ) v = v.texture;
 				t.node.value = v || glsl.empty[ t.shape ];
 
@@ -351,7 +353,7 @@ function nodeClasses( GPU, glsl ) {
 
 				// the shadow maps are drawn by three's nodes for shadows. One of each light, shared with other materials
 				if ( builder.renderer.shadowMap.enabled === true && d.packed.concat( data.vertex.packed ).some( g => /Shadow/.test( g.name ) ) ) { const { context } = builder, nodes = ( builder.context = { ...context, materialLightings: [] }, builder.lightsNode.getLightNodes( builder ) ); builder.context = context; for ( const n of nodes ) if ( n.light.castShadow === true && n.light.shadow ) { if ( n.shadowNode === null || n.shadowNode === undefined ) n.setupShadow( builder ); if ( n.shadowNode ) n.shadowNode.build( builder ); } }
-				if ( data.pmrem && d.textures.some( t => t.name === 'envMap' ) ) { const source = m.envMap || scene.environment; if ( source ) { values.pmrem = new PMREMNode( glsl.stand.get( source )?.texture || source, vec3( 0, 1, 0 ), float( 0 ) ); values.pmrem.build( builder ); } }
+				if ( data.pmrem && d.textures.some( t => t.name === 'envMap' ) ) { if ( m.envMap || scene.environment ) { values.pmrem = new PMREMNode( glsl.environment( m, scene ), vec3( 0, 1, 0 ), float( 0 ) ); values.pmrem.build( builder ); } }
 				values.bind( glsl.R.properties.get( m ).uniforms, glsl.lightState( { renderId: - 2, renderer: builder.renderer, scene, camera: builder.camera } ), m, { scene } ); // their kind decides the text
 
 			}
