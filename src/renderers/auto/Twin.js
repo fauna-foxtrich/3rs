@@ -3,7 +3,7 @@
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
 import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, PointLight, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
 
-const SCREEN = {}, RESCAN = 60, SOON = 6, LATER = 300, OWN_SHADOW = 'customDepthMaterial: ', ONLY_SHADOW = 1 << 31; // a layer that only the cameras of shadows see
+const SCREEN = {}, RESCAN = 60, SOON = 6, LATER = 300, CLEAN = 200 /* renders */, OWN_SHADOW = 'customDepthMaterial: ', ONLY_SHADOW = 1 << 31; // a layer that only the cameras of shadows see
 const _toGL = /*@__PURE__*/ new Matrix4(), _v2 = new Vector2(), _v2b = new Vector2(), _v4 = new Vector4(), _color = new Color(), _toGPU = /*@__PURE__*/ new Matrix4().set( 1, 0, 0, 0, 0, - 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 ); // depth from 0 to 1, and upside down: the samples of a pixel lie mirrored in y in the two, and so its edges come out as WebGL's
 
 class Twin {
@@ -20,7 +20,7 @@ class Twin {
 		this.refused = parameters.outputBufferType !== undefined && parameters.outputBufferType !== UnsignedByteType ? 'outputBufferType' : parameters.reversedDepthBuffer === true ? 'reversedDepthBuffer' : null;
 		this.scenes = new WeakMap(); this.all = new WeakMap(); this.names = []; this.offenders = new Set(); this.late = false; // what is known of each scene
 		this.loans = new WeakMap(); // see lent
-		this.slots = new Map(); this.dark = false; // see caster
+		this.slots = new Map(); this.dark = false; this.turn = 0; // see caster
 		this.gpuDrew = new WeakMap(); // target -> [ scene, camera ]: its colour came from WebGPU, its depth did not come
 		this.clear = new WeakMap(); // target -> cleared since anything was drawn
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
@@ -165,36 +165,48 @@ class Twin {
 	/** Sorts the objects. What was found while some only wait for WebGL to compile them is no verdict: WebGL draws this frame, and they are looked at again. False: not by WebGPU now. */
 	judge( scene, known ) {
 
-		const why = this.scan( scene, known ), waits = why !== null && known.waiting.size > 0;
+		const why = this.scan( scene, known, known.frames > 1 ), waits = why !== null && known.waiting.size > 0;
 		known.why = waits ? null : why; known.next = waits ? 0 : known.frames + ( known.waiting.size > 0 ? SOON : RESCAN );
 		if ( waits ) known.waiting.clear();
 		return why === null;
 
 	}
 
-	scan( scene, known ) {
+	scan( scene, known, whole = false ) {
 
+		// a list that an app puts together anew for each render holds the same things as the one before: what has just been found good is not walked again
+		const { all: { clean } } = known, kind = ( scene.fog !== null ? 1 : 0 ) + ( scene.environment !== null ? 2 : 0 ) + ( scene.overrideMaterial !== null ? 4 : 0 ), good = []; let skipped = 0;
 		this.scanned = scene; known.lights.length = 0; known.lit = []; known.rest.clear(); known.inside.clear(); known.mixed.clear(); known.hidden.clear();
 		if ( this.gate.chunksEdited() ) return 'ShaderChunk edited';
 		if ( scene.overrideMaterial !== null ) { const why = this.vetMaterial( scene.overrideMaterial ); if ( why !== null ) return why; }
-		this.points = false; scene.traverseVisible( l => { if ( l.isPointLight === true && l.castShadow === true ) this.points = true; } );
+		this.points = false; for ( const c of scene.children ) if ( c.isLight === true || clean.has( c ) === false ) c.traverseVisible( l => { if ( l.isPointLight === true && l.castShadow === true ) this.points = true; } );
 		let why = null; const seen = new Set(), all = [];
-		scene.traverse( o => {
+		const look = o => {
 
 			if ( why !== null ) return;
-			if ( o.isLight === true ) { known.lit.push( o ); if ( o.shadow !== undefined ) known.lights.push( o ); }
+			if ( o.isLight === true ) { plain = false; known.lit.push( o ); if ( o.shadow !== undefined ) known.lights.push( o ); }
 			let own = this.vetObject( o );
 			if ( o.material !== undefined ) { all.push( o ); for ( const m of [ o.material ].flat() ) if ( m ) { seen.add( m ); own = own || this.vetMaterial( m, o ); } }
 			if ( own === null ) { known.waiting.delete( o ); return; }
+			plain = false;
 			if ( own === NOT_YET && known.waiting.has( o ) === false ) return; // hidden, or out of view: WebGPU stumbles over it when it comes into view, and then WebGL draws it once ( again )
 			if ( o.material !== undefined && shown( o ) === false ) { known.hidden.add( o ); return; } // it does not hold the others back before it is seen
 			if ( o.material === undefined || own === 'transmission' ) why = own; else { known.rest.add( o ); known.mixed.add( own ); if ( own.startsWith( OWN_SHADOW ) ) why = 'a shadow by a material of its own: ' + own.slice( OWN_SHADOW.length ); }
 
-		} );
+		};
+		let plain = true;
+		for ( const c of scene.children ) { // the scene itself has nothing to look at
+
+			const at = clean.get( c ); if ( whole === false && at !== undefined && at.kind === kind && this.turn - at.turn < CLEAN ) { skipped ++; continue; }
+			plain = true; c.traverse( look ); if ( plain ) good.push( c ); else clean.delete( c );
+
+		}
+		if ( skipped > 0 && ( why !== null || known.rest.size > 0 ) ) return this.scan( scene, known, true ); // then all count
 		if ( why === null && known.rest.size > 0 ) { why = this.mixable( scene, known, all ); if ( why !== null ) why = [ ...known.mixed ].join( ', ' ) + ' ( ' + why + ' )'; }
 		if ( why !== null ) return why;
 		if ( scene.fog !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( m.premultipliedAlpha === true && m.fog === true ) return 'premultipliedAlpha in fog';
 		if ( scene.environment !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( ( m.isMeshLambertMaterial || m.isMeshPhongMaterial ) && ! m.envMap ) return 'scene.environment on MeshLambertMaterial or MeshPhongMaterial';
+		for ( const c of good ) clean.set( c, { kind, turn: this.turn } );
 		return null;
 
 	}
@@ -317,7 +329,7 @@ class Twin {
 		if ( k === undefined || k.all.of !== scene ) {
 
 			let all = this.all.get( scene );
-			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], not: new Set() }; this.all.set( scene, all ); this.names.push( all ); }
+			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], clean: new WeakMap(), not: new Set() }; this.all.set( scene, all ); this.names.push( all ); }
 			k = { all, why: null, rest: new Set(), inside: new Set(), mixed: new Set(), waiting: new Set(), hidden: new Set(), lights: all.lights, frames: 0, next: 0, out: 0 }; all.lists ++; all.main = k;
 			this.scenes.set( children, k );
 
@@ -377,7 +389,7 @@ class Twin {
 		if ( known.frames ++ >= known.next ) { if ( this.judge( scene, known ) === false ) return false; }
 		if ( scene.matrixWorldAutoUpdate === true ) scene.updateMatrixWorld();
 		if ( camera.parent === null && camera.matrixWorldAutoUpdate === true ) camera.updateMatrixWorld();
-		this.sync( target );
+		this.sync( target ); this.turn ++;
 		gpu._animation.updateFrame(); // WebGL reads lights, fog and the like at each render, not once a frame
 		const calls = gpu.info.render.drawCalls, triangles = gpu.info.render.triangles, auto = scene.matrixWorldAutoUpdate;
 		const asked = this.shadowsFor( known, true ), back = this.hide( scene, camera, target, known ), seen = this.seen( camera ); scene.matrixWorldAutoUpdate = false; this.bad = null; this.offenders.clear(); this.late = false; this.direct = target === null; this.depth ++; this.drawing = true;
@@ -413,6 +425,7 @@ class Twin {
 		const { glsl } = this, why = this.bad || glsl.failed; this.bad = glsl.failed = null;
 		if ( why === null ) return false;
 		for ( const o of this.offenders ) known.waiting.add( o );
+		known.all.clean = new WeakMap();
 		if ( this.judge( scene, known ) === true ) known.next = known.frames + SOON;
 		const { log } = this.gate, line = `${ known.all.scene }: ${ why }${ known.why === null ? '' : '; WebGL for good: ' + known.why }`; if ( log.length < 200 ) log.push( line );
 		return true;
