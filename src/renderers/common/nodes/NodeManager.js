@@ -1,3 +1,4 @@
+import { userRan } from '../../../wasm/record.js';
 import DataMap from '../DataMap.js';
 import ChainMap from '../ChainMap.js';
 import NodeBuilderState from './NodeBuilderState.js';
@@ -211,6 +212,8 @@ class NodeManager extends DataMap {
 			nodeBuilderState = nodeBuilderCache.get( cacheKey );
 
 			if ( nodeBuilderState === undefined ) {
+
+				userRan(); // 3rs: materials and nodes set themselves up
 
 				let nodeBuilder = this._createNodeBuilder( renderObject, renderObject.material );
 

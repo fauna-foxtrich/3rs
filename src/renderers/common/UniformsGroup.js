@@ -1,3 +1,5 @@
+import { catchUp, assistWorld } from '../../wasm/record.js';
+import { nodesBlock } from '../../wasm/recordNodes.js';
 import UniformBuffer from './UniformBuffer.js';
 import { GPU_CHUNK_BYTES } from './Constants.js';
 import { error } from '../../utils.js';
@@ -83,6 +85,11 @@ class UniformsGroup extends UniformBuffer {
 		 */
 		this._cycle = 0;
 
+		// 3rs: the draw record that has written this block's matrices since `values` and `buffer` were last asked for ( src/wasm/record.js )
+
+		this._ahead = null;
+		this._matrices = null; // the one that answers for them in the next update() ( src/wasm/recordNodes.js )
+
 	}
 
 	/**
@@ -165,6 +172,8 @@ class UniformsGroup extends UniformBuffer {
 	 */
 	get values() {
 
+		if ( this._ahead !== null ) catchUp( this );
+
 		if ( this._values === null ) {
 
 			this._values = Array.from( this.buffer );
@@ -181,6 +190,8 @@ class UniformsGroup extends UniformBuffer {
 	 * @type {Float32Array}
 	 */
 	get buffer() {
+
+		if ( this._ahead !== null ) catchUp( this );
 
 		let buffer = this._buffer;
 
@@ -252,6 +263,8 @@ class UniformsGroup extends UniformBuffer {
 	 */
 	update() {
 
+		if ( this._matrices !== null ) return nodesBlock( this ); // 3rs
+
 		let updated = false;
 
 		for ( const uniform of this.uniforms ) {
@@ -273,6 +286,7 @@ class UniformsGroup extends UniformBuffer {
 	 */
 	release() {
 
+		this._ahead = null;
 		super.release();
 
 		this._values = null;
@@ -297,6 +311,7 @@ class UniformsGroup extends UniformBuffer {
 		clone._updateRanges = [];
 		clone._updateRangeCache = new Map();
 		clone._cycle = 0;
+		clone._ahead = clone._matrices = null;
 
 		return clone;
 
@@ -533,6 +548,10 @@ class UniformsGroup extends UniformBuffer {
 	updateMatrix4( uniform ) {
 
 		let updated = false;
+
+		const known = assistWorld( this, uniform ); // 3rs: the kernel has compared, or written
+		if ( known === 0 ) return false;
+		if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }
 
 		const a = this.values;
 		const e = uniform.getValue().elements;

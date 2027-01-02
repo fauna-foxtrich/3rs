@@ -601,7 +601,7 @@ export class DrawItems {
 	 * A row for a RenderItem built by stock code (FL_ESC), list 0, 1 or 2; `opos` its scene-order position or
 	 * NO_SLOT. False if the memory is full (the table is then not valid for this render).
 	 */
-	addStock( item, list, opos ) {
+	addStock( item, list, opos, mark = true ) {
 
 		const r = this.n;
 		if ( r >= this.cap && this.reserve( r + 1 ) === false ) return false;
@@ -618,7 +618,7 @@ export class DrawItems {
 		const side = this.side;
 		while ( side.length < r ) side.push( undefined ); // dense
 		side[ r ] = item;
-		item[ kRow ] = r;
+		if ( mark === true ) item[ kRow ] = r; // not on WebGPURenderer's items (project.js)
 		this.n = r + 1;
 		return true;
 

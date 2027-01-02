@@ -114,6 +114,12 @@ class NodeFrame {
 		 */
 		this.compute = null;
 
+		// 3rs: how many updates that come once a frame or once a render have run ( code of the user's, for all we know ), and whether
+		// one of them wants to be asked again ( src/wasm/record.js )
+
+		this.ran = 0;
+		this.again = false;
+
 	}
 
 	/**
@@ -167,7 +173,11 @@ class NodeFrame {
 
 				nodeUpdateBeforeMap.frameId = this.frameId;
 
+				this.ran ++;
+
 				if ( node.updateBefore( this ) === false ) {
+
+					this.again = true;
 
 					nodeUpdateBeforeMap.frameId = previousFrameId;
 
@@ -185,7 +195,11 @@ class NodeFrame {
 
 				nodeUpdateBeforeMap.renderId = this.renderId;
 
+				this.ran ++;
+
 				if ( node.updateBefore( this ) === false ) {
+
+					this.again = true;
 
 					nodeUpdateBeforeMap.renderId = previousRenderId;
 
@@ -220,11 +234,13 @@ class NodeFrame {
 
 			if ( nodeUpdateAfterMap.frameId !== this.frameId ) {
 
+				this.ran ++;
+
 				if ( node.updateAfter( this ) !== false ) {
 
 					nodeUpdateAfterMap.frameId = this.frameId;
 
-				}
+				} else this.again = true;
 
 			}
 
@@ -234,11 +250,13 @@ class NodeFrame {
 
 			if ( nodeUpdateAfterMap.renderId !== this.renderId ) {
 
+				this.ran ++;
+
 				if ( node.updateAfter( this ) !== false ) {
 
 					nodeUpdateAfterMap.renderId = this.renderId;
 
-				}
+				} else this.again = true;
 
 			}
 
@@ -269,11 +287,13 @@ class NodeFrame {
 
 			if ( nodeUpdateMap.frameId !== this.frameId ) {
 
+				this.ran ++;
+
 				if ( node.update( this ) !== false ) {
 
 					nodeUpdateMap.frameId = this.frameId;
 
-				}
+				} else this.again = true;
 
 			}
 
@@ -283,11 +303,13 @@ class NodeFrame {
 
 			if ( nodeUpdateMap.renderId !== this.renderId ) {
 
+				this.ran ++;
+
 				if ( node.update( this ) !== false ) {
 
 					nodeUpdateMap.renderId = this.renderId;
 
-				}
+				} else this.again = true;
 
 			}
 

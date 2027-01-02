@@ -2,6 +2,7 @@ import { worldRead } from '../../wasm/slab.js'; // 3rs: an object's world matrix
 import Object3DNode from './Object3DNode.js';
 import { Fn, nodeImmutable } from '../tsl/TSLBase.js';
 import { uniform } from '../core/UniformNode.js';
+import { stockUpdate, answers } from '../../wasm/stockUpdate.js'; // 3rs
 
 import { Matrix4 } from '../../math/Matrix4.js';
 import { builtin } from './BuiltinNode.js';
@@ -112,7 +113,7 @@ export const modelRadius = /*@__PURE__*/ nodeImmutable( ModelNode, ModelNode.RAD
  * @tsl
  * @type {UniformNode<mat3>}
  */
-export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => self.value.getNormalMatrix( worldRead( object ) ) );
+export const modelNormalMatrix = /*@__PURE__*/ stockUpdate( uniform( new Matrix3() ).onObjectUpdate( ( { object }, self ) => answers.normal !== null && answers.normal( object, self.value ) ? self.value : self.value.getNormalMatrix( worldRead( object ) ) ) );
 
 /**
  * TSL object that represents the object's inverse world matrix.
@@ -120,7 +121,7 @@ export const modelNormalMatrix = /*@__PURE__*/ uniform( new Matrix3() ).onObject
  * @tsl
  * @type {UniformNode<mat4>}
  */
-export const modelWorldMatrixInverse = /*@__PURE__*/ uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( worldRead( object ) ).invert() );
+export const modelWorldMatrixInverse = /*@__PURE__*/ stockUpdate( uniform( new Matrix4() ).onObjectUpdate( ( { object }, self ) => self.value.copy( worldRead( object ) ).invert() ) );
 
 /**
  * TSL object that represents the object's model view matrix.

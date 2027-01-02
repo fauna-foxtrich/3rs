@@ -2,6 +2,8 @@ import { worldRead, worldStamp } from '../../wasm/slab.js'; // 3rs: an object's 
 // debugger tools
 // import 'https://greggman.github.io/webgpu-avoid-redundant-state-setting/webgpu-check-redundant-state-setting.js';
 
+import { recordFace } from '../../wasm/record.js';
+import { materialState, contextState, pipeCoverage } from '../../wasm/pipestate.js';
 import { GPUFeatureName, GPULoadOp, GPUStoreOp, GPUIndexFormat, GPUTextureViewDimension, GPUFeatureMap, GPUShaderStage } from './utils/WebGPUConstants.js';
 
 import WGSLNodeBuilder from './nodes/WGSLNodeBuilder.js';
@@ -10,6 +12,7 @@ import Backend from '../common/Backend.js';
 import WebGPUUtils, { submit } from './utils/WebGPUUtils.js';
 import WebGPUAttributeUtils from './utils/WebGPUAttributeUtils.js';
 import WebGPUBindingUtils from './utils/WebGPUBindingUtils.js';
+import WebGPUUniformPool, { PooledBlock } from './utils/WebGPUUniformPool.js'; // 3rs
 import WebGPUCapabilities from './utils/WebGPUCapabilities.js';
 import WebGPUPipelineUtils from './utils/WebGPUPipelineUtils.js';
 import WebGPUTextureUtils from './utils/WebGPUTextureUtils.js';
@@ -175,6 +178,10 @@ class WebGPUBackend extends Backend {
 		 */
 		this.occludedResolveCache = new Map();
 
+		// 3rs: the uniform blocks of objects share buffers, see WebGPUUniformPool ( null: a buffer each, as in three; decided in init() )
+
+		this.uniformPool = null;
+
 		// compatibility checks
 
 		const compatibilityTextureCompare = typeof navigator === 'undefined' ? true : /Android/.test( navigator.userAgent ) === false;
@@ -293,6 +300,10 @@ class WebGPUBackend extends Backend {
 		};
 
 		this.device = device;
+
+		// 3rs: on, unless __3RS.webgpuPool is false ( 3rs/reports/webgpu-plan.md )
+
+		if ( globalThis.__3RS === undefined || globalThis.__3RS.webgpuPool !== false ) this.uniformPool = new WebGPUUniformPool( this );
 
 	}
 
@@ -900,6 +911,8 @@ class WebGPUBackend extends Backend {
 	beginRender( renderContext ) {
 
 		const renderContextData = this.get( renderContext );
+
+		if ( this.uniformPool !== null ) this.uniformPool.open.add( renderContext );
 
 		//
 
@@ -1618,7 +1631,11 @@ class WebGPUBackend extends Backend {
 
 		}
 
+		if ( this.uniformPool !== null ) this.uniformPool.flush();
+
 		submit( this.device, renderContextData.encoder.finish() );
+
+		if ( this.uniformPool !== null ) this.uniformPool.submitted( renderContext );
 
 		// pass and encoder are only valid between beginRender() and finishRender()
 
@@ -1916,6 +1933,8 @@ class WebGPUBackend extends Backend {
 
 		const groupGPU = this.get( computeGroup );
 
+		if ( this.uniformPool !== null ) this.uniformPool.open.add( computeGroup );
+
 		//
 
 		const label = 'computeGroup_' + computeGroup.id;
@@ -2067,7 +2086,11 @@ class WebGPUBackend extends Backend {
 
 		groupData.passEncoderGPU.end();
 
+		if ( this.uniformPool !== null ) this.uniformPool.flush();
+
 		submit( this.device, groupData.cmdEncoderGPU.finish() );
+
+		if ( this.uniformPool !== null ) this.uniformPool.submitted( computeGroup );
 
 	}
 
@@ -2459,28 +2482,52 @@ class WebGPUBackend extends Backend {
 
 		const utils = this.utils;
 
+		let frontFaceCW = false;
+
+		if ( object.isMesh ) {
+
+			const face = recordFace( renderObject ); // 3rs: the kernel has computed it with the matrices
+
+			if ( face !== - 1 ) frontFaceCW = face === 1;
+			else {
+
+				const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the same matrix as last time has the same determinant
+
+				if ( stamp !== - 1 && stamp === data.worldStamp ) frontFaceCW = data.worldCW;
+				else {
+
+					frontFaceCW = matrixWorld.determinantAffine() < 0;
+					data.worldStamp = stamp; data.worldCW = frontFaceCW;
+
+				}
+
+			}
+
+		}
+
+		// 3rs: what belongs to the material and to the context, each as a number that stands for its values
+
+		const pipe = materialState( material ), formats = pipe === 0 ? 0 : contextState( renderObject.context, utils );
+
+		if ( pipe !== 0 && data.pipeState === pipe && data.pipeFormats === formats && data.frontFaceCW === frontFaceCW && data.geometryVersion === renderObject.geometryVersion &&
+			data.clippingContextCacheKey === renderObject.clippingContextCacheKey && ( object.isMesh === true || (
+			data.primitiveTopology === utils.getPrimitiveTopology( object, material ) && data.stripIndexFormat === utils.getStripIndexFormat( object, geometry ) ) )
+		) {
+
+			pipeCoverage.handled ++;
+			return false;
+
+		}
+
+		pipeCoverage.declined ++;
+		data.pipeState = pipe; data.pipeFormats = formats; // three's own notes are these from here on
+
 		const sampleCount = utils.getSampleCountRenderContext( renderObject.context );
 		const colorSpace = utils.getCurrentColorSpace( renderObject.context );
 		const colorFormat = utils.getCurrentColorFormats( renderObject.context ).join();
 		const depthStencilFormat = utils.getCurrentDepthStencilFormat( renderObject.context );
 		const primitiveTopology = utils.getPrimitiveTopology( object, material );
 		const stripIndexFormat = utils.getStripIndexFormat( object, geometry );
-		let frontFaceCW = false;
-
-		if ( object.isMesh ) {
-
-			const matrixWorld = worldRead( object ), stamp = worldStamp( object, matrixWorld ); // 3rs: the same matrix as last time has the same determinant
-
-			if ( stamp !== - 1 && stamp === data.worldStamp ) frontFaceCW = data.worldCW;
-			else {
-
-				frontFaceCW = matrixWorld.determinantAffine() < 0;
-				data.worldStamp = stamp; data.worldCW = frontFaceCW;
-
-			}
-
-		}
-
 		let needsUpdate = false;
 
 		if ( data.material !== material || data.materialVersion !== material.version ||
@@ -2878,45 +2925,58 @@ class WebGPUBackend extends Backend {
 
 		const uniformBufferData = this.get( uniformBuffer );
 
-		if ( uniformBufferData.buffer === undefined ) {
+		if ( uniformBufferData instanceof PooledBlock || uniformBufferData.buffer !== undefined ) return;
+		if ( this.uniformPool !== null && this.uniformPool.create( uniformBuffer ) === true ) return;
 
-			const byteLength = uniformBuffer.byteLength;
+		uniformBufferData.buffer = this._createUniformBuffer( uniformBuffer );
 
-			const usage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
+	}
 
-			const visibilities = [];
+	/**
+	 * 3rs: a GPU buffer for the given uniform buffer.
+	 *
+	 * @private
+	 * @param {Buffer} uniformBuffer - The uniform buffer.
+	 * @param {number} [more=0] - Further usage flags.
+	 * @return {GPUBuffer} The GPU buffer.
+	 */
+	_createUniformBuffer( uniformBuffer, more = 0 ) {
 
-			if ( uniformBuffer.visibility & GPUShaderStage.VERTEX ) {
+		const byteLength = uniformBuffer.byteLength;
 
-				visibilities.push( 'vertex' );
+		const usage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | more;
 
-			}
+		const visibilities = [];
 
-			if ( uniformBuffer.visibility & GPUShaderStage.FRAGMENT ) {
+		if ( uniformBuffer.visibility & GPUShaderStage.VERTEX ) {
 
-				visibilities.push( 'fragment' );
-
-			}
-
-			if ( uniformBuffer.visibility & GPUShaderStage.COMPUTE ) {
-
-				visibilities.push( 'compute' );
-
-			}
-
-			const bufferVisibility = `(${visibilities.join( ',' )})`;
-
-			_bufferDescriptor.label = `bindingBuffer${uniformBuffer.id}_${uniformBuffer.name}_${bufferVisibility}`;
-			_bufferDescriptor.size = byteLength;
-			_bufferDescriptor.usage = usage;
-
-			const bufferGPU = this.device.createBuffer( _bufferDescriptor );
-
-			_bufferDescriptor.reset();
-
-			uniformBufferData.buffer = bufferGPU;
+			visibilities.push( 'vertex' );
 
 		}
+
+		if ( uniformBuffer.visibility & GPUShaderStage.FRAGMENT ) {
+
+			visibilities.push( 'fragment' );
+
+		}
+
+		if ( uniformBuffer.visibility & GPUShaderStage.COMPUTE ) {
+
+			visibilities.push( 'compute' );
+
+		}
+
+		const bufferVisibility = `(${visibilities.join( ',' )})`;
+
+		_bufferDescriptor.label = `bindingBuffer${uniformBuffer.id}_${uniformBuffer.name}_${bufferVisibility}`;
+		_bufferDescriptor.size = byteLength;
+		_bufferDescriptor.usage = usage;
+
+		const bufferGPU = this.device.createBuffer( _bufferDescriptor );
+
+		_bufferDescriptor.reset();
+
+		return bufferGPU;
 
 	}
 
@@ -2929,7 +2989,8 @@ class WebGPUBackend extends Backend {
 
 		const uniformBufferData = this.get( uniformBuffer );
 
-		uniformBufferData.buffer.destroy();
+		if ( uniformBufferData instanceof PooledBlock ) this.uniformPool.destroy( uniformBufferData );
+		else uniformBufferData.buffer.destroy();
 
 		this.delete( uniformBuffer );
 
@@ -3407,6 +3468,8 @@ class WebGPUBackend extends Backend {
 	async dispose() {
 
 		await super.dispose();
+
+		if ( this.uniformPool !== null ) this.uniformPool.dispose();
 
 		this.bindingUtils.dispose();
 		this.textureUtils.dispose();

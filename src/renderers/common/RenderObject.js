@@ -1,3 +1,4 @@
+import { recordFree } from '../../wasm/record.js';
 import { hashArray, hashString } from '../../nodes/core/NodeUtils.js';
 
 let _id = 0;
@@ -122,6 +123,9 @@ class RenderObject {
 		this._before = null;
 		this._after = null;
 		this._chainMap = null;
+
+		this._record = null; // 3rs: what the kernel knows of it ( src/wasm/record.js )
+		this._assist = null; // 3rs: likewise, for one that three refreshes at every draw
 
 		/**
 		 * Renderer component for managing geometries.
@@ -1097,6 +1101,8 @@ class RenderObject {
 			this._sourceMaterial.removeEventListener( 'dispose', this.onMaterialDispose );
 
 		}
+
+		recordFree( this );
 
 		this.onDispose();
 

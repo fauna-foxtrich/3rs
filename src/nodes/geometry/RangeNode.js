@@ -7,19 +7,20 @@ import { hash } from '../math/Hash.js';
 import { mix } from '../math/MathNode.js';
 import { nodeProxy, float, uint, vec4 } from '../tsl/TSLBase.js';
 
+import { stockUpdate } from '../../wasm/stockUpdate.js'; // 3rs
 import { Vector4 } from '../../math/Vector4.js';
 
 let _rangeId = 0;
 
 // Per-object seed shared by all range nodes, so the values differ between objects.
 
-const objectSeed = /*@__PURE__*/ uniform( 0, 'uint' ).onObjectUpdate( ( { object } ) => {
+const objectSeed = /*@__PURE__*/ stockUpdate( uniform( 0, 'uint' ).onObjectUpdate( ( { object } ) => {
 
 	const objectId = object !== null ? object.id : 0; // compute has no object
 
 	return Math.imul( objectId, 0x9E3779B9 ) >>> 0;
 
-} );
+} ) );
 
 /**
  * `RangeNode` generates random per-instance values in a defined range.

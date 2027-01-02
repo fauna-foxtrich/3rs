@@ -12,6 +12,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { Color } from '../math/Color.js';
 import { FrustumArray } from '../math/FrustumArray.js';
 import { kBatched, batchedInit, batchedNewInfo, plainInstanceInfo, batchedUpdate, batchedComputeBoundingBox, batchedComputeBoundingSphere, batchedRaycastCandidates, worldOf } from '../wasm/batched.js';
+import { worldRead } from '../wasm/slab.js'; // 3rs
 import { batchedWasm, batchedLetGo } from '../wasm/batched.js';
 import { BATCHED_WASM } from '../wasm/batched.wasm.js';
 import { shadowRegisterBatched } from '../wasm/shadow.js';
@@ -1723,7 +1724,7 @@ class BatchedMesh extends Mesh {
 
 				_matrix
 					.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse )
-					.multiply( this.matrixWorld );
+					.multiply( worldRead( this ) ); // 3rs: read without handing the matrix out
 
 				frustum.setFromProjectionMatrix(
 					_matrix,
@@ -1740,7 +1741,7 @@ class BatchedMesh extends Mesh {
 		if ( this.sortObjects ) {
 
 			// get the camera position in the local frame
-			_matrix.copy( this.matrixWorld ).invert();
+			_matrix.copy( worldRead( this ) ).invert(); // 3rs: likewise
 			_cameraPosition.setFromMatrixPosition( camera.matrixWorld ).applyMatrix4( _matrix );
 			_forward.set( 0, 0, - 1 ).transformDirection( camera.matrixWorld ).transformDirection( _matrix );
 

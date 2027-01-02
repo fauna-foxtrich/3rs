@@ -1,3 +1,4 @@
+import { userRan, textureGone } from '../../wasm/record.js';
 import DataMap from './DataMap.js';
 
 import { Vector3 } from '../../math/Vector3.js';
@@ -465,7 +466,11 @@ class Textures extends DataMap {
 
 					}
 
-					if ( texture.onUpdate ) texture.onUpdate( texture );
+					if ( texture.onUpdate ) {
+
+						userRan(); texture.onUpdate( texture );
+
+					}
 
 				}
 
@@ -732,6 +737,7 @@ class Textures extends DataMap {
 
 			const isDefaultTexture = textureData.isDefaultTexture;
 			this.backend.destroyTexture( texture, isDefaultTexture );
+			textureGone(); // 3rs: a record's bind groups may name it
 
 			// delete cached bind groups so they don't point to destroyed textures
 

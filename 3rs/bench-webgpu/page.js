@@ -80,6 +80,11 @@ function scene( T, kind, N, { shadow, moved, bundle, flag, held, calls } ) {
 
 window.setup = async function ( { prefix, kind, n, opts, device, width = 1280, height = 720 } ) {
 
+	if ( opts.pool ) ( globalThis.__3RS ??= {} ).webgpuPool = true; // the uniform pool (3rs/reports/webgpu-plan.md)
+	const live = window.live = new Map(); // GPU buffers alive -> bytes; a finalizer would not tell, so only destroy() takes one out
+	if ( device === 'real' ) { const c = GPUDevice.prototype.createBuffer, d = GPUBuffer.prototype.destroy; GPUDevice.prototype.createBuffer = function ( x ) { const b = c.call( this, x ); live.set( b, x.size ); return b; }; GPUBuffer.prototype.destroy = function () { live.delete( this ); return d.call( this ); }; }
+	const groups = window.groups = new WeakMap(); // bind group -> what it was made of
+	if ( device === 'real' ) { const c = GPUDevice.prototype.createBindGroup; GPUDevice.prototype.createBindGroup = function ( x ) { const g = c.call( this, x ); groups.set( g, { layout: x.layout, entries: Array.from( x.entries ) } ); return g; }; }
 	const T = await import( prefix + 'src/Three.WebGPU.js' );
 	const canvas = document.createElement( 'canvas' );
 	document.body.appendChild( canvas );
@@ -101,6 +106,7 @@ window.setup = async function ( { prefix, kind, n, opts, device, width = 1280, h
 	const errors = []; renderer.onError = e => errors.push( e.message );
 	await renderer.init();
 	if ( renderer.backend.isWebGPUBackend !== true ) throw new Error( 'three fell back to WebGL: no adapter' );
+	if ( opts.pool && ! renderer.backend.uniformPool ) throw new Error( 'no pool' );
 	const built = scene( T, kind, n, opts );
 	const W = window.W = { T, prefix, renderer, stub, errors, f: 0, ...built };
 	W.frame = () => { W.mutate( W.f ++ ); W.renderer.render( W.S, W.camera ); };
@@ -156,7 +162,9 @@ window.pace = async function ( { frames, spin = 0, draw = () => { W.mutate( W.f 
 
 // The floor: one frame's WebGPU calls, recorded, then replayed without three. js is then the cost of the calls alone, and frame what Dawn, the GPU
 // process and the GPU need for this command stream. merge: the many small writeBuffer calls of a moving scene become one write of as many bytes.
-window.replay = async function ( { frames, merge = false } ) {
+// split, on a tree with the uniform pool: 'own' gives each block of a page a buffer of its own with the same bytes, 'again' makes the same bind groups
+// anew on the pages (the control). Same draws, pipelines, vertex buffers and numbers; only where the uniforms live differs.
+window.replay = async function ( { frames, merge = false, split = null } ) {
 
 	const G = window, log = [], made = new Map(), undo = [];
 	const enc = v => made.has( v ) ? { ref: made.get( v ) } : Array.isArray( v ) ? v.map( enc ) : Object.prototype.toString.call( v ) === '[object Object]' ? Object.fromEntries( Object.entries( v ).map( ( [ k, x ] ) => [ k, enc( x ) ] ) ) : v;
@@ -170,6 +178,26 @@ window.replay = async function ( { frames, merge = false } ) {
 	let bytes = 0; const small = e => merge && e.n === 'writeBuffer' && e.a[ 2 ].byteLength < 1024;
 	const list = log.filter( e => { if ( small( e ) ) { bytes += 256; return false; } return true; } ), writes = log.length - list.length;
 	const objs = [], dec = v => ref( v ) ? objs[ v.ref ] : Array.isArray( v ) ? v.map( dec ) : v !== null && typeof v === 'object' && Object.getPrototypeOf( v ) === Object.prototype ? Object.fromEntries( Object.entries( v ).map( ( [ k, x ] ) => [ k, dec( x ) ] ) ) : v;
+	let swapped = 0;
+	if ( split !== null ) {
+
+		const dev = W.renderer.backend.device, { pages } = W.renderer.backend.uniformPool, done = new Map();
+		for ( const e of list ) if ( e.n === 'setBindGroup' && groups.has( e.a[ 1 ] ) ) {
+
+			let g = done.get( e.a[ 1 ] );
+			if ( g === undefined ) {
+
+				const { layout, entries } = groups.get( e.a[ 1 ] ); let hit = false;
+				const now = entries.map( x => { const p = pages.find( q => q.buffer === x.resource.buffer ); if ( p === undefined ) return x; hit = true; if ( split === 'again' ) return x; const { offset, size } = x.resource, buffer = dev.createBuffer( { size, usage: 0x40 | 0x8 } ); W.queue.writeBuffer( buffer, 0, p.words, offset / 4, size / 4 ); return { binding: x.binding, resource: { buffer } }; } );
+				g = hit ? dev.createBindGroup( { layout, entries: now } ) : e.a[ 1 ]; if ( hit ) swapped ++; done.set( e.a[ 1 ], g );
+
+			}
+			e.a = [ e.a[ 0 ], g, ...e.a.slice( 2 ) ];
+
+		}
+
+	}
+
 	for ( const e of list ) e.dyn = e.a.map( has );
 	const big = bytes ? W.renderer.backend.device.createBuffer( { size: bytes, usage: 0x40 | 0x8 } ) : null, data = new Uint8Array( bytes );
 	const draw = () => {
@@ -179,7 +207,7 @@ window.replay = async function ( { frames, merge = false } ) {
 
 	};
 
-	return { calls: list.length, writes, errors: W.errors.length, ...await window.pace( { frames, draw } ) };
+	return { calls: list.length, writes, split, swapped, errors: W.errors.length, ...await window.pace( { frames, draw } ) };
 
 };
 
@@ -311,6 +339,20 @@ window.ceiling = async function ( { frames } ) {
 
 	delete r._renderObjects;
 	return out;
+
+};
+
+// one frame more, into a texture that can be read: a hash of the picture, how many colours it has, and what WebGPU refused. Two trees that got here
+// by the same number of frames must agree; and a fast run that draws nothing shows here.
+window.picture = async function () {
+
+	const r = W.renderer, d = r.backend.device, rt = new W.T.RenderTarget( 1280, 720 );
+	d.pushErrorScope( 'validation' ); W.mutate( W.f ++ ); r.render( W.S, W.camera ); const err = await d.popErrorScope(); // as the bench draws it
+	r.setRenderTarget( rt ); r.render( W.S, W.camera ); r.setRenderTarget( null );
+	const px = await r.readRenderTargetPixelsAsync( rt, 0, 0, 1280, 720 ), u = new Uint8Array( px.buffer, px.byteOffset, px.byteLength ), seen = new Set(); let h = 2166136261;
+	for ( let i = 0; i < u.length; i ++ ) h = Math.imul( h ^ u[ i ], 16777619 );
+	for ( let i = 0; i < u.length; i += 4 * 97 ) seen.add( u[ i ] | u[ i + 1 ] << 8 | u[ i + 2 ] << 16 );
+	return { frame: W.f, hash: h >>> 0, colours: seen.size, refused: err ? err.message.slice( 0, 300 ) : null };
 
 };
 
