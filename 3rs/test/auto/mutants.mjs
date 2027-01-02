@@ -1,4 +1,4 @@
-// Each guard of src/renderers/auto taken out in turn: the case named has to fail. BUILD is copied; its three.auto.js is the one changed.
+// Each guard of src/renderers/auto taken out in turn: the case named has to fail. BUILD is copied; its three.auto.js is changed, or the file named.
 //   node 3rs/test/auto/mutants.mjs BUILD SCRATCH [number ...]    env as run.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,12 +27,16 @@ const M = [ // text, what it becomes, case
 	[ 'gpu._animation.updateFrame();', '', 'a half float target' ],
 	[ 'face < 2 ? 1 - face : face', 'face', 'environment without symmetry' ],
 	[ 'mapped ? toneMapping : NoToneMapping', 'toneMapping', 'toneMapped false' ],
+	[ "method === 'dFdy' && this.renderer.facade", 'false', 'flat shading, normal and bump maps', null, 'three.webgpu.js' ],
+	[ 'renderObject.camera._app !== undefined && material.isLineMaterial !== true', 'false', 'mirrored and seen from inside', null, 'three.webgpu.js' ],
+	[ '&& material.isLineMaterial !== true', '', 'fat lines', null, 'three.webgpu.js' ],
+	[ 'this.renderer.facade ? screenUV : screenUV.flipY()', 'screenUV.flipY()', 'a picture as background', null, 'three.webgpu.js' ],
 ];
 let missed = 0;
-M.forEach( ( [ from, to, name, more ], i ) => {
+M.forEach( ( [ from, to, name, more, of = 'three.auto.js' ], i ) => {
 
 	if ( only.length && ! only.includes( String( i ) ) ) return;
-	const dir = path.join( scratch, 'mutant' ), file = path.join( dir, 'build/three.auto.js' );
+	const dir = path.join( scratch, 'mutant' ), file = path.join( dir, 'build', of );
 	fs.rmSync( dir, { recursive: true, force: true } ); fs.cpSync( path.join( build, 'build' ), path.join( dir, 'build' ), { recursive: true } ); fs.mkdirSync( path.join( dir, 'examples' ) ); fs.symlinkSync( fs.realpathSync( path.join( build, 'examples/jsm' ) ), path.join( dir, 'examples/jsm' ) );
 	let text = fs.readFileSync( file, 'utf8' ); if ( ! text.includes( from ) ) { console.log( `${ i } NOT FOUND: ${ from }` ); missed ++; return; }
 	text = text.replace( from, () => to ); if ( more ) text = more( text ); fs.writeFileSync( file, text );
