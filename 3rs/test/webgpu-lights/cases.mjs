@@ -146,6 +146,15 @@ export const cases = {
 	volume: [ but( ( T, { scene } ) => { const m = new T.VolumeNodeMaterial(); m.steps = 6; m.scatteringNode = () => T.TSL.float( .2 ); const b = new T.Mesh( new T.BoxGeometry( 8, 5, 8 ), m ); b.position.y = 2.5; scene.add( b ); return {}; }, 12 ), c => c.handled > 0 && c.materials > 0 ],
 	instanced: [ but( ( T, { scene, mat } ) => { const m = new T.InstancedMesh( new T.SphereGeometry( .6, 12, 8 ), mat, 30 ), a = new T.Matrix4(); for ( let i = 0; i < 30; i ++ ) m.setMatrixAt( i, a.makeTranslation( i % 6 * 4 - 10, 1, Math.floor( i / 6 ) * 4 - 8 ) ); scene.add( m ); return {}; } ), 'on' ],
 	group: [ ( T, { rnd } ) => { const scene = new T.Group(); wall( T, std( T ), scene ); points( T, rnd, 30, scene ); return { scene, camera: view( T ) }; }, 'on' ],
+	// a light that comes or goes is a row in our buffer: none of the lit objects is made anew for it ( stock makes them all )
+	comesAndGoes: [ ( T, { rnd, renderer, stock } ) => {
+
+		const scene = new T.Scene(), mat = std( T ); for ( let i = 0; i < 12; i ++ ) wall( T, mat, scene ); points( T, rnd, 30, scene );
+		const extra = new T.PointLight( 0xffffff, 40, 9, 2 ), objects = renderer._objects, { backend } = renderer, create = objects.createRenderObject, build = backend.createNodeBuilder; extra.position.set( 0, 3, 3 ); let made = 0, built = 0;
+		objects.createRenderObject = function () { made ++; return create.apply( this, arguments ); }; backend.createNodeBuilder = function () { built ++; return build.apply( this, arguments ); };
+		return { scene, camera: view( T ), frame( f ) { if ( f === 2 ) { made = built = 0; scene.add( extra ); } if ( f === 4 ) scene.remove( extra ); if ( f === 5 && ! stock && made + built > 0 ) throw new Error( `BUILT ANEW: ${made} objects, ${built} shaders` ); } };
+
+	}, 'on' ],
 	meshRoot: [ ( T, { rnd } ) => { const scene = new T.Mesh( new T.BoxGeometry(), std( T ) ); wall( T, std( T ), scene ); points( T, rnd, 30, scene ); return { scene, camera: view( T ) }; }, 'scene' ],
 	environment: [ but( ( T, { scene } ) => { const t = new T.DataTexture( new Uint8Array( 32 * 16 * 4 ).map( ( _, i ) => i % 4 === 3 ? 255 : i / 9 % 255 ), 32, 16 ); t.mapping = T.EquirectangularReflectionMapping; t.needsUpdate = true; scene.environment = t; scene.environmentIntensity = .4; scene.fog = new T.Fog( 0x223344, 10, 40 ); return {}; } ), 'on' ],
 	switchedOff: [ plain( std ), c => c.handled === 0 && c.declined === 0, {}, {}, [ 'lights' ] ],
