@@ -326,7 +326,7 @@ What a callback changes in a material while the list is being drawn may show in 
 Materials are looked at, not listened to: an accessor over a field that is there makes the material a slow object ( 16 us each to install, reads 2.4 times as slow ), and adds nothing for materials that do not change.
 
 **Order.** Neighbours in stock's order may always be joined. Across others only if no pixel can have equal depths: the bounding spheres, made larger by eight steps of the depth buffer, touch neither directly nor through others. What touches
-things of another group stays in stock's order. Not with a logarithmic depth buffer, polygon offset, displacement, `colorWrite` off, `frustumCulled` off or depth functions other than `Less` and `LessEqual`.
+things of another group stays in stock's order. Not with a logarithmic depth buffer, polygon offset, displacement, `colorWrite` off ( but for depth passes, below ), `frustumCulled` off or depth functions other than `Less` and `LessEqual`.
 
 **All parts together.** 10,000 objects, Apple M-series, whole frame in ms, median of three rounds in turns ( `bench-batch/run.mjs --only stock,with --frames 100`, 2027-01-02 ). Own: a material for each object.
 
@@ -353,7 +353,12 @@ Pictures against stock: at most 3 pixels off by 1; 50 by at most 2 in the still 
 **In a render bundle** ( not built ): `firstInstance` of a direct draw is free there too, and the bind group is the same for all batches. But the list is written anew in each submit, from 0. A bundle needs a region of its own that stays as it was, and a
 store that is not replaced while the bundle lives ( `Store`, `place()` ). Changed matrices then need only the page copies that are made anyway.
 
-**Shadow maps** have their draws joined, but each caster still has its JavaScript: what its pipeline depends on is the *source* material, written into the override material object by object, and its callbacks are others ( `onBeforeShadow` ).
+**Several targets, override materials, shadow maps.** A list has a plan for each render context and `scene.overrideMaterial` it is drawn with, six at most, the one not used for the longest time goes first: an application draws one scene for depth, for normals
+and for the picture. With an override material the entry's material is a pair: that material ( `Over`: its state ) and the object's own, which lends it some fields ( `lentNothing`: if it lends something that is not the same for all, the object is three's ).
+A shadow map is such a pass, with three's own material; its callbacks `onBeforeShadow` and `onAfterShadow` and `castShadow` are reported too. Three leaves an override material `transparent: undefined` and blends it; joined neighbours are blended in their order.
+Draws that write depth alone may change places, if the nearest depth is all that is left: `Less` or `LessEqual`, no stencil, no alpha test, map, hash or coverage.
+*Batched so since commit d0d223d3.* The message of 06089049, which is in 67f95c0d, says it of itself, but there every object of such a pass was still refused; nothing was drawn wrongly.
+*Not:* two targets with the same attachments in turn ( a half-float target, and the canvas with tone mapping ). Three has one render object for both, and refreshes each at every change of the target.
 
 **Checks.** `run.mjs --draws --pool --batches [--order free] [--random N]`, `batch-order.mjs` ( which pairs changed places, and could their depths be equal? ), `mutants.mjs --batches`, `batch-kernel-mutants.mjs`; pictures: `pixels.mjs --real`; time: `3rs/bench-batch/run.mjs`.
 `__3RS.batchFew = 1` draws each instance by itself.

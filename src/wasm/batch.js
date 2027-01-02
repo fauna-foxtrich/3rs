@@ -102,7 +102,7 @@ class Cell {
 
 // What an override material is, but for what Renderer.renderObject lends it for each object. Those fields are asked of the object's own material.
 const OVER = [ 'version', 'visible', 'blending', 'premultipliedAlpha', 'blendSrc', 'blendDst', 'blendEquation', 'blendSrcAlpha', 'blendDstAlpha', 'blendEquationAlpha', 'colorWrite', 'depthWrite', 'depthTest', 'depthFunc', 'stencilWrite', 'stencilFunc', 'stencilFail',
-	'stencilZFail', 'stencilZPass', 'stencilFuncMask', 'stencilWriteMask', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'side', 'alphaToCoverage', 'wireframe', 'forceSinglePass', 'colorNode', 'depthNode', 'positionNode', 'castShadowNode' ];
+	'stencilZFail', 'stencilZPass', 'stencilFuncMask', 'stencilWriteMask', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'side', 'alphaToCoverage', 'alphaHash', 'wireframe', 'forceSinglePass', 'colorNode', 'depthNode', 'positionNode', 'castShadowNode' ];
 
 // A shadow map's material is three's own, and is lent these for each object, too: by what the object's material is, which is looked at ( lentNothing, shadowSide, side )
 const LENT_IN_SHADOW = new Set( [ 'side', 'colorNode', 'depthNode', 'positionNode' ] ), OVER_SHADOW = OVER.filter( k => LENT_IN_SHADOW.has( k ) === false );
@@ -344,7 +344,7 @@ class Plan {
 		if ( MEM_U32[ r.at + R_SERIAL ] === 0 ) MEM_U32[ r.at + R_SERIAL ] = stamp(); // ( else another list has an entry for it already, and it has not been learned again since )
 		MEM_U32[ at + E_RECORD ] = r.at * 4; MEM_U32[ at + E_SERIAL ] = MEM_U32[ r.at + R_SERIAL ]; MEM_U32[ at + E_ID ] = object.id; MEM_U32[ at + E_TOUCH ] = MEM_U32[ touchColumn.at( slot ) ];
 		MEM_U32[ at + E_MATERIAL ] = cell.at * 4; MEM_U32[ at + E_STAMP ] = MEM_U32[ cell.at ]; MEM_U32[ at + E_GROUP ] = g.index; MEM_U32[ at + E_SINCE ] = g.stamp;
-		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 ); MEM_U32[ at + E_FREE ] = free( renderObject, override !== null && override.colorWrite === false ) ? 1 : 0;
+		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 ); MEM_U32[ at + E_FREE ] = free( renderObject, override !== null && depthAlone( override ) ) ? 1 : 0;
 		r.joined = true; r.binding._ahead = r;
 		planStats.entered ++;
 
@@ -355,11 +355,13 @@ class Plan {
 // May the object change places with others that it does not touch ( batch.rs )? Its depths are those of a surface inside its bounding sphere, the nearer one wins, and it shows.
 // ( A mesh that is never culled may have a sphere that is not true. ) Whatever is asked here of the material moves its number ( pipestate.js ) or its structure.
 // Where all are drawn with one material that writes depth alone, the nearest depth is left in any order.
-function free( { object, material }, depth ) {
+function free( { object, material }, depth ) { // ( stencil and other depth functions: WebGPUBatcher.refuse, and below; an alpha test of the object's own: lentNothing )
 
 	return ( depth || material.transparent === false || material.blending === NoBlending ) && object.frustumCulled === true && ( material.colorWrite === true || depth ) && material.polygonOffset !== true && ! material.displacementMap && ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth );
 
 }
+
+const depthAlone = m => m.colorWrite === false && m.alphaHash !== true && m.alphaToCoverage !== true && m.maskNode == null && m.opacityNode == null && m.alphaTestNode == null;
 
 // K_CW is right once the kernel has computed a matrix; for an object that has not moved since it was learned it is not
 function winding( r ) {
