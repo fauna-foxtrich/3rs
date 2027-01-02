@@ -6,7 +6,8 @@
 //
 //   const glsl = new GLSLMaterials( GPU, webglRenderer ); glsl.install( webgpuRenderer );   GPU: the namespace three/webgpu
 //   glsl.look( material, object ) -> null if it can be drawn, else the reason in words. To be asked before it is given to the WebGPURenderer, and again when WebGL has made another program for it
-//   glsl.broken: Map( material -> reason ) of what turned out undrawable later ( a texture that now comes from WebGL, another number of lights ): give these back to WebGL
+//   glsl.failed: after each render of WebGPU: null, or why its picture must not be shown ( a texture that now comes from WebGL, another number of lights, a program WebGL has not made yet ). The caller
+//   lets WebGL draw that frame, sets it to null and asks look() again: what is wrong for as long as WebGL has that same program is refused there
 
 import { translate } from './GLSLToWGSL.js';
 import { expandLoops } from './lightLoops.js';
@@ -54,7 +55,7 @@ export class GLSLMaterials {
 
 	constructor( GPU, renderer ) {
 
-		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.counts = { translated: 0, refused: 0, ms: 0 };
+		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, ms: 0 };
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
@@ -88,7 +89,7 @@ export class GLSLMaterials {
 
 		const p = this.programOf( m, o ); if ( p === null ) return NOT_YET;
 		const e = this.get( p ); if ( e.why !== null ) return e.why;
-		if ( this.broken.has( m ) ) return this.broken.get( m );
+		const b = this.broken.get( m ); if ( b !== undefined ) { if ( b.program === p ) return b.why; this.broken.delete( m ); }
 		if ( o.isPoints === true && e.data.vertex.builtins.includes( 'gl_PointSize' ) ) return 'points with a size';
 		if ( o.isBatchedMesh === true ) return 'BatchedMesh'; if ( o.morphTargetInfluences !== undefined && e.data.vertex.textures.some( t => t.name === 'morphTargetsTexture' ) ) return 'morph targets';
 		if ( this.R.localClippingEnabled === true && m.clippingPlanes && m.clippingPlanes.length > 0 || this.R.clippingPlanes.length > 0 ) return 'clippingPlanes';
@@ -102,9 +103,12 @@ export class GLSLMaterials {
 
 		}
 
+		const early = this.early.get( m ); if ( early !== undefined ) { this.early.delete( m ); for ( const r of early ) r.dispose(); } // three would not ask for their key again
 		return null;
 
 	}
+
+	fail( m, why, program = this.R.properties.get( m ).currentProgram ) { this.failed = why; if ( program ) this.broken.set( m, { why, program } ); }
 
 	textureWhy( t, v, m, scene ) {
 
@@ -125,6 +129,7 @@ export class GLSLMaterials {
 
 	install( gpu ) {
 
+		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
 		const nodes = gpu._nodes, { getCustomProgramCacheKey } = nodes, { fromMaterial } = gpu.library, self = this;
 		gpu.library.fromMaterial = function ( m ) { return self.wants( m ) ? self.nodeOf( m ) : fromMaterial.call( gpu.library, m ); };
 		nodes.getCustomProgramCacheKey = function ( m, scene ) { if ( self.wants( m ) === false ) return getCustomProgramCacheKey.call( nodes, m, scene ); const { programs } = self.R.properties.get( m ); return 'glsl' + ( programs === undefined ? '' : [ ...programs.values() ].map( p => p.glsl ? self.get( p ).id : '-' ).join() ); };
@@ -244,7 +249,7 @@ function nodeClasses( GPU, glsl ) {
 			if ( last.renderId !== frame.renderId || last.material !== m || m.uniformsNeedUpdate === true ) { // else another object of the same material in the same picture
 
 				last.renderId = frame.renderId; last.material = m;
-				const u = glsl.prepare( frame ), lights = glsl.lightState( frame ); if ( u === null ) { glsl.broken.set( m, 'WebGL has let go of it' ); return; }
+				const u = glsl.prepare( frame ), lights = glsl.lightState( frame ); if ( u === null ) { glsl.fail( m, 'WebGL has let go of it' ); return; }
 
 				for ( const s of this.single ) {
 
@@ -256,7 +261,7 @@ function nodeClasses( GPU, glsl ) {
 				for ( const p of this.packed ) for ( const g of p.list ) {
 
 					const root = LIGHTS[ g.name ] !== undefined ? lights[ LIGHTS[ g.name ] ] : u[ g.name ] && u[ g.name ].value, top = array( g.type );
-					if ( LIGHTS[ g.name ] !== undefined && top !== null && root.length !== top.n ) { glsl.broken.set( m, 'another number of lights' ); continue; }
+					if ( LIGHTS[ g.name ] !== undefined && top !== null && root.length !== top.n ) { glsl.fail( m, 'another number of lights' ); continue; }
 					if ( root === null || root === undefined ) continue;
 					for ( const q of g.parts ) { let v = root; for ( const k of q.path ) v = v === undefined || v === null ? v : v[ k ]; fill( p.a, q, v ); }
 
@@ -276,7 +281,7 @@ function nodeClasses( GPU, glsl ) {
 
 				if ( t.name === 'boneTexture' ) continue;
 				let v = t.light !== undefined ? t.index < 0 ? lights[ t.light ] : lights[ t.light ][ t.index ] : valueOf( u, t.name );
-				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment ) || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && v.isRenderTargetTexture === true && t.light === undefined ) { const s = glsl.stand.get( v ); if ( s === undefined ) { glsl.broken.set( m, `${ t.name } is drawn by WebGL` ); continue; } v = s; }
+				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment ) || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && v.isRenderTargetTexture === true && t.light === undefined ) { const s = glsl.stand.get( v ); if ( s === undefined ) { glsl.fail( m, `${ t.name } is drawn by WebGL` ); continue; } v = s; }
 				if ( v !== null && v !== undefined && v.isTexture !== true && v.texture ) v = v.texture;
 				t.node.value = v || glsl.empty[ t.shape ];
 
@@ -349,7 +354,8 @@ function nodeClasses( GPU, glsl ) {
 
 			const { context } = builder; context.setupNormal = () => this.setupNormal( builder ); context.setupPositionView = () => this.setupPositionView( builder ); context.setupModelViewProjection = () => this.setupModelViewProjection( builder );
 			const p = glsl.programOf( builder.material, builder.object ), e = p === null ? null : glsl.get( p );
-			if ( e === null || e.why !== null ) { glsl.broken.set( builder.material, e === null ? NOT_YET : e.why ); this.fragmentNode = vec4( 0 ); super.setup( builder ); this.fragmentNode = null; return; }
+			if ( e === null || e.why !== null ) { if ( e === null ) glsl.failed = NOT_YET; else glsl.fail( builder.material, e.why, p );
+				 this.fragmentNode = vec4( 0 ); super.setup( builder ); this.fragmentNode = null; return; }
 			const data = { ...e.data, slots: e.data.slots.map( s => ( { ...s } ) ) }, values = new Values( data ), stages = [ new Stage( values, data, 'vertex' ), new Stage( values, data, 'fragment' ) ]; 
 			stages.forEach( s => { builder.addStack(); builder.stack.outputNode = nodeObject( s ); builder.addFlow( s.stage, builder.removeStack() ); } );
 			builder.context.position = null; builder.observer = this.setupObserver( builder ); builder.observer.hasNode = true; // the values are asked for at every draw: the app changes them without a sign

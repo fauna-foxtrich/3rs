@@ -89,6 +89,8 @@ export const cases = {
 
 	},
 
+	async 'drawn by WebGPU before WebGL'( a ) { return { ...cases[ 'boxes with a shader of their own' ]( a ), early: true }; }, // refused then, and right as soon as WebGL has its program
+
 	'one material on plain, instanced and skinned objects'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene ); const kept = [], m = new THREE.MeshStandardMaterial( { color: 0xffffff } );

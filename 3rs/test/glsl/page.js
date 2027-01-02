@@ -19,7 +19,8 @@ window.run = async name => {
 
 	for ( let k = 0; k < ( s.steps || 1 ); k ++ ) {
 
-		if ( s.step ) s.step( k ); camera.coordinateSystem = THREE.WebGLCoordinateSystem; camera.updateProjectionMatrix(); if ( k > 0 ) swap( 'gl' );
+		if ( s.step ) s.step( k );
+		if ( k === 0 && s.early ) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); gpu.setRenderTarget( target ); gpu.render( scene, camera ); if ( glsl.failed === null ) why.push( 'drawn before WebGL had a program, and no word of it' ); glsl.failed = null; } camera.coordinateSystem = THREE.WebGLCoordinateSystem; camera.updateProjectionMatrix(); if ( k > 0 ) swap( 'gl' );
 		gl.render( scene, camera ); const a = new Uint8Array( W * H * 4 ), g = gl.getContext(); g.bindFramebuffer( g.FRAMEBUFFER, null ); g.readPixels( 0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, a ); const up = new Uint8Array( a.length ); for ( let y = 0; y < H; y ++ ) up.set( a.subarray( y * W * 4, ( y + 1 ) * W * 4 ), ( H - 1 - y ) * W * 4 );
 		swap( 'gpu' ); camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix();
 		scene.traverse( o => { if ( o.material ) for ( const m of [ o.material ].flat() ) { const w = glsl.look( m, o, scene ); if ( w !== null ) why.push( `${ o.name || o.type } ${ m.type }: ${ w }` ); } } );
@@ -30,7 +31,7 @@ window.run = async name => {
 
 	}
 
-	for ( const [ m, w ] of glsl.broken ) why.push( `${ m.type }: ${ w }` ); console.error = warn;
+	for ( const [ m, b ] of glsl.broken ) why.push( `${ m.type }: ${ b.why }` ); if ( glsl.failed !== null ) why.push( glsl.failed ); console.error = warn;
 	const code = glsl.counts; gl.dispose(); gpu.dispose(); return { out, why, log: [ ...new Set( log ) ].slice( 0, 6 ), counts: code };
 
 };
