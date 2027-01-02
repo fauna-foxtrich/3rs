@@ -11,9 +11,10 @@ const scenes = {
 	k1Still: { N: 1000 }, k1Moving: { N: 1000, move: 'm' }, k1Own: { N: 1000, own: true, move: 'mc' }, h1Still: { N: 100 }, h1Moving: { N: 100, move: 'm' }, h1Own: { N: 100, own: true, move: 'mc' }, d1Moving: { N: 10, move: 'm' },
 	shadowStill: { N: 10000, shadow: true }, shadowMoving: { N: 10000, shadow: true, move: 'm' }, shadowOwn: { N: 10000, own: true, shadow: true, move: 'm' },
 	t16: { N: 16, move: 'm' }, t32: { N: 32, move: 'm' }, t64: { N: 64, move: 'm' }, t64geos: { N: 64, geos: 16, move: 'm' }, h1geos: { N: 100, geos: 50, move: 'm' }, k1geos: { N: 1000, geos: 500, move: 'm' },
-	geosStill: { N: 10000, geos: 100 }, geosMoving: { N: 10000, geos: 100, move: 'm' }, geosOwn: { N: 10000, geos: 100, own: true, move: 'm' }
+	geosStill: { N: 10000, geos: 100 }, geosMoving: { N: 10000, geos: 100, move: 'm' }, geosOwn: { N: 10000, geos: 100, own: true, move: 'm' },
+	lightsStill: { N: 10000, lights: 256, own: true }, lightsMove: { N: 10000, lights: 256, own: true, move: 'l' }, lightsAll: { N: 10000, lights: 256, own: true, move: 'ml' }, lightsShared: { N: 10000, lights: 256, move: 'l' }
 };
-const ways = { stock: { tree: '/@stock/' }, without: { tree: '/@new/', off: [ 'batch' ] }, with: { tree: '/@new/', off: [] },
+const ways = { stock: { tree: '/@stock/' }, without: { tree: '/@new/', off: [ 'batch' ] }, with: { tree: '/@new/', off: [] }, bundles: { tree: '/@new/', off: [ 'batch' ] }, batches: { tree: '/@new/', off: [ 'bundles' ] }, before: { tree: '/@new/', off: [ 'batch', 'bundles', 'lights' ] }, dark: { tree: '/@new/', off: [ 'lights' ] },
 	each: { tree: '/@new/', off: [], few: 1 },
 	ones: { tree: '/@new/', off: [ 'batch-order' ], few: 1 } }; // in stock's order, every object by the instanced shader: what differs then is the shader's arithmetic
 const puppeteer = createRequire( path.join( process.env.PUPPETEER_FROM || process.cwd(), 'package.json' ) )( 'puppeteer' ), here = import.meta.dirname, port = + ( process.env.BENCH_PORT || 8871 );
@@ -40,7 +41,7 @@ for ( const name of opt( 'scenes', Object.keys( scenes ).join() ).split( ',' ) )
 			}
 			const px = Buffer.from( r.px, 'base64' ); let n = 0, most = 0;
 			if ( way === 'stock' ) stock = px; else if ( stock !== null ) for ( let i = 0; i < px.length; i += 4 ) { const d = Math.max( ...[ 0, 1, 2, 3 ].map( c => Math.abs( px[ i + c ] - stock[ i + c ] ) ) ); if ( d ) n ++; most = Math.max( most, d ); }
-			const a = all[ way ] ??= { frame: [], js: [], app: [] }; for ( const k in a ) if ( Array.isArray( a[ k ] ) ) a[ k ].push( r[ k ] ); a.differ = Math.max( a.differ ?? 0, n ); a.most = Math.max( a.most ?? 0, most ); a.draws = r.draws; a.batches = r.batches; a.plans = r.plans; if ( r.errors.length ) console.log( name, way, 'ERRORS', r.errors );
+			const a = all[ way ] ??= { frame: [], js: [], app: [] }; for ( const k in a ) if ( Array.isArray( a[ k ] ) ) a[ k ].push( r[ k ] ); a.differ = Math.max( a.differ ?? 0, n ); a.most = Math.max( a.most ?? 0, most ); a.draws = r.draws; a.batches = r.batches; a.plans = r.plans; a.lit = r.lit; a.bundles = r.bundles; if ( r.errors.length ) console.log( name, way, 'ERRORS', r.errors );
 
 		} catch ( e ) { console.log( 'FAILED', name, way, String( e.message ).slice( 0, 300 ) ); } finally { await b.close(); }
 

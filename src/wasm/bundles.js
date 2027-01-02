@@ -26,7 +26,7 @@ import { epoch, kernel, current, coverage, recordShows, recordSettle, disposedTe
 import { valuesChanged } from './recordValues.js';
 import { contextState } from './pipestate.js';
 import { materialNote, geometryNote } from './bundleNotes.js';
-import { batchDraw } from './batch.js';
+import { batchDraw, planStats } from './batch.js';
 import { NodeUpdateType } from '../nodes/core/constants.js';
 import { CustomBlending } from '../constants.js';
 
@@ -39,6 +39,7 @@ const RESTS = tuning.rests ?? true;
 const TRIES = 3; // to learn what the block of a still object shows, without a refresh
 const BUDGET = 8; // bundles recorded per list and frame
 const OFFERS = 1024; // objects offered to src/wasm/batch.js likewise
+const AGAIN_OFFERS = 128; // frames until what is left in a list is offered again
 const I_WORDS = 6; // of an Item, see record.rs
 
 /** `lists` drawn here, `declined` whole ( `why` ). Turns: `kept` ( of these `moved` ) and `slow`, three's ( `changed` ). Draws: `replayed` from bundles, `single`. Bundles `recorded`, `dropped`. */
@@ -239,7 +240,7 @@ class Lane {
 		this.age = 0; this.rest = 0; this.pause = 1; this.bad = 0;
 		this.list = 0; this.size = 0; // of Items, for bundle_turn
 		this.idle = 0;
-		this.news = 0; this.offered = 0; // `offers`
+		this.news = 0; this.offered = 0; this.entered = - 1; this.offersAt = 0; // `offers`
 
 	}
 
@@ -391,7 +392,7 @@ export function bundlesList( renderer, f, list, camera, scene, lightsNode, passI
 
 		const slow = draw( r, f, list );
 		flush( r );
-		if ( batches !== null && lane.news !== renderer._batcher.news ) offers( r, list );
+		if ( batches !== null && ( lane.news !== renderer._batcher.news || -- lane.offersAt < 0 ) ) offers( r, list );
 
 		// nearly all of it three's, again and again: not worth looking for a while
 
@@ -493,18 +494,27 @@ function draw( r, f, renderList ) {
 // A shader for many is ready: objects that stay as they are can be drawn together from now on. Some of them in each frame.
 function offers( r, list ) {
 
-	const { lane, renderer: { _batcher: batcher } } = r, { table } = r.plan, l = list.length, to = Math.min( lane.offered + OFFERS, l );
+	const { lane, renderer: { _batcher: batcher } } = r, { table } = r.plan, l = list.length, from = lane.offered;
+	let row = 0, n = 0, i = 0;
 
-	for ( let i = lane.offered; i < to; i ++ ) {
+	for ( ; i < l && n < OFFERS; i ++ ) {
 
-		const item = list[ i ], h = item.isBatch === true ? undefined : item.object[ kSlot ];
+		const item = list[ i ]; // ( by rows: the list grows shorter as they join )
+		if ( item.isBatch === true ) { row += item.rows; continue; }
+		if ( row ++ < from ) continue;
+		n ++;
+		const h = item.object[ kSlot ];
 		let e = h === undefined ? undefined : table[ h.i ];
 		if ( e !== undefined && e.next !== null ) e = other( e, item );
 		if ( e !== undefined && e !== null && e.good && e.object === item.object && e.material === item.material && e.scene === r.plan.version && e.materialNote.version === e.materialVersion && e.materialNote.epoch === epoch ) batcher.offer( e.renderObject, true );
 
 	}
 
-	if ( to < l ) lane.offered = to; else { lane.offered = 0; lane.news = batcher.news; }
+	if ( i < l ) { lane.offered = row; return; }
+
+	lane.offered = 0;
+	if ( planStats.entered === lane.entered ) { lane.news = batcher.news; lane.offersAt = AGAIN_OFFERS; } // the whole list has been asked and nothing came of it
+	lane.entered = planStats.entered;
 
 }
 

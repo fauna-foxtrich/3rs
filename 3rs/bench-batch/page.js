@@ -1,6 +1,6 @@
 // An ordinary app: N meshes, each its own Mesh, on one tree of three. See run.mjs for the scenes and what is measured.
 const raf = () => new Promise( r => requestAnimationFrame( r ) );
-window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames, few, shadow = false } ) => {
+window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames, few, shadow = false, lights = 0 } ) => {
 
 	( globalThis.__3RS ??= {} ).off = off; if ( few ) __3RS.batchFew = few;
 	const T = await import( tree + 'src/Three.WebGPU.js' );
@@ -19,10 +19,12 @@ window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames,
 		m.position.set( ( i % side - ( side - 1 ) / 2 ) * 2, ( Math.floor( i / side ) - ( side - 1 ) / 2 ) * 2, 0 ); m.rotation.set( rnd(), rnd(), rnd() ); m.castShadow = m.receiveShadow = shadow; meshes.push( m ); S.add( m );
 
 	}
+	const lamps = []; for ( let i = 0; i < lights; i ++ ) { const p = new T.PointLight( new T.Color().setHSL( rnd(), 1, .6 ), 60, 24 ); p.position.set( ( rnd() - .5 ) * side * 2, ( rnd() - .5 ) * side * 2, 4 ); p.at = p.position.x; lamps.push( p ); S.add( p ); }
 	const cam = new T.PerspectiveCamera( 50, 16 / 9, 1, 20000 ); cam.position.set( 0, 0, ( side + 2 ) / Math.tan( Math.PI * 25 / 180 ) * 1.05 ); cam.lookAt( 0, 0, 0 );
 	const app = f => {
 
 		if ( move.includes( 'm' ) ) for ( let i = 0; i < N; i ++ ) { const m = meshes[ i ]; m.position.z = Math.sin( f * .05 + i ) * 2; m.rotation.x += .01; }
+		if ( move.includes( 'l' ) ) for ( let i = 0; i < lights; i ++ ) lamps[ i ].position.x = lamps[ i ].at + 6 * Math.sin( f * .03 + i );
 		if ( move.includes( 'c' ) ) for ( let i = 0; i < N; i ++ ) meshes[ i ].material.color.r = .5 + .5 * Math.sin( f * .05 + i );
 
 	};
@@ -39,7 +41,7 @@ window.setup = async ( { tree, off, N, geos = 1, own = false, move = '', frames,
 		const px = await R.readRenderTargetPixelsAsync( rt, 0, 0, 1280, 720 ); let b = ''; for ( let i = 0; i < px.length; i += 8192 ) b += String.fromCharCode( ...px.subarray( i, i + 8192 ) );
 		const s = tree.includes( 'new' ) ? ( await import( tree + 'src/renderers/webgpu/utils/WebGPUBatcher.js' ) ).batchStats : null;
 		const pl = tree.includes( 'new' ) ? ( await import( tree + 'src/wasm/batch.js' ) ).planStats : null, plans = pl && { ...pl };
-		return { frame: ( done.at( - 1 ) - done[ k ] ) / ( done.length - 1 - k ), js: mean( js ), app: mean( apps ), draws: R.info.render.drawCalls, batches: s && { ...s }, plans, errors: errors.slice( 0, 2 ), px: btoa( b ) };
+		return { frame: ( done.at( - 1 ) - done[ k ] ) / ( done.length - 1 - k ), js: mean( js ), app: mean( apps ), draws: R.info.render.drawCalls, batches: s && { ...s }, plans, lit: tree.includes( 'new' ) ? { ...__3RS.lightStats } : null, bundles: tree.includes( 'new' ) ? { ...( await import( tree + 'src/wasm/bundles.js' ) ).bundleCoverage } : null, errors: errors.slice( 0, 2 ), px: btoa( b ) };
 
 	};
 	const l = R.backend.device.limits; return Object.fromEntries( [ 'maxStorageBuffersPerShaderStage', 'maxStorageBuffersInVertexStage', 'maxStorageBuffersInFragmentStage', 'maxStorageBufferBindingSize', 'maxBufferSize', 'minUniformBufferOffsetAlignment', 'minStorageBufferOffsetAlignment', 'maxInterStageShaderVariables', 'maxBindGroups' ].map( k => [ k, l[ k ] ] ) );
