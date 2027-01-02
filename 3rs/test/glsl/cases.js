@@ -71,6 +71,17 @@ export const cases = {
 
 	},
 
+	'instances that change in parts'( { gl } ) { // one part before WebGL draws, another before WebGPU does, with the values it had: both renderers have to end up with both
+
+		const scene = world( gl ), N = 400; sun( scene );
+		const m = new THREE.MeshStandardMaterial(); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.3;' ); };
+		const o = new THREE.InstancedMesh( new THREE.BoxGeometry( 0.2, 0.2, 0.2 ), m, N ), t = new THREE.Object3D(), c = new THREE.Color(), a = o.instanceMatrix; a.setUsage( THREE.DynamicDrawUsage );
+		const put = ( from, to, k ) => { for ( let i = from; i < to; i ++ ) { t.position.set( i % 20 * 0.3 - 3, Math.floor( i / 20 ) * 0.3 - 2.5 + k * 0.15, k * 0.4 ); t.rotation.y = k; t.updateMatrix(); o.setMatrixAt( i, t.matrix ); } a.addUpdateRange( from * 16, ( to - from ) * 16 ); a.needsUpdate = true; };
+		for ( let i = 0; i < N; i ++ ) o.setColorAt( i, c.setHSL( i / N, 1, 0.5 ) ); o.instanceColor.setUsage( THREE.DynamicDrawUsage ); put( 0, N, 0 ); a.clearUpdateRanges(); o.frustumCulled = false; scene.add( o );
+		return { scene, camera: camera( 0, 1, 8 ), steps: 5, step( k ) { if ( k > 0 ) put( k * 60, k * 60 + 60, k ); if ( k === 4 ) { for ( let i = 0; i < 50; i ++ ) o.setColorAt( i, c.set( 0xffffff ) ); o.instanceColor.needsUpdate = true; } }, between( k ) { if ( k > 0 ) { a.addUpdateRange( 0, 16 ); a.needsUpdate = true; } } };
+
+	},
+
 	'more attributes than vertex buffers'( { gl } ) { // eleven of them, and with instances, and one shader for two geometries; WebGPU has eight buffers
 
 		const scene = world( gl ), names = [ 'aA', 'aB', 'aC', 'aD', 'aE', 'aF', 'aG' ]; gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );

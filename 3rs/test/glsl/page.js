@@ -1,10 +1,13 @@
 // One scene by WebGL and by WebGPU with its materials translated: the same objects, one after the other.
 import * as THREE from 'three'; import * as GPU from 'three/webgpu';
 import { GLSLMaterials } from '/src/renderers/auto/glsl/GLSLMaterials.js';
+import { shareUploads } from '/src/renderers/auto/uploads.js';
 import { cases } from './cases.js';
 
 const W = 480, H = 320, png = async ( px ) => { const c = new OffscreenCanvas( W, H ), x = c.getContext( '2d' ), d = new Uint8ClampedArray( px ); for ( let i = 3; i < d.length; i += 4 ) d[ i ] = 255; x.putImageData( new ImageData( d, W, H ), 0, 0 ); const b = new Uint8Array( await ( await c.convertToBlob( { type: 'image/png' } ) ).arrayBuffer() ); let s = ''; for ( const v of b ) s += String.fromCharCode( v ); return btoa( s ); };
 const lightsOf = s => { const l = []; s.traverse( o => { if ( o.isLight && o.shadow ) l.push( o ); } ); return l; };
+
+const off = new URLSearchParams( location.search ).get( 'off' ); if ( off !== null ) ( globalThis.__3RS ||= {} ).off = off.split( ',' );
 
 window.run = async name => {
 
@@ -12,8 +15,9 @@ window.run = async name => {
 	gl.debug.onShaderError = ( g, p, v, f ) => log.push( 'WebGL: ' + g.getShaderInfoLog( v ) + g.getShaderInfoLog( f ) );
 	const gpu = new GPU.WebGPURenderer( { antialias: false, powerPreference: 'high-performance' } ); await gpu.init(); gpu.setPixelRatio( 1 ); gpu.setSize( W, H ); gpu.toneMapping = THREE.NoToneMapping; gpu.outputColorSpace = THREE.LinearSRGBColorSpace;
 	gpu.backend.device.onuncapturederror = e => log.push( 'WebGPU: ' + e.error.message.split( ' - While' )[ 0 ].slice( 0, 500 ) );
+	const { queue } = gpu.backend.device, { writeBuffer } = queue; let bytes = 0; queue.writeBuffer = function ( b, at, d, from = 0, n = d.length - from ) { bytes += b.usage & GPUBufferUsage.VERTEX ? n * ( d.BYTES_PER_ELEMENT || 1 ) : 0; return writeBuffer.apply( this, arguments ); };
 	const warn = console.error; console.error = ( ...a ) => { log.push( a.map( String ).join( ' ' ).slice( 0, 900 ) ); };
-	const glsl = new GLSLMaterials( GPU, gl ); glsl.all = true; glsl.install( gpu ); const { render } = gl; gl.render = ( ...a ) => { glsl.drawn( gl.getRenderTarget() ); render.apply( gl, a ); }; const { copyTextureToTexture, clear } = gl; gl.copyTextureToTexture = ( ...a ) => { glsl.changed( a[ 1 ].renderTarget || null ); copyTextureToTexture.apply( gl, a ); }; gl.clear = ( ...a ) => { glsl.changed( gl.getRenderTarget() ); clear.apply( gl, a ); };
+	const glsl = new GLSLMaterials( GPU, gl ); glsl.all = true; glsl.install( gpu ); const uploads = shareUploads( gpu ), { render } = gl; gl.render = ( ...a ) => { glsl.drawn( gl.getRenderTarget() ); render.apply( gl, a ); }; const { copyTextureToTexture, clear } = gl; gl.copyTextureToTexture = ( ...a ) => { glsl.changed( a[ 1 ].renderTarget || null ); copyTextureToTexture.apply( gl, a ); }; gl.clear = ( ...a ) => { glsl.changed( gl.getRenderTarget() ); clear.apply( gl, a ); };
 	const s = await c( { THREE, gl } ), { scene, camera } = s, target = new THREE.RenderTarget( W, H ), why = [], out = []; if ( gl.shadowMap.enabled ) { gpu.shadowMap.enabled = s.noMaps !== true; gpu.shadowMap.type = gl.shadowMap.type; }
 	const maps = new Map(), swap = to => { for ( const l of lightsOf( scene ) ) { const m = maps.get( l ) || { gl: null, gpu: null }; maps.set( l, m ); const from = to === 'gpu' ? 'gl' : 'gpu'; if ( m.now === from || to === 'gpu' && m.now === undefined ) m[ from ] = l.shadow.map; l.shadow.map = m[ to ]; m.now = to; l.shadow.needsUpdate = true; l.shadow.camera.coordinateSystem = to === 'gpu' ? THREE.WebGPUCoordinateSystem : THREE.WebGLCoordinateSystem; l.shadow.camera.updateProjectionMatrix(); } };
 
@@ -33,7 +37,7 @@ window.run = async name => {
 	}
 
 	for ( const [ m, b ] of glsl.broken ) why.push( `${ m.type }: ${ b.why }` ); if ( glsl.failed !== null ) why.push( glsl.failed ); console.error = warn;
-	const code = glsl.counts; gl.dispose(); gpu.dispose(); return { out, why, log: [ ...new Set( log ) ].slice( 0, 6 ), counts: code };
+	const code = { ...glsl.counts, ...uploads, vertexBytes: bytes }; gl.dispose(); gpu.dispose(); return { out, why, log: [ ...new Set( log ) ].slice( 0, 6 ), counts: code };
 
 };
 window.adapters = async () => { const g = new OffscreenCanvas( 1, 1 ).getContext( 'webgl2' ); let a = null; for ( let i = 0; i < 3 && a === null; i ++ ) a = await navigator.gpu.requestAdapter( { powerPreference: 'high-performance' } ); return [ g.getParameter( g.getExtension( 'WEBGL_debug_renderer_info' ).UNMASKED_RENDERER_WEBGL ), a === null ? 'none' : a.info.vendor + ' ' + a.info.architecture ]; }; // in software, one of them: then noise by sin() differs
