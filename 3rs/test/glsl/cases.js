@@ -73,6 +73,14 @@ export const cases = {
 
 	},
 
+	'colours as half floats, some far too bright'( { gl } ) { // three to a vertex, which WebGPU wants padded; the shader divides them again
+
+		const scene = world( gl ); sun( scene ); const halves = ( g, k ) => { const n = g.attributes.position.count, a = new Float16Array( n * 3 ); for ( let i = 0; i < n * 3; i ++ ) a[ i ] = k * ( 0.5 + 0.5 * Math.sin( i * 0.37 ) ); g.setAttribute( 'color', new THREE.BufferAttribute( a, 3 ) ); return g; };
+		[ 1, 300, 15000 ].forEach( ( k, i ) => { const m = new THREE.MeshStandardMaterial( { vertexColors: true, normalMap: bumps(), map: checks( true ) } ); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <opaque_fragment>', `outgoingLight *= ${ ( 1 / k ).toFixed( 8 ) };\n#include <opaque_fragment>` ); }; const o = new THREE.InstancedMesh( halves( new THREE.CylinderGeometry( 0.5, 0.7, 2, 24, 8 ), k ), m, 2 ), t = new THREE.Object3D(); for ( let j = 0; j < 2; j ++ ) { t.position.set( i * 2 - 2, 0, j * - 1.5 ); t.updateMatrix(); o.setMatrixAt( j, t.matrix ); o.setColorAt( j, new THREE.Color( 1, 1 - j * 0.4, 1 ) ); } scene.add( o ); } );
+		return { scene, camera: camera( 0, 2, 6 ) };
+
+	},
+
 	'leaves with holes, two suns, one of them for a layer'( { gl } ) { // a city's trees: cut out by alpha, their shadow by three's own material; the far sun's map has only what is in layer 3
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ).intensity = 1.2; ground( scene );

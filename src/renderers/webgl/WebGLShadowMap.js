@@ -114,7 +114,11 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 	this._getDepthMaterial = getDepthMaterial; // 3rs: for a WebGPURenderer beside this one ( src/renderers/auto/glsl/GLSLMaterials.js )
 
+	this._instead = null; // 3rs: what render() does while that renderer draws its own map of a light: apps put a function of theirs in place of render(), and show or hide objects around it
+
 	this.render = function ( lights, scene, camera ) {
+
+		if ( scope._instead !== null ) return scope._instead( lights, scene, camera );
 
 		if ( scope.enabled === false ) return;
 		if ( scope.autoUpdate === false && scope.needsUpdate === false ) return;
@@ -414,6 +418,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		renderer.setRenderTarget( currentRenderTarget, activeCubeFace, activeMipmapLevel );
 
 	};
+
+	this._render = this.render; // 3rs
 
 	function VSMPass( shadow, camera ) {
 

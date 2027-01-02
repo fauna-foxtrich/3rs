@@ -55,11 +55,11 @@ export class GLSLMaterials {
 
 	constructor( GPU, renderer ) {
 
-		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, shadows: 0, copies: 0, packs: 0, ms: 0 };
+		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, shadows: 0, copies: 0, copyMs: 0, packs: 0, ms: 0 };
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
-		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.packs = new WeakMap(); this.maxBuffers = 8; this.lightOfCamera = new WeakMap(); this.draws = new WeakMap(); this.own = () => false; /* caller: is this texture drawn by WebGPU itself */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
+		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.packs = new WeakMap(); this.maxBuffers = 8; this.lightOfCamera = new WeakMap(); this.draws = new WeakMap(); this.always = 0; /* a picture of at most so many bytes is read back however often it is drawn: WebGL waits for the GPU then */ this.own = () => false; /* caller: what WebGPU can read in place of this picture of a target, now, its rows as in WebGL; or null */ this.lend = () => null; /* caller: is this texture drawn by WebGPU itself */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
 
 	}
 
@@ -195,14 +195,16 @@ export class GLSLMaterials {
 
 	copy( v ) { // null: `stand` has it as it is now
 
-		const target = v.renderTarget, d = target && this.draws.get( target ), n = d ? d.n : 0, old = this.stand.get( v ); if ( old !== undefined && ( old.n === undefined || old.n === n ) ) return null;
+		const lent = this.lend( v ); if ( lent !== null ) { const had = this.stand.get( v ); if ( had !== undefined && had.n >= 0 ) had.texture.dispose(); this.stand.set( v, { n: - 1, texture: lent } ); return null; }
+		const target = v.renderTarget, d = target && this.draws.get( target ), n = d ? d.n : 0; let old = this.stand.get( v ); if ( old !== undefined && old.n === - 1 ) { this.stand.delete( v ); old = undefined; } // a loan is the lender's, and over
+		if ( old !== undefined && ( old.n === undefined || old.n === n ) ) return null;
 		const C = { [ RGBAFormat ]: 4, [ RGFormat ]: 2, [ RedFormat ]: 1 }[ v.format ], A = { [ UnsignedByteType ]: Uint8Array, [ HalfFloatType ]: Uint16Array, [ FloatType ]: Float32Array }[ v.type ];
 		if ( ! target || target.isWebGLCubeRenderTarget === true || v.isCubeTexture === true || v.isDepthTexture === true || target.depth > 1 || v.mapping === 306 || C === undefined || A === undefined ) return 'is drawn by WebGL';
-		if ( n > COPIES && this.R.info.render.frame - d.at[ 0 ] < OFTEN ) return 'is drawn by WebGL again and again';
-		const { width, height } = target, data = new A( width * height * C ), i = Math.max( 0, target.textures.indexOf( v ) );
+		if ( n > COPIES && target.width * target.height * C * A.BYTES_PER_ELEMENT > this.always && this.R.info.render.frame - d.at[ 0 ] < OFTEN ) return 'is drawn by WebGL again and again';
+		const from = performance.now(), { width, height } = target, data = new A( width * height * C ), i = Math.max( 0, target.textures.indexOf( v ) );
 		if ( this.R.properties.get( target ).__webglFramebuffer !== undefined ) this.R.readRenderTargetPixels( target, 0, 0, width, height, data, undefined, i );
 		let t = old && old.texture; if ( t && t.image.width === width && t.image.height === height ) t.image.data = data; else { if ( t ) t.dispose(); t = new DataTexture( data, width, height, v.format, v.type ); for ( const k of [ 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'colorSpace', 'generateMipmaps', 'unpackAlignment' ] ) t[ k ] = v[ k ]; t.unpackAlignment = 1; v.addEventListener( 'dispose', () => t.dispose() ); }
-		t.needsUpdate = true; this.stand.set( v, { n, texture: t } ); this.counts.copies ++; return null;
+		t.needsUpdate = true; this.stand.set( v, { n, texture: t } ); this.counts.copies ++; this.counts.copyMs += performance.now() - from; return null;
 
 	}
 
