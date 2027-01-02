@@ -5,18 +5,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 const here = import.meta.dirname, root = path.resolve( here, '../../..' ), args = process.argv.slice( 2 ), match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '';
+// Not here: `id` and `serial` of an entry. Either holds when the other is gone, and a slot is given to another object only after a garbage collection, which no case can order.
 const K = '3rs/kernel/src/batch.rs';
 const mutants = [
-	[ 'another object in the slot', 'e.id != *p.ids.add(r) || ', '' ],
 	[ 'what was touched still holds', ' || e.touch != *(crate::col(p.column as usize, s as usize) as *const u32)', '' ],
 	[ 'a material that has changed still holds', ' && m.stamp == e.stamp', '' ],
-	[ 'a record learned again still holds', 'r.serial == e.serial && ', '' ],
-	[ 'a group that has changed still holds', ' && g.stamp == e.since', '' ],
+	[ 'a group that has changed still holds', ' && g.stamp == e.since', '', 'src/wasm/batch.js', '|| b.since !== g.stamp ) return 0;', ') return 0;' ], // ( two locks )
 	[ 'one winding for all', ' && r.flags & K_CW == g.cw', '' ],
 	[ 'values are not compared', '                compare(r);\n', '' ],
 	[ 'a matrix in the application\'s hands is as it was', ' || crate::handed_out(r.slot as usize) & crate::record::X_W != 0', '' ],
 	[ 'pages are not marked', '*(e.dirty as usize as *mut u8) = 1;', '' ],
-	[ 'what was shown is not noted', 'r.shown = (*(r.values as usize as *const Values)).seen;', '' ],
+	[ 'what was shown is not noted', 'r.shown = v.seen;', '' ],
+	[ 'every other change has been noted', 'r.looks += (v.changed[0] | v.changed[1] | r.owed == 0) as u32;', 'r.looks = 9;' ],
+	[ 'no other change has been noted', 'r.looks += (v.changed[0] | v.changed[1] | r.owed == 0) as u32;', '' ],
+	[ 'a material that changed while the object moved has been noted', 'r.owed |= (c[0] | c[1] != 0) as u32;', '' ],
 	[ 'what the kernel drew is not noted', '(*(e.material as usize as *mut Cell)).taken = p.drawn;', '' ],
 	[ 'the places of a run are those of the row before', '*p.items.add(j) = next.1;', '*p.items.add(j) = if j > from { *p.items.add(j - 1) } else { next.1 };' ],
 	[ 'every object may change places', 'e.free == 0 || ', '' ],
@@ -44,11 +46,14 @@ const all = [ [ 'run.mjs', '--draws', '--pool', '--batches', '--random', '40' ],
 let alive = 0;
 const first = build() ?? all.map( how => run( ...how ) ).filter( r => r.bad || ! r.ran ).map( r => r.by + r.text ).join();
 console.log( 'unchanged:', first === '' ? 'passes' : 'FAILS, no mutant was tried: ' + first );
-if ( first === '' ) for ( const [ name, was, now ] of mutants ) {
+if ( first === '' ) for ( const [ name, was, now, file, a, b ] of mutants ) {
 
+	const at = path.join( tmp, file ?? 'package.json' ), other = fs.readFileSync( at, 'utf8' );
+	if ( file ) { if ( ! other.includes( a ) ) throw new Error( 'no such text: ' + a ); fs.writeFileSync( at, other.replace( a, () => b ) ); }
 	fs.writeFileSync( path.join( tmp, K ), source.replace( was, () => now ) );
 	const error = build(); let r = null;
 	if ( error === null ) for ( const how of all ) { r = { ...run( ...how ), how: how[ 0 ] }; if ( r.bad || ! r.ran ) break; }
+	fs.writeFileSync( at, other );
 	if ( r === null || ! r.bad ) alive ++;
 	console.log( error !== null ? 'NOT BUILT ' + error : ! r.ran ? 'NO RESULT' : r.bad ? 'killed' : 'ALIVE ', name, '|', r?.bad ? r.by || r.how : r?.text ?? '' );
 

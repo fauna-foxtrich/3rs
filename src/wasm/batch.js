@@ -14,7 +14,7 @@
 // moves what has changed of all between into the uniform pool's pages. If anything is not as expected, all of them are drawn three's way.
 
 import { slab, organOff, slabStats, XF_WORLD, MEM_U32, MEM_F32 } from './slab.js';
-import { epoch, kernel, kernelHere, current, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL } from './record.js';
+import { epoch, kernel, kernelHere, current, userRan, coverage, partCoverage, K_CW, R_FLAGS, R_SERIAL, R_LOOKS, R_OWED } from './record.js';
 import { rowRead } from './recordValues.js';
 import { materialNumber } from './pipestate.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS } from './render.js';
@@ -295,6 +295,9 @@ class Plan {
 		MEM_U32[ at + E_RECORD ] = r.at * 4; MEM_U32[ at + E_SERIAL ] = MEM_U32[ r.at + R_SERIAL ]; MEM_U32[ at + E_ID ] = object.id; MEM_U32[ at + E_TOUCH ] = MEM_U32[ touchColumn.at( slot ) ];
 		MEM_U32[ at + E_MATERIAL ] = cell.at * 4; MEM_U32[ at + E_STAMP ] = MEM_U32[ cell.at ]; MEM_U32[ at + E_GROUP ] = g.index; MEM_U32[ at + E_SINCE ] = g.stamp;
 		MEM_U32[ at + E_ITEM ] = item; MEM_U32[ at + E_DIRTY ] = block.page.marksAt + ( block.offset >>> 10 ); MEM_U32[ at + E_FREE ] = free( renderObject ) ? 1 : 0;
+		if ( r.noted === 0 ) r.noted = cell.values;
+		MEM_U32[ r.at + R_OWED ] = r.noted === cell.values ? 0 : 1;
+		MEM_U32[ r.at + R_LOOKS ] = 0; // ( looks made before a change do not count: after one all enter again )
 		r.joined = r.behind = true; r.binding._ahead = r;
 		planStats.entered ++;
 

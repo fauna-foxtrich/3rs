@@ -152,7 +152,10 @@ pub unsafe extern "C" fn batch_take(p: *mut Params, from: usize, to: usize) {
             // three would have looked at the material now, and noted that the object shows it ( of one that has moved it looks at nothing else )
             (*(e.material as usize as *mut Cell)).taken = p.drawn;
             if r.values != 0 {
-                r.shown = (*(r.values as usize as *const Values)).seen;
+                let v = &*(r.values as usize as *const Values);
+                r.shown = v.seen;
+                r.looks += (v.changed[0] | v.changed[1] | r.owed == 0) as u32;
+                r.owed = 0;
             }
         } else {
             r.version = r.rversion;
@@ -162,6 +165,10 @@ pub unsafe extern "C" fn batch_take(p: *mut Params, from: usize, to: usize) {
             put(r);
             p.moved += 1;
             wrote = 1;
+            if r.values != 0 {
+                let c = (*(r.values as usize as *const Values)).changed;
+                r.owed |= (c[0] | c[1] != 0) as u32;
+            }
         }
         if r.values != 0 {
             let v = r.values as usize as *mut Values;

@@ -1,6 +1,6 @@
 import { worldRead, worldStamp } from '../../../wasm/slab.js'; // 3rs: an object's world matrix, read without handing it out
 import { nodesTurn } from '../../../wasm/recordNodes.js';
-import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, recordShowed, disposedTextures } from '../../../wasm/record.js';
+import { epoch, MATRIX, SAME, MOVED, ASK, recordTurn, recordTextures, recordTransforms, recordForget, recordRefuse, recordTakeBack, recordSame, recordScalars, recordLearn, recordShows, recordShowed, recordLooks, disposedTextures } from '../../../wasm/record.js';
 import { valuesSame, valuesTurn, wasLent, rowNumber } from '../../../wasm/recordValues.js';
 import { touchColumn } from '../../../wasm/touch.js';
 import { Euler } from '../../../math/Euler.js';
@@ -747,13 +747,15 @@ class NodeMaterialObserver {
 		// 3rs: an object that was drawn without us meanwhile showed the material as it was then ( src/wasm/batch.js )
 
 		const r = renderObject._record;
-		let shown = false; // all but its material is as in a refresh that three's notes below, one at a time, may not have caught up with yet
+		let looks = 0; // so many times it was drawn without us, all but its material being as in its last refresh: each time one of the notes below would have caught up
 
-		if ( r !== null && r.behind === true && r.row !== null && renderObjectData.record !== undefined ) {
+		if ( touchColumn !== null && r !== null && r.row !== null && renderObjectData.record !== undefined ) {
 
-			const showed = recordShowed( r );
+			looks = recordLooks( r );
+			const showed = r.behind ? recordShowed( r ) : 0;
 			if ( showed !== 0 ) renderObjectData.materialVersion = showed === materialData._number && renderObjectData.record.materialStructure === materialData._structure ? materialData._version : - 1;
-			shown = showed !== 0 && asked && this.movedOnly( renderObject, renderObjectData, lightsData );
+			r.noted = materialData._number; // ( below )
+			if ( looks !== 0 && ( showed === 0 || asked === false || this.movedOnly( renderObject, renderObjectData, lightsData ) === false ) ) looks = 0;
 
 		}
 
@@ -775,7 +777,7 @@ class NodeMaterialObserver {
 
 			renderObjectData.outputTargetVersion = outputTargetData._version;
 
-			if ( shown === false ) return false;
+			if ( looks -- < 1 ) return false;
 
 		}
 
@@ -808,7 +810,7 @@ class NodeMaterialObserver {
 
 			renderObjectData.geometryVersion = geometryData._version;
 
-			if ( shown === false ) return false;
+			if ( looks -- < 1 ) return false;
 
 		}
 
@@ -897,7 +899,7 @@ class NodeMaterialObserver {
 					lightData.shadowMapWidth = currentLightData.shadowMapWidth;
 					lightData.shadowMapHeight = currentLightData.shadowMapHeight;
 
-					if ( shown === false ) return false;
+					if ( looks -- < 1 ) return false;
 
 				}
 
@@ -921,7 +923,7 @@ class NodeMaterialObserver {
 				renderObjectData.environmentRotation.copy( scene.environmentRotation );
 				renderObjectData.environmentVersion = environmentVersion;
 
-				if ( shown === false ) return false;
+				if ( looks -- < 1 ) return false;
 
 			}
 
