@@ -351,6 +351,7 @@ function nodeClasses( GPU, glsl ) {
 	// a texture as a binding and no more: where it is read stands in the translated text
 	const bare = C => class extends C {
 
+		constructor( t ) { super( t ); this.mergeable = false; } // two that hold one texture now may hold two in the next material of the program
 		setup() {}
 		analyze() {}
 		generate( builder ) { if ( this.compared === true ) this._samplerComparison = true; return UniformNode.prototype.generate.call( this, builder, 'property' ); }
@@ -449,7 +450,7 @@ function nodeClasses( GPU, glsl ) {
 				// the shadow maps are drawn by three's nodes for shadows. One of each light, shared with other materials
 				if ( builder.renderer.shadowMap.enabled === true && d.packed.concat( data.vertex.packed ).some( g => /Shadow/.test( g.name ) ) ) { const { context } = builder, nodes = ( builder.context = { ...context, materialLightings: [] }, builder.lightsNode.getLightNodes( builder ) ); builder.context = context; for ( const n of nodes ) if ( n.light.castShadow === true && n.light.shadow ) { if ( n.shadowNode === null || n.shadowNode === undefined ) n.setupShadow( builder ); if ( n.shadowNode ) n.shadowNode.build( builder ); } }
 				if ( data.pmrem && d.textures.some( t => t.name === 'envMap' ) ) { if ( m.envMap || scene.environment ) { values.pmrem = new PMREMNode( glsl.environment( m, scene ), vec3( 0, 1, 0 ), float( 0 ) ); values.pmrem.build( builder ); } }
-				values.bind( glsl.R.properties.get( m ).uniforms, glsl.lightState( { renderId: - 2, renderer: builder.renderer, scene, camera: builder.camera } ), m, { scene } ); // their kind decides the text
+				values.bind( glsl.prepare( { material: m, scene } ), /* WebGL may have compiled it and not drawn with it: it has no values then */ glsl.lightState( { renderId: - 2, renderer: builder.renderer, scene, camera: builder.camera } ), m, { scene } ); // their kind decides the text
 
 			}
 
