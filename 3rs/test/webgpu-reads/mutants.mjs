@@ -209,7 +209,7 @@ const kinds = [
 
 // patterns of applications ( wraps.mjs ). Not here: a page of uniforms for each render context ( writes between passes cost time, not pixels ),
 // userRan() for a render in there ( the note of what ran has the number of the render too ), CF_LOD taken from a LOD with an accessor of its own ( what the accessor says is in CF_VISIBLE by then, and the kernel's levels are three's ),
-// joinPlain() ( without it such an object is driven by three's code all the same )
+// the fields of an object taken into the slab again ( a plain one is taken in by adoptFields too ), worldWritten() in isCurrent() ( no code of the user's has been found that runs within such a refresh ), joinPlain() ( without it such an object is driven by three's code all the same )
 const L = 'src/wasm/plain.js', K = 'src/wasm/cull.js', J = 'src/wasm/project.js';
 const wraps = [
 	[ 'wraps: what ran between two objects is not seen', W, 'if ( wrapped ) gapRan();', '' ],
@@ -223,7 +223,6 @@ const wraps = [
 	[ 'rest: accessors of its classes', L, 'if ( hasOwn.call( p, name ) ) ok = false;', '' ],
 	[ 'rest: the matrix is the one of before', L, 'if ( ( held & X_L ) === 0 )', 'if ( false )' ],
 	[ 'rest: the world matrix is the one of before', L, 'if ( ( held & X_W ) === 0 )', 'if ( false )' ],
-	[ 'rest: the fields are not taken in again', L, '{ delete o[ name ]; o[ name ] = d.value; }', '{}' ],
 	[ 'rest: nor given', L, 'delete o[ name ]; o[ name ] = d.value;', 'delete o[ name ];' ],
 	[ 'rest: never', L, 'plainTree( scene ); r.nodes', 'r.nodes' ],
 	[ 'rest: for good', L, 'slabTree( scene ); r.handled', 'r.handled' ],
@@ -236,7 +235,6 @@ const wraps = [
 	[ 'own: not tried any more', J, 'idle.wait --; coverage', 'coverage' ],
 	[ 'held: a matrix that was written since is the slab\'s', S, 'return e[ 12 ] === F64[ b + 12 ]', 'return true || e[ 12 ] === F64[ b + 12 ]' ],
 	[ 'held: three of its numbers will do', S, 'e[ 0 ] === F64[ b ] &&', 'true ||' ],
-	[ 'held: written while three refreshes the object', R, ' && worldWritten( r.handle ) === false', '' ],
 	[ 'methods: exchanged, and the order stays', S, 'c.version !== allOrders || c.methods !== methods || VERIFY', 'c.version !== allOrders || VERIFY', 'c.version !== allOrders || c.methods !== methods || VERIFY', 'c.version !== allOrders || VERIFY' ],
 	[ 'methods: within the pass', S, 'c.version !== allOrders || c.methods !== methods || root[ kOrder ]', 'c.version !== allOrders || root[ kOrder ]' ],
 ];
