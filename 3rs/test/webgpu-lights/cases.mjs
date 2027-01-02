@@ -60,7 +60,7 @@ export const cases = {
 	nodeDerivatives: [ plain( T => { const m = new T.MeshPhysicalNodeMaterial(), { texture, uv, vec3, fwidth } = T.TSL, t = noise( T, 3 ); m.sheenNode = texture( t, uv().mul( 7 ) ).rgb; m.sheenRoughnessNode = fwidth( uv().x.mul( 90 ) ).clamp( .1, 1 ); m.clearcoatNode = texture( t, uv().mul( 5 ) ).g; m.clearcoatRoughnessNode = texture( t, uv().mul( 3 ) ).r; m.clearcoatNormalNode = texture( t, uv().mul( 9 ) ).xyz.sub( .5 ).normalize(); m.specularColorNode = texture( t, uv().mul( 4 ) ).rgb; m.specularIntensityNode = texture( t, uv().mul( 6 ) ).b; m.iorNode = texture( t, uv() ).r.add( 1.2 ); return m; } ), 'on' ],
 	flat: [ plain( T => new T.MeshStandardMaterial( { flatShading: true, side: T.DoubleSide, transparent: true, opacity: .7 } ) ), 'on' ],
 	// 150 lights in one place: more than the 64 of three's addon, and each must be there
-	crowd: [ plain( std, 150, { wide: 1.5, range: 2.2, power: 1.5 } ), c => c.handled > 0 && c.everywhere === 0 && c.wide < 20 ],
+	crowd: [ plain( std, 150, { wide: 1.5, range: 2.2, power: 1.5 } ), c => c.handled > 0 && c.everywhere <= 2 && c.wide < 20 ], // ( everywhere: the camera stands in its light )
 	crowdFar: [ plain( std, 150, { wide: 1.5, range: 9, power: .6 } ), 'on' ],
 	wideLights: [ plain( std, 40, { range: 11, power: 6 } ), c => c.handled > 0 && c.wide > 10 ],
 	huge: [ plain( std, 24, { range: 1000, power: 3 } ), 'on' ],

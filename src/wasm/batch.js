@@ -420,7 +420,7 @@ function orderFor( plan, renderer, camera, rows ) {
 		plan.orders = 0;
 		if ( plan.memory( 'order', O_WORDS * 4 + 12 + GROUPS * 4 + room * 32 + heads * 4 ) === false ) return false;
 		plan.orders = room;
-		const o = plan.mem.order >>> 2; let at = plan.mem.order + O_WORDS * 4 + 15 & ~ 15;
+		const o = plan.mem.order >>> 2; let at = ( ( plan.mem.order + O_WORDS * 4 + 15 ) & ~ 15 ) >>> 0; // (above 2 GiB & gives a negative number)
 		for ( const [ k, bytes ] of [ [ O_SPHERES, room * 16 ], [ O_COUNTS, GROUPS * 4 ], [ O_PARENT, room * 4 ], [ O_GROUP, room * 4 ], [ O_NEXT, room * 4 ], [ O_SAVED, room * 4 ], [ O_HEADS, heads * 4 ] ] ) { MEM_U32[ o + k ] = at; at += bytes; }
 		MEM_U32[ o + O_MASK ] = heads - 1;
 
