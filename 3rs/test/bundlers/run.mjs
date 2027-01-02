@@ -6,7 +6,7 @@
 //                 (parcel 2.16.4 fails on every project with a newer @lezer/lr)
 //   --three       src (default): this tree's src/; or a directory of built files (three.module.js and what it needs)
 //   --need kernel the kernel must have run in every build, also where nothing copies the .wasm files (else it is only listed)
-// Exits 1 if a build fails, a result is wrong, a page throws, geom or data does not run where the tool copies assets, or --need is not met.
+// Exits 1 if a build fails, a result is wrong, a page throws, geom, data or three.auto.js ( the switch to WebGPU ) does not run where the tool copies assets, or --need is not met.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -42,6 +42,10 @@ async function main() {
 	const g = new SphereGeometry( 1, 100, 100 ); g.computeBoundingSphere(); scene.add( new Mesh( g, new MeshBasicMaterial() ) );
 	renderer.render( scene, camera ); renderer.render( scene, camera );
 	const after = bytes();
+	globalThis.__3RS = { ...globalThis.__3RS, auto: { always: true, any: true } }; // the switch to WebGPU ( src/renderers/auto ): does its file come, and if not, does WebGL go on?
+	const other = new WebGLRenderer(), gate = other._auto; other.setSize( 64, 64 ); other.render( scene, camera );
+	for ( let i = 0; i < 50 && gate && ! gate.log.some( l => /^(ready|stays|no WebGPU)/.test( l ) ); i ++ ) await new Promise( r => setTimeout( r, 100 ) );
+	other.render( scene, camera ); window.auto = gate ? gate.log.slice( 2 ).join( " | " ) || gate.log.at( - 1 ) : 'none'; delete globalThis.__3RS.auto;
 	window.result = renderer.info.render.triangles + ' ' + g.boundingSphere.radius + ' ' + before + ' ' + after;
 }
 main().catch( e => { window.result = String( e ); } );` );
@@ -96,7 +100,7 @@ let serving = null;
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = http.createServer( ( q, r ) => { const f = path.join( serving, q.url === '/' ? 'index.html' : decodeURIComponent( q.url.split( '?' )[ 0 ] ) ); fs.readFile( f, ( e, d ) => { r.writeHead( e ? 404 : 200, { 'content-type': type[ path.extname( f ) ] || 'application/octet-stream' } ); r.end( e ? '' : d ); } ); } ).listen( port );
 const puppeteer = createRequire( path.join( root, 'package.json' ) )( 'puppeteer' );
-const browser = await puppeteer.launch( { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome', headless: true, args: [ '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist' ] } );
+const browser = await puppeteer.launch( { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome', headless: true, args: [ '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist' ] } );
 const count = fs.readFileSync( path.join( root, '3rs/gate/pages/kernel-calls.js' ), 'utf8' );
 
 async function open( url ) {
@@ -108,18 +112,18 @@ async function open( url ) {
 	await p.evaluateOnNewDocument( count );
 	await p.goto( url );
 	await p.waitForFunction( () => window.result, { timeout: 20000 } ).catch( () => {} );
-	const { result, ran } = await p.evaluate( () => ( { result: window.result, ran: window.__kernelCalls.take() } ) );
+	const { result, ran, auto } = await p.evaluate( () => ( { result: window.result, ran: window.__kernelCalls.take(), auto: String( window.auto ) } ) );
 	await p.close();
-	return { result, kernel: ran.cull > 0, geom: ran.geom > 0, data: ran.data > 0, said, threw };
+	return { result, kernel: ran.cull > 0, geom: ran.geom > 0, data: ran.data > 0, auto: auto.slice( 0, 160 ), said, threw };
 
 }
 
 let bad = 0;
 function report( name, r, copies ) {
 
-	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
+	const wrong = [ r.result === RIGHT ? '' : 'WRONG RESULT ' + r.result, r.threw ? 'THREW' : '', copies && r.geom === false ? 'GEOM DID NOT RUN' : '', copies && r.data === false ? 'DATA DID NOT RUN' : '', copies && /stays on WebGL.*(three\.auto|URL|import)|^none/.test( r.auto ) ? 'THE SWITCH DID NOT COME' : '', /^undefined/.test( r.auto ) ? 'THE SWITCH SAYS NOTHING' : '', opt( 'need' ) === 'kernel' && r.kernel === false ? 'KERNEL DID NOT RUN' : '' ].filter( Boolean );
 	if ( wrong.length > 0 ) bad ++;
-	console.log( `${ wrong.length > 0 ? 'FAIL' : 'ok  ' } ${ name.padEnd( 20 ) } kernel ${ r.kernel ? 'yes' : 'no ' }  geom ${ r.geom ? 'yes' : 'no ' }  data ${ r.data ? 'yes' : 'no ' }  ${ [ ...wrong, ...r.said ].join( '; ' ) }` );
+	console.log( `${ wrong.length > 0 ? 'FAIL' : 'ok  ' } ${ name.padEnd( 20 ) } kernel ${ r.kernel ? 'yes' : 'no ' }  geom ${ r.geom ? 'yes' : 'no ' }  data ${ r.data ? 'yes' : 'no ' }  switch: ${ r.auto }  ${ [ ...wrong, ...r.said ].join( '; ' ) }` );
 
 }
 
