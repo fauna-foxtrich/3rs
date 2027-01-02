@@ -26,6 +26,20 @@ const base = ( r, { shadows = false, tone = THREE.NoToneMapping } = {} ) => {
 const plain = scene => scene.traverse( o => { if ( o.isMesh && ( o.material.isMeshPhongMaterial || o.material.isMeshLambertMaterial ) ) o.material = new THREE.MeshStandardMaterial( { color: o.material.color } ); } );
 const sky = ( colorSpace, w = 64, h = 32 ) => { const d = new Uint8Array( w * h * 4 ); for ( let i = 0; i < w * h; i ++ ) { d[ i * 4 ] = i % w * 255 / w; d[ i * 4 + 1 ] = ( i / w | 0 ) * 255 / h; d[ i * 4 + 2 ] = 120; d[ i * 4 + 3 ] = 255; } const t = new THREE.DataTexture( d, w, h ); t.colorSpace = colorSpace; t.mapping = THREE.EquirectangularReflectionMapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
 
+// WebGPU refuses the pipeline of one object, compiled ahead or met on the way: three would leave the object out
+function brokenRing( r, later ) {
+
+	const c = base( r ), ring = new THREE.Mesh( new THREE.TorusGeometry( 1.5, 0.4 ), new THREE.MeshMatcapMaterial( { color: 0xff00ff } ) ), { frame } = c; let hooked = false, n = 0; if ( later === false || ! r._auto ) c.scene.add( ring );
+	return { ...c, want: 'mix', later: later && 150 /* the frame that meets it fails, and WebGL draws for a second */, late: () => { if ( n ++ === 0 ) c.scene.add( ring ); }, frame: () => {
+
+		const twin = r._auto && r._auto.twin;
+		if ( twin && hooked === false ) { hooked = true; const { device } = twin; for ( const k of [ 'createRenderPipeline', 'createRenderPipelineAsync' ] ) { const f = device[ k ]; device[ k ] = d => f.call( device, r._auto.twin === twin && /MeshMatcap/.test( d.label ) ? { ...d, layout: d.layout, vertex: d.vertex, primitive: d.primitive, depthStencil: d.depthStencil, multisample: d.multisample, label: d.label, fragment: { ...d.fragment, module: d.fragment.module, targets: d.fragment.targets, entryPoint: 'nothing' } } : d ); } }
+		frame();
+
+	} };
+
+}
+
 export const cases = {
 	materials: r => base( r ),
 	'tone mapping': r => base( r, { tone: THREE.ACESFilmicToneMapping } ),
@@ -66,6 +80,7 @@ export const cases = {
 	'a half float target': ( r, fog = null ) => { const c = base( r ), t = new THREE.WebGLRenderTarget( W, H, { type: THREE.HalfFloatType } ); c.sun.intensity = 9; c.scene.fog = fog; return { ...c, want: 'gpu', frame: () => { r.setRenderTarget( t ); r.render( c.scene, c.camera ); const d = new Uint16Array( W * H * 4 ); r.readRenderTargetPixels( t, 0, 0, W, H, d ); r.setRenderTarget( null ); c.data = d.map( v => THREE.DataUtils.fromHalfFloat( v ) * 25 ); }, read: () => c.data }; }, // 255: 10.2
 	// WebGL's, each with its reason
 	'drawn over, with the depth': r => { const c = base( r ), s = new THREE.Scene(), b = new THREE.Mesh( new THREE.BoxGeometry( 3, 3, 3 ), new THREE.MeshNormalMaterial() ); s.add( b ); return { ...c, frame: () => { r.autoClear = true; r.render( c.scene, c.camera ); r.autoClear = false; r.render( s, c.camera ); }, want: 'mix' }; },
+	'a pipeline that fails': r => brokenRing( r, false ), 'a pipeline that fails later': r => brokenRing( r, true ),
 	'drawn over in a target with a depth texture': r => { const c = base( r ), s = new THREE.Scene(), t = new THREE.WebGLRenderTarget( W, H, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture( W, H ) } ); s.add( new THREE.Mesh( new THREE.BoxGeometry( 3, 3, 3 ), new THREE.MeshNormalMaterial() ) ); c.sun.intensity = 1; // a main picture, water over it, and the clearing by hand, as games do
 		return { ...c, want: 'mix', frame: () => { r.autoClear = false; r.setRenderTarget( t ); r.clear(); r.render( c.scene, c.camera ); r.render( s, c.camera ); const d = new Uint16Array( W * H * 4 ); r.readRenderTargetPixels( t, 0, 0, W, H, d ); r.setRenderTarget( null ); c.data = d.map( v => THREE.DataUtils.fromHalfFloat( v ) * 255 ); }, read: () => c.data }; },
 	// one scene, two halves
@@ -153,7 +168,7 @@ window.run = async ( name, pictures ) => {
 		while ( ! done() ) { n ++; await turn(); c.frame(); if ( auto && gate.log.some( l => /stays on/.test( l ) ) ) break; }
 		if ( auto && c.kinds ) for ( let i = 0; i < 4000 && ! gate.twin.report().scenes.some( s => s.ready.length >= c.kinds ); i ++ ) { await turn(); c.frame(); } // both targets
 		for ( let i = 0; i < ( auto && c.settle || 40 ); i ++ ) { await turn(); c.frame(); }
-		if ( c.late ) { c.late(); if ( c.later ) for ( let i = 0; i < ( auto ? 5 : 1 ); i ++ ) { await turn(); c.frame(); } }
+		if ( c.late ) { c.late(); if ( c.later ) for ( let i = 0; i < ( auto ? c.later === true ? 5 : c.later : 1 ); i ++ ) { await turn(); c.frame(); } }
 		{ const g = r.getContext(); if ( g.drawingBufferWidth !== r.domElement.width ) gate?.log.push( `drawing buffer ${ g.drawingBufferWidth } of ${ r.domElement.width }` ); if ( g.drawingBufferWidth !== r.domElement.width ) console.warn( `${ auto } ${ g.drawingBufferWidth } of ${ r.domElement.width } lost ${ g.isContextLost() } error ${ g.getError() } n ${ n }` ); } const before = auto && gate.twin ? gate.twin.report() : null; c.frame(); const data = read( r, c ).slice(), after = auto && gate.twin ? gate.twin.report() : null;
 		let dark = null; if ( auto && gate.twin ) { const { backend } = gate.twin.gpu, { draw } = backend; backend.draw = function ( o, ...a ) { const m = o.material; if ( o.lightsNode.hasLights && ( m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial ) && m.isNodeMaterial !== true && ! /directDiffuse/.test( o.getNodeBuilderState().fragmentShader ) ) dark = `${ m.type } drawn by a shader without lights`; return draw.call( this, o, ...a ); }; const was = globalThis.__3RS.off; globalThis.__3RS.off = [ 'batch', 'bundles', 'record' ]; c.frame(); await turn(); c.frame(); globalThis.__3RS.off = was; backend.draw = draw; }
 		const out = { data, n, dark, side: after ? after.mixed > before.mixed ? 'mix' : ( after.gpu > before.gpu ? after.gl > before.gl ? 'both' : 'gpu' : 'gl' ) : 'gl', after, log: gate ? gate.log : [], want: c.want, why: c.why, not: c.not, built: after ? after.built - before.built : 0, same: c.same === undefined || after !== null && after.built - before.built <= c.same, rest: c.rest === undefined || after !== null && after.scenes.some( s => s.rest === c.rest ), lent: c.lent === undefined || after !== null && after.lent > before.lent === c.lent, edges: c.edges || ( c.want === 'mix' ? 0.004 : 0.001 ) }; // the share of pixels that may differ by more than 16: none to speak of where both use one GPU; WebGPU in software sets its edges a little otherwise; and between the two halves of a mixed scene there is one depth for a pixel

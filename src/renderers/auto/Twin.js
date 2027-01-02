@@ -28,6 +28,7 @@ class Twin {
 		this.loans = new WeakMap(); // see lent
 		this.slots = new Map(); this.dark = false; this.turn = 0; // see caster
 		this.gpuDrew = new WeakMap(); // target -> [ scene, camera, known, lent, did its depth come too? ]: its colour came from WebGPU
+		this.broken = new WeakSet(); // objects whose pipeline failed
 		this.deep = new WeakSet(); // targets whose depth a later render has asked for
 		this.clear = new WeakMap(); // target -> cleared since anything was drawn
 		this.depth = 0; this.drawing = false; this.mixing = false; this.bad = null; this.direct = false; this.where = SCREEN;
@@ -63,7 +64,14 @@ class Twin {
 
 		};
 		const pipelines = gpu._pipelines, { isReady } = pipelines; // three leaves out what is still being compiled for another render: no picture to show
-		pipelines.isReady = o => { const is = isReady.call( pipelines, o ); if ( is === false ) this.late = true; return is; };
+		pipelines.isReady = o => {
+
+			const is = isReady.call( pipelines, o );
+			if ( gpu.backend.pipelineFailed !== true || ! o.pipeline || gpu.backend.get( o.pipeline ).error !== true ) { if ( is === false ) this.late = true; return is; }
+			this.broken.add( o.object ); this.offenders.add( o.object ); // three would leave it out from now on
+			this.bad = this.bad || `WebGPU built no pipeline for ${ o.material.name || o.material.type } of ${ o.object.name || o.object.type + ' ' + o.object.id } ( ${ o.context.textures === null ? 'screen' : o.context.width + 'x' + o.context.height }, the console has the error )`; return false;
+
+		};
 		const library = gpu.library, from = library.fromMaterial;
 		library.fromMaterial = m => m.isLineMaterial === true && lineMaterial( this.GPU, m ) || from.call( library, m ) || new this.GPU.MeshBasicNodeMaterial(); // the picture of this one is thrown away
 
@@ -204,6 +212,7 @@ class Twin {
 
 	vetObject( o ) {
 
+		if ( this.broken.has( o ) ) return 'its pipeline failed';
 		if ( o.isLineLoop === true ) return 'LineLoop';
 		if ( o.customDepthMaterial !== undefined || o.customDistanceMaterial !== undefined ) { const why = this.glsl.caster( o, this.points ); if ( why !== null ) return OWN_SHADOW + why; }
 		if ( o.isLight === true && this.glsl.all !== true && this.GPU.knows( o ) === false ) return o.type;
@@ -215,9 +224,17 @@ class Twin {
 	judge( scene, known ) {
 
 		const why = this.scan( scene, known, known.frames > 1 ), waits = why !== null && known.waiting.size > 0;
-		known.why = waits ? null : why; known.next = waits ? 0 : known.frames + ( known.waiting.size > 0 ? SOON : RESCAN );
+		this.leaves( known, waits ? null : why ); known.next = waits ? 0 : known.frames + ( known.waiting.size > 0 ? SOON : RESCAN );
 		if ( waits ) known.waiting.clear();
 		return why === null;
+
+	}
+
+	/** The reason why WebGL draws a scene, or null. Each is in the log once. */
+	leaves( known, why ) {
+
+		const { all } = known, { log } = this.gate; known.why = why;
+		if ( why !== null && all.said.has( why ) === false && log.length < 200 ) { all.said.add( why ); log.push( `${ all.scene }: WebGL draws it: ${ why }` ); }
 
 	}
 
@@ -317,7 +334,7 @@ class Twin {
 				const clears = ( R.autoClear === true && R.autoClearColor === true || wiped !== undefined && wiped.color ) && ( R.autoClear === true && R.autoClearDepth === true || wiped !== undefined && wiped.depth );
 				const kind = target === null ? 'screen' : target.texture.type + ':' + target.samples + ':' + target.depthBuffer;
 				const why = clears === false ? 'drawn over another picture' : R.clippingPlanes.length > 0 ? 'clippingPlanes' : this.vetTarget( target );
-				if ( why !== null ) known.all.not.add( why );
+				if ( why !== null ) { if ( known.all.not.has( why ) === false ) { known.all.not.add( why ); if ( this.gate.log.length < 200 ) this.gate.log.push( `${ known.all.scene }: WebGL draws those renders: ${ why }` ); } }
 				else if ( known.all.ready.has( kind ) ) { if ( this.gpuRender( scene, camera, target, at, known ) === true ) return; } else if ( known.all.compiling === false && this.fits( scene, known.all ) ) this.warm( scene, camera, target, kind, known );
 
 			}
@@ -380,7 +397,7 @@ class Twin {
 		if ( k === undefined || k.all.of !== scene ) {
 
 			let all = this.all.get( scene );
-			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], clean: new WeakMap(), not: new Set(), out: 0 }; this.all.set( scene, all ); this.names.push( new WeakRef( all ) ); }
+			if ( all === undefined ) { all = { of: scene, scene: scene.name || 'scene ' + scene.id, lights: [], ready: new Set(), compiling: false, tries: 0, falls: 0, gpu: 0, lists: 0, main: null, slots: [], clean: new WeakMap(), not: new Set(), said: new Set(), out: 0 }; this.all.set( scene, all ); this.names.push( new WeakRef( all ) ); }
 			k = { all, why: null, rest: new Set(), inside: new Set(), mixed: new Set(), waiting: new Set(), hidden: new Set(), lights: all.lights, frames: 0, next: 0, out: 0 }; all.lists ++; all.main = k;
 			this.scenes.set( children, k );
 
@@ -426,10 +443,10 @@ class Twin {
 		p.then( () => {
 
 			known.all.compiling = false;
-			if ( this.stopped( scene, known ) ) { if ( ++ known.all.tries > 8 ) known.why = known.why || 'compiled 8 times'; } else { known.all.ready.add( kind ); this.count.compiled ++; this.gate.log.push( `${ known.all.scene } compiled for ${ kind } in ${ ( performance.now() - from ).toFixed( 0 ) } ms` ); }
+			if ( this.stopped( scene, known ) ) { if ( ++ known.all.tries > 8 ) this.leaves( known, known.why || 'compiled 8 times' ); } else { known.all.ready.add( kind ); this.count.compiled ++; this.gate.log.push( `${ known.all.scene } compiled for ${ kind } in ${ ( performance.now() - from ).toFixed( 0 ) } ms` ); }
 			this.bad = null;
 
-		}, e => { known.all.compiling = false; known.why = 'compile: ' + e.message; } );
+		}, e => { known.all.compiling = false; this.leaves( known, 'compile: ' + e.message ); } );
 
 	}
 
@@ -451,7 +468,7 @@ class Twin {
 		if ( this.stopped( scene, known ) ) { // what it stumbled over is WebGL's now: the same frame once more
 
 			if ( known.why === null && known.next > known.frames && again < 2 ) return this.gpuRender( scene, camera, target, at, known, again + 1 );
-			if ( known.why === null && known.next > known.frames && ++ known.all.falls > 20 ) known.why = 'falls back again and again';
+			if ( known.why === null && known.next > known.frames && ++ known.all.falls > 20 ) this.leaves( known, 'falls back again and again' );
 			return false;
 
 		}
@@ -478,7 +495,7 @@ class Twin {
 		for ( const o of this.offenders ) known.waiting.add( o );
 		known.all.clean = new WeakMap();
 		if ( this.judge( scene, known ) === true ) known.next = known.frames + SOON;
-		const { log } = this.gate, line = `${ known.all.scene }: ${ why }${ known.why === null ? '' : '; WebGL for good: ' + known.why }`; if ( log.length < 200 ) log.push( line );
+		const { log } = this.gate, line = `${ known.all.scene }: ${ why }`; if ( log.length < 200 ) log.push( line );
 		return true;
 
 	}
