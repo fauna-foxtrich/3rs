@@ -214,9 +214,9 @@ const kinds = [
 const plans = 'src/wasm/batch.js', batcher = 'src/renderers/webgpu/utils/WebGPUBatcher.js';
 const batches = [
 	[ 'nothing is reported', 'src/wasm/touch.js', 'if ( h !== undefined ) MEM_U32', 'if ( false ) MEM_U32' ],
-	[ 'another geometry is not reported', 'src/wasm/cull.js', 'o[ kGeometry ] = g;\n	writes ++; if ( touchColumn !== null ) touched( o );', 'o[ kGeometry ] = g;\n	writes ++;' ],
-	[ 'another material is not reported', 'src/wasm/cull.js', 'o[ kMaterial ] = m;\n	writes ++; if ( touchColumn !== null ) touched( o );', 'o[ kMaterial ] = m;\n	writes ++;' ],
-	[ 'receiveShadow is not reported', 'src/wasm/shadow.js', 'if ( touchColumn !== null ) touched( o );', '' ],
+	[ 'another geometry is not reported', 'src/wasm/cull.js', 'if ( touchColumn !== null && was !== g ) touched( o );', '' ],
+	[ 'another material is not reported', 'src/wasm/cull.js', 'if ( touchColumn !== null && o[ kMaterial ] !== m ) touched( o );', '' ],
+	[ 'receiveShadow is not reported', 'src/wasm/shadow.js', 'if ( touchColumn !== null && o[ kReceiveShadow ] !== v ) touched( o );', '' ],
 	[ 'callbacks are not reported', plans, 'value( v ) ); touched( this ); planStats', 'value( v ) ); planStats' ],
 	[ 'count is not reported', 'src/wasm/touch.js', 'this[ kCount ] = v; touched( this );', 'this[ kCount ] = v;' ],
 	[ 'count is not looked at after code of the user\'s', plans, 'if ( plan.watched ) for', 'if ( false ) for' ],
@@ -233,7 +233,17 @@ const batches = [
 	[ 'any depth function may change places', plans, '&& ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth )', '' ],
 	[ 'depth is not asked for', batcher, "return 'depth';", 'void 0;' ], [ 'blending is not asked for', batcher, "return 'blending';", 'void 0;' ], [ 'kinds are not asked for', batcher, "return 'kind';", 'void 0;' ],
 	[ 'other vertices will do', batcher, 'if ( vertexBuffers[ i ] !== run.vertexBuffers[ i ] ) return false;', '' ], [ 'other textures will do', batcher, 'if ( isSame( backend, a[ k ], b[ k ] ) === false ) return false;\n\n				} else', '\n				} else' ], [ 'another count will do', batcher, 'run.count === parameters.vertexCount && ', '' ],
-	[ 'another pipeline will do', batcher, 'run.pipeline === pipelineData.pipeline && ', '' ]
+	[ 'another pipeline will do', batcher, 'run.pipeline === pipelineData.pipeline && ', '' ],
+	[ 'whatever is transparent may join', batcher, '( material.transparent !== undefined || renderObject._sourceMaterial === null )', 'false' ],
+	[ 'the override material is not looked at', plans, 'if ( over.epoch !== epoch ) over.look( override );', '' ],
+	[ 'what the object lends is not looked at', plans, 'm = lentNothing( source ) && ', 'm = ' ],
+	[ 'its numbers are not looked at', plans, 'if ( override[ scalars[ i ] ] !== scalars[ i + 1 ] ) good = false;', '' ],
+	[ 'the side in the shadow is not looked at', plans, ' || cell.side !== source.shadowSide', '' ],
+	[ 'callbacks of a shadow map are not asked for', plans, 'plainShadow( object, renderObject.renderer ) === false', 'false' ],
+	[ 'callbacks of a shadow map are not reported', plans, ", [ 'onBeforeShadow', getBeforeShadow ], [ 'onAfterShadow', getAfterShadow ]", '' ],
+	[ 'castShadow is not reported', 'src/wasm/shadow.js', 'if ( touchColumn !== null && o[ kCastShadow ] !== v ) touched( o );', '' ],
+	[ 'one plan for all override materials', plans, 'plans[ i ].context === context && plans[ i ].override === override', 'plans[ i ].context === context' ],
+	[ 'one plan for all targets', plans, 'plans[ i ].context === context && plans[ i ].override === override', 'plans[ i ].override === override' ]
 ];
 
 // patterns of applications ( wraps.mjs ). Not here: a page of uniforms for each render context ( writes between passes cost time, not pixels ),

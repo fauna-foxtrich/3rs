@@ -24,7 +24,7 @@ import { pipeCases, pipeProgram, pipeFloor } from './pipestate.mjs';
 import { meetProgram } from './meet.mjs';
 import { kindCases, kindProgram, kindFloor } from './kinds.mjs';
 import { valueCases, valueProgram, valueFloor } from './values.mjs';
-import { batchCases, batchProgram, batchFloor } from './batches.mjs';
+import { batchCases, batchProgram, batchFloor, lentFloor } from './batches.mjs';
 import { wrapCases, wrapProgram, wrapFloor, listFloor, restFloor, backFloor } from './wraps.mjs';
 import { load, play, differ } from './world.mjs';
 import { compare } from '../webgpu-draws/compare.mjs';
@@ -80,7 +80,7 @@ for ( const [ name, c ] of all ) {
 	if ( fast && ! pool && name === 'disposals' ) continue; // the toy would copy from a uniform buffer that is destroyed before the submit ( stock submits it too, and loses the frame )
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
 	if ( n % 32 === 31 ) await new Promise( r => setImmediate( r ) ); // memory of scenes that are gone is given back between two tasks
-	const taken = planStats?.taken;
+	const taken = planStats?.taken, lent = planStats?.lent;
 	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, pipesRested = pipeCoverage?.rests, lists = project?.coverage.handled, given = { ...plain?.plainStats }, b = await play( N, c, { ...how, pool, before, wrap: fast && ( ( device, declare ) => fastPath( device, { do: fast.split( ',' ), declare, did } ) ) } ), moved = coverage.moved - was.moved;
 	const nodes = Object.fromEntries( Object.entries( nodeCoverage ).map( ( [ k, v ] ) => [ k, v - had[ k ] ] ) );
 	if ( args.includes( '--coverage' ) && nodes.nodes + nodes.quick + nodes.declined > 0 ) console.log( name, 'nodes:', Object.entries( nodes ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
@@ -98,6 +98,7 @@ for ( const [ name, c ] of all ) {
 	if ( wrapFloor[ name ] !== undefined && ! off && ! without && ( moved < wrapFloor[ name ][ 0 ] || nodes.quick < wrapFloor[ name ][ 1 ] ) ) { bad ++; console.log( name, 'through a function of the user\'s the kernel answered for', moved, 'moved,', nodes.quick, 'quick' ); }
 	if ( floor[ name ] !== undefined && moved < floor[ name ] && ! off ) { bad ++; console.log( name, 'the kernel answered for', moved, 'moved objects only' ); }
 	if ( pipeFloor[ name ] !== undefined && pipeCoverage !== null && pipesOn && pipeCoverage.handled - pipesWere < pipeFloor[ name ] ) { bad ++; console.log( name, 'pipeline states: the kernel answered for', pipeCoverage.handled - pipesWere, 'objects only' ); }
+	if ( batching && planStats && floors && ! off && ! without && lentFloor[ name ] !== undefined && order === 'exact' && planStats.lent - lent < lentFloor[ name ] ) { bad ++; console.log( name, 'without JavaScript of their own, with an override material, were', planStats.lent - lent, 'objects only' ); }
 	if ( batching && planStats && floors && ! off && ! without && batchFloor[ name ] !== undefined && order === 'exact' && planStats.taken - taken < batchFloor[ name ] ) { bad ++; console.log( name, 'without JavaScript of their own were', planStats.taken - taken, 'objects only' ); }
 	for ( const [ k, v ] of Object.entries( kindFloor[ name ] ?? {} ) ) if ( partCoverage[ k ] - parts[ k ] < v && ! off && ! without ) { bad ++; console.log( name, 'the kernel did', partCoverage[ k ] - parts[ k ], 'of', k, 'only' ); }
 	if ( valueFloor[ name ] !== undefined && ! off && ! without && [ 'materials', 'values' ].some( ( k, i ) => partCoverage[ k ] - parts[ k ] < valueFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'values of materials: the kernel answered for', partCoverage.materials - parts.materials, 'refreshes only, with changes in', partCoverage.values - parts.values ); }

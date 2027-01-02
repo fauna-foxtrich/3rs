@@ -305,7 +305,7 @@ export function bindGeometry( o, g ) {
 	if ( p === undefined || borrows( o, o[ kGeometry ], g ) ) { own( o, 'geometry', g ); return; }
 	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
-	writes ++; if ( touchColumn !== null ) touched( o );
+	writes ++; if ( touchColumn !== null && was !== g ) touched( o );
 	if ( noted === false ) note();
 	_geos[ geoAt ++ & ( RECENT - 1 ) ] = g;
 	const r = geometryRecord( g ); // may grow the memory: the arrays are read after it
@@ -326,8 +326,9 @@ export function bindMaterial( o, m ) {
 
 	const p = o[ kC ];
 	if ( p === undefined || borrows( o, o[ kMaterial ], m ) ) { own( o, 'material', m ); return; }
+	if ( touchColumn !== null && o[ kMaterial ] !== m ) touched( o );
 	o[ kMaterial ] = m;
-	writes ++; if ( touchColumn !== null ) touched( o );
+	writes ++;
 	if ( noted === false ) note();
 	_mats[ matAt ++ & ( RECENT - 1 ) ] = m;
 	const r = materialRecord( m );

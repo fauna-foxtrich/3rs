@@ -154,7 +154,8 @@ export function setCastShadow( o, v ) {
 
 	const p = recordOf( o );
 	if ( p === undefined || borrows( o, o[ kCastShadow ], v ) ) { own( o, 'castShadow', v ); touched( o ); return; }
-	o[ kCastShadow ] = v; if ( touchColumn !== null ) touched( o );
+	if ( touchColumn !== null && o[ kCastShadow ] !== v ) touched( o ); // ( applications write the same again in every frame )
+	o[ kCastShadow ] = v;
 	if ( v ) MEM_U8[ p + R_SF ] |= SF_CAST; else MEM_U8[ p + R_SF ] &= ~ SF_CAST;
 
 }
@@ -163,7 +164,8 @@ export function setReceiveShadow( o, v ) {
 
 	const p = recordOf( o );
 	if ( p === undefined || borrows( o, o[ kReceiveShadow ], v ) ) { own( o, 'receiveShadow', v ); touched( o ); return; }
-	o[ kReceiveShadow ] = v; if ( touchColumn !== null ) touched( o );
+	if ( touchColumn !== null && o[ kReceiveShadow ] !== v ) touched( o );
+	o[ kReceiveShadow ] = v;
 	if ( v ) MEM_U8[ p + R_SF ] |= SF_RECEIVE; else MEM_U8[ p + R_SF ] &= ~ SF_RECEIVE;
 
 }

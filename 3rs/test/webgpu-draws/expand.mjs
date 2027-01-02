@@ -102,9 +102,10 @@ export function makeExpander( log ) {
 	const pipeline = d => {
 
 		const vertex = shaderOf( d.vertex ), fragment = shaderOf( d.fragment ), ds = d.depthStencil, targets = d.fragment ? Array.from( d.fragment.targets ) : [], own = new Map();
-		const stencil = ds !== undefined && ( plain( ds.stencilFront ?? {} ) !== '{}' || plain( ds.stencilBack ?? {} ) !== '{}' ), blend = targets.some( t => t?.blend ), state = plain( { p: d.primitive ?? {}, d: ds ?? {}, m: d.multisample ?? {}, t: targets, c: [ d.vertex.constants ?? {}, d.fragment?.constants ?? {} ] } );
+		const stencil = ds !== undefined && ( plain( ds.stencilFront ?? {} ) !== '{}' || plain( ds.stencilBack ?? {} ) !== '{}' ), blend = targets.some( t => t?.blend && t.writeMask !== 0 ), state = plain( { p: d.primitive ?? {}, d: ds ?? {}, m: d.multisample ?? {}, t: targets, c: [ d.vertex.constants ?? {}, d.fragment?.constants ?? {} ] } );
 		const slots = Array.from( d.vertex.buffers ?? [], b => b && { stride: b.arrayStride, step: b.stepMode ?? 'vertex', attributes: Array.from( b.attributes, a => ( { location: a.shaderLocation, offset: a.offset, format: a.format, size: formatSize( a.format ) } ) ) } );
 		const list = resources( vertex, fragment ), writes = list.some( r => r.written );
+		// ( where no colour is written nothing is blended, whatever the state says: three leaves it there for an override material with colorWrite off )
 		// order does not matter between draws that do not blend and write the depth they test ( but for two surfaces at the same depth, see compare.mjs )
 		const free = ds !== undefined && ds.depthWriteEnabled === true && /^(less|greater)/.test( ds.depthCompare ) && ! blend && ! stencil && ! writes && ! d.multisample?.alphaToCoverageEnabled;
 		return { kind: 'render', vertex, fragment, slots, list, state, free, writes, own, strip: /strip/.test( d.primitive?.topology ), stencil, constant: /constant/.test( plain( targets ) ), index: asks( vertex.module, 'vertex_index' ), instance: asks( vertex.module, 'instance_index' ), position: entry( vertex.module, 'vertex', vertex.entry ).params.find( p => p.name === 'position' )?.at.location, shader: number( vertex.code + '\u0000' + ( fragment?.code ?? '' ) + '\u0000' + vertex.entry + fragment?.entry ), declared: null };

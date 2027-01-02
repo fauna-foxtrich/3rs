@@ -20,7 +20,7 @@ import { materialNumber } from './pipestate.js';
 import { LF_LIST, LIST_NONE, FL_STOCKPOS } from './render.js';
 import { cullSub } from './cull.js';
 import { touchColumn, setTouchColumn, touched } from './touch.js';
-import { LessDepth, LessEqualDepth, UnsignedShortType } from '../constants.js';
+import { LessDepth, LessEqualDepth, NoBlending, UnsignedShortType } from '../constants.js';
 import { Object3D } from '../core/Object3D.js';
 
 const E_RECORD = 0, E_ID = 1, E_TOUCH = 2, E_MATERIAL = 3, E_STAMP = 4, E_GROUP = 5, E_SINCE = 6, E_ITEM = 7, E_DIRTY = 8, E_SERIAL = 9, E_FREE = 10, E_HELD = 11, E_WORDS = 12;
@@ -38,8 +38,8 @@ const LOOK = 1024, LOOK_LONG = 256; // members of a list looked at in each scan 
 const LOOKS = 4; // at a batch that is being drawn
 const SWEEP = 256; // scans after which groups and cells nobody has met are let go
 
-/** scans: lists looked at by the kernel; planned: batches it found; members: objects in them; taken: of these, drawn without JavaScript; broken: batches drawn three's way after all; placed: rows that stand with their group, out of stock's order. */
-export const planStats = { scans: 0, planned: 0, members: 0, taken: 0, broken: 0, placed: 0, entered: 0, touched: 0, why: {} };
+/** scans: lists looked at by the kernel; planned: batches it found; members: objects in them; taken: of these, drawn without JavaScript; lent: of those, with an override material or into a shadow map; broken: batches drawn three's way after all; placed: rows that stand with their group, out of stock's order. */
+export const planStats = { scans: 0, planned: 0, members: 0, taken: 0, lent: 0, broken: 0, placed: 0, entered: 0, touched: 0, why: {} };
 const why = reason => { planStats.why[ reason ] = ( planStats.why[ reason ] ?? 0 ) + 1; };
 
 let stamps = 0; // no two states of groups and cells have the same
@@ -104,11 +104,14 @@ class Cell {
 const OVER = [ 'version', 'visible', 'blending', 'premultipliedAlpha', 'blendSrc', 'blendDst', 'blendEquation', 'blendSrcAlpha', 'blendDstAlpha', 'blendEquationAlpha', 'colorWrite', 'depthWrite', 'depthTest', 'depthFunc', 'stencilWrite', 'stencilFunc', 'stencilFail',
 	'stencilZFail', 'stencilZPass', 'stencilFuncMask', 'stencilWriteMask', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'side', 'alphaToCoverage', 'wireframe', 'forceSinglePass', 'colorNode', 'depthNode', 'positionNode', 'castShadowNode' ];
 
+// A shadow map's material is three's own, and is lent these for each object, too: by what the object's material is, which is looked at ( lentNothing, shadowSide, side )
+const LENT_IN_SHADOW = new Set( [ 'side', 'colorNode', 'depthNode', 'positionNode' ] ), OVER_SHADOW = OVER.filter( k => LENT_IN_SHADOW.has( k ) === false );
+
 class Over {
 
-	constructor() { this.epoch = NaN; this.was = OVER.map( () => NaN ); this.number = 0; }
+	constructor( m ) { this.epoch = NaN; this.keys = m.isShadowPassMaterial === true ? OVER_SHADOW : OVER; this.was = this.keys.map( () => NaN ); this.number = 0; }
 
-	look( m ) { const { was } = this; let same = true; this.epoch = epoch; for ( let i = 0; i < OVER.length; i ++ ) { const v = m[ OVER[ i ] ]; if ( v !== was[ i ] ) { was[ i ] = v; same = false; } } if ( same === false ) this.number ++; }
+	look( m ) { const { was, keys } = this; let same = true; this.epoch = epoch; for ( let i = 0; i < keys.length; i ++ ) { const v = m[ keys[ i ] ]; if ( v !== was[ i ] ) { was[ i ] = v; same = false; } } if ( same === false ) this.number ++; }
 
 }
 
@@ -354,7 +357,7 @@ class Plan {
 // Where all are drawn with one material that writes depth alone, the nearest depth is left in any order.
 function free( { object, material }, depth ) {
 
-	return object.frustumCulled === true && ( material.colorWrite === true || depth ) && material.polygonOffset !== true && ! material.displacementMap && ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth );
+	return ( depth || material.transparent === false || material.blending === NoBlending ) && object.frustumCulled === true && ( material.colorWrite === true || depth ) && material.polygonOffset !== true && ! material.displacementMap && ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth );
 
 }
 
@@ -416,6 +419,7 @@ export function batchScan( c, ord, t, list, renderer, camera, run ) {
 	plan.scan ++;
 	if ( plan.scan % SWEEP === 0 ) plan.sweep();
 	// materials are as they were at the last look: the next one is just before the draw ( batchDraw ), which finds what has changed
+	if ( plan.over !== null ) { const { number } = plan.over; plan.over.look( plan.override ); if ( number !== plan.over.number ) plan.lookAtMaterials(); } // but one for all is soon looked at, and may have been free to be drawn in any order
 
 	const { U32 } = slab, p = plan.mem.params >>> 2;
 	U32[ p + P_PERM ] = t.PERM * 4; U32[ p + P_SLOTS ] = t.OSLOT * 4; U32[ p + P_IDS ] = t.OID * 4; U32[ p + P_ENTRIES ] = plan.mem.entries; U32[ p + P_ROOM ] = plan.room; U32[ p + P_GROUPS ] = plan.mem.groups;
@@ -586,7 +590,7 @@ export function batchList( list, context, batcher, override ) {
 
 		}
 
-		plan.context = context; plan.override = override; plan.over = override === null ? null : new Over(); plan.empty = plan.wait = plan.held = plan.dull = 0;
+		plan.context = context; plan.override = override; plan.over = override === null ? null : new Over( override ); plan.empty = plan.wait = plan.held = plan.dull = 0;
 
 	}
 
@@ -690,8 +694,8 @@ export function batchDraw( b, renderer, camera, scene, lightsNode, passId ) {
 			kernel.batch_take( plan.mem.params, j, j + n );
 			const moved = MEM_U32[ p + P_MOVED ], valued = MEM_U32[ p + P_VALUED ];
 			if ( moved + valued > 0 ) batcher.pool.changed();
-			coverage.handled += n; coverage.moved += moved; coverage.same += n - moved; partCoverage.materials += n; partCoverage.values += valued;
-			planStats.taken += n; g.used = plan.scan;
+			coverage.handled += n; coverage.moved += moved; coverage.same += n - moved; if ( plan.override !== null && plan.override.isShadowPassMaterial === true ) partCoverage.shadow += n; else partCoverage.materials += n; partCoverage.values += valued;
+			planStats.taken += n; if ( plan.override !== null ) planStats.lent += n; g.used = plan.scan;
 			batcher.extend( ( plan.mem.rows >>> 2 ) + j, n, renderer.info );
 			j += n;
 			one( j ++ );

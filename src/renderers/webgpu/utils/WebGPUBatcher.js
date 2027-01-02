@@ -9,7 +9,7 @@
 //
 // Not batched ( `batchStats.declined` counts the reasons ): whatever refuse() and the variant's reader name. Switch: `batch` in __3RS.off.
 
-import { CustomBlending, LessDepth, LessEqualDepth, GreaterDepth, GreaterEqualDepth, NoBlending, NormalBlending } from '../../../constants.js';
+import { LessDepth, LessEqualDepth, GreaterDepth, GreaterEqualDepth, NoBlending, NormalBlending } from '../../../constants.js';
 import { Object3D } from '../../../core/Object3D.js';
 import { MEM_U32, organOff } from '../../../wasm/slab.js';
 import { bundlesRead } from '../../../wasm/bundles.js';
@@ -246,7 +246,8 @@ class WebGPUBatcher {
 
 		if ( object.isMesh !== true || object.isSkinnedMesh === true || object.isInstancedMesh === true || object.isBatchedMesh === true || geometry.isInstancedBufferGeometry === true || object.count !== 1 ) return 'kind';
 		if ( object.morphTargetInfluences !== undefined && object.morphTargetInfluences.length > 0 ) return 'morphs';
-		if ( material.transparent !== false || ( material.blending !== NormalBlending && material.blending !== NoBlending ) || material.blending === CustomBlending ) return 'blending';
+		// An override material is `transparent: undefined` after Renderer.renderObject has lent it that of an opaque object, and three blends it. One draw of many blends them in their order, too
+		if ( material.blending !== NoBlending && ( material.blending !== NormalBlending || ( material.transparent !== false && ( material.transparent !== undefined || renderObject._sourceMaterial === null ) ) ) ) return 'blending';
 		if ( material.depthTest !== true || material.depthWrite !== true || ORDINARY_DEPTH.has( material.depthFunc ) === false || material.stencilWrite === true ) return 'depth';
 		if ( object.onBeforeRender !== onBeforeRender || object.onAfterRender !== onAfterRender ) return 'callbacks';
 		if ( renderObject.getMonitor().hasNode === true && ( material.isShadowPassMaterial !== true || renderObject._record === null || organOff( 'batch-shadow' ) ) ) return 'nodes'; // ( a shadow map's material has nodes of three's; a record is there if they are all it has )

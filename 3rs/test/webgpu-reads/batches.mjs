@@ -24,6 +24,15 @@ const mine = keys => [ ...keys ].filter( k => /^(count|on.*Render|occlusionTest|
 const move = ( { m }, f ) => { for ( const o of m ) o.position.y += 0.02 * ( f + 1 ), o.rotation.z += 0.1; };
 const moving = { each: move };
 
+// the scene is drawn into a target first, with one material for all: depth, normals, an outline's mask. `over( T )` makes it
+const first = ( c, over ) => { const { renderer, scene, camera, T } = c; c.rt ??= new T.RenderTarget( 64, 64 ); c.over ??= over( T ); scene.overrideMaterial = c.over; renderer.setRenderTarget( c.rt ); renderer.render( scene, camera ); renderer.setRenderTarget( null ); scene.overrideMaterial = null; };
+const pass = ( options, change, more = {}, over = T => new T.MeshBasicMaterial( { color: 0x40ff80 } ) ) => ( T, env ) => {
+
+	return at( options, null, { ...more, each: ( x, f ) => { more.each?.( x, f ); x.over ??= over( T ); if ( f === 3 ) change?.( x ); if ( f === 4 ) more.then?.( x ); first( x, over ); more.between?.( x, f ); }, then: undefined } )( T, env );
+
+};
+const depthOnly = T => new T.MeshBasicMaterial( { colorWrite: false } ), normals = T => new T.MeshNormalMaterial();
+
 export const batchCases = {
 
 	// ---- values
@@ -113,6 +122,45 @@ export const batchCases = {
 	batInside: at( { own: true }, c => { const { T, m, renderer, scene, camera } = c, rt = new T.RenderTarget( 64, 64 ); let busy = false; m[ 6 ].onBeforeRender = () => { if ( busy ) return; busy = true; const was = renderer.getRenderTarget(); m[ 14 ].material.color.set( 0x00ffff ); renderer.setRenderTarget( rt ); renderer.render( scene, camera ); renderer.setRenderTarget( was ); m[ 15 ].material.color.set( 0xffff00 ); busy = false; }; } ),
 	batInsideOther: at( {}, c => { const { T, m, renderer, scene } = c, rt = new T.RenderTarget( 64, 64 ), other = new T.PerspectiveCamera( 40, 1, 1, 50 ); other.position.z = 20; let busy = false; m[ 20 ].onAfterRender = () => { if ( busy ) return; busy = true; const was = renderer.getRenderTarget(); renderer.setRenderTarget( rt ); renderer.render( scene, other ); renderer.setRenderTarget( was ); busy = false; }; }, moving ),
 
+	// ---- one list into several targets, each with a plan of its own
+	batTargetBetween: at( { own: true }, null, { each( c, f ) { const { T, m, renderer, mat } = c; c.rt ??= new T.RenderTarget( 64, 64 ); renderer.setRenderTarget( c.rt ); renderer.render( c.scene, c.camera ); renderer.setRenderTarget( null ); m[ 9 ].material.color.r = f / 9; if ( f === 2 ) m[ 10 ].material = mat( 40 ); if ( f === 3 ) { m[ 11 ].geometry = new T.SphereGeometry( 0.6, 5, 4 ); m[ 12 ].visible = false; m[ 13 ].material.side = T.DoubleSide; } if ( f === 4 ) { m[ 12 ].visible = true; m[ 14 ].receiveShadow = true; m[ 14 ].count = 0; } } } ),
+	batTargets: at( {}, null, { each( c, f ) { const { T, renderer } = c; move( c, f ); c.rts ??= [ T.UnsignedByteType, T.HalfFloatType, T.FloatType ].flatMap( type => [ T.RGBAFormat, T.RGFormat, T.RedFormat ].map( format => new T.RenderTarget( 32, 32, { type, format } ) ) ); for ( const rt of c.rts ) { renderer.setRenderTarget( rt ); renderer.render( c.scene, c.camera ); } renderer.setRenderTarget( null ); } } ), // more than there are plans
+	batTargetFew: at( {}, null, { each( c, f ) { const { T, renderer } = c; move( c, f ); c.rts ??= [ T.UnsignedByteType, T.HalfFloatType, T.FloatType ].map( type => new T.RenderTarget( 32, 32, { type } ) ); for ( const rt of c.rts ) { renderer.setRenderTarget( rt ); renderer.render( c.scene, c.camera ); } renderer.setRenderTarget( null ); } } ),
+
+	// ---- one material for all ( scene.overrideMaterial )
+	batPass: pass( { own: true }, null ),
+	batPassMoves: pass( { own: true }, null, moving ),
+	batPassDepth: pass( { own: true, geos: 3, gap: 0.8 }, null, moving, depthOnly ),
+	batPassDepthAlike: pass( { own: true }, null, moving, depthOnly ),
+	batPassNormals: pass( {}, null, moving, normals ),
+	batPassColour: pass( {}, ( { over } ) => { over.color.set( 0xff0000 ); }, { then: ( { over } ) => { over.opacity = 0.5; } } ),
+	batPassState: pass( {}, ( { T, over } ) => { over.side = T.DoubleSide; over.depthFunc = T.LessDepth; }, { then: ( { over } ) => { over.colorWrite = false; over.wireframe = true; } } ),
+	batPassBlends: pass( {}, ( { T, over } ) => { over.blending = T.AdditiveBlending; }, { then: ( { T, over } ) => { over.blending = T.NormalBlending; over.depthWrite = false; } } ),
+	batPassStencil: pass( {}, ( { over } ) => { over.stencilWrite = true; over.stencilRef = 1; }, { then: ( { over } ) => { over.stencilWrite = false; over.polygonOffset = true; over.polygonOffsetFactor = 2; } } ),
+	batPassOther: pass( {}, c => { c.was = c.over; c.over = new c.T.MeshBasicMaterial( { color: 0xff00ff } ); }, { then: c => { c.over = c.was; } } ),
+	batPassTests: pass( { own: true, maps: true }, ( { m } ) => { m[ 10 ].material.alphaTest = 0.5; m[ 11 ].material.transparent = true; }, { then: ( { m } ) => { m[ 10 ].material.alphaTest = 0; m[ 11 ].material.transparent = false; } } ), // what the override material borrows of each object's own
+	batPassAlphaMap: pass( { own: true }, ( { m, map } ) => { m[ 10 ].material.alphaMap = map(); m[ 10 ].material.alphaTest = 0.5; } ),
+	batPassDisplaced: pass( { own: true }, ( { m, map } ) => { m[ 10 ].material.displacementMap = map(); m[ 10 ].material.displacementScale = 2; }, { then: ( { m } ) => { m[ 10 ].material.displacementMap = null; } } ),
+	batPassRefused: pass( { own: true }, ( { m } ) => { m[ 10 ].material.allowOverride = false; }, { then: ( { m } ) => { m[ 10 ].material.allowOverride = true; } } ),
+	batPassNodes: pass( { own: true }, ( { T, m } ) => { const n = new T.MeshStandardNodeMaterial(); n.positionNode = T.TSL.positionLocal.mul( 2 ); m[ 10 ].material = n; } ),
+	batPassSource: pass( { own: true }, ( { T, m, shared } ) => { m[ 10 ].material = shared; m[ 11 ].material.side = T.BackSide; m[ 12 ].material.colorWrite = false; m[ 13 ].material.visible = false; } ),
+	batPassObjects: pass( {}, ( { m, G, say } ) => { m[ 9 ].scale.x = - 1; m[ 10 ].onBeforeRender = () => say( 'before' ); m[ 11 ].count = 0; m[ 12 ].visible = false; }, { then: ( { m } ) => { delete m[ 10 ].onBeforeRender; m[ 11 ].count = 1; } } ),
+	batPassInside: pass( {}, c => { c.m[ 8 ].onBeforeRender = () => { c.over.color.set( 0x0000ff ); c.m[ 15 ].count = 3; }; }, { late: [ 3 ] } ),
+
+	// ---- shadow maps
+	batShadow: at( { shadows: true }, null ),
+	batShadowMoves: at( { shadows: true, own: true }, null, { each( c, f ) { move( c, f ); c.sun.position.x += 0.5; } } ),
+	batShadowCast: at( { shadows: true }, ( { m } ) => { m[ 10 ].castShadow = m[ 11 ].castShadow = false; }, { then: ( { m } ) => { m[ 10 ].castShadow = true; } } ),
+	batShadowNone: at( { shadows: true }, ( { m } ) => { for ( const o of m ) o.castShadow = false; }, { then: ( { m } ) => { for ( const o of m ) o.castShadow = true; } } ),
+	batShadowHooks: at( { shadows: true }, ( { m, say } ) => { m[ 10 ].onBeforeShadow = () => say( 'before shadow' ); m[ 12 ].onAfterShadow = () => say( 'after shadow' ); }, { then: ( { m } ) => { delete m[ 10 ].onBeforeShadow; } } ),
+	batShadowSide: at( { shadows: true, own: true }, ( { T, m } ) => { m[ 10 ].material.shadowSide = T.DoubleSide; m[ 11 ].material.side = T.DoubleSide; }, { then: ( { m } ) => { m[ 10 ].material.shadowSide = null; } } ),
+	batShadowTests: at( { shadows: true, own: true, maps: true }, ( { m } ) => { m[ 10 ].material.alphaTest = 0.5; }, { then: ( { m, map } ) => { m[ 11 ].material.alphaMap = map(); m[ 11 ].material.alphaTest = 0.3; } } ),
+	batShadowNodes: at( { shadows: true }, ( { T, m } ) => { const n = new T.MeshStandardNodeMaterial(); n.castShadowPositionNode = T.TSL.positionLocal.mul( 2 ); m[ 10 ].material = n; } ),
+	batShadowPoint: at( { shadows: true }, null, { first: ( { T, scene } ) => { const l = new T.PointLight( 0xffffff, 40 ); l.position.set( 0, 0, 4 ); l.castShadow = true; l.shadow.mapSize.set( 32, 32 ); scene.add( l ); }, each: move } ),
+	batShadowGeometry: at( { shadows: true }, ( { T, m, G } ) => { m[ 10 ].geometry = new T.SphereGeometry( 0.6, 5, 4 ); G[ 0 ].setDrawRange( 0, 18 ); } ),
+
+	batSameAgain: at( { shadows: true }, null, { each: ( { m }, f ) => { for ( const o of m ) { const { castShadow, receiveShadow, geometry, material, count } = o; o.castShadow = castShadow; o.receiveShadow = receiveShadow; o.geometry = geometry; o.material = material; o.count = count; } if ( f === 3 ) m[ 10 ].receiveShadow = false; } } ), // written, but no change
+
 	// ---- order
 	batMixed: at( { geos: 3 }, null, moving ),
 	batMixedOwn: at( { geos: 3, own: true }, ( { m } ) => { m[ 8 ].material.transparent = true; } ),
@@ -125,7 +173,9 @@ export const batchCases = {
 };
 
 // of each: at least so many objects without JavaScript of their own, all frames together
-export const batchFloor = { batStill: 100, batMoves: 100, batSome: 100, batColours: 100, batNumbers: 60, batPhong: 90, batBasic: 90, batShared: 75, batTwice: 200, batMirrorAll: 60, batGeometry: 70, batCallback: 60, batReceive: 50, batKinds: 60, batFunctions: 50 };
+export const batchFloor = { batStill: 100, batMoves: 100, batSome: 100, batColours: 100, batNumbers: 60, batPhong: 90, batBasic: 90, batShared: 75, batTwice: 200, batMirrorAll: 60, batGeometry: 70, batCallback: 60, batReceive: 50, batKinds: 60, batFunctions: 50, batTarget: 180, batTargetFew: 180, batTargetBetween: 110, batSameAgain: 130 };
+// … and of these, with an override material or into a shadow map
+export const lentFloor = { batPass: 80, batPassMoves: 80, batPassDepthAlike: 80, batPassNormals: 80, batPassColour: 60, batPassState: 45, batPassTests: 60, batPassRefused: 60, batPassNodes: 60, batPassObjects: 60, batPassSource: 60, batShadow: 85, batShadowMoves: 85, batShadowCast: 65, batShadowHooks: 65, batShadowSide: 55, batShadowTests: 55, batShadowNodes: 65, batShadowPoint: 150 };
 
 const actions = [ // ( an accessor put over that of a hidden object is not noticed, with batches or without: 3rs/TEST-DEVIATIONS.md, organ cull )
 	c => { for ( const o of c.m ) if ( c.r() < 0.5 ) o.position.x += c.r() - 0.5; }, c => { for ( const o of c.m ) o.rotation.x += 0.1; }, c => { c.any().scale.x *= - 1; }, c => { const o = c.any(); o.visible = ! o.visible; },
@@ -139,13 +189,15 @@ const actions = [ // ( an accessor put over that of a hidden object is not notic
 	c => { const s = c.r() < 0.5 ? 100 : 320; c.renderer.setSize( s, s / 2, false ); }, c => { const o = c.any(); c.held.push( o.matrixWorld ); }, c => { const e = c.held[ 0 ]?.elements; if ( e ) e[ 12 ] += 0.2; }, c => { const o = c.any(); o.matrixAutoUpdate = ! o.matrixAutoUpdate; o.matrix.makeTranslation( c.r() * 4 - 2, 1, 0 ); },
 	c => { const o = c.any(), p = c.any(); if ( o !== p && p.parent === c.scene && o.children.length === 0 ) p.add( o ); }, c => { c.any().material.dispose(); }, c => { const o = c.any(), on = c.r() < 0.5; if ( o.visible ) Object.defineProperty( o, 'visible', { value: on, configurable: true, writable: true, enumerable: true } ); },
 	c => { c.renderer.setRenderTarget( c.r() < 0.5 ? null : ( c.rt ??= new c.T.RenderTarget( 64, 64 ) ) ); }, c => { c.renderer.render( c.scene, c.camera ); }, c => { c.any().material.color = new c.T.Color( c.r(), 0, 1 ); }, c => { const o = c.any(); o.material.map = c.map(); o.material.needsUpdate = true; }, c => { for ( const o of c.m ) if ( o.material.map ) { o.material.map.offset.x += 0.1; break; } },
+	c => { const o = c.any(); o.castShadow = ! o.castShadow; }, c => { const m = c.any().material; m.shadowSide = [ null, c.T.DoubleSide, c.T.BackSide ][ Math.floor( c.r() * 3 ) ]; }, c => { const o = c.any(), { say } = c; o.onBeforeShadow = () => say( 'bs' ); }, c => { const m = c.any().material; m.alphaTest = m.alphaTest > 0 ? 0 : 0.5; },
+	c => { const m = c.any().material; m.allowOverride = ! m.allowOverride; }, c => { const m = c.over ?? c.any().material; m.side = Math.floor( c.r() * 3 ); }, c => { c.over?.color?.setRGB( c.r(), c.r(), c.r() ); }, c => { if ( c.over ) c.over.colorWrite = ! c.over.colorWrite; }, c => { if ( c.over ) c.over = null; }
 ];
 
 /** Mostly still or moving scenes, with one to four of the above between two frames. */
 export const batchProgram = seed => ( T, { renderer, say } ) => {
 
 	const r = random( seed * 2654435761 >>> 0 ), w = many( T, { n: 16 + Math.floor( r() * 24 ), own: r() < 0.6, geos: 1 + Math.floor( r() * 3 ), gap: [ 2, 2, 1.2, 0.6 ][ Math.floor( r() * 4 ) ], maps: r() < 0.3, shadows: r() < 0.3, kind: [ 'MeshStandardMaterial', 'MeshLambertMaterial', 'MeshBasicMaterial', 'MeshPhongMaterial' ][ Math.floor( r() * 4 ) ], depth: [ 0.05, 0, 0.4 ][ Math.floor( r() * 3 ) ] } );
-	const c = { ...w, T, renderer, say, r, f: 0, late: [], out: [], held: [], any: () => c.m[ Math.floor( r() * c.m.length ) ] }, moves = r() < 0.5;
-	return { scene: w.scene, camera: w.camera, late: c.late, frame( f ) { c.f = f; if ( moves ) move( c, f ); if ( f > 1 ) for ( let k = Math.floor( r() * 4 ); k >= 0; k -- ) { const a = actions[ Math.floor( r() * actions.length ) ]; if ( globalThis.TRACE ) console.log( 'DO', f, String( a ) ); a( c ); } } };
+	const c = { ...w, T, renderer, say, r, f: 0, late: [], out: [], held: [], any: () => c.m[ Math.floor( r() * c.m.length ) ] }, moves = r() < 0.5, passes = seed % 3 === 0 ? [ depthOnly, normals, T => new T.MeshBasicMaterial( { color: 0x40ff80 } ) ][ seed / 3 % 3 ] : null; // ( a third of them draw the scene with one material first )
+	return { scene: w.scene, camera: w.camera, late: c.late, frame( f ) { c.f = f; if ( moves ) move( c, f ); if ( f > 1 ) for ( let k = Math.floor( r() * 4 ); k >= 0; k -- ) { const a = actions[ Math.floor( r() * actions.length ) ]; if ( globalThis.TRACE ) console.log( 'DO', f, String( a ) ); a( c ); } if ( passes ) { const was = renderer.getRenderTarget(); first( c, passes ); renderer.setRenderTarget( was ); } } };
 
 };
