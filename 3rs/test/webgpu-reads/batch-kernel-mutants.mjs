@@ -6,11 +6,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 const here = import.meta.dirname, root = path.resolve( here, '../../..' ), args = process.argv.slice( 2 ), match = args.includes( '--match' ) ? args[ args.indexOf( '--match' ) + 1 ] : '';
 // Not here: `id` and `serial` of an entry. Either holds when the other is gone, and a slot is given to another object only after a garbage collection, which no case can order.
+// Nor the group's stamp ( each batch has a witness of its own, and what it finds sends all three's way ) and the sphere's ( culling has just computed it for every object that is free to move ).
 const K = '3rs/kernel/src/batch.rs';
 const mutants = [
 	[ 'what was touched still holds', ' || e.touch != *(crate::col(p.column as usize, s as usize) as *const u32)', '' ],
 	[ 'a material that has changed still holds', ' && m.stamp == e.stamp', '' ],
-	[ 'a group that has changed still holds', ' && g.stamp == e.since', '', 'src/wasm/batch.js', '|| b.since !== g.stamp ) return 0;', ') return 0;' ], // ( two locks )
 	[ 'one winding for all', ' && r.flags & K_CW == g.cw', '' ],
 	[ 'values are not compared', '                compare(r);\n', '' ],
 	[ 'a matrix in the application\'s hands is as it was', ' || crate::handed_out(r.slot as usize) & crate::record::X_W != 0', '' ],
@@ -22,7 +22,6 @@ const mutants = [
 	[ 'what the kernel drew is not noted', '(*(e.material as usize as *mut Cell)).taken = p.drawn;', '' ],
 	[ 'the places of a run are those of the row before', '*p.items.add(j) = next.1;', '*p.items.add(j) = if j > from { *p.items.add(j - 1) } else { next.1 };' ],
 	[ 'every object may change places', 'e.free == 0 || ', '' ],
-	[ 'an old sphere will do', ' || (*sphere).stamp != moved', '' ],
 	[ 'nothing touches', 'x * x + y * y + z * z <= r * r * 1.00001', 'false' ],
 	[ 'the camera does not matter to what was saved', 'for v in o.camera {\n        mix(v.to_bits());\n    }', '' ],
 	[ 'movement does not matter to what was saved', '        mix(moved);\n', '' ],

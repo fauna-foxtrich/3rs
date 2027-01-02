@@ -207,7 +207,7 @@ const kinds = [
 ];
 
 // objects that are drawn together ( batches.mjs ). Those of the kernel's side, 3rs/kernel/src/batch.rs, have to be built: 3rs/test/webgpu-reads/batch-kernel-mutants.mjs
-// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); the group of the open run ( the entries say it too ); `static` in plain() ( project.js looks at it ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
+// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); the group of the open run ( the entries say it too ); a render object function of the user's ( record.js knows no list then ); `static` in plain() ( project.js looks at it ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
 // the epoch at the draw ( beforeUser() and `made` ); another target's entries ( the group's pipeline and notes ); beforeUser()'s flush and the last flush ( the pass's end flushes ); override materials and callbacks in refuse() ( no record, or no entry, for them ).
 const plans = 'src/wasm/batch.js', batcher = 'src/renderers/webgpu/utils/WebGPUBatcher.js';
 const batches = [
@@ -233,7 +233,6 @@ const batches = [
 	[ 'a list made again inside itself is not noticed', plans, '{ plan.made ++; return false; }', 'return false;' ],
 	[ 'no member is looked at', plans, 'export function batchLook( list, f ) {', 'export function batchLook( list, f ) { return true;' ],
 	[ 'one winding for all', plans, 'return MEM_U32[ r.at + R_FLAGS ] & K_CW;', 'return 0;' ],
-	[ 'a render object function is not asked', plans, 'renderer._handleObjectFunction === renderer._renderObjectDirect && ', '' ],
 	[ 'the pages are not said to have changed', plans, 'if ( moved + valued > 0 ) batcher.pool.changed();', '' ],
 	[ 'the order of objects with polygon offset may change', plans, '&& material.polygonOffset !== true', '' ], [ 'the order of objects that write no colour may change', plans, '&& material.colorWrite === true', '' ],
 	[ 'any depth function may change places', plans, '&& ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth )', '' ],
