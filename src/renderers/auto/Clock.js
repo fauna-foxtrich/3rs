@@ -111,7 +111,7 @@ export class Clock {
 
 		const side = i => middle( t.turns.filter( ( _, k ) => k % 2 === i ).flat() ), gl = side( 0 ), gpu = side( 1 ), far = gpu < gl * FAR, clear = far || gl < gpu * FAR;
 		if ( t.turn === 2 && clear === false ) return;
-		const { c, all } = t, was = c.on; c.on = gpu < gl * FASTER; this.trial = null;
+		const { c, all } = t, was = c.on; this.trial = null; c.on = gl > 0 && gpu > 0 ? gpu < gl * FASTER : was !== false; // ( a page whose clock stands still, for a test )
 		c.last = now; c.next = c.on && far ? Infinity : now + AGAIN * 2 ** c.tries; c.tries = Math.min( c.tries + 1, 8 );
 		const { log } = this.twin.gate; if ( was !== c.on || log.length < 100 ) log.push( `${ all.scene }: a frame takes ${ gl.toFixed( 1 ) } ms by WebGL, ${ gpu.toFixed( 1 ) } by WebGPU: ${ c.on ? 'WebGPU' : 'WebGL' }` );
 
