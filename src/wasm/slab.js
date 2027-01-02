@@ -1732,6 +1732,19 @@ export function composeLocal( o ) {
 
 }
 
+/**
+ * matrix.compose( o.position, o.quaternion, o.scale ) for an object that was given back to three ( plain.js ) and whose three are still the views of its slot
+ * `h`: the ten numbers from where they are, without ten accessors. False: not so, and three's line runs.
+ */
+export function composePlain( h, o, matrix ) {
+
+	const p = o.position, q = o.quaternion, s = o.scale, x = h.x;
+	if ( h.t !== null || p[ kO ] !== x + XF_POS || q[ kO ] !== x + XF_QUAT || s[ kO ] !== x + XF_SCALE || p[ kH ] !== h || q[ kH ] !== h || s[ kH ] !== h || matrix.compose !== Matrix4.prototype.compose ) return false;
+	composeInto( matrix.elements, F64[ x ], F64[ x + 1 ], F64[ x + 2 ], F64[ x + 3 ], F64[ x + 4 ], F64[ x + 5 ], F64[ x + 6 ], F64[ x + 7 ], F64[ x + 8 ], F64[ x + 9 ] );
+	return true;
+
+}
+
 function composeInto( e, px, py, pz, x, y, z, w, sx, sy, sz ) {
 
 	const x2 = x + x,	y2 = y + y, z2 = z + z;
@@ -1907,17 +1920,29 @@ export function worldRead( o ) {
 let _name = false; // the reader wants to know which matrix it is, not its numbers
 
 /**
- * Is `o.matrixWorld`, asked by its public name as in worldRead, the seam's matrix of the handle `h` = o[ kSlot ], and in nobody else's
- * hands? Then its numbers are those of the slab; the Matrix4 itself may be behind.
+ * Is `o.matrixWorld`, asked by its public name as in worldRead, the seam's matrix of the handle `h` = o[ kSlot ], with the numbers of the slab? In nobody
+ * else's hands it may be behind them: then it is as good as they are. One that the application has read ( most do, of most objects ) may have been written
+ * since: its sixteen numbers are compared, which costs a small part of what three does for a draw. Switch: 'record-held'.
  */
 export function worldIsSlabs( o, h ) {
 
 	const own = h.mw;
-	if ( own === null || ( U8[ h.f + 1 ] & X_W ) !== 0 ) return false;
+	if ( own === null ) return false;
 	READING = o; _name = true;
 	let m = null;
 	try { m = o.matrixWorld; } finally { READING = null; _name = false; }
-	return m === own && ( U8[ h.f + 1 ] & X_W ) === 0; // ( a Proxy may ask the object itself: handed out )
+	return m === own && ( ( U8[ h.f + 1 ] & X_W ) === 0 || ( organOff( 'record-held' ) === false && worldHeld( m.elements, h.x + XF_WORLD ) ) ); // ( a Proxy may ask the object itself: handed out )
+
+}
+
+/** Has somebody who holds the seam's matrix of `h` written it, and the slab does not know yet? */
+export function worldWritten( h ) { return ( U8[ h.f + 1 ] & X_W ) !== 0 && h.mw !== null && worldHeld( h.mw.elements, h.x + XF_WORLD ) === false; }
+
+function worldHeld( e, b ) {
+
+	return e[ 12 ] === F64[ b + 12 ] && e[ 13 ] === F64[ b + 13 ] && e[ 14 ] === F64[ b + 14 ] && e[ 0 ] === F64[ b ] && e[ 1 ] === F64[ b + 1 ] && e[ 2 ] === F64[ b + 2 ] &&
+		e[ 3 ] === F64[ b + 3 ] && e[ 4 ] === F64[ b + 4 ] && e[ 5 ] === F64[ b + 5 ] && e[ 6 ] === F64[ b + 6 ] && e[ 7 ] === F64[ b + 7 ] && e[ 8 ] === F64[ b + 8 ] &&
+		e[ 9 ] === F64[ b + 9 ] && e[ 10 ] === F64[ b + 10 ] && e[ 11 ] === F64[ b + 11 ] && e[ 15 ] === F64[ b + 15 ];
 
 }
 

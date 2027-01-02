@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kindCases } from './kinds.mjs';
+import { wrapCases } from './wraps.mjs';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) ), root = path.resolve( here, '../../..' );
 const S = 'src/wasm/slab.js', C = 'src/renderers/common/', B = 'src/renderers/webgpu/WebGPUBackend.js', O = 'src/materials/nodes/manager/NodeMaterialObserver.js';
@@ -54,7 +55,7 @@ const pool = [
 	[ 'three does not write to it any more', 'src/renderers/webgpu/utils/WebGPUBindingUtils.js', 'if ( data.own === null ) return;', 'return;' ],
 	[ 'a disposed block is still copied', P, 'this.detached.delete( block );', '' ],
 	[ 'what users wrote to it is lost with it', P, 'this.leaving.push( block );', 'this.leaving.push( block ); this.detached.delete( block );' ],
-	[ 'a page in use is destroyed', P, 'if ( page.used > 0 ) continue;', 'if ( page.used > 9 ) continue;' ],
+	[ 'a page in use is destroyed', P, 'if ( page.used > 0 || page.group', 'if ( page.used > 9 || page.group' ],
 	[ 'free slots of a page that is gone', P, 'free.filter( slot => slot.page !== page )', 'free' ],
 	[ 'slots overlap', P, 'page.top += stride;', 'page.top += this.align;' ],
 	[ 'off the grid', P, 'Math.ceil( size / this.align ) * this.align', 'size' ],
@@ -76,7 +77,7 @@ const record = [
 	// Not here, since no case can tell: recordTextures() ( whatever changes an environment's texture or a disposed one is also seen by the notes ), the notes of a
 	// geometry ( the attributes are looked at in firstOfGeometry, the rest at the draw ), and syncedEpoch ( three writes what a render shares once per render, whatever user code does after ). They stay as a second lock.
 	[ 'record: unknown node updates are quiet', R, 'if ( facts === null || nodeFrame.ran !== ran ) userRan();', '' ],
-	[ 'record: the first of a render does not refresh what is shared', O, 'this.syncedRender === renderId && this.syncedEpoch === epoch', 'true' ],
+	[ 'record: the first of a render does not refresh what is shared', O, 'recordSynced( this, renderObject, renderId )', 'true' ],
 	[ 'record: the environment does not matter', O, 'return record.environment === scene.environment &&', 'return true ||' ],
 	[ 'record: nobody looks at the attributes', O, 'if ( note.call === call && note.observer === this && note.wireframe === wireframe ) return false;', 'return false;' ],
 	[ 'record: learned after user code', O, 'if ( epoch !== before || this.hasAnimation ) return;', 'if ( this.hasAnimation ) return;' ],
@@ -169,7 +170,7 @@ const nodes = [
 	[ 'nodes: another shared group is written too', M, 'if ( g === undefined || g.of !== b || g.version !== b.groupNode.version ) return false;', '' ],
 	[ 'nodes: nobody looks at the attributes', M, 'if ( g === undefined ) _geometries', 'return false; if ( g === undefined ) _geometries' ],
 	// Not here: the epoch in nodesFirst() ( an attribute changed in between gives a new render object, which three draws first ). Both stay as a second lock.
-	[ 'nodes: quick before the render\'s own updates have run', M, 'sync.render === nodeFrame.renderId && sync.epoch === epoch &&', '' ],
+	[ 'nodes: quick before the render\'s own updates have run', M, 'sync.render === nodeFrame.renderId && ( sync.epoch === epoch || ( between && sync.renders === renders && stillSo( facts ) ) ) &&', '' ],
 	[ 'nodes: callbacks per object are quick', M, 'if ( facts.loud ) facts.quick = false;', '' , 'if ( quiet( n ) === false ) facts.loud = true;', '' ],
 	[ 'nodes: a node is as it was built, for ever', M, 'stillSo( facts ) === false', 'false' ],
 	[ 'nodes: callbacks per object do not concern the others', M, 'if ( facts.loud || nodeFrame.ran !== ran ) userRan();', 'if ( nodeFrame.ran !== ran ) userRan();', 'return f !== undefined ? f.loud :', 'return f !== undefined ? false :' ],
@@ -193,21 +194,55 @@ const kinds = [
 	[ 'kinds: onAfterShadow is quiet', SB, 'if ( onAfterShadow !== stockAfterShadow ) userRan();', '' ],
 	[ 'kinds: the attributes of a still object in a shadow map', O, 'this.lookAtAttributes( renderObject );\n			recordSame', 'recordSame' ],
 	[ 'kinds: the geometry does not matter in a shadow map', O, 'this.getNote( _geometryNotes, geometry ).version === record.geometryVersion && this.sameInstances', 'this.sameInstances', 'record.geometry === geometry &&', '' ],
-	[ 'kinds: the first of a shadow map does not refresh what is shared', O, 'this.syncedRender === nodeFrame.renderId && this.syncedEpoch === epoch && record.geometry', 'record.geometry' ],
+	[ 'kinds: the first of a shadow map does not refresh what is shared', O, 'recordSynced( this, renderObject, nodeFrame.renderId ) && record.geometry', 'record.geometry' ],
 	// Not here: sameInstances() for an InstancedMesh. Its data are vertex attributes, and those are looked at at every turn: a second lock.
 	[ 'kinds: instance data are looked at with the geometry', O, 'first || renderObject.object.isInstancedMesh === true', 'first' ],
 	[ 'kinds: a center does not matter', O, 'return record.centerX === object.center.x && record.centerY === object.center.y;', 'return true;' ],
 	[ 'kinds: assist: moved is not seen', R, 'if ( MEM_U32[ r.at + R_RESULT ] === SAME ) return 0;', 'return 0;' ],
 	[ 'kinds: assist: the normal matrix of before', R, 'from = nextHalf( r ) + 16', 'from = ( r.at + R_HALF >>> 1 ) + ( MEM_U32[ r.at + R_FLAGS ] & K_HALF ) * 25 + 16' ],
 	[ 'kinds: assist: the halves do not swap', R, 'MEM_U32[ r.at + R_FLAGS ] ^= K_HALF;\n			MEM_U32[ r.at + R_RESULT ] = SAME;\n			r.cw', 'MEM_U32[ r.at + R_RESULT ] = SAME;\n			r.cw' ],
-	[ 'kinds: assist: a result for an older matrix is good', R, 'const isCurrent = r => MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( r.handle.f - 8 ) >>> 2 ];', 'const isCurrent = () => true;' ],
+	[ 'kinds: assist: a result for an older matrix is good', R, 'const isCurrent = r => MEM_U32[ r.at + R_RVERSION ] === MEM_U32[ ( r.handle.f - 8 ) >>> 2 ] &&', 'const isCurrent = r =>' ],
 	[ 'kinds: assist: it moved while three refreshed it', R, 'if ( MEM_U32[ ( h.f - 8 ) >>> 2 ] !== beganAt ) return false;', '' ],
 	[ 'kinds: assist: a normal matrix of the user\'s is taken over', R, 'if ( r.normal !== null && known( r.normal.nodeUniform.node ) === false ) return false;', '' ],
 	[ 'kinds: assist: the range is not written', 'src/renderers/common/UniformsGroup.js', 'if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }', 'if ( known === 1 ) return true;' ],
 ];
 
+// patterns of applications ( wraps.mjs ). Not here: a page of uniforms for each render context ( writes between passes cost time, not pixels ),
+// userRan() for a render in there ( the note of what ran has the number of the render too ), CF_LOD taken from a LOD with an accessor of its own ( what the accessor says is in CF_VISIBLE by then, and the kernel's levels are three's ),
+// joinPlain() ( without it such an object is driven by three's code all the same )
+const L = 'src/wasm/plain.js', K = 'src/wasm/cull.js', J = 'src/wasm/project.js';
+const wraps = [
+	[ 'wraps: what ran between two objects is not seen', W, 'if ( wrapped ) gapRan();', '' ],
+	[ 'wraps: the function sees what an earlier object left', W, 'if ( wrapped ) recordShown(); // 3rs: and may run now', '' ],
+	[ 'wraps: a compute in there is not seen', W, 'if ( between ) userRan(); // 3rs: updates', '// 3rs: updates' ],
+	[ 'wraps: functions put into nodes meanwhile', M, 'sync.renders === renders && stillSo( facts )', 'sync.renders === renders' ],
+	[ 'wraps: likewise, without nodes of the material', R, 'if ( n.update !== updates[ i * 2 ] || n.updateReference !== updates[ i * 2 + 1 ] ) return false;', '' ],
+	[ 'wraps: a shared group is to be written again', R, 'if ( g === undefined || g.of !== b || g.version !== b.groupNode.version ) return false;', '' ],
+	[ 'wraps: pipeline states are good for the whole list', PS, 'if ( listKnown() === false ||', 'if (', 'row.epoch !== epoch', 'row.epoch !== epoch && ( epoch & 3 ) === 0' ],
+	[ 'rest: accessors of the application\'s', L, 'if ( d !== undefined && d.get !== undefined ) return true;', '' ],
+	[ 'rest: accessors of its classes', L, 'if ( hasOwn.call( p, name ) ) ok = false;', '' ],
+	[ 'rest: the matrix is the one of before', L, 'if ( ( held & X_L ) === 0 )', 'if ( false )' ],
+	[ 'rest: the world matrix is the one of before', L, 'if ( ( held & X_W ) === 0 )', 'if ( false )' ],
+	[ 'rest: the fields are not taken in again', L, '{ delete o[ name ]; o[ name ] = d.value; }', '{}' ],
+	[ 'rest: nor given', L, 'delete o[ name ]; o[ name ] = d.value;', 'delete o[ name ];' ],
+	[ 'rest: never', L, 'plainTree( scene ); r.nodes', 'r.nodes' ],
+	[ 'rest: for good', L, 'slabTree( scene ); r.handled', 'r.handled' ],
+	[ 'rest: matrixWorldNeedsUpdate is forgotten', L, '( flags & F_NEEDS ) !== 0', 'false' ],
+	[ 'rest: records are learned again at every draw', R, 'if ( r === null || r.vain < 4 ||', 'if ( r === null || r.vain < 1e9 ||' ],
+	[ 'rest: records never again', R, 'if ( -- r.wait === 0 ) return false;', '' ],
+	[ 'rest: pipeline states never again', PS, 'row.wait --; pipeCoverage', 'pipeCoverage' ],
+	[ 'own: what is asked is taken for hidden', K, 'for ( let i = 0; i < c.own.length; i ++ ) U8[ c.own[ i ] + R_CF ] |= CF_VISIBLE;', '' ],
+	[ 'own: and is not asked', K, 'c.own.forEach( setApart );', '' ],
+	[ 'own: not tried any more', J, 'idle.wait --; coverage', 'coverage' ],
+	[ 'held: a matrix that was written since is the slab\'s', S, 'return e[ 12 ] === F64[ b + 12 ]', 'return true || e[ 12 ] === F64[ b + 12 ]' ],
+	[ 'held: three of its numbers will do', S, 'e[ 0 ] === F64[ b ] &&', 'true ||' ],
+	[ 'held: written while three refreshes the object', R, ' && worldWritten( r.handle ) === false', '' ],
+	[ 'methods: exchanged, and the order stays', S, 'c.version !== allOrders || c.methods !== methods || VERIFY', 'c.version !== allOrders || VERIFY', 'c.version !== allOrders || c.methods !== methods || VERIFY', 'c.version !== allOrders || VERIFY' ],
+	[ 'methods: within the pass', S, 'c.version !== allOrders || c.methods !== methods || root[ kOrder ]', 'c.version !== allOrders || root[ kOrder ]' ],
+];
+
 const match = process.argv.includes( '--match' ) ? process.argv[ process.argv.indexOf( '--match' ) + 1 ] : ''; // only those with this in their name
-for ( const list of [ mutants, pool, record, recordPool, notes, values, valuesPool, kinds, nodes, pipe ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
+for ( const list of [ mutants, pool, record, recordPool, notes, values, valuesPool, kinds, nodes, pipe, wraps ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
@@ -216,9 +251,10 @@ const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 
 const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
 if ( process.argv.includes( '--pipestate' ) ) lists.splice( 0, lists.length, [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ] );
 else if ( process.argv.includes( '--kinds' ) ) lists.splice( 0, lists.length, [ kinds, process.argv.includes( '--short' ) ? [ '--only', Object.keys( kindCases ).join() ] : [ '--random', '30' ] ] );
+else if ( process.argv.includes( '--wraps' ) ) lists.splice( 0, lists.length, [ wraps, [ '--wraps', '--only', Object.keys( wrapCases ).join(), '--random', process.argv.includes( '--short' ) ? '0' : '40' ] ] );
 else if ( process.argv.includes( '--nodes' ) ) lists.splice( 0, lists.length, [ nodes, process.argv.includes( '--short' ) ? nodesHow.slice( 0, 2 ) : nodesHow ] );
 else if ( process.argv.includes( '--values' ) ) lists.splice( 0, lists.length, [ values, valuesHow ], [ valuesPool, [ ...valuesHow, '--pool' ] ], [ notes, [ '--off', 'materials', '--random', '30' ] ] );
-else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ values, valuesHow ], [ valuesPool, [ ...valuesHow, '--pool' ] ], [ notes, [ '--off', 'materials', '--random', '30' ] ], [ nodes, nodesHow ], [ kinds, [ '--random', '30' ] ], [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
+else if ( ! process.argv.includes( '--pool' ) ) lists.push( [ wraps, [ '--wraps', '--only', Object.keys( wrapCases ).join(), '--random', '40' ] ], [ values, valuesHow ], [ valuesPool, [ ...valuesHow, '--pool' ] ], [ notes, [ '--off', 'materials', '--random', '30' ] ], [ nodes, nodesHow ], [ kinds, [ '--random', '30' ] ], [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ], [ record, [ '--random', '30' ] ], [ recordPool, [ '--pool' ] ] );
 for ( let i = lists.length - 1; i >= 0; i -- ) if ( lists[ i ][ 0 ].length === 0 ) lists.splice( i, 1 ); // ( --match )
 if ( lists.length === 0 ) { console.log( 'no mutant of that name' ); process.exit( 2 ); }
 for ( const [ list, how ] of lists ) { // the unchanged copy first: where it does not pass every mutant would look killed

@@ -4,7 +4,7 @@ import { Matrix4 } from '../math/Matrix4.js';
 import { EventDispatcher } from './EventDispatcher.js';
 import { Euler } from '../math/Euler.js';
 import { Layers } from './Layers.js';
-import { READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, methodSwapped, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, pass, swapKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
+import { READING, readQuietly, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrixWorld, kMatrix, allocSlot, positionView, scaleView, quaternionView, initMirrors, FLAG_BYTES, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, matrixOff, setFlag, mark, methodSwapped, exposeLocal, exposeWorld, goForeign, absorb, localRewritten, composeLocal, composePlain, ownsTransform, copyMatrices, lent, shareWorld, giveMatrix, worldOf, treeChanged, bumpTopology, holdKids, pass, swapKids, noteLoop, mayRunUser, updateTree, updateOne, registerObject3D, pendingFields, matrixFields, parentFields, localOf, bornState, coverage as _matrixCoverage } from '../wasm/slab.js';
 import { kChildren, kParent, QUIET, kidsOf, setParent } from '../wasm/kids.js';
 import { kVisible, kFrustumCulled, kRenderOrder, kLayers, cullInit, setVisible, setFrustumCulled, setRenderOrder, setLayers, layersView, cullRegisterObject3D } from '../wasm/cull.js';
 import { objectEuler, objectEulerBind, eulerStale, animRegisterObject3D } from '../wasm/anim.js';
@@ -1416,7 +1416,8 @@ class Object3D extends EventDispatcher {
 		const slabbed = this[ kForeign ] === false;
 		const matrix = slabbed || this[ kForeign ] === null ? this[ kMatrix ] : this.matrix; // pending: without handing it out
 
-		matrix.compose( this.position, this.quaternion, this.scale );
+		const plain = this[ kPlain ]; // 3rs
+		if ( plain === undefined || composePlain( plain.slot, this, matrix ) === false ) matrix.compose( this.position, this.quaternion, this.scale );
 
 		const pivot = this.pivot;
 

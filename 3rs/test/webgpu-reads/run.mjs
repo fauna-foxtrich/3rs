@@ -21,7 +21,7 @@ import { pipeCases, pipeProgram, pipeFloor } from './pipestate.mjs';
 import { meetProgram } from './meet.mjs';
 import { kindCases, kindProgram, kindFloor } from './kinds.mjs';
 import { valueCases, valueProgram, valueFloor } from './values.mjs';
-import { wrapCases, wrapProgram, wrapFloor, listFloor } from './wraps.mjs';
+import { wrapCases, wrapProgram, wrapFloor, listFloor, restFloor, backFloor } from './wraps.mjs';
 import { load, play, differ } from './world.mjs';
 import { pristine } from '../../stock.mjs'; // the stock release compared against (3rs/UPSTREAM.md)
 
@@ -44,7 +44,7 @@ const only = opt( 'only', null )?.split( ',' );
 let late = + opt( 'late', 0 ); const rest = args.includes( '--rest' ), floors = late === 0 && rest === false; // while it is not there nothing can be answered for
 if ( ! floors ) for ( const f of [ floor, pipeFloor, kindFloor, nodeFloor, valueFloor, wrapFloor ] ) for ( const k in f ) delete f[ k ];
 if ( late > 0 ) { const load = slab.loadOrgan; slab.loadOrgan = ( name, src ) => name === 'webgpu' && late -- > 0 ? null : load( name, src ); }
-const plain = rest ? await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/plain.js' ) ).href ) : null;
+const plain = await import( pathToFileURL( path.resolve( opt( 'tree', here ), 'src/wasm/plain.js' ) ).href ).catch( () => null );
 let lot = 1; const before = rest ? scene => { lot = Math.imul( lot, 1103515245 ) + 12345 | 0; const k = lot >>> 16 & 7; if ( k < 3 ) plain.plainTree( scene ); else if ( k < 5 ) plain.slabTree( scene ); } : null;
 const off = args.includes( '--no-record' );
 const without = opt( 'off', null ); // one part of the draw records, see kinds.mjs
@@ -62,12 +62,20 @@ if ( args.includes( '--meet' ) ) for ( let i = all.length - 1; i >= 0; i -- ) if
 for ( const [ name, c ] of all ) {
 
 	if ( only && ! only.includes( name ) && ! name.startsWith( 'random' ) ) continue;
-	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, parts = { ...partCoverage }, had = { ...nodeCoverage }, lists = project?.coverage.handled, b = await play( N, c, { ...how, pool, before } ), moved = coverage.moved - was.moved;
+	const a = await play( S, c, how ), was = { ...coverage }, pipesWere = pipeCoverage?.handled, pipesRested = pipeCoverage?.rests, parts = { ...partCoverage }, had = { ...nodeCoverage }, lists = project?.coverage.handled, given = { ...plain?.plainStats }, b = await play( N, c, { ...how, pool, before } ), moved = coverage.moved - was.moved;
 	const nodes = Object.fromEntries( Object.entries( nodeCoverage ).map( ( [ k, v ] ) => [ k, v - had[ k ] ] ) );
 	if ( args.includes( '--coverage' ) && nodes.nodes + nodes.quick + nodes.declined > 0 ) console.log( name, 'nodes:', Object.entries( nodes ).map( ( [ k, v ] ) => k + ' ' + v ).join( ', ' ) );
 	if ( nodeFloor[ name ] !== undefined && ! off && ! without && [ nodes.quick, nodes.quick + nodes.nodes, moved ].some( ( v, i ) => v < nodeFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'of node materials the kernel answered for', nodes.quick, 'quick,', nodes.nodes, 'other turns,', moved, 'moved only' ); }
 	if ( args.includes( '--coverage' ) ) console.log( name, Object.entries( coverage ).map( ( [ k, v ] ) => k + ' ' + ( v - was[ k ] ) ).join( ', ' ) );
 	if ( listFloor[ name ] !== undefined && floors && project !== null && project.coverage.handled - lists < listFloor[ name ] ) { bad ++; console.log( name, 'the kernel made', project.coverage.handled - lists, 'projections only' ); }
+	if ( backFloor[ name ] !== undefined && floors && ! off && ! without && pipesOn ) {
+
+		const did = [ coverage.rests - was.rests, pipeCoverage.rests - pipesRested, moved, pipeCoverage.handled - pipesWere ];
+		if ( did.some( ( v, i ) => v < backFloor[ name ][ i ] ) ) { bad ++; console.log( name, 'left alone, pipelines left alone, moved, pipelines:', did.join( ', ' ) ); }
+
+	}
+
+	if ( restFloor[ name ] !== undefined && floors && plain !== null && ( plain.plainStats.trees - given.trees < restFloor[ name ][ 0 ] || plain.plainStats.returned - given.returned < restFloor[ name ][ 1 ] ) ) { bad ++; console.log( name, 'given back to three:', plain.plainStats.trees - given.trees, 'trees; taken again:', plain.plainStats.returned - given.returned, 'objects' ); }
 	if ( wrapFloor[ name ] !== undefined && ! off && ! without && ( moved < wrapFloor[ name ][ 0 ] || nodes.quick < wrapFloor[ name ][ 1 ] ) ) { bad ++; console.log( name, 'through a function of the user\'s the kernel answered for', moved, 'moved,', nodes.quick, 'quick' ); }
 	if ( floor[ name ] !== undefined && moved < floor[ name ] && ! off ) { bad ++; console.log( name, 'the kernel answered for', moved, 'moved objects only' ); }
 	if ( pipeFloor[ name ] !== undefined && pipeCoverage !== null && pipesOn && pipeCoverage.handled - pipesWere < pipeFloor[ name ] ) { bad ++; console.log( name, 'pipeline states: the kernel answered for', pipeCoverage.handled - pipesWere, 'objects only' ); }

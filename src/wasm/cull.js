@@ -400,6 +400,9 @@ function own4( proto, j ) {
 
 }
 
+/** The fields of cull.js and shadow.js, and `geometry` and `material`, that objects of this class get from three's own accessors ( plain.js ). */
+export function fieldsOfClass( proto ) { return SHADOWABLE.filter( ( name, j ) => own4( proto, j ) ).concat( DRAWN.filter( name => ownDrawn( proto, name ) ) ); }
+
 // is what the class answers for `geometry` and `material` three's own? (troika's Text derives its material in a getter)
 function ownDrawn( proto, name ) {
 

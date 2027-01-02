@@ -7,13 +7,15 @@
 //   slabTree( root )      the way back: the scene has become another one, and gets a second look
 //   joinPlain( object )   added to a parent that is plain: so is all of it from here on
 //
-// What stays as it was: position, quaternion and scale are views of the slot, which the object keeps ( user code and the mixers hold them ), and
-// visible, layers and the other fields of cull.js and shadow.js, which are as quick as three's. Everything else in 3rs knows objects without a slot
+// The fields of cull.js and shadow.js ( visible, layers, geometry ... ) become plain ones too, where the class has them from three.
+//
+// What stays as it was: position, quaternion and scale are views of the slot, which the object keeps ( user code and the mixers hold them ). Everything else in 3rs knows objects without a slot
 // ( o[ kSlot ] undefined ) from those born with the organ off, and leaves them to three's code.
 //
 // Switch: __3RS.off 'rest'. Off: no object is ever given back.
 
 import { slab, organOff, kI, kF, kSlot, kOrder, kForeign, kPivot, kMatrix, kMatrixWorld, MEM_U8, MEM_U32, MEM_F64, XF_LOCAL, XF_WORLD, F_AUTO, F_NEEDS, F_WAUTO, D_TRS, D_W, bumpTopology, treeChanged, settleTRS, giveMatrix, shareWorld } from './slab.js';
+import { kGeometry, kMaterial, fieldsOfClass } from './cull.js';
 import { kChildren, kParent, kidsOf } from './kids.js';
 import { kMV, kNM } from './mv.js';
 
@@ -35,7 +37,16 @@ const NAMES = [ 'parent', 'children', 'matrix', 'matrixWorld', 'matrixAutoUpdate
 
 // Does the class answer one of the names itself, over three's accessor? Its code may ask for what it stands over ( super.matrixWorld ), and so may an
 // accessor of the user's on the object: such an object stays in the slab.
-const classes = new WeakMap();
+const classes = new WeakMap(), fields = new WeakMap();
+
+function fieldsOf( o ) {
+
+	const proto = Object.getPrototypeOf( o );
+	let names = fields.get( proto );
+	if ( names === undefined ) fields.set( proto, names = fieldsOfClass( proto ) );
+	return names;
+
+}
 
 function plainClass( proto ) {
 
@@ -84,7 +95,11 @@ function give( o ) {
 	if ( hasOwn.call( o, HIDDEN[ 0 ] ) === false ) Object.defineProperty( o, HIDDEN[ 0 ], { value: mv, configurable: true } );
 	if ( hasOwn.call( o, HIDDEN[ 1 ] ) === false ) Object.defineProperty( o, HIDDEN[ 1 ], { value: nm, configurable: true } );
 
-	o[ kPlain ] = { slot: h, matrix: o[ kMatrix ], matrixWorld: o[ kMatrixWorld ], foreign };
+	const given = [];
+	for ( const name of fieldsOf( o ) ) if ( hasOwn.call( o, name ) === false ) { Object.defineProperty( o, name, { value: o[ name ], writable: true, enumerable: true, configurable: true } ); given.push( name ); }
+	o[ kGeometry ] = o[ kMaterial ] = undefined; // not kept alive by us when it gets another
+
+	o[ kPlain ] = { given, slot: h, matrix: o[ kMatrix ], matrixWorld: o[ kMatrixWorld ], foreign };
 	h.mw = null; // for whoever has the handle alone ( liveWorld )
 	o[ kI ] = o[ kF ] = o[ kSlot ] = o[ kOrder ] = o[ kForeign ] = o[ kPivot ] = o[ kMatrix ] = o[ kChildren ] = o[ kParent ] = undefined; // ( kMatrixWorld stays: what the accessor gives once `delete o.matrixWorld` has taken the plain one away )
 	plainStats.objects ++;
@@ -112,6 +127,13 @@ function take( o ) {
 	o[ kI ] = h.i; o[ kF ] = f; o[ kSlot ] = h; o[ kOrder ] = undefined; o[ kForeign ] = foreign;
 	o[ kPivot ] = pivot; o[ kMatrix ] = matrix; o[ kMatrixWorld ] = matrixWorld; o[ kChildren ] = children; o[ kParent ] = parent;
 	o[ kPlain ] = undefined;
+
+	for ( const name of was.given ) { // through the accessor again; what is no longer a plain field stays the user's, as with any object in the slab
+
+		const d = Object.getOwnPropertyDescriptor( o, name );
+		if ( d !== undefined && d.get === undefined && d.writable === true && d.configurable === true ) { delete o[ name ]; o[ name ] = d.value; }
+
+	}
 
 	// as slab.js takeOver: everything is looked at again, and user code may hold any of it
 	MEM_U8[ f ] = ( auto ? F_AUTO : 0 ) | ( world ? F_WAUTO : 0 ) | ( needs ? F_NEEDS : 0 ) | D_TRS | D_W;
@@ -152,33 +174,35 @@ export function slabTree( root ) { each( root, take ); bumpTopology(); }
 // ---- when -------------------------------------------------------------------------------------------------
 
 const RESTS = 240; // renders on end without a use
+const SHARE = 16; // draws answered for, by objects: fewer than one in so many is no use ( the quad that brings the picture to the screen is always one )
 const LOOK = 512; // renders of a plain scene between two counts of its objects
+const AGAIN = 16; // looks: after so many it is taken back in any case, and tried once more
 const kRest = Symbol( '3rs_rest' );
 
 /** After the projection of `scene`. `used`: something here was of use to it. `handled`: how many objects the draw records have answered for so far. */
 export function restTurn( scene, used, handled ) {
 
 	let r = scene[ kRest ];
-	if ( r === undefined ) r = scene[ kRest ] = { turns: 0, stamp: - 1, handled, nodes: 0, asked: false };
+	if ( r === undefined ) r = scene[ kRest ] = { turns: 0, stamp: - 1, handled, nodes: 0, asked: false, looks: 0 };
 
 	if ( scene[ kPlain ] !== undefined ) { // plain: has it become another scene?
 
 		if ( ++ r.turns < LOOK || r.asked ) return;
 		r.turns = 0; plainStats.looks ++;
 		const n = each( scene, () => {} );
-		if ( organOff( 'rest' ) === false && n < r.nodes * 2 && n * 2 > r.nodes ) return;
+		if ( organOff( 'rest' ) === false && ++ r.looks < AGAIN && n < r.nodes * 2 && n * 2 > r.nodes ) return;
 		later( r, () => { slabTree( scene ); r.handled = - 1; } );
 		return;
 
 	}
 
 	const order = scene[ kOrder ], stamp = order === undefined ? 0 : order.stamp;
-	const rebuilt = stamp !== r.stamp, drawn = handled !== r.handled;
+	const rebuilt = stamp !== r.stamp, drawn = order !== undefined && ( handled - r.handled ) * SHARE > order.count;
 	r.stamp = stamp; r.handled = handled;
 	if ( drawn || ( used && rebuilt === false ) || order === undefined || r.asked || organOff( 'rest' ) ) { r.turns = 0; return; }
 	if ( ++ r.turns < RESTS ) return;
 	r.turns = 0;
-	later( r, () => { if ( organOff( 'rest' ) || slab.kernel === null ) return; plainTree( scene ); r.nodes = order.count; } );
+	later( r, () => { if ( organOff( 'rest' ) || slab.kernel === null ) return; plainTree( scene ); r.nodes = order.count; r.looks = 0; } );
 
 }
 

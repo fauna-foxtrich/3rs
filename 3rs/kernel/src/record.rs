@@ -58,12 +58,11 @@ const K_DUE: u32 = 16; // published, and not yet copied to `dst`
 const S_NONE: u32 = 0;
 const S_SAME: u32 = 1;
 const S_MOVED: u32 = 2;
-const S_ASK: u32 = 3; // three has to look: user code holds the matrix, or there is a NaN
+const S_ASK: u32 = 3; // three has to look: there is a NaN. ( A matrix that user code holds: worldIsSlabs() in slab.js, at the object's turn )
 
 const P_WORLD: u32 = 1;
 const P_NORMAL: u32 = 2;
 
-const X_W: u8 = 2; // Meta.exposed: user code holds the world Matrix4
 
 #[inline(never)]
 unsafe fn put(r: &mut Record) {
@@ -120,10 +119,6 @@ unsafe fn run(r: &mut Record) {
     let i = r.slot as usize;
     let v = (*crate::meta(i)).wv;
     r.rversion = v;
-    if crate::handed_out(i) & X_W != 0 {
-        r.result = S_ASK;
-        return;
-    }
     if v == r.version {
         r.result = S_SAME;
         return;

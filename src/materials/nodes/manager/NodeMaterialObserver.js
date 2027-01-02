@@ -1530,6 +1530,7 @@ class NodeMaterialObserver {
 
 			if ( turn === SAME && refreshType === RenderObjectRefreshType.NONE && renderObject._record.row !== null && this.known( renderObject, renderObjectData, lightsData, renderId ) ) return MATRIX;
 
+			if ( turn === SAME ) renderObject._record.gain --; // it was of no use
 			refreshType = RenderObjectRefreshType.FULL;
 
 		}
