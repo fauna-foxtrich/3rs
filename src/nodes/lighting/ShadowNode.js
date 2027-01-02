@@ -722,7 +722,7 @@ class ShadowNode extends ShadowBaseNode {
 		// The scene was already updated by the enclosing render.
 		scene.matrixWorldAutoUpdate = false;
 
-		this.renderShadow( frame );
+		if ( renderer.facade ) renderer.facade.castShadow( this, frame ); else this.renderShadow( frame ); // 3rs: behind a WebGLRenderer ( renderers/auto )
 
 		scene.matrixWorldAutoUpdate = currentMatrixWorldAutoUpdate;
 

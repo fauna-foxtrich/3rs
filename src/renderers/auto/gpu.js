@@ -1,7 +1,7 @@
 // What attach.js fetches: the twin, and by name all that it uses of three's WebGPU side. Not the namespace: a bundler would have to keep every
 // export of three, and where the app and the twin share a module, in the app's own file.
 export { Twin } from './Twin.js';
-import { WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, NodeMaterial, Node, UniformNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType } from '../../Three.WebGPU.js';
+import { WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, NodeMaterial, Node, UniformNode, ReferenceAttributeNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType } from '../../Three.WebGPU.js';
 import RectAreaLightNode from '../../nodes/lighting/RectAreaLightNode.js';
 import SpotLightNode from '../../nodes/lighting/SpotLightNode.js';
 import PointLightNode from '../../nodes/lighting/PointLightNode.js';
@@ -11,7 +11,7 @@ import AmbientLightNode from '../../nodes/lighting/AmbientLightNode.js';
 import { nodeObject, vec3, vec4, float, referenceAttribute, output, renderOutput, mix, workingToColorSpace } from '../../Three.Nodes.js';
 
 export const GPU = {
-	WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, Node, NodeMaterial, UniformNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType,
+	WebGPURenderer, PMREMGenerator, MeshBasicNodeMaterial, Line2NodeMaterial, Node, NodeMaterial, UniformNode, ReferenceAttributeNode, TextureNode, CubeTextureNode, Texture3DNode, BufferNode, PMREMNode, NodeUpdateType,
 	TSL: { nodeObject, vec3, vec4, float, referenceAttribute, output, renderOutput, mix, workingToColorSpace }
 };
 

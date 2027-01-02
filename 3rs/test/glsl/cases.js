@@ -61,6 +61,39 @@ export const cases = {
 
 	},
 
+	'more attributes than vertex buffers'( { gl } ) { // eleven of them, and with instances, and one shader for two geometries; WebGPU has eight buffers
+
+		const scene = world( gl ), names = [ 'aA', 'aB', 'aC', 'aD', 'aE', 'aF', 'aG' ]; gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );
+		const m = new THREE.MeshStandardMaterial( { vertexColors: true, map: checks( true ) } ); m.onBeforeCompile = s => { s.vertexShader = 'attribute float aA; attribute vec2 aB; attribute vec3 aC; attribute vec4 aD; attribute float aE; attribute vec2 aF; attribute vec4 aG; varying vec4 vSum;\n' + s.vertexShader.replace( '#include <begin_vertex>', '#include <begin_vertex>\n transformed += normal * aA * 0.3; vSum = vec4( aB, aC.z, aD.w ) * 0.5 + vec4( aE, aF, aG.w ) * 0.5;' ); s.fragmentShader = 'varying vec4 vSum;\n' + s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix( diffuseColor.rgb, vSum.rgb, 0.6 ) * vSum.a;' ); };
+		const full = ( g, k ) => { const n = g.attributes.position.count, add = ( name, size, f, B = THREE.Float32BufferAttribute ) => { const a = []; for ( let i = 0; i < n; i ++ ) for ( let c = 0; c < size; c ++ ) a.push( f( i, c ) ); g.setAttribute( name, B === THREE.Float32BufferAttribute ? new B( a, size ) : new B( new Uint8Array( a ), size, true ) ); }; add( 'color', 3, ( i, c ) => 0.5 + 0.5 * Math.sin( i * 0.1 + c ) ); names.forEach( ( name, j ) => add( name, [ 1, 2, 3, 3, 1, 2, 4 ][ j ], ( i, c ) => j % 2 ? 128 + 127 * Math.sin( i * 0.2 * k + c + j ) : 0.5 + 0.5 * Math.cos( i * 0.15 * k + c * 2 + j ), j % 2 ? THREE.Uint8BufferAttribute : THREE.Float32BufferAttribute ) ); return g; };
+		const a = new THREE.Mesh( full( new THREE.SphereGeometry( 0.8, 24, 16 ), 1 ), m ), b = new THREE.Mesh( full( new THREE.BoxGeometry( 1.2, 1.2, 1.2, 4, 4, 4 ), 3 ), m ); a.position.x = - 2; b.position.x = 0.2;
+		const i = new THREE.InstancedMesh( full( new THREE.TorusGeometry( 0.4, 0.15, 10, 20 ), 2 ), m, 3 ), t = new THREE.Object3D(); for ( let k = 0; k < 3; k ++ ) { t.position.set( 2, k - 0.6, 0 ); t.updateMatrix(); i.setMatrixAt( k, t.matrix ); }
+		for ( const o of [ a, b, i ] ) { o.castShadow = o.receiveShadow = true; scene.add( o ); }
+		return { scene, camera: camera( 0, 2, 7 ), steps: 3, step( k ) { if ( k === 1 ) { const x = a.geometry.attributes.aA; x.array.fill( 1 ); x.needsUpdate = true; const y = b.geometry.attributes.aE; y.array.fill( 0 ); y.needsUpdate = true; } if ( k === 2 ) b.geometry.setAttribute( 'aA', new THREE.Float32BufferAttribute( new Float32Array( b.geometry.attributes.position.count ).fill( - 0.8 ), 1 ) ); } };
+
+	},
+
+	'colours as half floats, some far too bright'( { gl } ) { // three to a vertex, which WebGPU wants padded; the shader divides them again
+
+		const scene = world( gl ); sun( scene ); const halves = ( g, k ) => { const n = g.attributes.position.count, a = new Float16Array( n * 3 ); for ( let i = 0; i < n * 3; i ++ ) a[ i ] = k * ( 0.5 + 0.5 * Math.sin( i * 0.37 ) ); g.setAttribute( 'color', new THREE.BufferAttribute( a, 3 ) ); return g; };
+		[ 1, 300, 15000 ].forEach( ( k, i ) => { const m = new THREE.MeshStandardMaterial( { vertexColors: true, normalMap: bumps(), map: checks( true ) } ); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <opaque_fragment>', `outgoingLight *= ${ ( 1 / k ).toFixed( 8 ) };\n#include <opaque_fragment>` ); }; const o = new THREE.InstancedMesh( halves( new THREE.CylinderGeometry( 0.5, 0.7, 2, 24, 8 ), k ), m, 2 ), t = new THREE.Object3D(); for ( let j = 0; j < 2; j ++ ) { t.position.set( i * 2 - 2, 0, j * - 1.5 ); t.updateMatrix(); o.setMatrixAt( j, t.matrix ); o.setColorAt( j, new THREE.Color( 1, 1 - j * 0.4, 1 ) ); } scene.add( o ); } );
+		return { scene, camera: camera( 0, 2, 6 ) };
+
+	},
+
+	'leaves with holes, two suns, one of them for a layer'( { gl } ) { // a city's trees: cut out by alpha, their shadow by three's own material; the far sun's map has only what is in layer 3
+
+		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ).intensity = 1.2; ground( scene );
+		const far = new THREE.DirectionalLight( 0xffccaa, 1.5 ); far.position.set( - 6, 6, 2 ); far.castShadow = true; far.shadow.mapSize.set( 512, 512 ); Object.assign( far.shadow.camera, { left: - 9, right: 9, top: 9, bottom: - 9, near: 1, far: 30 } ); far.shadow.camera.layers.set( 3 ); far.shadow.bias = - 0.003; scene.add( far );
+		const holes = noise( 64, ( x, y ) => [ 90, 190, 80, Math.hypot( x % 0.25 - 0.125, y % 0.25 - 0.125 ) < 0.08 ? 255 : 20 ] ), tint = s => { s.fragmentShader = s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.7 + 0.3 * sin( vViewPosition.y * 9.0 );' ); };
+		const leaf = o => { const m = new THREE.MeshStandardMaterial( { map: holes, alphaTest: 0.35, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide, ...o } ); m.onBeforeCompile = tint; return m; };
+		const many = ( m, x ) => { const i = new THREE.InstancedMesh( new THREE.PlaneGeometry( 1.4, 1.4 ), m, 5 ), t = new THREE.Object3D(); for ( let k = 0; k < 5; k ++ ) { t.position.set( x + Math.sin( k * 2 ) * 0.5, 0.1 + k * 0.2, Math.cos( k * 2 ) * 0.5 ); t.rotation.set( k, k * 2, 0 ); t.updateMatrix(); i.setMatrixAt( k, t.matrix ); } i.castShadow = i.receiveShadow = true; scene.add( i ); return i; };
+		many( leaf( {} ), - 2 ); many( leaf( { alphaToCoverage: true } ), 0 ).layers.enable( 3 ); many( leaf( { alphaTest: 0, transparent: true } ), 2 ).layers.enable( 3 );
+		const box = new THREE.Mesh( new THREE.BoxGeometry( 0.5, 1, 0.5 ), leaf( { map: null, alphaTest: 0 } ) ); box.position.set( 3.4, - 0.7, 1 ); box.castShadow = true; box.layers.enable( 3 ); scene.add( box );
+		return { scene, camera: camera( 0, 4, 7 ), steps: 2, step( k ) { if ( k ) far.intensity = 3; } };
+
+	},
+
 	'patches inside the lighting'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );
@@ -126,6 +159,14 @@ export const cases = {
 		const c = new THREE.BoxGeometry( 0.4, 1.4, 0.4, 1, 6, 1 ), n = c.attributes.position.count, w = new Float32Array( n * 4 ), q = new Uint16Array( n * 4 ); for ( let i = 0; i < n; i ++ ) { const y = c.attributes.position.getY( i ) / 1.4 + 0.5; w.set( [ 1 - y, y, 0, 0 ], i * 4 ); q.set( [ 0, 1, 0, 0 ], i * 4 ); } c.setAttribute( 'skinIndex', new THREE.BufferAttribute( q, 4 ) ); c.setAttribute( 'skinWeight', new THREE.BufferAttribute( w, 4 ) );
 		const a = new THREE.Bone(), b = new THREE.Bone(); a.add( b ); const s = new THREE.SkinnedMesh( c, m ); s.add( a ); s.bind( new THREE.Skeleton( [ a, b ] ) ); put( s, 1.4, 1 );
 		return { scene, camera: camera( 0, 2.5, 7 ), steps: 2, step( k ) { b.rotation.z = 0.4 + k * 0.5; b.position.x = - 0.2; if ( k ) { for ( const s of kept ) s.uniforms.uMix.value = 0.8; own.uniforms.k.value = 0.7; } } };
+
+	},
+
+	'on the screen and in a target'( { gl } ) { // one material, two programs: WebGL writes sRGB, tone mapped, to the screen and plain numbers into a target, and drew into the target last
+
+		const scene = world( gl ); gl.toneMapping = THREE.ACESFilmicToneMapping; sun( scene ); ground( scene ); const m = new THREE.MeshStandardMaterial( { color: 0x336622 } ); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.7 + 0.3 * sin( vViewPosition.x * 9.0 );' ); };
+		grid( scene, [ m, new THREE.ShaderMaterial( { vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: 'varying vec2 vUv; void main() { gl_FragColor = vec4( vUv * 0.3, 0.1, 1.0 );\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' } ) ] );
+		const t = new THREE.WebGLRenderTarget( 64, 64, { type: THREE.HalfFloatType } ), c = camera(); return { scene, camera: c, steps: 2, between() { gl.setRenderTarget( t ); gl.render( scene, c ); gl.setRenderTarget( null ); } };
 
 	},
 

@@ -1,10 +1,13 @@
 // The WebGPU side of attach.js. A spike: what it declines is in `vet*`, each with its reason in `report()`.
 // three/webgpu and ShaderChunk are handed in by attach.js: imported here they would make Rollup cut the built files differently.
 import { GLSLMaterials, NOT_YET } from './glsl/GLSLMaterials.js';
+import { recordShown, userRan } from '../../wasm/record.js';
 import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, ExternalTexture, PointLight, FloatType, RedFormat, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
 
 const SCREEN = {}, RESCAN = 60, SOON = 6, LATER = 300, CLEAN = 200 /* renders */, OWN_SHADOW = 'customDepthMaterial: ', ONLY_SHADOW = 1 << 31; // a layer that only the cameras of shadows see
 const _toGL = /*@__PURE__*/ new Matrix4(), _v2 = new Vector2(), _v2b = new Vector2(), _v4 = new Vector4(), _color = new Color(), _toGPU = /*@__PURE__*/ new Matrix4().set( 1, 0, 0, 0, 0, - 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 ); // depth from 0 to 1, and upside down: the samples of a pixel lie mirrored in y in the two, and so its edges come out as WebGL's
+
+const writesNothing = m => m.colorWrite === false && m.depthWrite === false;
 
 class Twin {
 
@@ -57,12 +60,12 @@ class Twin {
 		const library = gpu.library, from = library.fromMaterial;
 		library.fromMaterial = m => m.isLineMaterial === true && lineMaterial( this.GPU, m ) || from.call( library, m ) || new this.GPU.MeshBasicNodeMaterial(); // the picture of this one is thrown away
 
-		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.install( gpu );
+		const glsl = this.glsl = new GLSLMaterials( this.GPU, this.R ); const { wants } = glsl; glsl.wants = m => m.isLineMaterial !== true && wants.call( glsl, m ); glsl.lend = v => this.lent( v ); glsl.always = 4 << 20; glsl.install( gpu );
 		for ( const [ k, n ] of [ [ 'copyTextureToTexture', 1 ], [ 'copyFramebufferToTexture', 0 ] ] ) { const R = this.R, f = R[ k ]; R[ k ] = ( ...a ) => { const t = a[ n ] && a[ n ].renderTarget; if ( t ) this.touched( t ); return f.apply( R, a ); }; }
 	 this.gate.translate = this.gate.translate || ( ( m, o, scene ) => glsl.translate( m, o, scene ) );
 
 		const lists = gpu._renderLists, { get } = lists, none = gpu.lighting.createNode();
-		lists.get = ( ...a ) => { const l = get.apply( lists, a ); if ( l.twin !== true ) { l.twin = true; const push = l.pushLight; l.pushLight = light => { if ( this.dark === false ) push.call( l, this.slots.get( light ) || light ); }; } return l; };
+		lists.get = ( ...a ) => { const l = get.apply( lists, a ); if ( l.twin !== true ) { l.twin = true; const push = l.pushLight; l.pushLight = light => { if ( this.dark === false && this.GPU.knows( light ) === true ) push.call( l, this.slots.get( light ) || light ); }; } return l; };
 		this.unlit = m => isUnlit( m ) ? none : null; // for lights.js: what no light falls on is not built anew when a light comes or goes
 
 		const nodes = gpu._nodes; // also when compiling, which goes on between frames
@@ -129,16 +132,26 @@ class Twin {
 
 	dispose() { this.dead = 'disposed'; this.device.removeEventListener( 'uncapturederror', this.failed ); this.ctx.deleteTexture( this.texture ); this.ctx.deleteProgram( this.program ); this.gpu.dispose(); }
 
+	/** A light's map. An app may have a function of its own in place of WebGL's shadowMap.render(), which shows and hides objects for the shadow of each light: it is called here too, light by light. */
+	castShadow( node, frame ) {
+
+		const map = this.R.shadowMap, { light } = node; if ( map.render === map._render || map.render.__3rsObserver === true ) { node.renderShadow( frame ); return; }
+		let done = false; map._instead = lights => { if ( lights.includes( light ) ) { done = true; recordShown(); userRan(); node.renderShadow( frame ); } };
+		recordShown(); try { map.render( [ light ], frame.scene, frame.camera._app || frame.camera ); } finally { map._instead = null; userRan(); }
+		if ( done === false ) node.renderShadow( frame );
+
+	}
+
 	// ---- what WebGPU is not given
 
 	// what one object can be taken out for, and drawn by WebGL into the same picture ( see mix )
 	vetMaterial( m, o ) {
 
-		if ( m.isShaderMaterial === true && m.isLineMaterial !== true || m.onBeforeCompile !== Material.prototype.onBeforeCompile ) return this.translate( m, o );
+		if ( m.transmission > 0 ) return 'transmission';
+		if ( this.glsl.all === true && m.isNodeMaterial !== true && m.isLineMaterial !== true || m.isShaderMaterial === true && m.isLineMaterial !== true || m.onBeforeCompile !== Material.prototype.onBeforeCompile ) return this.translate( m, o );
 		if ( m.isLineMaterial === true ) return m.worldUnits || m.alphaToCoverage ? 'LineMaterial with worldUnits or alphaToCoverage' : null;
 		if ( m.onBeforeCompile !== Material.prototype.onBeforeCompile ) return 'onBeforeCompile';
 		if ( this.gpu.library.getMaterialNodeClass( m.type ) === null ) return m.type + ( m.name ? ' ' + m.name : '' );
-		if ( m.transmission > 0 ) return 'transmission';
 		if ( m.isPointsMaterial === true && ( m.size !== 1 || m.sizeAttenuation === true ) ) return 'size of points';
 		if ( this.R.localClippingEnabled === true && m.clippingPlanes !== null && m.clippingPlanes.length > 0 ) return 'clippingPlanes of a material';
 		for ( const k in m ) { const t = m[ k ]; if ( t !== null && typeof t === 'object' && t.isTexture === true && t.isRenderTargetTexture === true && ! ( k === 'envMap' && t.isPMREMTexture === true && m.isMeshStandardMaterial === true ) ) return 'a render target as ' + k; }
@@ -157,7 +170,7 @@ class Twin {
 
 		if ( o.isLineLoop === true ) return 'LineLoop';
 		if ( o.customDepthMaterial !== undefined || o.customDistanceMaterial !== undefined ) { const why = this.glsl.caster( o, this.points ); if ( why !== null ) return OWN_SHADOW + why; }
-		if ( o.isLight === true && this.GPU.knows( o ) === false ) return o.type;
+		if ( o.isLight === true && this.glsl.all !== true && this.GPU.knows( o ) === false ) return o.type;
 		return null;
 
 	}
@@ -177,7 +190,7 @@ class Twin {
 		// a list that an app puts together anew for each render holds the same things as the one before: what has just been found good is not walked again
 		const { all: { clean } } = known, kind = ( scene.fog !== null ? 1 : 0 ) + ( scene.environment !== null ? 2 : 0 ) + ( scene.overrideMaterial !== null ? 4 : 0 ), good = []; let skipped = 0;
 		this.scanned = scene; known.lights.length = 0; known.lit = []; known.rest.clear(); known.inside.clear(); known.mixed.clear(); known.hidden.clear();
-		if ( this.gate.chunksEdited() ) return 'ShaderChunk edited';
+		if ( this.glsl.all !== true && this.gate.chunksEdited() ) this.glsl.all = true; // then what counts is the text WebGL has made of each material, three's own too
 		if ( scene.overrideMaterial !== null ) { const why = this.vetMaterial( scene.overrideMaterial ); if ( why !== null ) return why; }
 		this.points = false; for ( const c of scene.children ) if ( c.isLight === true || clean.has( c ) === false ) c.traverseVisible( l => { if ( l.isPointLight === true && l.castShadow === true ) this.points = true; } );
 		let why = null; const seen = new Set(), all = [];
@@ -204,8 +217,8 @@ class Twin {
 		if ( skipped > 0 && ( why !== null || known.rest.size > 0 ) ) return this.scan( scene, known, true ); // then all count
 		if ( why === null && known.rest.size > 0 ) { why = this.mixable( scene, known, all ); if ( why !== null ) why = [ ...known.mixed ].join( ', ' ) + ' ( ' + why + ' )'; }
 		if ( why !== null ) return why;
-		if ( scene.fog !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( m.premultipliedAlpha === true && m.fog === true ) return 'premultipliedAlpha in fog';
-		if ( scene.environment !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( ( m.isMeshLambertMaterial || m.isMeshPhongMaterial ) && ! m.envMap ) return 'scene.environment on MeshLambertMaterial or MeshPhongMaterial';
+		if ( scene.fog !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( m.premultipliedAlpha === true && m.fog === true && this.glsl.wants( m ) === false ) return 'premultipliedAlpha in fog';
+		if ( scene.environment !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( ( m.isMeshLambertMaterial || m.isMeshPhongMaterial ) && ! m.envMap && this.glsl.wants( m ) === false ) return 'scene.environment on MeshLambertMaterial or MeshPhongMaterial';
 		for ( const c of good ) clean.set( c, { kind, turn: this.turn } );
 		return null;
 
@@ -216,12 +229,12 @@ class Twin {
 
 		const { rest, inside } = known;
 		if ( scene.overrideMaterial !== null ) return 'with an overrideMaterial';
-		for ( const o of all ) for ( const m of [ o.material ].flat() ) if ( m && ( m.transparent === true || m.depthWrite === false || m.depthTest === false || m.blending !== NormalBlending && m.blending !== NoBlending ) ) rest.add( o );
+		for ( const o of all ) for ( const m of [ o.material ].flat() ) if ( m && writesNothing( m ) === false && ( m.transparent === true || m.depthWrite === false || m.depthTest === false || m.blending !== NormalBlending && m.blending !== NoBlending ) ) rest.add( o );
 		if ( rest.size === all.length ) return 'nothing is left for WebGPU';
 		for ( const o of rest ) {
 
 			const ms = [ o.material ].flat();
-			if ( ms.some( m => m.transparent === false && m.depthTest === false ) ) return 'without a depth test';
+			if ( ms.some( m => m.transparent === false && m.depthTest === false && writesNothing( m ) === false ) ) return 'without a depth test';
 			for ( const c of o.children ) c.traverse( d => { if ( d.isLight === true || d.material !== undefined && rest.has( d ) === false ) inside.add( d ); } );
 			for ( let p = o.parent; p !== null; p = p.parent ) if ( p.isGroup === true && p.renderOrder !== 0 ) return 'renderOrder of a group';
 
@@ -467,7 +480,7 @@ class Twin {
 			if ( to === undefined ) {
 
 				to = new PointLight(); to.castShadow = true; to.matrixAutoUpdate = to.matrixWorldAutoUpdate = false; to.of = { light: null, size: shadow.mapSize.x };
-				to.shadow.camera.coordinateSystem = WebGPUCoordinateSystem; this.mine( to.shadow ).inside = true; this.glsl.pointCameras.set( to.shadow.camera, true ); slots.push( to );
+				to.shadow.camera.coordinateSystem = WebGPUCoordinateSystem; this.mine( to.shadow ).inside = true; this.glsl.lightOfCamera.set( to.shadow.camera, to ); slots.push( to );
 
 			} else this.slots.delete( to.of.light );
 			to.of.light = light; this.slots.set( light, to ); this.mine( shadow ).gpuOwes = true; this.count.casters ++;
