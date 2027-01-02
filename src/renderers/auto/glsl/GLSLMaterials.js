@@ -14,13 +14,13 @@ import { expandLoops } from './lightLoops.js';
 import { WebGLMaterials } from '../../webgl/WebGLMaterials.js';
 import { WebGLLights } from '../../webgl/WebGLLights.js';
 import { getDFGLUT } from '../../shaders/DFGLUTData.js';
-import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap, FrontSide, BackSide, DoubleSide } from '../../../Three.Core.js';
+import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap, FrontSide, BackSide, DoubleSide, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, HalfFloatType, FloatType } from '../../../Three.Core.js';
 
 const W = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool', vec2: 'vec2<f32>', vec3: 'vec3<f32>', vec4: 'vec4<f32>', ivec2: 'vec2<i32>', ivec3: 'vec3<i32>', ivec4: 'vec4<i32>', uvec2: 'vec2<u32>', uvec3: 'vec3<u32>', uvec4: 'vec4<u32>' };
 const COUNT = { float: 1, int: 1, uint: 1, bool: 1, vec2: 2, ivec2: 2, uvec2: 2, vec3: 3, ivec3: 3, uvec3: 3, vec4: 4, ivec4: 4, uvec4: 4, mat2: 4, mat3: 9, mat4: 16 };
 const LIGHTS = { ambientLightColor: 'ambient', sunLights: 'sun', sunLightShadows: 'sunShadow', sunShadowMap: 'sunShadowMap', sunShadowMatrix: 'sunShadowMatrix', sunShadowCascade: 'sunShadowCascade', directionalLights: 'directional', directionalLightShadows: 'directionalShadow', directionalShadowMap: 'directionalShadowMap', directionalShadowMatrix: 'directionalShadowMatrix',
 	spotLights: 'spot', spotLightShadows: 'spotShadow', spotShadowMap: 'spotShadowMap', spotLightMatrix: 'spotLightMatrix', spotLightMap: 'spotLightMap', rectAreaLights: 'rectArea', ltc_1: 'rectAreaLTC1', ltc_2: 'rectAreaLTC2', pointLights: 'point', pointLightShadows: 'pointShadow', pointShadowMap: 'pointShadowMap', pointShadowMatrix: 'pointShadowMatrix', hemisphereLights: 'hemi' };
-const _m4 = new Matrix4(), SHADOW_SIDE = { [ FrontSide ]: BackSide, [ BackSide ]: FrontSide, [ DoubleSide ]: DoubleSide };
+const COPIES = 3, _m4 = new Matrix4(), SHADOW_SIDE = { [ FrontSide ]: BackSide, [ BackSide ]: FrontSide, [ DoubleSide ]: DoubleSide };
 
 const array = t => { const m = /^(.*)\[(\d+)\]$/.exec( t ); return m && { of: m[ 1 ], n: Number( m[ 2 ] ) }; };
 
@@ -55,11 +55,11 @@ export class GLSLMaterials {
 
 	constructor( GPU, renderer ) {
 
-		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, shadows: 0, ms: 0 };
+		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, shadows: 0, copies: 0, ms: 0 };
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
-		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.pointCameras = new WeakMap(); this.stand = new WeakMap(); // texture of WebGL -> one that WebGPU can read
+		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.pointCameras = new WeakMap(); this.draws = new WeakMap(); this.own = () => false; /* caller: is this texture drawn by WebGPU itself */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
 
 	}
 
@@ -94,6 +94,8 @@ export class GLSLMaterials {
 		if ( o.isBatchedMesh === true ) return 'BatchedMesh'; if ( o.morphTargetInfluences !== undefined && e.data.vertex.textures.some( t => t.name === 'morphTargetsTexture' ) ) return 'morph targets';
 		if ( this.R.localClippingEnabled === true && m.clippingPlanes && m.clippingPlanes.length > 0 || this.R.clippingPlanes.length > 0 ) return 'clippingPlanes';
 		if ( m.wireframe === true ) return 'wireframe';
+		const buffers = new Set(); for ( const g of e.data.vertex.inputs ) { const a = g.name === 'instanceMatrix' || g.name === 'instanceColor' && o.isInstancedMesh === true ? o[ g.name ] : o.geometry.getAttribute( g.name ); if ( a ) buffers.add( a.isInterleavedBufferAttribute === true ? a.data : a ); }
+		if ( buffers.size > this.maxBuffers ) return `${ buffers.size } vertex buffers`;
 		const { uniforms, __version } = this.R.properties.get( m ); if ( __version !== m.version ) return NOT_YET;
 		for ( const s of [ e.data.vertex, e.data.fragment ] ) {
 
@@ -131,8 +133,26 @@ export class GLSLMaterials {
 		const root = t.name.replace( /\[.*/, '' ); if ( /^(boneTexture|dfgLUT|ltc_[12])$/.test( t.name ) ) return null;
 		if ( LIGHTS[ root ] ) return this.R.shadowMap.type === VSMShadowMap && /Shadow/.test( root ) ? 'VSM shadows' : null;
 		if ( root === 'envMap' && ( m.envMap || scene && scene.environment ) ) v = m.envMap || scene.environment;
-		if ( v && v.isRenderTargetTexture === true && this.stand.has( v ) === false ) return `${ t.name } is drawn by WebGL`;
+		if ( v && v.isRenderTargetTexture === true && this.own( v ) === false ) { const why = this.copy( v ); if ( why !== null ) return `${ t.name } ${ why }`; }
 		if ( v && v.isVideoTexture === true ) return `${ t.name } is a video`; return null;
+
+	}
+
+	// Pictures that WebGL has drawn and WebGPU cannot see. Many apps draw some once, at the start ( noise, maps of the ground ): those are read back. What is drawn again and again is refused.
+
+	/** For the caller: WebGL has drawn into this target. */
+	drawn( target ) { if ( target !== null ) this.draws.set( target, ( this.draws.get( target ) || 0 ) + 1 ); }
+
+	copy( v ) { // null: `stand` has it as it is now
+
+		const target = v.renderTarget, n = target ? this.draws.get( target ) || 0 : 0, old = this.stand.get( v ); if ( old !== undefined && ( old.n === undefined || old.n === n ) ) return null;
+		const C = { [ RGBAFormat ]: 4, [ RGFormat ]: 2, [ RedFormat ]: 1 }[ v.format ], A = { [ UnsignedByteType ]: Uint8Array, [ HalfFloatType ]: Uint16Array, [ FloatType ]: Float32Array }[ v.type ];
+		if ( ! target || target.isWebGLCubeRenderTarget === true || v.isCubeTexture === true || v.isDepthTexture === true || target.depth > 1 || v.mapping === 306 || C === undefined || A === undefined ) return 'is drawn by WebGL';
+		if ( n > COPIES ) return 'is drawn by WebGL again and again';
+		const { width, height } = target, data = new A( width * height * C ), i = Math.max( 0, target.textures.indexOf( v ) );
+		if ( this.R.properties.get( target ).__webglFramebuffer !== undefined ) this.R.readRenderTargetPixels( target, 0, 0, width, height, data, undefined, i );
+		let t = old && old.texture; if ( t && t.image.width === width && t.image.height === height ) t.image.data = data; else { if ( t ) t.dispose(); t = new DataTexture( data, width, height, v.format, v.type ); for ( const k of [ 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'colorSpace', 'generateMipmaps', 'unpackAlignment' ] ) t[ k ] = v[ k ]; t.unpackAlignment = 1; v.addEventListener( 'dispose', () => t.dispose() ); }
+		t.needsUpdate = true; this.stand.set( v, { n, texture: t } ); this.counts.copies ++; return null;
 
 	}
 
@@ -146,6 +166,7 @@ export class GLSLMaterials {
 	install( gpu ) {
 
 		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
+		this.maxBuffers = gpu.backend.device ? gpu.backend.device.limits.maxVertexBuffers : 8;
 		const { renderObject } = gpu, glsl = this;
 		gpu.renderObject = function ( object, scene, camera, geometry, material, ...rest ) { // the shadow of an object with a material of its own for that, as WebGLShadowMap has it
 
@@ -307,7 +328,7 @@ function nodeClasses( GPU, glsl ) {
 
 				if ( t.name === 'boneTexture' ) continue;
 				let v = t.light !== undefined ? t.index < 0 ? lights[ t.light ] : lights[ t.light ][ t.index ] : valueOf( u, t.name );
-				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment ) || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && v.isRenderTargetTexture === true && t.light === undefined ) { const s = glsl.stand.get( v ); if ( s === undefined ) { glsl.fail( m, `${ t.name } is drawn by WebGL` ); continue; } v = s; }
+				if ( t.root === 'envMap' && this.pmrem !== undefined ) { this.pmrem.value = glsl.stand.get( m.envMap || scene.environment )?.texture || m.envMap || scene.environment; v = this.pmrem._texture.value; } else if ( v && v.isRenderTargetTexture === true && t.light === undefined && glsl.own( v ) === false ) { const why = glsl.copy( v ); if ( why !== null ) { glsl.fail( m, `${ t.name } ${ why }` ); continue; } v = glsl.stand.get( v ).texture; }
 				if ( v !== null && v !== undefined && v.isTexture !== true && v.texture ) v = v.texture;
 				t.node.value = v || glsl.empty[ t.shape ];
 
@@ -330,7 +351,7 @@ function nodeClasses( GPU, glsl ) {
 
 				// the shadow maps are drawn by three's nodes for shadows. One of each light, shared with other materials
 				if ( builder.renderer.shadowMap.enabled === true && d.packed.concat( data.vertex.packed ).some( g => /Shadow/.test( g.name ) ) ) { const { context } = builder, nodes = ( builder.context = { ...context, materialLightings: [] }, builder.lightsNode.getLightNodes( builder ) ); builder.context = context; for ( const n of nodes ) if ( n.light.castShadow === true && n.light.shadow ) { if ( n.shadowNode === null || n.shadowNode === undefined ) n.setupShadow( builder ); if ( n.shadowNode ) n.shadowNode.build( builder ); } }
-				if ( data.pmrem && d.textures.some( t => t.name === 'envMap' ) ) { const source = m.envMap || scene.environment; if ( source ) { values.pmrem = new PMREMNode( glsl.stand.get( source ) || source, vec3( 0, 1, 0 ), float( 0 ) ); values.pmrem.build( builder ); } }
+				if ( data.pmrem && d.textures.some( t => t.name === 'envMap' ) ) { const source = m.envMap || scene.environment; if ( source ) { values.pmrem = new PMREMNode( glsl.stand.get( source )?.texture || source, vec3( 0, 1, 0 ), float( 0 ) ); values.pmrem.build( builder ); } }
 				values.bind( glsl.R.properties.get( m ).uniforms, glsl.lightState( { renderId: - 2, renderer: builder.renderer, scene, camera: builder.camera } ), m, { scene } ); // their kind decides the text
 
 			}

@@ -51,6 +51,16 @@ export const cases = {
 
 	},
 
+	'pictures drawn once by WebGL'( { gl } ) { // an app's noise and ground maps, drawn at the start into targets, one of them anew later
+
+		const scene = world( gl ), bake = ( w, h, type, code, mips ) => { const t = new THREE.WebGLRenderTarget( w, h, { type, depthBuffer: false, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping } ), s = new THREE.Scene(), c = new THREE.Camera(), m = new THREE.ShaderMaterial( { uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }', fragmentShader: 'uniform float k; varying vec2 vUv; void main() { ' + code + ' }' } ); s.add( new THREE.Mesh( new THREE.PlaneGeometry( 2, 2 ), m ) ); const draw = k => { m.uniforms.k.value = k; gl.setRenderTarget( t ); gl.render( s, c ); gl.setRenderTarget( null ); }; draw( 0 ); return { t, draw }; };
+		const A = bake( 128, 64, THREE.UnsignedByteType, 'gl_FragColor = vec4( vUv.y > 0.7 ? vec3( 1.0, 0.2, 0.1 ) : vec3( vUv, k ), vUv.x < 0.3 && vUv.y < 0.3 ? 0.0 : 1.0 );', true ), B = bake( 32, 32, THREE.HalfFloatType, 'gl_FragColor = vec4( 2.0 * vUv.x, step( 0.5, vUv.y ), k, 1.0 );', false ); sun( scene );
+		const patched = new THREE.MeshStandardMaterial( { map: A.t.texture, alphaTest: 0.5, side: THREE.DoubleSide } ); patched.onBeforeCompile = s => { s.uniforms.uB = { value: B.t.texture }; s.fragmentShader = 'uniform sampler2D uB;\n' + s.fragmentShader.replace( '#include <emissivemap_fragment>', 'totalEmissiveRadiance += texture2D( uB, vMapUv * 2.0 ).rgb * 0.3;' ); };
+		for ( let i = 0; i < 2; i ++ ) { const o = new THREE.Mesh( new THREE.PlaneGeometry( 3, 3 ), patched ); o.position.x = i * 3.2 - 1.6; scene.add( o ); }
+		return { scene, camera: camera( 0, 1, 7 ), steps: 3, drawn: [ A.t, B.t ], step( k ) { if ( k === 2 ) { A.draw( 1 ); B.draw( 1 ); } } };
+
+	},
+
 	'patches inside the lighting'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );
