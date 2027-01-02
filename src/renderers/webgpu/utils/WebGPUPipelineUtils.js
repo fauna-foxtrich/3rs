@@ -194,6 +194,7 @@ class WebGPUPipelineUtils {
 		const fragmentModule = backend.get( fragmentProgram ).module;
 
 		const primitiveState = this._getPrimitiveState( object, geometry, material );
+		if ( renderObject.camera._app !== undefined && material.isLineMaterial !== true ) primitiveState.frontFace = primitiveState.frontFace === GPUFrontFace.CW ? GPUFrontFace.CCW : GPUFrontFace.CW; // 3rs: renderers/auto draws upside down; the corners of fat lines are laid out on the screen, in an order that stays
 		const depthCompare = this._getDepthCompare( material );
 		const depthStencilFormat = utils.getCurrentDepthStencilFormat( renderObject.context );
 

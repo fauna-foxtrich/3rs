@@ -2611,7 +2611,7 @@ class WebGPUBackend extends Backend {
 			utils.getCurrentColorSpace( renderContext ), utils.getCurrentColorFormats( renderContext ).join(), utils.getCurrentDepthStencilFormat( renderContext ),
 			utils.getPrimitiveTopology( object, material ), utils.getStripIndexFormat( object, geometry ),
 			this.attributeUtils.getVertexBufferLayoutCacheKey( renderObject ),
-			renderObject.clippingContextCacheKey
+			renderObject.clippingContextCacheKey + ( renderObject.camera._app !== undefined ? ' upside down' : '' ) // 3rs: renderers/auto
 		].join();
 
 	}

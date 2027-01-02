@@ -3,7 +3,7 @@
 import { ColorManagement, Scene, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, NormalBlending, Color, Matrix4, Vector2, Vector4, Material, ShaderMaterial, Mesh, PlaneGeometry, RenderTarget, Texture, PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem, NoToneMapping, NoColorSpace, SRGBColorSpace, SRGBTransfer, NoBlending, NearestFilter, HalfFloatType, UnsignedByteType, RGBAFormat, PCFShadowMap, PCFSoftShadowMap, AlwaysDepth } from '../../Three.Core.js';
 
 const SCREEN = {}, RESCAN = 60;
-const _v2 = new Vector2(), _v2b = new Vector2(), _v4 = new Vector4(), _color = new Color(), _toGPU = /*@__PURE__*/ new Matrix4().set( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 );
+const _v2 = new Vector2(), _v2b = new Vector2(), _v4 = new Vector4(), _color = new Color(), _toGPU = /*@__PURE__*/ new Matrix4().set( 1, 0, 0, 0, 0, - 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 ); // depth from 0 to 1, and upside down: the samples of a pixel lie mirrored in y in the two, and so its edges come out as WebGL's
 
 class Twin {
 
@@ -477,7 +477,7 @@ class Twin {
 		const g = this.ctx, R = this.R;
 		g.bindFramebuffer( g.FRAMEBUFFER, null ); g.useProgram( this.program ); g.bindVertexArray( this.vao );
 		g.activeTexture( g.TEXTURE0 ); g.bindTexture( g.TEXTURE_2D, this.texture );
-		g.pixelStorei( g.UNPACK_FLIP_Y_WEBGL, true ); g.pixelStorei( g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true ); g.pixelStorei( g.UNPACK_ALIGNMENT, 4 ); g.pixelStorei( g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE );
+		g.pixelStorei( g.UNPACK_FLIP_Y_WEBGL, false ); g.pixelStorei( g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true ); g.pixelStorei( g.UNPACK_ALIGNMENT, 4 ); g.pixelStorei( g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE );
 		g.texParameteri( g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST ); g.texParameteri( g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST );
 		g.texImage2D( g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, this.canvas );
 		for ( const k of [ g.BLEND, g.DEPTH_TEST, g.CULL_FACE, g.SCISSOR_TEST, g.STENCIL_TEST, g.POLYGON_OFFSET_FILL, g.SAMPLE_ALPHA_TO_COVERAGE ] ) g.disable( k );
@@ -518,7 +518,8 @@ const lit = m => m.isMeshLambertMaterial || m.isMeshToonMaterial || m.isMeshPhon
 
 function canvasTexture( canvas, half ) {
 
-	const map = new Texture( canvas ); map.type = half ? HalfFloatType : UnsignedByteType; map.premultiplyAlpha = true; map.generateMipmaps = false; map.minFilter = map.magFilter = NearestFilter; map.internalFormat = half ? 'RGBA16F' : 'RGBA8';
+	const map = new Texture( canvas ); map.type = half ? HalfFloatType : UnsignedByteType; map.premultiplyAlpha = true; map.flipY = false; // drawn upside down
+	 map.generateMipmaps = false; map.minFilter = map.magFilter = NearestFilter; map.internalFormat = half ? 'RGBA16F' : 'RGBA8';
 	return map;
 
 }

@@ -2642,6 +2642,8 @@ ${ flowData.code }
 	 */
 	getMethod( method, output = null ) {
 
+		if ( method === 'dFdy' && this.renderer.facade ) return 'dpdy'; // 3rs: renderers/auto draws upside down
+
 		let wgslMethod;
 
 		if ( output !== null ) {

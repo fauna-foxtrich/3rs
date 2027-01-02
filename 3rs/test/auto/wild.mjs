@@ -11,12 +11,22 @@ const { PNG } = createRequire( path.join( import.meta.dirname, '../../../package
 // elsewhere: WebGL on the GPU, WebGPU in software ( in Chrome on Linux a picture passes from one to the other this way only ): what is drawn by which, not how fast
 const linux = p => p.launch( { executablePath: '/opt/google/chrome/chrome', headless: 'new', protocolTimeout: 0, env: { PATH: '/usr/bin:/bin', HOME: fs.mkdtempSync( '/tmp/auto-' ) }, args: [ '--enable-unsafe-webgpu', '--use-angle=gl-egl', '--use-gl=angle', ...CHROME ] } );
 const argv = process.argv.slice( 2 ), i = argv.indexOf( '--variants' ), variants = i < 0 ? [ 'stock', 'auto' ] : argv[ i + 1 ].split( ',' );
-if ( process.env.UNTIL ) { const left = Number( process.env.UNTIL ) * 1000 - Date.now(); setTimeout( () => { console.log( 'over the time' ); process.kill( process.pid, 'SIGTERM' ); }, left ); } // with its Chrome
+if ( process.env.UNTIL ) { const left = Number( process.env.UNTIL ) * 1000 - Date.now(); setTimeout( () => { console.log( 'over the time' ); if ( sum ) sum(); process.kill( process.pid, 'SIGTERM' ); }, left ); } // with its Chrome
+let sum = null; // what there is when the time is over
 const rounds = argv.includes( '--time' ) ? Number( argv[ argv.indexOf( '--time' ) + 1 ] ) : 0;
 const mean = a => a.reduce( ( s, x ) => s + x, 0 ) / a.length, mid = a => a.toSorted( ( x, y ) => x - y )[ a.length >> 1 ];
 for ( const name of rounds ? argv.filter( a => APPS[ a ] ) : [] ) {
 
 	const runs = [];
+	sum = () => {
+
+		if ( variants.some( v => ! runs.some( r => r.v === v ) ) ) return;
+		fs.writeFileSync( path.join( process.env.WILD, name, 'auto-times.json' ), JSON.stringify( runs ) );
+		const n = Math.min( ...runs.map( r => r.js.length ) ), all = [ ...Array( n ).keys() ].filter( i => runs.every( r => r.v === 'auto' ? r.sides[ i ] && r.sides[ i ][ 0 ] > 0 : r.calls[ i ] > 0 ) );
+		console.log( `${ name }: ${ all.length } of ${ n } frames, ${ mean( all.map( i => runs.find( r => r.v === 'stock' ).calls[ i ] ) ).toFixed( 0 ) } draws each in stock` );
+		for ( const k of [ 'done', 'js' ] ) for ( const v of variants ) { const rs = runs.filter( r => r.v === v ).map( r => all.map( i => r[ k ][ i ] ) ); console.log( `   ${ k === 'done' ? 'whole frame' : 'JavaScript ' } ${ v.padEnd( 5 ) } mean ${ mid( rs.map( mean ) ).toFixed( 2 ) } ms ( runs ${ rs.map( r => mean( r ).toFixed( 2 ) ).join( ', ' ) } ), median ${ mid( rs.map( mid ) ).toFixed( 2 ) }` ); }
+
+	};
 	for ( let round = 0; round < rounds; round ++ ) for ( let i = 0; i < variants.length; i ++ ) {
 
 		const v = variants[ ( i + round ) % variants.length ], t = Date.now(), r = await session( name, APPS[ name ], v, null, here ? chrome : linux, true );
@@ -24,10 +34,7 @@ for ( const name of rounds ? argv.filter( a => APPS[ a ] ) : [] ) {
 		console.log( `   ${ v }: ${ r.js.length } frames, ${ ( ( Date.now() - t ) / 1000 ).toFixed( 0 ) } s` + ( r.auto || [] ).map( a => a.scenes ? '; ' + a.log.slice( 0, 4 ).join( ' | ' ) + '; ' + a.scenes.map( s => `${ s.why || 'WebGPU ' + s.gpu }${ s.rest ? ` ( ${ s.rest } objects by WebGL: ${ s.mixed.join( ', ' ) } )` : '' }` ).join( '; ' ).slice( 0, 500 ) : '; ' + a.join( ' | ' ) ).join( '' ) + r.notes.filter( n => /BROKE|pageerror/.test( n ) ).join( ' ' ) );
 
 	}
-	fs.writeFileSync( path.join( process.env.WILD, name, 'auto-times.json' ), JSON.stringify( runs ) );
-	const n = Math.min( ...runs.map( r => r.js.length ) ), all = [ ...Array( n ).keys() ].filter( i => runs.every( r => r.v === 'auto' ? r.sides[ i ] && r.sides[ i ][ 0 ] > 0 : r.calls[ i ] > 0 ) );
-	console.log( `${ name }: ${ all.length } of ${ n } frames, ${ mean( all.map( i => runs.find( r => r.v === 'stock' ).calls[ i ] ) ).toFixed( 0 ) } draws each in stock` );
-	for ( const k of [ 'done', 'js' ] ) for ( const v of variants ) { const rs = runs.filter( r => r.v === v ).map( r => all.map( i => r[ k ][ i ] ) ); console.log( `   ${ k === 'done' ? 'whole frame' : 'JavaScript ' } ${ v.padEnd( 5 ) } mean ${ mid( rs.map( mean ) ).toFixed( 2 ) } ms ( runs ${ rs.map( r => mean( r ).toFixed( 2 ) ).join( ', ' ) } ), median ${ mid( rs.map( mid ) ).toFixed( 2 ) }` ); }
+	sum(); sum = null;
 
 }
 for ( const name of rounds ? [] : argv.filter( a => APPS[ a ] ) ) {

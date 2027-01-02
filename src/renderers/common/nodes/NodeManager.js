@@ -577,7 +577,7 @@ class NodeManager extends DataMap {
 
 						} else if ( background.isTexture === true ) {
 
-							const backgroundUV = textureMatrix( background ).mul( vec3( screenUV.flipY(), 1 ) ).xy;
+							const backgroundUV = textureMatrix( background ).mul( vec3( this.renderer.facade ? screenUV : screenUV.flipY(), 1 ) ).xy;
 
 							return texture( background, backgroundUV );
 
