@@ -31,8 +31,9 @@ const make = ( auto, canvas ) => { globalThis.__3RS = { auto }; const r = new TH
 const read = r => { const g = r.getContext(), d = new Uint8Array( W * H * 4 ); g.bindFramebuffer( g.FRAMEBUFFER, null ); g.readPixels( 0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, d ); return d; };
 const byGPU = r => { const t = r._auto && r._auto.twin; return t ? t.report().gpu : 0; };
 async function until( r, c, ok = () => byGPU( r ) > 2 ) { for ( let i = 0; i < 600; i ++ ) { await turn(); r.render( c.s, c.camera ); if ( ok() ) { r.render( c.s, c.camera ); return true; } } return false; }
-const off = a => ( b, what ) => { let n = 0, max = 0; for ( let i = 0; i < a.length; i += 4 ) { const m = Math.max( Math.abs( a[ i ] - b[ i ] ), Math.abs( a[ i + 1 ] - b[ i + 1 ] ), Math.abs( a[ i + 2 ] - b[ i + 2 ] ) ); if ( m > 16 ) n ++; max = Math.max( max, m ); } return { what, n, max }; };
-const plain = shadow => { const c = scene( shadow ), r = make( false ); r.render( c.s, c.camera ); const d = read( r ); r.dispose(); r.forceContextLoss(); return off( d ); };
+const off = a => ( b, what ) => { let n = 0, max = 0; for ( let i = 0; i < a.length; i += 4 ) { const m = Math.max( Math.abs( a[ i ] - b[ i ] ), Math.abs( a[ i + 1 ] - b[ i + 1 ] ), Math.abs( a[ i + 2 ] - b[ i + 2 ] ) ); if ( m > 16 ) n ++; max = Math.max( max, m ); } return { what, n, max, data: [ a, b ] }; };
+// ( the first pictures of a page with a busy GPU can lack objects on Linux by --use-angle=gl-egl, with stock three as well )
+const plain = async shadow => { const c = scene( shadow ), r = make( false ); for ( let i = 0; i < 8; i ++ ) { await turn(); r.render( c.s, c.camera ); } const d = read( r ); r.dispose(); r.forceContextLoss(); return off( d ); };
 
 const owns = [];
 async function own( c ) { // the app's own WebGPURenderer: its picture, by the way of a target
@@ -46,26 +47,26 @@ export const cases = {
 
 	async 'three/webgpu first, then the switch'() {
 
-		const same = plain(), c = scene(), c2 = scene(), o = await own( c2 ), before = off( await o.picture() ), r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'WebGL\'s page' ), before( await o.picture(), 'the app\'s own, after' ) ];
+		const same = await plain(), c = scene(), c2 = scene(), o = await own( c2 ), before = off( await o.picture() ), r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'WebGL\'s page' ), before( await o.picture(), 'the app\'s own, after' ) ];
 		await until( r, c, () => true ); pictures.push( same( read( r ), 'again' ) ); r.dispose(); pictures.push( before( await o.picture(), 'the app\'s own, the other gone' ) ); return { ok, pictures, log: r._auto.log };
 
 	},
 	async 'the switch first, then three/webgpu'() {
 
-		const same = plain(), c = scene(), r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'WebGL\'s page' ) ], c2 = scene(), o = await own( c2 ), before = off( await o.picture() ), n = byGPU( r );
+		const same = await plain(), c = scene(), r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'WebGL\'s page' ) ], c2 = scene(), o = await own( c2 ), before = off( await o.picture() ), n = byGPU( r );
 		for ( let i = 0; i < 80; i ++ ) { await turn(); r.render( c.s, c.camera ); o.r.render( c2.s, c2.camera ); } pictures.push( same( read( r ), 'after' ), before( await o.picture(), 'the app\'s own, after' ) );
 		const late = new THREE.PointLight( 0xff0000, 30 ); late.position.set( 1, 2, 4 ); const still = byGPU( r ) - n; r.dispose(); pictures.push( before( await o.picture(), 'the app\'s own, the other gone' ) ); return { ok: ok && still >= 80, pictures, log: [ ...r._auto.log, still + ' of 80 by WebGPU' ] };
 
 	},
 	async 'one scene for both'() { // the very same objects, lights and materials; no shadow, as stock WebGL stops at a light whose map is a WebGPURenderer's
 
-		const same = plain( false ), c = scene( false ), o = await own( c ), before = off( await o.picture() ); const r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'WebGL\'s page' ), before( await o.picture(), 'the app\'s own, after' ) ];
+		const same = await plain( false ), c = scene( false ), o = await own( c ), before = off( await o.picture() ); const r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'WebGL\'s page' ), before( await o.picture(), 'the app\'s own, after' ) ];
 		for ( let i = 0; i < 20; i ++ ) { await turn(); r.render( c.s, c.camera ); o.r.render( c.s, c.camera ); } pictures.push( same( read( r ), 'again' ) ); r.dispose(); pictures.push( before( await o.picture(), 'the app\'s own, the other gone' ) ); return { ok, pictures, log: r._auto.log };
 
 	},
 	async 'the GPU is lost'() { // the browser says so a frame later; from then on WebGL draws, and a later renderer has WebGPU again
 
-		const same = plain(), c = scene(), r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'before' ) ];
+		const same = await plain(), c = scene(), r = make( on ), ok = await until( r, c ), pictures = [ same( read( r ), 'before' ) ];
 		r._auto.twin.device.destroy(); r.render( c.s, c.camera ); /* nobody knows yet: this one may be blank */
 		await turn(); r.render( c.s, c.camera ); for ( let i = 0; i < 3; i ++ ) { await turn(); r.render( c.s, c.camera ); pictures.push( same( read( r ), 'frame ' + i ) ); }
 		const n = byGPU( r ); await turn(); r.render( c.s, c.camera ); const stays = byGPU( r ) === n, log = [ ...r._auto.log ]; r.dispose();
@@ -74,14 +75,14 @@ export const cases = {
 	},
 	async 'given up and made anew, eight times'() { // what WebGPU had of it goes with the renderer
 
-		const same = plain(), c = scene(), pictures = [], left = [], from = bytes(); let ok = true, most = 0;
+		const same = await plain(), c = scene(), pictures = [], left = [], from = bytes(); let ok = true, most = 0;
 		for ( let i = 0; i < 8; i ++ ) { const r = make( on ); ok = await until( r, c ) && ok; pictures.push( same( read( r ), 'number ' + i ) ); most = Math.max( most, bytes() - from ); r.dispose(); r.forceContextLoss(); await turn(); left.push( bytes() - from ); }
 		return { ok: ok && left.at( - 1 ) <= left[ 0 ] + 64 /* three leaves 8 bytes a renderer: how mipmaps are turned */ && left[ 0 ] < most * 0.05, pictures, log: [ `at most ${ most >> 10 } KiB of WebGPU's, left after each ${ left.map( x => x >> 10 ).join( ', ' ) } KiB ( ${ left.at( - 1 ) - left[ 0 ] } bytes more at the end ); buffers ${ gpuThings.buffers.size }, textures ${ gpuThings.textures.size }, devices ${ gpuThings.devices.length }`, ...[ ...gpuThings.buffers.keys() ].slice( - 2 ).map( b => b.from ) ] };
 
 	},
 	async 'scenes given up, the renderer stays'() {
 
-		const same = plain(), r = make( on ), pictures = [], left = []; let ok = true;
+		const same = await plain(), r = make( on ), pictures = [], left = []; let ok = true;
 		for ( let i = 0; i < 6; i ++ ) { const c = scene(), n = byGPU( r ); ok = await until( r, c, () => byGPU( r ) > n + 2 ) && ok; pictures.push( same( read( r ), 'number ' + i ) ); c.free(); await turn(); left.push( bytes() ); }
 		r.dispose(); return { ok: ok && left.at( - 1 ) <= left[ 2 ] * 1.05, pictures, log: [ `left after each ${ left.map( x => x >> 10 ).join( ', ' ) } KiB` ] };
 
@@ -89,5 +90,6 @@ export const cases = {
 
 };
 window.names = Object.keys( cases );
-window.run = async name => { const { ok, pictures, log } = await cases[ name ]().finally( () => { for ( const r of owns.splice( 0 ) ) r.dispose(); } ), worst = pictures.reduce( ( a, b ) => b.n > a.n ? b : a ); return { name, ok, side: '', differ: '-', over2: '-', over16: worst.n, max: worst.max, of: W * H, edges: 0.004, built: 0, why: [], not: [], log: [ log.join( ' | ' ), ...pictures.map( p => `${ p.what }: ${ p.n } over 16, at most ${ p.max }` ) ] }; };
+const picture = d => { const c = document.createElement( 'canvas' ), x = c.getContext( '2d' ); c.width = W; c.height = H; const i = x.createImageData( W, H ); for ( let y = 0; y < H; y ++ ) i.data.set( d.subarray( y * W * 4, ( y + 1 ) * W * 4 ), ( H - 1 - y ) * W * 4 ); for ( let k = 3; k < i.data.length; k += 4 ) i.data[ k ] = 255; x.putImageData( i, 0, 0 ); return c.toDataURL().split( ',' )[ 1 ]; };
+window.run = async ( name, pictured ) => { const { ok, pictures, log } = await cases[ name ]().finally( () => { for ( const r of owns.splice( 0 ) ) r.dispose(); } ), worst = pictures.reduce( ( a, b ) => b.n > a.n ? b : a ); return { name, ok, side: '', differ: '-', over2: '-', over16: worst.n, max: worst.max, of: W * H, edges: 0.004, built: 0, why: [], not: [], log: [ log.join( ' | ' ), ...pictures.map( p => `${ p.what }: ${ p.n } over 16, at most ${ p.max }` ) ], pictures: pictured ? worst.data.map( picture ) : null }; };
 window.ready = true;
