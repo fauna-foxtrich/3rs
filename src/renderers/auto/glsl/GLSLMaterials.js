@@ -202,6 +202,13 @@ export class GLSLMaterials {
 
 	}
 
+	/** For the caller: something other than a render has put a picture into this target, or cleared it. It is read anew, and does not count as drawn. */
+	changed( target ) {
+
+		if ( target === null ) return; const d = this.draws.get( target ); if ( d === undefined ) this.draws.set( target, { n: 1, at: [] } ); else d.n ++;
+
+	}
+
 	copy( v ) { // null: `stand` has it as it is now
 
 		const lent = this.lend( v ); if ( lent !== null ) { const had = this.stand.get( v ); if ( had !== undefined && had.n >= 0 ) had.texture.dispose(); this.stand.set( v, { n: - 1, texture: lent } ); return null; }
@@ -209,7 +216,7 @@ export class GLSLMaterials {
 		if ( old !== undefined && ( old.n === undefined || old.n === n ) ) return null;
 		const C = { [ RGBAFormat ]: 4, [ RGFormat ]: 2, [ RedFormat ]: 1 }[ v.format ], A = { [ UnsignedByteType ]: Uint8Array, [ HalfFloatType ]: Uint16Array, [ FloatType ]: Float32Array }[ v.type ];
 		if ( ! target || target.isWebGLCubeRenderTarget === true || v.isCubeTexture === true || v.isDepthTexture === true || target.depth > 1 || v.mapping === 306 || C === undefined || A === undefined ) return 'is drawn by WebGL';
-		if ( n > COPIES && target.width * target.height * C * A.BYTES_PER_ELEMENT > this.always && this.R.info.render.frame - d.at[ 0 ] < OFTEN ) return 'is drawn by WebGL again and again';
+		if ( n > COPIES && d.at.length > COPIES && target.width * target.height * C * A.BYTES_PER_ELEMENT > this.always && this.R.info.render.frame - d.at[ 0 ] < OFTEN ) return 'is drawn by WebGL again and again';
 		const from = performance.now(), { width, height } = target, data = new A( width * height * C ), i = Math.max( 0, target.textures.indexOf( v ) );
 		if ( this.R.properties.get( target ).__webglFramebuffer !== undefined ) this.R.readRenderTargetPixels( target, 0, 0, width, height, data, undefined, i );
 		let t = old && old.texture; if ( t && t.image.width === width && t.image.height === height ) t.image.data = data; else { if ( t ) t.dispose(); t = new DataTexture( data, width, height, v.format, v.type ); for ( const k of [ 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'colorSpace', 'generateMipmaps', 'unpackAlignment' ] ) t[ k ] = v[ k ]; t.unpackAlignment = 1; v.addEventListener( 'dispose', () => t.dispose() ); }

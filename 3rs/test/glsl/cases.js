@@ -61,6 +61,16 @@ export const cases = {
 
 	},
 
+	'a picture that comes by a copy, not by a render'( { gl } ) { // the target is sampled while it is empty, filled by copyTextureToTexture, and cleared at last
+
+		const scene = world( gl ), fill = new Uint8Array( 64 * 64 * 4 ); for ( let i = 0; i < 64 * 64; i ++ ) fill.set( [ 255, 4 * ( i % 64 ), 4 * ( i >> 6 ), 255 ], i * 4 );
+		const from = new THREE.DataTexture( fill, 64, 64 ), t = new THREE.WebGLRenderTarget( 64, 64, { depthBuffer: false } ); from.needsUpdate = true; sun( scene ); gl.initRenderTarget( t );
+		const m = new THREE.MeshStandardMaterial( { map: t.texture } ); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.3;' ); };
+		scene.add( new THREE.Mesh( new THREE.PlaneGeometry( 4, 4 ), m ) );
+		return { scene, camera: camera( 0, 1, 7 ), steps: 3, step( k ) { if ( k === 1 ) gl.copyTextureToTexture( from, t.texture ); if ( k === 2 ) { gl.setRenderTarget( t ); gl.setClearColor( 0x00ff00 ); gl.clear(); gl.setRenderTarget( null ); gl.setClearColor( 0x000000 ); } } };
+
+	},
+
 	'more attributes than vertex buffers'( { gl } ) { // eleven of them, and with instances, and one shader for two geometries; WebGPU has eight buffers
 
 		const scene = world( gl ), names = [ 'aA', 'aB', 'aC', 'aD', 'aE', 'aF', 'aG' ]; gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );
