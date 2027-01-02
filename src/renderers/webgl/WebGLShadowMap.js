@@ -112,6 +112,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 	this.type = PCFShadowMap;
 	let _previousType = this.type;
 
+	this._getDepthMaterial = getDepthMaterial; // 3rs: for a WebGPURenderer beside this one ( src/renderers/auto/glsl/GLSLMaterials.js )
+
 	this.render = function ( lights, scene, camera ) {
 
 		if ( scope.enabled === false ) return;

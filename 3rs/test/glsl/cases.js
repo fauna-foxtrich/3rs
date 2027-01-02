@@ -73,6 +73,19 @@ export const cases = {
 
 	},
 
+	'leaves with holes, two suns, one of them for a layer'( { gl } ) { // a city's trees: cut out by alpha, their shadow by three's own material; the far sun's map has only what is in layer 3
+
+		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ).intensity = 1.2; ground( scene );
+		const far = new THREE.DirectionalLight( 0xffccaa, 1.5 ); far.position.set( - 6, 6, 2 ); far.castShadow = true; far.shadow.mapSize.set( 512, 512 ); Object.assign( far.shadow.camera, { left: - 9, right: 9, top: 9, bottom: - 9, near: 1, far: 30 } ); far.shadow.camera.layers.set( 3 ); far.shadow.bias = - 0.003; scene.add( far );
+		const holes = noise( 64, ( x, y ) => [ 90, 190, 80, Math.hypot( x % 0.25 - 0.125, y % 0.25 - 0.125 ) < 0.08 ? 255 : 20 ] ), tint = s => { s.fragmentShader = s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.7 + 0.3 * sin( vViewPosition.y * 9.0 );' ); };
+		const leaf = o => { const m = new THREE.MeshStandardMaterial( { map: holes, alphaTest: 0.35, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide, ...o } ); m.onBeforeCompile = tint; return m; };
+		const many = ( m, x ) => { const i = new THREE.InstancedMesh( new THREE.PlaneGeometry( 1.4, 1.4 ), m, 5 ), t = new THREE.Object3D(); for ( let k = 0; k < 5; k ++ ) { t.position.set( x + Math.sin( k * 2 ) * 0.5, 0.1 + k * 0.2, Math.cos( k * 2 ) * 0.5 ); t.rotation.set( k, k * 2, 0 ); t.updateMatrix(); i.setMatrixAt( k, t.matrix ); } i.castShadow = i.receiveShadow = true; scene.add( i ); return i; };
+		many( leaf( {} ), - 2 ); many( leaf( { alphaToCoverage: true } ), 0 ).layers.enable( 3 ); many( leaf( { alphaTest: 0, transparent: true } ), 2 ).layers.enable( 3 );
+		const box = new THREE.Mesh( new THREE.BoxGeometry( 0.5, 1, 0.5 ), leaf( { map: null, alphaTest: 0 } ) ); box.position.set( 3.4, - 0.7, 1 ); box.castShadow = true; box.layers.enable( 3 ); scene.add( box );
+		return { scene, camera: camera( 0, 4, 7 ), steps: 2, step( k ) { if ( k ) far.intensity = 3; } };
+
+	},
+
 	'patches inside the lighting'( { gl } ) {
 
 		const scene = world( gl ); gl.shadowMap.enabled = true; sun( scene, true ); ground( scene );

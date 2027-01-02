@@ -14,13 +14,13 @@ import { expandLoops } from './lightLoops.js';
 import { WebGLMaterials } from '../../webgl/WebGLMaterials.js';
 import { WebGLLights } from '../../webgl/WebGLLights.js';
 import { getDFGLUT } from '../../shaders/DFGLUTData.js';
-import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, InterleavedBuffer, InstancedInterleavedBuffer, InterleavedBufferAttribute, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap, FrontSide, BackSide, DoubleSide, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, HalfFloatType, FloatType } from '../../../Three.Core.js';
+import { Material, Matrix3, Matrix4, Vector2, Vector3, Vector4, DataTexture, Data3DTexture, DataArrayTexture, CubeTexture, InterleavedBuffer, InstancedInterleavedBuffer, InterleavedBufferAttribute, RepeatWrapping, MirroredRepeatWrapping, WebGPUCoordinateSystem, VSMShadowMap, BackSide, DoubleSide, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, HalfFloatType, FloatType } from '../../../Three.Core.js';
 
 const W = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool', vec2: 'vec2<f32>', vec3: 'vec3<f32>', vec4: 'vec4<f32>', ivec2: 'vec2<i32>', ivec3: 'vec3<i32>', ivec4: 'vec4<i32>', uvec2: 'vec2<u32>', uvec3: 'vec3<u32>', uvec4: 'vec4<u32>' };
 const COUNT = { float: 1, int: 1, uint: 1, bool: 1, vec2: 2, ivec2: 2, uvec2: 2, vec3: 3, ivec3: 3, uvec3: 3, vec4: 4, ivec4: 4, uvec4: 4, mat2: 4, mat3: 9, mat4: 16 };
 const LIGHTS = { ambientLightColor: 'ambient', sunLights: 'sun', sunLightShadows: 'sunShadow', sunShadowMap: 'sunShadowMap', sunShadowMatrix: 'sunShadowMatrix', sunShadowCascade: 'sunShadowCascade', directionalLights: 'directional', directionalLightShadows: 'directionalShadow', directionalShadowMap: 'directionalShadowMap', directionalShadowMatrix: 'directionalShadowMatrix',
 	spotLights: 'spot', spotLightShadows: 'spotShadow', spotShadowMap: 'spotShadowMap', spotLightMatrix: 'spotLightMatrix', spotLightMap: 'spotLightMap', rectAreaLights: 'rectArea', ltc_1: 'rectAreaLTC1', ltc_2: 'rectAreaLTC2', pointLights: 'point', pointLightShadows: 'pointShadow', pointShadowMap: 'pointShadowMap', pointShadowMatrix: 'pointShadowMatrix', hemisphereLights: 'hemi' };
-const COPIES = 3, OFTEN = 120, /* a picture drawn more than 3 times in 120 renders is not read back */ _m4 = new Matrix4(), SHADOW_SIDE = { [ FrontSide ]: BackSide, [ BackSide ]: FrontSide, [ DoubleSide ]: DoubleSide };
+const COPIES = 3, OFTEN = 120, /* a picture drawn more than 3 times in 120 renders is not read back */ _m4 = new Matrix4();
 
 const array = t => { const m = /^(.*)\[(\d+)\]$/.exec( t ); return m && { of: m[ 1 ], n: Number( m[ 2 ] ) }; };
 
@@ -59,7 +59,7 @@ export class GLSLMaterials {
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
-		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.packs = new WeakMap(); this.maxBuffers = 8; this.pointCameras = new WeakMap(); this.draws = new WeakMap(); this.own = () => false; /* caller: is this texture drawn by WebGPU itself */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
+		this.classes = nodeClasses( GPU, this ); this.casters = new WeakSet(); this.packs = new WeakMap(); this.maxBuffers = 8; this.lightOfCamera = new WeakMap(); this.draws = new WeakMap(); this.own = () => false; /* caller: is this texture drawn by WebGPU itself */ this.stand = new WeakMap(); // texture of WebGL -> { texture: one that WebGPU can read, n: after how many draws into it }
 
 	}
 
@@ -70,8 +70,8 @@ export class GLSLMaterials {
 	programOf( m, o ) { // of the programs WebGL has made for a material, the one for such an object
 
 		const mp = this.R.properties.get( m ), fits = p => { const t = p.glsl && p.glsl[ 0 ], has = k => t.includes( '#define ' + k + '\n' ); return t !== undefined && ( m.isRawShaderMaterial === true || has( 'USE_INSTANCING' ) === ( o.isInstancedMesh === true ) && has( 'USE_INSTANCING_COLOR' ) === ( o.isInstancedMesh === true && o.instanceColor !== null ) && has( 'USE_SKINNING' ) === ( o.isSkinnedMesh === true ) && has( 'USE_BATCHING' ) === ( o.isBatchedMesh === true ) ); };
-		if ( mp.currentProgram !== undefined && fits( mp.currentProgram ) ) return mp.currentProgram;
-		if ( mp.programs !== undefined ) for ( const p of [ ...mp.programs.values() ].reverse() ) if ( fits( p ) ) return p;
+		const side = p => { const t = p.glsl[ 1 ], has = k => t.includes( '#define ' + k + '\n' ); return has( 'DOUBLE_SIDED' ) === ( m.side === DoubleSide ) && has( 'FLIP_SIDED' ) === ( m.side === BackSide ); }; // what is seen through from both sides, WebGL draws twice, with a program for the back and one for the front
+		const all = [ mp.currentProgram, ...( mp.programs !== undefined ? [ ...mp.programs.values() ].reverse() : [] ) ].filter( p => p !== undefined && fits( p ) ); return all.find( side ) || all[ 0 ] || null;
 		return null;
 
 	}
@@ -120,9 +120,18 @@ export class GLSLMaterials {
 
 	}
 
-	isPoint( camera, scene ) { // a camera of a point light's shadow: three takes customDistanceMaterial there
+	lightOf( camera, scene ) { // whose shadow it is
 
-		let is = this.pointCameras.get( camera ); if ( is === undefined ) { is = false; scene.traverse( l => { if ( l.isPointLight === true && l.shadow && l.shadow.camera === camera ) is = true; } ); this.pointCameras.set( camera, is ); } return is;
+		let light = this.lightOfCamera.get( camera ); if ( light === undefined ) { light = null; scene.traverse( l => { if ( l.isLight === true && l.shadow && l.shadow.camera === camera ) light = l; } ); this.lightOfCamera.set( camera, light ); } return light;
+
+	}
+
+	/** The material for an object's shadow: its own, or WebGL's where three's nodes have other rules than WebGL ( what is seen through, coverage, displacement ). null: three's nodes do it. */
+	shadowMaterial( object, material, camera, scene ) {
+
+		const own = object.customDepthMaterial, light = this.lightOf( camera, scene ), { shadowMap } = this.R; if ( light === null || light.isPointLight === true || shadowMap.type === VSMShadowMap || material.isNodeMaterial === true ) return null;
+		if ( own === undefined && material.transparent !== true && material.alphaToCoverage !== true && ! material.alphaMap && ! material.displacementMap ) return null;
+		return shadowMap._getDepthMaterial( object, material, light, shadowMap.type );
 
 	}
 
@@ -211,11 +220,9 @@ export class GLSLMaterials {
 		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
 		this.gpu = gpu; this.maxBuffers = gpu.backend.device ? gpu.backend.device.limits.maxVertexBuffers : 8;
 		const { renderObject } = gpu, glsl = this;
-		gpu.renderObject = function ( object, scene, camera, geometry, material, ...rest ) { // the shadow of an object with a material of its own for that, as WebGLShadowMap has it
+		gpu.renderObject = function ( object, scene, camera, geometry, material, ...rest ) { // the shadow of an object by the material that WebGLShadowMap takes for it
 
-			const own = object.customDepthMaterial, over = scene.overrideMaterial; if ( own === undefined || over === null || over.isShadowPassMaterial !== true || glsl.isPoint( camera, scene ) ) return renderObject.call( this, object, scene, camera, geometry, material, ...rest );
-			own.side = material.shadowSide !== null ? material.shadowSide : SHADOW_SIDE[ material.side ]; own.alphaMap = material.alphaMap; own.alphaTest = material.alphaToCoverage === true ? 0.5 : material.alphaTest; own.map = material.map;
-			own.displacementMap = material.displacementMap; own.displacementScale = material.displacementScale; own.displacementBias = material.displacementBias;
+			const over = scene.overrideMaterial, own = over !== null && over.isShadowPassMaterial === true ? glsl.shadowMaterial( object, material, camera, scene ) : null; if ( own === null ) return renderObject.call( this, object, scene, camera, geometry, material, ...rest );
 			glsl.casters.add( own ); const why = glsl.look( own, object, null ); if ( why !== null ) { glsl.failed = why; return; }
 			glsl.counts.shadows ++; scene.overrideMaterial = null; try { renderObject.call( this, object, scene, camera, geometry, own, ...rest ); } finally { scene.overrideMaterial = over; }
 
