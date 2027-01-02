@@ -55,7 +55,7 @@ export class GLSLMaterials {
 
 	constructor( GPU, renderer ) {
 
-		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { translated: 0, refused: 0, shadows: 0, copies: 0, copyMs: 0, packs: 0, ms: 0 };
+		this.GPU = GPU; this.R = renderer; this.programs = new WeakMap(); this.nodes = new WeakMap(); this.ids = 0; this.broken = new Map(); this.failed = null; this.early = new Map(); this.counts = { built: 0, translated: 0, refused: 0, shadows: 0, copies: 0, copyMs: 0, packs: 0, ms: 0 };
 		this.materials = new WebGLMaterials( renderer, renderer.properties ); this.lights = new WebGLLights( renderer.extensions ); this.lightsOf = { renderId: - 1 };
 		this.empty = { '2D': blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ), '3D': blank( new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ), '2DArray': blank( new DataArrayTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 ) ) };
 		const face = () => blank( new DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 ) ); this.empty.Cube = blank( new CubeTexture( [ face(), face(), face(), face(), face(), face() ] ) );
@@ -69,7 +69,7 @@ export class GLSLMaterials {
 
 	writes( m ) { // colour space and tone mapping of what WebGL draws to now, as WebGLPrograms has them
 
-		const { R } = this, t = R.getRenderTarget(), screen = t === null || t.isXRRenderTarget === true;
+		const { R } = this, later = this.gpu && this.gpu._precompilationState, t = later ? later.glTarget : R.getRenderTarget(), screen = t === null || t.isXRRenderTarget === true;
 		return ( t === null ? R.outputColorSpace : t.isXRRenderTarget === true ? t.texture.colorSpace : ColorManagement.workingColorSpace ) + ':' + ( screen && m.toneMapped ? R.toneMapping : NoToneMapping );
 
 	}
@@ -226,6 +226,7 @@ export class GLSLMaterials {
 
 	install( gpu ) {
 
+		const { _getPrecompilationState } = gpu; gpu._getPrecompilationState = () => ( { ..._getPrecompilationState.call( gpu ), glTarget: this.R.getRenderTarget() } ); // compileAsync() builds later, when WebGL has gone on to other targets
 		const objects = gpu._objects, { createRenderObject } = objects; objects.createRenderObject = ( ...a ) => { const r = createRenderObject.apply( objects, a ), m = a[ 4 ]; if ( this.wants( m ) && this.programOf( m, a[ 3 ] ) === null ) { const l = this.early.get( m ); if ( l === undefined ) this.early.set( m, [ r ] ); else l.push( r ); } return r; };
 		gpu._glsl = this; /* see ShadowBaseNode */ this.gpu = gpu; this.maxBuffers = gpu.backend.device ? gpu.backend.device.limits.maxVertexBuffers : 8;
 		const nodes = gpu._nodes, { getCustomProgramCacheKey } = nodes, { fromMaterial } = gpu.library, self = this;
@@ -471,6 +472,7 @@ function nodeClasses( GPU, glsl ) {
 			const p = glsl.programOf( builder.material, builder.object ), e = p === null ? null : glsl.get( p );
 			if ( e === null || e.why !== null ) { if ( e === null ) glsl.failed = NOT_YET; else glsl.fail( builder.material, e.why, p );
 				 this.fragmentNode = vec4( 0 ); super.setup( builder ); this.fragmentNode = null; return; }
+			glsl.counts.built ++;
 			const data = { ...e.data, slots: e.data.slots.map( s => ( { ...s } ) ) }, values = new Values( data ), stages = [ new Stage( values, data, 'vertex' ), new Stage( values, data, 'fragment' ) ]; 
 			stages.forEach( s => { builder.addStack(); builder.stack.outputNode = nodeObject( s ); builder.addFlow( s.stage, builder.removeStack() ); } );
 			builder.context.position = null; builder.observer = this.setupObserver( builder ); builder.observer.hasNode = true; // the values are asked for at every draw: the app changes them without a sign

@@ -166,7 +166,7 @@ export const cases = {
 
 		const scene = world( gl ); gl.toneMapping = THREE.ACESFilmicToneMapping; sun( scene ); ground( scene ); const m = new THREE.MeshStandardMaterial( { color: 0x336622 } ); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace( '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.7 + 0.3 * sin( vViewPosition.x * 9.0 );' ); };
 		grid( scene, [ m, new THREE.ShaderMaterial( { vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: 'varying vec2 vUv; void main() { gl_FragColor = vec4( vUv * 0.3, 0.1, 1.0 );\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' } ) ] );
-		const t = new THREE.WebGLRenderTarget( 64, 64, { type: THREE.HalfFloatType } ), c = camera(); return { scene, camera: c, steps: 2, between() { gl.setRenderTarget( t ); gl.render( scene, c ); gl.setRenderTarget( null ); } };
+		const t = new THREE.WebGLRenderTarget( 64, 64, { type: THREE.HalfFloatType } ), c = camera(); return { scene, camera: c, steps: 2, elsewhere: t, between() { gl.setRenderTarget( t ); gl.render( scene, c ); gl.setRenderTarget( null ); } };
 
 	},
 
