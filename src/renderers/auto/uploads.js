@@ -45,7 +45,7 @@ class Owed {
  */
 export function shareUploads( gpu ) {
 
-	const counts = { settled: 0, spared: 0 }, off = globalThis.__3RS && globalThis.__3RS.off;
+	const counts = { settled: 0, spared: 0 }, cfg = globalThis.__3RS, off = cfg === undefined ? undefined : cfg.off; // in this form: 3rs/build/release.mjs takes other reads of it out
 	if ( off === true || Array.isArray( off ) && off.includes( 'uploads' ) ) return counts;
 
 	const attributes = gpu._attributes, { update } = attributes;
