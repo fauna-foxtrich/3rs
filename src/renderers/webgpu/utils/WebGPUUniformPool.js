@@ -12,7 +12,7 @@
 // - A slot that is given back is used again only after the submit of the outermost pass: commands already recorded may read it.
 
 import { slab } from '../../../wasm/slab.js';
-import { recordSettle } from '../../../wasm/record.js';
+import { recordSettle, recordLeave } from '../../../wasm/record.js';
 
 const CHUNK = 1024; // what is dirty is noted per chunk
 const GAP = 8; // so many clean chunks are written along rather than starting another writeBuffer()
@@ -36,22 +36,37 @@ function allocate( page, size ) {
 
 class Page {
 
-	constructor( device, size, index ) {
+	constructor( device, size, index, base = - 1 ) {
 
 		this.size = size;
-		this.buffer = device.createBuffer( { label: 'uniformPage_' + index, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST } );
+		this.buffer = device.createBuffer( { label: 'uniformPage_' + index, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | ( base < 0 ? 0 : GPUBufferUsage.COPY_SRC ) } );
+
+		// with batches ( WebGPUBatcher.js ): its place among all pages, and the chunks that have changed since they were copied there
+		this.base = base;
+		this.stale = base < 0 ? null : new Uint8Array( size / CHUNK );
 
 		// the copy lies in the kernel's memory, which writes matrices into it ( src/wasm/record.js ). 0: there is no room, or a GPU may not read from it
 		this.address = slab.growth === 'resizable' ? 0 : allocate( this, size );
 		this.generation = - 1;
 		this.view = this.address === 0 ? new Uint32Array( size / 4 ) : null;
 
-		this.dirty = new Uint8Array( size / CHUNK );
+		// with batches the kernel notes what it writes ( 3rs/kernel/src/batch.rs )
+		this.marksAt = base < 0 || this.address === 0 ? 0 : allocate( this, size / CHUNK );
+		this.marks = new Uint8Array( this.marksAt === 0 ? size / CHUNK : 0 );
+		if ( this.marksAt !== 0 ) this.dirty.fill( 0 );
 		this.isDirty = false;
 		this.unseen = 0; // address of as many bytes, set by the kernel where it has written without telling ( src/wasm/bundles.js ); 0: it does not
 		this.wanted = false; // draws that are to be submitted read the page: with what is `unseen`
 		this.top = 0; // bytes given out so far
 		this.used = 0; // slots in use
+
+	}
+
+	get dirty() {
+
+		if ( this.marksAt === 0 ) return this.marks;
+		if ( this.marks.buffer !== slab.buffer || this.marks.length === 0 ) this.marks = new Uint8Array( slab.buffer, this.marksAt, this.size / CHUNK );
+		return this.marks;
 
 	}
 
@@ -77,6 +92,7 @@ class Page {
 
 		this.buffer.destroy();
 		if ( this.address !== 0 ) slab.free( this.address );
+		if ( this.marksAt !== 0 ) slab.free( this.marksAt );
 		if ( this.unseen !== 0 ) { slab.free( this.unseen ); this.unseen = 0; }
 
 	}
@@ -103,7 +119,8 @@ class Page {
 
 	mark( from, to ) {
 
-		for ( let i = Math.floor( from / CHUNK ), l = Math.ceil( to / CHUNK ); i < l; i ++ ) this.dirty[ i ] = 1;
+		const { dirty } = this;
+		for ( let i = Math.floor( from / CHUNK ), l = Math.ceil( to / CHUNK ); i < l; i ++ ) dirty[ i ] = 1;
 		this.isDirty = true;
 
 	}
@@ -150,6 +167,23 @@ class WebGPUUniformPool {
 		this.count = 0;
 		this.writes = 0; // writeBuffer() calls made, for tests
 		this.wanted = []; // pages that are
+		this.batcher = null; // draws from a copy of the pages, if there is one
+
+	}
+
+	/** Where the last page ends, all pages being laid end to end, with gaps where one has gone. */
+	get extent() {
+
+		let end = 0; for ( const page of this.pages ) end = Math.max( end, page.base + page.size );
+		return end;
+
+	}
+
+	_base( size ) {
+
+		let at = 0;
+		for ( const page of this.pages.slice().sort( ( a, b ) => a.base - b.base ) ) { if ( page.base - at >= size ) break; at = page.base + page.size; }
+		return at;
 
 	}
 
@@ -160,7 +194,8 @@ class WebGPUUniformPool {
 		const size = binding.byteLength;
 		if ( size === 0 || size > LARGEST ) return false;
 
-		const stride = Math.ceil( size / this.align ) * this.align, free = this.free.get( stride );
+		// with batches a slot is an element of an array, and its stride one of few
+		const stride = this.batcher === null ? Math.ceil( size / this.align ) * this.align : 2 ** Math.ceil( Math.log2( Math.max( size, this.align ) ) ), free = this.free.get( stride );
 		let page, offset;
 
 		if ( free !== undefined && free.length > 0 ) {
@@ -173,9 +208,12 @@ class WebGPUUniformPool {
 
 			page = this.pages[ this.pages.length - 1 ];
 
+			if ( page !== undefined && this.batcher !== null ) page.top = Math.ceil( page.top / stride ) * stride;
+
 			if ( page === undefined || page.top + stride > page.size ) {
 
-				page = new Page( this.backend.device, page === undefined ? FIRST_PAGE : Math.min( LAST_PAGE, page.size * 4 ), this.count ++ );
+				const bytes = page === undefined ? FIRST_PAGE : Math.min( LAST_PAGE, page.size * 4 );
+				page = new Page( this.backend.device, bytes, this.count ++, this.batcher === null ? - 1 : this._base( bytes ) );
 				this.pages.push( page );
 
 			}
@@ -214,16 +252,21 @@ class WebGPUUniformPool {
 
 	}
 
+	/** The kernel has written into pages, and marked where. */
+	changed() { for ( const page of this.pages ) if ( page.marksAt !== 0 ) page.isDirty = true; }
+
 	/** Before a submit whose commands may read uniforms. */
 	flush() {
 
 		const { queue } = this.backend.device;
+		if ( this.batcher !== null && this.batcher.used ) for ( const page of this.pages ) if ( page.unseen !== 0 ) this.want( page ); // ( a batch reads copies of the pages, and may have objects that the bundles moved )
 		for ( let i = 0; i < this.wanted.length; i ++ ) if ( this.wanted[ i ].unseen !== 0 ) { recordSettle(); this.wanted[ i ].see(); }
 
 		for ( const page of this.pages ) {
 
 			if ( page.isDirty === false ) continue;
 
+			void page.words; // ( settles what is published: that may move the memory )
 			const { dirty } = page, l = dirty.length;
 
 			for ( let i = 0; i < l; i ++ ) {
@@ -235,6 +278,7 @@ class WebGPUUniformPool {
 
 				queue.writeBuffer( page.buffer, i * CHUNK, page.words, i * CHUNK / 4, ( end - i ) * CHUNK / 4 );
 				this.writes ++;
+				if ( page.stale !== null ) page.stale.fill( 1, i, end );
 				i = end;
 
 			}
@@ -268,7 +312,12 @@ class WebGPUUniformPool {
 
 		const { device } = this.backend, encoder = device.createCommandEncoder( { label: 'uniformCopies' } );
 
-		for ( const { own, page, offset, size } of this.detached ) encoder.copyBufferToBuffer( own, 0, page.buffer, offset, size );
+		for ( const { own, page, offset, size } of this.detached ) {
+
+			encoder.copyBufferToBuffer( own, 0, page.buffer, offset, size );
+			if ( page.stale !== null ) page.stale[ Math.floor( offset / CHUNK ) ] = 1; // ( no slot crosses a chunk, with batches )
+
+		}
 
 		device.queue.submit( [ encoder.finish() ] );
 
@@ -279,6 +328,7 @@ class WebGPUUniformPool {
 
 		this.open.delete( context );
 		if ( this.open.size > 0 ) return;
+		if ( this.batcher !== null ) this.batcher.submitted();
 		for ( let i = 0; i < this.wanted.length; i ++ ) this.wanted[ i ].wanted = false;
 		this.wanted.length = 0;
 		if ( this.leaving.length === 0 ) return;
@@ -342,6 +392,7 @@ class WebGPUUniformPool {
 	detach( block ) {
 
 		const { backend } = this;
+		recordLeave( block.binding );
 		if ( block.entry !== null ) block.entry.good = false;
 
 		block.own = backend._createUniformBuffer( block.binding, GPUBufferUsage.COPY_SRC );
@@ -353,6 +404,7 @@ class WebGPUUniformPool {
 	/** Pages in use stay: the device may be the application's and outlive the renderer, and three does not destroy the buffers of objects here either. */
 	dispose() {
 
+		if ( this.batcher !== null ) this.batcher.dispose();
 		for ( const page of this.pages ) if ( page.used === 0 ) page.destroy();
 		this.pages = this.pages.filter( page => page.used > 0 );
 		this.free.clear();

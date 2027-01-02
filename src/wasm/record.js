@@ -26,7 +26,7 @@ import { R_VALUES, valuesFind, valuesLearn, valuesDue, valuesFree, valuesList, v
 import { WEBGPU_WASM } from './webgpu.wasm.js';
 
 // u32 words of a record, see record.rs
-export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_BEHIND = 137, R_WORDS = 138;
+export const R_SLOT = 0, R_VERSION = 1, R_FLAGS = 2, R_RESULT = 3, R_RVERSION = 4, R_PARTS = 5, R_DST = 6, R_HALF = 8, R_BYTES = 108, R_BEHIND = 137, R_SERIAL = 138, R_SHOWN = 139, R_WORDS = 140;
 export const K_HALF = 1, K_KNOWN = 2, K_NORMAL = 4, K_CW = 8, K_DUE = 16;
 export const P_WORLD = 1, P_NORMAL = 2;
 const CHUNK = 64;
@@ -56,7 +56,7 @@ export function textureGone() { disposed ++; }
 export { disposed as disposedTextures };
 
 const free = [];
-const left = /*@__PURE__*/ new FinalizationRegistry( mem => { MEM_U32[ mem.at + R_FLAGS ] = 0; valuesFree( mem ); free.push( mem.at ); } ); // a renderer that was dropped, not disposed
+const left = /*@__PURE__*/ new FinalizationRegistry( mem => { MEM_U32[ mem.at + R_FLAGS ] = MEM_U32[ mem.at + R_SERIAL ] = 0; valuesFree( mem ); free.push( mem.at ); } ); // a renderer that was dropped, not disposed
 
 class Record {
 
@@ -83,6 +83,7 @@ class Record {
 		this.mem = { at, values: 0, bytes: 0 }; // what goes back when it is dropped; `values`: what the block shows of its material ( u32 index, src/wasm/recordValues.js )
 		this.row = null; // the material's; null: three's way, with the observer's notes
 		this.auto = false; // the kernel publishes it unseen ( src/wasm/bundles.js ): what `values` lacks is in R_BEHIND too
+		this.joined = false; // likewise: it is in the plan of a list ( src/wasm/batch.js )
 		this.lendable = false; // it shows values that an override material is lent
 
 	}
@@ -100,7 +101,7 @@ export function newRecord() {
 	}
 
 	const r = new Record( free.pop() );
-	MEM_U32[ r.at + R_VALUES ] = MEM_U32[ r.at + R_BEHIND ] = 0;
+	MEM_U32[ r.at + R_VALUES ] = MEM_U32[ r.at + R_BEHIND ] = MEM_U32[ r.at + R_SERIAL ] = 0;
 	left.register( r, r.mem, r );
 	return r;
 
@@ -109,7 +110,7 @@ export function newRecord() {
 // This organ's wasm module, shared with pipestate.js: instantiated at the first render list ( slab.loadOrgan ), so that pages with WebGLRenderer do not have it.
 // While a fetched one is on its way the lists are three's. Everything below asks the kernel only inside a list for which it was there.
 export let kernel = null;
-function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( kernel = slab.loadOrgan( 'webgpu', WEBGPU_WASM ) ) !== null ); }
+export function kernelHere() { return kernel !== null || ( slab.kernel !== null && ( kernel = slab.loadOrgan( 'webgpu', WEBGPU_WASM ) ) !== null ); }
 
 // ---- lists of record addresses in wasm memory ----------------------------------------------------
 
@@ -221,12 +222,15 @@ export function recordTurn( renderObject ) {
 
 }
 
+/** The number of the material's values that the object showed when it was last drawn without JavaScript ( src/wasm/batch.js ), once; 0: three's own notes are right. */
+export function recordShowed( r ) { if ( MEM_U32[ r.at + R_SHOWN ] === 0 ) return false; MEM_U32[ r.at + R_SHOWN ] = 0; return true; }
+
 /** The textures and numbers of a moved object that nobody else looks at ( an environment map's ) are the ones its bind groups have. */
 export function recordTextures( renderObject ) {
 
 	const r = renderObject._record, { textures, numbers } = r;
 	if ( r.disposed !== disposed ) return false;
-	for ( let i = 0; i < textures.length; i ++ ) { const b = textures[ i ], t = b.texture; if ( b.textureNode.value !== t || t.version !== b.version ) return false; }
+	for ( let i = 0; i < textures.length; i ++ ) { const b = textures[ i ], t = b.texture; if ( t === null || b.textureNode.value !== t || t.version !== b.version ) return false; }
 	if ( numbers.length > 0 ) { const a = r.binding.values; for ( let i = 0; i < numbers.length; i ++ ) { const u = numbers[ i ], { node } = u.nodeUniform; if ( a[ u.offset ] !== ( node._valueNow === undefined ? u.getValue() : node._valueNow() ) ) return false; } }
 	return true;
 
@@ -312,8 +316,8 @@ export function recordSettle() {
 /** `binding.values` or `binding.buffer` is asked for while the record is ahead of them. */
 export function catchUp( binding ) {
 
-	const r = binding._ahead, { at, world, normal } = r, F64 = MEM_F64, parts = r.parts | MEM_U32[ at + R_BEHIND ];
-	if ( r.auto && parts === 0 && ( r.row === null || valuesBehind( r ) === false ) ) return;
+	const r = binding._ahead, { at, world, normal } = r, F64 = MEM_F64, parts = r.parts | MEM_U32[ at + R_BEHIND ], stays = r.auto || r.joined;
+	if ( stays && parts === 0 && ( r.row === null || valuesBehind( r ) === false ) ) return;
 	binding._ahead = null; r.parts = MEM_U32[ at + R_BEHIND ] = 0;
 
 	const a = binding.values, b = binding.buffer;
@@ -322,7 +326,7 @@ export function catchUp( binding ) {
 	if ( ( parts & P_WORLD ) !== 0 ) for ( let i = 0, o = world.offset; i < 16; i ++ ) b[ o + i ] = a[ o + i ] = F64[ from + i ];
 	if ( ( parts & P_NORMAL ) !== 0 ) for ( let i = 0; i < 9; i ++ ) { const o = normal.offset + ( i / 3 | 0 ) * 4 + i % 3; b[ o ] = a[ o ] = F64[ from + 16 + i ]; }
 	if ( r.row !== null ) valuesCatchUp( r, a, b );
-	if ( r.auto ) binding._ahead = r;
+	if ( stays ) binding._ahead = r;
 
 }
 
@@ -602,8 +606,17 @@ function takeOver( r, h ) {
 
 }
 
+/** The record is in no plan any more: the kernel leaves it alone. */
+export function recordLeave( binding ) {
+
+	const r = binding._ahead;
+	if ( r !== null && r.joined ) { catchUp( binding ); binding._ahead = null; r.joined = false; MEM_U32[ r.at + R_SERIAL ] = 0; }
+
+}
+
 function free1( r ) {
 
+	MEM_U32[ r.at + R_SERIAL ] = MEM_U32[ r.at + R_SHOWN ] = 0;
 	MEM_U32[ r.at + R_FLAGS ] = 0;
 	MEM_U32[ r.at + R_RESULT ] = 0;
 	left.unregister( r );
@@ -772,7 +785,7 @@ export function recordLearn( renderObject, watched, data, material, backend, lat
 
 	for ( const n of facts.matrices ) if ( own( late ? valueFor( n._textureNode, facts, material ) : n._textureOf() ) === false ) return false;
 
-	if ( late ) for ( const b of r.maps ) if ( b.version === - 1 && r.maps.some( c => c.isSampledTexture === true && c.texture === b.texture && c.generation === b.texture.version ) ) b.version = b.texture.version;
+	if ( late ) for ( const b of r.maps ) if ( b.texture !== null && b.version === - 1 && r.maps.some( c => c.isSampledTexture === true && c.texture === b.texture && c.generation === b.texture.version ) ) b.version = b.texture.version;
 
 	for ( const b of r.maps ) {
 
@@ -800,6 +813,7 @@ export function recordLearn( renderObject, watched, data, material, backend, lat
 	r.lendable = lendable;
 	r.handle = h; r.data = data; r.textures = textures; r.disposed = disposed;
 	r.cw = false; r.parts = 0; r.known = true;
+	r.joined = false; U32[ at + R_BEHIND ] = U32[ at + R_SERIAL ] = 0; // ( R_SHOWN stays: three's notes are still behind )
 	coverage.learned ++;
 	current.push( at * 4 );
 	return true;

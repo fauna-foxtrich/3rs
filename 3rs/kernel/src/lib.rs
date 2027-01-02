@@ -42,6 +42,8 @@ mod submit; // render seam S5: the main passes' draw loop, planned here, replaye
 #[cfg(feature = "core")]
 mod mv; // organ/mv: modelView + normal matrices of a render run (render path: core module)
 #[cfg(feature = "webgpu")]
+mod batch; // which rows of a list are drawn by one call (WEBGPU-SEAM.md)
+#[cfg(feature = "webgpu")]
 mod record; // the draw records and pipeline states of WebGPURenderer (WEBGPU-SEAM.md): its own module, which WebGLRenderer never loads
 #[cfg(feature = "shape")]
 mod shape; // off-frame: its own module, src/wasm/shape.wasm.js

@@ -168,7 +168,7 @@ Anything else: three's own path in the object's place in the order, and only its
 **Are the draw calls those of a bundle? (the chunk)** 128 draws in the order of the list. A bundle cannot name the objects' own uniform blocks, since the order changes whenever the camera turns. So its draws read blocks
 that belong to *positions in the list*, and before the submit the kernel copies there what the blocks of the objects at these positions hold (`bundle_put`: compares, copies, marks what
 to upload). A bundle then depends only on the sequence of `Key`s: pipeline, other bind groups, textures of the object's group, buffers, counts. Ten thousand boxes that move, are culled and sorted
-anew each frame are the same bundles, and **the order is exactly stock's**, opaque and transparent. Where kinds change places the chunk is drawn one by one until it has been the same for 3 frames (`AGAIN`; twice as
+anew each frame are the same bundles, and the order is that of the list, opaque and transparent. Where kinds change places the chunk is drawn one by one until it has been the same for 3 frames (`AGAIN`; twice as
 long each time its bundle had less than 8 replays, up to 256). At most 8 bundles are recorded per list and frame.
 
 - The object's own block in the pool's page is written by the kernel unseen (`page.unseen`) and uploaded only if a draw reads it there (`want`, `wantOf`).
@@ -183,6 +183,13 @@ occlusion queries; somebody has replaced `backend.draw`; the first two frames; a
 still drawn from bundles where their draw calls are the same; what is saved is then the encoding only.
 
 Seen from outside: an accessor on a material's field is read once per material and epoch, not once per object.
+
+**With batches** (`# Batches`). The batcher plans first: a `Batch` in the list is one draw of its own, made between the bundles. Everything else of the list is the bundles'. Whatever three draws there is also *offered* to the batcher, so
+that it enters the next plan without having been drawn by it (`WebGPUBatcher.offer`); when a new shader variant is compiled, the good objects are offered too, at most 1024 per list and frame (`offers`). A list of batches alone is shorter than
+64 rows and is the old loop's. One set of fields in the record serves both: an object whose record has been moved by the batcher since (`shown`) is not the bundles' in this frame. The order is stock's as far as the batches leave it so.
+
+A change made by user code in the *middle* of a list, to an object whose turn has passed or whose numbers have been handed over, may show one frame later (3rs/TEST-DEVIATIONS.md, "Drawn together"). The calls that asked again after each
+callback whether anything was overdue are gone. What is kept is whatever makes it right in the next frame.
 
 Switch: `__3RS.off: ['bundles']`. Counters: `bundleCoverage`, `bundleWhy`, `bundleChanged` (why an object was three's), `bundleShy`, `bundleRefused`. `__3RS.bundleTuning`, read at import, sets the constants: for tests only.
 Checks: `3rs/test/webgpu-bundles/run.mjs` (needs the draw oracle), `mutants.mjs`; `3rs/bench-webgpu/bundles/` times whole frames and compares pixels on a real adapter.
@@ -263,6 +270,49 @@ that could live in the kernel. *Stays*: it calls WebGPU, calls user code, or han
 
 What nearly all of it waits for is the same: **materials and render objects as rows in wasm memory** (values, versions, pipeline state). Materials have three rows: what the lists and the WebGL path need (id and flags: `materialSpace` in `render.js`), the pipeline state (`pipestate.js`) and the uniform values (`recordValues.js`). Render objects have records, without their versions. Then find, compare, and plan become one kernel
 pass over a list, and JavaScript keeps hooks, creation, uploads and the WebGPU calls. In order of what it unlocks: the record's address in the list's rows; the draw plan.
+
+# Batches
+
+Meshes that differ only in the numbers of their `object` uniform block are drawn by one instanced draw, and most of them get no JavaScript of their own. Switches: `batch` ( all of it ), `batch-list` ( the plan: without it every object
+still has its turn in JavaScript, and only the GPU calls are joined ), `batch-order` ( gathering across other objects ), `batch-shadow`. Files: `src/renderers/webgpu/utils/WebGPUBatcher.js` ( shader, buffers, draws ), `src/wasm/batch.js`
+( the plan of a render list ), `3rs/kernel/src/batch.rs` ( scan, take, order ), `src/wasm/touch.js`.
+
+**The shader** is the text three has generated, with two changes: `object.x` is read from a storage buffer that holds all pages of the uniform pool, and `@builtin( instance_index )` chooses the slot from a second one, the list. No node is
+built again, so the arithmetic is the same. Variants that cannot be: the text uses `instance_index` itself, the name `object` for something else, or all varyings; no storage buffer left for the vertex or the fragment stage ( none at all
+in some compatibility devices ); no bind group left; the block is not in the pool or larger than its slot. Until the variant is compiled its objects are drawn one by one.
+
+**Who may join** ( `WebGPUBatcher.refuse`, counted in `batchStats.declined` ): plain `Mesh`, `count` 1, no morph targets; `NormalBlending` or `NoBlending`, not transparent; depth tested and written with an ordinary function, no stencil; no
+`onBeforeRender`, `onAfterRender` or `occlusionTest`; no nodes of the user's; no bundle, array camera or indirect draw. And what the GPU would see must be equal: pipeline, geometry buffers, range, and every other binding.
+
+**The plan.** An object that was drawn with others gets an *entry*: its draw record and a number for everything else that could change. After the sort `batch_scan` walks the rows; a run of valid entries of one group, at least `FEW` long, is one
+`Batch` in the render list. At its turn the first, the second and the last object are drawn three's way ( shared uniforms, notes, attributes ), the kernel takes those between.
+
+| changes | noticed by |
+|---|---|
+| matrix; numbers and colours of the material | the draw record, compared in the kernel |
+| geometry, material, `receiveShadow`, `count`, callbacks | the setter: `touched( object )` |
+| everything else of the material | one look at each *material* before the draw ( `Plan.look` ): 0.4 us |
+| lights, environment, textures, size of the target | the second object of each batch is asked by three's rules, for all |
+| code of the user's in the middle of a list | the epoch: the rest of the batch is scanned again |
+| slot or record given to another object | `object.id`, the record's serial number |
+| an accessor of the user's own put over one of ours | a look at each member: all of a list up to 1024, else 256 in each list, in turn |
+
+What a callback changes in a material while the list is being drawn may show in that frame or in the next, where stock has a rule of its own for each object ( refreshed for another reason or not ). From the next frame on all is as in stock; `batches.mjs` leaves such frames out ( `late` ).
+
+Materials are looked at, not listened to: an accessor over a field that is there makes the material a slow object ( 16 us each to install, reads 2.4 times as slow ), and adds nothing for materials that do not change.
+
+**Order.** Neighbours in stock's order may always be joined. Across others only if no pixel can have equal depths: the bounding spheres, made larger by eight steps of the depth buffer, touch neither directly nor through others. What touches
+things of another group stays in stock's order. Not with a logarithmic depth buffer, polygon offset, displacement, `colorWrite` off, `frustumCulled` off or depth functions other than `Less` and `LessEqual`.
+
+**Back-off.** Lists under 32 rows are drawn one by one, those under 64 have no plan. Where three quarters of a list stand alone they are not offered to the batcher for 32 lists; where four scans found nothing only each 32nd is scanned; likewise the order.
+
+**In a render bundle** ( not built ): `firstInstance` of a direct draw is free there too, and the bind group is the same for all batches. But the list is written anew in each submit, from 0. A bundle needs a region of its own that stays as it was, and a
+store that is not replaced while the bundle lives ( `Store`, `place()` ). Changed matrices then need only the page copies that are made anyway.
+
+**Shadow maps** have their draws joined, but each caster still has its JavaScript: what its pipeline depends on is the *source* material, written into the override material object by object, and its callbacks are others ( `onBeforeShadow` ).
+
+**Checks.** `run.mjs --draws --pool --batches [--order free] [--random N]`, `batch-order.mjs` ( which pairs changed places, and could their depths be equal? ), `mutants.mjs --batches`, `batch-kernel-mutants.mjs`; pictures: `pixels.mjs --real`; time: `3rs/bench-batch/run.mjs`.
+`__3RS.batchFew = 1` draws each instance by itself.
 
 # The draw oracle
 

@@ -59,6 +59,7 @@
 // pass (cullHeldRecheck) and before each replan of the submit replay (cullHeldRows); F1, 3rs/reports/held-matrix.md.
 
 import { kidsOf } from './kids.js';
+import { touchColumn, touched } from './touch.js';
 import { kI, kF, kC, kSlot, lent, kForeign, kMatrixWorld, XF_WORLD, MEM_U8 as U8, MEM_F64, MEM_I32, MEM_U32, HANDED_WORLD, worldsHanded, slab, organOff, worldOf, orderOf, kidsThen, pass, treeChanged, bumpTopology, setLocalSphere, clearLocalSphere, SPACE_SLOTS, adoptField, kOrder, slabStats } from './slab.js';
 import { renderSync, renderUnsync, RENDER_MAX_DEPTH, geometrySpace, materialSpace, G, M, MF_VISIBLE, MF_TRANSMISSIVE, MF_TRANSPARENT, materialFlags, geometryFacts, userEpoch, shadowEpoch, userCode, beforeUserCode, shadowCode, DrawItems, kDrawItems, kRow, LF_LIST, LIST_NONE, FL_STOCKPOS, FL_UPDATE, NO_SLOT } from './render.js';
 import { kindsNew, kindsClear, kindsAdd, kindsCollected, kindsSync, kindsFacts, kindsGeometry } from './cullkinds.js';
@@ -304,7 +305,7 @@ export function bindGeometry( o, g ) {
 	if ( p === undefined || borrows( o, o[ kGeometry ], g ) ) { own( o, 'geometry', g ); return; }
 	const was = o[ kGeometry ];
 	o[ kGeometry ] = g;
-	writes ++;
+	writes ++; if ( touchColumn !== null ) touched( o );
 	if ( noted === false ) note();
 	_geos[ geoAt ++ & ( RECENT - 1 ) ] = g;
 	const r = geometryRecord( g ); // may grow the memory: the arrays are read after it
@@ -326,7 +327,7 @@ export function bindMaterial( o, m ) {
 	const p = o[ kC ];
 	if ( p === undefined || borrows( o, o[ kMaterial ], m ) ) { own( o, 'material', m ); return; }
 	o[ kMaterial ] = m;
-	writes ++;
+	writes ++; if ( touchColumn !== null ) touched( o );
 	if ( noted === false ) note();
 	_mats[ matAt ++ & ( RECENT - 1 ) ] = m;
 	const r = materialRecord( m );

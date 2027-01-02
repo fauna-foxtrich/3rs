@@ -6,6 +6,7 @@ import { valueCases, valueProgram } from './values.mjs';
 import { pipeCases, pipeProgram } from './pipestate.mjs';
 import { nodeCases, nodeProgram } from './nodes.mjs';
 import { poolCases, poolProgram } from './pool.mjs';
+import { batchCases, batchProgram } from './batches.mjs';
 import { bothCases } from './both.mjs';
 import { kindCases, kindProgram } from './kinds.mjs';
 import { cases as listCases, program as listProgram } from '/@lists/programs.mjs';
@@ -16,16 +17,19 @@ const W = 320, H = 180;
 // happens, and three then draws the shadow map again or leaves it
 ( globalThis.__3RS ??= {} ).smallScenes = true; // read at load: the programs' few nodes are to go through the kernel's walk ( src/wasm/project.js )
 let rafs = []; window.requestAnimationFrame = f => rafs.push( f ); window.cancelAnimationFrame = () => {};
+let stockFrames = { name: null, px: [] }; // stock's last pictures, to count pixels against
 window.play = async ( name, tree, pool, both ) => {
 
+	if ( tree === '/@stock/' ) stockFrames = { name, px: [] };
+
 	rafs = [];
-	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Pipe: pipeProgram, Nodes: nodeProgram, Kinds: kindProgram, Meet: meetProgram, Values: valueProgram, Lists: seed => fromLists( listProgram( + seed ) ) }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : name.startsWith( 'lists_' ) ? fromLists( listCases[ name.slice( 6 ) ][ 0 ] ) : cases[ name ] ?? recordCases[ name ] ?? valueCases[ name ] ?? pipeCases[ name ] ?? kindCases[ name ] ?? nodeCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
+	const T = await import( tree + 'src/Three.WebGPU.js' ), program = name.startsWith( 'random' ) ? ( { Record: recordProgram, Pipe: pipeProgram, Nodes: nodeProgram, Kinds: kindProgram, Meet: meetProgram, Values: valueProgram, Batch: batchProgram, Lists: seed => fromLists( listProgram( + seed ) ) }[ name.slice( 6 ).replace( /\d/g, '' ) ] ?? poolProgram )( + name.replace( /\D/g, '' ) ) : name.startsWith( 'lists_' ) ? fromLists( listCases[ name.slice( 6 ) ][ 0 ] ) : batchCases[ name ] ?? cases[ name ] ?? recordCases[ name ] ?? valueCases[ name ] ?? pipeCases[ name ] ?? kindCases[ name ] ?? nodeCases[ name ] ?? poolCases[ name ] ?? bothCases[ name ];
 	const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice( { requiredFeatures: [ ...adapter.features ] } ), refused = [], hashes = [];
 	let frame = - 1; const canvas = document.createElement( 'canvas' ); canvas.width = W; canvas.height = H;
 	device.onuncapturederror = e => refused.push( { frame, message: e.error.message.slice( 0, 200 ) } );
 	// a texture of our own for the canvas: presenting one takes a headless Chrome's software GPU process down
 	const tex = device.createTexture( { size: [ W, H ], format: navigator.gpu.getPreferredCanvasFormat(), usage: 0x10 | 0x4 | 0x1 } ), out = device.createBuffer( { size: 1280 * H, usage: 1 | 8 } );
-	globalThis.__3RS ??= {}; __3RS.webgpuPool = pool;
+	globalThis.__3RS ??= {}; __3RS.webgpuPool = pool; if ( location.hash.startsWith( '#off=' ) ) __3RS.off = location.hash.slice( 5 ).split( ',' ); if ( location.search === '?few' ) __3RS.batchFew = 1;
 	const renderer = new T.WebGPURenderer( { canvas, device, context: { configure() {}, unconfigure() {}, getCurrentTexture: () => tex, canvas }, antialias: false, ...program.options } );
 	renderer.setPixelRatio( 1 ); renderer.setSize( W, H, false ); renderer.shadowMap.enabled = true; renderer.setClearColor( 0x203040 );
 	renderer.onError = e => refused.push( { frame, message: 'onError ' + String( e.message ).slice( 0, 300 ) } );
@@ -52,6 +56,9 @@ window.play = async ( name, tree, pool, both ) => {
 		const e = device.createCommandEncoder(); e.copyTextureToBuffer( { texture: tex }, { buffer: out, bytesPerRow: 1280 }, [ W, H ] ); device.queue.submit( [ e.finish() ] );
 		await out.mapAsync( 1 ); const px = new Uint32Array( out.getMappedRange() ); let h = 2166136261, blank = true;
 		for ( let i = 0; i < px.length; i ++ ) { h = Math.imul( h ^ px[ i ], 16777619 ); if ( px[ i ] !== px[ 0 ] ) blank = false; }
+		let differ; // pixels, and the largest step of a channel
+		if ( tree === '/@stock/' ) stockFrames.px.push( px.slice() );
+		else if ( stockFrames.name === name && stockFrames.px[ f ] !== undefined ) { const was = stockFrames.px[ f ]; differ = { n: 0, most: 0 }; for ( let i = 0; i < px.length; i ++ ) if ( px[ i ] !== was[ i ] ) { differ.n ++; if ( differ.n < 9 ) ( differ.at ??= [] ).push( `${i % W},${i / W | 0}: ${was[ i ].toString( 16 )} ${px[ i ].toString( 16 )}` ); for ( let k = 0; k < 32; k += 8 ) differ.most = Math.max( differ.most, Math.abs( ( px[ i ] >>> k & 255 ) - ( was[ i ] >>> k & 255 ) ) ); } }
 		out.unmap(); let g = 2166136261;
 		if ( both ) {
 
@@ -60,7 +67,7 @@ window.play = async ( name, tree, pool, both ) => {
 
 		}
 
-		hashes.push( { hash: ( h >>> 0 ) + ( both ? ' WebGL ' + ( g >>> 0 ) : '' ), blank } );
+		hashes.push( { hash: ( h >>> 0 ) + ( both ? ' WebGL ' + ( g >>> 0 ) : '' ), blank, differ } );
 		await new Promise( r => setTimeout( r, 5 ) ); // what three's own handler hears of comes late
 
 	}
@@ -70,7 +77,8 @@ window.play = async ( name, tree, pool, both ) => {
 	const organ = tree === '/@new/' ? await import( tree + 'src/wasm/project.js' ).catch( () => null ) : null; // null: a tree without the organ
 	const records = tree === '/@new/' ? await import( tree + 'src/wasm/record.js' ).catch( () => null ) : null;
 	const pipes = tree === '/@new/' ? await import( tree + 'src/wasm/pipestate.js' ).catch( () => null ) : null;
-	return { hashes, refused, errors, webgl, reversed: program.options?.reversedDepthBuffer === true, pipes: pipes && { ...pipes.pipeCoverage }, records: records && { ...records.coverage }, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
+	const batches = tree === '/@new/' ? await import( tree + 'src/renderers/webgpu/utils/WebGPUBatcher.js' ).catch( () => null ) : null;
+	return { batches: batches && JSON.parse( JSON.stringify( batches.batchStats ) ), hashes, late: P.late ?? [], refused, errors, webgl, reversed: program.options?.reversedDepthBuffer === true, pipes: pipes && { ...pipes.pipeCoverage }, records: records && { ...records.coverage }, kernel: organ && { ...organ.coverage, ...organ.projectStats }, adapter: adapter.info.vendor + ' ' + adapter.info.architecture + ' ' + adapter.info.description };
 
 };
 window.ready = true;

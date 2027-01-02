@@ -24,7 +24,9 @@ pub struct Record {
     pub half: [[f64; W + N]; 2],
     pub bytes: [f32; W + 12], // the next world matrix, and the normal matrix as three columns of vec4 (the fourth is never written)
     pub values: u32,          // address of its Values (0: none)
-    pub behind: u32,          // P_*: shown since bundle_turn published it, and not yet in `binding.values` (the glue's)
+    pub behind: u32,          // P_*: shown since the kernel published it by itself (bundle_turn, batch.rs), and not yet in `binding.values` (the glue's)
+    pub serial: u32,          // another one each time it is entered in a plan; 0: in none (batch.rs)
+    pub shown: u32,           // 1: values of its material have been written by batch.rs, of which three's notes do not know
 }
 
 /// The plain values of a material as one builder state reads them (src/wasm/recordValues.js, V_*). Followed by two halves of `Layout::size` f64: what
@@ -49,28 +51,33 @@ pub struct Layout {
     pub size: u32,
 }
 
-const K_HALF: u32 = 1; // which half is current
-const K_KNOWN: u32 = 2; // learned, and three has not refreshed the object since
+pub const K_HALF: u32 = 1; // which half is current
+pub const K_KNOWN: u32 = 2; // learned, and three has not refreshed the object since
 const K_NORMAL: u32 = 4; // the block has a normal matrix
-const K_CW: u32 = 8; // the next world matrix mirrors (determinantAffine() < 0)
+pub const K_CW: u32 = 8; // the next world matrix mirrors (determinantAffine() < 0)
 const K_DUE: u32 = 16; // published, and not yet copied to `dst`
 
 const S_NONE: u32 = 0;
-const S_SAME: u32 = 1;
-const S_MOVED: u32 = 2;
+pub const S_SAME: u32 = 1;
+pub const S_MOVED: u32 = 2;
 const S_ASK: u32 = 3; // three has to look: user code holds the matrix, or there is a NaN
 
 const P_WORLD: u32 = 1;
 const P_NORMAL: u32 = 2;
 
-const X_W: u8 = 2; // Meta.exposed: user code holds the world Matrix4
+pub const X_W: u8 = 2; // Meta.exposed: user code holds the world Matrix4
 
 #[inline(never)]
-unsafe fn put(r: &mut Record) {
-    if r.flags & K_DUE == 0 {
-        return;
+unsafe fn put_due(r: &mut Record) {
+    if r.flags & K_DUE != 0 {
+        r.flags &= !K_DUE;
+        put(r);
     }
-    r.flags &= !K_DUE;
+}
+
+/// The next numbers into the page: `parts` and `bytes` are about them.
+#[inline(always)]
+pub unsafe fn put(r: &Record) {
     if r.parts & P_WORLD != 0 {
         core::ptr::copy_nonoverlapping(r.bytes.as_ptr(), r.dst[0] as usize as *mut f32, W);
     }
@@ -112,7 +119,7 @@ fn normal_matrix(t: &[f64; W]) -> [f64; N] {
 }
 
 #[inline(never)] // ( twice the size otherwise )
-unsafe fn run(r: &mut Record) {
+pub unsafe fn run(r: &mut Record) {
     if r.flags & K_KNOWN == 0 {
         r.result = S_NONE;
         return;
@@ -128,7 +135,7 @@ unsafe fn run(r: &mut Record) {
         r.result = S_SAME;
         return;
     }
-    put(r); // `parts` and `bytes` are about to be used again
+    put_due(r); // `parts` and `bytes` are about to be used again
     let w = &*(crate::world(i) as *const [f64; W]);
     let h = (r.flags & K_HALF) as usize;
     let mut same = true;
@@ -185,7 +192,7 @@ unsafe fn run(r: &mut Record) {
 
 /// Which uniforms of the block differ from the material's row (`!==`: -0 is 0)? If any number of one does, all of it is taken over, as in UniformsGroup.update*.
 #[inline(never)]
-unsafe fn compare(r: &Record) {
+pub unsafe fn compare(r: &Record) {
     if r.values == 0 || r.flags & K_KNOWN == 0 {
         return;
     }
@@ -230,7 +237,7 @@ unsafe fn compare(r: &Record) {
 
 /// What is due of a material's values goes into the page.
 #[inline(never)]
-unsafe fn put_values(v: *mut Values) {
+pub unsafe fn put_values(v: *mut Values) {
     let due = (*v).due;
     if due[0] | due[1] == 0 {
         return;
@@ -287,7 +294,7 @@ pub unsafe extern "C" fn record_put(list: *const u32, n: usize) {
     let mut i = 0;
     while i < n {
         let r = &mut *(*list.add(i) as usize as *mut Record);
-        put(r);
+        put_due(r);
         if r.values != 0 {
             put_values(r.values as usize as *mut Values);
         }
@@ -304,7 +311,6 @@ pub struct Item {
     pub dirty: u32, // address of the page's bytes for the chunks the block lies in
     pub chunks: u32,
     pub face: u32, // the front face its pipeline has: 1 clockwise, 0 not, 2 it has none
-    pub still: u32, // bit 0: its last turn found it where it was. Bit 1 is the glue's
 }
 
 /// The turns of `n` objects of which nothing but the matrix can have changed. `list`: addresses of Items.
@@ -314,12 +320,13 @@ pub unsafe extern "C" fn bundle_turn(list: *const u32, n: usize, out: *mut u32) 
     let (mut moved, mut last, mut refused) = (0, 0, 0);
     let mut i = 0;
     while i < n {
-        let it = &mut *(*list.add(i) as usize as *mut Item);
+        let it = &*(*list.add(i) as usize as *const Item);
         let r = &mut *(it.record as usize as *mut Record);
         let was = r.version;
         run(r);
         let other = r.rversion != was && it.face != 2 && (r.flags & K_CW != 0) != (it.face == 1);
-        if (r.result != S_SAME && r.result != S_MOVED) || other {
+        if (r.result != S_SAME && r.result != S_MOVED) || other || r.shown != 0 {
+            // ( `shown`: in a batch it has shown values that the note of its material may not have seen )
             *out.add(2 + refused) = i as u32;
             refused += 1;
         } else if r.result == S_MOVED {
@@ -331,9 +338,6 @@ pub unsafe extern "C" fn bundle_turn(list: *const u32, n: usize, out: *mut u32) 
             core::ptr::write_bytes(it.dirty as usize as *mut u8, 1, it.chunks as usize);
             moved += 1;
             last = i as u32;
-            it.still &= !1;
-        } else {
-            it.still |= 1;
         }
         i += 1;
     }

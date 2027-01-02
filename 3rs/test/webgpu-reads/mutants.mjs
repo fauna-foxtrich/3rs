@@ -1,5 +1,5 @@
 // Has run.mjs teeth? Each mutant is this tree with one thing broken in the quiet reads or in the memos beside them; some case must notice.
-//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --pipestate [--quick] | --kinds [--short] | --nodes [--short] | --values]  [--match TEXT]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
+//   node 3rs/test/webgpu-reads/mutants.mjs [--pool | --record | --pipestate [--quick] | --kinds [--short] | --nodes [--short] | --values | --batches]  [--match TEXT]      Exit 1 if one survives. --pool: only those of the uniform pool; --record: of the draw records.
 import { pipeCases } from './pipestate.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -40,14 +40,14 @@ const P = 'src/renderers/webgpu/utils/WebGPUUniformPool.js';
 const pool = [
 	[ 'a reused slot keeps its old bytes', P, 'page.words.fill( 0, offset / 4, ( offset + stride ) / 4 );', '' ],
 	[ 'zeroing a slot is not written', P, 'page.mark( offset, offset + stride );', '' ],
-	[ 'a slot is reused while commands may read it', P, 'if ( this.open.size > 0 || this.leaving.length === 0 ) return;', 'if ( this.leaving.length === 0 ) return;', 'if ( this.open.size > 0 ) {', 'if ( false ) {' ],
+	[ 'a slot is reused while commands may read it', P, 'if ( this.open.size > 0 ) return;', '', 'if ( this.open.size > 0 ) {', 'if ( false ) {' ],
 	[ 'a throw leaves the pool open for good', P, 'this.open.clear(); this.submitted( null );', '' ],
 	[ 'a range is one word short', P, 'l = start + count; k < l', 'l = start + count - 1; k < l' ],
 	[ 'values go through floats', P, "binding._getBufferForType( 'uint' )", "Uint32Array.from( binding.buffer )" ],
 	[ 'the last dirty chunk is not written', P, 'l = Math.ceil( to / CHUNK )', 'l = Math.max( Math.floor( from / CHUNK ) + 1, Math.ceil( to / CHUNK ) - 1 )' ],
 	[ 'chunks behind a gap are lost', P, 'for ( let i = 0; i < l; i ++ ) {\n\n				if ( dirty', 'for ( let i = 0, one = 0; i < l && one < 1; i ++ ) {\n\n				if ( dirty[ i ] === 1 ) one ++;\n				if ( dirty' ],
 	[ 'a run ends one chunk early', P, 'end = k + 1;', 'end = k;' ],
-	[ 'the submit does not wait for the writes', B, 'if ( this.uniformPool !== null ) this.uniformPool.flush();\n\n		submit( this.device, renderContextData', 'submit( this.device, renderContextData' ],
+	[ 'the submit does not wait for the writes', B, 'bundlesSettle( renderContext, this ); this.uniformPool.flush();', 'bundlesSettle( renderContext, this );' ],
 	[ 'nor does the one of compute', B, 'if ( this.uniformPool !== null ) this.uniformPool.flush();\n\n		submit( this.device, groupData', 'submit( this.device, groupData' ],
 	[ 'a buffer somebody asked for starts empty', P, 'backend.device.queue.writeBuffer( block.own', 'if ( false ) backend.device.queue.writeBuffer( block.own' ],
 	[ 'what users write to it is not seen', P, 'if ( this.detached.size > 0 ) this.copy();', '' ],
@@ -206,8 +206,35 @@ const kinds = [
 	[ 'kinds: assist: the range is not written', 'src/renderers/common/UniformsGroup.js', 'if ( known === 1 ) { this.addUniformUpdateRange( uniform ); return true; }', 'if ( known === 1 ) return true;' ],
 ];
 
+// objects that are drawn together ( batches.mjs ). Those of the kernel's side, 3rs/kernel/src/batch.rs, have to be built: 3rs/test/webgpu-reads/batch-kernel-mutants.mjs
+// Not here, because another guard stands behind each: callbacks for all ( the objects are not plain() either ); the group of the open run ( the entries say it too ); a render object function of the user's ( record.js knows no list then ); `static` in plain() ( project.js looks at it ); a record learned again ( R_AHEAD ); a group's stamp at the draw ( the second scan asks again );
+// the epoch at the draw ( beforeUser() and `made` ); another target's entries ( the group's pipeline and notes ); beforeUser()'s flush and the last flush ( the pass's end flushes ); override materials and callbacks in refuse() ( no record, or no entry, for them ).
+const plans = 'src/wasm/batch.js', batcher = 'src/renderers/webgpu/utils/WebGPUBatcher.js';
+const batches = [
+	[ 'nothing is reported', 'src/wasm/touch.js', 'if ( h !== undefined ) MEM_U32', 'if ( false ) MEM_U32' ],
+	[ 'another geometry is not reported', 'src/wasm/cull.js', 'o[ kGeometry ] = g;\n	writes ++; if ( touchColumn !== null ) touched( o );', 'o[ kGeometry ] = g;\n	writes ++;' ],
+	[ 'another material is not reported', 'src/wasm/cull.js', 'o[ kMaterial ] = m;\n	writes ++; if ( touchColumn !== null ) touched( o );', 'o[ kMaterial ] = m;\n	writes ++;' ],
+	[ 'receiveShadow is not reported', 'src/wasm/shadow.js', 'if ( touchColumn !== null ) touched( o );', '' ],
+	[ 'callbacks are not reported', plans, 'value( v ) ); touched( this ); planStats', 'value( v ) ); planStats' ],
+	[ 'count is not reported', 'src/wasm/touch.js', 'this[ kCount ] = v; touched( this );', 'this[ kCount ] = v;' ],
+	[ 'count is not looked at after code of the user\'s', plans, 'if ( plan.watched ) for', 'if ( false ) for' ],
+	[ 'callbacks given while nobody listened are not noticed', plans, 'if ( back ) heard ++;', '' ],
+	[ 'a material may change its structure', plans, '|| cell.structure !== row.structure ) {', ') {' ],
+	[ 'a material may change its state', plans, 'number === 0 || cell.number !== number ||', '' ],
+	[ 'what the kernel showed is not noted', O, 'recordShowed( renderObject._record ) ) renderObjectData.materialVersion = - 1;', 'false ) ;' ],
+	[ 'neither the witness nor the notes of a group tell', plans, 'if ( batcher.quick === false ) { plan.setGroup( g ); break; }', '', 'known = g.notes !== null && same( g.notes, notes );', 'known = g.notes !== null;' ],
+	[ 'a list made again inside itself is not noticed', plans, '{ plan.made ++; plan.keep = plan.scan + KEEP; }', '' ],
+	[ 'no member is looked at', plans, 'export function batchLook( list, f ) {', 'export function batchLook( list, f ) { return true;' ],
+	[ 'one winding for all', plans, 'return MEM_U32[ r.at + R_FLAGS ] & K_CW;', 'return 0;' ],
+	[ 'the pages are not said to have changed', plans, 'if ( moved + valued > 0 ) batcher.pool.changed();', '' ],
+	[ 'the order of objects with polygon offset may change', plans, '&& material.polygonOffset !== true', '' ], [ 'the order of objects that write no colour may change', plans, '&& material.colorWrite === true', '' ],
+	[ 'any depth function may change places', plans, '&& ( material.depthFunc === LessEqualDepth || material.depthFunc === LessDepth )', '' ],
+	[ 'depth is not asked for', batcher, "return 'depth';", 'void 0;' ], [ 'blending is not asked for', batcher, "return 'blending';", 'void 0;' ], [ 'kinds are not asked for', batcher, "return 'kind';", 'void 0;' ],
+	[ 'other vertices will do', batcher, 'if ( vertexBuffers[ i ] !== run.vertexBuffers[ i ] ) return false;', '' ], [ 'other textures will do', batcher, 'if ( isSame( backend, a[ k ], b[ k ] ) === false ) return false;\n\n				} else', '\n				} else' ], [ 'another count will do', batcher, 'run.count === parameters.vertexCount && ', '' ],
+	[ 'another pipeline will do', batcher, 'run.pipeline === pipelineData.pipeline && ', '' ]
+];
 const match = process.argv.includes( '--match' ) ? process.argv[ process.argv.indexOf( '--match' ) + 1 ] : ''; // only those with this in their name
-for ( const list of [ mutants, pool, record, recordPool, notes, values, valuesPool, kinds, nodes, pipe ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
+for ( const list of [ batches, mutants, pool, record, recordPool, notes, values, valuesPool, kinds, nodes, pipe ] ) list.splice( 0, Infinity, ...list.filter( m => m[ 0 ].includes( match ) ) );
 
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), '3rs-webgpu-mutants-' ) );
 let alive = 0;
@@ -215,6 +242,7 @@ fs.cpSync( path.join( root, 'src' ), path.join( tmp, 'src' ), { recursive: true 
 const play = how => { const r = spawnSync( process.execPath, [ path.join( here, 'run.mjs' ), '--tree', tmp, ...how, ...( process.argv.includes( '--draws' ) ? [ '--draws' ] : [] ) ], { encoding: 'utf8' } ); return { ...r, ran: /^[1-9]\d* cases, \d+ bad/m.test( r.stdout ) }; };
 const lists = process.argv.includes( '--pool' ) ? [ [ pool, [ '--pool' ] ] ] : process.argv.includes( '--record' ) ? [] : [ [ mutants, [] ], [ pool, [ '--pool' ] ] ];
 if ( process.argv.includes( '--pipestate' ) ) lists.splice( 0, lists.length, [ pipe, [ '--only', Object.keys( pipeCases ).join(), ...( process.argv.includes( '--quick' ) ? [] : [ '--random', '10' ] ) ] ] );
+else if ( process.argv.includes( '--batches' ) ) lists.splice( 0, lists.length, [ batches, [ '--draws', '--pool', '--batches', '--random', '40' ] ] );
 else if ( process.argv.includes( '--kinds' ) ) lists.splice( 0, lists.length, [ kinds, process.argv.includes( '--short' ) ? [ '--only', Object.keys( kindCases ).join() ] : [ '--random', '30' ] ] );
 else if ( process.argv.includes( '--nodes' ) ) lists.splice( 0, lists.length, [ nodes, process.argv.includes( '--short' ) ? nodesHow.slice( 0, 2 ) : nodesHow ] );
 else if ( process.argv.includes( '--values' ) ) lists.splice( 0, lists.length, [ values, valuesHow ], [ valuesPool, [ ...valuesHow, '--pool' ] ], [ notes, [ '--off', 'materials', '--random', '30' ] ] );
@@ -238,8 +266,10 @@ for ( const [ list, how ] of lists ) for ( const [ name, file, ...edits ] of lis
 	if ( process.argv.includes( '--texts' ) ) continue;
 	fs.writeFileSync( at, now );
 	let r = play( how ); if ( r.status === 0 && list === mutants ) r = play( [ ...how, '--no-record' ] ); // the draw records stand before some of the memos
+	if ( r.status === 0 && list === batches ) r = play( [ ...how, '--order', 'free', '--seed', '100' ] );
+	if ( r.status === 0 && list === batches ) { const o = spawnSync( process.execPath, [ path.join( here, 'batch-order.mjs' ), '--tree', tmp, '--random', '120' ], { encoding: 'utf8' } ); if ( o.status === 1 && /^\d+ programs/m.test( o.stdout ) ) { r = { ...o, ran: true, stdout: 'batchOrder DIFFERENT' }; } } // the oracle sees no ties between different shapes
 	fs.writeFileSync( at, was );
-	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|matrices|the case|of node)/gm ) ].map( m => m[ 1 ] );
+	const by = [ ...r.stdout.matchAll( /^(\w+) (?:DIFFERENT|without|matrices|the case|of node)/gm ) ].map( m => m[ 1 ] );
 	if ( r.status === 0 || ! r.ran ) alive ++; // a run that does not reach its last line says nothing
 	console.log( ! r.ran ? 'NO RESULT' : r.status === 0 ? 'ALIVE ' : 'killed', name, '|', by.length ? by.slice( 0, 6 ).join( ' ' ) + ( by.length > 6 ? ` and ${by.length - 6} more` : '' ) : r.status === 0 ? '' : r.stderr.slice( 0, 200 ) );
 
