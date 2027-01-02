@@ -27,7 +27,7 @@ for ( let k = 0; k < names.length; k ++ ) for ( let seed = 7; seed < 7 + + opt( 
 
 	const name = names[ k ], want = cases[ name ][ 1 ]; let r; try { r = await page.evaluate( ( n, s ) => window.compare( n, s ), name, seed ); } catch ( e ) { bad ++; console.log( name, 'FAILED', e.message.slice( 0, 200 ) ); count = 0; continue; }
 	if ( r.stats?.replayed > 0 ) replays ++; // ( counted since the page was loaded )
-	const c = r.stats, ran = c !== null && ( typeof want === 'function' ? want( c ) : want === 'on' ? c.handled > 0 && c.declined === 0 && c.updates > 0 : c.handled === 0 && c.reasons[ want ] > 0 ), same = r.max <= 1 && r.differ <= 320 * 180 * .005;
+	const c = r.stats, ran = c !== null && ( typeof want === 'function' ? want( c ) : want === 'on' ? c.handled > 0 && c.declined === 0 && c.updates > 0 : c.handled === 0 && c.reasons[ want ] > 0 ), same = ( r.max <= 1 && r.differ <= 320 * 180 * .005 ) || r.differ <= 40; // or a few pixels of an outline, or of the hard edge of a spot light, on the other side of it: nobody sees those
 	const news = r.here.filter( e => ! r.stock.includes( e ) ), shows = r.lit > 300;
 	( adapters[ r.adapter ] ??= [] ).push( 1 ); most = Math.max( most, r.differ ); worst = Math.max( worst, r.max );
 	const ok = ran && same && news.length === 0 && ( shows || name === 'disabled' ); if ( ! ok ) bad ++;

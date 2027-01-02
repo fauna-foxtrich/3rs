@@ -6,7 +6,7 @@ import { scenes } from './scenes.mjs';
 import { parse, expression, evaluate, tokens, value } from './wgsl.mjs';
 
 let refused = [];
-const open = async () => { const a = await navigator.gpu.requestAdapter(), d = await a.requestDevice(); refused = []; d.onuncapturederror = e => refused.push( e.error.message.slice( 0, 300 ) ); window.adapter = [ a.info.vendor, a.info.architecture, a.info.description ].join( ' ' ); return d; };
+const open = async () => { let a = null; for ( let i = 0; i < 20 && a === null; i ++ ) { a = await navigator.gpu.requestAdapter(); if ( a === null ) await new Promise( r => setTimeout( r, 250 ) ); } const d = await a.requestDevice(); refused = []; d.onuncapturederror = e => refused.push( e.error.message.slice( 0, 300 ) ); window.adapter = [ a.info.vendor, a.info.architecture, a.info.description ].join( ' ' ); return d; };
 const read = async ( d, t, w, h ) => { const row = Math.ceil( w / 64 ) * 256, b = d.createBuffer( { size: row * h, usage: 1 | 8 } ), e = d.createCommandEncoder(); e.copyTextureToBuffer( { texture: t }, { buffer: b, bytesPerRow: row }, [ w, h ] ); d.queue.submit( [ e.finish() ] ); await b.mapAsync( 1 ); const out = Array.from( new Uint32Array( b.getMappedRange() ) ); b.destroy(); return out; };
 const same = ( a, b ) => a.length === b.length && a.every( ( p, f ) => p.every( ( x, i ) => x === b[ f ][ i ] ) ), colours = p => new Set( p ).size;
 const keep = {};
