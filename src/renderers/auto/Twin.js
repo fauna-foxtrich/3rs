@@ -142,6 +142,7 @@ class Twin {
 		} );
 		if ( why === null && known.rest.size > 0 ) { why = this.mixable( scene, known, all ); if ( why !== null ) why = [ ...known.mixed ].join( ', ' ) + ' ( ' + why + ' )'; }
 		if ( why !== null ) return why;
+		if ( scene.fog !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( m.premultipliedAlpha === true && m.fog === true ) return 'premultipliedAlpha in fog';
 		if ( scene.environment !== null ) for ( const o of all ) if ( known.rest.has( o ) === false ) for ( const m of [ o.material ].flat() ) if ( ( m.isMeshLambertMaterial || m.isMeshPhongMaterial ) && ! m.envMap ) return 'scene.environment on MeshLambertMaterial or MeshPhongMaterial';
 		return null;
 
@@ -402,6 +403,7 @@ class Twin {
 		} else gpu.setRenderTarget( this.mirror( target ) );
 		R.getClearColor( _color ); gpu.setClearColor( _color, R.getClearAlpha() );
 		gpu.toneMappingExposure = R.toneMappingExposure; gpu.sortObjects = R.sortObjects;
+		gpu.setOpaqueSort( this.gate.setOpaqueSort || asWebGL ); gpu.setTransparentSort( this.gate.setTransparentSort || null );
 		gpu.shadowMap.enabled = R.shadowMap.enabled; gpu.shadowMap.type = R.shadowMap.type === PCFSoftShadowMap ? PCFShadowMap : R.shadowMap.type;
 		gpu.contextNode = this.outputContext( target === null ? R.toneMapping : NoToneMapping, target === null ? R.outputColorSpace : null );
 
@@ -413,14 +415,18 @@ class Twin {
 		const key = toneMapping + ':' + colorSpace; let c = this.contexts.get( key );
 		if ( c !== undefined ) return c;
 		if ( this.plain === undefined ) this.plain = this.gpu.contextNode;
-		c = this.plain.context( { twin: key, getOutput: ( node, builder ) => {
+		const late = builder => isNormal( builder.material ) || colorSpace !== null && builder.renderer.isOutputTarget !== false;
+		c = this.plain.context( { twin: key, lateFog: late, getOutput: ( node, builder ) => {
 
 			const { material } = builder, { output, renderOutput } = this.GPU.TSL, encode = ( tone, space ) => { output.assign( node ); const out = renderOutput( output, tone, space, false ); out.premultipliedAlpha = material.premultipliedAlpha; return out; };
-			if ( material.isMeshNormalMaterial === true || material.isMeshNormalNodeMaterial === true ) return encode( NoToneMapping, SRGBColorSpace ); // WebGL writes normals as they are, into any target
+			if ( isNormal( material ) ) return encode( NoToneMapping, SRGBColorSpace ); // WebGL writes normals as they are, into any target, and without fog
 			if ( colorSpace === null || builder.renderer.isOutputTarget === false ) return node; // a shadow map, an environment
 			let mapped = material.toneMapped !== false;
 			if ( material.name === 'Background.material' ) { const b = builder.scene && builder.scene.background; mapped = ! ( b && b.isTexture === true && ColorManagement.getTransfer( b.colorSpace ) === SRGBTransfer ); }
-			return encode( mapped ? toneMapping : NoToneMapping, colorSpace );
+			const out = encode( mapped ? toneMapping : NoToneMapping, colorSpace );
+			if ( material.fog !== true || ! builder.fogNode ) return out;
+			const [ color, factor ] = builder.fogNode._parts, { vec4, mix, workingToColorSpace } = this.GPU.TSL; // WebGL's fog comes last, in the colours of the screen
+			output.assign( out ); return vec4( mix( output.rgb, workingToColorSpace( color, colorSpace ).rgb, factor ), output.a );
 
 		} } );
 		this.contexts.set( key, c );
@@ -513,6 +519,12 @@ class Twin {
 	report() { return { ...this.count, dead: this.dead, log: this.gate.log, scenes: this.names.map( k => ( { scene: k.scene, why: k.why, mixed: [ ...k.mixed ], rest: k.rest.size, not: [ ...k.not ], gpu: k.gpu, ready: [ ...k.ready ] } ) ) }; }
 
 }
+
+// WebGL's order of opaque objects goes by material before distance. It shows where one leaves its depth but no colour, or two lie in one plane
+const variant = o => ( o.isInstancedMesh ? 2 : 0 ) + ( o.isSkinnedMesh ? 1 : 0 );
+const asWebGL = ( a, b ) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.material.id - b.material.id || variant( a.object ) - variant( b.object ) || a.z - b.z || a.id - b.id;
+
+const isNormal = m => m.isMeshNormalMaterial === true || m.isMeshNormalNodeMaterial === true;
 
 const lit = m => m.isMeshLambertMaterial || m.isMeshToonMaterial || m.isMeshPhongMaterial || m.isMeshStandardMaterial || m.isShadowMaterial || m.isShaderMaterial === true && m.lights === true;
 

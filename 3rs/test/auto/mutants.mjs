@@ -31,6 +31,11 @@ const M = [ // text, what it becomes, case
 	[ 'renderObject.camera._app !== undefined && material.isLineMaterial !== true', 'false', 'mirrored and seen from inside', null, 'three.webgpu.js' ],
 	[ '&& material.isLineMaterial !== true', '', 'fat lines', null, 'three.webgpu.js' ],
 	[ 'this.renderer.facade ? screenUV : screenUV.flipY()', 'screenUV.flipY()', 'a picture as background', null, 'three.webgpu.js' ],
+	[ "builder.context.lateFog( builder ) === false", 'true', 'fog', null, 'three.nodes.js' ],
+	[ "'premultipliedAlpha in fog'", 'null', 'premultiplied alpha in fog' ],
+	[ "builder.renderer.facade ? this.getTexture( 'alpha' ).g :", '', 'maps of every kind', null, 'three.nodes.js' ],
+	[ 'this.gate.setOpaqueSort || asWebGL', 'null', 'wireframe, offsets, dashes, blendings' ],
+	[ 'this.gate.setTransparentSort || null', 'null', 'sorted by the app' ],
 ];
 let missed = 0;
 M.forEach( ( [ from, to, name, more, of = 'three.auto.js' ], i ) => {

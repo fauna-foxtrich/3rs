@@ -39,6 +39,8 @@ export function attachTwin( renderer, parameters ) {
 
 	};
 
+	for ( const k of [ 'setOpaqueSort', 'setTransparentSort' ] ) { const f = renderer[ k ]; renderer[ k ] = method => { gate[ k ] = method; f.call( renderer, method ); }; }
+
 	renderer._auto = gate; // tests and benches look here
 	if ( typeof navigator === 'undefined' || navigator.gpu === undefined ) { gate.log.push( 'no WebGPU in this browser' ); return; }
 
