@@ -73,7 +73,7 @@ const TIMED = `;Object.defineProperty( globalThis, 'crossOriginIsolated', { valu
 // a build named auto...: with the spike of src/renderers/auto switched on; which side drew, frame by frame, and why not WebGPU
 // with CALM set, the random numbers are all but the same: a game takes the same course, whatever else draws some in between
 const CALM = ';( () => { let n = 0; Math.random = () => 0.37 + 1e-9 * ( ++ n % 1e6 ); } )();';
-const AUTO = `;( () => { const E = ECO, gates = [], tick = E.tick; globalThis.__3RS.auto = true; E.sides = []; const seen = [ 0, 0 ];
+const AUTO = `;( () => { const E = ECO, gates = [], tick = E.tick; globalThis.__3RS.auto = { always: true }; E.sides = []; const seen = [ 0, 0 ];
 	( globalThis.__THREE_DEVTOOLS__ ||= new EventTarget() ).addEventListener( 'observe', ( { detail: o } ) => { if ( o._auto ) gates.push( o._auto ); } );
 	E.tick = async ( ...a ) => { const p = tick( ...a ); let gpu = 0, gl = 0; for ( const g of gates ) if ( g.twin ) { gpu += g.twin.count.gpu; gl += g.twin.count.gl; } E.sides.push( [ gpu - seen[ 0 ], gl - seen[ 1 ] ] ); seen[ 0 ] = gpu; seen[ 1 ] = gl; return p; };
 	E.auto = () => gates.map( g => g.twin ? g.twin.report() : g.log ); } )();`;

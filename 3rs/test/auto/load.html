@@ -1,7 +1,7 @@
 <!DOCTYPE html><meta charset="utf-8"><style>body{margin:0}</style>
 <script>
 const q = new URLSearchParams( location.search ), B = q.get( 'build' );
-if ( q.has( 'auto' ) ) globalThis.__3RS = { auto: true };
+if ( q.has( 'auto' ) ) globalThis.__3RS = { auto: { always: true } };
 document.write( `<script type="importmap">{"imports":{"three":"${ B }/three.module.js"}}<` + '/script>' );
 </script>
 <script type="module">

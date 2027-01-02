@@ -11,7 +11,7 @@ let bad = 0;
 try {
 
 	const p = await b.newPage(); p.on( 'pageerror', e => console.log( 'pageerror ' + e.message ) ); p.on( 'console', m => { if ( /error|warn/.test( m.type() ) && ! /404/.test( m.text() ) ) console.log( '   ' + m.text().slice( 0, 400 ) ); } );
-	await p.goto( `http://127.0.0.1:${ PORT }/t/page.html` ); await p.waitForFunction( () => window.ready, { timeout: 30000 } );
+	await p.goto( `http://127.0.0.1:${ PORT }/t/page.html${ process.env.ANY ? '?any' : '' }` ); await p.waitForFunction( () => window.ready, { timeout: 30000 } );
 	for ( const name of await p.evaluate( () => window.names ) ) {
 
 		if ( only.length && ! only.includes( name ) ) continue;

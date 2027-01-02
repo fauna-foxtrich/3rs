@@ -3752,7 +3752,7 @@ class WebGLRenderer {
 
 		};
 
-		if ( globalThis.__3RS !== undefined && globalThis.__3RS.auto === true ) attachTwin( this, parameters ); // 3rs, a spike, off by default: scenes drawn by WebGPU where it can
+		if ( globalThis.__3RS !== undefined && globalThis.__3RS.auto ) attachTwin( this, parameters ); // 3rs, a spike, off by default: scenes drawn by WebGPU where it can
 
 		if ( typeof __THREE_DEVTOOLS__ !== 'undefined' ) {
 
